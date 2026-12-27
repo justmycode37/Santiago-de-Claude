@@ -1166,6 +1166,35 @@ import Testing
         }
     }
 
+    /// A tile in its file that goes over to another level than the one above it now is made anew: that is told by its head, before all of its points and triangles are looked through.
+    @Test func aTileJoinedToAnotherIsNotLookedThrough() throws {
+        let k = TileKey(13, 8530, 6232), sheet = try Self.sheet(k) { x, y in 300 + 40 * x + 20 * y }
+        var all = [LandVertex](repeating: LandVertex(x: 0, y: 0, h: 0, lean: .zero, step: 0, leanAbove: .zero), count: sheet.points)
+        let whole = try all.withUnsafeMutableBufferPointer { try LandStore.bake(sheet, $0.baseAddress!, sheet.write(to: $0.baseAddress!, above: nil), aboveLevel: 11) }
+        // (its corners name points that it does not have)
+        var w = TileBlob.Writer()
+        for i in 0..<8 { w.add(i == 3 ? [UInt8](repeating: 255, count: whole.size(3)) : whole.array(i, as: UInt8.self)) }
+        let damaged = try w.blob()
+        func name(_ b: LandStore.Baked) -> String { switch b { case .whole: "whole"; case .joinedToAnother: "joined to another"; case .damaged: "damaged" } }
+        #expect(name(LandStore.look(k, whole, above: 11)) == "whole" && name(LandStore.look(k, damaged, above: 11)) == "damaged")
+        #expect(name(LandStore.look(k, whole, above: 12)) == "joined to another")
+        #expect(name(LandStore.look(k, damaged, above: 12)) == "joined to another", "it was looked through for nothing")
+    }
+
+    /// What was made for tiles that are there stays, however much of it there is: made anew all at once it would take a frame. What belongs to tiles that are gone goes, and that is not looked for in each frame.
+    @Test func whatIsMadeForTilesStaysAsLongAsThey() {
+        struct Strip: Hashable { var serial: UInt64, cut: Int }
+        var kept = KeptWithTiles<Strip, Int>(), looks = 0
+        func tidy(_ there: ClosedRange<UInt64>) { kept.tidy(\.serial) { looks += 1; return Set(there) } }
+        for i in 0..<300 { kept[Strip(serial: UInt64(i / 3), cut: i % 3)] = i }
+        for _ in 0..<50 { tidy(0...99) }
+        #expect(kept.count == 300 && kept[Strip(serial: 99, cut: 2)] == 299, "\(kept.count) of 300 are left, and all their tiles are there")
+        #expect(looks == 1, "looked through \(looks) times in 50 frames")
+        for i in 300..<700 { kept[Strip(serial: UInt64(i / 3), cut: i % 3)] = i }
+        tidy(200...233)
+        #expect(kept.count == 100 && kept[Strip(serial: 199, cut: 0)] == nil && kept[Strip(serial: 200, cut: 0)] == 600 && looks == 2, "\(kept.count) are left of 34 tiles")
+    }
+
     /// A kept tile whose grid touches no triangle is damaged: no place could be found on it. And a tile whose neighbour above says nothing is written all the same, to the last point: that is the graphics chip's memory.
     @Test func aTileThatFindsNothingLeavesNoPointUnwritten() throws {
         let k = TileKey(13, 8530, 6232), fine = LandGrid.child(k, 1), above = try Self.sheet(k) { x, y in 300 + 40 * x + 20 * y }, sheet = try Self.sheet(fine) { x, y in 320 + 20 * x + 10 * y }
@@ -1490,7 +1519,9 @@ import Testing
             }
             func mount(_ k: TileKey, stripe: Bool) async throws {
                 store.put(k, try makeBlob(k, stripe: stripe), gpu, now: { 10.0 }, done: {})
-                for _ in 0..<200 where store.isBusy { try await Task.sleep(for: .milliseconds(2)) }
+                // (on a busy Mac this may take seconds, and the next one would go over to the wrong tile)
+                for _ in 0..<5000 where store.isBusy { try await Task.sleep(for: .milliseconds(2)) }
+                try #require(store.slots[k] != nil, "level \(k.level) has not come")
             }
             // Mount z6 -> z16 -> z18 (skipping z17, simulating zoomed-in foreground arrival before zooming out).
             try await mount(z6, stripe: false)

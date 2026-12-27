@@ -696,3 +696,22 @@ nonisolated enum LandCurve {
     static let begin = 12_000.0, radius = 6_371_000 * 1.15
     static func drop(_ away: Double) -> Double { let d = max(0, away - begin); return d * d / (2 * radius) }
 }
+
+/// What was made for tiles, for as long as those are there: what belongs to one that is there is never made twice.
+nonisolated struct KeptWithTiles<Key: Hashable, Value> {
+    private var all: [Key: Value] = [:]
+    /// How many there may be before they are looked through: twice as many as were left the last time, so that this is not done in each frame.
+    private(set) var room = 256
+    var count: Int { all.count }
+
+    subscript(key: Key) -> Value? { get { all[key] } set { all[key] = newValue } }
+
+    /// Lets go of what belongs to tiles that are gone, once there is much of it.
+    mutating func tidy(_ serial: (Key) -> UInt64, there: () -> Set<UInt64>) {
+        guard all.count > room else { return }
+        let there = there()
+        all = all.filter { there.contains(serial($0.key)) }
+        room = max(256, all.count * 2)
+    }
+    mutating func removeAll() { (all, room) = ([:], 256) }
+}

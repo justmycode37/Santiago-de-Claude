@@ -248,7 +248,9 @@ final class LandStore {
             busy.insert(key)
             Task {
                 if case let .tile(baked) = await Self.readBaked(shelf, key) {
-                    if let meta = await Self.validateBaked(key, baked) {
+                    let above = key.level == LandTree.first ? nil : nearestAncestor(of: key)
+                    switch await Self.lookBaked(key, baked, above: above.map { Int($0.key.level) } ?? (Int(key.level) - 1)) {
+                    case let .whole(meta):
                         guard self.generation == gen, slots[key] == nil else { busy.remove(key); done(); return }
                         let currentAncestor = key.level == LandTree.first ? nil : nearestAncestor(of: key)
                         guard key.level == LandTree.first || currentAncestor != nil else { busy.remove(key); done(); return }
@@ -325,8 +327,8 @@ final class LandStore {
                             // Nearest ancestor changed while copying baked vertices: give slice back and re-bake against the current ancestor.
                             gpu.arena.give(slice, after: gpu.ring.frame)
                         }
-                    } else {
-                        await Self.removeBaked(shelf, key)
+                    case .joinedToAnother: break // (made anew below, into the same file)
+                    case .damaged: await Self.removeBaked(shelf, key)
                     }
                 }
                 busy.remove(key)
@@ -475,7 +477,7 @@ final class LandStore {
     }
 
     private nonisolated struct Memory: @unchecked Sendable { let vertices: UnsafeMutablePointer<LandVertex>, triangles: UnsafeMutableRawPointer }
-    private nonisolated struct BakedMeta: Sendable {
+    nonisolated struct BakedMeta: Sendable {
         let low: Float, range: Float, points: Int, corners: Int, short: Bool, aboveLevel: Int
         let steps: LandSheet.Steps, parts: [LandMesh.Part], sheet: LandSheet
     }
@@ -491,7 +493,16 @@ final class LandStore {
     }
     @concurrent private nonisolated static func readBaked(_ shelf: TileShelf, _ key: TileKey) async -> TileShelf.Kept? { shelf.read(key, isMapped: true) }
     @concurrent private nonisolated static func removeBaked(_ shelf: TileShelf, _ key: TileKey) async { shelf.remove(key) }
-    @concurrent private nonisolated static func validateBaked(_ key: TileKey, _ blob: TileBlob) async -> BakedMeta? { parseBaked(key, blob) }
+    @concurrent private nonisolated static func lookBaked(_ key: TileKey, _ blob: TileBlob, above: Int) async -> Baked { look(key, blob, above: above) }
+
+    /// A tile in its file: `joinedToAnother` goes over to a tile of another level than the one that is above it now.
+    nonisolated enum Baked: Sendable { case whole(BakedMeta), joinedToAnother, damaged }
+    /// - Parameter above: the level of the tile above it
+    nonisolated static func look(_ key: TileKey, _ blob: TileBlob, above: Int) -> Baked {
+        // (asked first: to look through all its points and triangles takes long, and would be for nothing)
+        if blob.read(0, as: Float.self, { $0.count == 12 && $0[8] != Float(above) }) { return .joinedToAnother }
+        return parseBaked(key, blob).map { .whole($0) } ?? .damaged
+    }
 
     private nonisolated static func parseBaked(_ key: TileKey, _ blob: TileBlob) -> BakedMeta? {
         let head = blob.array(0, as: Float.self), parts = blob.array(1, as: LandMesh.Part.self)
@@ -744,19 +755,33 @@ final class LandStore {
     }
 
     /// The land slots within a square, the finest first, skipping parents fully covered by four direct children that already have height sheets.
-    /// Scans `slots.values` directly so tiles mounted across skipped intermediate levels are always returned.
-    func slots(in rect: MercatorRect) -> [LandSlot] {
-        var matching: [LandSlot] = []
-        matching.reserveCapacity(16)
-        for slot in slots.values where slot.rect.meets(rect) {
-            var allChildren = true
+    /// Goes down to wherever any tile is loaded so tiles mounted across skipped intermediate levels are always returned.
+    func slots(in rect: MercatorRect) -> [LandSlot] { Self.slots(in: rect, slots, under: under) }
+    nonisolated static func slots(in rect: MercatorRect, _ slots: [TileKey: LandSlot], under: [TileKey: Int]) -> [LandSlot] {
+        keys(in: rect, under: under).compactMap { slots[$0] }
+            .filter { slot in slot.rect.meets(rect) && !(0..<4).allSatisfy { slots[LandGrid.child(slot.key, $0)]?.sheet != nil } }
+            .sorted { ($0.key.level, $0.key.x, $0.key.y) > ($1.key.level, $1.key.x, $1.key.y) }
+    }
+    /// The tiles a square meets, from the coarsest down to below the last that has any under it: for a square of stops a few dozen, of all the hundreds that are loaded.
+    nonisolated static func keys(in rect: MercatorRect, under: [TileKey: Int]) -> [TileKey] {
+        // (a hair further out: whether one on the edge meets it is told by its own square)
+        let hair = 1e-12
+        func place(_ x: Double, _ y: Double) -> CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: atan(sinh(.pi * (1 - 2 * y))) * 180 / .pi, longitude: x * 360 - 180) }
+        let a = place(max(0, rect.west - hair), min(1, rect.south + hair)), b = place(min(1, rect.east + hair), max(0, rect.north - hair))
+        let ends = (LandTree.first...LandTree.last).map { (from: LandGrid.key($0, a), to: LandGrid.key($0, b)) }, (from, to) = ends[0]
+        guard from.x <= to.x, from.y <= to.y else { return [] }
+        var all = (from.y...to.y).flatMap { y in (from.x...to.x).map { TileKey(level: from.level, x: $0, y: y) } }, next = 0
+        while next < all.count {
+            let k = all[next]
+            next += 1
+            guard under[k] != nil, k.level < LandTree.last else { continue }
+            let (from, to) = ends[Int(k.level) + 1 - LandTree.first]
             for q in 0..<4 {
-                guard let child = slots[LandGrid.child(slot.key, q)], child.sheet != nil else { allChildren = false; break }
+                let c = LandGrid.child(k, q)
+                if c.x >= from.x, c.x <= to.x, c.y >= from.y, c.y <= to.y { all.append(c) }
             }
-            if !allChildren { matching.append(slot) }
         }
-        matching.sort { ($0.key.level, $0.key.x, $0.key.y) > ($1.key.level, $1.key.x, $1.key.y) }
-        return matching
+        return all
     }
 
     /// The land that is there within a square, the finest first (never decodes on the main thread).

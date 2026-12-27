@@ -14,7 +14,7 @@ final class LandPart: WorldPart, WorldGround {
         var serial: UInt64, isVertical: Bool, cut: UInt16, span0: UInt16, span1: UInt16, isClosed: Bool
     }
     private struct InnerSkirtRun { var uniform: Int, vertexOffset: Int, vertexCount: Int }
-    private var innerSkirtCache: [InnerSkirtKey: [LandVertex]] = [:]
+    private var innerSkirtCache = KeptWithTiles<InnerSkirtKey, [LandVertex]>()
     private var innerSkirtRuns: [InnerSkirtRun] = []
     private var innerSkirtBufferOffset = 0
     private var innerSkirtTriangles = 0
@@ -196,13 +196,9 @@ final class LandPart: WorldPart, WorldGround {
         innerSkirtTriangles = 0
         // (before the tunnels are read nobody looks into one; the strips from that time hang across the tubes)
         let tubeIndex = tunnels?.index
-        if !knowsTubes, tubeIndex != nil { knowsTubes = true; innerSkirtCache.removeAll(keepingCapacity: true) }
+        if !knowsTubes, tubeIndex != nil { knowsTubes = true; innerSkirtCache.removeAll() }
         if !tree.innerCuts.isEmpty {
-            if innerSkirtCache.count > 256 {
-                let live = Set(store.slots.values.map(\.serial))
-                innerSkirtCache = innerSkirtCache.filter { live.contains($0.key.serial) }
-                if innerSkirtCache.count > 256 { innerSkirtCache.removeAll(keepingCapacity: true) }
-            }
+            innerSkirtCache.tidy(\.serial) { Set(store.slots.values.map(\.serial)) }
             var grouped: [(uniform: Int, slices: [[LandVertex]])] = []
             grouped.reserveCapacity(tree.innerCuts.count)
             var totalVerts = 0
@@ -298,7 +294,7 @@ final class LandPart: WorldPart, WorldGround {
 
     /// What is on the screen stays, and half of the rest; when nobody sees the world only what the app has itself: with that it begins again.
     func shrink() {
-        innerSkirtCache.removeAll(keepingCapacity: false)
+        innerSkirtCache.removeAll()
         if let gpu { if world?.isSeen == false { store.clear(gpu) } else { store.shrink(to: store.limit / 2, gpu) } }
         picture.shrink()
     }
