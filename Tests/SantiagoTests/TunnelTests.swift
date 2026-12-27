@@ -1036,7 +1036,30 @@ struct TunnelTests {
         #expect(land(20, 704.9) == 704.9 && land(10, 705.5) == 705.5 && land(34, 704.5) == 704.5)
     }
 
-    /// Swisstopo's step in the land is not sharp: it begins up to two metres before the wall, and stood before that as wedges and teeth. Right up to the walls the land is as it is two metres before them, also where a tile ends between; a slope that comes down along
+    /// Trains and buses are drawn all the way through: a ceiling that comes down with the land comes down on none of them, or their roofs would drive through it and through the meadow over it. The tallest there are of each kind come from the fleet itself;
+    /// an opening that is lower than that by itself (an underpass whose height is measured) stays as high as it is.
+    @Test func noVehicleDrivesThroughACeiling() throws {
+        struct List: Decodable { struct Car: Decodable { let id: String, width: Double, height: Double }; let cars: [Car] }
+        struct Fleet: Decodable { struct Formation: Decodable { let cars: [[Int]] }; struct Rule: Decodable { let mode: [String]?, use: [String] }; let formations: [String: Formation], rules: [Rule] }
+        let cars = try JSONDecoder().decode(List.self, from: try RepoFiles.data("ios/Santiago/Resources/Vehicles/vehicles.json")).cars, fleet = try JSONDecoder().decode(Fleet.self, from: try RepoFiles.data("ios/Santiago/Resources/Vehicles/fleet.json"))
+        /// The cars of all that runs as one of these; what no rule says the kind of is a train.
+        func some(_ modes: Set<String>) -> [List.Car] {
+            let names = Set(fleet.rules.filter { !modes.isDisjoint(with: $0.mode ?? ["rail"]) }.flatMap(\.use))
+            return names.compactMap { fleet.formations[$0] }.flatMap(\.cars).map { cars[$0[0]] }
+        }
+        let trains = some(["rail", "tram", "metro", "rack"]), bus = try #require(some(["bus"]).map(\.height).max()), train = try #require(trains.map(\.height).max()), narrow = try #require(trains.filter { $0.width <= 2.7 }.map(\.height).max())
+        #expect(train > 4.5 && train < 4.8 && narrow > 3.8 && narrow < 4.2 && bus > 3.8 && bus < 4.2, "\(train), \(narrow), \(bus) m")
+        let file = try #require(Self.whole).file, tall: [TunnelFile.Way: Double] = [.rail: train, .narrow: narrow, .motorway: bus, .road: bus, .lane: bus, .path: 1.9]
+        var under: [TunnelFile.Way: Int] = [:], lowered = 0
+        for h in file.holes {
+            let room = h.high - (h.line.map { file.lower[$0] }.max() ?? 0)
+            lowered += room < h.high - 0.1 ? 1 : 0
+            if room < min(h.high, try #require(tall[h.way])) - 0.02 { under[h.way, default: 0] += 1 }
+        }
+        #expect(under.isEmpty && lowered > 500, "\(under) ceilings are lower than what drives there, of \(lowered) that come down")
+    }
+
+    /// Swisstopo's step in the land is not sharp: it begins some two metres before the wall, and stood before that as wedges and teeth. Right up to the walls the land is as it is a little further before them, also where a tile ends between; a slope that comes down along
     /// a wall goes on, no road on a dam is dug up, and further away all stays as it was.
     @Test func theLandComesUpToTheWallsAsItIsBeforeThem() throws {
         let level = 18, walls = [[-3.4, 0, -3.4, -16, 7, 1], [3.4, 0, 3.4, -16, 7, 1]] as [[Double]], row = Int(LandGrid.key(level, CLLocationCoordinate2D(latitude: 46.8, longitude: 8.2006)).y), edge = Double(row) / Double(1 << level) * 180 - 90

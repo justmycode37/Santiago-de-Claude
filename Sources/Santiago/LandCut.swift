@@ -114,7 +114,7 @@ nonisolated struct LandCut: Sendable {
         guard !here.isEmpty || !bare.isEmpty, let mesh = LandMesh(blob) else { return blob }
         var c = Cutter(mesh, rect, near: here.map(\.rect))
         guard !c.isEmpty || !bare.isEmpty else { return blob }
-        for cut in here { if cut.foot != nil { continue } else { c.cut(cut, rect) } }
+        for cut in here { if let foot = cut.foot { c.level(cut, foot, rect) } else { c.cut(cut, rect) } }
         for cut in here where !cut.mouth.isEmpty { c.open(cut, rect) }
         c.shade()
         c.wall()
