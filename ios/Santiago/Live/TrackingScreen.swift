@@ -52,6 +52,8 @@ struct TrackingScreen: View {
                     .scrollDisabled(isLow)
                     .sceneScroll()
                     .softEdges()
+                    // (under the grabber alone the system's edge is a spot in the middle, round what `BarRoom` has in it, and takes a bite out of large words: `UnderHead` is enough)
+                    .scrollEdgeEffectHidden(!isPinned || isWhole, for: .top)
                     .mask { UnderHead() }
                     .onScrollPhaseChange { _, phase in keeper.isHeld = phase == .tracking || phase == .interacting || phase == .decelerating }
                     .onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.height } action: { keeper.seen = $1 }
