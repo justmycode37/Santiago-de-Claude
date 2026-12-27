@@ -19,8 +19,8 @@ jobs:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
       - run: apt-get update -qq && apt-get install -yqq zlib1g-dev python3 >/dev/null; python3 prepare.py
-      - run: set -o pipefail; swift build --build-tests -Xswiftc -enable-testing -c release 2>&1 | grep -E "error|warning: var|Build" | sort -u | tail -40
-      - run: set -o pipefail; swift test --skip-build -Xswiftc -enable-testing -c release 2>&1 | grep -aE "✘|Test run|error:" | cut -c1-600 | tail -60
+      - run: set -o pipefail; swift build --build-tests -Xswiftc -enable-testing -c release 2>&1 | grep -E "error|Build" | sort -u | tail -40
+      - run: set -o pipefail; swift test --skip-build -Xswiftc -enable-testing -c release 2>&1 | grep -aE "✘|Test run|error" | cut -c1-600 | tail -60
   look:
     strategy: { fail-fast: false, matrix: { level: [16, 17, 18] } }
     runs-on: ubuntu-latest
