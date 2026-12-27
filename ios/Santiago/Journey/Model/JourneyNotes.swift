@@ -10,8 +10,8 @@ import Foundation
 nonisolated struct ChangeSpare: Sendable, Equatable {
     enum Level: Sendable {
         case ok, tight, missed
-        /// - Parameter isPlanned: nothing is heard of its trains (`JourneyRide.isPlannedChange`)
-        init(_ seconds: Double, isPlanned: Bool) { self = seconds < 0 && !isPlanned ? .missed : seconds < 120 ? .tight : .ok }
+        /// - Parameter isAsPlanned: nothing has made it worse than the engine offered it (`JourneyRide.isAsPlanned`): only our own walk takes longer
+        init(_ seconds: Double, isAsPlanned: Bool) { self = seconds < 0 && !isAsPlanned ? .missed : seconds < 120 ? .tight : .ok }
     }
     var seconds: Int
     var level: Level
@@ -20,9 +20,31 @@ nonisolated struct ChangeSpare: Sendable, Equatable {
 }
 
 nonisolated extension JourneyRide {
-    /// Nothing is heard of either train of the change to `next`: its times are those the engine offered it by. Too short by the timetable alone it is
-    /// tight, not missed: only what is heard of a train can take it away.
-    func isPlannedChange(to next: JourneyRide) -> Bool { !to.hasForecast(arrival: true) && !next.from.hasForecast(arrival: false) }
+    /// Nothing heard has made the change to `next` worse than the engine offered it: no less time between the trains than by the timetable, both
+    /// platforms the planned ones, and by the timetable alone the time for the walk (`walkS`, the engine's) and a stay: else it was offered only as a
+    /// train was late. With too little time it is then tight, not missed (`isAsPlanned` in src/app/journey-notes.ts).
+    func isAsPlanned(to next: JourneyRide, walkS: Double, stayS: Double = 0) -> Bool {
+        guard let arr = to.live(arrival: true), let dep = next.from.live(arrival: false), let plannedArr = to.planned(arrival: true),
+              let plannedDep = next.from.planned(arrival: false), QuayText.changedFrom(to) == nil, QuayText.changedFrom(next.from) == nil else { return false }
+        let planned = plannedDep - plannedArr
+        return dep - arr >= planned && planned - stayS >= walkS
+    }
+}
+
+nonisolated extension Journey {
+    /// The engine's own time for the walk before its ride `n`, also where a station's own way has its place; nil: it has none for it.
+    func engineWalkS(before n: Int) -> Double? {
+        var ride = 0, walks: [Kante_V1_Walk] = []
+        for part in plannedParts {
+            switch part {
+            case .walk(let w): walks.append(w)
+            case .ride:
+                if ride == n { return walks.isEmpty ? nil : walks.reduce(0) { $0 + Double($1.durationS) } }
+                (ride, walks) = (ride + 1, [])
+            }
+        }
+        return nil
+    }
 }
 
 nonisolated enum JourneyNotes {
@@ -33,7 +55,7 @@ nonisolated enum JourneyNotes {
     static func changeSpares(_ j: Journey, extraMin: Int = 0) -> [ChangeSpare] {
         var out: [ChangeSpare] = []
         var prev: JourneyRide?
-        var walkS = 0
+        var walkS = 0, rides = 0
         for part in j.parts {
             switch part {
             case .walk(let w):
@@ -43,10 +65,10 @@ nonisolated enum JourneyNotes {
             case .ride(let ride):
                 if let prev, let a = prev.to.expectedArr, let d = ride.from.expectedDep {
                     let s = Int(d) - Int(a) - walkS
-                    out.append(ChangeSpare(seconds: s, level: .init(Double(s), isPlanned: prev.isPlannedChange(to: ride)), short: extraMin > 0 && s < extraMin * 60))
+                    out.append(ChangeSpare(seconds: s, level: .init(Double(s), isAsPlanned: prev.isAsPlanned(to: ride, walkS: j.engineWalkS(before: rides) ?? Double(walkS))), short: extraMin > 0 && s < extraMin * 60))
                 }
                 prev = ride
-                walkS = 0
+                (walkS, rides) = (0, rides + 1)
             }
         }
         return out

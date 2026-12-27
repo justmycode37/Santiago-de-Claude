@@ -112,7 +112,7 @@ nonisolated extension JourneyTimeline {
         }
     }
     /// The first ride ahead that cannot be reached in time, by its change or after the via, as while the trip is followed (`TripFollower.brokenChange`):
-    /// the engine offered the change, so by the timetable alone it is never lost.
+    /// a change that is as the engine offered it is never lost (`JourneyRide.isAsPlanned`).
     func lostChange(now: Double) -> Int? {
         for i in steps.indices {
             let isChange = steps[i].kind == .change

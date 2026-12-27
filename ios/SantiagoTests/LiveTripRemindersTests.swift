@@ -665,6 +665,28 @@ final class LiveTripRemindersTests: XCTestCase {
         XCTAssertEqual(said().first, "Stop skipped", "where they get off matters while they ride")
     }
 
+    /// On the way too: as planned, with our own walk 11 s longer than the engine's, nothing is lost; from too far away it is, with both trains on time.
+    func testAChangeAsPlannedIsNotSaidToBeMissed() throws {
+        var m = Traveller([
+            T.ride("1", T.stop(1, "a", "Bern", at(0, 0), at: t0 + 10 * min, label: "7"), T.stop(5, "b", "Thun", at(20_000, 0), at: t0 + 40 * min, label: "2"), category: "S", mode: .rail),
+            T.walk(.transfer, [at(20_000, 0), at(20_150, 0)], dep: t0 + 40 * min, seconds: 180),
+            T.ride("8", T.stop(1, "c", "Thun", at(20_150, 0), at: t0 + 43 * min, label: "B"), T.stop(4, "d", "Seen", at(24_000, 0), at: t0 + 80 * min)),
+        ], to: "Seen")
+        var own = try XCTUnwrap(m.f.trip.steps[1].walks.last)
+        own.durationS = 191
+        m.f.trip.rewalked(1, own, speed: 1.3)
+        m.now = t0
+        live(&m, 0); live(&m, 1)
+        var r = TripReminders()
+        r.hidden(m.f, now: m.now)
+        func said() -> [String] { r.changed(m.f, isHidden: true, wanted: true, now: m.now).compactMap { if case .book(let n) = $0 { n.title } else { nil } } }
+        XCTAssertEqual(m.f.trip.spare(at: 1, now: m.now)?.seconds, -11)
+        XCTAssertEqual(said(), [])
+        m.now = t0 + 42 * min
+        m.f.trip.steps[1].reroute = .init(eta: m.now + 4 * min, sPerM: 0.75)
+        XCTAssertEqual(said(), ["Not enough time to change at Thun"])
+    }
+
     func testAMissedChangeIsSaidOnce() {
         var m = trip(), r = TripReminders()
         live(&m, 0); live(&m, 1)
