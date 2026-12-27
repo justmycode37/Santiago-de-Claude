@@ -323,8 +323,8 @@ import Testing
         for p in mesh.points where p.wall < 2 && p.x & 0x8000 == 0 {
             let y = (Self.frame.y - r.north - Double(p.y) / 32767 * r.height) / Self.frame.metre
             if y > -2.5, y < 0.1 { #expect(abs(Int(p.lean.x) - 4) < 4 && abs(Int(p.lean.y)) < 4, "\(y) \(p.lean)") }
-            // (the bank's own, not the torn edge's that was there)
-            if y > 0.6, y < 3 { banks += 1; #expect(abs(Int(p.lean.x) - 4) < 12 && abs(Int(p.lean.y) + 47) < 20, "\(y) \(p.lean)") }
+            // (the bank's own, not the torn edge's that was there; on the tile's own edge half of the land round a point is not known)
+            if y > 0.6, y < 3, p.x > 0, p.x < 32767 { banks += 1; #expect(abs(Int(p.lean.x) - 4) < 12 && abs(Int(p.lean.y) + 47) < 20, "\(y) \(p.lean)") }
         }
         #expect(banks > 20)
     }
