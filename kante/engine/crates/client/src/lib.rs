@@ -17,7 +17,7 @@ use ground::Tile;
 use places::Local;
 
 /// Ways kept loaded between two questions: a town or two.
-const WAYS_KEPT: usize = 150_000;
+const WAYS_KEPT: usize = 60_000;
 
 pub enum Answer {
     /// The response message.
@@ -65,13 +65,16 @@ impl Engine {
     fn join(&mut self) -> Result<()> {
         if !std::mem::take(&mut self.stale) { return Ok(()); }
         self.ground.set(self.tiles.iter().map(|t| t.0));
+        // (the old network makes room for the new one)
+        (self.app.walk, self.app.doors, self.app.reaches) = (None, None, Default::default());
+        note("tiles");
         let tiles: Vec<&Tile> = self.tiles.iter().map(|t| &t.1).collect();
         let part = ground::join(&tiles, &self.ground, &self.lifts)?;
         let links = &mut self.app.links.as_mut().context("no links")?.links;
         for l in links.iter_mut() { l.snap_edge = u32::MAX; }
         for (s, e) in part.stops { links[s as usize].snap_edge = e; }
         (self.app.walk, self.app.doors) = (Some(part.walk), Some(part.doors));
-        self.app.reaches = Default::default();
+        note("joined");
         Ok(())
     }
 
@@ -140,28 +143,41 @@ impl Engine {
 
     /// `method`: a call of the API that needs nothing but the timetable, the map and the live data.
     pub fn ask(&mut self, method: &str, request: &[u8]) -> Result<Answer> {
-        if self.was.is_none() { self.trim(); }
+        if self.was.is_none() {
+            self.trim();
+            self.app.router.remember(true);
+        }
         self.join()?;
         self.ground.take();
         if self.profiles.0.is_some() && self.profiles.0 != self.profiles.1 { self.ground.want("live/profiles".into()); }
         let answer = answer(&self.app, method, request)?;
         let wants = self.ground.take();
         if wants.is_empty() {
-            self.was = None;
+            self.drop_question();
             return Ok(match answer { Ok(m) => Answer::Done(m), Err(s) => Answer::Refused(s) });
         }
         // Every round has to bring something new.
         let had = self.was.get_or_insert_default();
         let more = wants.iter().filter(|w| had.insert(w.to_string())).count();
         if more == 0 {
-            self.was = None;
+            self.drop_question();
             bail!("{} did not help", wants.join(", "));
         }
         Ok(Answer::Wants(wants))
     }
     /// A question is given up.
-    pub fn drop_question(&mut self) { self.was = None; }
+    pub fn drop_question(&mut self) {
+        self.was = None;
+        self.app.router.remember(false);
+    }
 }
+
+#[cfg(all(target_arch = "wasm32", feature = "mem"))]
+fn note(what: &str) { web_log(&format!("{what}: {:.0} MB, {}", mem::used() / 1e6, kante_core::mem::scratch_line())); }
+#[cfg(all(target_arch = "wasm32", feature = "mem"))]
+#[wasm_bindgen::prelude::wasm_bindgen] extern "C" { #[wasm_bindgen(js_namespace = console, js_name = log)] fn web_log(s: &str); }
+#[cfg(not(all(target_arch = "wasm32", feature = "mem")))]
+fn note(_: &str) {}
 
 fn answer(app: &App, method: &str, request: &[u8]) -> Result<Result<Vec<u8>, Status>> {
     fn to<M: Message + Default>(request: &[u8]) -> Result<M> { Ok(M::decode(request)?) }
@@ -180,6 +196,21 @@ fn answer(app: &App, method: &str, request: &[u8]) -> Result<Result<Vec<u8>, Sta
         "Search" => bytes(answers::search(app, to(request)?)),
         _ => bail!("{method} is not answered here"),
     }
+}
+
+#[cfg(all(target_arch = "wasm32", feature = "mem"))]
+mod mem {
+    use std::alloc::{GlobalAlloc, Layout, System};
+    pub static mut LIVE: usize = 0;
+    pub static mut PEAK: usize = 0;
+    struct Count;
+    unsafe impl GlobalAlloc for Count {
+        unsafe fn alloc(&self, l: Layout) -> *mut u8 { unsafe { LIVE += l.size(); if LIVE > PEAK { PEAK = LIVE; } System.alloc(l) } }
+        unsafe fn dealloc(&self, p: *mut u8, l: Layout) { unsafe { LIVE -= l.size(); System.dealloc(p, l) } }
+    }
+    #[global_allocator] static A: Count = Count;
+    #[wasm_bindgen::prelude::wasm_bindgen] pub fn used() -> f64 { unsafe { LIVE as f64 } }
+    #[wasm_bindgen::prelude::wasm_bindgen] pub fn peak() -> f64 { unsafe { let p = PEAK; PEAK = LIVE; p as f64 } }
 }
 
 #[cfg(target_arch = "wasm32")]

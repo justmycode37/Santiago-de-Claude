@@ -27,3 +27,6 @@ wasm-bindgen = "0.2"
 # What writes the files for it: `kante-client`, on the machine that builds the release.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 rayon.workspace = true
+
+[features]
+mem = []

@@ -726,7 +726,7 @@ impl App {
             let bounds = |egress: &[_], via: &[_]| self.router.ride_bounds(self.footpaths_for(&profile), egress, via);
             rayon::join(|| bounds(&egress.stops, &via), || bounds(&egress_wide, &via_wide))
         });
-        let rides = |wide: bool| rides.as_ref().map(|(near, far)| if wide { far } else { near });
+        let rides = |wide: bool| rides.as_ref().map(|(near, far)| if wide { &**far } else { &**near });
         let mut query = Query {
             date: 0, from: 0, window: 0, max_arr: None, access: &[], access_late: &[], egress: &egress.stops, onboard: None,
             footpaths: self.footpaths_for(&profile), walk_speed: profile.speed_mps, transfer_margin: margin,

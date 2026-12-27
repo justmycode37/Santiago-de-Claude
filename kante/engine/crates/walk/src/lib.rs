@@ -62,7 +62,7 @@ impl WalkRouter {
             graph.edges.release();
             if both { graph.geom.release(); }
         };
-        let grid = index::Grid::build(graph);
+        let grid = index::Grid::build(graph, false);
         drop_pages(true);
         let net = net::Net::build(graph);
         drop_pages(true);
@@ -78,7 +78,7 @@ impl WalkRouter {
     /// A part of a network, whose nodes and edges are in the order they have in the whole one. Walks in it are those in
     /// the whole one, unless `ground` notes that something was missing. `marks` and `lifts`: those of the whole one.
     pub fn part(graph: Arc<WalkGraph>, ground: Arc<Ground>, marks: &[u8], lifts: (f32, Vec<f32>)) -> Self {
-        let (grid, mut net) = (index::Grid::build(&graph), net::Net::build(&graph));
+        let (grid, mut net) = (index::Grid::build(&graph, true), net::Net::build(&graph));
         (net.lift_slack_m, net.lift_reach_m) = (lifts.0, lifts.1.into());
         net.part = Some(net::Part::new(&graph, ground));
         let flags = |bit: u8| index::Crumbs::from_flags(marks.iter().map(|m| m & bit != 0));
@@ -1409,7 +1409,11 @@ pub(crate) mod net {
             pub(crate) lat0: i32, pub(crate) lon0: i32, pub(crate) kx: f64, pub(crate) ky: f64,
             pub(crate) cell: f32, pub(crate) inv: f32, pub(crate) nx: i32, pub(crate) ny: i32,
             pub(crate) off: Arr<u32>, pub(crate) items: Arr<u32>,
+            /// Of a part of the network, which may be towns far apart: where the cells of each block of `BLOCK` x `BLOCK`
+            /// are in `off`. Empty: all cells are there, row by row.
+            #[serde(skip)] blocks: Vec<u32>,
         }
+        const BLOCK: i32 = 64;
         #[derive(Default, serde::Serialize, serde::Deserialize)] pub(crate) struct Crumbs { bits: Arr<u64> }
         impl Crumbs {
             pub fn from_flags(flags: impl Iterator<Item = bool>) -> Crumbs {
@@ -1434,7 +1438,7 @@ pub(crate) mod net {
             })
         }
         impl Grid {
-            pub fn build(g: &WalkGraph) -> Grid {
+            pub fn build(g: &WalkGraph, part: bool) -> Grid {
                 let none = (i32::MAX, i32::MAX, i32::MIN, i32::MIN);
                 let mut bb = g.geom.par_chunks(1 << 16)
                     .map(|pts| pts.iter().fold(none, |b, p| (b.0.min(p.lat), b.1.min(p.lon), b.2.max(p.lat), b.3.max(p.lon))))
@@ -1444,10 +1448,10 @@ pub(crate) mod net {
                 let (w, h) = ((bb.3 as f64 - bb.1 as f64) * kx, (bb.2 as f64 - bb.0 as f64) * ky);
                 let cell = ((w * h) / MAX_CELLS).sqrt().max(MIN_CELL_M);
                 let (nx, ny) = ((w / cell).floor() as i32 + 1, (h / cell).floor() as i32 + 1);
-                let mut grid = Grid { lat0: bb.0, lon0: bb.1, kx, ky, cell: cell as f32, inv: (1.0 / cell) as f32, nx, ny, off: Vec::new().into(), items: Vec::new().into() };
+                let mut grid = Grid { lat0: bb.0, lon0: bb.1, kx, ky, cell: cell as f32, inv: (1.0 / cell) as f32, nx, ny, off: Vec::new().into(), items: Vec::new().into(), blocks: Vec::new() };
                 const CHUNK: usize = 4096;
                 let gr = &grid;
-                let chunks: Vec<Vec<u64>> = g.edges.par_chunks(CHUNK).enumerate().map(|(ci, es)| {
+                let mut chunks: Vec<Vec<u64>> = g.edges.par_chunks(CHUNK).enumerate().map(|(ci, es)| {
                     let (mut out, mut tmp) = (Vec::with_capacity(es.len() * 2), Vec::new());
                     for j in 0..es.len() {
                         let e = (ci * CHUNK + j) as u32;
@@ -1459,7 +1463,20 @@ pub(crate) mod net {
                     }
                     out
                 }).collect();
-                let (mut off, mut items) = (vec![0u32; nx as usize * ny as usize + 1], Vec::new());
+                let mut cells = nx as usize * ny as usize;
+                if part {
+                    (grid.blocks, cells) = (vec![u32::MAX; (grid.blocks_x() * (ny / BLOCK + 1)) as usize], 0);
+                    for p in chunks.iter_mut().flatten() {
+                        let (cx, cy) = ((*p >> 32) as i32 % nx, (*p >> 32) as i32 / nx);
+                        let b = grid.block_of(cx, cy);
+                        if grid.blocks[b] == u32::MAX {
+                            grid.blocks[b] = cells as u32;
+                            cells += (BLOCK * BLOCK) as usize;
+                        }
+                        *p = (grid.at(cx, cy).unwrap() as u64) << 32 | (*p & u32::MAX as u64);
+                    }
+                }
+                let (mut off, mut items) = (vec![0u32; cells + 1], Vec::new());
                 for &p in chunks.iter().flatten() { off[(p >> 32) as usize + 1] += 1; }
                 for i in 1..off.len() { off[i] += off[i - 1]; }
                 items.resize(*off.last().unwrap() as usize, 0u32);
@@ -1471,11 +1488,19 @@ pub(crate) mod net {
                 (grid.off, grid.items) = (off.into(), items.into());
                 grid
             }
-            pub fn heap_bytes(&self) -> usize { (self.off.len() + self.items.len()) * 4 }
+            pub fn heap_bytes(&self) -> usize { (self.off.len() + self.items.len() + self.blocks.len()) * 4 }
+            #[inline] fn blocks_x(&self) -> i32 { self.nx / BLOCK + 1 }
+            #[inline] fn block_of(&self, cx: i32, cy: i32) -> usize { (cy / BLOCK * self.blocks_x() + cx / BLOCK) as usize }
+            /// The cell's place in `off`, if there is anything near it.
+            #[inline] fn at(&self, cx: i32, cy: i32) -> Option<usize> {
+                if self.blocks.is_empty() { return Some(cy as usize * self.nx as usize + cx as usize); }
+                let b = self.blocks[self.block_of(cx, cy)];
+                (b != u32::MAX).then(|| b as usize + (cy % BLOCK * BLOCK + cx % BLOCK) as usize)
+            }
             #[inline] fn gxy(&self, p: &LatLon) -> (f32, f32) { (((p.lon as f64 - self.lon0 as f64) * self.kx) as f32, ((p.lat as f64 - self.lat0 as f64) * self.ky) as f32) }
             #[inline] fn ci(&self, v: f32, n: i32) -> i32 { ((v * self.inv).floor() as i32).clamp(0, n - 1) }
             #[inline] fn cell_items(&self, cx: i32, cy: i32) -> &[u32] {
-                let c = cy as usize * self.nx as usize + cx as usize;
+                let Some(c) = self.at(cx, cy) else { return &[] };
                 &self.items[self.off[c] as usize..self.off[c + 1] as usize]
             }
             pub(crate) fn raster(&self, pts: &[LatLon], out: &mut Vec<u32>) {

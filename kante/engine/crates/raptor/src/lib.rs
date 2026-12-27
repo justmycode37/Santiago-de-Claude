@@ -2,6 +2,7 @@
 //! range RAPTOR journey search, departure boards, and vehicles under way.
 
 mod lower_bounds;
+mod memo;
 mod plan;
 pub use lower_bounds::RideBounds;
 #[cfg(feature = "stats")]
@@ -44,7 +45,7 @@ const COMMON_DELAY: Secs = BUCKET;
 pub struct Router {
     tt: Arc<Timetable>, pat_span: Vec<(Secs, Secs)>, has_cont: Vec<u64>,
     days: DayCache, ids: OnceLock<IdMaps>, pat_bbox: OnceLock<Vec<BBox>>, hop_bbox: OnceLock<HopBoxes>,
-    lb_graph: lower_bounds::Graph, target_bounds: AtomicBool,
+    lb_graph: lower_bounds::Graph, target_bounds: AtomicBool, memo: memo::Memo,
 }
 
 impl Router {
@@ -60,7 +61,7 @@ impl Router {
         let lb_graph = lower_bounds::Graph::new(&tt);
         Router {
             tt, pat_span, has_cont, days: DayCache::default(), ids: OnceLock::new(),
-            pat_bbox: OnceLock::new(), hop_bbox: OnceLock::new(), lb_graph, target_bounds: AtomicBool::new(true),
+            pat_bbox: OnceLock::new(), hop_bbox: OnceLock::new(), lb_graph, target_bounds: AtomicBool::new(true), memo: Default::default(),
         }
     }
 
@@ -71,11 +72,14 @@ impl Router {
 
     /// Pareto-optimal journeys (arrival time vs. number of rides) for every
     /// departure in `[q.from, q.from + q.window]`, sorted by departure.
-    pub fn plan(&self, q: &Query) -> Vec<Journey> { plan::plan(self, q) }
+    pub fn plan(&self, q: &Query) -> Vec<Journey> { self.memo.plan(q, |q| plan::plan(self, q)) }
+
+    /// Whether to keep the searches made from here on, for the same ones asked again. What was kept goes.
+    pub fn remember(&self, on: bool) { self.memo.start(on); }
 
     /// How many rides each stop is from `egress` through `via`, to share between the searches of one request.
-    pub fn ride_bounds(&self, footpaths: &Footpaths, egress: &[(StopIdx, Secs)], via: &[Via]) -> RideBounds {
-        RideBounds::new(self, footpaths, egress, &via[..via.len().min(MAX_VIA)])
+    pub fn ride_bounds(&self, footpaths: &Footpaths, egress: &[(StopIdx, Secs)], via: &[Via]) -> Arc<RideBounds> {
+        self.memo.rides(footpaths, egress, via, || RideBounds::new(self, footpaths, egress, &via[..via.len().min(MAX_VIA)]))
     }
 
     /// Next departures from any of `stops`, sorted by live departure time.
