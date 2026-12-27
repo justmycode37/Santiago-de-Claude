@@ -6,15 +6,15 @@ let index = TunnelIndex(TunnelFile(try Data(contentsOf: URL(fileURLWithPath: "da
 
 /// Land: x, y, z, lean x, lean y, wall, class (0 drawn, 1 hidden step, 2 skirt, 3 lid). Fronts: x, y, z, normal, tone, high, face or beside/edge (3).
 func dump(_ name: String, _ lat: Double, _ lon: Double) throws {
-    let middle = CLLocationCoordinate2D(latitude: lat, longitude: lon), own = LocalFrame(middle), k = LandGrid.key(18, middle)
+    let middle = CLLocationCoordinate2D(latitude: lat, longitude: lon), own = LocalFrame(middle), k = LandGrid.key(16, middle)
     var land: [Float] = [], above: [Float] = [], front: [Float] = []
-    for i in -3...3 { for j in -2...2 {
-        let q = TileKey(18, Int(k.x) + i, Int(k.y) + j), r = LandGrid.rect(q)
-        guard let data = try? Data(contentsOf: URL(fileURLWithPath: "data/tiles/18-\(q.x)-\(q.y).terrain")) else { print("no tile \(q)"); continue }
-        let c = index.changes(in: r, level: 18), mesh = LandMesh(LandCut.apply(c.cuts, tubes: c.tubes, to: try LandMesh(QuantizedMesh(data), q).blob(), q))!
-        let blob = LandCut.apply(c.cuts, tubes: c.tubes, to: try LandMesh(QuantizedMesh(data), q).blob(), q), up = LandGrid.parent(q), ur = LandGrid.rect(up), uc = index.changes(in: ur, level: 17)
-        var coarse: LandSheet?
-        if let d = try? Data(contentsOf: URL(fileURLWithPath: "data/tiles/17-\(up.x)-\(up.y).terrain")) { coarse = LandSheet(up, LandCut.apply(uc.cuts, tubes: uc.tubes, to: try LandMesh(QuantizedMesh(d), up).blob(), up)) } else { print("no tile \(up)") }
+    let all = (-1...1).flatMap { i in (-1...1).map { TileKey(16, Int(k.x) + i, Int(k.y) + $0) } }.filter { $0 != k } + (0..<4).map { LandGrid.child(k, $0) }
+    do { for q in all {
+        let r = LandGrid.rect(q), level = Int(q.level)
+        guard let data = try? Data(contentsOf: URL(fileURLWithPath: "data/tiles/\(level)-\(q.x)-\(q.y).terrain")) else { print("no tile \(q)"); continue }
+        let c = index.changes(in: r, level: level), mesh = LandMesh(LandCut.apply(c.cuts, tubes: c.tubes, to: try LandMesh(QuantizedMesh(data), q).blob(), q))!
+        let blob = LandCut.apply(c.cuts, tubes: c.tubes, to: try LandMesh(QuantizedMesh(data), q).blob(), q)
+        let coarse: LandSheet? = nil
         let sheet = LandSheet(q, blob)!, written = UnsafeMutablePointer<LandVertex>.allocate(capacity: sheet.points)
         _ = sheet.write(to: written, above: coarse)
         let skirt = Int(mesh.parts[16].first), lid = mesh.lids.lowerBound
