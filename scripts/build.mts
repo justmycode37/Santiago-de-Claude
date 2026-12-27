@@ -11,6 +11,7 @@ import * as esbuild from 'esbuild';
 import { cached as cachedModel, models } from './models.mts';
 import { hfFile } from '../src/util.ts';
 import { buildingKey } from '../src/building-tiles.ts';
+import { stillHtml, stillWords } from '../src/shell/still.ts';
 import { LOOK_FILES, LOOK_STYLES, STATION_INDEX } from '../src/sw/names.ts';
 export const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 export const DIST = path.join(ROOT, 'dist');
@@ -61,6 +62,8 @@ const NAMED_DATA: [string, string, string[], ((release: boolean) => Buffer)?, st
   ['station-layout-index.js', '__STATION_LAYOUT_INDEX__', ['stations3d/layouts/index.js'], undefined, 'stations3d/layouts/index.js'],
 ];
 /** The new look's parts that a start without a connection needs as well (docs/look-13.md): the service worker keeps them with the page's own files. */
+// (asked for by src/inline/look.ts as the page is read)
+const LOOK_FIRST = ['src/shell/frame.ts', 'src/app/map13.ts', 'src/engine-rpc.ts'];
 const LOOK_PARTS = ['src/shell/frame.ts', 'src/app/map13.ts', 'src/app/xray.ts', 'src/app/model-layer.ts', 'src/app/map13-trees.ts'];
 const fromNamed = (file: string) => NAMED_DATA.some(([, , from]) => from.includes(file));
 const dirFiles = (rel: string, re: RegExp) =>
@@ -257,7 +260,8 @@ function buildPage(
         `${indent}<script${attributes} src="${up}${b!.file}"></script>`].join('\n');
     }
     if (SCRIPTS.includes(source)) return `${indent}<script${attributes} src="${up}${b!.file}"></script>`;
-    return `${indent}<script${attributes}>\n${inlineScript(release, source, define)}${indent}</script>`;
+    const own = source === 'src/inline/look.ts' ? { ...define, __LOOK_FIRST__: JSON.stringify(partFiles(built, LOOK_FIRST)) } : source === 'src/inline/still.ts' ? { ...define, ...stillParts() } : define;
+    return `${indent}<script${attributes}>\n${inlineScript(release, source, own)}${indent}</script>`;
   });
   if (page === 'index.html') {
     checkOfflineMarks(page, made);
@@ -265,12 +269,19 @@ function buildPage(
   }
   return { file: page, content: made };
 }
+/** The new look's first picture and its words (src/inline/still.ts). */
+const stillParts = () => ({ __LOOK_STILL__: JSON.stringify(stillHtml()),
+  __LOOK_STILL_WORDS__: JSON.stringify({ en: stillWords({}), ...Object.fromEntries(['de', 'fr', 'it'].map((l) => [l, stillWords(JSON.parse(readText(`src/i18n/${l}.json`)))])) }) });
+/** The files of these parts that the page itself does not name. */
+function partFiles(built: Built, parts: string[]): string[] {
+  const own = new Set(built.get('src/main.ts')!.imports);
+  return [...new Set(parts.flatMap((p) => { const b = built.get(p); if (!b) throw new Error(`${p} is not a part of its own: LOOK_PARTS`); return [b.file, ...b.imports]; }))].filter((f) => !own.has(f));
+}
 function lookFiles(built: Built, define: Record<string, string>): string[] {
-  const files = LOOK_PARTS.flatMap((p) => { const b = built.get(p); if (!b) throw new Error(`${p} is not a part of its own: LOOK_PARTS`); return [b.file, ...b.imports]; });
-  const styles = ['__LOOK_SHELL__', '__LOOK_PAGES__'].map((d) => JSON.parse(define[d]) as string), own = new Set(built.get('src/main.ts')!.imports);
+  const styles = ['__LOOK_SHELL__', '__LOOK_PAGES__'].map((d) => JSON.parse(define[d]) as string);
   const bad = styles.find((f) => !LOOK_STYLES.test(f));
   if (bad) throw new Error(`${bad}: src/sw/names.ts LOOK_STYLES does not match it`);
-  return [...new Set([...styles, ...files])].filter((f) => !own.has(f));
+  return [...styles, ...partFiles(built, LOOK_PARTS)];
 }
 function checkOfflineMarks(page: string, html: string): void {
   for (const [tag] of html.matchAll(/<(?:script|link)\b[^>]*>/gi)) {

@@ -43,10 +43,10 @@ function watch(look) {
 const state = () => {
   const seen = (s) => !!document.querySelector(s)?.checkVisibility({ visibilityProperty: true, opacityProperty: true }), at = (el, up) => !!el?.closest(up);
   const strip = document.querySelector('.look-strip')?.getBoundingClientRect(), field = document.querySelector('#q')?.getBoundingClientRect(), hit = (r) => (r ? document.elementFromPoint(r.x + r.width / 3, r.y + r.height / 2) : null);
-  return { look: document.documentElement.dataset.look ?? 'old', started: document.documentElement.hasAttribute('data-started'), bare: window.__w?.bare, shell: seen('.look-shell'), strip: at(hit(strip), '.look-strip'),
+  return { look: document.documentElement.dataset.look ?? 'old', started: document.documentElement.hasAttribute('data-started'), bare: window.__w?.bare, shell: seen('.look-shell'), still: !!document.querySelector('.look-still'), strip: at(hit(strip), '.look-strip'),
     field: at(hit(field), '.search-wrap'), styles: [...document.querySelectorAll('link[rel=stylesheet]')].filter((l) => { try { return l.sheet?.cssRules.length; } catch { return false; } }).length, words: document.querySelector('.look-now h1')?.textContent ?? '' };
 };
-const isNew = (s) => s.look === '13' && s.started && s.shell && s.strip && s.styles >= 3 && !s.bare && !!s.words, isOld = (s) => s.look === 'old' && s.started && !s.shell && s.field;
+const isNew = (s) => s.look === '13' && s.started && s.shell && !s.still && s.strip && s.styles >= 3 && !s.bare && !!s.words, isOld = (s) => s.look === 'old' && s.started && !s.shell && s.field;
 async function run(size, what) {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'look-offline-')), S = await site(what === 'update' || what === 'early' ? path.resolve(before) : dist), after = what === 'update' || what === 'early', says = `${size}, ${{ first: 'first visit', lost: 'first visit', update: 'updated in place', early: 'updated in place and closed soon' }[what]}`;
   const ctx = await browser.launchPersistentContext(profile, { ...SIZES[size], executablePath: opt('--exe') || undefined, headless: true, serviceWorkers: 'allow' });
@@ -54,7 +54,7 @@ async function run(size, what) {
     const page = await ctx.newPage();
     await page.addInitScript(watch, look);
     await page.goto(S.url + query, { waitUntil: 'commit', timeout: 20_000 }).catch(() => {});
-    await page.waitForFunction((l) => (l ? document.querySelector('.look-strip') : document.documentElement.hasAttribute('data-started')), look, { timeout: 15_000 }).catch(() => {});
+    await page.waitForFunction((l) => document.documentElement.hasAttribute(l ? 'data-shell' : 'data-started'), look, { timeout: 15_000 }).catch(() => {});
     await wait(700);
     return page;
   };

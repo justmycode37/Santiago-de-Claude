@@ -4,6 +4,7 @@ import { distM } from '../geo.ts';
 import { nowMs } from '../now.ts';
 import { fmtDist } from '../util.ts';
 import { platformWord } from '../app/live-vehicles.ts';
+import { restsOverMap } from '../app/map13-pace.ts';
 import { PLATFORMS, nearestStops, openBoardById, startPlatforms } from '../app/platforms.ts';
 import { chainIcon, h, kBadge, kBtn, kSaid } from '../app/sheet.ts';
 import { followDeparture } from '../app/vehicle-follow.ts';
@@ -39,6 +40,7 @@ export function departuresOf(host: HTMLElement, wake: () => void) {
     phase = stops.length ? 'shown' : 'noStops';
     draw();
     await Promise.all(stops.map(ask));
+    restsOverMap();
     for (const id of kept.keys()) if (kept.size > 20 && !stops.some((s) => s.id === id)) kept.delete(id);
   }
   async function ask(s: Stop) {

@@ -1,11 +1,32 @@
 // The new look's one rule for slow frames (?look=13): while the map moves, the time from one picture to the next decides how much is drawn.
 // Too many slow ones: one level less at once. A long calm stretch: one level more, but only once a visit, so that nothing comes and goes.
 // Whoever draws in 3D (houses, trees, vehicles, landmarks) takes its share from `level()` or `onLevel()`; see docs/look-13.md.
+import { lookIs13 } from '../shell/look.ts';
 export const LEAST = 3, SLOW_MS = 28, WINDOW = 45, SHARE = 0.3, CALM = 600, PAUSE_MS = 250, BEAT = 1000 / 60, HELD = 34;
+const REST_MS = 1000, LATEST_MS = 10_000;
 /** Of the houses' reach and number at each level. */
 export const HOUSES = [1, 0.75, 0.55, 0.4];
 /** Nobody sees the map: Explore covers all of it, and Now does but on the desktop (`data-page` … of src/shell/frame.ts), until something of the app needs it. */
 export const isCovered = (d: { page?: string; size?: string; busy?: string }) => d.busy === undefined && (d.page === 'explore' || (d.page === 'now' && d.size !== 'desktop'));
+/** Whether what stands on the map in 3D (land, houses, trees, vehicles) is worth asking for: once the map has been seen, or the page over it has what it shows and rests. */
+let wanted = !lookIs13();
+const waiting = new Set<() => void>();
+export const is3dWanted = () => wanted;
+/** Now if so, else as soon as. */
+export const when3dWanted = (fn: () => void) => (wanted ? fn() : void waiting.add(fn));
+function want3d() {
+  if (wanted) return;
+  wanted = true;
+  waiting.forEach((fn) => fn());
+  waiting.clear();
+}
+/** The page over the map has its answers: the map gets ready behind it, so that it is there when it is opened. */
+export const restsOverMap = () => void (wanted || setTimeout(() => (typeof requestIdleCallback === 'function' ? requestIdleCallback(want3d, { timeout: 2000 }) : want3d()), REST_MS));
+if (!wanted) {
+  const d = document.documentElement.dataset, seen = new MutationObserver(() => { if (d.page && !isCovered(d)) (seen.disconnect(), want3d()); });
+  seen.observe(document.documentElement, { attributes: true, attributeFilter: ['data-page', 'data-size', 'data-busy'] });
+  setTimeout(want3d, LATEST_MS); // (no place known, no connection: nothing more comes)
+}
 /** Counts pictures; `frame(ms)` answers whether the level has changed. `beat`: the time from one picture to the next that the screen gives; saving power it is 33 ms, and that is not slow. */
 export function pacer() {
   let level = 0, seen: boolean[] = [], calm = 0, rises = 1;

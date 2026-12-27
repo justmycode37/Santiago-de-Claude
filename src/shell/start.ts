@@ -22,6 +22,7 @@ export function startFrame(run: () => Promise<void> = frame, reload = () => loca
   const tell = (e: unknown) => {
     console.warn('The new look did not start', e);
     const say = failed(e), first = !box;
+    document.querySelector('.look-still')?.remove();
     box ??= h('div', 'start-failure');
     box.setAttribute('role', 'alert');
     const button = kBtn('', null, say.reload ? reload : again, say.button);

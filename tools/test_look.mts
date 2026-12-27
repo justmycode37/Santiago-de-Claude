@@ -8,6 +8,7 @@ import { inlineScript, makeScripts, published } from '../scripts/build.mts';
 import { LOOK_FILES, LOOK_STYLES } from '../src/sw/names.ts';
 import { DEFAULT_LOOK, readLook, vehiclesFor } from '../src/shell/look.ts';
 import { contentLeft, foldsAtFirst, isBusy, pageOf, shownPage, sideOf, sizeOf, spaceOf } from '../src/shell/pages.ts';
+import { stillHtml } from '../src/shell/still.ts';
 import { BESIDE, COLUMN, ICONS, STEP, parts, reaches, share } from '../src/shell/menu-veil.ts';
 import { LEAVE, REST, sideOver } from '../src/shell/side-over.ts';
 import { ROOT, assert, deepEq, eq, finish, group, memStorage, test, testAsync } from './test-util.mts';
@@ -31,7 +32,7 @@ test('with the one line changed back, everyone who never chose has the old look,
   deepEq(readLook('', '13', 'old'), { on: true, search: '' });
   deepEq(readLook('?look=13', null, 'old'), { on: true, keep: '13', search: '' });
 });
-const STYLES = { __LOOK_SHELL__: '"look-shell-0123456789.css"', __LOOK_PAGES__: '"look-pages-0123456789.css"' }, FILES = ['look-shell-0123456789.css', 'look-pages-0123456789.css'];
+const STYLES = { __LOOK_SHELL__: '"look-shell-0123456789.css"', __LOOK_PAGES__: '"look-pages-0123456789.css"', __LOOK_FIRST__: '["chunks/frame-ABCDEFGH.js"]' }, FILES = ['look-shell-0123456789.css', 'look-pages-0123456789.css', 'chunks/frame-ABCDEFGH.js'];
 const code = inlineScript(true, 'src/inline/look.ts', STYLES);
 function open(search: string, storage: ReturnType<typeof memStorage> | null, theme = 'light', more = {}) {
   const added: Record<string, unknown>[] = [], replaced: string[] = [], dataset: Record<string, string> = { theme, ...more }, bar: string[] = [];
@@ -80,9 +81,10 @@ test('its styles are written into the page where they belong, before anything is
       createElement: () => ({ setAttribute() {}, get outerHTML() { return `<link rel="${(this as unknown as { rel: string }).rel}" href="${(this as unknown as { href: string }).href}">`; } }) } });
     return out;
   };
-  deepEq([written('13', 'lookShell'), written('13', 'lookPages')], FILES.map((f) => [`<link rel="stylesheet" href="${f}">`]));
+  deepEq([written('13', 'lookShell'), written('13', 'lookPages')], FILES.slice(0, 2).map((f) => [`<link rel="stylesheet" href="${f}">`]));
   deepEq([written(undefined, 'lookShell'), written(undefined, 'lookPages')], [[], []]);
   const html = read('index.html'), at = (s: string) => { const i = html.indexOf(s); assert(i > 0, s); return i; };
+  assert(at('src/inline/look.ts') < at('rel="stylesheet"') && at('src/inline/look.ts') < at('rel="modulepreload"'), 'the look before the first stylesheet, which its script would wait for');
   assert(at('look-css.ts id="lookShell"') < at('<style>') && at('href="travel.css"') < at('look-css.ts id="lookPages"') && at('look-css.ts id="lookPages"') < at('<body>'), 'the frame before the page\'s own rules, the pages after them');
   const late = fs.readdirSync(path.join(ROOT, 'src/shell')).map((f) => `src/shell/${f}`).concat('src/explore/index.ts').filter((f) => /rel: 'stylesheet'/.test(read(f)));
   deepEq(late, [], 'no part brings its styles after its content');
@@ -93,6 +95,9 @@ test('the release names them by content, and lists for the service worker what a
   eq(styles.length, 2);
   for (const f of styles) assert(listed.includes(f), f);
   for (const f of listed) assert(names.includes(f), `${f} is published`);
+  const look = page.split('<script>').map((x) => x.split('</script>')[0]).find((x) => x.includes('modulepreload') && x.includes('theme-color'))!, first = [...look.matchAll(/chunks\/[\w.-]+\.js/g)].map(([f]) => f);
+  for (const part of ['frame', 'map13', 'engine-rpc']) assert(first.some((f) => f.startsWith(`chunks/${part}-`)), `${part} is asked for as the page is read`);
+  for (const f of first) assert(names.includes(f) && !page.includes(`rel="modulepreload" href="${f}"`), `${f}: published, and only with the new look`);
   for (const part of ['frame', 'map13', 'model-layer']) assert(listed.some((f) => f.startsWith(`chunks/${part}-`)), part);
   const text = (n: string) => String(new TextDecoder().decode(made.find((m) => m.file.startsWith(n))!.content as Uint8Array));
   for (const rule of ['.look-shell', '.look-strip']) assert(text('look-shell-').includes(rule), rule);
@@ -127,6 +132,30 @@ test('shell.css: each rule needs the switch, and the colours are in the first bl
   }
   const rest = css.slice(css.indexOf('--navy:'));
   deepEq([...new Set(rest.match(/#[0-9a-fA-F]{3,8}\b/g))].filter((c) => !['#FFFFFF', '#000'].includes(c)), [], 'white on photos and masks apart, no colour below the blocks');
+});
+
+group('The first picture, before the app runs');
+const RELEASE = String(makeScripts(true, false).find((m) => m.file === 'index.html')!.content), STILL = RELEASE.split('<script>').map((x) => x.split('</script>')[0]).find((x) => x.includes('look-still'))!;
+/** What the script writes into the page: the page's name and size, and the words. */
+function still({ look = '13', language = null as string | null, width = 390, hash = '', search = '', state = null as unknown, sheet = { cssRules: [{}] } as unknown, onboarding = undefined as string | undefined }) {
+  const words = [{ textContent: '' }, { textContent: '' }], dataset: Record<string, string | undefined> = { look, onboarding }, made: string[] = [];
+  const document = { documentElement: { dataset }, querySelectorAll: () => [{ sheet }], currentScript: { insertAdjacentHTML: (_: string, html: string) => made.push(html), previousElementSibling: { querySelector: (q: string) => words[q === 'h1' ? 0 : 1] } } };
+  vm.runInNewContext(STILL, { document, location: { hash, search }, history: { state }, URLSearchParams, localStorage: { getItem: (k: string) => (k === 'app-language' ? language : null) }, matchMedia: (q: string) => ({ matches: width <= parseFloat(q.split(':')[1]) }) });
+  return made.length ? [dataset.page, dataset.size, ...words.map((w) => w.textContent)] : null;
+}
+test('the frame of Now stands in the page as it is read, in the languages the app has itself', () => {
+  deepEq(still({}), ['now', 'phone', 'Now', 'Where to?']);
+  deepEq(still({ width: 820, language: 'de' }), ['now', 'between', 'Jetzt', 'Wohin?']);
+  deepEq(still({ language: 'fr' }), ['now', 'phone', 'Maintenant', 'Où aller\u00a0?']);
+  deepEq(still({ language: 'it' }), ['now', 'phone', 'Adesso', 'Verso dove?']);
+});
+test('it does not where something else comes: the old look, the desktop, a link, the introduction, another language, no styles', () => {
+  for (const other of [{ look: '' }, { width: 1000 }, { hash: '#x' }, { search: '?walk=zurich-hb' }, { state: { layers: { layers: [{ k: 'page' }] } } }, { onboarding: 'first' }, { language: 'es' }, { sheet: null }, { sheet: { cssRules: [] } }])
+    eq(still(other), null, JSON.stringify(other));
+});
+test('nothing in it can be tapped or read out, and the frame takes it away', () => {
+  assert(stillHtml().startsWith('<div class="look-shell look-still" aria-hidden="true" inert>') && !/<button|<a |id=/.test(stillHtml()), 'inert');
+  assert(read('src/shell/frame.ts').includes("querySelector('.look-still')?.remove()"), 'frame.ts');
 });
 
 group('The frame');

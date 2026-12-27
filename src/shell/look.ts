@@ -13,12 +13,14 @@ export function readLook(search: string, saved: string | null, standard = DEFAUL
 let is13: boolean | undefined, lost = false;
 /** (Safari has an empty sheet for one that did not come, Chrome none.) */
 const came = (l: HTMLLinkElement) => { try { return !!l.sheet?.cssRules.length; } catch { return false; } };
+/** The new look's stylesheets are all there. */
+export const stylesCame = () => [...document.querySelectorAll?.<HTMLLinkElement>('link[rel="stylesheet"][href*="look-"]') ?? []].every(came);
 /** Whether the page has the new look. Without its stylesheets (they could not be loaded: src/inline/look-css.ts) it is the old one for this visit, whole, rather than half of the new. */
 export function lookIs13(): boolean {
   if (is13 !== undefined) return is13;
   const root = typeof document === 'undefined' ? undefined : document.documentElement;
   is13 = root?.dataset?.look === LOOK_13;
-  if (is13 && [...document.querySelectorAll?.<HTMLLinkElement>('link[rel="stylesheet"][href*="look-"]') ?? []].some((l) => !came(l))) ((is13 = false), (lost = true), delete root!.dataset.look);
+  if (is13 && !stylesCame()) ((is13 = false), (lost = true), delete root!.dataset.look);
   return is13;
 }
 /** The new look was to be shown, and its files are not there. */
