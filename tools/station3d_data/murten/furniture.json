@@ -1,0 +1,8 @@
+[
+{"kind":"clock","xy":[10.93,22.38],"mounting":"BA-Dach_BE Perondach 1 Murten","level":null,"source":"SBB haltestelle-uhr","source_id":"268142627"},
+{"kind":"clock","xy":[14.95,-3.93],"mounting":"BA-Dach_BE Perrondach 3","level":null,"source":"SBB haltestelle-uhr","source_id":"38855041"},
+{"kind":"clock","xy":[21.01,16.12],"mounting":"BA-Dach_BE Perrondach 2","level":null,"source":"SBB haltestelle-uhr","source_id":"38855033"},
+{"kind":"clock","xy":[-10.93,-8.76],"mounting":"BA-Dach_BE Perrondach 2","level":null,"source":"SBB haltestelle-uhr","source_id":"268142698"},
+{"kind":"ticket_machine","xy":[-2.06,-18.59],"mounting":"BLS","level":null,"source":"SBB billetautomat","source_id":"None"},
+{"kind":"ticket_machine","xy":[1.59,19.97],"mounting":"BLS","level":null,"source":"SBB billetautomat","source_id":"None"}
+]

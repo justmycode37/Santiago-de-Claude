@@ -1,0 +1,8 @@
+[
+{"kind":"clock","xy":[-47.47,6.96],"mounting":"BA-Gebaeude","level":null,"source":"SBB haltestelle-uhr","source_id":"38859698"},
+{"kind":"clock","xy":[-49.83,-6.55],"mounting":"BA-Gebaeude","level":null,"source":"SBB haltestelle-uhr","source_id":"38859694"},
+{"kind":"clock","xy":[14.91,-11.1],"mounting":"BA-Gebaeude","level":null,"source":"SBB haltestelle-uhr","source_id":"38859689"},
+{"kind":"clock","xy":[-34.52,35.57],"mounting":"BA-Gebaeude","level":null,"source":"SBB haltestelle-uhr","source_id":"38859703"},
+{"kind":"clock","xy":[10.97,-24.59],"mounting":"BA-Gebaeude","level":null,"source":"SBB haltestelle-uhr","source_id":"38859684"},
+{"kind":"ticket_machine","xy":[-26.09,21.33],"mounting":"AFA 470","level":null,"source":"SBB billetautomat","source_id":"BLS"}
+]

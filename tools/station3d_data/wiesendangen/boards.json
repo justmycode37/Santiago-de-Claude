@@ -1,0 +1,14 @@
+[
+{"ref":"2","xy":[-56.06,-92.28],"front":"-","back":"A","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 311707385"},
+{"ref":"2","xy":[-32.72,-53.95],"front":"A","back":"B","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 311707356"},
+{"ref":"2","xy":[-9.44,-15.74],"front":"B","back":"C","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 311707379"},
+{"ref":"2","xy":[8.93,17.89],"front":"C","back":"D","mounting":"BA-Dach_BE PD Zwischenperron","hanging":true,"ref_from":"sbb","fid":"fid 311707333"},
+{"ref":"2","xy":[32.29,57.85],"front":"D","back":"E","mounting":"BA-Dach_BE PD Zwischenperron","hanging":true,"ref_from":"sbb","fid":"fid 311707376"},
+{"ref":"2","xy":[54.85,92.44],"front":"E","back":"-","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 311707372"},
+{"ref":"3","xy":[-56.06,-92.28],"front":"-","back":"A","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 311707323"},
+{"ref":"3","xy":[-32.72,-53.95],"front":"A","back":"B","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 311707345"},
+{"ref":"3","xy":[-9.44,-15.74],"front":"B","back":"C","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 311707378"},
+{"ref":"3","xy":[12.04,16.12],"front":"C","back":"D","mounting":"BA-Dach_BE PD Zwischenperron","hanging":true,"ref_from":"sbb","fid":"fid 311707308"},
+{"ref":"3","xy":[35.78,55.29],"front":"D","back":"E","mounting":"BA-Dach_BE PD Zwischenperron","hanging":true,"ref_from":"sbb","fid":"fid 311707349"},
+{"ref":"3","xy":[54.85,92.44],"front":"E","back":"-","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 311707305"}
+]

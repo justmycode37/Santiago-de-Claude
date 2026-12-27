@@ -1,0 +1,16 @@
+[
+{"kind":"clock","xy":[-29.2,20.23],"mounting":"BA-Dach_BE PD zw. Gleis 4/5","level":null,"source":"SBB haltestelle-uhr","source_id":"263840224"},
+{"kind":"clock","xy":[-11.95,51.52],"mounting":null,"level":null,"source":"SBB haltestelle-uhr","source_id":"38851461"},
+{"kind":"clock","xy":[41.22,-8.8],"mounting":"BA-Dach_BE PD zw. Gleis 4/5","level":null,"source":"SBB haltestelle-uhr","source_id":"263840185"},
+{"kind":"clock","xy":[-94.34,-1.43],"mounting":"BA-Dach_BE PD zw. Gleis 4/5","level":null,"source":"SBB haltestelle-uhr","source_id":"196047784"},
+{"kind":"clock","xy":[70.51,-83.04],"mounting":"BA-Gebaeude","level":null,"source":"SBB haltestelle-uhr","source_id":"215689139"},
+{"kind":"clock","xy":[-25.19,36.71],"mounting":"BA-Dach_BE PD zw. Gleis 2/3","level":null,"source":"SBB haltestelle-uhr","source_id":"263840182"},
+{"kind":"clock","xy":[-39.59,-6.38],"mounting":"BA-Dach_BE PD zw. Gleis 4/5","level":null,"source":"SBB haltestelle-uhr","source_id":"196047785"},
+{"kind":"clock","xy":[20.83,-23.59],"mounting":"BA-Dach_BE PD zw. Gleis 6/8","level":null,"source":"SBB haltestelle-uhr","source_id":"196047782"},
+{"kind":"clock","xy":[-92.27,64.21],"mounting":"BA-Dach_BE PD zw. Gleis 4/5","level":null,"source":"SBB haltestelle-uhr","source_id":"263840232"},
+{"kind":"clock","xy":[37.55,11.12],"mounting":"BA-Dach_BE PD zw. Gleis 2/3","level":null,"source":"SBB haltestelle-uhr","source_id":"263840230"},
+{"kind":"clock","xy":[-76.45,-19.42],"mounting":"BA-Dach_BE PD zw. Gleis 6/8","level":null,"source":"SBB haltestelle-uhr","source_id":"196047802"},
+{"kind":"clock","xy":[-83.13,19.94],"mounting":"BA-Gebaeude","level":null,"source":"SBB haltestelle-uhr","source_id":"38861361"},
+{"kind":"ticket_machine","xy":[-26.64,13.28],"mounting":"BATS","level":null,"source":"SBB billetautomat","source_id":"None"},
+{"kind":"ticket_machine","xy":[-64.35,35.52],"mounting":"BATS","level":null,"source":"SBB billetautomat","source_id":"None"}
+]

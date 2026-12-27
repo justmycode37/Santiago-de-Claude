@@ -1,0 +1,19 @@
+[
+{"ref":"1","xy":[-35.48,-95.17],"front":"A","back":"A","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 199715998"},
+{"ref":"1","xy":[13.9,29.56],"front":"B","back":"B","mounting":"BA-Dach_BE Hausperrondach","hanging":true,"ref_from":"sbb","fid":"fid 35475640"},
+{"ref":"1","xy":[42.57,112.72],"front":"C","back":"C","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 199716083"},
+{"ref":"2","xy":[-22.94,-100.33],"front":"A","back":"A","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 199716060"},
+{"ref":"2","xy":[-1.95,-47.18],"front":"A","back":"A","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 199715945"},
+{"ref":"2","xy":[23.07,26.49],"front":"B","back":"B","mounting":"BA-Dach_BE PD Zwischenperron 2","hanging":true,"ref_from":"sbb","fid":"fid 199715981"},
+{"ref":"2","xy":[55.99,107.83],"front":"C","back":"C","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 199716065"},
+{"ref":"3","xy":[-22.94,-100.33],"front":"A","back":"A","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 199715953"},
+{"ref":"3","xy":[-1.95,-47.18],"front":"A","back":"A","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 199715964"},
+{"ref":"3","xy":[27.62,24.9],"front":"B","back":"B","mounting":"BA-Dach_BE PD Zwischenperron 2","hanging":true,"ref_from":"sbb","fid":"fid 199716098"},
+{"ref":"3","xy":[55.99,107.83],"front":"C","back":"C","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 199715951"},
+{"ref":"5","xy":[15.28,-53.55],"front":"A","back":"A","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 199716037"},
+{"ref":"5","xy":[40.3,19.52],"front":"B","back":"B","mounting":"BA-Dach_BE PD Zwischenperron 3","hanging":true,"ref_from":"sbb","fid":"fid 199716126"},
+{"ref":"5","xy":[73.34,101.43],"front":"C","back":"C","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 199716107"},
+{"ref":"6","xy":[15.28,-53.55],"front":"A","back":"A","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 199715924"},
+{"ref":"6","xy":[45.19,17.79],"front":"B","back":"B","mounting":"BA-Dach_BE PD Zwischenperron 3","hanging":true,"ref_from":"sbb","fid":"fid 199716116"},
+{"ref":"6","xy":[73.34,101.43],"front":"C","back":"C","mounting":"BA-Ausruestungsstaender Kippstander","hanging":false,"ref_from":"sbb","fid":"fid 199715990"}
+]

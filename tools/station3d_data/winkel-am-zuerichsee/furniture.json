@@ -1,0 +1,5 @@
+[
+{"kind":"clock","xy":[0.13,16.26],"mounting":"BA-Ausruestungsstaender Kombistander","level":null,"source":"SBB haltestelle-uhr","source_id":"38853672"},
+{"kind":"clock","xy":[-11.27,13.29],"mounting":"BA-Ausruestungsstaender Kombistander","level":null,"source":"SBB haltestelle-uhr","source_id":"38853667"},
+{"kind":"ticket_machine","xy":[-16.41,17.16],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"03111253"}
+]

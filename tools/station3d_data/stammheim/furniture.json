@@ -1,0 +1,6 @@
+[
+{"kind":"clock","xy":[-6.13,-28.48],"mounting":"BA-Ausruestungsstaender Kippstander","level":null,"source":"SBB haltestelle-uhr","source_id":"214138199"},
+{"kind":"clock","xy":[9.69,-26.65],"mounting":"BA-Ausruestungsstaender Kippstander","level":null,"source":"SBB haltestelle-uhr","source_id":"214138183"},
+{"kind":"clock","xy":[25.66,-45.08],"mounting":"BA-Dach_BE Uberdachung Aufgang","level":null,"source":"SBB haltestelle-uhr","source_id":"214138187"},
+{"kind":"ticket_machine","xy":[24.3,-60.97],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"06024253"}
+]
