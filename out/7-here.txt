@@ -1,6 +1,13 @@
-1 and 6 views, 1 compared
-{'not at rest 0': 0, 'not at rest 1': 1, 'views': 1, 'land': 45, 'cells': 1, 'houses': 1, 'stops': 1, 'stops in the picture': 1, 'stops version 14 lacks itself': 0, 'stations': 15, 'landmarks': 21, "places on the ground's pages": 153, 'beams': 0, 'masts': 37, 'bridges': 2, 'spans': 9120, 'mouths': 0, 'groves': 1, 'trees': 11742, 'names': 0, 'steps': 0, 'stoppieces': 2}
-until at rest: median 3557 ms, 9 of 10 within 3557 ms
-until at rest: median 90004 ms, 9 of 10 within 90004 ms
-houses reach out of their cell: median 16 m, 95 of 100 79 m, 99 of 100 116 m, most [(64, '11/1184/1269'), (74, '11/1179/1276'), (75, '11/1184/1271'), (79, '11/1181/1277'), (92, '11/1185/1270'), (116, '11/1184/1270')] 58 cells; highest box 100.80000305175781
-NOTHING MISSING
+17 and 6 views, 5 compared
+{'not at rest 0': 0, 'not at rest 1': 2, 'views': 5, 'land': 225, 'cells': 3, 'houses': 9, 'stops': 9, 'stops in the picture': 13, 'stops version 14 lacks itself': 4, 'stations': 112, 'landmarks': 152, "places on the ground's pages": 765, 'beams': 0, 'masts': 39, 'bridges': 13, 'spans': 42289, 'mouths': 1, 'groves': 8, 'trees': 128338, 'names': 2, 'steps': 0, 'stoppieces': 5}
+until at rest: median 3474 ms, 9 of 10 within 3941 ms
+until at rest: median 4833 ms, 9 of 10 within 90039 ms
+houses reach out of their cell: median 16 m, 95 of 100 62 m, 99 of 100 112 m, most [(98, '11/634/1165'), (98, '11/1327/1610'), (112, '11/1328/1611'), (116, '11/1184/1270'), (116, '11/1327/1611'), (153, '11/630/1168')] 348 cells; highest box 101.5999984741211
+
+
+fewer bridges: 1 in 1 views
+    shot-Zurich-Bellevue,47.366558,8.545353,20.0,45.0,0.0 5.0 4.0
+
+fewer spans: 2 in 2 views
+    shot-Zurich-Bahnhofplatz,47.37749,8.542071,20.0,45.0,180.0 14054.0 12782.0
+    shot-Basel-Barfuesserplatz,47.555496,7.586941,20.0,45.0,0.0 11543.0 10608.0
