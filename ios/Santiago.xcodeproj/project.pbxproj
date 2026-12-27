@@ -126,6 +126,7 @@
 				TripActivity.swift,
 				Views/BoardViews.swift,
 				Views/SavedPlacesViews.swift,
+				Views/TripViews.swift,
 			);
 			target = B8B2227EB0A7AD0558A2146C /* SantiagoShare */;
 		};

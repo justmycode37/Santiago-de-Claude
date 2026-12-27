@@ -83,7 +83,9 @@ page's solid colour is there instead.
 - At the bottom, floating: **New trip** (the one filled capsule) and on one piece of glass search, light or dark, settings (a clear gear)
 
 The switch shows what a tap switches **to**: a sun while the app is dark, a moon while it is light. The symbol turns into the other, the whole app fades over and the menu
-stays open. It only changes the setting; `WindowLook` puts that on the window, whoever changed it. Held: Light, Dark, Same as the iPhone. VoiceOver: "Switch to light", "Switch to dark".
+stays open. It only changes the setting; `WindowLook` puts that on the window, whoever changed it. Held: Light, Dark, Same as the iPhone. VoiceOver: "Switch to light", "Switch to dark". In the background the look is held:
+iOS takes the app switcher's pictures there in light and in dark, and every page would be laid out anew for them on the main thread (with a trip followed 2.9 s of work, held 1.7 s,
+measured in the simulator). Should the iPhone change its look meanwhile, the app has it as soon as it is opened.
 
 A tap beside it, a swipe back or choosing something closes it. VoiceOver: a page of its own with "Close"; Reduce Motion: it fades; Reduce Transparency: a plain ground.
 Right to left everything is mirrored, the swipe too.

@@ -41,6 +41,7 @@ struct MapPage: View {
             // (not on the way: a trip goes through one tunnel after the other)
             .onChange(of: app.map.picturesMissed) { if !tracking.isTracking { app.journeys.say(String(localized: "The satellite view could not be loaded."), nil) } }
             .onAppear(perform: addLayers)
+            .modifier(MovedPinQuestion(isInSheet: false))
     }
 
     /// What the sheet, or the strip and the tabs, and the top of the screen cover, with room above for the map's credit. Pulled all the way up the
@@ -66,7 +67,7 @@ struct MapPage: View {
         guard app.map.layers.isEmpty else { return }
         if let stops = app.stops as? StopStore { app.map.add(StopsMapLayer(app: app, store: stops)) }
         outdoors.addLayers(app)
-        app.map.add(JourneyMapLayer(app: app, tracking: tracking))
+        app.map.add(JourneyMapLayer(app: app, tracking: tracking, search: search))
         app.map.add(PlacesMapLayer(app: app, places: places, events: events))
         app.map.add(VehicleLayer(source: live))
         app.map.add(SearchPinsLayer(store: search, map: app.map))

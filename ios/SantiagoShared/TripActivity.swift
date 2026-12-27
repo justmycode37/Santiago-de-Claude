@@ -11,6 +11,7 @@ nonisolated struct TripActivityAttributes: ActivityAttributes {
 @MainActor enum TripActivityActions {
     static var end: (() async -> Void)?
     static var next: (() async -> Void)?
+    static var findWay: (() async -> Void)?
 }
 
 /// "End": the journey is followed no more.
@@ -31,6 +32,18 @@ struct NextStepIntent: LiveActivityIntent {
     init() {}
     func perform() async throws -> some IntentResult {
         await TripActivityActions.next?()
+        return .result()
+    }
+}
+
+/// "Find another way", where the trip no longer works: in the app, from where they are.
+struct FindWayIntent: LiveActivityIntent {
+    static let title: LocalizedStringResource = "Find another way"
+    static let isDiscoverable = false
+    static let supportedModes: IntentModes = .foreground
+    init() {}
+    func perform() async throws -> some IntentResult {
+        await TripActivityActions.findWay?()
         return .result()
     }
 }
