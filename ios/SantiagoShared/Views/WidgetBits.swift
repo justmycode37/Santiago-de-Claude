@@ -48,9 +48,9 @@ struct FittedName: View {
     var isOneLine = false
 
     var body: some View {
-        let sizes = [1, 0.88, 0.77], stop = isOneLine ? name.firstIndex(of: ",").map { name[name.index(after: $0)...].trimmingCharacters(in: .whitespaces) } : nil
+        let stop = isOneLine ? name.firstIndex(of: ",").map { name[name.index(after: $0)...].trimmingCharacters(in: .whitespaces) } : nil
         ViewThatFits(in: .horizontal) {
-            ForEach(tries(sizes.map { (name, $0) } + (stop.map { s in s.isEmpty ? [] : sizes.map { (s, $0) } } ?? []) + (isOneLine ? [] : halved(name).map { s in [0.72, 0.64].map { (s, $0) } } ?? []))) { t in
+            ForEach(tries(ways(stop))) { t in
                 text(t.text, size * t.size).fixedSize()
             }
             if isOneLine { text(stop ?? name, size * 0.77).lineLimit(1).minimumScaleFactor(0.7) } else { text(name, size * 0.72).lineLimit(2).minimumScaleFactor(0.6).fixedSize(horizontal: false, vertical: true) }
@@ -58,6 +58,14 @@ struct FittedName: View {
         .multilineTextAlignment(.leading)
         .lineSpacing(-1)
         .accessibilityLabel(Text(verbatim: name))
+    }
+    /// What is tried, the best first: the name, without its town, on two lines. (Step by step: as one expression it is too much for Xcode 27.2.)
+    private func ways(_ stop: String?) -> [(String, CGFloat)] {
+        let sizes: [CGFloat] = [1, 0.88, 0.77]
+        var out: [(String, CGFloat)] = sizes.map { (name, $0) }
+        if let stop, !stop.isEmpty { out += sizes.map { (stop, $0) } }
+        if !isOneLine, let two = halved(name) { out += [(two, 0.72), (two, 0.64)] }
+        return out
     }
     private func text(_ s: String, _ size: CGFloat) -> some View { Text(verbatim: s).font(.system(size: size, weight: .bold)) }
 }
