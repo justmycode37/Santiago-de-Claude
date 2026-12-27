@@ -9,7 +9,7 @@ import Testing
 @MainActor struct ShoreTests {
     // MARK: The file
 
-    /// A place: longitude and latitude in quarters of a millionth of a degree, level and height in 5 cm, land in quarters and water in halves of a metre.
+    /// A place: longitude and latitude in halves of a millionth of a degree, level and height in 5 cm, land and water in halves of a metre.
     typealias Row = [Int]
     /// As `shore_file.pack` writes it.
     private nonisolated static func file(_ walls: [(isClosed: Bool, rows: [Row])], version: UInt32 = 1) throws -> Data {
@@ -25,14 +25,14 @@ import Testing
         return Data("SNSH".utf8) + four(Int(version)) + four(raw.count) + (try (raw as NSData).compressed(using: .zlib) as Data)
     }
     private static let some: [(isClosed: Bool, rows: [Row])] = [
-        (false, [[34_160_000, 189_480_000, 8120, 40, 12, 4], [34_160_400, 189_480_100, 8121, 42, 10, 6], [34_160_900, 189_480_050, 8122, 44, 8, 8]]),
-        (true, [[34_170_000, 189_490_000, 8120, 20, 4, 2], [34_170_400, 189_490_000, 8120, 20, 4, 2], [34_170_400, 189_490_300, 8120, 20, 4, 2], [34_170_000, 189_490_000, 8120, 20, 4, 2]])]
+        (false, [[17_080_000, 94_740_000, 8120, 40, 6, 4], [17_080_200, 94_740_050, 8121, 42, 5, 6], [17_080_450, 94_740_025, 8122, 44, 4, 8]]),
+        (true, [[17_085_000, 94_745_000, 8120, 20, 2, 2], [17_085_200, 94_745_000, 8120, 20, 2, 2], [17_085_200, 94_745_150, 8120, 20, 2, 2], [17_085_000, 94_745_000, 8120, 20, 2, 2]])]
 
     @Test func theFileIsRead() throws {
         let f = try #require(ShoreFile(Self.file(Self.some)))
         #expect(f.walls.count == 2 && f.points.count == 7 && f.walls.map(\.points) == [0..<3, 3..<7] && f.walls.map(\.isClosed) == [false, true])
         let p = f.points[1]
-        #expect(p.at == SIMD2(34_160_400, 189_480_100) && abs(p.level - 406.05) < 1e-3 && abs(p.high - 2.1) < 1e-4 && p.land == 2.5 && p.water == 3)
+        #expect(p.at == SIMD2(17_080_200, 94_740_050) && abs(p.level - 406.05) < 1e-3 && abs(p.high - 2.1) < 1e-4 && p.land == 2.5 && p.water == 3)
         let other = try #require(ShoreFile(Self.file([Self.some[0]])))
         #expect(other.fingerprint != f.fingerprint)
     }
@@ -220,7 +220,7 @@ import Testing
 
     // MARK: Found
 
-    private static func rows(_ p: [SIMD2<Double>]) -> [Row] { p.map { let c = frame.place($0); return [Int((c.longitude * 4e6).rounded()), Int((c.latitude * 4e6).rounded()), 8120, 40, 16, 10] } }
+    private static func rows(_ p: [SIMD2<Double>]) -> [Row] { p.map { let c = frame.place($0); return [Int((c.longitude * ShoreFile.unit).rounded()), Int((c.latitude * ShoreFile.unit).rounded()), 8120, 40, 8, 10] } }
 
     @Test func aTileFindsItsQuays() throws {
         // A long one with many points, an island in the tile, and one far away.
@@ -257,7 +257,7 @@ import Testing
         let index = try #require(ShoreIndex.app), file = index.file
         #expect(file.walls.count > 1000 && file.fingerprint == ShoreFile.appFingerprint)
         for w in file.walls.enumerated().filter({ $0.offset % 97 == 0 }).map(\.element) {
-            let p = file.points[w.points.lowerBound], c = CLLocationCoordinate2D(latitude: Double(p.at.y) / 4e6, longitude: Double(p.at.x) / 4e6), at = SIMD2(LocalFrame.x(c.longitude), LocalFrame.y(c.latitude))
+            let p = file.points[w.points.lowerBound], c = CLLocationCoordinate2D(latitude: Double(p.at.y) / ShoreFile.unit, longitude: Double(p.at.x) / ShoreFile.unit), at = SIMD2(LocalFrame.x(c.longitude), LocalFrame.y(c.latitude))
             #expect(index.lines(in: LandGrid.rect(LandGrid.key(17, c)), level: 17).contains { $0.points.contains { simd_distance($0.at, at) < 1e-12 } })
         }
     }

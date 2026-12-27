@@ -7,16 +7,16 @@ import simd
 nonisolated struct ShoreFile: Sendable {
     /// A place on the painted edge, 16 bytes: there are some hundred thousand of them.
     struct Point: BitwiseCopyable, Sendable {
-        /// Quarters of a millionth of a degree, east and north.
+        /// `ShoreFile.unit` of them are a degree, east and north.
         var at: SIMD2<Int32>
         /// Metres above the sea of the water.
         var level: Float
-        /// As in the file: 5 cm, quarters and halves of a metre.
+        /// As in the file: 5 cm, and halves of a metre.
         fileprivate var up: UInt16 = 0, behind: UInt8 = 0, before: UInt8 = 0
         /// Metres from there up to the land behind the wall.
         var high: Float { Float(up) / 20 }
         /// Metres up to which the land behind the edge is put right, and the water before it.
-        var land: Float { Float(behind) / 4 }
+        var land: Float { Float(behind) / 2 }
         var water: Float { Float(before) / 2 }
     }
     /// The land is on its right.
@@ -25,6 +25,8 @@ nonisolated struct ShoreFile: Sendable {
         /// It goes round an island, or round a basin.
         var isClosed: Bool
     }
+    /// So many steps of a place are a degree: one is some 5 cm.
+    static let unit = 2e6
     private(set) var walls: [Wall] = [], points: [Point] = []
     /// Another number for another file: what was made with it is made again.
     let fingerprint: UInt64
@@ -83,11 +85,11 @@ nonisolated struct ShoreFile: Sendable {
             }
         }
         // (a damaged file may well unpack: what no quay can have is not calculated with)
-        steps { i, v in guard (23_000_000...43_000_000).contains(v) else { return false }; points[i].at.x = Int32(v); return true }
-        steps { i, v in guard (182_000_000...192_000_000).contains(v) else { return false }; points[i].at.y = Int32(v); return true }
+        steps { i, v in guard (11_500_000...21_500_000).contains(v) else { return false }; points[i].at.x = Int32(v); return true }
+        steps { i, v in guard (91_000_000...96_000_000).contains(v) else { return false }; points[i].at.y = Int32(v); return true }
         steps { i, v in points[i].level = Float(v) / 20; return (2000...94_000).contains(v) }
         steps { i, v in guard (4...600).contains(v) else { return false }; points[i].up = UInt16(v); return true }
-        steps { i, v in guard (1...24).contains(v) else { return false }; points[i].behind = UInt8(v); return true }
+        steps { i, v in guard (1...12).contains(v) else { return false }; points[i].behind = UInt8(v); return true }
         steps { i, v in guard (1...16).contains(v) else { return false }; points[i].before = UInt8(v); return true }
         guard isWhole, at == all.count else { return false }
         return walls.allSatisfy { w in w.points.dropLast().allSatisfy { points[$0].at != points[$0 + 1].at } }
@@ -135,7 +137,7 @@ nonisolated struct ShoreIndex: Sendable {
             while i < w.points.upperBound - 1 {
                 let j = min(i + Self.together, w.points.upperBound - 1), p = file.points[i...j]
                 let west = p.map(\.at.x).min()!, east = p.map(\.at.x).max()!, south = p.map(\.at.y).min()!, north = p.map(\.at.y).max()!
-                let rect = MercatorRect(west: LocalFrame.x(Double(west) / 4e6), north: LocalFrame.y(Double(north) / 4e6), east: LocalFrame.x(Double(east) / 4e6), south: LocalFrame.y(Double(south) / 4e6))
+                let rect = MercatorRect(west: LocalFrame.x(Double(west) / ShoreFile.unit), north: LocalFrame.y(Double(north) / ShoreFile.unit), east: LocalFrame.x(Double(east) / ShoreFile.unit), south: LocalFrame.y(Double(south) / ShoreFile.unit))
                 pieces.append(Piece(wall: Int32(n), from: Int32(i), to: Int32(j), rect: rect))
                 for k in Self.squares(rect) { cells[k, default: []].append(Int32(pieces.count - 1)) }
                 i = j
@@ -171,7 +173,7 @@ nonisolated struct ShoreIndex: Sendable {
             }
             let points = some.map { i in
                 let p = file.points[i]
-                return ShoreLine.Point(at: SIMD2(LocalFrame.x(Double(p.at.x) / 4e6), LocalFrame.y(Double(p.at.y) / 4e6)), level: Double(p.level), high: Double(p.high), land: Double(p.land), water: Double(p.water))
+                return ShoreLine.Point(at: SIMD2(LocalFrame.x(Double(p.at.x) / ShoreFile.unit), LocalFrame.y(Double(p.at.y) / ShoreFile.unit)), level: Double(p.level), high: Double(p.high), land: Double(p.land), water: Double(p.water))
             }
             let isFirst = range.lowerBound == wall.points.lowerBound, isLast = range.upperBound == wall.points.upperBound - 1
             // (round an island the last piece goes on into the first)
@@ -186,7 +188,7 @@ nonisolated struct ShoreIndex: Sendable {
 
     /// The points between two that are needed, for the line to stay where it is to within `most` metres, and as high to within twice that; and the last one.
     private func simplify(_ a: Int, _ b: Int, _ most: Double, _ out: inout [Int]) {
-        let p = file.points[a], q = file.points[b], east = cos(Double(p.at.y) / 4e6 * .pi / 180) * LocalFrame.equatorM / 360 / 4e6, north = LocalFrame.equatorM / 360 / 4e6
+        let p = file.points[a], q = file.points[b], east = cos(Double(p.at.y) / ShoreFile.unit * .pi / 180) * LocalFrame.equatorM / 360 / ShoreFile.unit, north = LocalFrame.equatorM / 360 / ShoreFile.unit
         func from(_ i: Int) -> SIMD2<Double> { SIMD2(Double(file.points[i].at.x - p.at.x) * east, Double(file.points[i].at.y - p.at.y) * north) }
         let way = from(b), long = max(1e-6, simd_length_squared(way))
         var worst = (off: most, i: -1)

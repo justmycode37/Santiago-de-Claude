@@ -73,9 +73,9 @@ if words[0] == "count" {
         let k = LandGrid.key(level, CLLocationCoordinate2D(latitude: atan(sinh(.pi * (1 - 2 * p.y))) * 180 / .pi, longitude: p.x * 360 - 180))
         return all[k].flatMap { (new ? $0.new : $0.old).spot(mercator: p.x, p.y).map { Double($0.height) } }
     }
-    var off: [Double: ([Double], [Double])] = [:], spots: [(Double, Double, Double, String)] = []
+    var off: [Double: ([Double], [Double])] = [:], spots: [(Double, Double, Double, String, SIMD2<Double>, SIMD2<Double>)] = []
     for w in shores.file.walls {
-        let p = shores.file.points[w.points].map { (at: SIMD2(LocalFrame.x(Double($0.at.x) / 4e6), LocalFrame.y(Double($0.at.y) / 4e6)), v: $0) }
+        let p = shores.file.points[w.points].map { (at: SIMD2(LocalFrame.x(Double($0.at.x) / ShoreFile.unit), LocalFrame.y(Double($0.at.y) / ShoreFile.unit)), v: $0) }
         var from = 0.0
         let long = zip(p, p.dropFirst()).map { a, b in simd_distance(a.at, b.at) * LocalFrame.equatorM / cosh(.pi * (1 - 2 * a.at.y)) }, whole = long.reduce(0, +)
         for i in 0..<p.count - 1 {
@@ -88,7 +88,7 @@ if words[0] == "count" {
                     let q = m + right * away * metre, want = away < 0 ? level : level + high
                     guard let a = height(q, false), let b = height(q, true) else { continue }
                     off[away, default: ([], [])].0.append(a - want); off[away]!.1.append(b - want)
-                    if abs(away) == 0.4 || away == -0.3 { let c = LocalFrame(CLLocationCoordinate2D(latitude: 0, longitude: 0)).place(SIMD2(q.x - LocalFrame.x(0), LocalFrame.y(0) - q.y) * LocalFrame.equatorM); spots.append((abs(b - want), a - want, b - want, "\(String(format: "%.5f, %.5f", c.latitude, c.longitude)) at \(away)")) }
+                    if abs(away) == 0.4 || away == -0.3 { let c = LocalFrame(CLLocationCoordinate2D(latitude: 0, longitude: 0)).place(SIMD2(q.x - LocalFrame.x(0), LocalFrame.y(0) - q.y) * LocalFrame.equatorM); spots.append((abs(b - want), a - want, b - want, "\(String(format: "%.5f, %.5f", c.latitude, c.longitude)) at \(away)", m, right * metre)) }
                 }
             }
         }
@@ -99,6 +99,24 @@ if words[0] == "count" {
         print("  \(f(away, 1)): \(v.0.count) places; \(away < 0 ? "too high" : "too low") by 0.3 m: \(part(v.0, 0.3)) → \(part(v.1, 0.3)), by 0.8 m: \(part(v.0, 0.8)) → \(part(v.1, 0.8))")
     }
     print("worst after"); for s in spots.sorted(by: { $0.0 > $1.0 }).prefix(12) { print("  \(s.3): \(f(s.1)) → \(f(s.2))") }
+    // What lies there: right across the worst, half a metre a step, and the lines near it as this level has them.
+    var shown: [SIMD2<Double>] = []
+    for s in spots.sorted(by: { $0.0 > $1.0 }) where s.0 > 0.5 && shown.count < 8 {
+        let metre = simd_length(s.5)
+        if shown.contains(where: { simd_distance($0, s.4) < metre * 30 }) { continue }
+        shown.append(s.4)
+        let k = LandGrid.key(level, CLLocationCoordinate2D(latitude: atan(sinh(.pi * (1 - 2 * s.4.y))) * 180 / .pi, longitude: s.4.x * 360 - 180))
+        print("  \(s.3), tile \(k.x) \(k.y)")
+        for new in [false, true] {
+            var row = new ? "    after " : "    before"
+            for i in -8...8 { row += " " + (height(s.4 + s.5 * (Double(i) / 2), new).map { f($0, 1) } ?? "-") }
+            print(row)
+        }
+        for l in shores.lines(in: LandGrid.rect(k), level: level) { for i in 0..<l.points.count - 1 {
+            let p = l.points[i], q = l.points[i + 1], a = (p.at - s.4) / metre, b = (q.at - s.4) / metre, d = b - a, t = max(0, min(1, -simd_dot(a, d) / simd_length_squared(d))), away = simd_length(a + d * t)
+            if away < 6 { print("    line \(i) of \(l.points.count): \(f(a.x)) \(f(a.y)) → \(f(b.x)) \(f(b.y)), \(f(away)) away; level \(f(p.level)) high \(f(p.high)) \(f(q.high)) land \(f(p.land)) \(f(q.land))") }
+        } }
+    }
     if words.count > 3 {
         // Where bridges come to the land.
         var moved: [(Double, String)] = [], n = 0, better = 0, worse: [(Double, String)] = []

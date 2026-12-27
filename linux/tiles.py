@@ -8,7 +8,7 @@ at=lambda lon,lat:(int((lon+180)/180*n),int((lat+90)/180*n))
 if what=='walls':
     r=float(arg)
     for _,p in shore_file.read(pathlib.Path('data/shores.bin').read_bytes()):
-        lon,lat=p[:,0]/4e6,p[:,1]/4e6
+        lon,lat=p[:,0]/2e6,p[:,1]/2e6
         if not any(((abs(lat-a)*111200<r)&(abs(lon-o)*76000<r)).any() for a,o in C): continue
         for i in range(len(p)-1):
             for t in np.linspace(0,1,8): keys.add(at(lon[i]+(lon[i+1]-lon[i])*t,lat[i]+(lat[i+1]-lat[i])*t))
@@ -20,7 +20,7 @@ if what=='trees':
     import urllib.request,time
     W,S,E,N=0.10395173048091878,0.799669540091651,0.18307746929678748,0.83441919811829; day=arg; keys=set()
     for _,p in shore_file.read(pathlib.Path('data/shores.bin').read_bytes()):
-        lon,lat=p[:,0]/4e6,p[:,1]/4e6
+        lon,lat=p[:,0]/2e6,p[:,1]/2e6
         if any(((abs(lat-a)*111200<600)&(abs(lon-o)*76000<600)).any() for a,o in C): keys|={(int((math.radians(x)-W)/(E-W)*1024),int((math.radians(y)-S)/(N-S)*1024)) for x,y in zip(lon,lat)}
     pathlib.Path(folder).mkdir(exist_ok=True); size=0
     for x,y in sorted(keys):
