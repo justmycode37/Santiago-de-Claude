@@ -1,4 +1,4 @@
-name: Shores (a trial: the count and the file)
+name: Shores trial
 on:
   push:
     branches: [ios3/shores-try]
