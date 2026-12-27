@@ -14,7 +14,6 @@ struct ViaStays: View {
             Section {
                 ForEach(vias.rows) { v in
                     stay(at: v.i, Text(verbatim: v.via.place.title))
-                        .accessibilityLabel(Text(verbatim: v.via.place.title))
                         .accessibilityHint("Minimum stay at the via stop")
                         .accessibilityActions {
                             if v.i > 0 { Button("Move the via stop up") { edit { $0.move(at: v.i, to: v.i - 1) } } }

@@ -63,7 +63,7 @@ struct VehicleCardScreen: View {
         let layout = isLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 10))
         return layout {
             if let line = vehicle?.line ?? trip?.line { LineBadge(ShownLine(line, to: headsign)).font(.title3) }
-            Text(verbatim: headsign).font(.title2.bold()).lineLimit(isLarge ? 4 : 2).minimumScaleFactor(0.8).dynamicTypeSize(...DynamicTypeSize.accessibility2)
+            Text(verbatim: headsign).font(.title2.bold()).lineLimit(isLarge ? 4 : 2).minimumScaleFactor(0.8).dynamicTypeSize(...DynamicTypeSize.accessibility2).fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)

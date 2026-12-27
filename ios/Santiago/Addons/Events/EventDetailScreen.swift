@@ -60,7 +60,7 @@ struct EventDetailScreen: View {
 
     private func actions(_ event: CommunityEvent) -> some View {
         let over = event.isOver(at: AppClock.now)
-        return FootBar(title: over ? nil : finding != nil ? "Finding your current location…" : "Journey", isBusy: finding != nil) { showJourney(event) } others: {
+        return FootBar(title: over ? nil : finding != nil ? "Finding your current location…" : "Journey", stacks: true, isBusy: finding != nil) { showJourney(event) } others: {
             if !over, event.start != nil { RoundGlassButton("calendar.badge.plus", label: "Calendar") { addingToCalendar = true } }
             if let url = event.link {
                 ShareLink(item: url, subject: Text(verbatim: event.title), message: Text(verbatim: "\(event.title), \(event.whenLine)")) {

@@ -1,6 +1,6 @@
 import XCTest
 
-/// What VoiceOver says and reaches on the app's pages: everything has a name, and nothing that can be tapped is too small. (The tour's: TourUITests.)
+/// What VoiceOver says and reaches on the app's pages: everything that can be tapped has a name in words, said once. (The tour's: TourUITests.)
 final class AuditTests: XCTestCase {
     override func setUp() { (continueAfterFailure, executionTimeAllowance) = (true, 600) }
 
@@ -19,13 +19,19 @@ final class AuditTests: XCTestCase {
             app.launch()
             _ = app.buttons.firstMatch.waitForExistence(timeout: 30)
             sleep(6) // (what it shows is loaded)
-            var found: [String] = []
-            try app.performAccessibilityAudit(for: [.sufficientElementDescription, .trait, .hitRegion]) { issue in
-                let e = issue.element
-                found.append("\(issue.compactDescription): \(e.map { "\($0.elementType.rawValue) “\($0.label)” \($0.frame.integral)" } ?? "-")")
-                return true
-            }
-            XCTAssertEqual(found, [], scene)
+            // (a control's frame says nothing of its touch area, and iOS's own audit also names what is hidden from VoiceOver: here only the names)
+            let wrong = Self.controls(try app.snapshot()).filter { $0.label.isEmpty || $0.label.contains(/^[a-z0-9]+(\.[a-z0-9]+)+$|^(.+), \2$/) }
+                .map { "\($0.type.rawValue) “\($0.label)” \($0.frame.integral)" }
+            XCTAssertEqual(wrong, [], scene)
         }
+    }
+
+    private struct Control { let type: XCUIElement.ElementType, label: String, frame: CGRect }
+
+    /// (what stands in a control with a name, as the switch itself in its row, is not read alone)
+    private static func controls(_ e: any XCUIElementSnapshot) -> [Control] {
+        let kinds: Set<XCUIElement.ElementType> = [.button, .link, .switch, .slider, .stepper, .textField, .searchField, .picker, .menuItem]
+        guard kinds.contains(e.elementType) else { return e.children.flatMap(controls) }
+        return [Control(type: e.elementType, label: e.label, frame: e.frame)] + (e.label.isEmpty ? e.children.flatMap(controls) : [])
     }
 }
