@@ -332,28 +332,7 @@
         }
       }
     },
-    "Home, Work and the places you starred. A tap plans the trip there.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zuhause, Arbeit und die Orte mit Stern. Antippen plant die Fahrt dorthin."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Domicile, Travail et les lieux avec une étoile. Un toucher planifie le trajet."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Casa, Lavoro e i luoghi con la stella. Un tocco pianifica il viaggio."
-          }
-        }
-      }
-    },
+    "Home, Work and the places you starred. A tap plans the trip there.": {},
     "New departures": {
       "localizations": {
         "de": {

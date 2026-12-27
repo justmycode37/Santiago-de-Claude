@@ -89,6 +89,8 @@ final class TrackingStore {
     /// Counts the journeys followed, also those planned on from another: an answer for the one before is not for this one.
     @ObservationIgnored private var round = 0
     @ObservationIgnored private let defaults: UserDefaults
+    /// The followed trip as it changes, for the widget "Next trip" (`OutsideJourneys`); nil: none is any more.
+    @ObservationIgnored var tellOutside: (JourneyTimeline?) -> Void = { _ in }
     /// The followed journey as it is kept on the device; from its start on, for the sheet may be on another trip later.
     @ObservationIgnored private var kept: KeptTrip?
     /// What of the journey was last kept: it is kept again as soon as something of that is another.
@@ -338,6 +340,7 @@ final class TrackingStore {
     /// It is over for them: its alarms too.
     func forget() {
         guard !isTracking else { return }
+        tellOutside(nil)
         KeptTrip.forget(defaults)
         (leftOff, isGone, isResuming, isHearing, wantsAnotherWay) = (nil, false, false, false, false)
         reminders.run(reminders.rules.stop())
@@ -348,6 +351,7 @@ final class TrackingStore {
     func stop() {
         guard journeyID != nil else { return }
         activity.end(hasArrived: arrivedAt != nil, tripEnd: trip?.end ?? 0, now: now)
+        tellOutside(nil)
         session += 1
         loop?.cancel()
         tasks.cancelAll()
@@ -431,6 +435,7 @@ final class TrackingStore {
             trip = f.trip
             app.journeys.followedID = journeyID
             app.journeys.followed(f.trip)
+            tellOutside(f.trip)
             if let k = kept, abs(f.trip.end - k.end) >= 60 || keptState != KeptState(f) { keep(f) }
         }
         reminders.run(reminders.rules.syncStops(f, wanted: wantsNotices, isBlind: gpsOff, now: now))
