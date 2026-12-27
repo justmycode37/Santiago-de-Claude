@@ -17,13 +17,13 @@ import Testing
     }
     /// Land as the store has it, each tile as high as its level says.
     private struct Land {
-        var slots: [TileKey: LandSlot] = [:]
+        var slots: [TileKey: LandSlot] = [:], made = 0
         let height: (Int) -> Double
         init(_ height: @escaping (Int) -> Double) throws {
             self.height = height
             for level in 6...9 { let b = LandGrid.bounds(level); for y in b.y { for x in b.x { try add(TileKey(level, x, y)) } } }
         }
-        mutating func add(_ k: TileKey) throws { if slots[k] == nil { slots[k] = LandSlot(try LandTests.sheet(k, 1) { _, _ in height(Int(k.level)) }, steps: .init(), place: slots.count, born: 0) } }
+        mutating func add(_ k: TileKey) throws { if slots[k] == nil { slots[k] = LandSlot(try LandTests.sheet(k, 1) { _, _ in height(Int(k.level)) }, steps: .init(), place: made, born: 0); made += 1 } }
         /// Until nothing is wished for any more, as on a map that stands still.
         mutating func settle(_ f: WorldFrame, beside: Bool = true, empty: Set<TileKey> = []) throws -> (tree: LandTree, around: LandAround, rounds: Int) {
             var tree = LandTree(), around = LandAround()
@@ -79,6 +79,34 @@ import Testing
         #expect(views == 192 && bare > 100, "without it the land beside the picture is coarse at \(bare) places")
         #expect(most <= 12 && all < views * 6, "at most \(most) tiles more in one view, \(all) in \(views)")
         print("BESIDE at most \(most) tiles more in one view, \(all) in \(views); without them the land is the app's at \(bare) places")
+    }
+
+    /// A store that is full gives back what is of no use. What was asked for beside the picture is of use as long as the camera stands still, also when by its own heights it lies outside: or it would be asked for again, and so on without end.
+    @Test func whatWasAskedForBesideThePictureStays() throws {
+        let app = try Land { $0 > 9 ? 434 : 500 }
+        var given = 0, most = 0, endless: [String] = []
+        for t in Self.towns { for zoom in [17.0, 18, 19, 20] { for pitch in [30.0, 45, 60] { for bearing in [0.0, 75, 200] {
+            let f = Self.frame(t.at, zoom, pitch, bearing)
+            var land = app, tree = LandTree(), around = LandAround(), beside: Set<TileKey> = [], isStill = false
+            for _ in 0..<40 {
+                tree.choose(f, error: 0.25, slots: land.slots, empty: [])
+                around.choose(f, slots: land.slots, empty: [])
+                let used = Set(tree.visited), idle = beside.filter { k in
+                    guard let s = land.slots[k], !used.contains(s.place), !around.held.contains(k) else { return false }
+                    return !land.slots.keys.contains { $0.level > k.level && LandGrid.parent($0, up: Int($0.level - k.level)) == k }
+                }
+                if idle.isEmpty, tree.wishes.isEmpty, around.wishes.isEmpty { isStill = true; break }
+                for k in idle { land.slots[k] = nil }
+                given += idle.count
+                beside.formUnion(around.wishes.map(\.key))
+                for w in tree.wishes + around.wishes { try land.add(w.key) }
+            }
+            if !isStill { endless.append("\(t.name), zoom \(zoom), tilted by \(pitch), towards \(bearing)") }
+            most = max(most, around.held.count)
+        } } } }
+        #expect(endless.isEmpty, "tiles go and come without end in \(endless.count) of 144 views: \(endless.prefix(4))")
+        #expect(most <= 30, "\(most) are kept")
+        print("BESIDE kept at most \(most), given back \(given)")
     }
 
     /// From higher up, where nothing on the ground beside the picture stands out, no tile is asked for: 3D over a town comes no later.

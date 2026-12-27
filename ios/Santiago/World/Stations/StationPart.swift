@@ -62,7 +62,7 @@ final class StationPart: WorldPart, WorldRails {
     private static let parallel = 3
     /// How large each is that has been made once, and when there last was no room for one.
     private var sizes: [Int: Int] = [:], full = -Double.infinity
-    /// Those the land did not reach yet, and which land that was (`LandStore.news`): they are tried again on another.
+    /// Those the land did not reach yet, or is not well enough known for, and which land that was (`LandStore.news`): they are tried again on another.
     private var early: [Int: Int] = [:]
     private(set) var bytes = 0
     /// Stops of trams, buses and boats, kept without heights: laid on the land, again when finer land has come, and seen from less far.
@@ -261,7 +261,10 @@ final class StationPart: WorldPart, WorldRails {
             let d = SIMD2(r.frame.x - ex, r.frame.y - ey) / frame.anchor.metre, flat = simd_length(d) - r.reach
             guard flat < most, standing[i] == nil, !coming.contains(i), !broken.contains(i), sizes[i] ?? 0 <= room else { continue }
             // (the first land there is may be hundreds of metres off, or not reach it yet: a square waits until some of it, wherever the picture has it, is better known)
-            if let land, early[i] == land.news || !isKnown(r, land) { continue }
+            if let land {
+                guard early[i] != land.news else { continue }
+                guard isKnown(r, land) else { early[i] = land.news; continue }
+            }
             let level = onLand ? world.height(at: Self.nearest(r, to: frame.middle)) ?? r.level : r.level, up = frame.up(level) - frame.eye.z, away = (max(0, flat) * max(0, flat) + up * up).squareRoot()
             guard away < most else { continue }
             // (what lies behind waits until all that is seen is launched, never skipped)
@@ -278,9 +281,13 @@ final class StationPart: WorldPart, WorldRails {
 
     /// Whether some of a square's land is known well enough for what lies there.
     private func isKnown(_ r: StationFile.Row, _ land: LandStore) -> Bool {
-        if let finest = land.sheets(in: Self.square(r)).first, LandGrid.nominal(Int(finest.key.level)) * LandTree.share <= Self.rough { return true }
-        return (land.off(at: r.place) ?? .infinity) <= Self.rough
+        if (land.off(at: r.place) ?? .infinity) <= Self.rough { return true }
+        // (this goes through all the tiles there are: once for each news of the land, `early`)
+        looks += 1
+        return land.sheets(in: Self.square(r)).first.map { LandGrid.nominal(Int($0.key.level)) * LandTree.share <= Self.rough } ?? false
     }
+    /// How often all of the land was gone through for that (for tests).
+    private(set) var looks = 0
 
     private static func square(_ r: StationFile.Row) -> MercatorRect {
         let d = r.reach * r.frame.metre

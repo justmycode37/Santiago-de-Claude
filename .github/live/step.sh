@@ -23,8 +23,27 @@ show() {
 }
 mkdir -p /tmp/v /tmp/tiles; gunzip -c "$OUT/7-v14.gz" > /tmp/v/v14.txt; rm -f /tmp/v/here.txt /tmp/v/base.txt; say "version 14: $(grep -c '^view' /tmp/v/v14.txt) views"
 (while sleep 60; do show; done) & shower=$!
+mv ios/SantiagoTests/SeenTests.swift /tmp/v/SeenTests.keep; mv ios/SantiagoTests/TightTests.swift /tmp/v/TightTests.keep
+mkdir -p /tmp/v/clean; rm -rf /tmp/v/clean/ios; cp -R ios /tmp/v/clean/ios
+log() { grep -a "Test run\|recorded\|error:\|^BESIDE\|^TIGHT" "$1" | sort -u | tr '\n' ' ' | cut -c1-1500; }
+raw() { echo "$S/santiago-logic-$(cd "$1" && pwd | shasum | cut -c1-8)/test.log"; }
+(
+  new='whatWasAskedForBesideThePictureStays|theLandOfAStopIsGoneThroughOnce'
+  ios/scripts/test-logic.sh --filter "$new|LandAroundTests|WorldRestTests|aStopIsThereWherever|housesOnLandThatStaysCoarse|coarseLandBesideThePicture" > "$OUT/$N-green.txt" 2>&1; say "with the cures: $(log "$OUT/$N-green.txt") $(log "$(raw ios)")"
+  cp .github/live/LandAround.old ios/Santiago/World/Model/LandAround.swift; sed -i '' 's/else { early\[i\] = land.news; continue }/else { continue }/' ios/Santiago/World/Stations/StationPart.swift
+  ios/scripts/test-logic.sh --filter "$new" > "$OUT/$N-red.txt" 2>&1; say "as it was: $(log "$OUT/$N-red.txt")"
+  # a store that is full, as it was
+  cp /tmp/v/TightTests.keep ios/SantiagoTests/TightTests.swift; ios/scripts/test-logic.sh --filter TightTests > "$OUT/$N-tight.txt" 2>&1; say "full, dc44d2e74: $(log "$(raw ios)")"
+  cp /tmp/v/clean/ios/Santiago/World/Model/LandAround.swift ios/Santiago/World/Model/LandAround.swift; ios/scripts/test-logic.sh --filter TightTests > "$OUT/$N-tight.txt" 2>&1; say "full, cured: $(log "$(raw ios)")"
+) & tests=$!
+get() { rm -rf "/tmp/v/$1"; mkdir -p "/tmp/v/$1"; if [ "$2" = here ]; then cp -R /tmp/v/clean/ios "/tmp/v/$1/ios"; else for i in 1 2 3 4 5 6; do git fetch -q --depth 1 origin "$2" && break; sleep 3; done; git archive "$2" ios | tar -x -C "/tmp/v/$1"; fi; }
+few() { (cd "/tmp/v/$1/ios/SantiagoTests" && ls *.swift | grep -vE '^(WorldPicture|RepoFiles|SeenTests)\.swift$' | xargs rm); cp /tmp/v/SeenTests.keep "/tmp/v/$1/ios/SantiagoTests/SeenTests.swift"
+  sed -i '' 's/^    @ObservationIgnored private var refusals = 0$/&\
+    nonisolated deinit {}/' "$(find "/tmp/v/$1/ios/Santiago" -name WhenUnlocked.swift)"; }
 get here here; few here; quick here; count here
 get base "$(cat .github/live/base)"; few base; quick base; count base quick
+wait $tests
+get tight "$(cat .github/live/base)"; cp /tmp/v/TightTests.keep /tmp/v/tight/ios/SantiagoTests/TightTests.swift; (cd /tmp/v/tight && ios/scripts/test-logic.sh --filter TightTests > "$OUT/$N-tight.txt" 2>&1); say "full, native-ios-dev: $(log "$(raw /tmp/v/tight/ios)")"
 # the join with #618, beside the count
 get join "$(cat .github/live/join)"; (cd /tmp/v/join && ios/scripts/test-logic.sh --filter 'Tunnel|LandCut|LandTests|LandSheet|BridgeTests|BridgeMouthTests|WorldShaderPackTests|WorldRestTests|LandAroundTests' > "$OUT/$N-join.txt" 2>&1; say "with 618: $(grep -a 'Test run\|recorded\|error:' "$OUT/$N-join.txt" | tr '\n' ' ' | cut -c1-1800)")
 while pgrep -qf "filter SeenTests"; do sleep 10; done
