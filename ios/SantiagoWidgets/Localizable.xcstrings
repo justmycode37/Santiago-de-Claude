@@ -288,6 +288,28 @@
         }
       }
     },
+    "Find another way": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anderen Weg suchen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chercher un autre trajet"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cerca un altro percorso"
+          }
+        }
+      }
+    },
     "Home": {
       "localizations": {
         "de": {
