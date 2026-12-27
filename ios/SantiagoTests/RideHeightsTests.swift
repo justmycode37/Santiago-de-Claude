@@ -678,11 +678,14 @@ struct WorldRidesTests {
     @Test func bridgesThatComeLateAreSeen() async throws {
         let rides = rides(), r = Self.ride(0)
         #expect(await until { rides.heights(of: r, near: 500, world) != nil })
-        (world.ridesVersion.z, world.what.hasBridges, world.sea) = (1, true, 540)
+        (world.ridesVersion.z, world.what.bridges, world.sea) = (1, 1, 540)
         #expect(await until { rides.heights(of: r, near: 500, world)?.at(500, now: .infinity).sea == 540 })
         (world.ridesVersion.y, world.what.rails, world.sea) = (1, [SIMD3(0.5, 0.3, 400)], 541)
         #expect(await until { rides.heights(of: r, near: 500, world)?.at(500, now: .infinity).sea == 541 })
-        #expect(rides.made == 3)
+        // (and those that come to the land otherwise, since a landmark stands beside them)
+        (world.ridesVersion.z, world.what.bridges, world.sea) = (2, 2, 542)
+        #expect(await until { rides.heights(of: r, near: 500, world)?.at(500, now: .infinity).sea == 542 })
+        #expect(rides.made == 4)
     }
 
     /// When much land comes at once, not all ways are looked at in one go.
