@@ -513,7 +513,7 @@ main() {
     log "${new:0:7} is live"
     post_live_notes
     find "$ROOT/releases" -mindepth 1 -maxdepth 1 -type d | sort | head -n -2 | xargs -r rm -rf
-    [[ -n $prev && -d $prev ]] && pack_release "$prev"
+    [[ ! -d $prev ]] || pack_release "$prev" # (a first release has none before it: no failure)
   else
     log "${new:0:7} did not come up healthy"
     set_attempt rollback
