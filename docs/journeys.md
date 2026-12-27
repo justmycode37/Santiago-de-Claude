@@ -185,6 +185,11 @@ they are changed only before you set off (the ⋯ button and "Via here" are not 
 of each GPS has you done with or at, from the first (`askViasDone()`), and plans on through the rest. A reload finds such a journey again from the stop passed last. While
 the vehicle stands at a stop, the way on starts at its next stop, not there.
 
+Changing several vias under way, as the iPhone app does (`TripViasSheet`), is not built. It needs a list of its own in the trip's sheet
+(the rows of `showVias()` belong to the search fields, which are hidden there) with add, move, stay and remove; only the vias still
+ahead in it, those behind leaving the trip once there is a new way; "Have you been to …?" for one you stand at, as with Replan; what is
+left of a stay already begun; and all vias back when there is no way on (`replanVia()` brings back one state, whatever it holds).
+
 Known limits: Replan → Yes while following a vehicle picked under "Already on board?" can end following; and removing
 a via with ✕ (or Yes) can extend another saved journey's stored arrival by the old stay.
 
@@ -272,11 +277,17 @@ its own whose walks through a station model are routed the same way in the backg
 for again has the same answer (`stationWalk()` keeps it for the trip), and a journey opened from its row starts
 with the row's times (`rowTimesInto()`). A station model's walk has no step counts, so a walk drawn by one shows none.
 
-**Where a station model's walk begins and ends.** At a platform, the web app takes the way between the two platforms' nearest
-points (`s3End()` in `src/app/station-walk.ts` names the platform only, and `resolve()` in `src/station-route.ts` takes all of
-it), so in long stations the walk is shorter than what one walks and lies away from where the rides' lines end: measured over 77
-changes, up to 286 m (Lucerne 5 to 6: 32 m drawn, 130 m from train to train; the engine says 122 m). The iPhone app passes the
-quay's own point along (`stop.at`, which the router has for coach doors) and so draws one line; `ios/docs/journeys.md`.
+**Where a station model's walk begins and ends.** Where the trains stand, as in the iPhone app: `s3End()` in
+`src/app/station-walk.ts` passes the quay's own point along (`spot`), which is the middle of its sectors where those are known,
+and `resolve()` in `src/station-route.ts` starts or ends the way there if the platform is within 9 m. Where the timetable has only
+the station's own position for a platform (`QuayPrecision.EDGE_AT_STATION`), that is no place on it: then the platform counts as
+a whole, and the way is the one between the two platforms' nearest points. Asked that way for all, as before, walks were too
+short. Measured on 28 December 2026 over 498 planned changes between 164 pairs of platforms: the walks are now longer by 25 s in the
+middle (at most 2:06 min) in Zürich HB, 85 s (3:15) in Bern and 103 s (4:51) in Basel SBB, and 7 s in the middle from the engine's own
+time instead of 43 s. Of the 57 changes the engine leaves less than two minutes to spare, 18 showed it before and 51 do now; one
+the engine makes with not a second to spare is 11 s short. Which coach is best
+is still asked for the platform as a whole, and the nearest door is looked for where the walk comes to the platform (`arrivalAt` in
+`src/station-view.ts`), not where the train's middle is.
 
 **How the list is kept up to date.** It is built again every 5 s and with each live update, but only the rows that
 came out differently are replaced (`updateItems()` in `src/app/sheet-content.ts`). They are compared with what each was
