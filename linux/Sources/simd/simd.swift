@@ -30,3 +30,4 @@ public typealias F = BinaryFloatingPoint
 @inlinable public func simd_max(_ a: SIMD2<Int32>, _ b: SIMD2<Int32>) -> SIMD2<Int32> { pointwiseMax(a, b) }
 @inlinable public func simd_max(_ a: SIMD3<Int32>, _ b: SIMD3<Int32>) -> SIMD3<Int32> { pointwiseMax(a, b) }
 @inlinable public func simd_clamp(_ a: SIMD3<Double>, _ b: SIMD3<Double>, _ c: SIMD3<Double>) -> SIMD3<Double> { pointwiseMin(pointwiseMax(a, b), c) }
+@inlinable public func simd_mix<T: F>(_ a: SIMD2<T>, _ b: SIMD2<T>, _ t: SIMD2<T>) -> SIMD2<T> { a + (b - a) * t }
