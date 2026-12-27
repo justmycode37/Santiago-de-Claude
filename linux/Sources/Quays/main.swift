@@ -133,6 +133,33 @@ if words[0] == "count" {
         print("nearer to the deck by more than 0.3 m: \(better); further from it: \(worse.count)")
         for m in worse.sorted(by: { $0.0 > $1.0 }).prefix(20) { print("  \(m.1)") }
     }
+    // Where a tunnel's or a gallery's cut lies on a tile with a quay: what is cut stays as it was without that.
+    var (ways, spotsIn, movedIn, footMoved) = (0, 0, [(Double, String)](), [(Double, String)]())
+    for o in some {
+        let r = LandGrid.rect(o.key)
+        for c in tunnels.changes(in: r, level: Int(o.key.level)).cuts where c.rect.meets(r) {
+            ways += 1
+            let metre = cosh(.pi * (1 - r.north - r.south)) / LocalFrame.equatorM
+            var y = c.rect.north
+            while y < c.rect.south { defer { y += 0.4 * metre }
+                var x = c.rect.west
+                while x < c.rect.east { defer { x += 0.4 * metre }
+                    guard x > r.west, x < r.east, y > r.north, y < r.south else { continue }
+                    var isIn = false, a = c.inner[c.inner.count - 1]
+                    for b in c.inner { if (a.y > y) != (b.y > y), x < a.x + (y - a.y) / (b.y - a.y) * (b.x - a.x) { isIn.toggle() }; a = b }
+                    guard isIn, let h = o.old.spot(mercator: x, y).map({ Double($0.height) }), let g = o.new.spot(mercator: x, y).map({ Double($0.height) }) else { continue }
+                    spotsIn += 1
+                    if abs(g - h) > 0.05 {
+                        let p = LocalFrame(CLLocationCoordinate2D(latitude: 0, longitude: 0)).place(SIMD2(x - 0.5, 0.5 - y) * LocalFrame.equatorM), t = "\(String(format: "%.5f, %.5f", p.latitude, p.longitude)): \(f(h)) → \(f(g))"
+                        if c.foot == nil { movedIn.append((abs(g - h), t)) } else { footMoved.append((abs(g - h), t)) }
+                    }
+                }
+            }
+        }
+    }
+    print("tunnels' cuts on these tiles: \(ways), \(spotsIn) places in them; other than without the quays by more than 5 cm: \(movedIn.count) in ways in, \(footMoved.count) before and behind walls")
+    for m in movedIn.sorted(by: { $0.0 > $1.0 }).prefix(8) { print("  way \(m.1)") }
+    for m in footMoved.sorted(by: { $0.0 > $1.0 }).prefix(8) { print("  foot \(m.1)") }
     if words.count > 4 {
         // The trees: what stood on the quay as swisstopo's mesh had it, and lies over the water now.
         var n = 0, down: [(Double, String)] = [], up = 0
