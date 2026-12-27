@@ -252,7 +252,7 @@ nonisolated struct BuildingMesh: Sendable {
         0x6B0D9D41, // Worblaufen
         0x71ABC4BC, 0xEF8A23F0, // Luzern, two footbridges between houses, 47.0486, 8.3124 and 47.0477, 8.3128
         0x0789E1BE, // a mill at 47.0936, 8.3583
-        0xFFE549D1, // Luzern, Spreuerbrücke, where its landmark is not there
+        0xFFE549D1, // Luzern, the museum at the Spreuerbrücke with that bridge's roof and chapel
     ]
 
     /// The first 48 bits of "ID_XXXXXXXX-XXXX-…"; 0: none. Zero-allocation UTF-8 hex scan.
