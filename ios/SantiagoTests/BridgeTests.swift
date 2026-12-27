@@ -251,6 +251,10 @@ struct BridgeTests {
         #expect(i.cells.count == (isApart ? 2 : 1) && i.chains.isEmpty == (which > 0))
         let r = try Self.driven(i, modelled, from: x - 20, to: x + 1.9, land)
         #expect(r.off < 0.12, "driven \(r.off) m beside what is drawn")
+        // (told of it only later, it is the same, and both squares are made again)
+        var late = try Self.index(pieces)
+        let again = late.unchain(modelled)
+        #expect(late.chains.isEmpty == (which > 0) && again == (which > 0 ? Dictionary(uniqueKeysWithValues: i.cells.keys.map { ($0, [which]) }) : [:]))
         // (with the one before it: no step where they meet, and no kink)
         if which == 0 { #expect(r.step < 0.06, "\(r.step) m") }
     }
