@@ -1,4 +1,4 @@
-# Where the eye stands on coarse land with the old tree; then the same count against version 15 (native-ios-dev), which differs from this in #614 alone.
+# The houses' cure: its test, red without it; where the eye stands on coarse land; then the count anew, against version 14 (already counted) and version 15.
 set +e
 cd "$W"; S="${TMPDIR%/}"; export QUIET=90 TAIL=80
 say() { echo "$(date +%H:%M:%S) $*"; }
@@ -8,7 +8,7 @@ few() { (cd "/tmp/v/$1/ios/SantiagoTests" && ls *.swift | grep -vE '^(WorldPictu
   # (the compiler falls over this class's own deinit when it optimises)
   sed -i '' 's/^    @ObservationIgnored private var refusals = 0$/&\
     nonisolated deinit {}/' "$(find "/tmp/v/$1/ios/Santiago" -name WhenUnlocked.swift)"; grep -c "nonisolated deinit" "$(find "/tmp/v/$1/ios/Santiago" -name WhenUnlocked.swift)"; }
-mkdir -p /tmp/v /tmp/tiles; rm -f /tmp/v/here.txt /tmp/v/v15.txt; grep -aE "While|Stack dump|^[0-9]+\.|compile command|error:" /tmp/v/mine.build | head -30 | cut -c1-300 > "$OUT/$N-crash.txt"
+mkdir -p /tmp/v /tmp/tiles; rm -f /tmp/v/here.txt /tmp/v/v15.txt
 was=7ddc06421ad0dd9ad581255611b12e441eda24e0; v14=e4bee2d943506bd9aff2c33e197505dddfaff3bb
 quick() { # name: makes the package without running anything, then builds it optimised
   local w; w=$(path /tmp/v/$1/ios); echo "$w" > /tmp/v/$1.path
@@ -20,19 +20,28 @@ count() { # name most
   (cd "$(cat /tmp/v/$1.path)" && SEEN_MOST=$2 SANTIAGO_RESOURCES=/tmp/v/$1/ios/Santiago/Resources/Data SANTIAGO_LANDMARKS=/tmp/v/$1/ios/Santiago/Resources/Landmarks SEEN=/tmp/v/$1.txt SEEN_TILES=/tmp/tiles swift test --skip-build -Xswiftc -O --filter SeenTests > /tmp/v/$1.run 2>&1; say "$1 ended, $?: $(grep -aE 'Test run|recorded|error' /tmp/v/$1.run | tr '\n' ' ' | cut -c1-500)") &
 }
 show() {
+  [ -f /tmp/v/here.txt ] || return
+  python3 .github/live/compare.py /tmp/v/v14.txt /tmp/v/here.txt > "$OUT/$N-mine.txt" 2>&1
+  gzip -c /tmp/v/here.txt > "$OUT/$N-here.gz"
   [ -f /tmp/v/v15.txt ] || return
   python3 .github/live/compare.py /tmp/v/v15.txt /tmp/v/here.txt > "$OUT/$N-here.txt" 2>&1
   python3 .github/live/compare.py /tmp/v/v15.txt /tmp/v/was.txt > "$OUT/$N-was15.txt" 2>&1
   for v in v15 here; do [ -f /tmp/v/$v.txt ] && gzip -c /tmp/v/$v.txt > "$OUT/$N-$v.gz"; done
 }
 (while sleep 45; do show; done) & shower=$!
+gzip -c /tmp/v/v14.txt > "$OUT/$N-v14.gz"; [ -f /tmp/v/was.txt ] && gzip -c /tmp/v/was.txt > "$OUT/$N-was.gz" && python3 .github/live/compare.py /tmp/v/v14.txt /tmp/v/was.txt > "$OUT/$N-was.txt" 2>&1
 mv ios/SantiagoTests/SeenTests.swift /tmp/v/SeenTests.keep
-ios/scripts/test-logic.sh --filter FindEyeTests > "$OUT/$N-find.txt" 2>&1; grep -ahE "^FIND|error:" "$(path ios)/test.log" | sort -u | cut -c1-300
-cp /tmp/v/SeenTests.keep ios/SantiagoTests/SeenTests.swift
-# (the cured one is built already, but for the count's own file)
-cp ios/SantiagoTests/SeenTests.swift /tmp/v/mine/ios/SantiagoTests/; w="$(cat /tmp/v/mine.path)"
-(cd "$w" && swift build --build-tests -Xswiftc -O > /tmp/v/here.build 2>&1); say "here: $(tail -1 /tmp/v/here.build | cut -c1-200)"; grep -aE "error:" /tmp/v/here.build | sort -u | head -12 | cut -c1-300
-ln -sfn /tmp/v/mine /tmp/v/here; echo "$w" > /tmp/v/here.path; count here 10000
-get v15 8fb0c8dd4a9df2a296f12be1fdb2cc2482bc7e5c; few v15; quick v15; count v15 10000
-sleep 20; while pgrep -qf "filter SeenTests"; do sleep 10; done
+ios/scripts/test-logic.sh --filter 'housesOnLandThatStaysCoarse|FindEyeTests|WorldBuildingTests|LandAroundTests|WorldLoadTests' > "$OUT/$N-green.txt" 2>&1; say "tests: $(tail -3 "$OUT/$N-green.txt" | tr '\n' ' ' | cut -c1-400)"
+grep -ahE "^FIND" "$(path ios)/test.log" | sort -u | cut -c1-300 > "$OUT/$N-find.txt"
+# (the cured one as it is now, with the count's own file)
+rm -rf /tmp/v/mine/ios/Santiago; cp -R ios/Santiago /tmp/v/mine/ios/Santiago; cp /tmp/v/SeenTests.keep ios/SantiagoTests/SeenTests.swift; few mine; rm ios/SantiagoTests/SeenTests.swift
+(
+  w="$(cat /tmp/v/mine.path)"; (cd "$w" && swift build --build-tests -Xswiftc -O > /tmp/v/here.build 2>&1); say "here: $(tail -1 /tmp/v/here.build | cut -c1-200)"; grep -aE "error:" /tmp/v/here.build | sort -u | head -12 | cut -c1-300
+  ln -sfn /tmp/v/mine /tmp/v/here; echo "$w" > /tmp/v/here.path; count here 10000; wait
+) & counting=$!
+# red: the houses' rule as it was
+cp .github/live/BuildingPart.old ios/Santiago/World/Buildings/BuildingPart.swift; cp .github/live/BuildingCells.old ios/Santiago/World/Model/BuildingCells.swift
+ios/scripts/test-logic.sh --filter 'housesOnLandThatStaysCoarse' > "$OUT/$N-red.txt" 2>&1; say "without the cure: $(tail -3 "$OUT/$N-red.txt" | tr '\n' ' ' | cut -c1-400)"
+get v15 8fb0c8dd4a9df2a296f12be1fdb2cc2482bc7e5c; cp /tmp/v/SeenTests.keep ios/SantiagoTests/SeenTests.swift; few v15; quick v15; count v15 10000
+wait $counting; sleep 20; while pgrep -qf "filter SeenTests"; do sleep 10; done
 kill $shower; show; say over

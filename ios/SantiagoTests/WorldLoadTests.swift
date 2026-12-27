@@ -3740,6 +3740,65 @@ import Testing
         feed.rest()
     }
 
+    /// Beside the picture the land stays as coarse as the app brings it along. A cell of houses at the picture's edge lies partly there: while finer land is on its way it waits for that,
+    /// but once none comes any more it is asked for, behind everything that is seen, with the camera standing still. (Montreux, zoom 17: 17 houses on the hill were never there.)
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) @MainActor func housesOnLandThatStaysCoarseAreAskedForInTheEnd() async throws {
+        await WorldIndex.app?.warm()
+        final class Ground: WorldGround {
+            var isRough: Bool, isComing: Bool, version = 1
+            let level: Double
+            init(_ level: Double, isRough: Bool, isComing: Bool) { (self.level, self.isRough, self.isComing) = (level, isRough, isComing) }
+            var isThere: Bool { true }
+            func height(at p: CLLocationCoordinate2D) -> Double? { level }
+            var heights: WorldHeights { WorldHeights { [level] _ in level } }
+            func cellHeights(west: Double, south: Double, east: Double, north: Double) -> (low: Double, high: Double, isCoarse: Bool)? {
+                let off = isRough ? LandGrid.nominal(9) : 0
+                return (level - off, level + off, isRough)
+            }
+            func bind(_ encoder: any MTLRenderCommandEncoder) {}
+        }
+        let device = try #require(MTLCreateSystemDefaultDevice())
+        let views: [(name: String, lat: Double, lon: Double, zoom: Double, pitch: Double, bearing: Double, level: Double)] = [
+            ("Montreux", 46.4355, 6.9106, 17, 60, 150, 387), ("Genève", 46.2044, 6.1421, 17, 60, 150, 375), ("Zürich", 47.3768, 8.5403, 17, 45, 30, 408), ("Bern", 46.9479, 7.4440, 16.5, 60, 270, 540),
+        ]
+        for v in views {
+            let gpu = try #require(WorldGPU(device)), queue = try #require(device.makeCommandQueue()), folder = FileManager.default.temporaryDirectory.appending(path: "houses-late-\(UUID().uuidString)")
+            defer { try? FileManager.default.removeItem(at: folder) }
+            let at = CLLocationCoordinate2D(latitude: v.lat, longitude: v.lon), cam = MapCamera(middle: at, zoom: v.zoom, pitch: v.pitch, bearing: v.bearing, size: CGSize(width: 402, height: 874)), anchor = LocalFrame(at)
+            /// What is asked for in the end, and whether another picture is wanted then; `then`: what happens to the land meanwhile.
+            func asked(_ ground: Ground, then change: (() -> Void)? = nil) async throws -> (first: [TileQueue.Wish], last: [TileQueue.Wish], again: Bool) {
+                // (nothing ever comes: what is asked for stays asked for)
+                let feed = TileFeed(folder: folder, fetch: { _ in try await Task.sleep(for: .seconds(600)); return (Data(), 404) }), world = WorldContext(gpu: gpu, feed: feed), part = BuildingPart(sets: .built)
+                world.ground = ground
+                try await part.build(gpu)
+                func step(_ time: Double) async throws -> Bool {
+                    let commands = try #require(queue.makeCommandBuffer())
+                    gpu.ring.begin(commands)
+                    let again = part.prepare(WorldFrame(cam, anchor: anchor, shift: v.level, rise: 1, time: time), world)
+                    commands.commit(); await commands.completed()
+                    return again
+                }
+                for t in [1.0, 1.02, 1.2, 1.22] { _ = try await step(t) }
+                let first = part.lastWishes
+                change?()
+                for t in [1.4, 1.42, 1.6, 1.62] { _ = try await step(t) }
+                let again = try await step(1.8)
+                feed.rest()
+                return (first, part.lastWishes, again)
+            }
+            let fine = try await asked(Ground(v.level, isRough: false, isComing: false)), rough = Ground(v.level, isRough: true, isComing: true), coarse = try await asked(rough) { rough.isComing = false }
+            let seen = Set(fine.last.filter { $0.rank < TileQueue.offscreenRank }.map(\.key)), early = Set(coarse.first.map(\.key)), late = Set(coarse.last.map(\.key))
+            #expect(!seen.isSubset(of: early), "\(v.name): the test shows nothing, all \(seen.count) are asked for at once")
+            #expect(seen.isSubset(of: late), "\(v.name): \(seen.subtracting(late).count) of \(seen.count) are never asked for")
+            // (what is sure keeps its place, and what is not comes after it)
+            let sure = Set(coarse.first.filter { $0.rank < TileQueue.offscreenRank }.map(\.key))
+            #expect(coarse.last.allSatisfy { ($0.rank < TileQueue.offscreenRank) == sure.contains($0.key) }, "\(v.name)")
+            // (nor half the country: at most as many again)
+            #expect(late.count <= 2 * seen.count + 12, "\(v.name): \(late.count) for \(seen.count) in view")
+            #expect(!coarse.again && !fine.again, "\(v.name): at rest nothing is drawn")
+        }
+    }
+
     /// Streaming byte-ceiling delegate cancels oversized responses immediately during transfer,
     /// rejects large `Content-Length` up front, and enforces per-source & list ceilings across `TileFeed`, `DatedSet`, `BuildingSets`, and `TileProofs`.
     @Test @MainActor func streamingByteCeilingCancelsOversizedAndEnforcesPerSourceLimits() async throws {
