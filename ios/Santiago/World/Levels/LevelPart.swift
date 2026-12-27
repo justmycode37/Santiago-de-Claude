@@ -24,7 +24,7 @@ final class LevelPart: WorldPart {
     /// Bytes a station's levels may have. (Zürich HB, the largest, has 5 MB.)
     nonisolated static let limit = 12 << 20
 
-    private var solid: (any MTLRenderPipelineState)?, fading: (any MTLRenderPipelineState)?, glass: (any MTLRenderPipelineState)?, soil: (any MTLRenderPipelineState)?, edge: (any MTLRenderPipelineState)?
+    private var solid: (any MTLRenderPipelineState)?, fading: (any MTLRenderPipelineState)?, glass: (any MTLRenderPipelineState)?, soil: (any MTLRenderPipelineState)?, edge: (any MTLRenderPipelineState)?, front: (any MTLRenderPipelineState)?
     private weak var world: WorldContext?
     /// The station the map wants, which of its levels, and what is there.
     private var wanted: (scene: LevelScene?, floor: Int?) = (nil, nil)
@@ -36,10 +36,10 @@ final class LevelPart: WorldPart {
     private(set) var triangles = 0
 
     func build(_ gpu: WorldGPU) async throws {
-        let l = try await gpu.library(LevelShader.source)
+        let l = try await gpu.library(GroundShader.source + LevelShader.source)
         async let solid = gpu.pipeline(l, "levelVertex", "levelFragment"), fading = gpu.pipeline(l, "levelVertex", "levelFading")
-        async let glass = gpu.pipeline(l, "levelVertex", "levelGlass", blend: .over), soil = gpu.pipeline(l, "soilVertex", "soilFragment"), edge = gpu.pipeline(l, "rimVertex", "levelFading")
-        (self.solid, self.fading, self.glass, self.soil, self.edge) = try await (solid, fading, glass, soil, edge)
+        async let glass = gpu.pipeline(l, "levelVertex", "levelGlass", blend: .over), soil = gpu.pipeline(l, "soilVertex", "soilFragment"), edge = gpu.pipeline(l, "rimVertex", "levelFading"), front = gpu.pipeline(l, "frontVertex", "levelFront", blend: .over)
+        (self.solid, self.fading, self.glass, self.soil, self.edge, self.front) = try await (solid, fading, glass, soil, edge, front)
     }
 
     // MARK: What is wanted
@@ -182,7 +182,7 @@ final class LevelPart: WorldPart {
     }
 
     func encode(_ pass: WorldPass, _ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext) {
-        guard let s = standing, world.cut != nil, let solid, let fading, let glass, let soil, let edge else { return }
+        guard let s = standing, world.cut != nil, let solid, let fading, let glass, let soil, let edge, let front else { return }
         let floors = s.scene.mesh.floors
         func bind(_ n: Int, _ how: (shown: Float, back: Float), upTo top: Double? = nil) {
             var p = frame.place(s.scene.frame, height: s.scene.sea), shown = how.shown, near = how.back == 0 ? Self.near(floors, n) : 0
@@ -204,6 +204,10 @@ final class LevelPart: WorldPart {
             e.setRenderPipelineState(edge)
             cuts(e, s) { bind($0, $1, upTo: floors[$0].top) }
             ground(e, frame, s, soil)
+        case .decal:
+            // (before the vehicles and the journey's line: these stay clear)
+            e.setRenderPipelineState(front)
+            cuts(e, s) { bind($0, $1, upTo: floors[$0].top) }
         case .glass:
             e.setRenderPipelineState(glass)
             e.setVertexBuffer(s.slice.buffer, offset: s.slice.offset, index: 3)
@@ -220,7 +224,7 @@ final class LevelPart: WorldPart {
             guard let r = s.rims[n], r.count > 0 else { continue }
             bind(n, how)
             e.setVertexBuffer(r.buffer, offset: 0, index: 3)
-            e.drawIndexedPrimitives(type: .triangle, indexCount: r.count, indexType: .uint32, indexBuffer: r.buffer, indexBufferOffset: r.indices, instanceCount: 2)
+            e.drawIndexedPrimitives(type: .triangle, indexCount: r.count, indexType: .uint32, indexBuffer: r.buffer, indexBufferOffset: r.indices)
         }
     }
 
