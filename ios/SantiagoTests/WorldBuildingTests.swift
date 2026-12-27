@@ -55,6 +55,31 @@ import Testing
         #expect(blob.read(BuildingMesh.Block.vertices.rawValue, as: BuildingVertex.self) { Array($0) } == m.vertices)
     }
 
+    /// A covered bridge that is filed as an ordinary house: walls that end over the water were taken for walls that stand higher up on a slope, and went 12 m down. On the list only the lowest corners do. And a house that is not on it is the same with it and without.
+    @Test func aBridgeFiledAsAHouseHangsNoWallsIntoTheRiver() throws {
+        let set = BuildingSets.built.sets[0], bridge = BuildingCell(set, 955, 1789).middle
+        var data = try RepoFiles.data("ios/SantiagoTests/Fixtures/covered-bridge.b3dm")
+        while let r = data.range(of: Data("Bruecke gedeckt".utf8)) { data.replaceSubrange(r, with: Data("Gebaeude Einzel".utf8)) }
+        let file = try BuildingFile(data)
+        #expect(file.table.kind == ["Gebaeude Einzel", "Gebaeude Einzel"])
+        /// At how many places something goes down into the ground, and the whole mesh.
+        func feet(_ hung: Set<UInt32>) throws -> (feet: Int, all: BuildingMesh) {
+            let made = try BuildingMesh(file, origin: bridge, hung: hung), m = try #require(made), p = try #require(m.parts.first)
+            return (Set(m.vertices[p.vertices.range].filter { $0.building & BuildingVertex.foot != 0 }.map { SIMD2($0.x, $0.y) }).count, m)
+        }
+        let plain = try feet([]), other = try feet([0x13D7FD8D]), hung = try feet([0x62E48E33])
+        #expect(hung.feet > 0 && hung.feet < plain.feet, "\(plain.feet) corners go down, \(hung.feet) of them on the list")
+        #expect(other.all.vertices == plain.all.vertices && other.all.indices == plain.all.indices)
+        for (name, x, y) in [("roofs-of-their-own", 221, 878), ("silos", 1236, 1123)] {
+            let house = try BuildingFile(RepoFiles.data("ios/SantiagoTests/Fixtures/\(name).b3dm")), at = BuildingCell(set, x, y).middle
+            let made = try BuildingMesh(house, origin: at), bare = try BuildingMesh(house, origin: at, hung: [])
+            let with = try #require(made), without = try #require(bare)
+            #expect(with.vertices == without.vertices, "\(name)")
+            #expect(with.indices == without.indices, "\(name)")
+            #expect(with.infos.map { $0.flags } == without.infos.map { $0.flags }, "\(name)")
+        }
+    }
+
     /// Open roofs whose ground nobody knows, or that lie on it by the table: a flat one went down as a whole and was gone, one with a slope was twisted, for only its lowest corners went. So did the roofs of six houses in Moudon that are solids of
     /// their own, in a tile without a single height of the ground. What has a wall does go down, a silo too, whose faces are no wider than a roof is thick.
     @Test func aRoofWithoutWallsStaysUpAndASiloStands() throws {
@@ -289,10 +314,7 @@ import Testing
         let made = try #require(try BuildingMesh(BuildingFile(Self.tile()), origin: Self.cell.middle)), store = BuildingStore(sets: .built), key = TileKey(Self.cell.level, Int(Self.cell.key.x), Int(Self.cell.key.y))
         #expect(try store.put(key, made.blob(), gpu, now: 0))
         let c = try #require(store.cells[key]), frame = LocalFrame(Self.cell.middle)
-        func hidden() -> [Int] {
-            let list = (c.slice.buffer.contents() + c.infos).assumingMemoryBound(to: BuildingInfo.self)
-            return c.keys.indices.filter { list[$0].flags & BuildingInfo.hidden != 0 }
-        }
+        func hidden() -> [Int] { c.flags.indices.filter { c.flags[$0] & BuildingInfo.hidden != 0 } }
         let m = SIMD2<Double>(c.middles[0]), a = m - 1.5, b = m + 1.5
         let place = try #require(Footprint(frame, [(a, SIMD2(b.x, a.y), b), (a, b, SIMD2(a.x, b.y))])), mine = c.keys.indices.filter { place.contains(frame.place(SIMD2<Double>(c.middles[$0]))) }
         #expect(mine.contains(0))
@@ -302,6 +324,40 @@ import Testing
         #expect(hidden() == mine)
         store.replacing = [:]
         #expect(hidden().isEmpty)
+    }
+
+    /// The tile is let go of while its corners are read for a station's levels: its memory is nobody else's until that is done.
+    @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func aCellThatIsReadIsNotGivenAway() async throws {
+        let gpu = try #require(MTLCreateSystemDefaultDevice().flatMap(WorldGPU.init)), made = try #require(try BuildingMesh(BuildingFile(Self.tile()), origin: Self.cell.middle))
+        let store = BuildingStore(sets: .built), key = TileKey(Self.cell.level, Int(Self.cell.key.x), Int(Self.cell.key.y))
+        #expect(try store.put(key, made.blob(), gpu, now: 0))
+        let c = try #require(store.cells[key]), used = gpu.arena.used
+        let field = LevelField(low: SIMD2(-40, -40), high: SIMD2(40, 40), cell: 1), o = WorldOpening(id: 1, frame: LocalFrame(Self.cell.middle), fields: [field])
+        let reading = Task { await store.floors(of: c, by: o, gpu) }
+        await Task.yield()
+        store.clear(gpu)
+        gpu.arena.sweep(finished: .max)
+        #expect(gpu.arena.used == used, "it is read just now")
+        #expect(await reading.value == nil)
+        gpu.arena.sweep(finished: .max)
+        #expect(gpu.arena.used < used)
+        #expect(await store.floors(of: c, by: o, gpu) == nil)
+    }
+
+    /// A frame on its way reads what is said of the houses: what is new goes into a copy.
+    @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func whatAFrameReadsIsNotWrittenOver() throws {
+        let gpu = try #require(MTLCreateSystemDefaultDevice().flatMap(WorldGPU.init)), made = try #require(try BuildingMesh(BuildingFile(Self.tile()), origin: Self.cell.middle))
+        let store = BuildingStore(sets: .built), key = TileKey(Self.cell.level, Int(Self.cell.key.x), Int(Self.cell.key.y))
+        #expect(try store.put(key, made.blob(), gpu, now: 0))
+        let c = try #require(store.cells[key]), was = c.flags, at = c.infos
+        func said(_ i: (buffer: any MTLBuffer, offset: Int)) -> [UInt32] { let l = (i.buffer.contents() + i.offset).assumingMemoryBound(to: BuildingInfo.self); return was.indices.map { l[$0].flags } }
+        c.read()
+        c.open(was.map { _ in 1 }, gpu)
+        #expect(said(at) == was && c.flags == was.map { $0 & 0xffff | 1 << 16 } && c.flags == said(c.infos))
+        // (nobody has seen these yet)
+        let now = c.infos
+        c.open(was.map { _ in 2 }, gpu)
+        #expect(c.infos.buffer === now.buffer && c.infos.offset == now.offset && c.flags.allSatisfy { $0 >> 16 == 2 })
     }
 
     /// What is asked for: all that is seen and not there, the nearest first, and no more than there is use for.

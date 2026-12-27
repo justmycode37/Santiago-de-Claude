@@ -232,7 +232,7 @@ nonisolated struct TripFollower: Sendable {
         if let on = arrival?.snap { s = on }
         let st = steps[s.i]
         let tol = st.isFoot && st.routed && !s.guess ? max(25, tolAcc) + 20 : max(35, tolAcc) + 30
-        let platform = s.d > 30 ? toPlatform(s, here) : .infinity, isBoarding = platform <= tol, onPlatform = isBoarding || arrival != nil
+        let platform = s.d > 30 ? toPlatform(s, here) : .infinity, isBoarding = platform <= tol || arrival?.isSame == true, onPlatform = isBoarding || arrival != nil
         let near = min(s.d, both.free?.d ?? .infinity, platform, arrival?.d ?? .infinity), onRoute = track?.onRoute == true || near <= tol
         if startsElsewhere, !onRoute { track = nil; return }
         let was = track, wasOff = was?.off == true, inc = fresh ? 1 : 0, back = wasOff && near <= tol ? was!.backCount + inc : 0
@@ -243,8 +243,10 @@ nonisolated struct TripFollower: Sendable {
         if onRoute, !isBoarding { hold = noteWalk(s, fresh: fresh, tol: tol, now: now, ask: &ask) }
         let off = ((poor ? offCount >= 3 && fixAt - (offAt ?? fixAt) >= T.offPoorMs : offCount >= 2) || (wasOff && offCount > 0)) && !hold
         let lastOn = s.d <= tol || onPlatform ? s.place : was?.lastOn
+        // (nothing to walk back where the next train leaves from this platform too)
+        let aside = arrival?.snap == nil || s.d <= 30 || (isBoarding && arrival?.isFlat == true) ? 0 : s.d
         track = TrackState(snap: s, version: version, offCount: offCount, offAt: offAt ?? (wasOff ? was!.offAt : nil), off: off, backCount: back, onRoute: onRoute, lastOn: lastOn,
-                           aside: arrival?.snap == nil || s.d <= 30 ? 0 : s.d)
+                           aside: aside)
         if off {
             if fresh, rawAcc <= T.offAcc { strayed = seen }
             if fresh { self.seen(from: lastOn?.i ?? 0, now: now) }
@@ -259,7 +261,7 @@ nonisolated struct TripFollower: Sendable {
         let there = destination.map { LiveGeo.distKm(seen.coordinate, $0) < radius } == true || end.map { LiveGeo.distKm(seen.coordinate, $0) < max(0.025, radius) } == true
         let last = steps.lastIndex { $0.kind == .ride }
         let ridden = pastRides || last.flatMap { l in steps[l].t1.map { now >= $0 || (now >= $0 - 60 && !(s.i == l && layout.lens[l] - s.kmIn < 0.025)) } } == true
-        if ((pastRides || !steps.contains { $0.kind == .walk && $0.isFinal }) && layout.total - s.km < 0.025) || (there && ridden) {
+        if ((pastRides || !steps.contains { $0.kind == .walk && $0.isFinal }) && layout.total - s.km + aside / 1000 < 0.025) || (there && ridden) {
             var a = arrive(s)
             (a.offCount, a.onRoute, a.lastOn) = (offCount, onRoute, lastOn)
             track = a
@@ -488,6 +490,13 @@ nonisolated struct TripFollower: Sendable {
         if moved { relaid() }
         if answers.contains(where: { $0.trip != nil }) || hasRideAhead(now: now) { trip.applyLiveTimes(at: track.map(\.snap.place), now: now) }
         return moved
+    }
+    /// They are on `t` in place of the vehicle planned for ride `n`: the ride goes by its times from here on.
+    mutating func ride(_ n: Int, with t: Kante_V1_Trip, at: Double, now: Double) {
+        guard trip.ride(n, with: t, at: Date(timeIntervalSince1970: at)) else { return }
+        _ = trip.requay()
+        relaid()
+        trip.applyLiveTimes(at: track.map(\.snap.place), now: now)
     }
     /// A ride is ahead, or was until a moment ago. After that where they are moves the trip's end only by what is heard: else it would go on with the clock for
     /// who stayed behind, and the trip never be over.

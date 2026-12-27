@@ -16,7 +16,6 @@ struct EventDetailScreen: View {
     @State private var finding: Task<Void, Never>?
     @State private var addingToCalendar = false
     @State private var translating = false
-    @ScaledMetric(relativeTo: .body) private var column = 28.0
 
     var body: some View {
         if let event = events.event(id: eventID) {
@@ -61,7 +60,7 @@ struct EventDetailScreen: View {
 
     private func actions(_ event: CommunityEvent) -> some View {
         let over = event.isOver(at: AppClock.now)
-        return FootBar(title: over ? nil : finding != nil ? "Finding your current location…" : "Journey", isBusy: finding != nil) { showJourney(event) } others: {
+        return FootBar(title: over ? nil : finding != nil ? "Finding your current location…" : "Journey", stacks: true, isBusy: finding != nil) { showJourney(event) } others: {
             if !over, event.start != nil { RoundGlassButton("calendar.badge.plus", label: "Calendar") { addingToCalendar = true } }
             if let url = event.link {
                 ShareLink(item: url, subject: Text(verbatim: event.title), message: Text(verbatim: "\(event.title), \(event.whenLine)")) {
@@ -85,11 +84,11 @@ struct EventDetailScreen: View {
 
     private func fact(_ symbol: String, _ text: String, _ small: String?, label: LocalizedStringKey? = nil, note: LocalizedStringKey? = nil) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Image(systemName: symbol).foregroundStyle(.secondary).frame(width: column).accessibilityHidden(true)
+            Image(systemName: symbol).foregroundStyle(.secondary).rowSymbol()
             VStack(alignment: .leading, spacing: 2) {
-                if let label { Text(label).font(.footnote).foregroundStyle(.secondary) }
-                Text(verbatim: text).textSelection(.enabled)
+                Text(line: text).textSelection(.enabled)
                 if let small, !small.isEmpty { Text(verbatim: small).font(.subheadline).foregroundStyle(.secondary) }
+                if let label { Text(label).font(.subheadline).foregroundStyle(.secondary) } // (what it is stands under it, as on a place's page)
                 if let note { Text(note).font(.footnote).foregroundStyle(.secondary) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -101,7 +100,7 @@ struct EventDetailScreen: View {
         VStack(alignment: .leading, spacing: 10) {
             Text(verbatim: event.about).textSelection(.enabled)
             if Self.isForeign(event.about) {
-                Button { translating = true } label: { Label("Translate", systemImage: "translate") }.font(.subheadline.weight(.medium)).tint(Palette.accentInk)
+                Button { translating = true } label: { Label("Translate", systemImage: "translate").wordsReach() }.font(.subheadline.weight(.medium)).tint(Palette.accentInk)
             }
         }
     }

@@ -455,6 +455,10 @@ private struct TourFigure: View {
 struct TourPlaces: View {
     @Environment(SearchStore.self) private var search
     @State private var picking: SavedRole?
+    #if DEBUG
+    /// Which of the two is being looked for (scenes for pictures).
+    static var picks: SavedRole?
+    #endif
 
     var body: some View {
         TourChoice(title: "Where are you often?", note: "Then one tap takes you home, or to work.") {
@@ -465,14 +469,18 @@ struct TourPlaces: View {
             PlacePicker(end: .to, role: role) { place in
                 if let p = place?.historyPlace, search.saved.setRole(role, p) { Haptics.play(.success) }
             }
+            .presentationBackground(.thinMaterial) // (the page's picture goes on behind it, as softly as behind the words)
         }
+        #if DEBUG
+        .task { if let role = Self.picks { Self.picks = nil; try? await Task.sleep(for: .seconds(1)); picking = role } }
+        #endif
     }
 
     private func row(_ role: SavedRole, _ symbol: String) -> some View {
         let saved = search.saved.get(role)?.p.searchResult
         return Button { picking = role } label: {
             HStack(spacing: 16) {
-                Image(symbol: saved == nil ? symbol : symbol + ".fill").font(.title2).frame(width: 32).accessibilityHidden(true)
+                Image(symbol: saved == nil ? symbol : symbol + ".fill").font(.title2).rowSymbol(width: 32)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(role == .home ? "Home" : "Work").font(.title3.weight(.semibold))
                     if let saved { Text(verbatim: saved.title).foregroundStyle(.secondary).multilineTextAlignment(.leading) }

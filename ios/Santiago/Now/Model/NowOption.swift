@@ -7,6 +7,9 @@ nonisolated struct NowOption: Hashable, Codable, Sendable {
     var arrive: Double
     /// The first ride, "Bus 107"; nil on foot all the way.
     var line: Line?
+    /// Where and when that leaves; nil in an answer kept by an earlier version.
+    var stop: String?
+    var dep: Double?
     /// Where the first ride leaves from, where that is known.
     var quay: Quay?
     /// The first ride leaves this many minutes late.
@@ -55,6 +58,12 @@ nonisolated struct NowOption: Hashable, Codable, Sendable {
         return s >= 3600 ? nil : max(0, Int((s / 60).rounded(.down)))
     }
 
+    /// The day of a time of day that is not today's: "tomorrow".
+    static func otherDay(_ t: Double, now: Double) -> String? {
+        let day = Date(timeIntervalSince1970: t), now = Date(timeIntervalSince1970: now)
+        return SwissTime.date(day) == SwissTime.date(now) ? nil : SwissTime.dayLabel(day, now: now, inSentence: true)
+    }
+
     /// Asked again after this long, and at once when none can be reached any more.
     static let freshS = 90.0
     /// After no answer it is tried again after this long; on the way somewhere, where "here" is always another place, too.
@@ -83,6 +92,7 @@ nonisolated extension NowOption {
         arrive = t.end
         guard let first else { return }
         line = Line(category: first.line.category, number: first.line.number, operator: first.line.operator, to: first.line.to)
+        (stop, dep) = (first.from.stopName, first.from.live(arrival: false))
         let q = QuayInfo(first, arrival: false)
         if !q.label.isEmpty { quay = Quay(kind: q.kind, label: q.label, planned: q.planned) }
         late = max(0, first.from.lateMinutes(arrival: false))

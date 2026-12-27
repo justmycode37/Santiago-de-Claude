@@ -54,6 +54,39 @@ struct SettingValue: View {
     }
 }
 
+/// A menu of choices in a row of a list. At the accessibility sizes the system cuts the chosen one in its middle ("Not…set"): there the row is
+/// written out, what is chosen under the title, and opens the same menu.
+struct ChoicePicker<Value: Hashable, Title: View, Choices: View>: View {
+    @Binding var selection: Value
+    let chosen: Text
+    @ViewBuilder let choices: Choices
+    @ViewBuilder let title: Title
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        if typeSize.isAccessibilitySize {
+            Menu {
+                Picker(selection: $selection) { choices } label: { title }.pickerStyle(.inline).labelsHidden()
+            } label: {
+                HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        // (colours of their own: a menu gives `.primary` in its tint)
+                        title.foregroundStyle(Palette.ink)
+                        chosen.foregroundStyle(Color.secondary)
+                    }
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    Image(systemName: "chevron.up.chevron.down").imageScale(.small).foregroundStyle(Color(uiColor: .tertiaryLabel)).accessibilityHidden(true)
+                }
+                .contentShape(Rectangle())
+                .accessibilityElement(children: .combine)
+            }
+        } else {
+            Picker(selection: $selection) { choices } label: { title }
+        }
+    }
+}
+
 /// Minutes, up and down.
 struct SettingStepper: View {
     let title: LocalizedStringKey

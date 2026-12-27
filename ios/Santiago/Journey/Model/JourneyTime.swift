@@ -12,7 +12,7 @@ nonisolated extension SwissTime {
     }
 
     /// "Mon 23 Nov", in the language of the app.
-    private static func day(_ d: Date) -> String {
+    static func day(_ d: Date) -> String {
         let locale = AppText.locale
         return dayFormatters.withLock { all in
             if let f = all[locale.identifier] { return f.string(from: d) }

@@ -43,7 +43,7 @@ struct TrackingScreen: View {
                         }
                         .animation(still ? nil : .smooth(duration: 0.25), value: app.detent)
                         .padding(.horizontal, 24)
-                        .padding(.top, isPinned && !isWhole ? 12 : 6)
+                        .padding(.top, isPinned && !isWhole || size.isAccessibilitySize ? 14 : 6)
                         .padding(.bottom, 24)
                         .coordinateSpace(.named(JourneyStepsView.space))
                         .id(TripList.Place.top)
@@ -52,6 +52,8 @@ struct TrackingScreen: View {
                     .scrollDisabled(isLow)
                     .sceneScroll()
                     .softEdges()
+                    // (under the grabber alone the system's edge is a spot in the middle, round what `BarRoom` has in it, and takes a bite out of large words: `UnderHead` is enough)
+                    .scrollEdgeEffectHidden(!isPinned || isWhole, for: .top)
                     .mask { UnderHead() }
                     .onScrollPhaseChange { _, phase in keeper.isHeld = phase == .tracking || phase == .interacting || phase == .decelerating }
                     .onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.height } action: { keeper.seen = $1 }
@@ -60,7 +62,7 @@ struct TrackingScreen: View {
                 .safeAreaBar(edge: .top, spacing: 0) {
                     if isPinned, !isWhole { now.padding(.horizontal, 24).padding(.top, 26).padding(.bottom, 10).transition(.opacity) } else { BarRoom(height: 20) } // (the grabber)
                 }
-                .safeAreaBar(edge: .bottom, spacing: 0) { TripButtons(trip: trip, onEnd: end) }
+                .footBar { TripButtons(trip: trip, onEnd: end) }
                 .onChange(of: Pinning(detent: app.detent, head: headHeight, sheet: halfSheet, isLarge: size.isAccessibilitySize), initial: true) { pin($0, $1) }
                 .onChange(of: nowHeight, initial: true) { _, h in if h > 0 { app.nowHeight = h } }
             } else if wasFollowed {
@@ -235,9 +237,10 @@ private struct TripArrival: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(verbatim: left).font(.title2.bold()).contentTransition(.numericText())
+            // (that they have arrived is said over it already)
+            if !tracking.isArrived { Text(verbatim: left).font(.title2.bold()).contentTransition(.numericText()) }
             WrapLayout(spacing: 6, lineSpacing: 2) {
-                Text(line: "\(Guidance.clock(trip.end)) · \(trip.destination)").fixedSize(horizontal: false, vertical: true)
+                PartsText("\(Guidance.clock(trip.end)) · \(trip.destination)").fixedSize(horizontal: false, vertical: true)
                 DelayText(minutes: trip.arrivesLate)
             }
             .foregroundStyle(.secondary)
@@ -247,7 +250,6 @@ private struct TripArrival: View {
     }
 
     private var left: String {
-        if tracking.isArrived { return String(localized: "You have arrived") }
         if trip.start - tracking.now > 60 { return String(localized: "Starts at \(Guidance.clock(trip.start))") }
         return String(localized: "\(SwissTime.shortDuration(Int(max(60, trip.end - max(tracking.now, trip.start))))) to go")
     }
@@ -263,6 +265,7 @@ private struct TripButtons: View {
 
     @Environment(AppModel.self) private var app
     @Environment(TrackingStore.self) private var tracking
+    @Environment(SearchStore.self) private var search
     @Environment(Addons.self) private var addons
     @Environment(\.openURL) private var openURL
     @State private var shareSheet: ShareItems?
@@ -270,7 +273,7 @@ private struct TripButtons: View {
     @State private var changing: TrackingStore.ViasAhead?
 
     var body: some View {
-        FootBar(title: title, isBusy: tracking.isReplanning, action: main) {
+        FootBar(title: title, stacks: true, isBusy: tracking.isReplanning, action: main) {
             if !tracking.isArrived {
                 glass(Text("End"), action: onEnd).accessibilityLabel("End following")
                 if title == nil, tracking.canGoBack {
@@ -287,7 +290,12 @@ private struct TripButtons: View {
         #if DEBUG
         .task { if LiveScenes.opensVias, (try? await Task.sleep(for: .seconds(8))) != nil { changing = tracking.viasAhead() } }
         #endif
-        .sheet(item: $changing) { ahead in TripViasSheet(ahead: ahead) { tracking.changeVias($0, behind: ahead.behind) } }
+        .sheet(item: $changing) { ahead in
+            TripViasSheet(ahead: ahead) { tracking.changeVias($0, behind: ahead.behind) } onMap: { vias in
+                changing = nil
+                search.pickOnMap(.underWay) { tracking.addVia($0, to: vias, of: ahead) }
+            }
+        }
         // (another way was found meanwhile)
         .onChange(of: tracking.viasID) { _, id in if let c = changing, c.id != id { changing = nil } }
         .alert(Text("Couldn't share the journey"), isPresented: $shareFailed) {

@@ -71,7 +71,7 @@ no source still missing can change it: a stop, town or address of the engine at 
 - **Add-ons on a place's card** ("Ski route"): `PlaceAddons` in the environment, the web's slot `place.actions`. An add-on is a `PlaceAddon`
   that gives its `PlaceAction`s for a place; they stand on the card as chips ([outdoors.md](outdoors.md)).
 - **The arrow that fills a row's name in** is in the row's menu and among VoiceOver's actions, not on every row.
-- **A long press** opens the pin's card (Directions, Start from here) instead of a menu "From here / To here".
+- **A long press** opens the pin's card (Directions, Start from here; "Via here" while a trip is planned or followed that can have one more stop) instead of a menu "From here / To here".
 
 ## A list on the map
 

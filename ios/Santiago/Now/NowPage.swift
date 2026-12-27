@@ -12,6 +12,8 @@ final class NowHome {
         let nearby = NearbyDepartures(defaults: defaults)
         (self.finder, self.store, self.nearby) = (finder, store, nearby)
         store.showKept()
+        store.tellOutside() // (what was dropped while the app was closed)
+        if defaults == .standard { NowKept.whenForgotten = { OutsideStore.shared.tell(NowKept()) } }
         let mayKeep: () -> Bool = { [weak app] in app.map { $0.settings.settings.searchHistory && $0.location.isAuthorized } ?? false }
         nearby.mayKeep = mayKeep
         #if DEBUG
@@ -69,7 +71,7 @@ private struct NowPageContent: View {
         .onChange(of: isOnShow, initial: true) { _, on in if on { finder.begin(app.location) } }
         .refreshable {
             if finder.place != .exact { finder.begin(app.location); app.location.renew() }
-            await store.refresh(all: true)
+            await store.refreshAll(true)
             await nearby.refresh(finder, app.location, directory: app.stops, force: true)
             Haptics.refreshed()
         }
@@ -85,7 +87,9 @@ private struct NowPageContent: View {
     private var needsLocation: Bool { NowScenes.hidesLocation || (!app.location.isAuthorized && store.here == nil) }
 
     @ViewBuilder private func cards(_ store: NowStore, now: Double) -> some View {
+        let saved = store.journeys.placed(now: now)
         VStack(alignment: .leading, spacing: 10) {
+            ForEach(saved.above) { savedCard($0, now: now) }
             if needsLocation {
                 QuietRow(symbol: "location", title: Text("Show what leaves near you"), detail: Text("Your location shows the stops around you and starts journeys there.")) {
                     askForLocation()
@@ -100,6 +104,8 @@ private struct NowPageContent: View {
                 }
                 ForEach(store.cards) { c in LeaveCard(card: c, shown: store.shown(c, now: now), now: now, store: store, swipes: swipes, swipe: swipes.of(c.id)).zIndex(c.target.isPinned ? 1 : 0) }
             }
+            ForEach(saved.below) { savedCard($0, now: now) }
+            SavedJourneysMore(placed: saved, store: store.journeys)
             LeaveReminders(now: now)
             LastWayRow(now: now)
             if store.missing.count == 2 {
@@ -110,8 +116,12 @@ private struct NowPageContent: View {
                 }
             }
         }
-        .padding(.top, needsLocation || store.cards.isEmpty ? 8 : 0) // (a row without a card's edge, right under the heading)
-        .animation(still ? nil : .smooth, value: store.cards.map(\.id))
+        .padding(.top, saved.above.isEmpty && (needsLocation || store.cards.isEmpty && saved.below.isEmpty) ? 8 : 0) // (a row without a card's edge, right under the heading)
+        .animation(still ? nil : .smooth, value: [saved.above.map(\.id), store.cards.map(\.id), saved.below.map(\.id)])
+    }
+
+    private func savedCard(_ c: SavedCard, now: Double) -> some View {
+        SavedJourneyCard(card: c, note: store.journeys.note(c, now: now, isOnline: store.isOnline), now: now, store: store.journeys, swipes: swipes, swipe: swipes.of(c.id)).zIndex(c.isPinned ? 1 : 0)
     }
 
     /// The question of the system; once it was answered with no, only the iPhone's Settings can change that.
@@ -202,9 +212,10 @@ struct LeaveCard: View {
             case .option(let next, let note, let isDim):
                 Group {
                     if let line = next.lineText {
-                        HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            PartsText([line, next.quay?.planned == nil ? next.quay?.title : nil].compactMap(\.self).joined(separator: "\u{A0}· "))
-                            DelayText(minutes: next.late)
+                        // (where the line needs two the delay stands under it, not in the middle of its end)
+                        ViewThatFits(in: .horizontal) {
+                            HStack(alignment: .firstTextBaseline, spacing: 6) { ride(line, next); DelayText(minutes: next.late) }
+                            VStack(alignment: .leading, spacing: 3) { ride(line, next); DelayText(minutes: next.late) }
                         }
                         if let quay = next.quay, quay.planned != nil {
                             Label { Text(line: quay.text) } icon: { Image(systemName: "exclamationmark.triangle") }.foregroundStyle(Palette.alert)
@@ -222,6 +233,10 @@ struct LeaveCard: View {
         }
         .font(.subheadline)
         .foregroundStyle(.secondary)
+    }
+
+    private func ride(_ line: String, _ next: NowOption) -> some View {
+        PartsText([line, next.quay?.planned == nil ? next.quay?.title : nil].compactMap(\.self).joined(separator: "\u{A0}· "))
     }
 
     private var spoken: String {
@@ -286,10 +301,6 @@ struct LeaveCard: View {
         let place = card.target.to, isBack = { [store, motion] in withAnimation(motion) { store.cameBack(gone) } }
         switch card.target.source {
         case .savedPlace(let id): if let s = search.saved.list.first(where: { $0.id == id }) { search.removeSaved(s, isBack: isBack) }
-        case .savedJourney(let id):
-            // (out of the history too, else the card would be back at once, from there)
-            if let t = search.savedTrips?.list().first(where: { $0.id == id }) { search.removeTrip(t, andRecent: place, isBack: isBack) }
-            else { search.removeRecent(place: place, isBack: isBack) }
         case .history: search.removeRecent(place: place, isBack: isBack)
         // (what the history may have of it, perhaps switched off, had no part in this card)
         case .pin: search.flash(String(localized: "“\(place.title)” removed"), .done, undo: isBack)
@@ -301,19 +312,33 @@ struct LeaveCard: View {
 struct LeaveIn: View {
     let option: NowOption
     let now: Double
-    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         // (on foot all the way it is always time to leave: large is how long it takes)
         let m = option.isWalk ? max(1, Int(((option.arrive - option.leave) / 60).rounded(.up))) : NowOption.minutes(option.leave, now: now)
+        HowSoon(word: option.isWalk ? "On foot" : m == nil ? "Leave at" : m == 0 ? "Leave" : "Leave in",
+                large: m.map { $0 == 0 ? String(localized: "Now") : SwissTime.minutes($0) } ?? SwissTime.clock(UInt32(option.leave)), minutes: m,
+                day: m == nil ? NowOption.otherDay(option.leave, now: now) : nil)
+    }
+}
+
+/// A card's end: a word, and large below it the minutes or the time.
+struct HowSoon: View {
+    let word: LocalizedStringKey
+    let large: String
+    /// (that they count down)
+    var minutes: Int?
+    var day: String?
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
         VStack(alignment: typeSize.isAccessibilitySize ? .leading : .trailing, spacing: 0) {
-            (option.isWalk ? Text("On foot") : m == nil ? Text("Leave at") : m == 0 ? Text("Leave") : Text("Leave in")).font(.subheadline).foregroundStyle(.secondary)
-            Group {
-                if let m { m == 0 ? Text("Now") : Text(verbatim: SwissTime.minutes(m)) } else { Text(verbatim: SwissTime.clock(UInt32(option.leave))) }
-            }
-            .font(.title.bold().monospacedDigit())
-            .contentTransition(.numericText(countsDown: true))
-            .animation(.snappy, value: m)
+            Text(word).font(.subheadline).foregroundStyle(.secondary)
+            Text(verbatim: large)
+                .font(.title.bold().monospacedDigit())
+                .contentTransition(.numericText(countsDown: true))
+                .animation(.snappy, value: minutes)
+            if let day { Text(verbatim: day).font(.subheadline).foregroundStyle(.secondary) }
         }
         .fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: true) // (under the name it has the card's width and may break)
     }
@@ -334,7 +359,7 @@ struct QuietRow: View {
         HStack(spacing: 0) {
             Button(action: action) {
                 HStack(spacing: 14) {
-                    Image(symbol: symbol).font(.system(size: 20)).frame(width: 30).accessibilityHidden(true)
+                    Image(symbol: symbol).font(.title3).rowSymbol(width: 30)
                     VStack(alignment: .leading, spacing: 2) {
                         title.font(.body.weight(.medium))
                         if let detail { detail.font(.subheadline).foregroundStyle(.secondary) }
@@ -373,7 +398,7 @@ private extension HereNote {
     }
 }
 
-private extension NowShown.Note {
+extension NowShown.Note {
     /// "No internet · as of 14:05"
     var text: String {
         let t = SwissTime.clock(UInt32(asked))
@@ -392,7 +417,7 @@ private extension NowOption {
     func spokenWhen(now: Double) -> String {
         if isWalk { return String(localized: "On foot · \(SwissTime.shortDuration(Int(arrive - leave)))") }
         return NowOption.minutes(leave, now: now).map { $0 == 0 ? String(localized: "Leave now") : String(localized: "Leave in \(SwissTime.shortDuration($0 * 60))") }
-            ?? String(localized: "Leave at \(SwissTime.clock(UInt32(leave)))")
+            ?? [String(localized: "Leave at \(SwissTime.clock(UInt32(leave)))"), NowOption.otherDay(leave, now: now)].compactMap(\.self).joined(separator: ", ")
     }
 
     /// "Bus 107", "IC 1".

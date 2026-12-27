@@ -8,10 +8,14 @@ nonisolated struct OutsideWords: Codable, Hashable, Sendable {
     var home, work, set, search, tripHome, near, nothingSaved, plans, refresh, gone: String
     /// With "%@" where the value goes.
     var asOf, offlineAsOf, late, instead, to: String
+    /// Of a journey, as the Live Activity has them.
+    var walk, getOn, getOff, change, then, minutes, leaveIn, leaveAt, leavesIn, leavesAt, arrival, tomorrow, noJourney: String
+    /// With "%@" where the value goes, a second value at "%2".
+    var leaves, isOff, skips, noTime: String
 
     /// In the language of whoever asks: the app's own `String(localized:)` in the app (Design/LocalizedControls.swift), the phone's in an extension.
     static var own: OutsideWords {
-        let x = "%@"
+        let x = "%@", y = "%2"
         return OutsideWords(
             departures: String(localized: "Departures"), cancelled: String(localized: "Cancelled"), noDepartures: String(localized: "No departures in the next hours."),
             failed: String(localized: "Departures could not be loaded."), unknown: String(localized: "Santiago has no departures for this stop."),
@@ -24,10 +28,19 @@ nonisolated struct OutsideWords: Codable, Hashable, Sendable {
             nothingSaved: String(localized: "Star a place in Santiago. It then shows here."), plans: String(localized: "Plans the way there"),
             refresh: String(localized: "New departures"), gone: String(localized: "No longer saved"),
             asOf: String(localized: "As of \(x)"), offlineAsOf: String(localized: "No connection · as of \(x)"),
-            late: String(localized: "\(x) min late"), instead: String(localized: "not \(x)"), to: String(localized: "to \(x)"))
+            late: String(localized: "\(x) min late"), instead: String(localized: "not \(x)"), to: String(localized: "to \(x)"),
+            walk: String(localized: "Walk"), getOn: String(localized: "Get on"), getOff: String(localized: "Get off"), change: String(localized: "Change here"), then: String(localized: "Then"),
+            minutes: String(localized: "min"), leaveIn: String(localized: "Leave in"), leaveAt: String(localized: "Leave at"), leavesIn: String(localized: "Leaves in"), leavesAt: String(localized: "Leaves at"),
+            arrival: String(localized: "Arrival"), tomorrow: String(localized: "Tomorrow"), noJourney: String(localized: "Save a journey in Santiago. It then shows here."),
+            leaves: String(localized: "Leaves \(x)"), isOff: String(localized: "\(x) is cancelled"), skips: String(localized: "\(x) no longer stops at \(y)"),
+            noTime: String(localized: "Not enough time to change at \(x)"))
     }
 
-    static func fill(_ pattern: String, _ value: String) -> String { pattern.replacingOccurrences(of: "%@", with: value) }
+    /// (each value once, so that a name with a "%" in it stays as it is)
+    static func fill(_ pattern: String, _ value: String, _ second: String? = nil) -> String {
+        let parts = pattern.components(separatedBy: "%2")
+        return parts.map { $0.replacingOccurrences(of: "%@", with: value) }.joined(separator: second ?? "%2")
+    }
 
     func noun(_ kind: OutsideDeparture.Kind) -> String { kind == .platform ? platform : kind == .bay ? bay : pier }
     func mode(_ m: LineMode) -> String {

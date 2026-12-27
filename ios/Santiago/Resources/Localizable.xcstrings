@@ -2444,7 +2444,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$lld min all'aperto"
+            "value": "%1$lld min all’aperto"
           }
         }
       }
@@ -2814,15 +2814,39 @@
           }
         },
         "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$lld activé"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld activée"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld activées"
+                }
+              }
+            }
           }
         },
         "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$lld attivato"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld attiva"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld attive"
+                }
+              }
+            }
           }
         }
       }
@@ -6297,6 +6321,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Arrivo entro %@"
+          }
+        }
+      }
+    },
+    "Arrived": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Angekommen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arrivé"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arrivato"
           }
         }
       }
@@ -9802,6 +9848,28 @@
         }
       }
     },
+    "Change here": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Umsteigen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Changer"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cambiare"
+          }
+        }
+      }
+    },
     "Change home": {
       "localizations": {
         "de": {
@@ -10018,6 +10086,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Modificato oggi: %1$@ %2$@ (era %3$@)"
+          }
+        }
+      }
+    },
+    "Changed, was %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geändert, vorher %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Changement (avant : %@)"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cambiato, prima %@"
           }
         }
       }
@@ -12454,28 +12544,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Cresta"
-          }
-        }
-      }
-    },
-    "Cropped and made smaller.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zugeschnitten und verkleinert."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Recadrée et réduite."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ritagliata e rimpicciolita."
           }
         }
       }
@@ -17685,6 +17753,28 @@
         }
       }
     },
+    "For the widgets, also while the app is closed: the stop of a departures widget, and the trains of the journeys that “Next trip” shows. Also the stop you ask Siri about. Your position is not sent with them.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Für die Widgets, auch wenn die App geschlossen ist: die Haltestelle eines Abfahrten-Widgets und die Züge der Verbindungen, die «Nächste Fahrt» zeigt. Auch die Haltestelle, nach der Sie Siri fragen. Ihre Position wird dabei nicht gesendet."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pour les widgets, même quand l’app est fermée : l’arrêt d’un widget de départs et les trains des trajets que montre « Prochain trajet ». Aussi l’arrêt sur lequel vous interrogez Siri. Votre position n’est pas envoyée avec."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Per i widget, anche ad app chiusa: la fermata di un widget delle partenze e i treni dei viaggi mostrati da «Prossimo viaggio». Anche la fermata di cui chiedi a Siri. La tua posizione non viene inviata."
+          }
+        }
+      }
+    },
     "Forest": {
       "extractionState": "manual",
       "localizations": {
@@ -18133,6 +18223,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Da"
+          }
+        }
+      }
+    },
+    "From above": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Von oben"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vue d’en haut"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dall’alto"
           }
         }
       }
@@ -18704,6 +18816,28 @@
         }
       }
     },
+    "Get off": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aussteigen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descendre"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scendere"
+          }
+        }
+      }
+    },
     "Get off at": {
       "localizations": {
         "de": {
@@ -18770,6 +18904,28 @@
         }
       }
     },
+    "Get off now": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jetzt aussteigen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descendre maintenant"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scendere ora"
+          }
+        }
+      }
+    },
     "Get off the %@ at %@ (%@)": {
       "localizations": {
         "de": {
@@ -18788,6 +18944,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$@: scendere a %2$@ (%3$@)"
+          }
+        }
+      }
+    },
+    "Get on": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einsteigen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Monter"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salire"
           }
         }
       }
@@ -20738,24 +20916,24 @@
         }
       }
     },
-    "Home, Work and the places you starred. A tap plans the trip there.": {
+    "Home, Work or a place you starred, and when to leave for it as Santiago last had it. A tap plans the trip there.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Zuhause, Arbeit und die Orte mit Stern. Antippen plant die Fahrt dorthin."
+            "value": "Zuhause, Arbeit oder ein Ort mit Stern, und wann Sie losgehen, nach dem letzten Stand in Santiago. Antippen plant die Fahrt dorthin."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Domicile, Travail et les lieux avec une étoile. Un toucher planifie le trajet."
+            "value": "Domicile, Travail ou un lieu avec une étoile, et quand partir selon le dernier état dans Santiago. Un toucher planifie le trajet."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Casa, Lavoro e i luoghi con la stella. Un tocco pianifica il viaggio."
+            "value": "Casa, Lavoro o un luogo con la stella, e quando partire secondo l’ultimo stato in Santiago. Un tocco pianifica il viaggio."
           }
         }
       }
@@ -20982,6 +21160,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Non è stato possibile aggiornare la durata del viaggio."
+          }
+        }
+      }
+    },
+    "How the map in 3D ran the last time, and what iOS notes when the app closes unexpectedly. Both are in Settings, and leave this iPhone only if you copy or share them.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wie die Karte in 3D das letzte Mal lief, und was iOS festhält, wenn die App unerwartet beendet wird. Beides steht in den Einstellungen und verlässt dieses iPhone nur, wenn Sie es kopieren oder teilen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le déroulement de la dernière utilisation de la carte en 3D, et ce qu’iOS note quand l’app se ferme de façon inattendue. Les deux se trouvent dans les réglages et ne quittent cet iPhone que si vous les copiez ou les partagez."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Come ha funzionato la mappa in 3D l’ultima volta, e ciò che iOS annota quando l’app si chiude in modo imprevisto. Entrambi sono nelle impostazioni e lasciano questo iPhone solo se li copi o li condividi."
           }
         }
       }
@@ -22840,6 +23040,28 @@
         }
       }
     },
+    "Last connection": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Letzte Verbindung"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dernière liaison"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ultimo collegamento"
+          }
+        }
+      }
+    },
     "Last way home": {
       "localizations": {
         "de": {
@@ -23348,6 +23570,28 @@
         }
       }
     },
+    "Leaves": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abfahrt"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Départ"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Partenza"
+          }
+        }
+      }
+    },
     "Leaves %@": {
       "localizations": {
         "de": {
@@ -23366,6 +23610,50 @@
           "stringUnit": {
             "state": "translated",
             "value": "Partenza %@"
+          }
+        }
+      }
+    },
+    "Leaves at": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abfahrt um"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Départ à"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Partenza alle"
+          }
+        }
+      }
+    },
+    "Leaves in": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abfahrt in"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Départ dans"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Partenza tra"
           }
         }
       }
@@ -23653,6 +23941,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Partito %1$@ fa"
+          }
+        }
+      }
+    },
+    "Left at": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abgefahren um"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parti à"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Partito alle"
           }
         }
       }
@@ -28215,6 +28525,28 @@
         }
       }
     },
+    "Next trip": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nächste Fahrt"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prochain trajet"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prossimo viaggio"
+          }
+        }
+      }
+    },
     "Next: %@%@": {
       "localizations": {
         "de": {
@@ -28894,6 +29226,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Nessuna lingua trovata"
+          }
+        }
+      }
+    },
+    "No last connection was found for that evening.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Für diesen Abend wurde keine letzte Verbindung gefunden."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucune dernière liaison trouvée pour ce soir-là."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessun ultimo collegamento trovato per quella sera."
           }
         }
       }
@@ -35036,6 +35390,28 @@
         }
       }
     },
+    "Platforms %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gleise %1$@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voies %1$@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Binari %1$@"
+          }
+        }
+      }
+    },
     "Play": {
       "localizations": {
         "de": {
@@ -36131,7 +36507,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Transports publics · %@"
+            "value": "Transports · %@"
           }
         },
         "it": {
@@ -38453,6 +38829,28 @@
         }
       }
     },
+    "Save a journey in Santiago. It then shows here.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Speichern Sie in Santiago eine Verbindung. Dann steht sie hier."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enregistrez un trajet dans Santiago. Il s’affiche ensuite ici."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salva un viaggio in Santiago. Poi appare qui."
+          }
+        }
+      }
+    },
     "Save a place": {
       "localizations": {
         "de": {
@@ -40181,6 +40579,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Condividi"
+          }
+        }
+      }
+    },
+    "Share crash report": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Absturzbericht teilen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Partager le rapport de plantage"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Condividi il rapporto di arresto anomalo"
           }
         }
       }
@@ -43472,28 +43892,6 @@
         }
       }
     },
-    "Starts %@": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Start um %1$@"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Départ à %1$@"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Partenza alle %1$@"
-          }
-        }
-      }
-    },
     "Starts at %@": {
       "localizations": {
         "de": {
@@ -46026,6 +46424,28 @@
         }
       }
     },
+    "That journey is no longer saved.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Verbindung ist nicht mehr gespeichert."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce trajet n’est plus enregistré."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo viaggio non è più salvato."
+          }
+        }
+      }
+    },
     "That journey isn’t offered any more. These are the journeys for the same trip.": {
       "localizations": {
         "de": {
@@ -47171,6 +47591,28 @@
         }
       }
     },
+    "The next journey you saved: when to leave, and on the way what comes next.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die nächste gespeicherte Verbindung: wann Sie losgehen, und unterwegs, was als Nächstes kommt."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le prochain trajet enregistré : quand partir et, en route, ce qui vient ensuite."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il prossimo viaggio salvato: quando partire e, lungo il percorso, che cosa viene dopo."
+          }
+        }
+      }
+    },
     "The order of its coaches could not be loaded.": {
       "localizations": {
         "de": {
@@ -47677,46 +48119,24 @@
         }
       }
     },
-    "The stop of a departures widget, also while the app is closed, and the stop you ask Siri about. Your position is not sent with it.": {
+    "The stops whose departures you see: those nearest to you, every 30 seconds while the Now page is open, and the ones you open. Also the vehicles and trains you follow or look at. While the app is open, also the trains of a journey you have set a reminder for. And the trains of the journeys you saved, while the Now page shows them.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Die Haltestelle eines Abfahrten-Widgets, auch wenn die App geschlossen ist, und die Haltestelle, nach der Sie Siri fragen. Ihre Position wird dabei nicht gesendet."
+            "value": "Die Haltestellen, deren Abfahrten Sie sehen: jene in Ihrer Nähe, alle 30 Sekunden, solange die Seite «Jetzt» offen ist, und jene, die Sie öffnen. Auch die Fahrzeuge und Züge, denen Sie folgen oder die Sie ansehen. Solange die App offen ist, auch die Züge einer Verbindung, für die Sie eine Erinnerung eingestellt haben. Und die Züge Ihrer gespeicherten Verbindungen, solange die Seite «Jetzt» sie zeigt."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "L’arrêt d’un widget de départs, même quand l’app est fermée, et l’arrêt sur lequel vous interrogez Siri. Votre position n’est pas envoyée avec."
+            "value": "Les arrêts dont vous voyez les départs : les plus proches de vous, toutes les 30 secondes tant que la page « Maintenant » est ouverte, et ceux que vous ouvrez. Aussi les véhicules et les trains que vous suivez ou consultez. Tant que l’application est ouverte, aussi les trains d’un trajet pour lequel vous avez réglé un rappel. Et les trains de vos trajets enregistrés, tant que la page « Maintenant » les affiche."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "La fermata di un widget delle partenze, anche ad app chiusa, e la fermata di cui chiedi a Siri. La tua posizione non viene inviata."
-          }
-        }
-      }
-    },
-    "The stops whose departures you see: those nearest to you, every 30 seconds while the Now page is open, and the ones you open. Also the vehicles and trains you follow or look at. While the app is open, also the trains of a journey you have set a reminder for.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Die Haltestellen, deren Abfahrten Sie sehen: jene in Ihrer Nähe, alle 30 Sekunden, solange die Seite «Jetzt» offen ist, und jene, die Sie öffnen. Auch die Fahrzeuge und Züge, denen Sie folgen oder die Sie ansehen. Solange die App offen ist, auch die Züge einer Verbindung, für die Sie eine Erinnerung eingestellt haben."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Les arrêts dont vous voyez les départs : les plus proches de vous, toutes les 30 secondes tant que la page « Maintenant » est ouverte, et ceux que vous ouvrez. Aussi les véhicules et les trains que vous suivez ou consultez. Tant que l’application est ouverte, aussi les trains d’un trajet pour lequel vous avez réglé un rappel."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Le fermate di cui vedi le partenze: le più vicine a te, ogni 30 secondi finché la pagina «Adesso» è aperta, e quelle che apri. Anche i veicoli e i treni che segui o guardi. Finché l’app è aperta, anche i treni di un viaggio per cui hai impostato un promemoria."
+            "value": "Le fermate di cui vedi le partenze: le più vicine a te, ogni 30 secondi finché la pagina «Adesso» è aperta, e quelle che apri. Anche i veicoli e i treni che segui o guardi. Finché l’app è aperta, anche i treni di un viaggio per cui hai impostato un promemoria. E i treni dei viaggi salvati, finché la pagina «Adesso» li mostra."
           }
         }
       }
@@ -48226,6 +48646,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Parco divertimenti"
+          }
+        }
+      }
+    },
+    "Then": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dann"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Puis"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Poi"
           }
         }
       }
@@ -52181,6 +52623,28 @@
         }
       }
     },
+    "Via here": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Via hier"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Via ici"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Via qui"
+          }
+        }
+      }
+    },
     "Via station": {
       "localizations": {
         "de": {
@@ -53053,6 +53517,28 @@
         }
       }
     },
+    "Walk downhill": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bergab gehen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descendre"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cammina in discesa"
+          }
+        }
+      }
+    },
     "Walk it": {
       "localizations": {
         "de": {
@@ -53204,6 +53690,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "A piedi fino a destinazione"
+          }
+        }
+      }
+    },
+    "Walk uphill": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bergauf gehen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Monter"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cammina in salita"
           }
         }
       }
@@ -53788,24 +54296,24 @@
         }
       }
     },
-    "What widgets, Siri, Spotlight and the app’s icon show: the names of your places, the last stop you opened and its departures. A place you share with the app is used for 15 minutes, and deleted when you next open the app.": {
+    "What widgets, Siri, Spotlight and the app’s icon show: the names of your places, the last stop you opened and its departures, the journeys you saved or follow, and when to leave for Home and Work as the Now page last had it. A place you share with the app is used for 15 minutes, and deleted when you next open the app.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Was Widgets, Siri, Spotlight und das App-Symbol zeigen: die Namen Ihrer Orte, die zuletzt geöffnete Haltestelle und ihre Abfahrten. Ein Ort, den Sie mit der App teilen, wird 15 Minuten lang verwendet und gelöscht, wenn Sie die App das nächste Mal öffnen."
+            "value": "Was Widgets, Siri, Spotlight und das App-Symbol zeigen: die Namen Ihrer Orte, die zuletzt geöffnete Haltestelle und ihre Abfahrten, die Verbindungen, die Sie gespeichert haben oder denen Sie folgen, und wann Sie nach Hause und zur Arbeit losgehen, nach dem letzten Stand der Seite «Jetzt». Ein Ort, den Sie mit der App teilen, wird 15 Minuten lang verwendet und gelöscht, wenn Sie die App das nächste Mal öffnen."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ce que montrent les widgets, Siri, Spotlight et l’icône de l’app : les noms de vos lieux, le dernier arrêt ouvert et ses départs. Un lieu que vous partagez avec l’app est utilisé pendant 15 minutes et supprimé à la prochaine ouverture de l’app."
+            "value": "Ce que montrent les widgets, Siri, Spotlight et l’icône de l’app : les noms de vos lieux, le dernier arrêt ouvert et ses départs, les trajets que vous avez enregistrés ou que vous suivez, et quand partir pour Domicile et Travail selon le dernier état de la page « Maintenant ». Un lieu que vous partagez avec l’app est utilisé pendant 15 minutes et supprimé à la prochaine ouverture de l’app."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ciò che mostrano i widget, Siri, Spotlight e l’icona dell’app: i nomi dei tuoi luoghi, l’ultima fermata aperta e le sue partenze. Un luogo che condividi con l’app viene usato per 15 minuti ed eliminato alla prossima apertura dell’app."
+            "value": "Ciò che mostrano i widget, Siri, Spotlight e l’icona dell’app: i nomi dei tuoi luoghi, l’ultima fermata aperta e le sue partenze, i viaggi che hai salvato o che segui, e quando partire per Casa e Lavoro secondo l’ultimo stato della pagina «Adesso». Un luogo che condividi con l’app viene usato per 15 minuti ed eliminato alla prossima apertura dell’app."
           }
         }
       }
@@ -54120,6 +54628,28 @@
         }
       }
     },
+    "Where do you live?": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wo wohnen Sie?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Où habitez-vous ?"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dove abiti?"
+          }
+        }
+      }
+    },
     "Where do you start?": {
       "localizations": {
         "de": {
@@ -54138,6 +54668,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Da dove parti?"
+          }
+        }
+      }
+    },
+    "Where do you work?": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wo arbeiten Sie?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Où travaillez-vous ?"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dove lavori?"
           }
         }
       }
@@ -54692,24 +55244,24 @@
         }
       }
     },
-    "While the Now page is open: your exact position together with where you go, which is Home, Work, the places you pinned there and those you saved a journey to or search for most: four at most, or as many as you pinned. It asks for each about every minute and a half, up to four times a minute while you are moving, and stops when you leave the page. That is how it can say when to leave.": {
+    "While the Now page is open: your exact position together with where you go, which is Home, Work, the places you pinned there and those you search for most: four at most, or as many as you pinned. It asks for each about every minute and a half, up to four times a minute while you are moving, and stops when you leave the page. That is how it can say when to leave.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Solange die Seite «Jetzt» offen ist: Ihre genaue Position zusammen mit Ihren Zielen, also Zuhause, Arbeit, die Orte, die Sie dort angeheftet haben, und die, zu denen Sie eine Reise gespeichert haben oder die Sie am häufigsten suchen: höchstens vier oder so viele, wie Sie angeheftet haben. Gefragt wird für jeden etwa alle anderthalb Minuten, unterwegs bis zu viermal pro Minute, und nicht mehr, sobald Sie die Seite verlassen. Nur so kann sie sagen, wann Sie losmüssen."
+            "value": "Solange die Seite «Jetzt» offen ist: Ihre genaue Position zusammen mit Ihren Zielen, also Zuhause, Arbeit, die Orte, die Sie dort angeheftet haben, und die, die Sie am häufigsten suchen: höchstens vier oder so viele, wie Sie angeheftet haben. Gefragt wird für jeden etwa alle anderthalb Minuten, unterwegs bis zu viermal pro Minute, und nicht mehr, sobald Sie die Seite verlassen. Nur so kann sie sagen, wann Sie losmüssen."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tant que la page « Maintenant » est ouverte : votre position exacte avec vos destinations, c’est-à-dire le domicile, le travail, les lieux que vous y avez épinglés et ceux vers lesquels vous avez enregistré un trajet ou que vous cherchez le plus : quatre au maximum, ou autant que vous en avez épinglé. La demande part pour chacun environ toutes les minutes et demie, jusqu’à quatre fois par minute quand vous vous déplacez, et s’arrête quand vous quittez la page. C’est ainsi qu’elle peut dire quand partir."
+            "value": "Tant que la page « Maintenant » est ouverte : votre position exacte avec vos destinations, c’est-à-dire le domicile, le travail, les lieux que vous y avez épinglés et ceux que vous cherchez le plus : quatre au maximum, ou autant que vous en avez épinglé. La demande part pour chacun environ toutes les minutes et demie, jusqu’à quatre fois par minute quand vous vous déplacez, et s’arrête quand vous quittez la page. C’est ainsi qu’elle peut dire quand partir."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Finché la pagina «Adesso» è aperta: la tua posizione esatta insieme alle tue destinazioni, cioè casa, lavoro, i luoghi che hai fissato lì e quelli verso cui hai salvato un viaggio o che cerchi di più: al massimo quattro, o quanti ne hai fissati. La richiesta parte per ognuno circa ogni minuto e mezzo, fino a quattro volte al minuto mentre ti sposti, e si ferma quando lasci la pagina. Così può dire quando partire."
+            "value": "Finché la pagina «Adesso» è aperta: la tua posizione esatta insieme alle tue destinazioni, cioè casa, lavoro, i luoghi che hai fissato lì e quelli che cerchi di più: al massimo quattro, o quanti ne hai fissati. La richiesta parte per ognuno circa ogni minuto e mezzo, fino a quattro volte al minuto mentre ti sposti, e si ferma quando lasci la pagina. Così può dire quando partire."
           }
         }
       }
@@ -58216,6 +58768,28 @@
         }
       }
     },
+    "iOS noted on this iPhone how the app closed unexpectedly. Nobody gets it unless you send it.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iOS hat auf diesem iPhone festgehalten, wie die App unerwartet beendet wurde. Niemand erhält das, ausser Sie senden es."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iOS a noté sur cet iPhone comment l’app s’est fermée de façon inattendue. Personne ne reçoit ces notes, sauf si vous les envoyez."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iOS ha annotato su questo iPhone come l’app si è chiusa in modo imprevisto. Nessuno riceve queste note, a meno che non le invii tu."
+          }
+        }
+      }
+    },
     "iOS translates operators’ messages about disruptions on your iPhone itself, without a tap, and the text of an event or of a place when you tap Translate. All of it under Apple’s own privacy policy.": {
       "localizations": {
         "de": {
@@ -58707,6 +59281,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "molte persone"
+          }
+        }
+      }
+    },
+    "min": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "min"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "min"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "min"
           }
         }
       }
