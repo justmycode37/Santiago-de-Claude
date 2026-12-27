@@ -2,6 +2,7 @@ data/tiles/
 out/
 .build/
 __pycache__/
-Sources/Santiago/[!S]*.swift
+Sources/Santiago/*.swift
+!Sources/Santiago/Stubs.swift
 Tests/SantiagoTests/BridgeTests.swift
 data/*.bin
