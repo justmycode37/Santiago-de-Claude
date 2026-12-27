@@ -167,7 +167,7 @@ final class JourneyPlannerTests: XCTestCase {
 
     // MARK: The engine's own choice
 
-    private func offer(_ j: Kante_V1_Journey, outsideMs: UInt32 = 0) -> Kante_V1_Offer {
+    private nonisolated static func offer(_ j: Kante_V1_Journey, outsideMs: UInt32 = 0) -> Kante_V1_Offer {
         .with { o in
             o.id = j.id
             o.rides = "h" + j.id
@@ -189,7 +189,7 @@ final class JourneyPlannerTests: XCTestCase {
             r.journeys = [quick, slow]
             r.walkOnly = walk
             r.later = "l"
-            r.choice.offers = [offer(slow, outsideMs: 45_000), offer(quick)]
+            r.choice.offers = [Self.offer(slow, outsideMs: 45_000), Self.offer(quick)]
             r.choice.best = "slow"
         }
         let e = Engine { _ in answer }
@@ -224,8 +224,8 @@ final class JourneyPlannerTests: XCTestCase {
         let moved = again, late = trips("late", ["v"], dep: 60)
         let e = Engine { r in
             r.page.isEmpty
-                ? .with { $0.journeys = [old, beaten]; $0.later = "p"; $0.choice.offers = [self.offer(old), self.offer(beaten)]; $0.choice.best = "old" }
-                : .with { $0.journeys = [moved, late]; $0.choice.offers = [self.offer(moved), self.offer(late)]; $0.choice.best = "again"; $0.choice.wanted = "late" }
+                ? .with { $0.journeys = [old, beaten]; $0.later = "p"; $0.choice.offers = [Self.offer(old), Self.offer(beaten)]; $0.choice.best = "old" }
+                : .with { $0.journeys = [moved, late]; $0.choice.offers = [Self.offer(moved), Self.offer(late)]; $0.choice.best = "again"; $0.choice.wanted = "late" }
         }
         let found = try await e.planner.journeys(request(), lessOutside: false, wanted: .init(rides: Journey.ridesKey(late)))
         var first = try XCTUnwrap(found)
