@@ -15,7 +15,15 @@ nonisolated struct SavedJourney: Identifiable, Hashable, Codable, Sendable {
     }
 
     /// "Bern → Olten → Zürich HB".
-    var title: String { ([j.from] + (j.via?.all.map(\.place) ?? []) + [j.to]).withoutRepeats.map { JourneyEnd.shown($0.title) }.joined(separator: " → ") }
+    var title: String { names.joined(separator: " → ") }
+    private var names: [String] { ([j.from] + (j.via?.all.map(\.place) ?? []) + [j.to]).withoutRepeats.map { JourneyEnd.shown($0.title) } }
+    /// "Bern → Zürich HB", for a title on two lines: the arrow stands with the second name, and a name is not broken that fits on a line of its own.
+    var ends: String {
+        func whole(_ s: String) -> String { s.count > 20 ? s : s.replacingOccurrences(of: " ", with: "\u{A0}") }
+        return names.count < 2 ? names[0] : "\(whole(names[0])) →\u{A0}\(whole(names[names.count - 1]))"
+    }
+    /// "via Olten, Zürich HB", what `ends` leaves out.
+    var viaText: String? { names.count < 3 ? nil : String(localized: "via \(names.dropFirst().dropLast().joined(separator: ", "))") }
 
     /// "Today · Stay 30 min · 14:05 – 15:10 · IC 8".
     func subtitle(now: Date) -> String {
