@@ -544,8 +544,8 @@ nonisolated extension BridgeMesh {
             return (Edge(p: a.p + (b.p - a.p) * t, out: v > 0.1 ? out / v : b.out), SIMD2(b.p.x - a.p.x, b.p.y - a.p.y))
         }
         let n = max(1, Int((whole / 2.5).rounded(.up))), one = whole / Double(n), places = (0...n).map { at(one * Double($0)) }
-        var out: [[(e: Edge, isEnd: Bool)]] = [], from: Double?, ends: [(Double, Double)] = [], near: [Stretch] = []
-        func isOpen(_ q: (e: Edge, way: SIMD2<Double>)) -> Bool { !near.contains { $0.closes(q.e, q.way, corner: corner) } && ground(SIMD2(q.e.p.x, q.e.p.y) + q.e.out * 0.5).map { $0 < q.e.p.z - Self.fall } ?? true }
+        var out: [[(e: Edge, isEnd: Bool)]] = [], from: Double?, isRest = false, ends: [(Double, Double, isRest: Bool)] = [], near: [Stretch] = []
+        func isOpen(_ q: (e: Edge, way: SIMD2<Double>), slabs: Bool = true) -> Bool { !near.contains { (slabs || !$0.isSlab) && $0.closes(q.e, q.way, corner: corner) } && ground(SIMD2(q.e.p.x, q.e.p.y) + q.e.out * 0.5).map { $0 < q.e.p.z - Self.fall } ?? true }
         /// Where one begins between a place at which there is none and one at which there is, to 15 cm.
         func border(_ none: Double, _ some: Double) -> Double {
             var (a, b) = (none, some)
@@ -560,11 +560,13 @@ nonisolated extension BridgeMesh {
                 near = all.filter { $0.meets(low, high) }
             }
             let s = one * Double(k)
-            if isOpen(places[k]) { if from == nil { from = k == 0 ? 0 : border(s - one, s) } } else if let f = from { ends.append((f, max(f, border(s, s - one)))); from = nil }
+            // (a rest: only another one's slab ends it)
+            if isOpen(places[k]) { if from == nil { (from, isRest) = k == 0 ? (0, false) : (border(s - one, s), isOpen(places[k - 1], slabs: false)) } }
+            else if let f = from { ends.append((f, max(f, border(s, s - one)), isRest || isOpen(places[k], slabs: false))); from = nil }
         }
-        if let f = from { ends.append((f, whole)) }
-        // (what is short is no parapet, unless the bridge is, or it is the last bit of the next one's)
-        for (a, b) in ends where b - a > (a < 0.01 && goesOn[0] || b > whole - 0.01 && goesOn[1] ? 1 : min(least, whole * 0.4)) {
+        if let f = from { ends.append((f, whole, isRest)) }
+        // (what is short is no parapet, unless the bridge is, or it is the last bit of the next one's, or what a slab leaves of a longer one)
+        for (a, b, isRest) in ends where b - a > (isRest || a < 0.01 && goesOn[0] || b > whole - 0.01 && goesOn[1] ? 1 : min(least, whole * 0.4)) {
             i = 0
             var run = [(e: at(a).e, isEnd: isCut[0] || a > 0.01)]
             for k in edge.indices where along[k] > a + 0.05 && along[k] < b - 0.05 { run.append((edge[k], false)) }
