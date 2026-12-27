@@ -1,4 +1,5 @@
-// Lazy-loaded gRPC-Web client wrapper for the Kante routing/live-transit engine.
+// Lazy-loaded gRPC-Web client wrapper for the Kante routing/live-transit engine: the server, and once it is loaded the
+// one in the browser, too (engine-rpc.ts, engine-worker.ts).
 import type { CallOptions as RpcOptions, Code } from '@connectrpc/connect';
 import type { DescMessage, MessageInitShape } from '@bufbuild/protobuf';
 import type {
@@ -59,12 +60,25 @@ const send: typeof fetch = (input, init) => {
   signal?.aborted ? ctl.abort(signal.reason) : signal?.addEventListener('abort', () => ctl.abort(signal.reason), { once: true });
   return res;
 };
-let rpcP: Promise<EngineRpc> | null = null, want!: () => void;
+declare const __ENGINE_WORKER__: string | undefined;
+declare const __KANTE_WASM__: string | undefined;
+let rpcP: Promise<EngineRpc> | null = null, local: EngineRpc['local'] = null, want!: () => void;
+const LOCAL_AFTER_MS = 5000, onPage = (file: string) => new URL(file, document.baseURI).href;
+/** The timetable of the whole country is not for a phone with little memory, nor for a connection that is paid by the byte. */
+const roomForLocal = () => ((n) => (n.deviceMemory ?? 8) >= 4 && !(n.connection && (n.connection.saveData || /^(slow-2g|2g|3g)$/.test(n.connection.effectiveType ?? ''))))(
+  navigator as Navigator & { deviceMemory?: number; connection?: { saveData?: boolean; effectiveType?: string } });
+const localWorker = () => (typeof __ENGINE_WORKER__ === 'string' && typeof __KANTE_WASM__ === 'string' && __KANTE_WASM__ && g.location && globalThis.Worker && globalThis.caches && globalThis.WebAssembly
+  && !/^(server|off)$/.test(new URLSearchParams(g.location.search).get('engine') ?? '') && roomForLocal() ? () => new Worker(onPage(__ENGINE_WORKER__!)) : null);
 const wanted = new Promise<void>((r) => { want = r; });
 function client(now = true): Promise<EngineRpc> {
   if (now) want();
   return rpcP ??= wanted.then(() => load(import.meta.url, () => import('./engine-rpc.ts'))).then(
-    (m) => m.engineRpc(BASE || 'http://localhost', send),
+    (m) => {
+      const open = localWorker(), rpc = m.engineRpc(BASE || 'http://localhost', send, open, open ? onPage(__KANTE_WASM__!) : '', () => aloneListeners.forEach((f) => f()));
+      // Not before the page has what it starts with
+      if ((local = rpc.local)) setTimeout(() => local!.start(), LOCAL_AFTER_MS);
+      return rpc;
+    },
     (e) => {
       rpcP = null;
       throw e;
@@ -96,12 +110,12 @@ async function clientWithin(now: boolean, ms: number, signal?: AbortSignal): Pro
 }
 let updateChecked = false, downAt: number | null = null, downGen = 0, metaBusy = false, meta: Meta | null = null, metaP: Promise<Meta | null> | null = null;
 let features = new Set<string>();
-const metaListeners = new Set<(meta: Meta) => void>();
+const metaListeners = new Set<(meta: Meta) => void>(), aloneListeners = new Set<() => void>();
 const setDown = (at: number | null) => ((downAt = at), ++downGen);
 g.addEventListener?.('online', () => { if (downAt != null) setDown(null); });
 const fail = (reason: KanteFailure, message: string, code?: Code): KanteError => Object.assign(new Error(message), { reason, code });
 const waited = () => downAt != null && (Date.now() - downAt < 0 || Date.now() - downAt >= RETRY_MS);
-const available = () => !!BASE && (downAt == null || waited());
+const available = () => !!BASE && (downAt == null || waited() || !!local?.ready());
 const unsent = (err: RpcFailure) => err.code === CODE.Internal && err.rawMessage.startsWith('serialize binary');
 function retrying(): () => void {
   if (!waited()) return () => {};
@@ -193,6 +207,8 @@ const uicOf = (id: string | null | undefined) => (id && /^st:Parentch:1:sloid:(\
 const stationIdOf = (uic: string | number) => (+uic > 8500000 && +uic < 8600000 ? 'st:Parentch:1:sloid:' + (+uic - 8500000) : null);
 export const KANTE = {
   base: BASE, fromLink, ignored, RETRY_MS, available, uicOf, stationIdOf, streamVehicles,
+  /** The server does not answer: what is shown is made here, by the timetable, without delays. */
+  timetableOnly: () => !!local?.alone(), onTimetableOnly: (fn: () => void) => void aloneListeners.add(fn),
   ok: () => !!meta, ready: (force?: boolean) => ready(force), load: () => { if (BASE) client().catch(() => {}); },
   has: (f: string) => features.has(f) && !(f === 'stream' && CLOCK.simulated()),
   onMeta: (fn: (meta: Meta) => void): (() => void) => (metaListeners.add(fn), () => metaListeners.delete(fn)),

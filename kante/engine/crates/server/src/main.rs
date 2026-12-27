@@ -67,8 +67,10 @@ fn client(args: &Args) -> Result<()> {
     let app = state::App::load(&data)?;
     let links = kante_core::io::load::<kante_core::LinkData>(&data.join("built/links.bin"), kante_core::LINKS_SCHEMA)?;
     let index = kante_search::load(&data.join("built/search.bin"))?;
+    let mut stamp = kante_core::util::Fnv(0xcbf2_9ce4_8422_2325);
+    stamp.bytes(&std::fs::read(data.join("built/search.bin"))?);
     if app.links.is_none() || app.search.is_none() || app.doors.is_none() || app.shapes.is_none() { bail!("not all of the data is there"); }
-    kante_client::pack::pack(&app, &links, Some(&index), &out)
+    kante_client::pack::pack(&app, &links, Some(&index), stamp.0, &out)
 }
 
 fn wikidata_wanted(args: &Args) -> Result<()> {
@@ -115,7 +117,7 @@ fn serve(args: &Args) -> Result<()> {
         use tower_http::{compression::CompressionLayer, services::ServeDir};
         let stopping = app.shutdown.clone();
         let grpc_routes = tonic::service::Routes::new(grpc::service(app.clone(), shares.clone())).into_axum_router().layer(tonic_web::GrpcWebLayer::new());
-        let mut router = shares::routes(shares).merge(overlay::routes(app.clone())).merge(grpc_routes).merge(gone_json_api());
+        let mut router = shares::routes(shares).merge(overlay::routes(app.clone())).merge(overlay::files(&data.join("client"))).merge(grpc_routes).merge(gone_json_api());
         let index = app_dir.join("index.html");
         if index.exists() {
             let missing = move |uri: axum::http::Uri| {

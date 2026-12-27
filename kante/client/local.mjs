@@ -4,14 +4,15 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { open } from './engine.mjs';
+import { openEngine } from '../../src/local-engine.ts';
 
 export async function local(files, wasm, url) {
   const program = await import(pathToFileURL(resolve(wasm, 'kante_client.js')));
   const { memory } = await program.default({ module_or_path: await readFile(resolve(wasm, 'kante_client_bg.wasm')) });
-  const live = async (name) => { const r = await fetch(`${url}/live/${name.replace('live/', '')}`); return r.ok ? new Uint8Array(await r.arrayBuffer()) : null; };
+  const live = async (name) => { const r = url && await fetch(`${url}/live/${name}`); return r?.ok ? new Uint8Array(await r.arrayBuffer()) : null; };
+  const { release } = JSON.parse(await readFile(resolve(files, 'release.json'), 'utf8')), file = async (name) => new Uint8Array(await readFile(resolve(files, release, name + '.bin')));
   const t0 = performance.now();
-  const engine = await open({ Kante: program.Kante, live, file: (name) => readFile(resolve(files, name + '.bin')).then((b) => new Uint8Array(b), () => null) });
+  const engine = openEngine(program.Kante, await file('base'), { live, file });
   console.log(`engine ready in ${(performance.now() - t0).toFixed(0)} ms, ${(memory.buffer.byteLength / 1e6).toFixed(0)} MB`);
   if (url) await engine.setLive(await live('now'));
   const took = {};

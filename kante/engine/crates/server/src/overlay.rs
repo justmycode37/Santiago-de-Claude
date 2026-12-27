@@ -1,5 +1,6 @@
 //! What a browser that answers by itself (`kante-client`) needs of what is known right now: `/live/now` (delays and the
-//! like, `Overlay`), `/live/profiles` and `/live/occupancy/<day>`. Each is one file, the same for everybody.
+//! like, `Overlay`), `/live/profiles` and `/live/occupancy/<day>`. Each is one file, the same for everybody. And the
+//! timetable and the map in pieces, `/client/`, if `kante client` has written them for this release.
 
 use crate::state::App;
 use axum::extract::{Path, State};
@@ -76,4 +77,17 @@ pub fn routes(app: Arc<App>) -> Router {
         })))
         .route("/live/occupancy/{day}", get(|State(f): State<Arc<Files>>, Path(day): Path<i32>, h: HeaderMap| answer(h, 600, move || f.day(day))))
         .with_state(files)
+}
+
+/// `release.json` says which folder to load from; what is in that never changes.
+pub fn files(dir: &std::path::Path) -> Router {
+    async fn keep(req: axum::extract::Request, next: axum::middleware::Next) -> Response {
+        let now = req.uri().path().ends_with(".json");
+        let mut res = next.run(req).await;
+        let how = if now || !res.status().is_success() { "no-cache" } else { "public, max-age=31536000, immutable" };
+        res.headers_mut().insert(header::CACHE_CONTROL, axum::http::HeaderValue::from_static(how));
+        res
+    }
+    if !dir.join("release.json").exists() { return Router::new(); }
+    Router::new().nest_service("/client", tower_http::services::ServeDir::new(dir)).layer(axum::middleware::from_fn(keep))
 }

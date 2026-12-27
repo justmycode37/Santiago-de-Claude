@@ -5,7 +5,7 @@
 # Needs one setting, made once by a repository admin:
 #   Settings → Pages → Build and deployment → Source: "GitHub Actions"
 #
-# The scheduled router is published with its data. Live services deploy separately.
+# The engine (kante/) needs its own server and is not part of this.
 name: Check and deploy
 
 on:
@@ -37,28 +37,6 @@ jobs:
         with:
           path: node_modules/.cache/hf-models
           key: hf-models-${{ steps.models.outputs.key }}
-
-      # Reuse the generated national data across site-only changes. A new week
-      # or a change to the exporter builds a fresh, matched set of static files.
-      - name: Routing data week
-        id: feed
-        run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
-      - name: Local timetable, walking network and search
-        id: routing
-        uses: actions/cache@v6
-        with:
-          path: kante/data/client
-          key: routing-${{ steps.feed.outputs.week }}-${{ hashFiles('kante/engine/Cargo.*', 'kante/engine/crates/**', 'kante/proto/**', 'kante/scripts/**', 'kante/client/build.sh') }}
-      - name: Build on-device routing assets
-        if: steps.routing.outputs.cache-hit != 'true'
-        working-directory: kante
-        run: |
-          rustup target add wasm32-unknown-unknown
-          cargo install wasm-bindgen-cli --locked --version 0.2.130
-          scripts/fetch-data.sh
-          scripts/fetch-data.sh --elevation
-          cargo run --release --locked --manifest-path engine/Cargo.toml -p kante-server --bin kante -- build --data data
-          bash client/build.sh data/built
 
       # src/ → the page's bundle (main.js, chunks/) and its other scripts, plus the files served as they are (scripts/build.mts)
       - name: Build the site

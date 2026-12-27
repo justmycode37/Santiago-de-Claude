@@ -7,17 +7,19 @@ use rayon::prelude::*;
 use std::path::Path;
 use std::sync::{atomic::{AtomicU64, Ordering::Relaxed}, Mutex};
 
-/// `app`: the engine as the server loads it. `links`: what it made its footpaths from.
-pub fn pack(app: &kante_answer::App, links: &LinkData, index: Option<&kante_search::SearchIndex>, out: &Path) -> Result<()> {
+/// `app`: the engine as the server loads it. `links`: what it made its footpaths from. `stamp`: of what no other
+/// fingerprint tells of (the places). In `out` come `release.json` and, in a folder of the release's name, its files.
+pub fn pack(app: &kante_answer::App, links: &LinkData, index: Option<&kante_search::SearchIndex>, stamp: u64, out: &Path) -> Result<()> {
     let (tt, walk) = (&*app.tt, app.walk.as_ref().context("no walking network")?);
     ensure!(!out.exists() || out.read_dir()?.next().is_none(), "{} is not empty", out.display());
     let trips = tt.trips_fingerprint();
     // Of the data, not of the moment: the same data makes the same files.
-    let release = [links.graph, links.slopes, attrs_fingerprint(&walk.graph().attrs), app.shapes.as_ref().map_or(0, |s| s.timetable)].into_iter()
+    let release = [crate::FORMAT.into(), stamp, links.graph, links.slopes, attrs_fingerprint(&walk.graph().attrs), app.shapes.as_ref().map_or(0, |s| s.timetable)].into_iter()
         .fold(util::Fnv(trips), |mut h, v| { h.mix(v); h }).0.max(1);
+    let dir = out.join(format!("{release:016x}"));
     let sizes = Mutex::new(std::collections::BTreeMap::<String, (usize, u64)>::new());
     let save = |name: &str, data: Vec<u8>| -> Result<()> {
-        let path = out.join(format!("{name}.bin"));
+        let path = dir.join(format!("{name}.bin"));
         std::fs::create_dir_all(path.parent().unwrap())?;
         std::fs::write(path, &data)?;
         let mut sizes = sizes.lock().unwrap();
@@ -54,8 +56,8 @@ pub fn pack(app: &kante_answer::App, links: &LinkData, index: Option<&kante_sear
         eprintln!("{name:>10}: {n:>6} files, {:>7.1} MB", bytes as f64 / 1e6);
     }
     let release = format!("{release:016x}");
-    std::fs::write(out.join("release.json"), format!("{{\"release\":\"{release}\",\"trips\":\"{trips:016x}\",\"feed\":\"{}\",\"from\":\"{}\",\"to\":\"{}\"}}\n",
-        tt.feed_version, time::fmt_date(tt.start_date), time::fmt_date(tt.end_date())))?;
+    std::fs::write(out.join("release.json"), format!("{{\"format\":{},\"release\":\"{release}\",\"trips\":\"{trips:016x}\",\"feed\":\"{}\",\"from\":\"{}\",\"to\":\"{}\"}}\n",
+        crate::FORMAT, tt.feed_version, time::fmt_date(tt.start_date), time::fmt_date(tt.end_date())))?;
     eprintln!("release {release}, {:.1} MB", total.load(Relaxed) as f64 / 1e6);
     Ok(())
 }

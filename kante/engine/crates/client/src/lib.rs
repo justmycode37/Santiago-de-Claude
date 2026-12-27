@@ -16,6 +16,8 @@ mod places;
 use ground::Tile;
 use places::Local;
 
+/// Of the files: a program reads only those of its own format. One more with every change to what is in them.
+pub const FORMAT: u32 = 1;
 /// Ways kept loaded between two questions: a town or two.
 const WAYS_KEPT: usize = 60_000;
 
@@ -232,6 +234,7 @@ mod web {
         #[wasm_bindgen(constructor)]
         pub fn new(base: &[u8]) -> Result<Kante, JsError> { Engine::new(base).map(Kante).map_err(js) }
         pub fn add(&mut self, name: &str, data: Option<Vec<u8>>) -> Result<(), JsError> { self.0.add(name, data.as_deref()).map_err(js) }
+        pub fn format() -> u32 { FORMAT }
         pub fn trips(&self) -> String { format!("{:016x}", self.0.trips()) }
         pub fn feed(&self) -> String { self.0.app.tt.feed_version.clone() }
         pub fn live(&mut self, data: Option<Vec<u8>>) -> Result<(), JsError> { self.0.live(data.as_deref()).map_err(js) }
