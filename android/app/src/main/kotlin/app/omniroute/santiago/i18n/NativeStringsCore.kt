@@ -4,6 +4,7 @@ package app.omniroute.santiago.i18n
  * Offline German (Swiss spelling), French and Italian text for the common native screens: settings, onboarding,
  * map chrome, travel options, saved places and journeys, planner messages and system actions.
  *
+Train stations as outlines, outside and in, and your walk at its floors. Off: the tilted map shows the route as the flat map does. || Bahnhöfe als Umrisse, aussen und innen, und Ihr Fussweg auf den jeweiligen Ebenen. Aus: Die geneigte Karte zeigt die Route wie die flache Karte. || Gares sous forme de contours, à l’extérieur et à l’intérieur, et votre parcours à ses étages. Désactivé : la carte inclinée montre l’itinéraire comme la carte plate. || Stazioni ferroviarie come contorni, fuori e dentro, e il tragitto ai loro piani. Disattivato: la mappa inclinata mostra il percorso come la mappa piana.
  * One entry per line: `English || Deutsch || Français || Italiano`. English is the exact static key passed to `tr(...)`
  * (numbers appear as `{1}`, `{2}` and must survive in every language). Terminology follows the files under `src/i18n/`:
  * Gleis/voie/binario, Verbindung/trajet/viaggio, Velo, Fussweg, Billett, Kante/quai/corsia.
@@ -31,7 +32,7 @@ Search history || Suchverlauf || Historique de recherche || Cronologia di ricerc
 Save recent places and journeys on this device. || Zuletzt verwendete Orte und Verbindungen auf diesem Gerät speichern. || Enregistrer les lieux et trajets récents sur cet appareil. || Salva i luoghi e i viaggi recenti su questo dispositivo.
 Keep station pairs on this device for the fare optimizer. || Bahnhofpaare für den Preisoptimierer auf diesem Gerät speichern. || Garder les paires de gares sur cet appareil pour l’optimiseur de tarifs. || Conserva le coppie di stazioni su questo dispositivo per l’ottimizzatore tariffario.
 Compare fares based on the trips you choose to save. || Preise anhand der Reisen vergleichen, die du speicherst. || Comparer les tarifs d’après les trajets que vous choisissez d’enregistrer. || Confronta le tariffe in base ai viaggi che scegli di salvare.
-Clear all confirmed trips saved on this device? || Alle bestätigten Reisen auf diesem Gerät löschen? || Effacer tous les trajets confirmés enregistrés sur cet appareil ? || Cancellare tutti i viaggi confermati salvati su questo dispositivo?
+Clear all confirmed trips saved on this device? || Alle bestätigten Reisen auf diesem Gerät löschen? || Effacer tous les trajets confirmés enregistrés sur cet appareil ? || Cancellare tutti i viaggi confermati salvati su questo dispositivo?
 {1} saved trip || {1} gespeicherte Reise || {1} trajet enregistré || {1} viaggio salvato
 {1} saved trips || {1} gespeicherte Reisen || {1} trajets enregistrés || {1} viaggi salvati
 saved trip || gespeicherte Reise || trajet enregistré || viaggio salvato
@@ -56,14 +57,14 @@ Browse ski runs and lifts and plan a route. || Pisten und Bahnen ansehen und ein
 Explore bike trails and find a route through a park. || Velotrails erkunden und eine Route durch einen Bikepark finden. || Explorez les pistes de VTT et trouvez un itinéraire dans un bike park. || Esplora i percorsi in bici e trova un itinerario in un bike park.
 Find community events near you. || Veranstaltungen in deiner Nähe finden. || Trouvez des événements communautaires près de chez vous. || Trova eventi della comunità vicino a te.
 See drinking water, toilets, health services and more. || Trinkwasser, WC, Gesundheitsangebote und mehr anzeigen. || Voyez l’eau potable, les toilettes, les services de santé et plus. || Vedi acqua potabile, servizi igienici, servizi sanitari e altro.
-Swiss hiking routes and your GPX hikes, with the journey to the start. || Schweizer Wanderrouten und deine GPX-Wanderungen, mit der Verbindung zum Start. || Itinéraires de randonnée suisses et vos randonnées GPX, avec le trajet jusqu’au départ. || Percorsi escursionistici svizzeri e le tue escursioni GPX, con il viaggio fino alla partenza.
-Pistes, lifts and the quickest way on skis to a hut or a lift. || Pisten, Bahnen und der schnellste Weg auf Ski zu einer Hütte oder Bahn. || Pistes, remontées et le chemin le plus rapide à ski vers une cabane ou une remontée. || Piste, impianti e il percorso più rapido con gli sci verso un rifugio o un impianto.
-Bike trails, the lifts that carry bikes and the quickest way by bike to a hut, a shop or a lift. || Velotrails, Bahnen mit Velotransport und der schnellste Weg mit dem Velo zu einer Hütte, einem Geschäft oder einer Bahn. || Sentiers VTT, les remontées qui transportent les vélos et le chemin le plus rapide à vélo vers une cabane, un magasin ou une remontée. || Sentieri per bici, gli impianti che trasportano bici e il percorso più rapido in bici verso un rifugio, un negozio o un impianto.
-Events on the map || Events auf der Karte || Événements sur la carte || Eventi sulla mappa
-Show events || Events anzeigen || Afficher les événements || Mostra gli eventi
-Show places || Orte anzeigen || Afficher les lieux || Mostra i luoghi
+Swiss hiking routes and your GPX hikes, with the journey to the start. || Schweizer Wanderrouten und eigene GPX-Wanderungen, mit der Verbindung zum Start. || Les itinéraires de randonnée suisses et vos randonnées GPX, avec le trajet jusqu’au départ. || I percorsi escursionistici svizzeri e le tue escursioni GPX, con il viaggio fino alla partenza.
+Pistes, lifts and the quickest way on skis to a hut or a lift. || Pisten, Lifte und der schnellste Weg auf Ski zu einer Hütte oder einem Lift. || Pistes, remontées et le chemin le plus rapide à skis vers une cabane ou une remontée. || Piste, impianti e la via più rapida con gli sci verso un rifugio o un impianto.
+Bike trails, the lifts that carry bikes and the quickest way by bike to a hut, a shop or a lift. || Biketrails, die Lifte, die Velos mitnehmen, und der schnellste Weg mit dem Velo zu einer Hütte, einem Laden oder einem Lift. || Sentiers VTT, remontées qui prennent les vélos et le chemin le plus rapide à vélo vers une cabane, un magasin ou une remontée. || Sentieri per bici, impianti che trasportano le bici e la via più rapida in bici verso un rifugio, un negozio o un impianto.
+Events on the map || Anlässe auf der Karte || Événements sur la carte || Eventi sulla mappa
+Show events || Anlässe zeigen || Afficher les événements || Mostra eventi
+Show places || Orte zeigen || Afficher les lieux || Mostra luoghi
 Show events and places || Events und Orte anzeigen || Afficher événements et lieux || Mostra eventi e luoghi
-You see events matching any option you turn on, and language courses with “New to Switzerland”. With all off, you see every event. || Du siehst Events, die zu einer eingeschalteten Option passen, und Sprachkurse mit «Neu in der Schweiz». Ist alles aus, siehst du jedes Event. || Vous voyez les événements correspondant aux options activées, et les cours de langue avec « Nouveau en Suisse ». Si tout est désactivé, vous voyez tous les événements. || Vedi gli eventi che corrispondono alle opzioni attivate e i corsi di lingua con «Nuovo in Svizzera». Se è tutto disattivato, vedi tutti gli eventi.
+You see events matching any option you turn on, and language courses with “New to Switzerland”. With all off, you see every event. || Sie sehen Anlässe zu jeder eingeschalteten Option und mit «Neu in der Schweiz» auch Sprachkurse. Sind alle aus, sehen Sie alle Anlässe. || Vous voyez les événements correspondant à chaque option activée, et les cours de langue avec « Nouveau en Suisse ». Si tout est désactivé, vous voyez tous les événements. || Vedi gli eventi che corrispondono a ogni opzione attiva e, con «Nuovo in Svizzera», i corsi di lingua. Con tutto disattivato vedi tutti gli eventi.
 Open the web version included in the app. || Die in der App enthaltene Webversion öffnen. || Ouvrir la version web incluse dans l’application. || Apri la versione web inclusa nell’app.
 Dev || Entwicklung || Développement || Sviluppo
 Liquid Glass || Liquid Glass || Liquid Glass || Liquid Glass
@@ -117,8 +118,8 @@ Choose at least one mode of transport || Mindestens ein Verkehrsmittel wählen |
 Includes step-free paths without stairs or escalators. Your other stair choices stay saved. || Enthält stufenlose Wege ohne Treppen oder Rolltreppen. Deine anderen Treppeneinstellungen bleiben gespeichert. || Inclut des chemins sans marches, sans escaliers ni escalators. Vos autres choix d’escaliers restent enregistrés. || Include percorsi senza gradini, senza scale né scale mobili. Le tue altre scelte sulle scale restano salvate.
 # Map chrome
 North || Norden || Nord || Nord
-Show journey || Verbindung anzeigen || Afficher le trajet || Mostra il viaggio
-Starting point || Startpunkt || Point de départ || Punto di partenza
+Show journey || Reise anzeigen || Afficher le trajet || Mostra il viaggio
+Starting point || Start || Départ || Partenza
 Clear starting point || Startpunkt löschen || Effacer le point de départ || Cancella il punto di partenza
 Clear destination || Ziel löschen || Effacer la destination || Cancella la destinazione
 Choose a starting point || Startpunkt wählen || Choisir un point de départ || Scegli un punto di partenza
@@ -168,7 +169,7 @@ This stop or journey is no longer available. || Diese Haltestelle oder Verbindun
 The journey planner is busy. Try again in a moment. || Der Verbindungsplaner ist ausgelastet. Gleich nochmals versuchen. || Le planificateur de trajets est occupé. Réessayez dans un instant. || Il pianificatore di viaggi è occupato. Riprova tra un attimo.
 Invalid journey link || Ungültiger Verbindungslink || Lien de trajet non valide || Link del viaggio non valido
 No app can open this link || Keine App kann diesen Link öffnen || Aucune application ne peut ouvrir ce lien || Nessuna app può aprire questo link
-No place found in what was shared. || Im geteilten Inhalt wurde kein Ort gefunden. || Aucun lieu trouvé dans le contenu partagé. || Nessun luogo trovato nel contenuto condiviso.
+No place found in what was shared. || Im Geteilten wurde kein Ort gefunden. || Aucun lieu trouvé dans ce qui a été partagé. || Nessun luogo trovato in ciò che è stato condiviso.
 Settings could not be synchronized. Saved data is still on this device. || Die Einstellungen konnten nicht synchronisiert werden. Gespeicherte Daten sind weiterhin auf diesem Gerät. || Les réglages n’ont pas pu être synchronisés. Les données enregistrées sont toujours sur cet appareil. || Impossibile sincronizzare le impostazioni. I dati salvati sono ancora su questo dispositivo.
 Sharing is unavailable || Teilen ist nicht verfügbar || Le partage n’est pas disponible || La condivisione non è disponibile
 You can scan a stop sign without GPS. Tap the stop name. || Du kannst das Schild auch ohne GPS lesen. Tippe auf den Haltestellennamen. || Vous pouvez lire le panneau sans GPS. Touchez le nom de l’arrêt. || Puoi leggere il cartello senza GPS. Tocca il nome della fermata.
@@ -194,7 +195,7 @@ Enable and open || Aktivieren und öffnen || Activer et ouvrir || Attiva e apri
 Enable {1}? || {1} aktivieren? || Activer {1} ? || Attivare {1}?
 This link opens with an add-on. You can turn it off later in Settings. || Dieser Link öffnet sich mit einer Erweiterung. Du kannst sie später in den Einstellungen ausschalten. || Ce lien s’ouvre avec une extension. Vous pourrez la désactiver plus tard dans les réglages. || Questo link si apre con un’estensione. Puoi disattivarla più tardi nelle impostazioni.
 This event is no longer available || Diese Veranstaltung ist nicht mehr verfügbar || Cet événement n’est plus disponible || Questo evento non è più disponibile
-Fill in the search box || Ins Suchfeld übernehmen || Reprendre dans le champ de recherche || Inserisci nel campo di ricerca
+Fill in the search box || In das Suchfeld übernehmen || Reprendre dans le champ de recherche || Inserisci nel campo di ricerca
 Near || In der Nähe von || Près de || Vicino a
 Follow || Mitverfolgen || Suivre || Segui
 # Introduction
@@ -207,13 +208,13 @@ Question {1} of {2} || Frage {1} von {2} || Question {1} sur {2} || Domanda {1} 
 How fast do you walk? || Wie schnell gehst du? || À quelle vitesse marchez-vous ? || Quanto velocemente cammini?
 Used for every walk. Not sure? Leave it on Normal. || Gilt für jeden Fussweg. Unsicher? Lass es auf «Normal». || Utilisé pour chaque trajet à pied. Vous hésitez ? Laissez « Normal ». || Vale per ogni percorso a piedi. Non sei sicuro? Lascia «Normale».
 Measures your pace and sets the speed for you. Stays on this device. || Misst dein Tempo und stellt die Geschwindigkeit für dich ein. Bleibt auf diesem Gerät. || Mesure votre allure et règle la vitesse pour vous. Reste sur cet appareil. || Misura il tuo passo e imposta la velocità per te. Resta su questo dispositivo.
-A careful pace, or with small children || Ein vorsichtiges Tempo oder mit kleinen Kindern || Une allure prudente, ou avec de petits enfants || Un passo prudente, o con bambini piccoli
+A careful pace, or with small children || Ein vorsichtiges Tempo oder mit kleinen Kindern || Une allure prudente, ou avec de jeunes enfants || Un passo prudente, o con bambini piccoli
 Is there anything the app should plan around? || Gibt es etwas, worauf die App bei der Planung achten soll? || Y a-t-il quelque chose dont l’application doit tenir compte ? || C’è qualcosa di cui l’app dovrebbe tenere conto?
 Switch on what applies to you. || Schalte ein, was auf dich zutrifft. || Activez ce qui vous concerne. || Attiva ciò che vale per te.
 Stays on this device. Change it anytime in Settings. || Bleibt auf diesem Gerät. Jederzeit in den Einstellungen änderbar. || Reste sur cet appareil. Modifiable à tout moment dans les réglages. || Resta su questo dispositivo. Puoi cambiarlo in qualsiasi momento nelle impostazioni.
 # Demo (Bern: Hirschengraben, tram 9, Bern, Bahnhof)
 The demo: a walk, a tram ride and a walk in Bern || Die Demo: ein Fussweg, eine Tramfahrt und ein Fussweg in Bern || La démo : une marche, un trajet en tram et une marche à Berne || La demo: una camminata, un viaggio in tram e una camminata a Berna
-Your trip || Deine Reise || Votre trajet || Il tuo viaggio
+Your trip || Ihre Reise || Votre trajet || Il tuo viaggio
 Hirschengraben to Bern main station || Hirschengraben bis Bahnhof Bern || Du Hirschengraben à la gare principale de Berne || Da Hirschengraben alla stazione centrale di Berna
 Walk to the stop || Fussweg zur Haltestelle || Marcher jusqu’à l’arrêt || A piedi fino alla fermata
 Walk to the tram || Fussweg zum Tram || Marcher jusqu’au tram || A piedi fino al tram
@@ -226,7 +227,7 @@ Under the Baldachin to the main entrance, {1} m || Unter dem Baldachin zum Haupt
 Across Bahnhofplatz and under the Baldachin, {1} m || Über den Bahnhofplatz und unter dem Baldachin hindurch, {1} m || Traverser la Bahnhofplatz et passer sous le Baldachin, {1} m || Attraverso la Bahnhofplatz e sotto il Baldachin, {1} m
 Hold || Halten || Maintenir || Tieni premuto
 Hold to play twice as fast || Halten für doppelte Geschwindigkeit || Maintenez pour lire deux fois plus vite || Tieni premuto per riprodurre al doppio della velocità
-On || Ein || Activé || Attivato
-Off || Aus || Désactivé || Disattivato
+On || Ein || Activé || Attivata
+Off || Aus || Désactivé || Disattivata
 """
 }

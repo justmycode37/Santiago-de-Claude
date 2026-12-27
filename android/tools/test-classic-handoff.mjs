@@ -1,6 +1,6 @@
 // Checks that the fragments the native app hands to the classic map (compat/ClassicHandoff.kt, the cases its JUnit
 // test checks too) are read by the web app as meant. The place pin goes through the web's own parser
-// (src/shared-place.ts, no imports, loaded with Node's type stripping); the add-on and board readers sit inside
+// (src/shared-journey.ts, loaded with Node's type stripping); the add-on and board readers sit inside
 // modules that start the map, so their address patterns are checked in the source (a change there fails here) and
 // applied to the fragments. Run: node android/tools/test-classic-handoff.mjs
 import assert from 'node:assert/strict';
@@ -11,21 +11,21 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const src = (p) => readFileSync(resolve(root, p), 'utf8');
 const { cases } = JSON.parse(src('android/app/src/test/kotlin/app/omniroute/santiago/compat/classic-handoff-cases.json'));
-const { sharedIn, sharedPlace } = await import(pathToFileURL(resolve(root, 'src/shared-place.ts')).href);
+const { sharedIn, sharedPlace } = await import(pathToFileURL(resolve(root, 'src/shared-journey.ts')).href);
 
 /** The source has this text: the reader the test applies below is still the web's. */
 function has(file, text) {
   assert.ok(src(file).includes(text), `${file} no longer has ${text}: update ClassicHandoff.kt and this test`);
 }
 has('src/extensions/hiking/index.ts', "if (url.hash === '#hikes') return");
-has('src/extensions/hiking/index.ts', 'url.hash.match(/^#hike\\/(.+)$/)');
-has('src/extensions/hiking/manifest.ts', "links: ['#hikes', '#hike/']");
-has('src/extensions/events/index.ts', 'url.hash.match(/^#event\\/(.+)$/)');
-has('src/extensions/events/manifest.ts', "links: ['#event/']");
-has('src/app/board-widget.ts', '/^#go=board&id=(\\d{7})$/.exec(hash)');
+has('src/extensions/hiking/index.ts', "hashId(url, '#hike/')");
+has('src/extensions/runtime.ts', "links: ['#hikes', '#hike/']");
+has('src/extensions/events/index.ts', "hashId(url, '#event/')");
+has('src/extensions/runtime.ts', "links: ['#event/']");
+has('src/app/platforms.ts', '/^#go=board&id=(\\d{7})$/.exec(hash)');
 has('src/settings.ts', "url.hash === '#settings' || url.hash.startsWith('#settings/')");
 has('src/settings.ts', "'#settings/addons': 'addons'");
-has('src/main.ts', 'sharedIn(url.hash, url.search)');
+has('src/app-boot.ts', 'sharedIn(h, url.search)');
 // the start path is the local page's address (WebActivity.appLink): the fragment as it is, after the site's '#'
 has('android/app/src/main/java/app/omniroute/santiago/WebActivity.java', 'return frag == null || frag.isEmpty() ? LOCAL : LOCAL + "#" + frag;');
 

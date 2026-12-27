@@ -11,6 +11,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
+import { webValue } from './web-source.mjs';
 
 const CATEGORIES = ['language', 'food', 'legal', 'jobs', 'workshop', 'community', 'sport', 'kids', 'health'];
 const SWITZERLAND = { west: 5.9, south: 45.7, east: 10.6, north: 47.9 };
@@ -19,17 +20,6 @@ function runScript(file, globals) {
   const context = vm.createContext({ window: {} });
   vm.runInContext(fs.readFileSync(file, 'utf8'), context, { filename: file, timeout: 10_000 });
   return Object.fromEntries(globals.map(name => [name, context.window[name] || []]));
-}
-
-/** The array literal `const listings: EventListing[] = [ … ];` of the events add-on: plain JavaScript inside. */
-function inlineListings(file) {
-  const source = fs.readFileSync(file, 'utf8');
-  const start = source.indexOf('const listings: EventListing[] = [');
-  if (start < 0) throw new Error('community: the listings of ' + file + ' were not found');
-  const open = source.indexOf('[', source.indexOf('=', start));
-  const end = source.indexOf('\n];', open);
-  if (end < 0) throw new Error('community: the listings of ' + file + ' do not end');
-  return vm.runInNewContext('(' + source.slice(open, end + 2) + ')', {}, { timeout: 10_000 });
 }
 
 const text = (value, field, event) => {
@@ -86,7 +76,7 @@ export function bundleCommunity(root, assets) {
   // an event that takes place several times: each session with the rest of the series is one event
   const sessions = data.SWISS_EVENT_SERIES.flatMap(({ sessions: list, ...series }) => list.map(session => ({ ...series, ...session })));
   const all = [
-    ...inlineListings(path.join(root, 'src/extensions/events/index.ts')),
+    ...webValue(root, 'src/extensions/events/index.ts', 'listings'),
     ...data.SWISS_WORKSHOPS, ...sessions, ...data.COMMUNITY_PROGRAMMES, ...data.BERN_EVENTS,
   ];
   const seen = new Set();

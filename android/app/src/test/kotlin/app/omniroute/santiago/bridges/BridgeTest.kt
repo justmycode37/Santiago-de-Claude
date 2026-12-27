@@ -20,7 +20,7 @@ import kotlin.math.cos
 class BridgeTest {
     /** The repository's bridges/ (built by tools/build_bridges.py), found from wherever the tests run. */
     private val data: File? = generateSequence(File(System.getProperty("user.dir") ?: ".").absoluteFile) { it.parentFile }
-        .map { File(it, "bridges") }.firstOrNull { File(it, "index.json").isFile && File(it.parentFile, "src/app/bridge-3d.ts").isFile }
+        .map { File(it, "bridges") }.firstOrNull { File(it, "index.json").isFile && File(it.parentFile, "src/bridge-decks.ts").isFile }
 
     private fun real(name: String): ByteArray { assumeTrue("bridges/ not found", data != null); return File(data, name).readBytes() }
 

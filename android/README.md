@@ -60,3 +60,5 @@ Keep developer keys and APKs out of Git.
 - From the repository root run `node android/tools/audit-native-i18n.mjs --strict`,
   `node android/tools/translation-keys.mjs --self-test` and
   `node android/tools/test-classic-handoff.mjs` for the cross-platform checks.
+- [`.github/workflows/android.yml`](../.github/workflows/android.yml) runs all of this and builds the APK on every pull
+  request that changes this folder or what it reads of the website (`tools/web-source.mjs`, `tools/stations.mjs`).

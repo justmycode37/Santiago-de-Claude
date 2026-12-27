@@ -50,7 +50,7 @@ Straight ahead || Geradeaus || Droit devant || Dritto davanti
 Tap the stop name to read it. || Den Haltestellennamen antippen, um ihn zu lesen. || Touchez le nom de l’arrêt pour le lire. || Tocca il nome della fermata per leggerlo.
 To your left || Links von dir || À votre gauche || Alla tua sinistra
 To your right || Rechts von dir || À votre droite || Alla tua destra
-Walk || Zu Fuss || À pied || A piedi
+Walk || Fussweg || Marche || A piedi
 Your destination || Dein Ziel || Votre destination || La tua destinazione
 stop || Haltestelle || arrêt || fermata
 # Fares
@@ -59,19 +59,19 @@ Expanded || Ausgeklappt || Développé || Espanso
 From || Von || De || Da
 To || Nach || À || A
 Look up public fare || Öffentlichen Preis nachschlagen || Consulter le tarif public || Consulta la tariffa pubblica
-Remove all confirmed trips from this device? || Alle bestätigten Reisen von diesem Gerät entfernen? || Supprimer tous les trajets confirmés de cet appareil ? || Rimuovere da questo dispositivo tutti i viaggi confermati?
+Remove all confirmed trips from this device? || Alle bestätigten Reisen von diesem Gerät entfernen? || Retirer tous les trajets confirmés de cet appareil ? || Rimuovere tutti i viaggi confermati da questo dispositivo?
 # Community events
 {1} event, nearest first || {1} Veranstaltung, die nächste zuerst || {1} événement, le plus proche d’abord || {1} evento, il più vicino per primo
 events, nearest first || Veranstaltungen, die nächsten zuerst || événements, les plus proches d’abord || eventi, i più vicini per primi
 more event || weitere Veranstaltung || autre événement || altro evento
 more events || weitere Veranstaltungen || autres événements || altri eventi
-Events at this map pin || Veranstaltungen an dieser Kartenmarkierung || Événements à ce repère de la carte || Eventi in questo punto della mappa
+Events at this map pin || Anlässe an diesem Kartenpunkt || Événements à ce point de la carte || Eventi in questo punto della mappa
 Kind || Art || Type || Tipo
 Language courses and help for newcomers || Sprachkurse und Hilfe für Neuzugezogene || Cours de langue et aide pour les nouveaux arrivants || Corsi di lingua e aiuto per i nuovi arrivati
 Loading events… || Veranstaltungen werden geladen… || Chargement des événements… || Caricamento degli eventi…
 No events match. Change the filters or the search. || Keine passenden Veranstaltungen. Filter oder Suche ändern. || Aucun événement ne correspond. Modifiez les filtres ou la recherche. || Nessun evento corrisponde. Cambia i filtri o la ricerca.
 Only the town is known: the pin is in the town, not at the venue. || Nur der Ort ist bekannt: Die Markierung liegt im Ort, nicht am Veranstaltungsort. || Seule la localité est connue : le repère est dans la localité, pas sur le lieu. || È noto solo il paese: il punto è nel paese, non nel luogo dell’evento.
-Organiser details || Angaben zum Veranstalter || Détails de l’organisateur || Dettagli dell’organizzatore
+Organiser details || Angaben zum Organisator || Informations sur l’organisateur || Dati dell’organizzatore
 Picture || Bild || Image || Immagine
 Pictures from events nearby || Bilder von Veranstaltungen in der Nähe || Images d’événements à proximité || Immagini di eventi nelle vicinanze
 Search events, towns, courses || Veranstaltungen, Orte, Kurse suchen || Rechercher des événements, localités, cours || Cerca eventi, località, corsi
@@ -94,8 +94,8 @@ Toilets and water || WC und Wasser || Toilettes et eau || Servizi igienici e acq
 Zoom in to see places on the map. || Hineinzoomen, um Orte auf der Karte zu sehen. || Zoomez pour voir les lieux sur la carte. || Ingrandisci per vedere i luoghi sulla mappa.
 places on the map || Orte auf der Karte || lieux sur la carte || luoghi sulla mappa
 for some of the toilets || bei einigen WC-Anlagen || pour une partie des toilettes || per alcuni servizi igienici
-Vegan || Vegan || Végane || Vegano
-Vegetarian || Vegetarisch || Végétarien || Vegetariano
+Vegan || Vegan || Végane || Vegana
+Vegetarian || Vegetarisch || Végétarien || Vegetariana
 """
 
     /** Hiking routes, GPX files, ski areas and mountain-bike areas. */
@@ -104,8 +104,8 @@ Vegetarian || Vegetarisch || Végétarien || Vegetariano
 Delete || Löschen || Supprimer || Elimina
 Delete hike || Wanderung löschen || Supprimer la randonnée || Elimina escursione
 Distance || Distanz || Distance || Distanza
-Down || Abwärts || Descente || Discesa
-Up || Aufwärts || Montée || Salita
+Down || Hinunter || Descente || Discesa
+Up || Hinauf || Montée || Salita
 From – To || Von – Nach || De – À || Da – A
 Height profile || Höhenprofil || Profil d’altitude || Profilo altimetrico
 Trail start || Start || Départ || Partenza
@@ -117,40 +117,40 @@ Height profile: drag or swipe up and down to move along the trail || Höhenprofi
 Name || Name || Nom || Nome
 Rename hike || Wanderung umbenennen || Renommer la randonnée || Rinomina escursione
 Temporary || Temporär || Temporaire || Temporaneo
-Walking time || Gehzeit || Durée de marche || Tempo di cammino
+Walking time || Wanderzeit || Temps de marche || Tempo di marcia
 route || Route || route || percorso
-From your GPX file. Heights © swisstopo where the file has none. || Aus deiner GPX-Datei. Höhen © swisstopo, wo die Datei keine enthält. || Depuis votre fichier GPX. Altitudes © swisstopo là où le fichier n’en contient pas. || Dal tuo file GPX. Quote © swisstopo dove il file non ne ha.
+From your GPX file. Heights © swisstopo where the file has none. || Aus Ihrer GPX-Datei. Höhen © swisstopo, wo die Datei keine hat. || De votre fichier GPX. Altitudes © swisstopo là où le fichier n’en a pas. || Dal tuo file GPX. Altitudini © swisstopo dove il file non ne ha.
 Local || Lokal || Local || Locale
 National || National || National || Nazionale
 Regional || Regional || Régional || Regionale
-Routes © FEDRO, cantons, SchweizMobil · heights © swisstopo || Routen © ASTRA, Kantone, SchweizMobil · Höhen © swisstopo || Itinéraires © OFROU, cantons, SuisseMobile · altitudes © swisstopo || Percorsi © USTRA, Cantoni, SvizzeraMobile · quote © swisstopo
+Routes © FEDRO, cantons, SchweizMobil · heights © swisstopo || Routen © ASTRA, Kantone, SchweizMobil · Höhen © swisstopo || Itinéraires © OFROU, cantons, SuisseMobile · altitudes © swisstopo || Percorsi © USTRA, Cantoni, SvizzeraMobile · altitudini © swisstopo
 All hikes || Alle Wanderungen || Toutes les randonnées || Tutte le escursioni
-Could not reach swisstopo. Check the connection and try again. || swisstopo ist nicht erreichbar. Verbindung prüfen und erneut versuchen. || swisstopo est inaccessible. Vérifiez la connexion et réessayez. || Impossibile raggiungere swisstopo. Verifica la connessione e riprova.
+Could not reach swisstopo. Check the connection and try again. || swisstopo ist nicht erreichbar. Verbindung prüfen und erneut versuchen. || swisstopo est injoignable. Vérifiez la connexion et réessayez. || Impossibile raggiungere swisstopo. Verificare la connessione e riprovare.
 Export GPX || GPX exportieren || Exporter le GPX || Esporta GPX
 Hikes || Wanderungen || Randonnées || Escursioni
-Hiking || Wandern || Randonnée || Escursionismo
+Hiking || Wandern || Randonnée || Escursioni
 Import GPX || GPX importieren || Importer un GPX || Importa GPX
 Imported GPX || Importiertes GPX || GPX importé || GPX importato
 Imported GPX · temporary || Importiertes GPX · temporär || GPX importé · temporaire || GPX importato · temporaneo
 Loading height profile… || Höhenprofil wird geladen… || Chargement du profil d’altitude… || Caricamento del profilo altimetrico…
-Loading the route… || Route wird geladen… || Chargement de l’itinéraire… || Caricamento del percorso…
-No hiking route by that name. || Keine Wanderroute mit diesem Namen. || Aucun itinéraire de randonnée de ce nom. || Nessun percorso escursionistico con questo nome.
-No signed hiking route here. Move the map, or search for one. || Hier gibt es keine signalisierte Wanderroute. Karte verschieben oder eine suchen. || Aucun itinéraire de randonnée balisé ici. Déplacez la carte ou recherchez-en un. || Nessun percorso escursionistico segnalato qui. Sposta la mappa o cercane uno.
+Loading the route… || Route wird geladen … || Chargement de l’itinéraire… || Carico il percorso…
+No hiking route by that name. || Keine Wanderroute mit diesem Namen. || Aucun itinéraire de randonnée à ce nom. || Nessun percorso escursionistico con questo nome.
+No signed hiking route here. Move the map, or search for one. || Hier gibt es keine signalisierte Wanderroute. Karte verschieben oder eine suchen. || Aucun itinéraire balisé ici. Déplacez la carte ou cherchez-en un. || Qui non c’è alcun percorso segnalato. Sposta la mappa o cercane uno.
 On the map || Auf der Karte || Sur la carte || Sulla mappa
 Reverse || Umkehren || Inverser || Inverti
 Routes || Routen || Itinéraires || Percorsi
-Search hiking routes || Wanderrouten suchen || Rechercher des itinéraires de randonnée || Cerca percorsi escursionistici
-Signed routes in Switzerland and your own || Signalisierte Routen in der Schweiz und deine eigenen || Itinéraires balisés en Suisse et les vôtres || Percorsi segnalati in Svizzera e i tuoi
+Search hiking routes || Wanderrouten suchen || Chercher un itinéraire || Cerca percorsi
+Signed routes in Switzerland and your own || Signalisierte Routen der Schweiz und Ihre eigenen || Itinéraires balisés de Suisse et les vôtres || Percorsi segnalati in Svizzera e i tuoi
 To end || Bis zum Ende || Jusqu’à la fin || Fino alla fine
-Your hikes || Deine Wanderungen || Vos randonnées || Le tue escursioni
-Zoom in to see the hiking routes here, or search for one. || Hineinzoomen, um die Wanderrouten hier zu sehen, oder eine suchen. || Zoomez pour voir les itinéraires de randonnée ici, ou recherchez-en un. || Ingrandisci per vedere qui i percorsi escursionistici o cercane uno.
+Your hikes || Ihre Wanderungen || Vos randonnées || Le tue escursioni
+Zoom in to see the hiking routes here, or search for one. || Hineinzoomen, um die Wanderrouten hier zu sehen, oder eine suchen. || Zoomez pour voir les itinéraires de randonnée ici, ou cherchez-en un. || Ingrandisci per vedere i percorsi qui, o cercane uno.
 # Ski and mountain bike: areas and maps
 Mountain biking || Mountainbiken || VTT || Mountain bike
 Ski areas || Skigebiete || Domaines skiables || Comprensori sciistici
 Up to S{1} || Bis S{1} || Jusqu’à S{1} || Fino a S{1}
-Your speed || Dein Tempo || Votre vitesse || La tua velocità
+Your speed || Ihr Tempo || Votre vitesse || La tua velocità
 {1} step || {1} Schritt || {1} étape || {1} passo
-{1} steps || {1} Schritte || {1} étapes || {1} passi
+{1} steps || {1} Stufen || {1} marches || {1} gradini
 Search a bike area || Bikegebiet suchen || Rechercher un domaine VTT || Cerca un’area bike
 Search a ski area || Skigebiet suchen || Rechercher un domaine skiable || Cerca un comprensorio sciistico
 Search by name || Nach Namen suchen || Rechercher par nom || Cerca per nome
@@ -166,7 +166,7 @@ In view first, then nearest || Zuerst im Kartenausschnitt, dann die nächsten ||
 Around the map’s centre || Rund um die Kartenmitte || Autour du centre de la carte || Intorno al centro della mappa
 Choose a place, lift or run || Ort, Bahn oder Piste wählen || Choisir un lieu, une remontée ou une piste || Scegli un luogo, un impianto o una pista
 Piste map || Pistenplan || Plan des pistes || Mappa delle piste
-Loading the piste map… || Pistenplan wird geladen… || Chargement du plan des pistes… || Caricamento della mappa delle piste…
+Loading the piste map… || Pistenplan wird geladen … || Chargement du plan des pistes… || Carico la mappa delle piste…
 The piste map could not be loaded. || Der Pistenplan konnte nicht geladen werden. || Le plan des pistes n’a pas pu être chargé. || Impossibile caricare la mappa delle piste.
 This piste map is too large to show here. || Dieser Pistenplan ist zu gross, um hier angezeigt zu werden. || Ce plan des pistes est trop grand pour être affiché ici. || Questa mappa delle piste è troppo grande per essere mostrata qui.
 By the lift company || Von der Bergbahn || Par la société de remontées || Dalla società degli impianti
@@ -187,19 +187,19 @@ LiftRadar has no current status for this area. || LiftRadar hat für dieses Gebi
 Which lifts are open, from infosnow via LiftRadar. Waits are our estimate: no resort publishes its queues. || Welche Bahnen offen sind, von infosnow über LiftRadar. Wartezeiten sind unsere Schätzung: Kein Skigebiet veröffentlicht seine Warteschlangen. || Quelles remontées sont ouvertes, d’après infosnow via LiftRadar. Les attentes sont notre estimation : aucune station ne publie ses files d’attente. || Quali impianti sono aperti, da infosnow tramite LiftRadar. Le attese sono una nostra stima: nessuna località pubblica le sue code.
 Runs || Pisten || Pistes || Piste
 Run || Piste || Piste || Pista
-Ski route || Skiroute || Itinéraire de ski || Itinerario sciistico
-With expert runs || Mit Expertenpisten || Avec pistes pour experts || Con piste per esperti
-With ski routes || Mit Skirouten || Avec itinéraires de ski || Con itinerari sciistici
-Magic carpet || Zauberteppich || Tapis magique || Tappeto magico
+Ski route || Skiroute || Itinéraire ski || Itinerario sci
+With expert runs || Mit Expertenpisten || Avec des pistes d’experts || Con piste per esperti
+With ski routes || Mit Skirouten || Avec des itinéraires à ski || Con itinerari sciistici
+Magic carpet || Zauberteppich || Tapis roulant || Tappeto magico
 No difficulty mapped || Keine Schwierigkeit erfasst || Aucune difficulté cartographiée || Nessuna difficoltà mappata
 Off-piste: unprepared and unpatrolled || Abseits der Piste: nicht präpariert und nicht kontrolliert || Hors-piste : non préparé et non surveillé || Fuoripista: non battuto e non controllato
 Repair station || Reparaturstation || Station de réparation || Stazione di riparazione
 Trails || Trails || Sentiers || Sentieri
 Hardest || Am schwierigsten || Le plus difficile || Il più difficile
-Steady || Gleichmässig || Régulier || Costante
+Steady || Normal || Normale || Normale
 Steps || Treppen || Escaliers || Scale
-Mine || Meine || Les miennes || Mie
-Bikes: check with the operator || Velos: beim Betreiber nachfragen || Vélos : renseignez-vous auprès de l’exploitant || Bici: informati presso il gestore
+Mine || Meins || La mienne || La mia
+Bikes: check with the operator || Velos: beim Betreiber nachfragen || Vélos : se renseigner auprès de l’exploitant || Bici: chiedi al gestore
 Roads and tracks for getting about || Strassen und Wege zur Fortbewegung || Routes et chemins pour se déplacer || Strade e tracciati per spostarsi
 Push the bike || Velo schieben || Pousser le vélo || Spingi la bici
 Walk or sidestep || Gehen oder seitwärts steigen || Marcher ou monter en escalier || Cammina o sali di lato
@@ -225,13 +225,13 @@ Times are at your speed and climbing rate; steeper trails are slower, lifts coun
 All days || Alle Tage || Tous les jours || Tutti i giorni
 Last day || Letzter Tag || Dernier jour || Ultimo giorno
 Your pace || Dein Tempo || Votre rythme || Il tuo ritmo
-Your riding || Dein Fahren || Votre pratique du VTT || La tua guida
-Your skiing || Dein Skifahren || Votre pratique du ski || Il tuo sciare
+Your riding || Ihr Biken || Votre pratique du VTT || Le tue uscite in bici
+Your skiing || Ihr Skifahren || Votre pratique du ski || Le tue sciate
 Measure my speed || Meine Geschwindigkeit messen || Mesurer ma vitesse || Misura la mia velocità
 Nothing measured yet. || Noch nichts gemessen. || Rien n’a encore été mesuré. || Ancora nulla misurato.
 Delete what was measured || Messwerte löschen || Supprimer les mesures || Elimina le misurazioni
-Delete the riding speeds measured on this device? || Auf diesem Gerät gemessene Fahrgeschwindigkeiten löschen? || Supprimer les vitesses de VTT mesurées sur cet appareil ? || Eliminare le velocità in bici misurate su questo dispositivo?
-Delete the skiing speeds measured on this device? || Auf diesem Gerät gemessene Skigeschwindigkeiten löschen? || Supprimer les vitesses de ski mesurées sur cet appareil ? || Eliminare le velocità di sci misurate su questo dispositivo?
+Delete the riding speeds measured on this device? || Die auf diesem Gerät gemessenen Geschwindigkeiten beim Biken löschen? || Supprimer les vitesses à vélo mesurées sur cet appareil ? || Eliminare le velocità in bici misurate su questo dispositivo?
+Delete the skiing speeds measured on this device? || Die auf diesem Gerät gemessenen Geschwindigkeiten beim Skifahren löschen? || Supprimer les vitesses à skis mesurées sur cet appareil ? || Eliminare le velocità con gli sci misurate su questo dispositivo?
 Turning it off keeps what was measured. || Beim Ausschalten bleiben die Messwerte erhalten. || Le désactiver conserve les mesures. || Disattivandolo si conservano le misurazioni.
 Pick “Mine” under a route to use it. || «Meine» unter einer Route wählen, um sie zu nutzen. || Choisissez « Les miennes » sous un itinéraire pour l’utiliser. || Scegli «Mie» sotto un percorso per usarlo.
 How fast you ride and climb each kind of trail, from this device’s location. Kept on this device as a sum per day, no track. || Wie schnell du auf jeder Art von Trail fährst und steigst, aus dem Standort dieses Geräts. Auf diesem Gerät als Summe pro Tag gespeichert, ohne Spur. || Votre vitesse de descente et de montée sur chaque type de sentier, d’après la position de cet appareil. Gardé sur cet appareil sous forme de somme par jour, sans tracé. || Quanto velocemente pedali e sali su ogni tipo di sentiero, dalla posizione di questo dispositivo. Conservato su questo dispositivo come somma giornaliera, senza traccia.
@@ -246,7 +246,7 @@ of trails || Trails || de sentiers || di sentieri
 # Sport place actions, lift kinds, grades and places in ski and bike areas
 Bike route || Veloroute || Itinéraire à vélo || Itinerario in bici
 Ski from here || Ab hier Ski fahren || Skier d’ici || Scia da qui
-Ride from here || Ab hier fahren || Rouler d’ici || Pedala da qui
+Ride from here || Bike ab hier || Rouler d’ici || In bici da qui
 Point on the map || Punkt auf der Karte || Point sur la carte || Punto sulla mappa
 The start and the end are the same place. || Start und Ziel sind derselbe Ort. || Le départ et l’arrivée sont au même endroit. || Partenza e arrivo sono lo stesso luogo.
 No way on skis between these two points on the runs and lifts that are open. Pick points on or near a run or a lift. || Zwischen diesen beiden Punkten gibt es auf den offenen Pisten und Bahnen keinen Weg auf Ski. Wähle Punkte auf oder nahe einer Piste oder Bahn. || Aucun chemin à ski entre ces deux points sur les pistes et remontées ouvertes. Choisissez des points sur ou près d’une piste ou d’une remontée. || Nessun percorso con gli sci tra questi due punti sulle piste e sugli impianti aperti. Scegli punti sopra o vicino a una pista o a un impianto.
@@ -254,10 +254,10 @@ No way by bike between these two points on the trails and lifts. Pick points on 
 Lift status: infosnow via LiftRadar (CC BY {1}) || Bahnstatus: infosnow über LiftRadar (CC BY {1}) || État des remontées : infosnow via LiftRadar (CC BY {1}) || Stato degli impianti: infosnow tramite LiftRadar (CC BY {1})
 Chair lift || Sessellift || Télésiège || Seggiovia
 Gondola || Gondelbahn || Télécabine || Cabinovia
-Drag lift || Schlepplift || Téléski || Skilift
-Button lift || Tellerlift || Téléski à perche || Skilift a piattello
+Drag lift || Schlepplift || Téléski || Sciovia
+Button lift || Tellerlift || Téléski à assiettes || Sciovia a piattello
 T-bar || Bügellift || Téléski à archets || Skilift a T
-Rope tow || Seillift || Fil-neige || Skilift a fune
+Rope tow || Seillift || Téléski à corde || Sciovia a fune
 Beginners’ run || Anfängerpiste || Piste pour débutants || Pista per principianti
 Blue run || Blaue Piste || Piste bleue || Pista blu
 Red run || Rote Piste || Piste rouge || Pista rossa
@@ -277,25 +277,25 @@ Difficult, steep, rocky || Schwierig, steil, felsig || Difficile, raide, rocheux
 Very difficult || Sehr schwierig || Très difficile || Molto difficile
 Extreme || Extrem || Extrême || Estremo
 For getting about || Zur Fortbewegung || Pour se déplacer || Per spostarsi
-With red || Mit roten Pisten || Avec pistes rouges || Con piste rosse
-With black || Mit schwarzen Pisten || Avec pistes noires || Con piste nere
+With red || Mit Rot || Avec des rouges || Con piste rosse
+With black || Mit Schwarz || Avec des noires || Con piste nere
 Café || Café || Café || Caffè
 Bar || Bar || Bar || Bar
-Snack bar || Snackbar || Snack-bar || Snack bar
+Snack bar || Imbiss || Snack-bar || Snack bar
 Mountain hut || Berghütte || Cabane de montagne || Rifugio
 Bike shop || Velogeschäft || Magasin de vélos || Negozio di biciclette
 # Hiking: notices and track names
-Hiking routes and your GPX tracks || Wanderrouten und deine GPX-Tracks || Itinéraires de randonnée et vos traces GPX || Percorsi escursionistici e le tue tracce GPX
-Start of hike || Beginn der Wanderung || Début de la randonnée || Inizio dell’escursione
+Hiking routes and your GPX tracks || Wanderrouten und Ihre GPX-Tracks || Itinéraires de randonnée et vos traces GPX || Percorsi escursionistici e le tue tracce GPX
+Start of hike || Start der Wanderung || Départ de la randonnée || Partenza dell’escursione
 End of hike || Ende der Wanderung || Fin de la randonnée || Fine dell’escursione
 Start of {1} || Start von {1} || Départ de {1} || Inizio di {1}
 End of {1} || Ende von {1} || Fin de {1} || Fine di {1}
-That file is too big for a hike. || Diese Datei ist für eine Wanderung zu gross. || Ce fichier est trop volumineux pour une randonnée. || Questo file è troppo grande per un’escursione.
-No track found in that file. || In dieser Datei wurde keine Strecke gefunden. || Aucune trace trouvée dans ce fichier. || Nessuna traccia trovata in questo file.
+That file is too big for a hike. || Diese Datei ist zu gross für eine Wanderung. || Ce fichier est trop gros pour une randonnée. || Questo file è troppo grande per un’escursione.
+No track found in that file. || In dieser Datei wurde kein Track gefunden. || Aucune trace trouvée dans ce fichier. || Nessuna traccia trovata in questo file.
 No room for more hikes on this device. Delete one of yours to import another. || Auf diesem Gerät ist kein Platz für weitere Wanderungen. Lösche eine eigene, um eine andere zu importieren. || Plus de place pour d’autres randonnées sur cet appareil. Supprimez-en une pour en importer une autre. || Non c’è più spazio per altre escursioni su questo dispositivo. Eliminane una per importarne un’altra.
-Not enough room on this device to keep it: it is here until you close the app. || Auf diesem Gerät ist nicht genug Platz, um sie zu behalten: Sie bleibt, bis du die App schliesst. || Pas assez de place sur cet appareil pour la conserver : elle reste jusqu’à la fermeture de l’application. || Spazio insufficiente su questo dispositivo per conservarla: resta finché non chiudi l’app.
-Could not save that on this device. || Das konnte nicht auf diesem Gerät gespeichert werden. || Impossible de l’enregistrer sur cet appareil. || Impossibile salvarlo su questo dispositivo.
-Could not delete it on this device. || Auf diesem Gerät konnte es nicht gelöscht werden. || Impossible de le supprimer sur cet appareil. || Impossibile eliminarlo su questo dispositivo.
+Not enough room on this device to keep it: it is here until you close the app. || Nicht genug Platz auf diesem Gerät, um sie zu behalten: Sie bleibt hier, bis Sie die App schliessen. || Pas assez de place sur cet appareil pour la garder : elle reste ici jusqu’à la fermeture de l’app. || Non c’è abbastanza spazio su questo dispositivo per conservarla: resta qui finché non chiudi l’app.
+Could not save that on this device. || Konnte auf diesem Gerät nicht gespeichert werden. || Impossible de l’enregistrer sur cet appareil. || Impossibile salvarlo su questo dispositivo.
+Could not delete it on this device. || Konnte auf diesem Gerät nicht gelöscht werden. || Impossible de la supprimer sur cet appareil. || Impossibile eliminarla su questo dispositivo.
 Could not export GPX file. || Die GPX-Datei konnte nicht exportiert werden. || Le fichier GPX n’a pas pu être exporté. || Impossibile esportare il file GPX.
 Could not open file saver. || Die Dateispeicherung konnte nicht geöffnet werden. || Impossible d’ouvrir l’enregistrement de fichier. || Impossibile aprire il salvataggio dei file.
 Could not open file picker. || Die Dateiauswahl konnte nicht geöffnet werden. || Impossible d’ouvrir le sélecteur de fichiers. || Impossibile aprire il selettore di file.
@@ -324,14 +324,14 @@ Show the whole route || Ganze Route zeigen || Afficher tout l’itinéraire || M
 Orbit || Umkreisen || Tourner autour || Orbita
 Stop orbiting || Umkreisen stoppen || Arrêter de tourner autour || Ferma l’orbita
 Turn to north || Nach Norden drehen || Orienter vers le nord || Orienta a nord
-Tilt || Neigung || Inclinaison || Inclinazione
+Tilt || Neigen || Incliner || Inclinare
 Tilt more || Stärker neigen || Incliner davantage || Inclina di più
 Tilt less || Weniger neigen || Incliner moins || Inclina di meno
 Heading || Richtung || Cap || Direzione
 Ground at centre || Höhe in der Mitte || Altitude au centre || Altitudine al centro
 Lowest || Tiefster Punkt || Point le plus bas || Punto più basso
 Highest || Höchster Punkt || Point le plus haut || Punto più alto
-Could not load that route from swisstopo. || Diese Route konnte nicht von swisstopo geladen werden. || Impossible de charger cet itinéraire depuis swisstopo. || Impossibile caricare questo percorso da swisstopo.
+Could not load that route from swisstopo. || Die Route konnte nicht von swisstopo geladen werden. || Impossible de charger cet itinéraire depuis swisstopo. || Impossibile caricare il percorso da swisstopo.
 # Opening hours and place photos ("Closes tomorrow 08:00")
 Opens || Öffnet || Ouvre || Apre
 Closes || Schliesst || Ferme || Chiude

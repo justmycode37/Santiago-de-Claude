@@ -10,7 +10,7 @@
 // are strictly excluded so the Android client can enforce a static allowlist before any network translation call.
 import fs from 'node:fs';
 import path from 'node:path';
-import vm from 'node:vm';
+import { webValue } from './web-source.mjs';
 
 const LETTER_RE = /\p{L}/u;
 const NUM_MASK_RE = /(?<![\p{L}\d{])\d+(?:[.,:'’]\d+)*(?![\p{L}\d}])/gu;
@@ -783,13 +783,7 @@ function listKotlinFiles(dir) {
 }
 
 function readCategoryLabels(root) {
-  const placesFile = path.join(root, 'src', 'places.ts');
-  if (!fs.existsSync(placesFile)) return [];
-  const source = fs.readFileSync(placesFile, 'utf8');
-  const match = source.match(/export const CATEGORIES = (\[[\s\S]*?\n\]);/);
-  if (!match) return [];
-  const categories = vm.runInNewContext('(' + match[1] + ')', {}, { timeout: 1000 });
-  return Array.isArray(categories) ? categories.map(c => c?.label).filter(isAllowlistedUiKey).map(s => s.trim()) : [];
+  return webValue(root, 'src/places.ts', 'CATEGORIES').map(c => c.label).filter(isAllowlistedUiKey).map(s => s.trim());
 }
 
 /**

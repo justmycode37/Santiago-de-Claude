@@ -4,25 +4,11 @@
 //   node android/tools/community-catalog.mjs
 import fs from 'node:fs';
 import path from 'node:path';
-import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
+import { webValue } from './web-source.mjs';
 
 const root = path.resolve(fileURLToPath(new URL('../../', import.meta.url)));
-const source = fs.readFileSync(path.join(root, 'src/map-layers.ts'), 'utf8');
-
-/** The literal after `const NAME … = ` up to the line that closes it. */
-function literal(name, open, close) {
-  const start = source.indexOf(`const ${name}`);
-  if (start < 0) throw new Error('map-layers.ts has no ' + name);
-  const from = source.indexOf(open, source.indexOf('=', start));
-  const end = source.indexOf(close, from);
-  if (from < 0 || end < 0) throw new Error('map-layers.ts: cannot read ' + name);
-  return vm.runInNewContext('(' + source.slice(from, end + close.length - 1) + ')', {});
-}
-const glyphs = literal('GLYPHS', '{', '\n};');
-const groups = literal('GROUPS', '[', '\n];');
-const aliases = literal('SEARCH_ALIASES', '{', '\n};');
-const colors = literal('COLORS', '{', '\n};');
+const [glyphs, groups, aliases, colors] = ['GLYPHS', 'GROUPS', 'SEARCH_ALIASES', 'COLORS'].map(name => webValue(root, 'src/map-layers.ts', name));
 
 const k = value => JSON.stringify(value).replaceAll('$', '\\$');
 const argb = hex => '0xFF' + hex.slice(1).toUpperCase();

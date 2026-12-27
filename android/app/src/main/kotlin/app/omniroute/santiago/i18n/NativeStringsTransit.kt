@@ -9,6 +9,7 @@ internal object NativeStringsTransit {
     /** Search, stops, vehicles, departures, journeys and trip following. */
     const val TRIPS: String = """
 # Search and places
+3D stations when tilted || 3D-Bahnhöfe bei geneigter Karte || Gares en 3D lors de l’inclinaison || Stazioni 3D con la mappa inclinata
 Choose on map || Auf der Karte wählen || Choisir sur la carte || Scegli sulla mappa
 Explore || Entdecken || Explorer || Esplora
 Favorites || Favoriten || Favoris || Preferiti
@@ -26,7 +27,7 @@ Search stops || Haltestellen suchen || Rechercher des arrêts || Cerca fermate
 Line, direction or next stop || Linie, Richtung oder nächste Haltestelle || Ligne, direction ou prochain arrêt || Linea, direzione o prossima fermata
 Nearby departures || Abfahrten in der Nähe || Départs à proximité || Partenze nelle vicinanze
 Showing departures near the map centre. || Abfahrten in der Nähe der Kartenmitte. || Départs à proximité du centre de la carte. || Partenze vicino al centro della mappa.
-No stop within {1} km of you. || Keine Haltestelle im Umkreis von {1} km um deinen Standort. || Aucun arrêt à moins de {1} km de vous. || Nessuna fermata entro {1} km dalla tua posizione.
+No stop within {1} km of you. || Keine Haltestelle im Umkreis von {1} km. || Aucun arrêt à moins de {1} km de vous. || Nessuna fermata entro {1} km da qui.
 No stop within {1} km of the map’s centre. || Keine Haltestelle im Umkreis von {1} km um die Kartenmitte. || Aucun arrêt à moins de {1} km du centre de la carte. || Nessuna fermata entro {1} km dal centro della mappa.
 Nearby stops || Haltestellen in der Nähe || Arrêts à proximité || Fermate nelle vicinanze
 Finding stops… || Haltestellen werden gesucht… || Recherche des arrêts… || Ricerca delle fermate…
@@ -46,16 +47,16 @@ limited || eingeschränkt || limité || limitato
 no || nein || non || no
 yes || ja || oui || sì
 # Journeys
-Remind me when to leave || Erinnere mich an die Abfahrt || Me rappeler quand partir || Ricordami quando partire
-Reminder set: cancel it || Erinnerung gesetzt: abbrechen || Rappel programmé : l’annuler || Promemoria impostato: annullalo
+Remind me when to leave || Ans Losgehen erinnern || Me rappeler quand partir || Ricordami quando partire
+Reminder set: cancel it || Erinnerung gesetzt: abschalten || Rappel activé : l’annuler || Promemoria attivo: annullalo
 Bike reservation required || Veloreservation erforderlich || Réservation vélo obligatoire || Prenotazione bici obbligatoria
 No bikes || Keine Velos || Vélos non admis || Biciclette non ammesse
 Occupancy || Auslastung || Occupation || Occupazione
 Runs about every {1}; times are approximate || Verkehrt etwa alle {1}; die Zeiten sind ungefähr || Circule environ toutes les {1} ; les horaires sont approximatifs || Circola circa ogni {1}; gli orari sono approssimativi
-Change at the same platform || Am gleichen Gleis umsteigen || Changement sur la même voie || Cambio sullo stesso binario
-Change to || Umsteigen auf || Correspondance pour || Cambio per
+Change at the same platform || Am selben Gleis umsteigen || Correspondance sur la même voie || Cambio allo stesso binario
+Change to || Umsteigen auf || Correspondance à || Cambio per
 tight || knapp || juste || stretto
-there {1} || dort um {1} || sur place à {1} || lì alle {1}
+there {1} || dort {1} || arrivée {1} || arrivo {1}
 then || dann || puis || poi
 also || auch || aussi || anche
 Previous month || Vorheriger Monat || Mois précédent || Mese precedente
@@ -74,9 +75,9 @@ late || Verspätung || de retard || di ritardo
 early || früher || d’avance || di anticipo
 and {1} more || und {1} weitere || et {1} de plus || e altri {1}
 Stop following the trip || Reise nicht mehr mitverfolgen || Ne plus suivre le trajet || Smetti di seguire il viaggio
-Already on || Schon in || Déjà dans || Già a bordo di
+Already on || Bereits in || Déjà à bord de || Già a bordo di
 since {1} || seit {1} || depuis {1} || da {1}
-Then stops at || Hält danach in || S’arrête ensuite à || Si ferma poi a
+Then stops at || Hält danach in || S’arrête ensuite à || Poi ferma a
 at || in || à || a
 north || Norden || nord || nord
 north-east || Nordosten || nord-est || nord-est
@@ -86,10 +87,10 @@ south || Süden || sud || sud
 south-west || Südwesten || sud-ouest || sud-ovest
 west || Westen || ouest || ovest
 north-west || Nordwesten || nord-ouest || nord-ovest
-{1} step down || {1} Stufe abwärts || {1} marche en descendant || {1} gradino in discesa
-{1} step up || {1} Stufe aufwärts || {1} marche en montant || {1} gradino in salita
-{1} steps down || {1} Stufen abwärts || {1} marches en descendant || {1} gradini in discesa
-{1} steps up || {1} Stufen aufwärts || {1} marches en montant || {1} gradini in salita
+{1} step down || {1} Stufe hinunter || {1} marche à descendre || {1} gradino in discesa
+{1} step up || {1} Stufe hinauf || {1} marche à monter || {1} gradino in salita
+{1} steps down || {1} Stufen hinunter || {1} marches à descendre || {1} gradini in discesa
+{1} steps up || {1} Stufen hinauf || {1} marches à monter || {1} gradini in salita
 Next available connection || Nächste verfügbare Verbindung || Prochaine correspondance disponible || Prossimo collegamento disponibile
 # Departure board and train
 Refresh || Aktualisieren || Actualiser || Aggiorna
@@ -106,7 +107,7 @@ Family || Familie || Famille || Famiglia
 No matching class coach available || Kein passender Wagen dieser Klasse vorhanden || Aucune voiture de cette classe disponible || Nessuna carrozza di questa classe disponibile
 No wheelchair coach in this class || In dieser Klasse gibt es keinen Rollstuhlwagen || Pas de voiture accessible en fauteuil roulant dans cette classe || Nessuna carrozza per sedie a rotelle in questa classe
 This train splits on the way || Dieser Zug wird unterwegs geteilt || Ce train se sépare en route || Questo treno si divide lungo il percorso
-At || Bei || À || A
+At || In || À || A
 Loading trip… || Fahrt wird geladen… || Chargement du trajet… || Caricamento del viaggio…
 Runs about every || Verkehrt etwa alle || Circule environ toutes les || Circola circa ogni
 Skipped || Ausgelassen || Non desservi || Saltata
@@ -116,13 +117,13 @@ By the live timetable || Nach dem Live-Fahrplan || D’après l’horaire en dir
 Using planned times || Nach Fahrplan || D’après les horaires prévus || In base all’orario previsto
 Details || Details || Détails || Dettagli
 Following by GPS || Begleitung per GPS || Suivi par GPS || Seguito tramite GPS
-Live || Live || En direct || In tempo reale
+Live || Echtzeit || En direct || In tempo reale
 Looks like you are on || Du bist wohl in || Vous semblez être dans || Sembra che tu sia su
 Looks like you are on another vehicle. || Du bist wohl in einem anderen Fahrzeug. || Vous semblez être dans un autre véhicule. || Sembra che tu sia su un altro veicolo.
 Next stop || Nächster Halt || Prochain arrêt || Prossima fermata
 Not enough time to change. || Zu wenig Zeit zum Umsteigen. || Pas assez de temps pour changer. || Tempo insufficiente per il cambio.
-Platform changed || Gleis geändert || Voie modifiée || Binario modificato
-Recenter || Zentrieren || Recentrer || Centra
+Platform changed || Abfahrtsort geändert || Changement de voie ou de quai || Binario o corsia cambiati
+Recenter || Zentrieren || Recentrer || Ricentra
 Reroute || Neu routen || Recalculer || Ricalcola
 Rerouting… || Route wird neu berechnet… || Recalcul en cours… || Ricalcolo in corso…
 You are off the route. || Du bist abseits der Route. || Vous êtes hors de l’itinéraire. || Sei fuori percorso.
@@ -139,12 +140,12 @@ Drag to look round. || Ziehen, um dich umzusehen. || Faites glisser pour regarde
 Find your way: choose where you start and where you go, or tap a platform. || Weg finden: Start und Ziel wählen oder ein Gleis antippen. || Trouvez votre chemin : choisissez le départ et la destination, ou touchez une voie. || Trova la strada: scegli partenza e destinazione oppure tocca un binario.
 Finding your way… || Weg wird gesucht… || Recherche de l’itinéraire… || Ricerca del percorso…
 First person: heights from the model; walls and rooms are schematic. || Ego-Perspektive: Höhen aus dem Modell; Wände und Räume sind schematisch. || Première personne : hauteurs issues du modèle ; murs et pièces schématiques. || Prima persona: altezze dal modello; pareti e locali sono schematici.
-In the station || Im Bahnhof || En gare || In stazione
+In the station || Im Bahnhof || Dans la gare || In stazione
 In {1} m || In {1} m || Dans {1} m || Tra {1} m
 Next step || Nächster Schritt || Étape suivante || Passo successivo
 Open the station in the web app || Den Bahnhof in der Web-App öffnen || Ouvrir la gare dans l’application web || Apri la stazione nell’app web
 Show it in the web app || In der Web-App anzeigen || L’afficher dans l’application web || Mostralo nell’app web
-Other way || Anderer Weg || Autre chemin || Altro percorso
+Other way || Anderer Weg || Autre trajet || Altro percorso
 Start from || Start bei || Départ depuis || Parti da
 Starts || Beginnt || Commence || Inizia
 Step {1} || Schritt {1} || Étape {1} || Passo {1}
@@ -152,11 +153,11 @@ Step {1} of {2} || Schritt {1} von {2} || Étape {1} sur {2} || Passo {1} di {2}
 Straight on || Geradeaus || Tout droit || Dritto
 Taller floors || Höhere Ebenen || Étages plus hauts || Piani più alti
 Tap a platform to start or end the walk there. || Ein Gleis antippen, um den Fussweg dort zu starten oder zu beenden. || Touchez une voie pour y commencer ou y terminer le trajet à pied. || Tocca un binario per iniziare o terminare lì il percorso a piedi.
-The floors above are lifted away. || Die oberen Ebenen sind weggehoben. || Les étages supérieurs sont retirés. || I piani superiori sono sollevati.
+The floors above are lifted away. || Die Ebenen darüber sind abgehoben. || Les étages au-dessus sont retirés. || I piani superiori sono stati tolti.
 The whole way · {1} steps || Der ganze Weg · {1} Schritte || Tout le trajet · {1} étapes || Tutto il percorso · {1} passi
 Walk back {1} m || {1} m zurück gehen || Revenir de {1} m || Torna indietro di {1} m
 Walk on {1} m || {1} m weitergehen || Continuer sur {1} m || Prosegui per {1} m
-Where you are || Hier bist du || Vous êtes ici || Sei qui
+Where you are || Ihr Standort || Votre position || La tua posizione
 Whole way || Ganzer Weg || Tout le trajet || Tutto il percorso
 Zoom in || Vergrössern || Zoom avant || Ingrandisci
 Zoom out || Verkleinern || Zoom arrière || Riduci
@@ -201,7 +202,7 @@ There is time for a flatter way: || Es ist Zeit für einen flacheren Weg: || Il 
 {1} escalators || {1} Rolltreppen || {1} escalators || {1} scale mobili
 on foot || zu Fuss || à pied || a piedi
 lifts || Lifte || ascenseurs || ascensori
-from || ab || dès || da
+from || ab || de || da
 Arrive || Ankunft || Arrivée || Arrivo
 Then || Dann || Ensuite || Poi
 Satellite || Satellit || Satellite || Satellite
@@ -219,7 +220,7 @@ Stop guidance || Navigation beenden || Arrêter le guidage || Termina la navigaz
 Timed with the sender’s settings. Your walks and changes may take longer. || Mit den Einstellungen des Absenders berechnet. Deine Fusswege und Umstiege können länger dauern. || Calculé avec les réglages de l’expéditeur. Vos trajets à pied et correspondances peuvent être plus longs. || Calcolato con le impostazioni del mittente. I tuoi percorsi a piedi e i cambi potrebbero richiedere più tempo.
 Plan with my settings || Mit meinen Einstellungen planen || Planifier avec mes réglages || Pianifica con le mie impostazioni
 Save rides you confirm on this device for fare suggestions. || Bestätigte Fahrten für Tarifvorschläge auf diesem Gerät speichern. || Enregistrez sur cet appareil les trajets que vous confirmez pour obtenir des suggestions de tarifs. || Salva su questo dispositivo le corse confermate per i suggerimenti tariffari.
-Could not save this trip on this device || Diese Reise konnte nicht auf diesem Gerät gespeichert werden || Ce trajet n’a pas pu être enregistré sur cet appareil || Impossibile salvare questo viaggio su questo dispositivo
+Could not save this trip on this device || Diese Reise konnte auf diesem Gerät nicht gespeichert werden || Impossible d’enregistrer ce trajet sur cet appareil || Impossibile salvare questo viaggio su questo dispositivo
 Enter a price in CHF, such as {1}. || Preis in CHF eingeben, zum Beispiel {1}. || Saisissez un prix en CHF, par exemple {1}. || Inserisci un prezzo in CHF, ad esempio {1}.
 Walk to the destination || Zum Ziel gehen || Marcher jusqu’à la destination || Cammina fino alla destinazione
 # Spoken live ride changes (accessibility/LiveAnnouncementText.WORDS: filled with the ride name, platform and times afterwards)
@@ -287,8 +288,8 @@ This platform is not in the station's model: the train is not drawn. || Dieses G
 # Notifications (departure reminder, trip actions): kept here, same as the web dictionary, so a notification built
 # on a cold start, before the web dictionary has loaded, is not half English
 Departure reminders || Abfahrtserinnerungen || Rappels de départ || Promemoria di partenza
-Time to leave || Zeit zum Aufbrechen || C’est l’heure de partir || È ora di partire
-Your ride leaves soon || Deine Fahrt geht bald los || Votre départ approche || La tua corsa parte a breve
+Time to leave || Zeit zum Losgehen || Il est temps de partir || È ora di partire
+Your ride leaves soon || Ihre Fahrt beginnt bald || Votre trajet commence bientôt || La corsa parte tra poco
 Walk to {1} || Fussweg nach {1} || Marcher jusqu’à {1} || A piedi fino a {1}
 Leave now for {1} at {2} from {3} || Jetzt aufbrechen: {1} um {2} ab {3} || Partez maintenant : {1} à {2} depuis {3} || Parti ora: {1} alle {2} da {3}
 {1} at {2} from {3} || {1} um {2} ab {3} || {1} à {2} depuis {3} || {1} alle {2} da {3}

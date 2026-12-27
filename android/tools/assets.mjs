@@ -4,10 +4,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import vm from 'node:vm';
 import { LINE_COLOR_DATA } from '../../src/line-color-data.ts';
 import { bundleCommunity } from './community.mjs';
+import { bundleStations } from './stations.mjs';
 import { bundleTranslationKeys } from './translation-keys.mjs';
+import { webValue } from './web-source.mjs';
 
 const android = fileURLToPath(new URL('../', import.meta.url));
 const root = path.resolve(android, '..');
@@ -37,20 +38,13 @@ fs.writeFileSync(path.join(output, 'config.js'), "window.APP_CONFIG = { appUrl: 
 fs.writeFileSync(path.join(output, 'version.js'), 'window.BUILD = ' +
   JSON.stringify({ commit, committed, repo: 'justmycode37/Santiago-de-Claude' }) + ';\n');
 fs.writeFileSync(path.join(assets, 'line-colors.json'), JSON.stringify(LINE_COLOR_DATA));
-// Only evaluate the data literals from the checkout. These browser modules
-// initialise the DOM at import time and cannot be loaded directly in Node.
-function dataLiteral(file, declaration) {
-  const source = fs.readFileSync(path.join(root, 'src', file), 'utf8');
-  const match = source.match(declaration);
-  if (!match) throw new Error('Missing Android data in ' + file);
-  return vm.runInNewContext('(' + match[1] + ')', {}, { timeout: 1000 });
-}
-const categories = dataLiteral('places.ts', /export const CATEGORIES = (\[[\s\S]*?\n\]);/);
-const languages = dataLiteral('translate.ts', /const LANGS: Record<string, string> = (\{[\s\S]*?\});/);
+const categories = webValue(root, 'src/places.ts', 'CATEGORIES');
+const languages = webValue(root, 'src/translate.ts', 'LANGS');
 fs.writeFileSync(path.join(assets, 'categories.json'),
   JSON.stringify(categories.map(({ label, words, tags, names }) => ({ label, words, tags, names: names?.source }))));
 fs.writeFileSync(path.join(assets, 'languages.json'), JSON.stringify(languages));
 bundleCommunity(root, assets);
+bundleStations(root, output);
 bundleTranslationKeys(root, assets);
 // The app reads these names instead of calling AssetManager.list("public") (PublicAssets.kt).
 // Keep last: the steps above can still add to public/.
