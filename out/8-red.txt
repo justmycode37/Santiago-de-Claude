@@ -1,1 +1,9 @@
 2726 texts, 0 to put right
+✘ Suite WorldLoadTests failed after 23.166 seconds with 3 issues.
+✘ Test coarseLandBesideThePictureDoesNotHoldTheTiltBack() failed after 23.164 seconds with 3 issues.
+✘ Test coarseLandBesideThePictureDoesNotHoldTheTiltBack() recorded an issue at WorldLoadTests.swift:5925:13: Expectation failed: (p.renderer.highest(camera) → 56.0) == (60 → 60.0)
+✘ Test run with 2 tests in 2 suites failed after 33.382 seconds with 3 issues.
+✔ Test run with 0 tests in 0 suites passed after 0.001 seconds.
+✘ Test run with 2 tests in 2 suites failed after 33.382 seconds with 3 issues.
+MEMORY at most 98 MB, with withHousesOnItTheMapRests()
+FAILED (1), all of it: /var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T//santiago-logic-6452a517/test.log
