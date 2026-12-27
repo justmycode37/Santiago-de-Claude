@@ -399,16 +399,33 @@ private nonisolated struct Cutter {
     }
 
     /// Once all is cut: a step is a wall (`LandMesh.Point.wall`), from its foot to its head. Two thirds are enough for all of it, and not for the flat land beside it.
+    /// (Those left out in a tunnel's mouth, too: until the front is there they are drawn, and had streaks of the ground's picture. But they have points of their own where the road before them or the land behind them has the same: neither of
+    /// the two is a wall. And a step may be in pieces of which no corner was moved: those a mouth's edges have cut out of its middle.)
     mutating func wall() {
-        var steps: [Int] = []
-        for (n, t) in pieces.enumerated() where !t.isHidden {
+        var steps: [Int] = [], left: [Int] = []
+        for (n, t) in pieces.enumerated() {
             let (a, b, c) = (corners[Int(t.a)], corners[Int(t.b)], corners[Int(t.c)])
-            guard a.isChanged || b.isChanged || c.isChanged, max(a.height, b.height, c.height) - min(a.height, b.height, c.height) > 1 else { continue }
+            guard t.isStep || t.isHidden || a.isChanged || b.isChanged || c.isChanged, max(a.height, b.height, c.height) - min(a.height, b.height, c.height) > 1 else { continue }
             let p = b.at - a.at, q = c.at - a.at, h = SIMD2(b.height - a.height, c.height - a.height), flat = Self.cross(p, q)
             // (steeper than 60°)
-            if simd_length_squared(h.x * q - h.y * p) > 3 * flat * flat { steps.append(n) }
+            if simd_length_squared(h.x * q - h.y * p) > 3 * flat * flat { if t.isHidden { left.append(n) } else { steps.append(n) } }
         }
         for n in steps { for i in [pieces[n].a, pieces[n].b, pieces[n].c] { (corners[Int(i)].wall, corners[Int(i)].isChanged) = (2, true) } }
+        guard !left.isEmpty else { return }
+        var isDrawn = [Bool](repeating: false, count: corners.count), own: [Int32: Int32] = [:]
+        for t in pieces where !t.isHidden { (isDrawn[Int(t.a)], isDrawn[Int(t.b)], isDrawn[Int(t.c)]) = (true, true, true) }
+        func point(_ i: Int32, _ all: inout [Corner]) -> Int32 {
+            // (both are as high to the last bit: `shade`)
+            all[Int(i)].isChanged = true
+            guard Int(i) < isDrawn.count, isDrawn[Int(i)], all[Int(i)].wall != 2 else { all[Int(i)].wall = 2; return i }
+            if let n = own[i] { return n }
+            var c = all[Int(i)]
+            c.wall = 2
+            all.append(c)
+            own[i] = Int32(all.count - 1)
+            return Int32(all.count - 1)
+        }
+        for n in left { let t = pieces[n]; (pieces[n].a, pieces[n].b, pieces[n].c, pieces[n].isOther) = (point(t.a, &corners), point(t.b, &corners), point(t.c, &corners), true) }
     }
 
     /// The part of a polygon on the tile.
