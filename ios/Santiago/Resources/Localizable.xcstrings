@@ -54120,6 +54120,28 @@
         }
       }
     },
+    "Where do you live?": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wo wohnen Sie?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Où habitez-vous ?"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dove abiti?"
+          }
+        }
+      }
+    },
     "Where do you start?": {
       "localizations": {
         "de": {
@@ -54138,6 +54160,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Da dove parti?"
+          }
+        }
+      }
+    },
+    "Where do you work?": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wo arbeiten Sie?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Où travaillez-vous ?"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dove lavori?"
           }
         }
       }
