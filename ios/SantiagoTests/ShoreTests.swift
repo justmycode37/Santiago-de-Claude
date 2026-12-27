@@ -271,11 +271,10 @@ import Testing
         let child = LandGrid.child(Self.key, 1), r = LandGrid.rect(child)
         for lines in [[], [Self.line([SIMD2(80, 45), SIMD2(-80, 45)], level: 416)]] {
             func made(_ k: TileKey) throws -> TileBlob { LandCut.apply([], shores: lines, to: try Self.tile(k, 40, Self.cliff), k) }
-            let new = try made(child), mesh = try #require(LandMesh(new)), sheet = try #require(LandSheet(child, new)), coarser = try made(Self.key)
-            let above = hasCoarser ? try #require(LandSheet(Self.key, coarser)) : nil
+            let new = try made(child), mesh = try #require(LandMesh(new)), sheet = try #require(LandSheet(child, new)), above = try #require(LandSheet(Self.key, made(Self.key)))
             let out = UnsafeMutablePointer<LandVertex>.allocate(capacity: sheet.points)
             defer { out.deallocate() }
-            _ = sheet.write(to: out, above: above)
+            _ = sheet.write(to: out, above: hasCoarser ? above : nil)
             func isMarked(_ i: Int) -> Bool { out[i].y & LandVertex.masonry != 0 }
             var faces = 0, cliffs = 0, wrong: [Int] = [], moved: [Int] = []
             for (i, q) in mesh.points.enumerated() {
