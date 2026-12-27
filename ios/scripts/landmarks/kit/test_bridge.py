@@ -257,6 +257,20 @@ class Bridges(unittest.TestCase):
                 for x in (np.array([0.2, 0.4]) - left, right - np.array([0.2, 0.4])): self.assertTrue(np.isfinite(high(x, 0.4)).any(), 'its corner lies behind the deck')
                 if (r['piece'], r['end']) == ('F99F2593', 0): self.assertTrue(np.isfinite(high(np.arange(0.1 - left, right - 0.05, 0.1))).all(), 'not in its whole width')
 
+    def test_rails_in_a_road_go_on_for_themselves(self):
+        # Behind a bridge the road's strip lies over the rails the ground's picture has. Without a row of their own the tram's end there sooner than that, and lie lower than the road: two gaps in them.
+        import json
+        import kit.bridge as kb
+        from kit import ends, frame as fr
+        list_ = {l['id']: l for l in json.loads((fr.OUT / 'landmarks.json').read_text())['landmarks']}; seen = 0
+        for l in fr.landmarks():
+            if l['id'] not in list_ or not ends.own(l): continue
+            has = {(r['piece'], r['end']) for r in list_[l['id']].get('ends', [])}
+            for id, kind, _, joined, _ in kb.pieces({**l, 'bridge': {'pieces': ends.own(l)}}):
+                for e in (0, 1):
+                    if kind == 'tram' and not joined[e]: seen += 1; self.assertIn((id, e), has, l['id'])
+        self.assertGreater(seen, 10)
+
     def test_a_way_is_painted_up_to_the_end_of_its_deck(self):
         # The app's own picture of a road or a track begins there: on a bare deck it would be a dark rectangle.
         import json
