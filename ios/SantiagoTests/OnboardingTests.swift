@@ -75,6 +75,13 @@ final class OnboardingTests: XCTestCase {
         }
     }
 
+    func testTheTourStaysSmall() throws {
+        let files = try FileManager.default.contentsOfDirectory(at: RepoFiles.root.appending(path: "ios/Santiago/Resources/Tour"), includingPropertiesForKeys: [.fileSizeKey])
+        let sizes = try files.map { try XCTUnwrap($0.resourceValues(forKeys: [.fileSizeKey]).fileSize) }
+        XCTAssertGreaterThanOrEqual(files.count, 2 + 2 * TourPhoto.allCases.count)
+        XCTAssertLessThan(sizes.reduce(0, +), 30_000_000, "all of the tour together: `CRF` in scripts/tour-film.sh makes the films smaller")
+    }
+
     func testTheGuideCountsDownToThePlatform() {
         let walk = TourReel.span(of: .walk)!, times = Array(stride(from: walk.lowerBound, to: walk.upperBound, by: 1.0 / 30)), metres = times.map(TourReel.metres)
         XCTAssertEqual(metres.first, 170)
