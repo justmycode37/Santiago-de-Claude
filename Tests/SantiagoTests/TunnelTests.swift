@@ -834,6 +834,10 @@ struct TunnelTests {
         // One of the fullest.
         let full = try open(14, CLLocationCoordinate2D(latitude: 46.7632, longitude: 8.6594), 4)
         print("tunnels: one with \(full.cuts) cuts and \(full.after - full.before) triangles more in \(full.with) ms instead of \(full.without), \(full.with / full.without) times that")
+        // (and in all, however little each of many cuts needs)
+        let most = try #require(all.max { $0.after - $0.before < $1.after - $1.before })
+        print("tunnels: at most \(most.after - most.before) triangles more in a tile, of \(most.cuts) cuts")
+        #expect(full.after - full.before < 3_200 && most.after - most.before < 11_500, "\(full.after - full.before), at most \(most.after - most.before) triangles")
         #expect(full.cuts > 10 && full.after - full.before < 160 * full.cuts && full.with < full.without * 6, "\(full.after - full.before) triangles for \(full.cuts) cuts, \(full.with) ms instead of \(full.without)")
     }
 
@@ -1036,7 +1040,30 @@ struct TunnelTests {
         #expect(land(20, 704.9) == 704.9 && land(10, 705.5) == 705.5 && land(34, 704.5) == 704.5)
     }
 
-    /// Swisstopo's step in the land is not sharp: it begins up to two metres before the wall, and stood before that as wedges and teeth. Right up to the walls the land is as it is two metres before them, also where a tile ends between; a slope that comes down along
+    /// Trains and buses are drawn all the way through: a ceiling that comes down with the land comes down on none of them, or their roofs would drive through it and through the meadow over it. The tallest there are of each kind come from the fleet itself;
+    /// an opening that is lower than that by itself (an underpass whose height is measured) stays as high as it is. (On lanes without the one post bus that has two decks: it runs on main roads.)
+    @Test func noVehicleDrivesThroughACeiling() throws {
+        struct List: Decodable { struct Car: Decodable { let id: String, width: Double, height: Double }; let cars: [Car] }
+        struct Fleet: Decodable { struct Formation: Decodable { let cars: [[Int]] }; struct Rule: Decodable { let mode: [String]?, use: [String] }; let formations: [String: Formation], rules: [Rule] }
+        let cars = try JSONDecoder().decode(List.self, from: try RepoFiles.data("ios/Santiago/Resources/Vehicles/vehicles.json")).cars, fleet = try JSONDecoder().decode(Fleet.self, from: try RepoFiles.data("ios/Santiago/Resources/Vehicles/fleet.json"))
+        /// The cars of all that runs as one of these; what no rule says the kind of is a train.
+        func some(_ modes: Set<String>) -> [List.Car] {
+            let names = Set(fleet.rules.filter { !modes.isDisjoint(with: $0.mode ?? ["rail"]) }.flatMap(\.use))
+            return names.compactMap { fleet.formations[$0] }.flatMap(\.cars).map { cars[$0[0]] }
+        }
+        let trains = some(["rail", "tram", "metro", "rack"]), buses = some(["bus"]).map(\.height), bus = try #require(buses.max()), coach = try #require(buses.filter { $0 < 3.9 }.max()), train = try #require(trains.map(\.height).max()), narrow = try #require(trains.filter { $0.width <= 2.7 }.map(\.height).max())
+        #expect(train > 4.5 && train < 4.8 && narrow > 3.8 && narrow < 4.2 && bus > 3.8 && bus < 4.2 && coach > 3.3, "\(train), \(narrow), \(bus), \(coach) m")
+        let file = try #require(Self.whole).file, tall: [TunnelFile.Way: Double] = [.rail: train, .narrow: narrow, .motorway: bus, .road: bus, .lane: coach, .path: 1.9]
+        var under: [TunnelFile.Way: Int] = [:], lowered = 0
+        for h in file.holes {
+            let room = h.high - (h.line.map { file.lower[$0] }.max() ?? 0)
+            lowered += room < h.high - 0.1 ? 1 : 0
+            if room < min(h.high, try #require(tall[h.way])) - 0.02 { under[h.way, default: 0] += 1 }
+        }
+        #expect(under.isEmpty && lowered > 500, "\(under) ceilings are lower than what drives there, of \(lowered) that come down")
+    }
+
+    /// Swisstopo's step in the land is not sharp: it begins some two metres before the wall, and stood before that as wedges and teeth. Right up to the walls the land is as it is a little further before them, also where a tile ends between; a slope that comes down along
     /// a wall goes on, no road on a dam is dug up, and further away all stays as it was.
     @Test func theLandComesUpToTheWallsAsItIsBeforeThem() throws {
         let level = 18, walls = [[-3.4, 0, -3.4, -16, 7, 1], [3.4, 0, 3.4, -16, 7, 1]] as [[Double]], row = Int(LandGrid.key(level, CLLocationCoordinate2D(latitude: 46.8, longitude: 8.2006)).y), edge = Double(row) / Double(1 << level) * 180 - 90
@@ -1067,6 +1094,37 @@ struct TunnelTests {
             } }
             // What holds the slope beside the way still does; and before and beside the walls nothing has changed.
             for (x, y) in [(5.0, -4.0), (-5, -8), (5, -12), (0, -20), (8, -20)] { #expect(abs(land(x, y) - was(SIMD2(x, y))) < 0.15, "\(x), \(y)") }
+        }
+    }
+
+    /// The same before the front's own wall, beside its opening. But the earth over another tube under that wall stays, or one would look into it; and where a tile ends along the wall, right before it, both tiles have the same land.
+    @Test func theLandBeforeAFrontKeepsWhatItCovers() throws {
+        let level = 18, row = Int(LandGrid.key(level, CLLocationCoordinate2D(latitude: 46.8, longitude: 8.2006)).y), edge = Double(row) / Double(1 << level) * 180 - 90, east = 1 / (111_320 * cos(46.8 * .pi / 180)), north = 1 / 111_190.0
+        for before in [7.0, 1.0] {
+            let lat = edge + before * north, lower = Front(lat: lat - 10 * north, lon: 8.2006 + 7 * east, sea: 696, side: 3, wings: [], holes: [Hole(earth: 20)])
+            let index = TunnelIndex(try #require(TunnelFile(try Self.file([Front(lat: lat, lon: 8.2006, side: 12, wings: []), lower])))), own = LocalFrame(index.file.fronts[0].place), column = Int(LandGrid.key(level, index.file.fronts[0].place).x)
+            var sheets: [TileKey: LandSheet] = [:]
+            for y in [row - 1, row] { for x in -1...1 {
+                let key = TileKey(level, column + x, y), r = LandGrid.rect(key), c = index.changes(in: r, level: level)
+                let data = LandTests.tile(160, low: 690, high: 730, normals: true) { x, y in 700 + 9 * max(0, min(1, 1 + (own.y - (r.south - y * r.height)) / own.metre / 1.8)) }
+                let blob = LandCut.apply(c.cuts, tubes: c.tubes, to: try LandMesh(QuantizedMesh(data), key).blob(), key)
+                #expect(isWhole(try #require(LandMesh(blob))))
+                sheets[key] = try #require(LandSheet(key, blob))
+            } }
+            /// How high it is so far east of the front's middle and before it.
+            func land(_ x: Double, _ y: Double) -> Double {
+                let at = SIMD2(own.x + x * own.metre, own.y - y * own.metre)
+                return sheets.first { LandGrid.rect($0.key).holds(at.x, at.y) }?.value.spot(mercator: at.x, at.y).map { Double($0.height) } ?? .nan
+            }
+            for y in stride(from: -2.4, through: -0.1, by: 0.23) {
+                if before > 2.5 { for x in [-10.5, -8, -5, -3.6, 3.4] { #expect(abs(land(x, y) - 700) < 0.3, "\(land(x, y)) at \(x), \(y)") } }
+                for x in [5.0, 7, 9] { #expect(land(x, y) > 701.9, "\(land(x, y)) at \(x), \(y)") }
+            }
+            let tile = LandGrid.rect(TileKey(level, column, row))
+            for x in stride(from: tile.west, through: tile.east, by: tile.width / 200) {
+                let (a, b) = (try #require(sheets[TileKey(level, column, row)]?.spot(mercator: x, tile.south)).height, try #require(sheets[TileKey(level, column, row - 1)]?.spot(mercator: x, tile.south)).height)
+                #expect(abs(a - b) < 0.03, "\(a) and \(b) at \((x - own.x) / own.metre)")
+            }
         }
     }
 
