@@ -424,12 +424,14 @@ private nonisolated struct Cutter {
                 corners[i].seen = turn
                 let e = corners[i].at - a, before = simd_dot(e, out), along = simd_dot(e, way)
                 guard along > -Self.same, along < long + Self.same else { continue }
-                if before > -foot.inside - Self.same, before < LandCut.far { some.append((i, false)) } else if foot.top != nil, before < -head + Self.same, before > -LandCut.far { some.append((i, true)) }
+                // (beside a gallery the step itself is seen: the tile's own points in it have to lie on it)
+                if before > (foot.inside < 0 ? -head + Self.same : -foot.inside - Self.same), before < LandCut.far { some.append((i, false)) } else if foot.top != nil, before < -head + Self.same, before > -LandCut.far { some.append((i, true)) }
             }
         }
         // (first all are asked for, then all are changed: none is asked for where another has been)
         let new: [(i: Int, height: Double, lean: SIMD2<Double>)] = some.compactMap { i, isBehind in
-            let p = corners[i].at, out = isBehind ? -out : out, more = LandCut.far - simd_dot(p - a, out), along = simd_dot(p - a, way), share = foot.fades > 0 ? max(0, min(1, (long - along) / foot.fades)) : 1
+            let p = corners[i].at, out = isBehind ? -out : out, more = LandCut.far - simd_dot(p - a, out), along = simd_dot(p - a, way), step = LandCut.far - more + head
+            let share = foot.fades > 0 ? max(0, min(1, (long - along) / foot.fades)) : foot.inside < 0 && step < LandCut.ramp - Self.same ? step / LandCut.ramp : 1
             let edge = edges(p)
             var q = p + out * more
             if edge != 0 {
