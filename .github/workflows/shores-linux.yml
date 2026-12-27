@@ -42,6 +42,29 @@ jobs:
       - run: apt-get update -qq && apt-get install -yqq zlib1g-dev python3 >/dev/null; python3 prepare.py; cp data/shores.bin data/walls.bin
       - run: set -o pipefail; swift build --build-tests -Xswiftc -enable-testing -c release 2>&1 | grep -E "error|Build" | sort -u | tail -40
       - run: set -o pipefail; swift test --skip-build -Xswiftc -enable-testing -c release --filter 'ShoreTests|LandCutTests|EdgeTests|LandOwnTests' 2>&1 | grep -aE "✘|Test run|error" | cut -c1-600 | tail -60
+  country:
+    strategy: { fail-fast: false, matrix: { part: [0, 1, 2, 3, 4, 5] } }
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: { sparse-checkout: "ios/scripts\nios/Santiago/Resources/Data/Map\nlinux-tunnels", persist-credentials: false }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -q numpy scipy shapely imagecodecs
+      - uses: actions/cache/restore@v4
+        with: { path: ~/tiles, key: "railcountry-${{ matrix.part }}-${{ github.run_id }}", restore-keys: "railcountry-${{ matrix.part }}-" }
+      - shell: bash
+        run: |
+          mkdir -p ~/tiles ~/out; set -o pipefail
+          python linux-tunnels/country.py all | tee ~/out/all.txt
+          python ios/scripts/make-walls.py --cache ~/tiles --out ~/out/walls.bin --list ~/out/walls.txt $(python linux-tunnels/country.py ${{ matrix.part }} 6 16) 2>&1 | tee ~/out/log.txt
+      - uses: actions/cache/save@v4
+        if: always()
+        with: { path: ~/tiles, key: "railcountry-${{ matrix.part }}-${{ github.run_id }}" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "country-${{ matrix.part }}", path: ~/out, retention-days: 7 }
   look:
     needs: make
     strategy: { fail-fast: false, matrix: { level: [15, 16, 17, 18] } }

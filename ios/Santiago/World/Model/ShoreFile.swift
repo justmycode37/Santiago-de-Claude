@@ -207,5 +207,5 @@ nonisolated struct ShoreIndex: Sendable {
     }
 
     /// The app's, read once, by whoever is first.
-    static let app = ShoreFile.app().map(ShoreIndex.init)
+    static let app = ShoreFile.app().map { ShoreIndex($0) }
 }

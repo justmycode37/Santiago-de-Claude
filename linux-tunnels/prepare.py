@@ -19,7 +19,7 @@ t=(ios/'SantiagoTests/TunnelTests.swift').read_text().replace('import Metal\n','
 mac=[r'land\(_ url']+'aTubeIsNotSeenThroughTheLand aMouthIsDrawn nothingFlickersOnTheBorder theLandWaitsForTheFront aGalleryAloneWaitsForRoomAndIsDrawn pictures theFileHasANumber theyAreLight theLandIsClosedUntilTheFrontIsThere theLidGoesWhenTheGalleryIsThere aWayEndsFlatAtTheFront aBusOverATunnelStaysOnItsStreet throughTheGotthardOnTheRoad underpassesAreOnlyDrawnFromNear aBakedTileKeepsItsLids aTileWithAGapInItIsClosedToo'.split()
 (tests/'TunnelTests.swift').write_text(without(t,mac))
 (tests/'LandCutTests.swift').write_text(without((ios/'SantiagoTests/LandCutTests.swift').read_text(),['aLandmarksListCarriesTheCuts']))
-t=without((ios/'SantiagoTests/ShoreTests.swift').read_text(),['keptTilesKnowTheirQuays']).replace('ShoreIndex.app)','ShoreFile(Data(contentsOf: URL(fileURLWithPath: "data/shores.bin"))).map(ShoreIndex.init))').replace(' && file.fingerprint == ShoreFile.appFingerprint','')
+t=without((ios/'SantiagoTests/ShoreTests.swift').read_text(),['keptTilesKnowTheirQuays']).replace('ShoreIndex.app)','ShoreFile(Data(contentsOf: URL(fileURLWithPath: "data/shores.bin"))).map { ShoreIndex($0) })').replace(' && file.fingerprint == ShoreFile.appFingerprint','')
 (tests/'ShoreTests.swift').write_text(t)
 # (the land's own: all up to the first that asks for a Mac's clock, but the one that needs the overview's file)
 t=(ios/'SantiagoTests/LandTests.swift').read_text().replace('struct LandTests','struct LandOwnTests'); i=t.index("    /// Tests are not optimised, as the simulator's builds are")
