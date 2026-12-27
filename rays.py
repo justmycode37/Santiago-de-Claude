@@ -26,7 +26,7 @@ def one(job):
     LIB.raster(ctypes.c_long(len(T)),P_(sx),P_(sy),P_(iz),P_(kd),ctypes.c_long(len(L)),W,H,P_(ids),P_(Z),P_(Zt),P_(Zb))
     with np.errstate(divide='ignore',invalid='ignore'): same=(Zt>0)&(Zb>0)&(np.abs(1/Zt-1/Zb)<0.03)&(np.maximum(Zt,Zb)>=Z*0.99999)
     box=np.s_[700:2000,0:1206]; stat=f'STAT {name} {view} none {int((ids[box]<0).sum())} same {int(same[box].sum())} away {away:.0f}'
-    if name not in KEEP: return stat
+    if name not in KEEP and not (view==0 and name[0]=='n'): return stat
     seen=np.unique(ids); seen=seen[seen>=0]; to=np.full(len(T)+1,-1,np.int32); to[seen]=np.arange(len(seen))
     np.savez_compressed(f'out/{name}-{view}.npz',near=near,frontnear=F[np.abs(F[:,:,:2]).max((1,2))<80].astype('f4'),ids=to[ids],land=L[seen[seen<len(L)]],above=U[seen[seen<len(L)]],front=F[seen[seen>=len(L)]-len(L)],eye=eye,fwd=fwd,right=right,up=up,foc=foc,z0=z0)
     return stat+f' {name}: ground {z0:.2f}, away {away:.1f} m, {len(seen)} triangles seen, nothing at {(ids<0).mean():.4f}'
