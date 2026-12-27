@@ -20,6 +20,9 @@ mac=[r'land\(_ url']+'aTubeIsNotSeenThroughTheLand aMouthIsDrawn nothingFlickers
 (tests/'TunnelTests.swift').write_text(without(t,mac))
 (tests/'LandCutTests.swift').write_text(without((ios/'SantiagoTests/LandCutTests.swift').read_text(),['aLandmarksListCarriesTheCuts']))
 t=(ios/'SantiagoTests/ShoreTests.swift').read_text().replace('ShoreIndex.app)','ShoreFile(Data(contentsOf: URL(fileURLWithPath: "data/shores.bin"))).map(ShoreIndex.init))').replace(' && file.fingerprint == ShoreFile.appFingerprint','')
+# (with the stand-in's matrices beside it the compiler gives up on this one)
+a='m = c.map { p in SIMD2(r.west + Double(p.x) / 32767 * r.width - Self.frame.x, Self.frame.y - r.north - Double(p.y) / 32767 * r.height) / Self.frame.metre }'; assert a in t
+t=t.replace(a,'m = c.map { p -> SIMD2<Double> in let x: Double = r.west + Double(p.x) / 32767 * r.width - Self.frame.x; let y: Double = Self.frame.y - r.north - Double(p.y) / 32767 * r.height; return SIMD2<Double>(x, y) / Self.frame.metre }')
 (tests/'ShoreTests.swift').write_text(t)
 
 # What of the land's store and of the ground's tests needs no Mac: the kept file, and who waits for whom
