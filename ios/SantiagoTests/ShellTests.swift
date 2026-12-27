@@ -141,6 +141,11 @@ struct EdgeReachTests {
         }
         let bare = EdgeReach.page(tabs: 80, gap: 10, strip: nil)
         #expect(bare.full >= 40 && bare.full < 80 && bare.end <= 110) // (behind the symbols, and the row above is sharp)
+        for bar in [66, 102, 156] as [CGFloat] { // (behind the page's buttons, and full below the upper ones; with the strip under them it is full there too)
+            let own = EdgeReach.page(tabs: 80, gap: 10, strip: nil, bar: bar), both = EdgeReach.page(tabs: 80, gap: 10, strip: 54, bar: bar)
+            #expect(own.end == 90 + bar && own.full >= 90 && own.end - own.full <= 66)
+            #expect(both.end == own.end + 64 && both.full >= 90 + 54)
+        }
         #expect(EdgeReach.overPhotos < 0.6) // (a blur, no fade to white or black)
     }
 

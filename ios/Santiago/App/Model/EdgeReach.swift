@@ -61,9 +61,13 @@ nonisolated enum EdgeReach {
     static func top(safe: CGFloat) -> Span { Span(end: safe + 28, full: safe * 0.42) }
     /// Under what scrolls: it comes in behind the strip, whose glass hides where, and is full from the strip's lower edge on. Without a strip it needs
     /// some room to come in softly, and is full where the tabs' symbols begin.
-    /// - Parameter strip: how high the strip over the tabs is, nil where there is none
-    static func page(tabs: CGFloat, gap: CGFloat, strip: CGFloat?) -> Span {
-        strip.map { Span(end: tabs + gap + $0, full: tabs + gap) } ?? Span(end: tabs + 22, full: tabs - 22)
+    /// The page's own buttons over them are as the strip: it comes in behind the upper ones, and is full below.
+    /// - Parameters:
+    ///   - strip: how high the strip over the tabs is, nil where there is none
+    ///   - bar: how high the page's own bar with buttons over these is, 0 where there is none
+    static func page(tabs: CGFloat, gap: CGFloat, strip: CGFloat?, bar: CGFloat = 0) -> Span {
+        if bar > 0, case let under = tabs + gap + (strip.map { $0 + gap } ?? 0) { return Span(end: under + bar, full: under + max(0, bar - 64)) }
+        return strip.map { Span(end: tabs + gap + $0, full: tabs + gap) } ?? Span(end: tabs + 22, full: tabs - 22)
     }
     /// - Parameters:
     ///   - tabs: up to the top of the tabs
