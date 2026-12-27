@@ -22,11 +22,14 @@ nonisolated struct LandCut: Sendable {
     /// How steep land may have been to keep its light where it is moved (as `LandMesh.Point.lean`, 0…1): earth over a tunnel is as light as the slope it is a part of, or it would be a patch on that. Steeper than that it was the front itself,
     /// and what is there now has the light of `slope`.
     let keeps: Double
+    /// The way in begins as light as the land before it (`light`, in the place of `keeps`), and gets its own light from there on: where it begins on Mercator's square, and which part of that a step there is. Else a lighter strip would begin at its edge, and where some of its points are lowered and some are not it would be torn.
+    let fade: (at: SIMD2<Double>, step: SIMD2<Double>)?
+    static let light = 0.4
     /// What it takes away stays in the tile as a lid over it (`LandMesh.lids`), which is drawn until something else stands there: a gallery, whose roof is the land's own.
     let hasLid: Bool
-    /// The way into a tunnel or through a gallery: what is no higher than that is ground, unless it lies more than `level` metres below. It has its own light, but where that is steeper than `light`: with another one a lighter strip would begin at the cut's edge.
+    /// The way into a tunnel or through a gallery: what is no higher than that is ground, unless it lies more than `level` metres below.
     var isWay: Bool { most != nil && keeps > 0 }
-    static let level = 1.0, light = 0.4
+    static let level = 1.0
     /// Nothing is cut out: the land before a wall is set right.
     private(set) var foot: Foot?
     private let metre: Double
@@ -98,7 +101,8 @@ nonisolated struct LandCut: Sendable {
     ///   - polygon: metres round the frame's middle
     ///   - from, slope: `most` and `least` are those at `from`, and rise so much for each metre
     ///   - mouth, crown: what is not drawn, and how high what stands before it is
-    init?(most: Double?, least: Double?, _ frame: LocalFrame, _ polygon: [SIMD2<Double>], from: SIMD2<Double> = .zero, slope: SIMD2<Double> = .zero, mouth: [SIMD2<Double>] = [], crown: Double = .infinity, keeps: Double = 0, hasLid: Bool = false) {
+    ///   - fades: from where to where its light becomes its own
+    init?(most: Double?, least: Double?, _ frame: LocalFrame, _ polygon: [SIMD2<Double>], from: SIMD2<Double> = .zero, slope: SIMD2<Double> = .zero, mouth: [SIMD2<Double>] = [], crown: Double = .infinity, keeps: Double = 0, fades: (from: SIMD2<Double>, to: SIMD2<Double>)? = nil, hasLid: Bool = false) {
         guard most != nil || least != nil else { return nil }
         var p: [SIMD2<Double>] = []
         for m in polygon where p.isEmpty || simd_distance(p[p.count - 1], m) > 0.05 { p.append(m) }
@@ -114,6 +118,7 @@ nonisolated struct LandCut: Sendable {
         func square(_ m: SIMD2<Double>) -> SIMD2<Double> { SIMD2(frame.x + m.x * frame.metre, frame.y - m.y * frame.metre) }
         (self.most, self.least, inner, outer, self.mouth) = (most, least, p.map(square), wide.map(square), mouth.map(square))
         (self.from, self.slope, self.crown, self.keeps, self.hasLid, foot, metre) = (square(from), slope, crown, keeps, hasLid, nil, frame.metre)
+        fade = fades.map { let (a, b) = (square($0.from), square($0.to)); return (a, (b - a) / max(1e-30, simd_length_squared(b - a))) }
         // (a mouth may be wider than the cut it is in: whatever lies under it is looked at, too)
         let all = outer + self.mouth
         rect = MercatorRect(west: all.map(\.x).min()!, north: all.map(\.y).min()!, east: all.map(\.x).max()!, south: all.map(\.y).max()!)
@@ -126,7 +131,7 @@ nonisolated struct LandCut: Sendable {
         func square(_ m: SIMD2<Double>) -> SIMD2<Double> { SIMD2(frame.x + m.x * frame.metre, frame.y - m.y * frame.metre) }
         let deep = back == nil && inside >= 0 ? inside + Self.ramp : Self.far
         inner = [a - out * deep, b - out * deep, b + out * Self.far, a + out * Self.far].map(square)
-        (most, self.least, outer, mouth, crown, keeps, hasLid) = (nil, least, inner, [], .infinity, 0, false)
+        (most, self.least, outer, mouth, crown, keeps, fade, hasLid) = (nil, least, inner, [], .infinity, 0, nil, false)
         (self.from, self.slope, metre) = (square(from), slope, frame.metre)
         foot = Foot(from: square(a), to: square(b), out: SIMD2(out.x, -out.y) * frame.metre, inside: inside, fades: fades, back: back)
         rect = MercatorRect(west: inner.map(\.x).min()!, north: inner.map(\.y).min()!, east: inner.map(\.x).max()!, south: inner.map(\.y).max()!)
@@ -188,9 +193,10 @@ nonisolated struct LandCut: Sendable {
         return max(least.map { $0 + up } ?? -.infinity, min(most.map { $0 + up } ?? .infinity, h))
     }
 
-    /// How the land leans once it is moved, when it leant so before.
-    func lean(_ was: SIMD2<Double>) -> SIMD2<Double> { lean(was, keeps) }
-    func lean(_ was: SIMD2<Double>, _ keeps: Double) -> SIMD2<Double> {
+    /// How the land leans once it is moved, when it leant so before, at a place of Mercator's square.
+    func lean(_ was: SIMD2<Double>, _ x: SIMD2<Double>? = nil) -> SIMD2<Double> {
+        var keeps = keeps
+        if let fade, let x { keeps += max(0, Self.light - keeps) * (1 - max(0, min(1, simd_dot(x - fade.at, fade.step)))) }
         let long = (1 + simd_length_squared(slope)).squareRoot(), own = SIMD2(-slope.x / long, -slope.y / long), more = was - own, square = simd_length_squared(more), most = keeps * keeps
         let share: Double = square > most ? most / square : 1
         return own + more * share
@@ -474,10 +480,10 @@ private nonisolated struct Cutter {
             let h = c.height(corners[i].height, corner + p * metre)
             guard h != corners[i].height else {
                 // (what lies in a way as it did is as much of that as what was lowered to it. It was the foot of swisstopo's step, a part of a wall, and there the ground's picture is not drawn: a torn pale strip lay across the rails before a mouth)
-                if c.isWay, c.height(.infinity, corner + p * metre) - h < LandCut.level { (corners[i].lean, corners[i].wall, corners[i].isChanged) = (c.lean(corners[i].lean, LandCut.light), 0, true) }
+                if c.isWay, c.height(.infinity, corner + p * metre) - h < LandCut.level { (corners[i].lean, corners[i].wall, corners[i].isChanged) = (c.lean(corners[i].lean, corner + p * metre), 0, true) }
                 return
             }
-            (corners[i].height, corners[i].lean, corners[i].wall, corners[i].isChanged, corners[i].isMoved) = (h, c.lean(corners[i].lean), 0, true, true)
+            (corners[i].height, corners[i].lean, corners[i].wall, corners[i].isChanged, corners[i].isMoved) = (h, c.lean(corners[i].lean, corner + p * metre), 0, true, true)
             if c.keeps > 0 { corners[i].isFoot = true }
         }
         for j in near {
