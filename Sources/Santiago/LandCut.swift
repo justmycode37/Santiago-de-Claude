@@ -42,7 +42,7 @@ nonisolated struct LandCut: Sendable {
     struct Back: Sendable {
         /// The wall's top at its two ends, metres above the sea, and how far along the foot the first of them is.
         let wall: SIMD2<Double>, begins: Double
-        /// The top of the front's wall: metres from where this one meets it out along that, and above the sea.
+        /// The top of the front's wall: metres from where this one meets it out along that, and above the sea. Past its end the earth stays as high as that is.
         let front: [SIMD2<Double>]
         /// Metres a place is behind the front's face, and from this wall out along that: at the foot's beginning, and how much more for each metre along the foot and away from it.
         let inward: SIMD3<Double>, aside: SIMD3<Double>
@@ -51,16 +51,32 @@ nonisolated struct LandCut: Sendable {
 
         private func line(_ along: Double, _ long: Double) -> Double { wall.x + (wall.y - wall.x) * (along - begins) / max(0.1, long - begins) }
         private func brow(_ along: Double, _ back: Double) -> Double { TunnelFile.Front.height(front, aside.x + aside.y * along + aside.z * back) }
-        /// Metres above the sea, so far along the foot and so far behind it. (None of it is hollow: between two places it is no lower than from the one straight to the other.)
+        /// Metres above the sea, so far along the foot and so far behind it. (None of it is hollow but at `bends`: between two places it is no lower than from the one straight to the other.)
         func most(_ along: Double, _ back: Double, _ long: Double) -> Double {
             let own = along < begins ? min(wall.x, line(along, long)) : line(along, long)
             return (inward.x + inward.y * along + inward.z * back > -Self.brim - 0.03 ? min(own, brow(along, back)) : own) - Self.below
         }
-        /// Where it comes to the front's wall, if that is lower: from the one place to the other, along the foot and behind it.
-        func edge(_ long: Double) -> (SIMD2<Double>, SIMD2<Double>)? {
-            guard abs(inward.y) > 0.2 else { return nil }
-            let some = [0, LandCut.far].map { back in SIMD2((-Self.brim - inward.x - inward.z * back) / inward.y, back) }, low = [0, LandCut.far].flatMap { b in [0, max(0, min(long, some[b > 0 ? 1 : 0].x))].map { brow($0, b) - line(max(begins, $0), long) } }.min()!
-            return low < 0 && max(some[0].x, some[1].x) > 0 && min(some[0].x, some[1].x) < long ? (some[0], some[1]) : nil
+        /// Where the land needs corners, from the one place to the other, along the foot and behind it: where it comes to the front's wall, if that is lower, and at that one's end, if its top comes down to that.
+        func bends(_ long: Double) -> [(SIMD2<Double>, SIMD2<Double>)] {
+            var out: [(SIMD2<Double>, SIMD2<Double>)] = []
+            func over(_ p: SIMD2<Double>) -> Double { line(max(begins, p.x), long) - brow(p.x, p.y) }
+            var end = front.count > 1 && front[front.count - 2].y - front[front.count - 1].y > Self.below ? bend(long) : nil
+            if let e = end, max(over(e.0), over(e.1)) < 0 { end = nil }
+            if abs(inward.y) > 0.2 {
+                let some = [0, LandCut.far].map { back in SIMD2((-Self.brim - inward.x - inward.z * back) / inward.y, back) }
+                let most = some.flatMap { [over(SIMD2(0, $0.y)), over(SIMD2(max(0, min(long, $0.x)), $0.y))] }.max()!
+                if most > 0 || end != nil, max(some[0].x, some[1].x) > 0, min(some[0].x, some[1].x) < long { out.append((some[0], some[1])) }
+            }
+            return end.map { out + [$0] } ?? out
+        }
+        /// The end of the front's wall, as far as that is beside this one's back.
+        private func bend(_ long: Double) -> (SIMD2<Double>, SIMD2<Double>)? {
+            let away = SIMD2(aside.y, aside.z), at = away * (front[front.count - 1].x - aside.x), way = SIMD2(-away.y, away.x) * 400
+            guard var (p, q) = Cutter.within(at - way, at + way, SIMD2(long, LandCut.far)) else { return nil }
+            let (a, b) = (inward.x + inward.y * p.x + inward.z * p.y + Self.brim, inward.x + inward.y * q.x + inward.z * q.y + Self.brim)
+            if a < 0, b < 0 { return nil }
+            if a < 0 { p += (q - p) * (a / (a - b)) } else if b < 0 { q += (p - q) * (b / (b - a)) }
+            return (p, q)
         }
     }
 
@@ -123,12 +139,24 @@ nonisolated struct LandCut: Sendable {
         }
     }
     /// A wall that is drawn: its face from end to end and how thick it is, on Mercator's square, and how high its top is at both ends.
-    struct Wall { let from: SIMD2<Double>, to: SIMD2<Double>, thick: SIMD2<Double>, top: SIMD2<Double> }
+    struct Wall {
+        let from: SIMD2<Double>, to: SIMD2<Double>, thick: SIMD2<Double>, top: SIMD2<Double>
+        /// All of it, and what is so close that it counts as in it (`isFree`).
+        let rect: MercatorRect
+
+        init(from: SIMD2<Double>, to: SIMD2<Double>, thick: SIMD2<Double>, top: SIMD2<Double>, metre: Double) {
+            (self.from, self.to, self.thick, self.top) = (from, to, thick, top)
+            let low = simd_min(from, to) + simd_min(thick, .zero) - 0.2 * metre, high = simd_max(from, to) + simd_max(thick, .zero) + 0.2 * metre
+            rect = MercatorRect(west: low.x, north: low.y, east: high.x, south: high.y)
+        }
+    }
     /// Whether no other wall stands behind it that is lower than the earth may be there.
     func isFree(of walls: [Wall]) -> Bool {
         guard let foot, let back = foot.back else { return true }
         let long = simd_distance(foot.from, foot.to) / metre, way = (foot.to - foot.from) / (long * metre), away = -foot.out / metre
         return !walls.contains { w in
+            // (most are nowhere near)
+            guard w.rect.meets(rect) else { return false }
             let n = max(1, Int(simd_distance(w.from, w.to) / metre * 6)), a = (w.from - foot.from) / metre, step = (w.to - w.from) / (metre * Double(n)), thick = w.thick / metre
             return (0...n).contains { i in
                 let top = w.top.x + (w.top.y - w.top.x) * Double(i) / Double(n)
@@ -461,7 +489,7 @@ private nonisolated struct Cutter {
         let long = simd_length(b - a), way = (b - a) / long, head = isBehind ? LandCut.Back.begins : foot.inside + LandCut.ramp, ends = isBehind ? (-LandCut.far, -head) : (-head, LandCut.far)
         var lines: [(SIMD2<Double>, SIMD2<Double>)] = isBehind ? [] : [(a - out * foot.inside, b - out * foot.inside)]
         lines += [(a - out * head, b - out * head), (a + out * ends.0, a + out * ends.1), (b + out * ends.0, b + out * ends.1)]
-        if isBehind, let (p, q) = foot.back?.edge(long) { lines.append((a + way * p.x - out * p.y, a + way * q.x - out * q.y)) }
+        if isBehind, let back = foot.back { lines += back.bends(long).map { p, q in (a + way * p.x - out * p.y, a + way * q.x - out * q.y) } }
         for (p, q) in lines {
             guard let (p, q) = Self.within(p, q, size), let i = insert(p), let j = insert(q) else { if debugCut { print("   no line", isBehind, p, q, "in", size) }; continue }
             draw(i, j)
@@ -484,7 +512,8 @@ private nonisolated struct Cutter {
         let new: [(i: Int, height: Double, lean: SIMD2<Double>)] = some.compactMap { i in
             let p = corners[i].at, out = isBehind ? -out : out, more = LandCut.far - simd_dot(p - a, out), along = simd_dot(p - a, way), step = LandCut.far - more + head
             let share = foot.fades > 0 ? max(0, min(1, (long - along) / foot.fades)) : foot.inside < 0 && step < LandCut.ramp - Self.same ? step / LandCut.ramp : 1
-            let edge = edges(p)
+            // (and what is some millimetres beside that as what is on it: in the tile it may well be the same place)
+            let edge = edges(p, Self.line)
             var q = p + out * more
             if edge != 0 {
                 // (a tile's corner is one of four, and stays)
@@ -737,9 +766,9 @@ private nonisolated struct Cutter {
     }
 
     /// Which of the tile's four edges a place is on. (To the micrometre: a point some millimetres further in, that was taken for one on it, got what belongs there. So the edge had one point less than that of the tile beside it.)
-    private func edges(_ p: SIMD2<Double>) -> Int {
-        let far = square * Double(Self.net) - 1e-6
-        return (p.x < 1e-6 ? 1 : 0) | (p.x > far.x ? 2 : 0) | (p.y < 1e-6 ? 4 : 0) | (p.y > far.y ? 8 : 0)
+    private func edges(_ p: SIMD2<Double>, _ near: Double = 1e-6) -> Int {
+        let far = square * Double(Self.net) - near
+        return (p.x < near ? 1 : 0) | (p.x > far.x ? 2 : 0) | (p.y < near ? 4 : 0) | (p.y > far.y ? 8 : 0)
     }
     /// Makes a line between two points an edge of the mesh: whatever it crosses gets a point there.
     private mutating func draw(_ a: Int32, _ b: Int32) {
