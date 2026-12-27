@@ -20,6 +20,8 @@ final class LandStore {
     private(set) var empty: Set<TileKey> = []
     /// Grows with every tile that comes: what stands on the land looks again.
     private(set) var version = 0
+    /// Another number whenever a height, or how far off it may still be, may have become another: also when a tile turns out not to exist.
+    private(set) var news = 0
     /// Recent `(version, rect)` land changes (arrivals and evictions) so callers (e.g. `BridgePart`) can skip unrelated distant land updates without scanning.
     private var changes: [(version: Int, rect: MercatorRect)] = []
     /// Minimum `since` version for which `changes` is complete; raised when entries drop off the 64-entry ring or on `clear`.
@@ -161,7 +163,7 @@ final class LandStore {
 
     func used(_ places: [Int], _ frame: Int) { for p in places { uses[p] = frame } }
     func nothing(at k: TileKey) {
-        empty.insert(k)
+        if empty.insert(k).inserted { news += 1 }
         dropEarly(under: k)
     }
     func isComing(_ k: TileKey) -> Bool { busy.contains(k) || early[k] != nil || earlySheets[k] != nil }
@@ -214,6 +216,7 @@ final class LandStore {
 
     private func bumpVersion(in rect: MercatorRect) {
         version += 1
+        news += 1
         recordChange(version: version, rect: rect)
     }
 

@@ -210,7 +210,7 @@ final class BuildingPart: WorldPart {
             // (what is there stays a little longer than what is not there comes)
             var isNear = isOn && c.away <= min(reach * (stands ? 1.1 : 1), crowd)
             // (sharp houses on land that is still coarse would stand in it or over it: they come once it is right to some points)
-            if isNear, !stands, isLoading, (world.ground?.off(at: c.cell.middle) ?? 0) * frame.focal > 8 * max(c.away, 1) { isNear = false; isStale = true; c.wanted = now }
+            if isNear, !stands, isLoading, (world.ground?.off(at: c.cell.nearest(to: frame.middle)) ?? 0) * frame.focal > 8 * max(c.away, 1) { isNear = false; isStale = true; c.wanted = now }
             if isNear { c.wanted = now }
             c.fade.go(to: isNear ? BuildingDetail.level(away: c.away, focal: frame.focal, tight: tight, now: c.fade.level) : nil, at: now)
         }

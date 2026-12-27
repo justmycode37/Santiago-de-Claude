@@ -543,7 +543,7 @@ final class TileFeed {
         if landGate.isShut { pumpSoon() }
     }
 
-    /// Fine land comes from the disk; or the land that comes with the app does, and finer land kept from an earlier look will follow.
+    /// Fine land comes from the disk; or the land that comes with the app does, and finer land kept from an earlier look will follow. (Not the land beside the picture: nothing is wished for by its heights, and it comes last.)
     private var isWarmLandComing: Bool {
         guard sources.contains(where: { $0.source.isLand && $0.shelf.hadFineOrScanning }) else { return false }
         func counts(_ job: TileQueue.Job) -> Bool {
@@ -552,7 +552,7 @@ final class TileFeed {
             return job.key.level > 9 ? shelf.isOnDisk(job.key) == true : shelf.hadFineOrScanning && isLocalJob(job)
         }
         return loads.values.contains { $0.isLocal && $0.jobs.contains { sources[$0.source].source.isLand } }
-            || ready.contains { counts($0.job) } || queue.hasWaiting { job, _ in counts(job) }
+            || ready.contains { counts($0.job) } || queue.hasWaiting { job, rank in rank < TileQueue.lateRank && counts(job) }
     }
 
     /// From `LandPart`, once a frame.

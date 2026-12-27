@@ -5840,6 +5840,33 @@ import Testing
         #expect(count("base") == 4 && !feed.isHolding)
         feed.rest()
     }
+
+    /// A map that is hardly tilted may be tilted as far as ever: the eye would then stand over land outside the picture, of which only what the app brings along is there at first, here 90 m too high.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) @MainActor func coarseLandBesideThePictureDoesNotHoldTheTiltBack() async throws {
+        let coarse = LandTests.tile(2, low: 400, high: 600) { _, _ in 537 }, fine = LandTests.tile(2, low: 400, high: 600) { _, _ in 447 }
+        // (each direction on a new map: what one has brought would do for the next)
+        for bearing in stride(from: 0.0, to: 360, by: 45) {
+            let folder = FileManager.default.temporaryDirectory.appending(path: "eye-\(UUID().uuidString)")
+            defer { try? FileManager.default.removeItem(at: folder) }
+            let feed = TileFeed(folder: folder, fetch: { url in
+                guard url.path.hasSuffix(".terrain") else { return (Data(), 404) }
+                return (Int(url.path.split(separator: "/").suffix(3).first ?? "") ?? 0 > 9 ? fine : coarse, 200)
+            })
+            let land = LandPart(), p = try #require(await WorldPicture(size: CGSize(width: 402, height: 874), feed: feed) { $0.add(land) })
+            p.renderer.context.isSeen = true
+            let camera = p.camera(46.5167, 6.6291, 18.5, 20, bearing)
+            var still = 0
+            let until = ContinuousClock.now + .seconds(60)
+            while still < 50, ContinuousClock.now < until {
+                p.prepare(camera)
+                try await Task.sleep(for: .milliseconds(10))
+                still = feed.isBusy || land.store.isBusy ? 0 : still + 1
+            }
+            #expect(still == 50, "it comes to rest")
+            #expect(p.renderer.highest(camera) == 60, "towards \(bearing) it may tilt to \(p.renderer.highest(camera)) only")
+            feed.rest()
+        }
+    }
 }
 
 private nonisolated final class StreamingStubProtocol: URLProtocol, @unchecked Sendable {
