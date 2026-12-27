@@ -638,7 +638,9 @@ nonisolated extension LandSheet {
                     let step = s.height - (low + Float(q.h) * toMetres), away = step < 0 ? -step : step
                     v.step = Float16(step)
                     // (between three points: beside them it goes on without end)
-                    v.leanAbove = Self.lean(sure(s, q, u, w))
+                    let to = sure(s, q, u, w), isSteep = to.lean.x * to.lean.x + to.lean.y * to.lean.y > 0.25
+                    // (where the coarser tile has the same step up to a hand beside this one, its face stays as light as it is, and the land at its edge, too: in the blend a quay had pale spots, and dark ones behind them)
+                    if q.wall == 2 ? isSteep || away > 0.3 : q.wall > 0 || to.wall <= 1 || !isSteep { v.leanAbove = Self.lean(to) }
                     if away > steps.most { steps.most = away }
                     if x == 0 || x == 32767 || q.y == 0 || q.y == 32767, away > steps.edge { steps.edge = away }
                     if i & 3 == 0 { all.append(away) }
