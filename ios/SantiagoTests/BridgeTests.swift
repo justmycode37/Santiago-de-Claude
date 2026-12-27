@@ -49,8 +49,8 @@ struct BridgeTests {
         return Data("SNBR".utf8) + Data(word(UInt32(version)) + word(UInt32(raw.count))) + (try (raw as NSData).compressed(using: .zlib) as Data)
     }
     static func index(_ pieces: [Piece], _ bodies: [Body] = []) throws -> BridgeIndex { BridgeIndex(try #require(BridgeFile(try file(pieces, bodies)))) }
-    static func mesh(_ i: BridgeIndex, isLong: Bool = true, swaps: Set<UInt32> = [], without: Set<UInt32> = [], ends: [LandmarkIndex.End] = [], isWhole: Bool = true, tunnels: TunnelIndex? = nil, off: Double = 0, _ land: @escaping (SIMD2<Double>) -> Double?) throws -> BridgeMesh {
-        BridgeMesh(i, BridgeIndex.key(middle, BridgeIndex.level), isLong: isLong, swaps: swaps, without: without, ends: Dictionary(uniqueKeysWithValues: ends.map { ($0.key!, $0) }), isWhole: isWhole, tunnels: tunnels, rough: { _, _ in off }) { x, y in land(SIMD2(x - frame.x, frame.y - y) / frame.metre) }
+    static func mesh(_ i: BridgeIndex, isLong: Bool = true, swaps: Set<UInt32> = [], without: Set<UInt32> = [], ends: [LandmarkIndex.End] = [], isWhole: Bool = true, tunnels: TunnelIndex? = nil, off: Double = 0, rough: ((SIMD2<Double>) -> Double)? = nil, _ land: @escaping (SIMD2<Double>) -> Double?) throws -> BridgeMesh {
+        BridgeMesh(i, BridgeIndex.key(middle, BridgeIndex.level), isLong: isLong, swaps: swaps, without: without, ends: Dictionary(uniqueKeysWithValues: ends.map { ($0.key!, $0) }), isWhole: isWhole, tunnels: tunnels, rough: { x, y in rough?(SIMD2(x - frame.x, frame.y - y) / frame.metre) ?? off }) { x, y in land(SIMD2(x - frame.x, frame.y - y) / frame.metre) }
     }
     /// Every corner in metres round `middle` and above the sea.
     static func corners(_ m: BridgeMesh) -> [(p: SIMD3<Double>, v: BridgeMesh.Vertex)] {
@@ -1503,8 +1503,16 @@ struct BridgeTests {
             #expect(abs(all.map(\.s).max()! - long - 2.5) < 0.1 && all.allSatisfy { $0.s < long + 0.1 || $0.share == 0 }, "nothing is left of it where it ends")
             #expect(all.allSatisfy { $0.off > 0 && ($0.s < 2.9 || $0.off < 0.07) }, "on the land")
             // (its edges run together all the way, and straight: with every metre by as much as with any other)
-            let rows = Dictionary(grouping: all) { ($0.s * 5).rounded() }.sorted { $0.key < $1.key }.map { r in (s: r.value[0].s, wide: r.value.map(\.x).max()! - r.value.map(\.x).min()!) }
-            #expect(zip(rows, rows.dropFirst()).filter { $0.0.s > -0.1 && $0.1.s < long + 0.1 }.allSatisfy { abs(($0.wide - $1.wide) / ($1.s - $0.s) - (22 - 6.9) / long) < 0.05 }, "\(rows)")
+            var rows: [(s: Double, wide: Double)] = []
+            for (_, row) in Dictionary(grouping: all, by: { ($0.s * 5).rounded() }).sorted(by: { $0.key < $1.key }) {
+                let x: [Double] = row.map { $0.x }
+                rows.append((row[0].s, x.max()! - x.min()!))
+            }
+            let steady: Double = (22 - 6.9) / long
+            for (a, b) in zip(rows, rows.dropFirst()) where a.s > -0.1 && b.s < long + 0.1 {
+                let narrower: Double = (a.wide - b.wide) / (b.s - a.s)
+                #expect(abs(narrower - steady) < 0.05, "from \(a.s) to \(b.s) m: \(rows)")
+            }
         }
         // Where the land covers the deck's last metres it begins there, a hand's breadth over the land; a slope beside the way it does not climb.
         let high = { (p: SIMD2<Double>) in abs(p.x) > 55 ? 540.35 + max(0, abs(p.y) - 9) * 2 : 510 }, over = Self.layer(try Self.mesh(i, without: [1], ends: model, high), .laid).filter { $0.p.x < 0 }
@@ -1592,6 +1600,18 @@ struct BridgeTests {
         for other in others {
             #expect(try last(other, off: 0.4, flat).allSatisfy { (78...79).contains($0) }, "\(other) is no mouth of this way")
         }
+    }
+
+    /// Up a bank a landmark's way goes on; but on coarser land a wall looks like one: it ends before a tile of that, also while only what is right behind it lies there.
+    @Test func aWayEndsBeforeCoarserLandThatGoesUp() throws {
+        let model = (0..<2).map { LandmarkIndex.End(piece: "00000001", end: $0, deck: SIMD2(12, 10), way: SIMD2(7, 7.6), rise: [-0.4, -0.4, -0.4, -0.4, -0.4]) }
+        let bank = { (p: SIMD2<Double>) -> Double in Self.valley(p) + max(0, abs(p.x) - 63) }
+        func far(_ rough: @escaping (SIMD2<Double>) -> Double) throws -> [Double] {
+            let laid = Self.layer(try Self.mesh(try Self.index([Self.across]), without: [1], ends: model, rough: rough, bank), .laid).map(\.p.x)
+            return [-(laid.min() ?? 0), laid.max() ?? 0]
+        }
+        #expect(try far { _ in 0.4 }.allSatisfy { $0 > 72 }, "up the bank it goes on")
+        #expect(try far { abs($0.x) > 68 ? 1.6 : 0.4 }.allSatisfy { (64...66.7).contains($0) }, "coarse from 68 m on")
     }
 
     /// Rails that cross a road at the end of a landmark's bridge do not lie in it: they go over into the land as rails do, however far that road takes.
@@ -1970,25 +1990,62 @@ struct BridgeTests {
         if min(left, right) > 5 { for y in stride(from: 8.5, to: 11, by: 0.25) { for side in [-1.0, 1] { #expect(tops(-2.9, y * side).count == 1, "the line is covered at \(y * side)") } } }
     }
 
-    /// A tunnel's mouth is where its file has it, also on land so coarse that the wall round it is as gentle as a bank: the road ends right at its front, parallel to that however askew it stands, and none of it goes up the hill.
-    @Test(arguments: [0.0, 0.3, -0.5], [0.4, 1.6]) func aRoadEndsAtATunnelsFrontOnAnyLand(turn: Double, off: Double) throws {
+    /// A tunnel's mouth is where its file has it, also on land so coarse that the wall round it is as gentle as a bank: the road ends right at its front, parallel to that however askew it stands, whichever way it runs and in a bend, and none of it goes up the hill.
+    /// - Parameters:
+    ///   - way: which way the bridge runs, how askew the front stands (both in radians), and how much the way bends over its last 30 m (per metre)
+    ///   - off: metres the land may be off
+    @Test(arguments: [(0, 0, 0), (0, 0.3, 0), (0, -0.5, 0), (Double.pi / 2, 0, 0), (Double.pi / 2, 0.3, 0), (0.6, -0.3, 0), (0, 0, 0.0125), (-1.2, 0.3, -0.0125)] as [(Double, Double, Double)], [0.4, 1.6])
+    func aRoadEndsAtATunnelsFrontOnAnyLand(way: (run: Double, askew: Double, bend: Double), off: Double) throws {
+        /// So many metres from the bridge's middle, and which way it runs there. (Its other half is the same, turned round.)
+        func along(_ s: Double) -> (p: SIMD2<Double>, turn: Double) {
+            let a = max(0, s - 30) * way.bend, q = a == 0 ? SIMD2(s, 0) : SIMD2(30 + sin(a) / way.bend, (1 - cos(a)) / way.bend)
+            return (SIMD2(q.x * cos(way.run) - q.y * sin(way.run), q.x * sin(way.run) + q.y * cos(way.run)), way.run + a)
+        }
+        let front = along(64), turn = front.turn + way.askew, inward = SIMD2(cos(turn), sin(turn)), beside = SIMD2(-inward.y, inward.x), middle = SIMD2(cos(way.run), sin(way.run))
         let fronts = [-1.0, 1].map { e -> TunnelTests.Front in
-            let p = Self.frame.place(SIMD2(64 * e, 0)), way = SIMD2(cos(turn), sin(turn)) * e
             // (its inward direction, as the file counts it)
-            let deg = atan2(-way.x, way.y) * 180 / .pi
-            return TunnelTests.Front(lat: p.latitude, lon: p.longitude, sea: 540, turn: deg < 0 ? deg + 360 : deg, wings: [], holes: [TunnelTests.Hole(kind: 3, wide: 9, high: 5, tracks: [], before: SIMD3(-8 * way.x, -8 * way.y, 0), line: [SIMD3(0, 0, 0), SIMD3(20 * way.x, 20 * way.y, 0.2)])])
+            let p = Self.frame.place(front.p * e), go = inward * e, deg = atan2(-go.x, go.y) * 180 / .pi
+            return TunnelTests.Front(lat: p.latitude, lon: p.longitude, sea: 540, turn: deg < 0 ? deg + 360 : deg, wings: [], holes: [TunnelTests.Hole(kind: 3, wide: 9, high: 5, tracks: [], before: SIMD3(-8 * go.x, -8 * go.y, 0), line: [SIMD3(0, 0, 0), SIMD3(20 * go.x, 20 * go.y, 0.2)])])
         }
         let tunnels = TunnelIndex(try #require(TunnelFile(try TunnelTests.file(fronts))))
-        /// Metres past the front.
-        func past(_ p: SIMD2<Double>) -> Double { let e = p.x < 0 ? -1.0 : 1; return (p.x * e - 64) * cos(turn) + p.y * e * sin(turn) }
+        /// Metres past the front at that end, and to its side there.
+        func past(_ p: SIMD2<Double>) -> (e: Double, s: Double, x: Double) { let e = simd_dot(p, middle) < 0 ? -1.0 : 1, v = p * e - front.p; return (e, simd_dot(v, inward), simd_dot(v, beside)) }
         // (on fine land a wall of 8 m half a metre behind it; on coarse land one that is spread over 10 m, and begins before it)
-        let land = { (p: SIMD2<Double>) -> Double in abs(p.x) < 58 ? 510 : 540 + (off < 1 ? (past(p) > 0.5 ? 8 : 0) : min(8, max(0, past(p) + 3) * 0.8)) }
-        let laid = Self.layer(try Self.mesh(try Self.index([Self.across]), tunnels: tunnels, off: off, land), .laid).filter { $0.v.tone == 3 + BridgeMesh.laid }
+        func land(_ p: SIMD2<Double>) -> Double { let s = past(p).s; return s < -7 ? 510 : 540 + (off < 1 ? (s > 0.5 ? 8 : 0) : min(8, max(0, s + 3) * 0.8)) }
+        let half = stride(from: 0.0, through: 60, by: 3).map { along($0).p }, line = half.dropFirst().reversed().map { SIMD3(-$0.x, -$0.y, 540.5) } + half.map { SIMD3($0.x, $0.y, 540.5) }
+        let laid = Self.layer(try Self.mesh(try Self.index([Piece(way: 3, line: line)]), tunnels: tunnels, off: off, land), .laid).filter { $0.v.tone == 3 + BridgeMesh.laid }.map { (at: past(SIMD2($0.p.x, $0.p.y)), z: $0.p.z) }
         for e in [-1.0, 1] {
-            let side = laid.filter { $0.p.x * e > 60 }.map(\.p)
-            #expect(side.allSatisfy { past(SIMD2($0.x, $0.y)) < 0.06 }, "it goes on past the front")
-            #expect(side.map(\.z).max()! < 542.6, "it goes up to \(side.map(\.z).max()!)")
-            for y in [-4.0, 0, 4] { #expect(side.contains { abs($0.y - y) < 0.7 && past(SIMD2($0.x, $0.y)) > -0.15 }, "it ends before the front at \(y)") }
+            let side = laid.filter { $0.at.e == e }
+            #expect(!side.isEmpty && side.allSatisfy { $0.at.s < 0.06 }, "it goes on past the front")
+            #expect(side.allSatisfy { $0.z < 542.6 }, "it goes up to \(side.map(\.z).max() ?? 0)")
+            for x in [-4.0, 0, 4] { #expect(side.contains { abs($0.at.x - x) < 0.7 && $0.at.s > -0.15 }, "it ends before the front at \(x)") }
+        }
+    }
+
+    /// Of a front with several tubes, or of two behind each other, a way ends at the one it goes into: a track not at a road's beside it, nor a road at a track's.
+    @Test(arguments: [(3, 66.0), (0, 63)] as [(UInt8, Double)]) func aWayEndsAtATubeOfItsKind(way: UInt8, at: Double) throws {
+        func front(_ e: Double, _ x: Double, _ holes: [(kind: UInt8, y: Double)]) -> TunnelTests.Front {
+            let p = Self.frame.place(SIMD2(x * e, 0))
+            return TunnelTests.Front(lat: p.latitude, lon: p.longitude, sea: 540, turn: e > 0 ? 270 : 90, wings: [], holes: holes.map { h in
+                TunnelTests.Hole(kind: h.kind, wide: 8, high: 5, tracks: h.kind == 0 ? [0] : [], before: SIMD3(-8 * e, h.y, 0), line: [SIMD3(0, h.y, 0), SIMD3(20 * e, h.y, 0.2)])
+            })
+        }
+        // (the track's tube 2.5 m beside the way's middle; the road's right in it, with another one 10 m beside that)
+        let fronts = [-1.0, 1].flatMap { e in [front(e, 63, [(0, 2.5)]), front(e, 66, [(3, 10), (3, 0)])] }, tunnels = TunnelIndex(try #require(TunnelFile(try TunnelTests.file(fronts))))
+        let laid = Self.layer(try Self.mesh(try Self.index([Piece(way: way, line: Self.across.line)]), tunnels: tunnels, off: 0.4, Self.valley), .laid).filter { $0.v.tone == way + BridgeMesh.laid }.map(\.p.x)
+        #expect(abs((laid.max() ?? 0) - at) < 0.1 && abs((laid.min() ?? 0) + at) < 0.1, "\(laid.min() ?? 0)…\(laid.max() ?? 0) m")
+    }
+
+    /// Where the land covers a deck's last metres already the road lies on that, up to a front that stands there before the deck's own end, and no further.
+    @Test(arguments: [0.4, 1.6]) func aRoadOnTheLandEndsAtAFrontBeforeTheDecksEnd(off: Double) throws {
+        let tunnels = TunnelIndex(try #require(TunnelFile(try TunnelTests.file([-1.0, 1].map { Self.front($0, SIMD3(-5, 0, 0)) }))))
+        let deck = Piece(way: 3, line: [SIMD3(-60, 0, 540), SIMD3(60, 0, 540)]), land = { (p: SIMD2<Double>) -> Double in abs(p.x) > 50 ? 540.9 : 510 }
+        func laid(_ tunnels: TunnelIndex?) throws -> [SIMD3<Double>] { Self.layer(try Self.mesh(try Self.index([deck]), tunnels: tunnels, off: off, land), .laid).filter { $0.v.tone == 3 + BridgeMesh.laid }.map(\.p) }
+        #expect(try laid(nil).contains { $0.x > 68 }, "without one it goes on")
+        for e in [-1.0, 1] {
+            let side = try laid(tunnels).filter { $0.x * e > 0 }, x = side.map { $0.x * e }
+            #expect(abs((x.max() ?? 0) - 55) < 0.1 && (x.min() ?? 60) < 53, "from \(x.min() ?? 0) to \(x.max() ?? 0) m")
+            #expect(side.filter { $0.x * e > 50.5 }.allSatisfy { abs($0.z - 540.95) < 0.05 }, "on the land")
         }
     }
 

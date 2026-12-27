@@ -7,7 +7,34 @@ import Tiles
 let index = BridgeIndex(BridgeFile(try! Data(contentsOf: URL(fileURLWithPath: "data/bridges.bin")))!), level = Int(CommandLine.arguments.dropFirst().first ?? "17")!, tiles = Tiles("data/tiles", level, "data/tunnels.bin"), file = index.file
 let tunnels = TunnelIndex(TunnelFile(try! Data(contentsOf: URL(fileURLWithPath: "data/tunnels.bin")))!)
 nonisolated struct End: Sendable { var piece: Int, end: Int, kind: String }
-nonisolated struct Found: Sendable { var kind: String, at: CLLocationCoordinate2D, id: UInt32, end: Int, up = 0.0, stands = 0.0, gap: Double?, over = 0.0, triangles = 0, past: Double?, up1 = 0.0 }
+/// (a copy of the app's `mouth`, which the old code has in another shape)
+nonisolated extension BridgeMesh {
+    func tubeAhead(_ way: BridgeFile.Way?, z: Double, upTo far: Double, _ place: (Double) -> SIMD2<Double>) -> Double? {
+        guard let tunnels else { return nil }
+        let file = tunnels.file, end = place(0), x = frame.x + end.x * frame.metre, y = frame.y - end.y * frame.metre
+        var last: (at: Double, isIn: Bool)?, next: Double?
+        let isRail = way.flatMap { $0 == .tram ? nil : $0 == .rail || $0 == .narrow }
+        for i in tunnels.fronts(in: MercatorRect(west: x, north: y, east: x, south: y), room: 45) {
+            let front = file.fronts[i], middle = frame.metres(front.place), inward = front.inward
+            for hole in file.holes[front.holes] where isRail == nil || hole.way.isRail == isRail {
+                let floor = file.points[hole.line.lowerBound], tip = middle + SIMD2(floor.x, floor.y)
+                // (not one on another storey)
+                guard abs(front.sea + floor.z - z) < 3 else { continue }
+                // (the way may come to it askew, and in a bend)
+                var s = 0.0, go = 0.0
+                for _ in 0..<3 {
+                    go = simd_dot(place(s + 0.5) - place(s - 0.5), inward)
+                    guard abs(go) > 0.5 else { break }
+                    s = max(-30, min(30, s + simd_dot(tip - place(s), inward) / go))
+                }
+                guard abs(go) > 0.5, simd_distance(place(s), tip) < hole.wide / 2 else { continue }
+                if s <= 0, s > last?.at ?? -25 { last = (s, go > 0) } else if s > 0, s < far, go > 0 { next = min(next ?? s, s) }
+            }
+        }
+        return last.flatMap { $0.isIn ? $0.at : nil } ?? next
+    }
+}
+nonisolated struct Found: Sendable { var kind: String, at: CLLocationCoordinate2D, id: UInt32, end: Int, up = 0.0, stands = 0.0, gap: Double?, over = 0.0, triangles = 0, past: Double? = nil, up1 = 0.0 }
 let ends = try! String(contentsOfFile: "data/ends.txt", encoding: .utf8).split(separator: "\n").map { l in let w = l.split(separator: " "); return End(piece: Int(w[0])!, end: Int(w[1])!, kind: String(w[2])) }
 let of = Dictionary(grouping: ends) { $0.piece }
 let cells = index.cells.map { ($0.key, $0.value.pieces.map(Int.init).filter { of[$0] != nil }) }.filter { !$0.1.isEmpty }, lock = NSLock()
@@ -68,7 +95,7 @@ nonisolated func look(_ index: BridgeIndex, _ tiles: Tiles, _ tunnels: TunnelInd
         // The tunnel's own front: how far the road goes on past it, or (less than none) ends before it, at three places across.
         var past: [Double] = []
         for x in [-half * 0.7, 0, half * 0.7] {
-            guard let front = meshes[0].mouth(z: at.p.z, upTo: 8, { s in SIMD2(at.p.x, at.p.y) + o * s + right * x }), front > 0.5 else { continue }
+            guard let front = meshes[0].tubeAhead(p.way, z: at.p.z, upTo: 8, { s in SIMD2(at.p.x, at.p.y) + o * s + right * x }), front > 0.5 else { continue }
             var reach = 0.0
             for s in stride(from: 0.0, through: 12.0, by: 0.1) { if let z = top(SIMD2(at.p.x, at.p.y) + o * s + right * x) { reach = s; f.up1 = max(f.up1, z - at.p.z) } }
             past.append(reach - front)
