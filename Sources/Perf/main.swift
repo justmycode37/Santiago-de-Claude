@@ -62,24 +62,42 @@ func say(_ what: String, _ all: [(key: TileKey, data: Data)]) throws {
     let worst = try some.sorted { $0.t.y / $0.t.x > $1.t.y / $1.t.x }.prefix(12).map { (key: $0.key, t: try time($0.key, $0.data, 11)) }.sorted { $0.t.y / $0.t.x > $1.t.y / $1.t.x }
     for w in worst.prefix(6) { print("TIME \(what) worst " + String(format: "%.2f (%.2f to %.2f ms; %.2f to find, %.2f to apply)", w.t.y / w.t.x, w.t.x, w.t.y, w.t.z, w.t.w), name(w.key), index.changes(in: LandGrid.rect(w.key), level: Int(w.key.level)).0.count, "cuts") }
 }
-switch args[1] {
-case "keys": for k in Set(keys + [fullest]) { print(k.level, k.x, k.y) }
-case "hash":
-    var out = ""
-    for k in keys + [fullest] {
-        let c = index.changes(in: LandGrid.rect(k), level: Int(k.level))
-        for (n, d) in [("wave", wave), ("steps", steps), ("real", real(k))] { if let d { out += "\(name(k)) \(n) \(c.0.count) \(hash(LandCut.apply(c.0, tubes: c.1, to: try LandMesh(QuantizedMesh(d), k).blob(), k).data))\n" } }
-    }
-    try out.write(toFile: args[2], atomically: true, encoding: .utf8)
-    print("HASH", out.split(separator: "\n").count, "tiles, of them swisstopo's own", out.split(separator: "\n").filter { $0.contains("real") }.count)
-case "time":
-    try say("wave", keys.map { ($0, wave) })
-    try say("real", keys.compactMap { k in real(k).map { (k, $0) } })
-    for (n, d) in [("wave", wave), ("real", real(fullest) ?? wave)] { let t = try time(fullest, d, 11); print("TIME \(n) fullest " + String(format: "%.2f (%.2f to %.2f ms; %.2f to find, %.2f to apply)", t.y / t.x, t.x, t.y, t.z, t.w)) }
-case "one":
-    let p = args[2].split(separator: "-").map { Int($0)! }, k = TileKey(p[0], p[1], p[2]), blob = try LandMesh(QuantizedMesh(wave), k).blob(), c = index.changes(in: LandGrid.rect(k), level: p[0])
-    var n = 0
-    for _ in 0..<Int(args[3])! { let b = LandCut.apply(c.0, tubes: c.1, to: blob, k); n += b.bytes + LandSheet(k, b)!.corners }
-    print("ONE", n, c.0.count, "cuts")
-default: break
+
+// wallkeys <part> <parts> <level or 0: those of the time> | walls …
+let file = index.file, part = Int(args[2])!, parts = Int(args[3])!, level = Int(args[4])!
+func at(_ p: SIMD2<Double>) -> TileKey { LandGrid.key(level, CLLocationCoordinate2D(latitude: atan(sinh(.pi * (1 - 2 * p.y))) * 180 / .pi, longitude: p.x * 360 - 180)) }
+var mine = level == 0 ? (part == 0 ? keys : []) : Array(Set(file.fronts.filter { Int(($0.place.longitude * 200).rounded(.down)) % parts == part }.flatMap { f -> [TileKey] in
+    let own = LocalFrame(f.place)
+    return [(0.0, 0.0), (12, 12), (12, -12), (-12, 12), (-12, -12)].map { at(SIMD2(own.x + $0.0 * own.metre, own.y + $0.1 * own.metre)) }
+}))
+mine.sort { ($0.level, $0.x, $0.y) < ($1.level, $1.x, $1.y) }
+if args[1] == "wallkeys" { for k in mine { print(k.level, k.x, k.y) }; exit(0) }
+var steep = 0
+for k in mine {
+    guard let d = real(k) else { continue }
+    let c = index.changes(in: LandGrid.rect(k), level: Int(k.level))
+    _ = LandCut.apply(c.0, tubes: c.1, to: try LandMesh(QuantizedMesh(d), k).blob(), k)
+}
+// The front each is nearest to, and where that is from it: so far in, so far beside its nearest opening's edge.
+struct Place { let front: Int, inside: Double, beside: Double, f: Found }
+let cells = Dictionary(grouping: file.fronts.indices) { SIMD2<Int>(Int(LocalFrame(file.fronts[$0].place).x * 200_000), Int(LocalFrame(file.fronts[$0].place).y * 200_000)) }
+let all: [Place] = found.compactMap { x in
+    let c = SIMD2(Int(x.at.x * 200_000), Int(x.at.y * 200_000))
+    var best: Place?, away = Double.infinity
+    for dx in -1...1 { for dy in -1...1 { for n in cells[SIMD2(c.x + dx, c.y + dy)] ?? [] {
+        let f = file.fronts[n], own = LocalFrame(f.place), p = SIMD2((x.at.x - own.x) / own.metre, (own.y - x.at.y) / own.metre)
+        for m in file.holes[f.holes].compactMap({ TunnelMouth(file, f, $0) }) {
+            let v = simd_dot(p, f.right), u = simd_dot(p, f.inward), d = simd_length(SIMD2(u, max(0, abs(v - m.middle) - m.half)))
+            if d < away { away = d; best = Place(front: n, inside: u, beside: abs(v - m.middle) - m.half, f: x) }
+        }
+    } } }
+    return best
+}
+let (near, far) = (all.filter { $0.inside > -2.5 && $0.beside < 0.6 }, all.filter { !($0.inside > -2.5 && $0.beside < 0.6) })
+func sum(_ a: [Place]) -> String { String(format: "%d pieces, %.1f m2, with the foot lit %d", a.count, a.reduce(0) { $0 + $1.f.area }, a.filter(\.f.isLow).count) }
+print("WALLS level", level, "tiles", mine.count, "| before the mouths:", sum(near), "| elsewhere:", sum(far))
+let by = Dictionary(grouping: far, by: \.front).mapValues { $0.reduce(0) { $0 + $1.f.area } }.sorted { $0.value > $1.value }
+for (n, area) in by.prefix(12) {
+    let a = far.filter { $0.front == n }.max { $0.f.area < $1.f.area }!, f = file.fronts[n], lat = atan(sinh(.pi * (1 - 2 * a.f.at.y))) * 180 / .pi
+    print(String(format: "WALL %.1f m2 front %d at %.6f %.6f, %d pieces, the largest %.1f high, foot %.1f over the way, %.1f in, %.1f beside, tile %d/%d/%d, front %.6f %.6f", area, n, lat, a.f.at.x * 360 - 180, far.filter { $0.front == n }.count, a.f.rise, a.f.foot - f.sea, a.inside, a.beside, Int(a.f.key.level), Int(a.f.key.x), Int(a.f.key.y), f.place.latitude, f.place.longitude))
 }

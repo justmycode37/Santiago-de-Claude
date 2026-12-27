@@ -1,0 +1,21 @@
+name: Tunnels, walls
+on:
+  push:
+    branches: [ios3/tunnels-check]
+permissions:
+  contents: read
+concurrency: { group: tunnels-walls, cancel-in-progress: true }
+jobs:
+  run:
+    strategy: { fail-fast: false, matrix: { part: [0, 1, 2, 3, 4, 5, 6, 7] } }
+    runs-on: ubuntu-latest
+    container: swift:6.2-noble
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - run: apt-get update -qq && apt-get install -yqq zlib1g-dev python3 >/dev/null
+      - run: |
+          swift build -c release -Xswiftc -enable-testing --product Perf 2>&1 | grep "error:" | head -5 || true
+          B=.build/release/Perf; for l in 0 17 18; do $B wallkeys ${{ matrix.part }} 8 $l; done > data/need.txt; python3 fetchkeys.py | tail -3
+          for l in 0 17 18; do $B walls ${{ matrix.part }} 8 $l; done
+        shell: bash

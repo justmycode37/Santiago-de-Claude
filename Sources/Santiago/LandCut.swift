@@ -224,6 +224,7 @@ nonisolated struct LandCut: Sendable {
         for cut in here where !cut.mouth.isEmpty { c.open(cut, rect) }
         c.shade()
         c.wall()
+        c.report(rect, key)
         return (try? c.mesh(mesh, bare).blob()) ?? blob
     }
 }
@@ -245,7 +246,8 @@ private nonisolated struct Cutter {
     private struct Corner { var at: SIMD2<Double>, lean: SIMD2<Double>, height: Double, wall: Double, seen: Int32 = 0, isChanged = false, isMoved = false, isFoot = false
         /// It lies as it did, and only its light is another one; and when it was found last that the land falls away from it (`brinks`).
         var isGround = false, brink: Int32 = -1
-        mutating func light(_ new: SIMD2<Double>) { (lean, wall, isGround, isChanged) = (new, 0, isGround || !isChanged, true) }
+        var was = 0.0
+        mutating func light(_ new: SIMD2<Double>) { was = max(was, wall); (lean, wall, isGround, isChanged) = (new, 0, isGround || !isChanged, true) }
     }
     /// One of the tile's own triangles, or a piece of one.
     private struct Piece {
@@ -708,6 +710,16 @@ private nonisolated struct Cutter {
         for n in left { let t = pieces[n]; (pieces[n].a, pieces[n].b, pieces[n].c, pieces[n].isOther) = (point(t.a, &corners), point(t.b, &corners), point(t.c, &corners), true) }
     }
 
+    func report(_ rect: MercatorRect, _ key: TileKey) {
+        for t in pieces where !t.isHidden {
+            let all = [corners[Int(t.a)], corners[Int(t.b)], corners[Int(t.c)]], (a, b, c) = (all[0], all[1], all[2]), rise = max(a.height, b.height, c.height) - min(a.height, b.height, c.height)
+            guard rise > 1, all.contains(where: { $0.isGround && $0.was >= 1.5 && $0.wall < 1.5 }) else { continue }
+            let p = b.at - a.at, q = c.at - a.at, h = SIMD2(b.height - a.height, c.height - a.height), flat = Self.cross(p, q)
+            guard simd_length_squared(h.x * q - h.y * p) > 3 * flat * flat else { continue }
+            let lit = all.filter { $0.isGround && $0.was >= 1.5 && $0.wall < 1.5 }, m = (a.at + b.at + c.at) / 3
+            found.append(Found(key: key, at: SIMD2(rect.west, rect.north) + m * metre, rise: rise, area: (simd_length_squared(h.x * q - h.y * p) + flat * flat).squareRoot() / 2, isLow: lit.contains { $0.height < min(a.height, b.height, c.height) + 0.3 * rise }, top: max(a.height, b.height, c.height), foot: min(a.height, b.height, c.height)))
+        }
+    }
     /// The part of a polygon on the tile.
     static func clip(_ ring: [SIMD2<Double>], _ size: SIMD2<Double>) -> [SIMD2<Double>] {
         guard ring.contains(where: { $0.x < 0 || $0.y < 0 || $0.x > size.x || $0.y > size.y }) else { return ring }
@@ -849,3 +861,6 @@ private nonisolated struct Cutter {
         }
     }
 }
+
+nonisolated struct Found { let key: TileKey, at: SIMD2<Double>, rise: Double, area: Double, isLow: Bool, top: Double, foot: Double }
+nonisolated(unsafe) var found: [Found] = []
