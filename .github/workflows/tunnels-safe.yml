@@ -1,0 +1,27 @@
+name: Tunnels, safe
+on:
+  push:
+    branches: [ios3/tunnels-check]
+permissions:
+  contents: read
+concurrency:
+  group: tunnels-safe
+  cancel-in-progress: true
+jobs:
+  safe:
+    strategy: { fail-fast: false, matrix: { how: ["debug", "release -Xswiftc -sanitize=address"] } }
+    runs-on: ubuntu-latest
+    container: swift:6.2-noble
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - run: apt-get update -qq && apt-get install -yqq zlib1g-dev python3 >/dev/null
+      - run: |
+          set +o pipefail
+          cp -r . /tmp/old; cp old/*.swift /tmp/old/Sources/Santiago/; cp variants/q/*.swift Sources/Santiago/
+          (cd /tmp/old; swift build -c release -Xswiftc -enable-testing --product Perf 2>&1 | grep "error:" | tail -5) & (swift build -c ${{ matrix.how }} -Xswiftc -enable-testing --product Perf 2>&1 | grep "error:" | tail -5); wait
+          O=/tmp/old/.build/release/Perf; P=$(ls .build/debug/Perf .build/release/Perf 2>/dev/null | head -1)
+          $O keys > data/need.txt; python3 fetchkeys.py | tail -2; mkdir -p /tmp/old/data; cp -r data/tiles /tmp/old/data/ 2>/dev/null
+          $O hash old.txt; $P hash new.txt 2>&1 | grep -v "^$" | cut -c1-300 | tail -30; echo "EXIT ${PIPESTATUS[0]}"
+          echo "DIFFERENT ${{ matrix.how }} $(diff old.txt new.txt | grep -c '^>') of $(wc -l < new.txt)"
+        shell: bash
