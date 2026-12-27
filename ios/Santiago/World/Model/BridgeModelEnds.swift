@@ -6,7 +6,7 @@ nonisolated extension BridgeMesh {
     /// `apron` behind the deck of a landmark's model. That is as wide as the real one, with its pavements, and the ground's picture has a street as wide as a map does: from the one it goes over into the other straight, half a metre narrower on its wider side with every metre,
     /// within 8 to 16. Its kerbs run together there and come down to it, the pavements fade into the land beside them, and at the end the way itself. A track does the same with its bed.
     /// Where the land beside it falls away its rim stays on what is flat: from the paint down to a rim on the slope it would go through the land's edge.
-    /// Where the land is higher than the deck before its end already it begins there, on the land. Where that is a slope beside the way, or a wall, it goes into it.
+    /// Where the land is higher than the deck before its end already it begins there, on the land. Where that is a slope beside the way it goes into it; up a bank before it the way goes on, and at a wall or a tunnel's mouth it ends.
     /// - Parameters:
     ///   - line: the survey's, on which the model was made
     ///   - under: metres a road goes over into its street there with these rails in it (`road(over:_:_:_:)`)
@@ -41,8 +41,11 @@ nonisolated extension BridgeMesh {
         let places: [Double] = Array(stride(from: -from, to: 0, by: 1)) + Array(stride(from: 0, to: long - one / 2, by: one)) + [long, long + 2.5]
         for s in places {
             let c = along(s), t = min(1, max(0, s / long)), wide = 1 - t, low = max(0, 1 - s / 3)
-            // (a tunnel begins there)
-            if s >= 0, let land = ground(c.p), land > z + 1 + s * 0.15 { break }
+            let middle = ground(c.p)
+            // (a tunnel begins there, or a wall stands there: the land goes up in a step, or is over the deck where that ends already. A bank is less steep, from one row before to one behind)
+            if s >= 0, let middle, middle > z + 1 + s * 0.15 {
+                guard s > 0, let low = ground(along(s - one).p), let high = ground(along(s + one).p), high - low < 2.4 * one else { break }
+            }
             let edge = half + (paint - half) * wide, there = s > long ? 0 : min(1, (1.03 - t) * 5), beside = there * (1 - t * t)
             /// The last place to one side up to which the land has not fallen by more than 20 cm since the paint's edge.
             func flat(_ from: Double, _ to: Double, _ sign: Double) -> Double {
@@ -66,7 +69,8 @@ nonisolated extension BridgeMesh {
                 let q = c.p + c.side * x, deck = c.z + (up - rise[2]) * min(1, max(0, 1 - s / 2)), land = ground(q) ?? deck - 0.05
                 // (before the end what is not under the land is under the deck, but for rails)
                 let on = land + 0.05, high = s > 0 ? max(on, on + (deck - on) * low) : land > deck - 0.02 ? on : s < 0 && way != .tram ? deck - 0.1 : deck
-                corners.append(Corner(p: SIMD3(q.x, q.y, min(high, deck + 0.55 + max(0, s) * 0.15)), n: SIMD3(0, 0, 1), tone: way.rawValue | Self.laid, beside: x, edge: paint, high: share))
+                let top = s > 0 ? max(deck, (middle ?? deck) + 0.05) : deck
+                corners.append(Corner(p: SIMD3(q.x, q.y, min(high, top + 0.55 + max(0, s) * 0.15)), n: SIMD3(0, 0, 1), tone: way.rawValue | Self.laid, beside: x, edge: paint, high: share))
             }
             let first = corners.count
             if own > 0 {

@@ -1517,6 +1517,18 @@ struct BridgeTests {
         #expect(hangs < 0.3, "it hangs \(hangs) m over the land")
     }
 
+    /// Behind a landmark's bridge a path may go up a bank: it goes on there, on the land, until it has faded. Where that is as steep as a wall, or lies over the deck's end already, a tunnel begins or a house stands there, and nothing lies on that.
+    @Test(arguments: [(0.8, 0.0, 78.0...79), (2.5, 0, 60...62), (0, 5, 0...60.1)]) func aLandmarksWayGoesUpABank(slope: Double, step: Double, ends: ClosedRange<Double>) throws {
+        let model = (0..<2).map { LandmarkIndex.End(piece: "00000001", end: $0, deck: SIMD2(12, 10), way: SIMD2(7, 7.6), rise: [-0.4, -0.4, -0.4, -0.4, -0.4]) }
+        let land = { (p: SIMD2<Double>) in Self.valley(p) + max(0, abs(p.x) - 61) * slope + (abs(p.x) > 59.5 ? step : 0) }
+        let all = Self.layer(try Self.mesh(try Self.index([Self.across]), without: [1], ends: model, land), .laid)
+        for e in [-1.0, 1] {
+            let side = all.filter { $0.p.x * e > 0 }
+            #expect(ends.contains(side.map { $0.p.x * e }.max() ?? 0), "it ends at \(side.map { $0.p.x * e }.max() ?? 0)")
+            if step == 0 { #expect(side.filter { $0.p.x * e > 63.1 }.allSatisfy { abs($0.p.z - land(SIMD2($0.p.x, $0.p.y)) - 0.05) < 0.03 }, "on the land") }
+        }
+    }
+
     /// The land comes over the edge of a landmark's road sooner than over the rails in its middle. The road's strip begins there and lies on the model's rails, too: theirs does by then, or there would be a gap in them.
     /// At its other end that strip lies over the rails the ground's picture has: they go on as far, and fade with it. A wide road's is longer than a track's own would be.
     @Test(arguments: [7.0, 12]) func railsGoOnWhereTheRoadsStripBegins(half: Double) throws {
