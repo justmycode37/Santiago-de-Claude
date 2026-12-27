@@ -99,7 +99,7 @@ func trace(_ k: TileKey, _ o: TileKey, _ p: SIMD2<Double>) {
     // What corners both have on that edge near there: how far along it, how high.
     func corners(_ key: TileKey, _ all: [LandCut], _ blob: TileBlob) -> String {
         guard let m = LandMesh(LandCut.apply(all, to: blob, key)) else { return "" }
-        let r = LandGrid.rect(key), side: UInt16 = key == k ? (isX ? (o.x > k.x ? 32767 : 0) : (o.y > k.y ? 32767 : 0)) : (isX ? (o.x > k.x ? 0 : 32767) : (o.y > k.y ? 0 : 32767))
+        let r = LandGrid.rect(key), side: UInt16 = key == k ? (isX ? (o.x > k.x ? 32767 : 0) : (o.y > k.y ? 0 : 32767)) : (isX ? (o.x > k.x ? 0 : 32767) : (o.y > k.y ? 32767 : 0))
         var out: [(Double, Double, Int)] = []
         for i in Set(m.triangles) { let q = m.points[Int(i)], x = q.x & 0x7fff; guard q.x & LandMesh.hang == 0, (isX ? x : q.y) == side else { continue }
             let t = isX ? (r.north + Double(q.y) / 32767 * r.height - p.y) / metre : (r.west + Double(x) / 32767 * r.width - p.x) / metre
@@ -108,6 +108,7 @@ func trace(_ k: TileKey, _ o: TileKey, _ p: SIMD2<Double>) {
     }
     for some in [c.filter { $0.foot == nil }, c] { print("corners A \(corners(k, some, a))") }
     for some in [d.filter { $0.foot == nil }, d] { print("corners B \(corners(o, some, b))") }
+    if CommandLine.arguments[1] == "spots" { debugCut = true; print(" ALL A"); _ = LandCut.apply(c, to: a, k); print(" ALL B"); _ = LandCut.apply(d, to: b, o); debugCut = false }
     for n in 0..<some.count {
         let now = profile(n + 1), worse = zip(now, last).contains { abs($0.0.0 - $0.0.1) > abs($0.1.0 - $0.1.1) + 0.05 }
         if worse { let kept = some[n], x = c.filter { $0.foot == nil || same(kept, $0) }, y = d.filter { $0.foot == nil || same(kept, $0) }
