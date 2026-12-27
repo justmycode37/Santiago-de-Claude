@@ -97,6 +97,7 @@ The model, by what it answers:
 - On the way they are changed from the followed journey ([live.md](live.md)).
 - `planOnboard(…)` and `showOnboard(_:)` for the journey from on board a vehicle. ("Already on board?" ends as another journey is opened or followed (`OnboardStore.end`), and is not asked while one is.)
 - While `isReadingLink`, nothing is planned until the link's record is there or the traveller picks a destination.
+- **What to do first** on a journey's head (`Views/FirstActionRow.swift`): "Leave in 48 min" stays on one line, the platform under it, "Remind me" at the right; without that button the platform stands at the other end. As the letters grow the button goes under both.
 - **A journey that cannot be made** says why in the place of "Leave in 5 min", in red: "Cancelled", "S1 no longer stops at Thun", "Not enough time to change at Olten · IC 5 leaves at 12:04"
   (`firstAction`, `JourneyTimeline.lostChange`; the web says it in its head too, src/app/live-line.ts). Its row has the time in place of "Leave in 5 min" beside the red reason, no card of Now
   counts down to it (`NowOption`), and no reminder to leave is offered. "Start journey" stays in •••, except where a ride is cancelled. A tight change that can be made changes none of this,
