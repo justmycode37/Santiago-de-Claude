@@ -1,1 +1,6 @@
 2726 texts, 0 to put right
+✔ Test run with 30 tests in 3 suites passed after 6.211 seconds.
+✔ Test run with 10 tests in 3 suites passed after 80.419 seconds.
+MEMORY at most 107 MB, with aCellsNearestPlace(),auditDetectsMissingCorruptAndStaleFiles(),badensBridgeIsOpen(),catalogCoversEveryWorldRendererLibrary(),damagedOrEmptyPackLibraryFallsBackToSourceText(),failingDeferredDecksClearsAwaitsDecksAndBuildsRest(),firstPicturePartsBuildAheadOfDeferredPartsAndKeepOrder(),firstPictureShowsWorldWhileFlatMapNamesAndUnderlayWaitForDeferredParts(),flippingIsFirstStillBuildsWorld(),fromHigherUpNothingIsAskedForBesideThePicture(),hashDependsOnCommonSourceOptionsAndLanguageVersion(),knownHashTakesPrecompiledLibrary(),packLibraryMissingFunctionFallsBackToSourceText(),precompiledAndCompiledL
+MEMORY at most 118 MB, with theWorldWakesAsItWas()
+PASSED
