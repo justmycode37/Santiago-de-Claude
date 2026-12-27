@@ -80,3 +80,4 @@ macro expansion @TaskLocal:3:9: warning: main actor-isolated static property '$f
      +------------------------------------------------------------------
   76 |     typealias Fetch = @concurrent @Sendable (URL) async throws -> (Data, Int)
   77 |     /// A tile, or nil for "there is nothing".
+OK: 15/15 shader libraries ready for iphoneos and iphonesimulator (iOS 26.0, 0 stale).
