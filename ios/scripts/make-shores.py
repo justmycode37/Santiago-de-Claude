@@ -28,8 +28,8 @@ COUNTRY = (5.94, 45.81, 10.50, 47.82)
 ROUGH, FINE = 11, 17
 # Metres: a shore this near to a house is looked at, and so much of it to both sides.
 HOUSE, MORE = 60, 60
-# The part of a wall's land that may be wood; metres a wall is long at least, or where it goes on after a gap.
-WOODED, LONG, SHORT, BESIDE = 0.5, 15, 6, 8
+# The part of a wall's land that may be wood; metres its face may be wide, also where it is lower than that; metres it is long at least, or where it goes on after a gap.
+WOODED, STEEP, LONG, SHORT, BESIDE = 0.5, 1, 15, 6, 8
 store = None
 
 
@@ -154,7 +154,7 @@ def walls(line):
 def certain(found):
     """The ones that are quays for certain, which was looked up on aerial pictures: banks of gravel and blocks are flatter, those of brooks are in a wood, and a short one is mostly something else,
     unless it goes on where one of the others ends (steps, a ladder, a landing stage)."""
-    sound = [w for w in found if w["wood"] < WOODED and w["steep"] <= np.median(w["value"][:, 1])]
+    sound = [w for w in found if w["wood"] < WOODED and w["steep"] <= max(STEEP, np.median(w["value"][:, 1]))]
     isLong = [w["isClosed"] or w["long"] >= max(LONG, 5 * np.median(w["value"][:, 1])) for w in sound]
     tree = cKDTree(np.array([w["at"][i] for w, ok in zip(sound, isLong) if ok for i in (0, -1)]).reshape(-1, 2))
     beside = lambda w: w["long"] >= SHORT and tree.query(w["at"][[0, -1]])[0].min() < BESIDE
