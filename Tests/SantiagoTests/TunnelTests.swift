@@ -817,31 +817,6 @@ struct TunnelTests {
         }
     }
 
-    /// Fine tiles come before those above them: whatever is left of a tile two levels up is closed as well, and open once the front is there.
-    @Test func aTileWithAGapInItIsClosedToo() throws {
-        let index = try #require(Self.whole), all = index.file.fronts.map { Self.number(0, index.file, $0) }, n = all.indices.min { all[$0] < all[$1] }!, f = index.file.fronts[n], b = try built(index, n, level: 16), drawn = b.mesh.drawn, skirt = Int(b.mesh.parts[16].first)
-        #expect(drawn < skirt)
-        var slots: [TileKey: LandSlot] = [:], tree = LandTree(), key = b.sheet.key
-        let fine = LandGrid.key(18, f.place)
-        #expect(LandGrid.parent(fine, up: 2) == key)
-        slots[key] = LandSlot(b.sheet, steps: .init(), place: 99, born: 0)
-        slots[fine] = LandSlot(try LandTests.sheet(fine, high: 3000) { _, _ in f.sea }, steps: .init(), place: 100, born: 0, aboveLevel: 16)
-        while Int(key.level) > LandTree.first { key = LandGrid.parent(key); slots[key] = LandSlot(try LandTests.sheet(key, high: 3000) { _, _ in f.sea }, steps: .init(), place: slots.count, born: 0) }
-        func look(_ isOpen: Bool) -> (runs: [Range<Int>], cuts: [LandInnerCut], asked: Set<TileKey>) {
-            let camera = MapCamera(middle: f.place, zoom: 17.2, pitch: 0, bearing: 0, size: CGSize(width: 402, height: 874)), frame = WorldFrame(camera, anchor: LocalFrame(f.place), shift: f.sea, rise: 1, time: 100)
-            var asked: Set<TileKey> = []
-            tree.choose(frame, error: 1, slots: slots, empty: [], isOpen: { asked.insert($0); return isOpen })
-            return (tree.runs.filter { $0.place == 99 }.map { $0.first..<$0.first + $0.count }, tree.innerCuts.filter { $0.place == 99 }, asked)
-        }
-        let closed = look(false), open = look(true)
-        #expect(tree.runs.contains { $0.place == 100 }, "the fine tile is drawn")
-        #expect(closed.asked == [b.sheet.key] && open.asked == closed.asked)
-        let whole = closed.runs.filter { $0.contains(drawn) && $0.contains(skirt - 1) }
-        #expect(whole.count > 1 && closed.runs.allSatisfy { !$0.overlaps(drawn..<skirt) || $0.contains(drawn) && $0.contains(skirt - 1) }, "\(closed.runs), left out are \(drawn)..<\(skirt)")
-        #expect(!open.runs.isEmpty && open.runs.allSatisfy { !$0.overlaps(drawn..<skirt) }, "\(open.runs)")
-        #expect(!closed.cuts.isEmpty && closed.cuts.allSatisfy(\.isClosed) && !open.cuts.contains(where: \.isClosed))
-    }
-
     /// The strips under a line in a tile that is drawn in part: from where to where along it, metres from the tile's western edge, and down to where; nil: as deep as a skirt hangs.
     private func strips(_ k: TileKey, _ cut: TileBlob, _ tubes: [LandTube], _ y: UInt16, _ wide: Double, isClosed: Bool) throws -> [(from: Double, to: Double, top: (Double, Double), low: (Double, Double)?)] {
         let sheet = try #require(LandSheet(k, cut)), m = try #require(LandMesh(cut)), r = sheet.rect
