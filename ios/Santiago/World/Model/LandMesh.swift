@@ -615,8 +615,8 @@ nonisolated extension LandSheet {
                 func steep(_ s: LandSheet.Spot) -> Float { s.lean.x * s.lean.x + s.lean.y * s.lean.y }
                 var best = s
                 if let t = above.find(u + down.x / long * far, w - down.y / long * far, over, small, big), (steep(t) > steep(s)) == isStep { best = t }
-                // (at the head of a step the other way: beside a gallery the step, and for the land behind a quay's edge, which had dark spots in the blend, what is no step)
-                if (steep(best) < 0.5) == isStep, let t = above.find(u - down.x / long * far, w + down.y / long * far, over, small, big), (steep(t) > steep(best)) == isStep { best = t }
+                // (at the head of a step beside a gallery the step is the other way)
+                if isStep, steep(best) < 0.5, let t = above.find(u - down.x / long * far, w + down.y / long * far, over, small, big), steep(t) > steep(best) { best = t }
                 return best
             }
             var i = 0, isBehind = false
@@ -638,9 +638,9 @@ nonisolated extension LandSheet {
                     let step = s.height - (low + Float(q.h) * toMetres), away = step < 0 ? -step : step
                     v.step = Float16(step)
                     // (between three points: beside them it goes on without end)
-                    let to = sure(s, q, u, w)
-                    // (where the coarser tile has the same step a hand beside this one, it stays as light as it is, or a quay had pale spots in the blend)
-                    if q.wall != 2 || away > 0.3 || to.lean.x * to.lean.x + to.lean.y * to.lean.y > 0.25 { v.leanAbove = Self.lean(to) }
+                    let to = sure(s, q, u, w), isSteep = to.lean.x * to.lean.x + to.lean.y * to.lean.y > 0.25
+                    // (where the coarser tile has the same step up to a hand beside this one, its face stays as light as it is, and the land at its edge, too: in the blend a quay had pale spots, and dark ones behind them)
+                    if q.wall == 2 ? isSteep || away > 0.3 : q.wall > 0 || to.wall <= 1 || !isSteep { v.leanAbove = Self.lean(to) }
                     if away > steps.most { steps.most = away }
                     if x == 0 || x == 32767 || q.y == 0 || q.y == 32767, away > steps.edge { steps.edge = away }
                     if i & 3 == 0 { all.append(away) }
