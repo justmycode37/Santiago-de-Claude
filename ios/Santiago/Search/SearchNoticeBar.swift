@@ -35,7 +35,7 @@ struct SearchNoticeBar: View {
     var body: some View {
         // (the largest letters need the whole width: the buttons stand under the words)
         let isLarge = size.isAccessibilitySize
-        let layout = isLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 18)) : AnyLayout(HStackLayout(spacing: 10))
+        let layout = isLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 10))
         layout {
             if !isLarge { Image(systemName: notice.kind == .done ? "checkmark.circle.fill" : "info.circle.fill").accessibilityHidden(true) }
             Text(verbatim: SearchWords.string(notice.text)).multilineTextAlignment(.leading).wholeText()
@@ -46,7 +46,7 @@ struct SearchNoticeBar: View {
                     .buttonStyle(.feltPlain)
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
-                    .padding(.vertical, -12)
+                    .padding(.vertical, isLarge ? 0 : -12)
             }
             if notice.canClose {
                 Button { withAnimation { search.closeNotice() } } label: {

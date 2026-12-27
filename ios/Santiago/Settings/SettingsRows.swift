@@ -70,12 +70,13 @@ struct ChoicePicker<Value: Hashable, Title: View, Choices: View>: View {
             } label: {
                 HStack(spacing: 8) {
                     VStack(alignment: .leading, spacing: 2) {
-                        title.foregroundStyle(.primary)
-                        chosen.foregroundStyle(.secondary)
+                        // (colours of their own: a menu gives `.primary` in its tint)
+                        title.foregroundStyle(Palette.ink)
+                        chosen.foregroundStyle(Color.secondary)
                     }
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    Image(systemName: "chevron.up.chevron.down").imageScale(.small).foregroundStyle(.tertiary).accessibilityHidden(true)
+                    Image(systemName: "chevron.up.chevron.down").imageScale(.small).foregroundStyle(Color(uiColor: .tertiaryLabel)).accessibilityHidden(true)
                 }
                 .contentShape(Rectangle())
                 .accessibilityElement(children: .combine)

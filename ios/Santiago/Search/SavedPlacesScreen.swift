@@ -54,7 +54,7 @@ struct SavedPlacesScreen: View {
     private func editable(_ title: LocalizedStringKey, hasButton: Bool) -> some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 12) { Text(title); Spacer(minLength: 0); if hasButton { edit } }
-            VStack(alignment: .leading, spacing: 0) { Text(title); if hasButton { edit } }
+            VStack(alignment: .leading, spacing: 10) { Text(title); if hasButton { edit.padding(.bottom, 10) } }
         }
     }
     private var edit: some View { EditButton().buttonStyle(.words).font(.body).foregroundStyle(Palette.accentInk).frame(minHeight: 44).contentShape(Rectangle()).padding(.vertical, -10) }

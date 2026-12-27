@@ -495,7 +495,7 @@ struct NearbyDepartureRow: View {
 
     private var direction: some View {
         VStack(alignment: .leading, spacing: 1) {
-            Text(verbatim: departure.towards).font(.body.weight(.semibold)).lineLimit(typeSize.isAccessibilitySize ? 4 : typeSize >= .xxLarge ? 3 : 2).multilineTextAlignment(.leading)
+            Text(verbatim: departure.towards).font(.body.weight(.semibold)).lineLimit(typeSize.isAccessibilitySize ? 4 : 3).multilineTextAlignment(.leading)
             if let p = departure.platform {
                 if let planned = departure.plannedPlatform {
                     Text(line: "\(departure.noun) \(planned) → \(p)").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.alert)

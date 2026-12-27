@@ -13,7 +13,8 @@ struct LocationCard: View {
                 // (the largest letters need more than the screen: the words scroll, the button stays)
                 ViewThatFits(in: .vertical) {
                     words
-                    ScrollView { words }.scrollBounceBehavior(.basedOnSize)
+                    ScrollView { words.padding(.bottom, 20) }.scrollBounceBehavior(.basedOnSize)
+                        .mask { Color.black.overlay(alignment: .bottom) { LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 20).blendMode(.destinationOut) }.compositingGroup() }
                 }
                 Button { location.start() } label: { Text("Continue").font(.headline).frame(maxWidth: .infinity, minHeight: 30) }
                     .mainButton()
