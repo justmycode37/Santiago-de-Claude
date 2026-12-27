@@ -64,6 +64,8 @@ nonisolated struct TunnelMouth: Sendable {
 nonisolated extension TunnelIndex {
     /// Coarser tiles stay as they are: they are only seen from so far that a front is two points wide. And those before `fineFrom` keep the galleries' roofs as land, and are closed over underpasses.
     static let from = 14, fineFrom = 15
+    /// From here on one sees what lies at the foot of a wall.
+    static let sharpFrom = 17
 
     /// The land has a gallery's roof as its own: that goes, down to the way in it. On the open side the step's foot is up to a metre and a half outside of the edge.
     private func below(_ r: TunnelFile.Roof, _ rough: Double, _ out: inout [LandCut]) {
@@ -111,7 +113,7 @@ nonisolated extension TunnelIndex {
     func changes(in r: MercatorRect, level: Int) -> (cuts: [LandCut], tubes: [LandTube]) {
         guard level >= Self.from else { return ([], []) }
         let rough = LandGrid.nominal(level)
-        var over: [LandCut] = [], under: [LandCut] = [], tubes: [LandTube] = []
+        var over: [LandCut] = [], under: [LandCut] = [], feet: [LandCut] = [], tubes: [LandTube] = []
         if level >= Self.fineFrom { for i in roofs(in: r, room: Self.reach + 40) { below(file.roofs[i], rough, &under) } }
         for i in fronts(in: r, room: Self.reach) {
             let f = file.fronts[i], mouths = file.holes[f.holes].compactMap { TunnelMouth(file, f, $0) }, frame = LocalFrame(f.place)
@@ -119,6 +121,7 @@ nonisolated extension TunnelIndex {
             guard !mouths.isEmpty, level >= Self.fineFrom || !mouths.allSatisfy(\.hole.isUnderpass) else { continue }
             for m in mouths { tubes += Self.tubes(m, frame) }
             for m in mouths { under += Self.ways(m, frame, least: 1 + 1.5 * rough) }
+            if level >= Self.sharpFrom { feet += self.feet(f, mouths, frame) }
             for m in mouths where level > Self.fineFrom && !m.isFree && m.hole.earth > m.step { over += Self.covers(m, frame, m.hole.earth + 1.5 * rough) }
             // (a tube that stands free has the slope as it is)
             guard !mouths.contains(where: \.isFree) else { continue }
@@ -129,7 +132,7 @@ nonisolated extension TunnelIndex {
             let (left, right) = (a + LandCut.ramp, b - LandCut.ramp), back = [corner(left, from), corner(right, from), corner(right, to), corner(left, to)]
             if let c = LandCut(most: nil, least: f.sea + f.top - 0.35, frame, back, keeps: Self.keeps.over) { over.append(c) }
         }
-        return (over + under, tubes)
+        return (over + under + feet, tubes)
     }
     func cuts(in r: MercatorRect, level: Int) -> [LandCut] { changes(in: r, level: level).cuts }
 
@@ -200,6 +203,34 @@ nonisolated extension TunnelIndex {
         let q = p.map { SIMD2($0.x, $0.y) }, ways = q.indices.map { TunnelMouth.unit(q[min(q.count - 1, $0 + 1)] - q[max(0, $0 - 1)]) }, n = q.count - 1, all = q[n] - q[0], long = max(0.02, simd_length(all))
         func edge(_ sign: Double) -> [SIMD2<Double>] { q.indices.map { q[$0] + SIMD2(ways[$0].y, -ways[$0].x) * (half * sign) + ways[$0] * ($0 == 0 ? -before : $0 == n ? after : 0) } }
         return (ways[0], ways[n], all / long * max(-steepest, min(steepest, (p[n].z - p[0].z) / long)), edge(-1), edge(1))
+    }
+
+    /// The land at the foot of a front's walls (`LandCut.Foot`): of those beside the way in, and of its own between them and beside its openings.
+    private func feet(_ f: TunnelFile.Front, _ all: [TunnelMouth], _ frame: LocalFrame) -> [LandCut] {
+        let mouths = all.sorted { $0.middle < $1.middle }, m = mouths[0], start = SIMD2(m.line[0].x, m.line[0].y), told = SIMD2(m.hole.before.x, m.hole.before.y), long = simd_distance(told, start)
+        // (as high as the floor before the front, `TunnelMesh.wing`, and a little less)
+        let slope = -m.way * (long > 3 ? max(-0.25, min(0.25, (m.hole.before.z - m.line[0].z) / long)) : -m.rise), low = f.sea + mouths.map { $0.line[0].z }.min()! - 0.3
+        var out: [LandCut?] = [], ends = (left: -f.left, right: f.rightEnd), isHeld = (left: false, right: false)
+        for w in file.wings[f.wings] {
+            let a = SIMD2(w.from.x, w.from.y), b = SIMD2(w.to.x, w.to.y), along = TunnelMouth.unit(b - a), at = simd_dot(a, f.right), isRight = at > m.middle, side = SIMD2(along.y, -along.x), toward = (simd_dot(side, f.right) > 0) == isRight ? -side : side
+            if isRight { ends.right = min(ends.right, at); isHeld.right = true } else { ends.left = max(ends.left, at); isHeld.left = true }
+            out.append(LandCut(foot: a - along * TunnelMouth.wall / 2, b, out: toward, inside: 0.08, fades: min(1, simd_distance(a, b) / 3), least: low, frame, from: start, slope: slope))
+        }
+        // (a tube that stands free has no slope beside its opening)
+        guard !mouths.contains(where: \.isFree) else { return out.compactMap(\.self) }
+        func face(_ from: Double, _ to: Double, _ fades: Bool) {
+            out.append(LandCut(foot: f.right * from, f.right * to, out: -f.inward, inside: mouths.map(\.step).max()!, fades: fades ? min(1, abs(to - from) / 3) : 0, least: low, frame, from: start, slope: slope))
+        }
+        // (a way that comes in askew leaves a corner of land before the one side of its opening, wider the further out: up to there, but for a third of the opening)
+        let holes = mouths.map { m in
+            let off = LandCut.far * simd_dot(m.way, f.right) / max(0.3, simd_dot(m.way, f.inward)), most = m.half * 4 / 3
+            return (left: m.middle - m.half - Self.room + min(most, max(0, -off)), right: m.middle + m.half + Self.room - min(most, max(0, off)))
+        }
+        // (what is close to a wall beside the way in is set right with that)
+        if holes[0].left - ends.left > (isHeld.left ? LandCut.far : 0.2) { face(holes[0].left, ends.left, !isHeld.left) }
+        for (a, b) in zip(holes, holes.dropFirst()) where b.left - a.right > 0.2 { face(a.right, b.left, false) }
+        if ends.right - holes[holes.count - 1].right > (isHeld.right ? LandCut.far : 0.2) { face(holes[holes.count - 1].right, ends.right, !isHeld.right) }
+        return out.compactMap(\.self)
     }
 
     /// The land over a tube, no lower than its ceiling, as far as it is.
