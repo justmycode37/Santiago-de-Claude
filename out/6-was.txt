@@ -1,4 +1,4 @@
-369 and 120 views, 119 compared
+387 and 120 views, 119 compared
 {'not at rest 0': 0, 'not at rest 1': 0, 'views': 119, 'land': 5355, 'cells': 498, 'houses': 4403, 'stops': 736, 'stops in the picture': 754, 'stops version 14 lacks itself': 18, 'stations': 2266, 'landmarks': 2188, 'beams': 0, 'masts': 5367, 'bridges': 429, 'spans': 780848, 'mouths': 74, 'groves': 483, 'trees': 6331294, 'names': 744, 'steps': 94, 'stoppieces': 166}
 until at rest: median 2524 ms, 9 of 10 within 3486 ms
 until at rest: median 2195 ms, 9 of 10 within 3364 ms
