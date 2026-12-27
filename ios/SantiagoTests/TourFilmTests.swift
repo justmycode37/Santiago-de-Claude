@@ -32,7 +32,7 @@ struct TourFilmTests {
         var lens: [[Double]]
         /// Where the sun stands: compass direction and height, degrees; what of the world it throws shadows in: a square round `[along, right, up]`, so many metres wide; how dark they are.
         var sun: [Double]?, lit: [Double]?, shade: Double?
-        /// Where no trees are drawn: `[along, right, metres round it]`.
+        /// Where no trees are drawn: `[along, right, metres round it]`, four at most.
         var bare: [[Double]]?
         /// Where no houses are drawn, which would stand before all else: `[along from, to, right from, to]`.
         var gone: [[Double]]?
@@ -101,9 +101,9 @@ struct TourFilmTests {
         #endif
     }
 
-    /// Gigabytes free on the disk.
     /// So many GB of the disk stay free (`TOUR_FILM_ROOM`): below that no picture more is drawn.
     private static var room: Int { environment["TOUR_FILM_ROOM"].flatMap { Int($0) } ?? 14 }
+    /// Gigabytes free on the disk.
     private static var free: Int { ((try? FileManager.default.attributesOfFileSystem(forPath: NSHomeDirectory())[.systemFreeSize] as? Int) ?? 0) >> 30 }
 
     /// The world with its vehicles, looked at from one place: there are two, the camera's and the sun's.
@@ -181,6 +181,7 @@ struct TourFilmTests {
             for s in sides { s.stations.hasWires = shot.wires ?? true }
             // (and none close to the camera: there they stand before all else, and one sees the steps in their shade)
             let clear = shot.sea == nil ? shot.eye.map { [$0[1], $0[2], shot.clear ?? 60] } : []
+            if let n = shot.bare?.count, n > 4 { print("TROUBLE \(shot.name) keeps \(n) places clear of trees, only the first four count") }
             for s in sides { s.trees.bare = ((shot.bare ?? []) + clear).map { (way.place($0[0], right: $0[1], up: 0).at, $0[2]) } }
             let trains = (shot.trains ?? []).compactMap { t -> (Train, FilmTrack, VehicleMake)? in
                 guard let make = fleet.make(t.formation) else { print("NO FORMATION \(t.formation)"); return nil }

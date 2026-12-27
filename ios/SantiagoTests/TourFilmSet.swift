@@ -12,8 +12,6 @@ struct FilmSet: Decodable {
     var portal: Double?
     /// Snow beside the bed's right edge, so high over the rails: the land's own edge is cut there.
     var bank: Double?
-    /// The street over a hole the land's survey has where stairs go down in it: `[along, right, metres round it, up]`.
-    var cover: [[Double]]?
 }
 
 /// Draws a `FilmSet`: real things with depth, so that light and shade come to them as to all else.
@@ -86,10 +84,6 @@ struct FilmSet: Decodable {
                 } }
             }
             for s in stride(from: b[0], to: b[1], by: 0.6) { for t in tracks { beam(s, s + 0.26, t - 1.3, t + 1.3, -0.16, top - 0.1, .sleeper, ends: true) } }
-        }
-        for c in set.cover ?? [] {
-            func edge(_ i: Int) -> SIMD3<Float> { let a = Double(i) / 12 * .pi; return at(c[0] + c[2] * cos(a), c[1] + c[2] * sin(a), c[3]) }
-            for i in 0..<24 { for p in [at(c[0], c[1], c[3]), edge(i), edge(i + 1)] { out.append(SIMD4(p, Tone.snow.rawValue)) } }
         }
         if let s = set.portal {
             // An arch of cut stones, a little out of the rock, and the dark behind it.

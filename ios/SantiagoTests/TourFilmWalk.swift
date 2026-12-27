@@ -411,7 +411,7 @@ nonisolated struct FilmAxis: Sendable {
         o.c = float4(picture.read(g).rgb, 1);
         o.z = away.read(g);
         float d = deep.read(g), k = mask.read(g);
-        // (rails and platforms count as a little nearer than they are; what is lower than a person on the open part is gone, too)
+        // (rails and platforms count as a little nearer than they are; what stands up to 8 m nearer on the open part is gone, too)
         bool isOpen = k > 0 && (o.z <= 0 || 1 / o.z > 1 / k - 8);
         if (isOpen || d > o.z) { if (d > 0) { o.c = float4(own.read(g).rgb, 1); o.z = d; } }
         // (behind the platforms nothing is left of the town: the picture is calm where the words stand)
