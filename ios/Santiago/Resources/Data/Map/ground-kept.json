@@ -1,1 +1,0 @@
-{"version":8,"name":"Santiago kept","sources":{"base_v1.0.0":{"type":"vector","tiles":["https://vectortiles.geo.admin.ch/tiles/ch.swisstopo.base.vt/v1.0.0/{z}/{x}/{y}.pbf"],"minzoom":0,"maxzoom":14,"bounds":[3.57,44.18,13.66,48.88],"attribution":"© swisstopo"}},"layers":[{"id":"water","type":"fill","source":"base_v1.0.0","source-layer":"water"}]}
