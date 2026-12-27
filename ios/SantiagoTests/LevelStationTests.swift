@@ -23,7 +23,7 @@ struct LevelStationTests {
     @Test(arguments: ["zurich", "bern", "basel", "geneve", "lausanne", "luzern", "winterthur", "stadelhofen"])
     nonisolated func aLevelIsOpenedWhole(_ key: String) async throws {
         // (the small one on the grid the app has)
-        let (m, solid) = try LevelTests.model(key), s = key == "stadelhofen" ? try #require(LevelScene(m, solid, stations: LevelTests.stations, land: { _ in 400 })) : try await LevelWordsTests.scene(key)
+        let s = try await LevelWordsTests.scene(key, cell: key == "stadelhofen" ? LevelMesh.cell : 2)
         #expect(s.mesh.bytes < LevelPart.limit, "\(s.mesh.bytes / 1024) KB")
         for f in s.mesh.floors {
             var out = 0
