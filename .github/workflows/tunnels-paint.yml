@@ -1,0 +1,24 @@
+name: Tunnels, paint
+on:
+  push:
+    branches: [ios3/tunnels-check]
+permissions:
+  contents: read
+concurrency: { group: tunnels-paint, cancel-in-progress: true }
+jobs:
+  run:
+    strategy: { fail-fast: false, matrix: { part: [0, 1, 2, 3, 4, 5, 6, 7] } }
+    runs-on: ubuntu-latest
+    container: swift:6.2-noble
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - run: apt-get update -qq && apt-get install -yqq zlib1g-dev python3 >/dev/null
+      - run: |
+          b() { swift build -c release -Xswiftc -enable-testing --product Count 2>&1 | grep "error:" | head -5; }
+          b; B=$(swift build -c release -Xswiftc -enable-testing --product Count --show-bin-path)/Count
+          for l in 17 18; do $B paintkeys ${{ matrix.part }} 8 $l; done > data/need.txt; python3 fetchkeys.py | tail -3
+          for l in 17 18; do echo "NEW $($B paint ${{ matrix.part }} 8 $l | tr '\n' '|')"; done
+          python3 mutate.py ground; python3 mutate.py beside; b
+          for l in 17 18; do echo "OLD $($B paint ${{ matrix.part }} 8 $l | tr '\n' '|')"; done
+        shell: bash
