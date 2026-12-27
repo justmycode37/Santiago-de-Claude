@@ -7,19 +7,27 @@ import XCTest
 final class NowStoreTests: XCTestCase {
     private nonisolated final class Answers: @unchecked Sendable {
         private let lock = NSLock()
-        private var _asked: [Kante_V1_PlanRequest] = []
+        private var _asked: [Kante_V1_PlanRequest] = [], _trips: [String] = []
+        var trips: [String] { lock.withLock { _trips } }
         var asked: [Kante_V1_PlanRequest] { get { lock.withLock { _asked } } set { lock.withLock { _asked = newValue } } }
         var plan: (Kante_V1_PlanRequest) throws -> [Kante_V1_Journey] = { _ in [Fx.direct("a", dep: 10), Fx.direct("b", dep: 40)] }
         var now = Date(kante: Fx.noon), isOnline = true
+        /// Instead of an answer.
+        var failure: (any Error)?
         /// Holds back the answers to what is asked from now on.
         var gate: Gate?
         var engine: JourneyEngine {
             JourneyEngine(known: { nil }, ready: { nil }, plan: { r in
                 self.lock.withLock { self._asked.append(r) }
                 let journeys = (try? self.plan(r)) ?? []
+                let failure = self.failure
                 await self.gate?.wait()
+                if let failure { throw failure }
                 return .with { a in a.journeys = journeys }
-            }, walk: { _ in throw KanteError(reason: .down) }, trip: { _ in throw KanteError(reason: .down) },
+            }, walk: { _ in throw KanteError(reason: .down) }, trip: { r in
+                self.lock.withLock { self._trips.append(r.id) }
+                throw KanteError(reason: .refused)
+            },
             saveShare: { _ in throw KanteError(reason: .down) }, share: { _ in throw KanteError(reason: .down) })
         }
     }
@@ -42,10 +50,10 @@ final class NowStoreTests: XCTestCase {
     private func place(_ name: String, _ lat: Double, _ lon: Double) -> HistoryPlace {
         HistoryPlace(title: name, sub: "", kind: "address", origin: "address", lat: lat, lon: lon, kanteID: nil)
     }
-    private func newStore(looked: @escaping () -> Void = {}) -> NowStore {
+    private func newStore(saved: SavedJourneyStore? = nil, looked: @escaping () -> Void = {}, tell: @escaping (NowKept) -> Void = { _ in }) -> NowStore {
         let answers = answers
         return NowStore(app: app, search: search, engine: answers.engine, shelter: .empty, defaults: defaults,
-                        savedJourneys: SavedJourneyStore(defaults: defaults), now: { answers.now }, online: { looked(); return answers.isOnline })
+                        savedJourneys: saved ?? SavedJourneyStore(defaults: defaults), now: { answers.now }, secs: { answers.now.timeIntervalSince1970 }, online: { looked(); return answers.isOnline }, tell: tell)
     }
     private func pass(_ minutes: Double) { answers.now += minutes * 60 }
     private func next(_ s: NowStore, _ i: Int = 0) -> NowOption? { NowOption.next(s.cards[i].options, now: answers.now.timeIntervalSince1970) }
@@ -62,6 +70,53 @@ final class NowStoreTests: XCTestCase {
         XCTAssertEqual(o?.line?.category, "IC")
         XCTAssertEqual(o?.quay, .init(kind: .platform, label: "7"))
         XCTAssertEqual(o?.quay?.text, "Platform 7")
+    }
+
+    /// The widget "Saved places" is told when to leave for Home and Work as the cards have it, and lets go of it with them.
+    func testTheWidgetHasWhenToLeaveOnlyWhileTheCardsDo() async throws {
+        var told = NowKept()
+        let s = newStore { told = $0 }
+        s.update()
+        await s.refresh()
+        XCTAssertEqual(Set(told.answers.keys), ["home", "work"])
+        let way = try XCTUnwrap(told.answers["home"]?.options.first.flatMap { OutsideWay($0) })
+        XCTAssertEqual(way.leave, next(s)?.leave)
+        XCTAssertEqual(way.ride?.stop, "Bern")
+        XCTAssertEqual(way.ride?.dep, answers.now.timeIntervalSince1970 + 600)
+        // Home moves: when to leave for where it was says nothing
+        search.saved.setRole(.home, place("Other street", 46.98, 7.47))
+        s.tellOutside()
+        XCTAssertEqual(Set(told.answers.keys), ["work"])
+        app.settings.settings.searchHistory = false
+        NowKept.forget(defaults)
+        s.update()
+        s.tellOutside()
+        XCTAssertTrue(told.answers.isEmpty)
+    }
+
+    /// A saved journey is asked for by its rides, not planned; the place it goes to, searched for often, has no second card, and has one again once it is deleted.
+    func testASavedJourneyIsACardOfItsOwn() async {
+        let thun = place("Thun", 46.7549, 7.6295), end = JourneyEnd(thun.searchResult.appPlace), t = Int(answers.now.timeIntervalSince1970)
+        for hours in [3, 2, 1] as [Double] { search.history.record(place: thun, now: (answers.now.timeIntervalSince1970 - hours * 3600) * 1000) }
+        let without = newStore()
+        without.update()
+        XCTAssertEqual(without.cards.map(\.target.to.title).last, "Thun")
+        let j = SharedJourney(from: JourneyEnd(place("Bern", 46.9488, 7.4391).searchResult.appPlace), to: end, arriveBy: false, at: t + 1200, rides: "ic|2026-12-08|1|3", description: "12:20 – 12:40 · IC 6\n12:20 Bern → 12:40 Thun · IC 6")
+        let kept = SavedJourneyStore(defaults: defaults)
+        XCTAssertNotNil(kept.toggle(SavedJourneyDraft(journey: j, dep: t + 1200, arr: t + 2400), now: answers.now))
+        let s = newStore(saved: kept)
+        s.update()
+        await s.refreshAll()
+        XCTAssertEqual(s.cards.map(\.id), ["home", "work"])
+        XCTAssertEqual(answers.asked.count, 2, "no plan for it")
+        XCTAssertEqual(answers.trips, ["ic"])
+        let shown = s.journeys.placed(now: Double(t))
+        XCTAssertEqual(shown.above.map(\.saved.title), ["Bern → Thun"])
+        XCTAssertEqual(shown.above.first?.says.when(now: Double(t)), .minutes(20))
+        kept.remove(shown.above[0].saved.id, now: answers.now)
+        s.update()
+        XCTAssertTrue(s.journeys.placed(now: Double(t)).all.isEmpty)
+        XCTAssertEqual(s.cards.map(\.target.to.title).last, "Thun")
     }
 
     func testItIsNotAskedWhileItIsFresh() async {
@@ -105,6 +160,119 @@ final class NowStoreTests: XCTestCase {
         await gate.open()
         await older.value
         XCTAssertEqual(s.cards.map(\.options), new)
+    }
+
+    // MARK: Home somewhere else
+
+    /// Home is moved: the card goes there, and nothing of the way to the old address is said under its name.
+    func testHomeAtAnotherAddressDropsTheOldWayAndAsksAnew() async {
+        let s = newStore()
+        s.update()
+        await s.refresh()
+        search.saved.setRole(.home, place("Home street", 46.95285, 7.4525))
+        s.update()
+        XCTAssertNotNil(next(s), "17 m: the same house")
+        search.saved.setRole(.home, place("New street", 46.9600, 7.4600))
+        s.update()
+        XCTAssertEqual(s.cards.map(\.id), ["home", "work"])
+        XCTAssertEqual(s.cards[0].options, [])
+        XCTAssertNil(s.cards[0].asked)
+        XCTAssertNotNil(next(s, 1), "Work is where it was")
+        XCTAssertEqual(s.shown(s.cards[0], now: answers.now.timeIntervalSince1970), .searching)
+        await s.refresh()
+        XCTAssertEqual(answers.asked.count, 3, "only that one, and at once")
+        XCTAssertEqual(answers.asked.last?.to.pos.latE7, 469_600_000)
+        XCTAssertNotNil(next(s))
+    }
+
+    /// Without a connection, after the app was closed: the kept answer is for the old address.
+    func testAKeptAnswerForTheOldAddressIsNotShown() async {
+        let s = newStore()
+        s.update()
+        await s.refresh()
+        answers.isOnline = false
+        search.saved.setRole(.home, place("New street", 46.9600, 7.4600))
+        let later = newStore()
+        later.update()
+        XCTAssertEqual(later.cards.map { $0.options.isEmpty }, [true, false])
+        XCTAssertEqual(later.shown(later.cards[0], now: answers.now.timeIntervalSince1970), .noInternet)
+    }
+
+    /// The answer for the old address comes after the move.
+    func testAnAnswerOnItsWayToTheOldAddressIsLeftAside() async {
+        let s = newStore(), gate = Gate()
+        s.update()
+        answers.gate = gate
+        let asked = Task { await s.refresh() }
+        await eventually { self.answers.asked.count == 2 }
+        search.saved.setRole(.home, place("New street", 46.9600, 7.4600))
+        s.update()
+        await gate.open()
+        await asked.value
+        XCTAssertEqual(s.cards.map { $0.options.isEmpty }, [true, false])
+        XCTAssertNil(NowKept.read(defaults).answers["home"])
+    }
+
+    /// Taken away in the settings, not on the card: where it was does not stay in what is kept for Now.
+    func testWhereHomeWasGoesWithIt() async throws {
+        let s = newStore()
+        s.update()
+        await s.refresh()
+        search.saved.remove(try XCTUnwrap(search.saved.get(.home)).id)
+        s.update()
+        XCTAssertEqual(NowKept.read(defaults).answers.keys.sorted(), ["work"])
+    }
+
+    // MARK: No answer
+
+    /// One lost answer: the page waits on and asks again after 2 s, then after 6 s. It is said at the second failure.
+    func testALostAnswerIsAskedForAgainBeforeItIsSaid() async {
+        let s = newStore(), t = { self.answers.now.timeIntervalSince1970 }
+        s.update()
+        answers.failure = KanteError(reason: .down)
+        await s.refresh()
+        XCTAssertEqual(s.shown(s.cards[0], now: t()), .searching)
+        await s.refresh()
+        XCTAssertEqual(answers.asked.count, 2, "not at once")
+        answers.now += 2
+        await s.refresh()
+        XCTAssertEqual(answers.asked.count, 4)
+        XCTAssertEqual(s.shown(s.cards[0], now: t()), .failed)
+        answers.now += 5
+        await s.refresh()
+        XCTAssertEqual(answers.asked.count, 4)
+        answers.now += 1
+        answers.failure = nil
+        await s.refresh()
+        XCTAssertEqual(answers.asked.count, 6)
+        XCTAssertNotNil(next(s))
+        guard case .option(_, note: nil, _) = s.shown(s.cards[0], now: t()) else { return XCTFail("nothing is said of it") }
+    }
+
+    /// With an answer from before: its age is not said for one lost one.
+    func testALostAnswerSaysNothingOfTheOneBefore() async {
+        let s = newStore()
+        s.update()
+        await s.refresh()
+        answers.failure = KanteError(reason: .down)
+        pass(1.5)
+        for why in [nil, NowShown.Note.Why.failed] {
+            await s.refresh()
+            guard case .option(_, let note, _) = s.shown(s.cards[0], now: answers.now.timeIntervalSince1970) else { return XCTFail("it stays") }
+            XCTAssertEqual(note?.why, why)
+            answers.now += 2
+        }
+    }
+
+    func testARefusalIsSaidAtOnce() async {
+        let s = newStore()
+        s.update()
+        answers.failure = KanteError(reason: .off) // (what it refuses is no failure: there is no way)
+        await s.refresh()
+        XCTAssertEqual(s.shown(s.cards[0], now: answers.now.timeIntervalSince1970), .failed)
+        answers.now += 10
+        await s.refresh()
+        XCTAssertEqual(answers.asked.count, 2)
     }
 
     func testTheNextOneWhenTheFirstHasGone() async {

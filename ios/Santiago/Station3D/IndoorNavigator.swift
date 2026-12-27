@@ -18,6 +18,8 @@ final class IndoorNavigator {
     private let keep: Duration
     /// The app is out of sight: no sensor runs.
     private(set) var isResting = false
+    /// They stand and wait: the air pressure is heard, but no step is counted.
+    private(set) var isStill = false
     private var watchers: [NSObjectProtocol] = []
     private let motion = CMMotionManager(), altimeter = CMAltimeter()
     private var retained: Task<Void, Never>?
@@ -45,16 +47,35 @@ final class IndoorNavigator {
         if on { stopSensors() } else if let session { start(session) }
     }
 
+    /// Some view has a station open, and whether it is this one.
+    var isTaken: Bool { viewer != nil }
+    func isOpen(for viewer: AnyObject) -> Bool { session != nil && self.viewer === viewer }
+
+    /// - Parameter viewer: the one that is open; another has no say
+    func still(_ on: Bool, by viewer: AnyObject) { if self.viewer === viewer { still(on) } }
+    private func still(_ on: Bool) {
+        guard on != isStill else { return }
+        isStill = on
+        guard let session, !isResting else { return }
+        if on { motion.stopDeviceMotionUpdates() } else { startMotion(session, Self.queue(session)) }
+    }
+
     /// The station's view opened; `viewer` is what shows it. Nil: it has closed again by now, or another one is open.
-    func opened(_ model: Station3D.Model, day: String?, by viewer: AnyObject) async -> IndoorSession? {
+    /// - Parameter isStill: they wait
+    func opened(_ model: Station3D.Model, day: String?, by viewer: AnyObject, isStill: Bool = false) async -> IndoorSession? {
         // (closed while the station was still being made ready: a station that is kept ends in its own time)
         guard !Task.isCancelled else { return nil }
         retained?.cancel()
         openings += 1
         self.viewer = viewer
         let opening = openings
-        if let session, key == model.key { await session.shownAgain(); return session }
+        if let session, key == model.key {
+            still(isStill)
+            await session.shownAgain()
+            return session
+        }
         stop()
+        self.isStill = isStill
         let s = await Self.make(model, day: day)
         // (the signs read before, and those read while it hears them: they stay kept until it is the one that is open)
         var told = -Double.infinity
@@ -113,14 +134,20 @@ final class IndoorNavigator {
 
     private func start(_ s: IndoorSession) {
         guard !isResting else { return }
+        let q = Self.queue(s)
+        if !isStill { startMotion(s, q) }
+        if CMAltimeter.isRelativeAltitudeAvailable() { altimeter.startRelativeAltitudeUpdates(to: q, withHandler: Self.onPressure(s)) }
+    }
+    private static func queue(_ s: IndoorSession) -> OperationQueue {
         let q = OperationQueue()
         q.maxConcurrentOperationCount = 1
         q.underlyingQueue = s.queue
-        if motion.isDeviceMotionAvailable {
-            motion.deviceMotionUpdateInterval = 1 / 60
-            motion.startDeviceMotionUpdates(to: q, withHandler: Self.onMotion(s))
-        }
-        if CMAltimeter.isRelativeAltitudeAvailable() { altimeter.startRelativeAltitudeUpdates(to: q, withHandler: Self.onPressure(s)) }
+        return q
+    }
+    private func startMotion(_ s: IndoorSession, _ q: OperationQueue) {
+        guard motion.isDeviceMotionAvailable else { return }
+        motion.deviceMotionUpdateInterval = 1 / 60
+        motion.startDeviceMotionUpdates(to: q, withHandler: Self.onMotion(s))
     }
     // (made outside the main actor: they are called on the session's queue)
     nonisolated private static func onMotion(_ s: IndoorSession) -> CMDeviceMotionHandler {

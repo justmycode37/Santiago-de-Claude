@@ -9,7 +9,7 @@ struct NowHead: View {
     var body: some View {
         let g = guidance
         VStack(alignment: .leading, spacing: 6) {
-            Text(verbatim: g.title)
+            Text(verbatim: g.headline)
                 .font(.largeTitle.bold()).dynamicTypeSize(...DynamicTypeSize.accessibility2)
                 .foregroundStyle(g.isAlarm ? Palette.alert : .primary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -17,6 +17,7 @@ struct NowHead: View {
             if hasWay {
                 WrapLayout(spacing: 8, lineSpacing: 4) {
                     if let m = g.metres { Text(g.isAlarm ? "\(JourneyTimeline.distance(m)) away" : "\(Text(verbatim: JourneyTimeline.distance(m)))").fontWeight(.semibold).monospacedDigit().contentTransition(.numericText()) }
+                    if let t = g.onward { Text(verbatim: t) }
                     if let t = g.second { Text(verbatim: t) }
                     if let line = g.line, !g.isAlarm || g.action == .noTime { LineBadge(line) }
                     if let t = g.section ? g.towardText : g.toward { Text(verbatim: t) }

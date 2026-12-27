@@ -1,6 +1,5 @@
 import Foundation
 import Observation
-import os
 import SwiftProtobuf
 
 /// The stops round you and their departures as they were last read, kept on the device: Now has them in the app's first picture, with their time and never as live,
@@ -26,11 +25,8 @@ nonisolated struct NearbyKept: Codable, Sendable {
     /// Of each stop.
     static let maxDepartures = 48
 
-    /// How many times they were deleted, for each of the places they are kept in.
-    private static let writeLock = OSAllocatedUnfairLock<[ObjectIdentifier: Int]>(initialState: [:])
-
     /// Another one after each `forget`: what was asked for before is not written any more.
-    static func generation(of defaults: UserDefaults = .standard) -> Int { writeLock.withLock { [id = ObjectIdentifier(defaults)] in $0[id] ?? 0 } }
+    @MainActor static func generation(of defaults: UserDefaults = .standard) -> Int { deletions(of: defaults) }
 
     static func read(_ defaults: UserDefaults = .standard) -> NearbyKept? {
         guard let data = defaults.data(forKey: key),
@@ -40,11 +36,10 @@ nonisolated struct NearbyKept: Codable, Sendable {
     }
 
     /// Those to be shown at `now`, in Unix seconds. What is too old, or cannot be read, is deleted.
-    static func current(_ defaults: UserDefaults = .standard, now: Double) -> NearbyKept? {
+    @MainActor static func current(_ defaults: UserDefaults = .standard, now: Double) -> NearbyKept? {
         guard defaults.object(forKey: key) != nil else { return nil }
         if let kept = read(defaults), kept.isValid(at: now) { return kept }
-        nonisolated(unsafe) let defaults = defaults
-        writeLock.withLock { _ in defaults.removeObject(forKey: key) }
+        defaults.removeObject(forKey: key)
         return nil
     }
 
@@ -66,13 +61,16 @@ nonisolated struct NearbyKept: Codable, Sendable {
     }
 
     /// In place of what there was, which goes also where no stop has any departures now. Not once they were deleted since `generation` was asked for.
-    @discardableResult
-    func writeIfCurrent(generation: Int, _ defaults: UserDefaults = .standard) -> Bool {
+    ///
+    /// Made ready wherever it is called, and written on the main thread, always: `UserDefaults` tells SwiftUI of each change there and then, which waits for a lock the main
+    /// thread may hold. Written elsewhere under a lock of its own, which `forget` waited for, both could stand still for ever (as `KeptTrip` did).
+    @concurrent @discardableResult
+    func writeIfCurrent(generation: Int, _ defaults: UserDefaults = .standard) async -> Bool {
         let data = entries.isEmpty ? nil : try? JSONEncoder().encode(self)
         guard entries.isEmpty || data != nil else { return false }
         nonisolated(unsafe) let defaults = defaults
-        return Self.writeLock.withLock { times in
-            guard times[ObjectIdentifier(defaults)] ?? 0 == generation else { return false }
+        return await MainActor.run {
+            guard Self.generation(of: defaults) == generation else { return false }
             if let data { defaults.set(data, forKey: Self.key) } else { defaults.removeObject(forKey: Self.key) }
             return true
         }
@@ -87,11 +85,7 @@ nonisolated struct NearbyKept: Codable, Sendable {
     @MainActor static func deletions(of defaults: UserDefaults = .standard) -> Int { NearbyKeptMemory.shared.deletions[ObjectIdentifier(defaults)] ?? 0 }
 
     @MainActor static func forget(_ defaults: UserDefaults = .standard) {
-        nonisolated(unsafe) let defaults = defaults
-        writeLock.withLock { times in
-            times[ObjectIdentifier(defaults), default: 0] += 1
-            defaults.removeObject(forKey: key)
-        }
+        defaults.removeObject(forKey: key)
         NearbyKeptMemory.shared.bump(ObjectIdentifier(defaults))
     }
 }

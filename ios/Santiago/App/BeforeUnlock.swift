@@ -12,10 +12,13 @@ final class AppParts {
     let now: NowHome
 
     init() {
+        CrashListener.shared.listen()
         app = AppModel()
         live = LiveServices(app: app)
         lastWay = LastWayStore(app: app, search: search, live: live)
         now = NowHome(app: app, search: search)
+        live.tracking.tellOutside = { OutsideJourneys.shared.follow($0) }
+        AppRouter.shared.openFollowed = { [live] in live.openTracking() }
     }
 }
 
@@ -37,6 +40,7 @@ final class BeforeUnlock: NSObject, UNUserNotificationCenterDelegate {
             await TripActivity.endOrphans()
         }
         TripActivityActions.next = { await TripActivity.markOrphans() }
+        TripActivityActions.findWay = { await start.ready().live.findAnotherWay() }
         Task {
             _ = await start.ready()
             // (they had no words and no places to show)

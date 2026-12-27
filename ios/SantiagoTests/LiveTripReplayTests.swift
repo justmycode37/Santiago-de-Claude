@@ -21,7 +21,7 @@ final class LiveTripReplayTests: XCTestCase {
         return [
             T.walk(.access, [at(0, 0), at(300, 0)], dep: start + 60, seconds: 230, to: q),
             T.ride("10", q, r, via: [mid]),
-            T.walk(.transfer, [at(4300, 0), at(4300, 100)], dep: busArr, seconds: 77, from: r, to: s),
+            T.walk(.transfer, [at(4300, 0), at(4300, 100)], dep: busArr, seconds: 125, from: r, to: s),
             T.ride(name, s, z, category: "S", mode: .rail),
             T.walk(.egress, [at(13_300, 100), at(13_300, 300)], dep: leaves + 450, seconds: 154, from: z),
         ]
@@ -71,7 +71,7 @@ final class LiveTripReplayTests: XCTestCase {
         XCTAssertEqual(log.titles, ["Walk to Bern, Zytglogge", "Bern, Zytglogge"])
 
         // aboard, 80 s of it in a tunnel: on with the bus, never back. It loses two minutes more: the train waits for nobody, five
-        // minutes to change, four of them gone, and the walk takes 77 s
+        // minutes to change, four of them gone, and the walk takes 125 s
         bus(late: 120, atEnd: 120, observed: 1)
         var last = 0.0, t = dep
         while t < arr {

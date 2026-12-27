@@ -4,7 +4,7 @@ import XCTest
 @testable import Santiago
 
 /// Off a long train in Zürich HB: the IC 1's line ends in the middle of platform 33, the way through the 3D station starts there and goes
-/// down to platform 43/44 (metres from that point, as the engine and the station's model have them). On purpose not as on the web.
+/// down to platform 43/44 (metres from that point, as the engine and the station's model have them).
 final class LiveArrivalPlatformTests: XCTestCase {
     private typealias T = Town
     private let ARR = Town.noon + 3600
@@ -121,6 +121,50 @@ final class LiveArrivalPlatformTests: XCTestCase {
         let p = along(75), s = (0..<10).map { t.fix(p.e, p.n, ARR - 80 + 3 * Double($0)) }
         XCTAssertFalse(s.contains { $0.off })
         XCTAssertEqual(s.last?.says?.title, "Get off at Zürich HB")
+    }
+
+    /// The next train leaves from the same platform, along it or (`away`) not; `stairs`: from the next one, 20 m aside, by an underpass.
+    private func near(away: Bool = false, stairs: Bool = false) -> Traveller {
+        let p = along(0, side: stairs ? 20 : 10), out = away ? along(0, side: 300) : along(-300, side: 10), across = T.at(p.e, p.n)
+        let bern = T.stop(1, "b", "Bern", T.at(-2000, 800), at: ARR - 120, label: "6"), hb = T.stop(2, "z33", "Zürich HB", T.at(-1, -2), at: ARR, label: "33")
+        let on = T.stop(1, "z34", "Zürich HB", across, at: DEP, label: "34"), end = T.stop(3, "w", "Winterthur", T.at(14_000, 13_500), at: DEP + 1200, label: "5")
+        var walk = T.walk(.transfer, [T.at(-1, -2), across], dep: ARR, seconds: 60, from: hb, to: on)
+        if stairs { (walk.walk.stairsDown, walk.walk.stairsUp) = (20, 20) }
+        var m = Traveller([T.ride("1", bern, hb, category: "IC", mode: .rail, path: Self.track.map { T.at($0.0, $0.1) }, pathAt: [0, 4]), walk,
+                           T.ride("11", on, end, category: "S", mode: .rail, path: [across, T.at(out.e, out.n), T.at(14_000, 13_500)], pathAt: [0, 2])], to: "Winterthur")
+        m.answer = { _ in .refused }
+        return m
+    }
+
+    func testAChangeAtTheSamePlatformIsAtTheNextTrainAlready() throws {
+        for away in [false, true] {
+            for m in [50.0, 150] {
+                var t = near(away: away)
+                arrive(&t, at: m)
+                let p = along(m), stands = (1...20).map { t.fix(p.e, p.n, ARR + 2 * Double($0)) }
+                XCTAssertFalse(stands.contains { $0.off || $0.isOff })
+                XCTAssertEqual(Set(stands.map { $0.says?.title }), ["Platform 34"], "\(m) m, away \(away)")
+                XCTAssertNil(stands.last?.says?.metres)
+                XCTAssertEqual(t.asked.count, 0)
+            }
+        }
+        var t = near(stairs: true)
+        arrive(&t, at: 100)
+        let p = along(100), g = try XCTUnwrap((1...5).map { t.fix(p.e, p.n, ARR + 2 * Double($0)) }.last?.says)
+        XCTAssertEqual(g.title, "Walk to Platform 34", "the next platform, by the stairs: back to them")
+        XCTAssertEqual(g.metres ?? 0, 110, accuracy: 15)
+    }
+
+    func testTheyAreNotAtTheDoorYetAtTheFarEndOfThePlatform() {
+        let bern = T.stop(1, "b", "Bern", T.at(-2000, 800), at: ARR - 120, label: "6"), hb = T.stop(2, "z33", "Zürich HB", T.at(-1, -2), at: ARR, label: "33")
+        var t = Traveller([T.ride("1", bern, hb, category: "IC", mode: .rail, path: Self.track.map { T.at($0.0, $0.1) }, pathAt: [0, 4]),
+                           T.walk(.egress, [T.at(-1, -2), T.at(-1, 18)], dep: ARR, seconds: 20, from: hb)], to: "Home", pin: T.at(-1, 18))
+        t.answer = { _ in .refused }
+        arrive(&t, at: 180)
+        let far = along(180)
+        XCTAssertFalse((1...5).map { t.fix(far.e, far.n, ARR + 3 * Double($0)) }.contains { $0.arrived || $0.off })
+        for m in stride(from: 180.0, through: 0, by: -6) { let p = along(m); t.fix(p.e, p.n, ARR + 20 + (180 - m) / 1.5) }
+        XCTAssertEqual(t.shown.arrived, true)
     }
 
     func testWhereTheTripEndsWithTheTrainTheyHaveArrived() {

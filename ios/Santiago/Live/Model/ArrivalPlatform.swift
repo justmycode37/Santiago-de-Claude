@@ -2,8 +2,8 @@ import CoreLocation
 import Foundation
 
 // Getting off a long train: its line ends at one point of the platform, the walk starts there, and the coach may stand 150 m further along.
-// Whoever is on that platform is on the way (`TripFollower.toPlatform` has the same for the platform a ride leaves from). On purpose not as
-// on the web, which says "Off the route" there.
+// Whoever is on that platform is on the way (`TripFollower.toPlatform` has the same for the platform a ride leaves from), as on the web
+// (src/app/arrival-platform.ts).
 
 nonisolated extension TrackTuning {
     /// So far (km) past the end of its line a train's platform is taken to go on, and so near (km) its axis a walk is still on the platform.
@@ -42,17 +42,21 @@ nonisolated extension TripFollower {
     }
 
     /// They stand on the platform their train has come to, further along than its line or their walk says; nil: they do not, or have been on
-    /// their way from it already. `snap`: on the walk where that is nearest along the platform, once the train is due; nil: there is none yet.
-    func onArrivalPlatform(_ s: TripSnap, _ here: CLLocationCoordinate2D, within tol: Double, now: Double) -> (snap: TripSnap?, d: Double)? {
+    /// their way from it already. `snap`: on the walk where that is nearest along the platform, once the train is due; nil: there is none yet. `isSame`:
+    /// the next train leaves from this platform too, and they are as good as at it (`atStopKm`); `isFlat`: no stairs or lift on the walk.
+    func onArrivalPlatform(_ s: TripSnap, _ here: CLLocationCoordinate2D, within tol: Double, now: Double) -> (snap: TripSnap?, d: Double, isSame: Bool, isFlat: Bool)? {
         let r = trip.steps[s.i].kind == .ride ? s.i : s.i - 1
         // (on the walk already, they do not go back to the train as they come along the platform past the end of its line)
         let isOff = s.i == r && track?.i == r + 1
         guard s.d > 30 || isOff, r >= 0, !leftPlatform.contains(r), let t1 = trip.steps[r].t1, now >= t1 - T.alightS, now <= max(t1, rodeAt[r] ?? 0) + T.alightS,
               let a = arrival(r), let q = a.axis.project(here, from: isOff ? 0 : a.endKm), q.d <= tol else { return nil }
-        guard now >= t1, let part = platformPart(ofWalk: r + 1, a) else { return (nil, q.d) }
+        guard now >= t1, let part = platformPart(ofWalk: r + 1, a) else { return (nil, q.d, false, false) }
         let line = layout.steps[r + 1].line, on = LiveGeo.project(here, onto: Array(line.points[part]), Array(line.cum[part]))!
         let kmIn = part.count > 1 ? on.km : line.cum[part.lowerBound]
-        return (TripSnap(cost: on.d, d: on.d, i: r + 1, kmIn: kmIn, km: layout.km0[r + 1] + kmIn), q.d)
+        let flat = trip.steps[r + 1].parts.map { $0.floors.isEmpty && $0.facts.stairsUp + $0.facts.stairsDown + $0.facts.escalators + $0.facts.lifts == 0 } ?? true
+        let isNextTrain = trip.steps.indices.contains(r + 2) && trip.steps[r + 2].kind == .ride && ride(r + 2).line.mode == .train
+        let same = flat && isNextTrain && part.upperBound == line.points.count && line.lengthKm - kmIn <= T.atStopKm
+        return (TripSnap(cost: on.d, d: on.d, i: r + 1, kmIn: kmIn, km: layout.km0[r + 1] + kmIn), q.d, same, flat)
     }
 
     /// A fix on the way: when they were last on the train, and whether they have left its platform by their walk.

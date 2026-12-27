@@ -7,7 +7,7 @@ final class LandPart: WorldPart, WorldGround {
     let store = LandStore(), picture: GroundPicture
     private weak var world: WorldContext?
     private var tree = LandTree()
-    private var pipeline: (any MTLRenderPipelineState)?
+    private var pipeline: (any MTLRenderPipelineState)?, cut: (any MTLRenderPipelineState)?
     private var source: Int?
     private var uniforms = 0
     private var landGPUVersion: Int?
@@ -64,9 +64,9 @@ final class LandPart: WorldPart, WorldGround {
         async let gpuVersion = LandStore.resolvedGPUVersion()
         async let styleHashes = GroundMaker.resolvedStyleHashes()
         let library = try await gpu.library(GroundShader.source + LandShader.source)
-        async let program = gpu.pipeline(library, "landVertex", "landFragment")
+        async let program = gpu.pipeline(library, "landVertex", "landFragment"), cut = gpu.pipeline(library, "landVertex", "landCut")
         try picture.build(gpu)
-        pipeline = try await program
+        (pipeline, self.cut) = try await (program, cut)
         _ = await indexWarm
         landGPUVersion = await gpuVersion
         picture.configure(styleHashes: await styleHashes)
@@ -141,12 +141,20 @@ final class LandPart: WorldPart, WorldGround {
     func before(_ commands: any MTLCommandBuffer, _ frame: WorldFrame, _ world: WorldContext) { picture.before(commands, frame, world) }
 
     func encode(_ pass: WorldPass, _ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext) {
-        guard pass == .solid, let pipeline, !tree.runs.isEmpty else { return }
+        guard pass == .solid, let pipeline, let cut, !tree.runs.isEmpty else { return }
+        // (first all that is whole, then the few tiles one looks into a station through)
+        for isCut in world.cut == nil ? [false] : [false, true] { runs(e, isCut ? cut : pipeline, frame, world) { isCut == ($0 && world.cut != nil) } }
+    }
+
+    private func runs(_ e: any MTLRenderCommandEncoder, _ pipeline: any MTLRenderPipelineState, _ frame: WorldFrame, _ world: WorldContext, _ isOne: (Bool) -> Bool) {
         e.setRenderPipelineState(pipeline)
         e.setVertexBuffer(world.gpu.ring.buffer, offset: uniforms, index: 2)
         var last = -1
         for r in tree.runs {
             guard let place = store.places[r.place] else { continue }
+            // (its place is told from the eye)
+            let p = tree.places[r.uniform].place, west = Double(p.x) + frame.eye.x, north = Double(p.y) + frame.eye.y
+            guard isOne(world.isCut(SIMD3(west, north - Double(p.w), 0), SIMD3(west + Double(p.z), north, 0))) else { continue }
             if last != r.uniform {
                 last = r.uniform
                 e.setVertexBufferOffset(uniforms + r.uniform * MemoryLayout<LandPlace>.stride, index: 2)

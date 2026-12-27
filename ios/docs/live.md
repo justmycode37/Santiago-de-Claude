@@ -26,9 +26,10 @@ station's from then on; where it has none the engine's walk stands. With a moved
 the model, which may still have to be downloaded, then it has the engine's until the station's way comes; the live times wait for neither.
 A walk rerouted from where they are stays that one, and so does any that has changed since it was asked for.
 
-Whoever gets off a long train further along the platform than its line ends is on the way (`TripFollower.onArrivalPlatform`), on purpose not as on the web, which says "Off the
-route" there: up to 200 m straight on from the line's end, beside it as far as a position may be off a walk (45 m with good GPS), for five minutes or until they have gone down their walk. The engine is
-asked for the way from where they stand; until it answers, or without an answer, the metres along the platform are added to the walk. Trains only. The
+Whoever gets off a long train further along the platform than its line ends is on the way (`TripFollower.onArrivalPlatform`), as on the web
+(`src/app/arrival-platform.ts`): up to 200 m straight on from the line's end, beside it as far as a position may be off a walk (45 m with good GPS), for five minutes or until they have gone down their walk. The engine is
+asked for the way from where they stand; until it answers, or without an answer, the metres along the platform are added to the walk. Where the next train leaves from the same platform (the walk stays on it,
+without stairs, and 50 m of it are left at most) they are at it already, and nothing is asked. Trains only. The
 platform's own length is not known: the known edges are single points.
 
 ## On the screen
@@ -77,6 +78,11 @@ Awake is not busy: out of sight and before its last half an hour, the trip is lo
 **The screen** stays on from five minutes before the start, while they walk, wait, change and are soon to get off (`keepsScreenOn`). On a ride with more than three minutes to go the phone locks as
 it always does; in Low Power Mode also while they wait.
 
+**On another vehicle of the planned line** (`RideWatch`, the rules of [journeys.md](../../docs/journeys.md), "Another vehicle than planned") that stops at the same stops from where they board to where
+they get off, the ride goes by that one's own times and platforms from then on (`JourneyRide.on`, `JourneyTimeline.ride(_:with:at:)`): arrival, step rows, alarm, Live Activity, widgets, "Replan" and
+what is kept for after the app was ended. It is not asked, only said once. Its trip was asked for to tell the vehicle, and takes the planned one's place in the live times. With a change to come the way
+on from it is planned once, and offered where it arrives at least a minute earlier. Until the vehicle is told for sure, and out of sight, where no vehicles are asked for, the planned times stay.
+
 **The network** comes and goes in tunnels (`NetworkWatch`). "Offline" is said after 10 s without one. Once it is back the live times are asked for at once, at least 5 s after the last time;
 what is under way then is waited for.
 
@@ -105,6 +111,7 @@ In the background the app gets time only through location updates, so whatever h
 - **Get off at the next stop**: two minutes before each arrival (on a shorter ride as it leaves), booked when following starts and moved by live times and GPS. It comes even
   if the app is ended. Once it has come and the arrival is then at least five minutes later than it said (a train that stands on open track), it is booked again, and says the new time.
   The others need no such thing: a change is said again whenever it changes, and after "Time to leave" they are on their way. GPS brings it forward only once the stop is less than five minutes away: on a nonstop train it is the next stop all along.
+  Less than that by the planned time, or by the share still to go of the way from the stop before (`TripFollower.isClose`): on an earlier vehicle than the planned one the stop comes long before its time.
   With the app on screen the app says it itself, by where they are, and the alarm is silent. If it has not by the alarm's time (no position in a tunnel, Low Power Mode, "Vibrate before your stop" off, or
   the app was ended and its question not answered yet) **the alarm is heard over the app**, and no buzz follows for the same stop. Where notifications are off the app buzzes at that time.
 - **Platform changed, ride cancelled, stop skipped, ride missed**: found out from the live times (every 30 s), a missed ride by the clock and their place alone, while following, so only as long as iOS
@@ -143,7 +150,9 @@ then its time stays. Vias that are behind are not listed; they go from the trip 
 want beside others, they are asked "Have you been to …?": the engine plans nothing through it from so near. Without a way on the journey stays as it was, with its vias, on the timetable page too. The list closes when another way is found while it is open.
 A journey from on board starts at the stop passed last (`boarded`): kept, saved and shared it is found again from there, while the page still says where the trip
 began. Whatever is planned meanwhile, the trip under way is shared with its own ends (`JourneyStore.share(_:of:)`). What was said of the stop to get off at is not said again where that stop is the same (`TripFeel.goOn`).
-Spots on the map cannot be picked here: a tap there is for the trip on the timetable.
+Where the engine plans by any place, a spot on the map can be the next one: "Pick a spot on the map" (`MapPick.underWay`: the guide makes way for the tap and comes back, what was changed in the list
+goes with it), or "Via here" on a dropped pin's card (`TrackingStore.goVia`). With another trip planned right under that card it is a stop of that one.
+"Start" on another journey asks first, on that journey's page, whether the one under way is to end (`TrackingStore.open`, `EndFollowing`); not once they have arrived.
 
 They are time-sensitive with sound; buttons: Start, 5 more minutes, Find another way. Permission is asked when the first one is wanted.
 **Cannot be promised**: a change that comes up while the app does not run (before following starts, no reception, ended by the traveller); an alarm
@@ -152,10 +161,36 @@ Notifications capability; without it they are ordinary notifications. Settings: 
 
 ## The Live Activity
 
-`TripNow` is all the activity gets. **The app writes every word**, in its own language, so the extension needs neither the texts nor an App
-Group. Clocks and the bar run by themselves (`Text(timerInterval:)`, `ProgressView(timerInterval:)`). What is said goes out at once,
-distances every 5 s at most, and after 4 minutes without an update it says that it is old. Its buttons are `LiveActivityIntent`s that run in the app
-(`TripActivityActions`): **Next** shows the step after for 15 s, **End** ends following. iOS ends an activity after 8 hours, and lets a new one start only
+`TripNow` is all the activity gets. **The app writes every word** (`TripNowMaker`), in its own language, so the extension needs neither the texts nor an App
+Group; what it looks like is in `SantiagoShared/Views/TripViews.swift`, where the app can show it too.
+
+Two questions have the same two places in every state, as large as each other: **where** (on the left: the platform's sign, or the stop to get off at) and **how long
+until then** (on the right). Over them stands what to do, and what the time below is of ("Leaves 07:53": without its word, 7 min beside "Walk 350 m" is how long they walk). Under them
+is the line, or what comes "Then", and at the foot the trip as the line `JourneyPill` has, with the traveller on it, and the arrival. So:
+
+| State | Where | How long until |
+|---|---|---|
+| Before the trip | the stop to walk to | it is time to leave |
+| On the way to a ride, a change | the platform, with its level if it is not at street level; from far away the stop | it leaves |
+| Too little time | the same | the clock is orange, and red once it is too late |
+| On board | the stop to get off at; under it the next line and its platform, near the stop "11 → 41/42" | it is there |
+| Get off now (the last two minutes, when the alarm rings) | the same; its sign stands on petrol and the clock is petrol, as in the small island | |
+| Missed, cancelled, no time to change | red: what it is, and a button to find another way (`FindWayIntent` opens the app and plans) | – |
+| No news for 4 minutes | the same, with "As of 20:29" | grey; it runs on, but they stay where they were on the line |
+| Arrived | the place | – |
+
+- An hour and more before, the clock is the time itself, then "24 min", in the last five minutes "4:12" (`TripNow.left`): "24:10" beside "21:14" would be read as a time of day.
+  It runs by itself. The system has no clock of minutes that is short enough, so this is the one of minutes and seconds with its seconds cut away (`MinutesClock`). In the extension a clock that runs takes all the width
+  there is, and with `fixedSize` so much that the card is empty: it lies on digits nobody sees, which give it its width (`RunningClock`).
+- What has no room goes by what it means, from the end (`TripNow.shorter`): level, then time; "11 →" before either. A long name gets smaller, then has two lines. Nothing ends in "…".
+- The card is the opened island: solid black with the island's colours and margins, by day too, in StandBy and on a display that is always on. (On glass the grey words are lost on a bright photo. It paints the black itself: iOS lets the wallpaper
+  through `activityBackgroundTint`. How round it is iOS decides: behind a rounder shape of our own its glass shows in the corners, and nothing hides that.)
+- In the island: the platform, on board the vehicle's sign, and the clock; before the trip the time to leave, and where it no longer works the line.
+- What is said goes out at once, distances every 5 s at most, the place on the line in steps of a fiftieth of the trip (every 20 s to 2 min, `ActivityPace`).
+- At most 160 points high (iOS cuts the rest), so text grows up to `xLarge` only.
+
+Its buttons are `LiveActivityIntent`s that run in the app (`TripActivityActions`): **Next** (the arrow) shows the step after for 15 s, its platform only outlined. **End** stands beside it
+during that look ahead, where nobody touches it by chance. iOS ends an activity after 8 hours, and lets a new one start only
 with the app on screen. It is asked for away from the main thread, for iOS may take seconds to refuse; after a refusal (or with Live Activities switched off in Settings) it is
 asked again after 10 s, then 20 s and so on up to 10 minutes, and at once when the app comes to the front or a new journey begins (`ActivityAsks`).
 One that iOS has ended is replaced at the next look with the app on screen, also where nothing has changed since.
@@ -173,18 +208,28 @@ does not have it, the camera glides after where its times put it. From far away 
 `dev.sh shot vehicle-trace out.png --wait 45 -- -santiago.trace /path/file.csv` follows a real train while its card goes down and up, and writes where
 it and the ground are in each frame; `node ios/scripts/vehicle-trace.mjs file.csv` says how much that jumps.
 
+## Uphill or downhill
+
+In the first 12 m of a walk that begins steeply, at a good position, the sheet says "Walk uphill" or "Walk downhill" in place of where to, which comes second (`WalkCues.hill`, the web's rule and numbers: src/walk-start.ts).
+It takes the land and the map tile the 3D map has loaded for its picture (`WorldMap.hill`): nothing is asked of the network for it, and without them nothing is said. The land has to be there from level 16 on, and the tile, some 5 to 10
+seconds after the map has come to the place. The streets are looked at as well: at a crossing, a bridge or a stairway nothing is said, nor within 42 m of the tile's edge.
+
+Measured on 27 December 2026 on 720 starts along known streets in Bern, Lausanne, St. Gallen and Zürich, against swisstopo's profile service: never a wrong word, and one at 10 of the 116
+steep starts (8 % and more over 30 m).
+
 ## Unlike the web
 
 - "Get off" comes again where the train is much later than it said; on the web it comes once.
 - The screen may go off on a long ride and until five minutes before the start; on the web it stays on, from half an hour before, as nothing goes on there without it.
-- The buzz for "get off" waits until the stop is less than five minutes away; the web buzzes as soon as it is the next one, on a nonstop train at its departure.
+- Without a position "get off" comes two minutes before the arrival; on the web five.
 - After the app was ended on the way the journey is offered again; on the web the tab has to stay open.
 - The blue dot stays where GPS has it (`Map/WhereYouAre`); the web puts it on the way.
-- "Walk uphill/downhill" at the start of a walk is missing: the web reads it from the terrain and street tiles its map has loaded; the map here (`docs/map.md`) gives no heights.
+- "Walk uphill", "Walk downhill" (below) is said in the app only, not on the lock screen, and not where the map started in 2D: there is no land then.
 - The floor in a station ([docs/indoor-positioning.md](../../docs/indoor-positioning.md)) is not followed; the web does not show it either.
 
 ## Looking at it
 
 `scripts/dev.sh shot <scene> out.png --wait 16`: `tracking-walk`, `-wait`, `-ride`, `-alight`, `-change`, `-missed`, `-arrived`, `-half`, `-steps`,
-`-timetable`, `-via`, `-vias`, `-offer`, `-resume`, `-gone`, `-elsewhere`, `strip-trip` (`:map`, `:explore`, `:walk`, `:missed`), `vehicle`, `vehicle-full`, `vehicle-trace`, `line`, `onboard`, `onboard-ask`, `onboard-chosen`. They plan a real journey and travel it with made-up fixes.
-The Live Activity's states are previews in `TripLiveActivity.swift`. `LiveTripReplayTests` travels a whole journey with a delay, a missed change and a tunnel.
+`-timetable`, `-start-other`, `-pin`, `-pick-on-map`, `-via`, `-vias`, `-offer`, `-resume`, `-gone`, `-elsewhere`, `strip-trip` (`:map`, `:explore`, `:walk`, `:missed`), `vehicle`, `vehicle-full`, `vehicle-trace`, `line`, `onboard`, `onboard-ask`, `onboard-chosen`. They plan a real journey and travel it with made-up fixes.
+The Live Activity: `outside-trip:0` … `:3` shows all of its states as made-up cards, `outside-activity:<state>` starts a real one (states: `TripSample`), and `LiveActivityLookTests` photographs that one in
+the island and on the Lock Screen (`TEST_RUNNER_TRIP_STATES=ride,now:dark:de scripts/dev.sh test …`). **Look at the real one after every change**: the extension draws some things otherwise than the app. `LiveTripReplayTests` travels a whole journey with a delay, a missed change and a tunnel.

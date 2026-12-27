@@ -12,6 +12,7 @@ final class GridPart: WorldPart, WorldGround {
     let heights: WorldHeights
     var isThere: Bool { true }
     var pictures = GroundPictures.all, isAtWork = false
+    var hasPost = true
 
     init(_ middle: CLLocationCoordinate2D, height: Double = 0, heights: (@Sendable (CLLocationCoordinate2D) -> Double?)? = nil) {
         (self.middle, level, self.heights) = (LocalFrame(middle), height, WorldHeights(heights ?? { _ in height }))
@@ -38,6 +39,7 @@ final class GridPart: WorldPart, WorldGround {
         e.setVertexBytes(&place, length: MemoryLayout<WorldPlace>.stride, index: 2)
         e.setRenderPipelineState(plane)
         e.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+        guard hasPost else { return }
         e.setRenderPipelineState(post)
         e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 36)
     }

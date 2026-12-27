@@ -2043,4 +2043,31 @@ final class JourneyStoreTests: XCTestCase {
         XCTAssertEqual(link?.url.absoluteString, "https://kante.omniroute.app/s/Ab3dE6fG9h")
         XCTAssertEqual(link?.text.hasPrefix("Home to Work: 12:07 – 13:06 · IC 8"), true, link?.text ?? "")
     }
+
+    /// "Last connection" in the time sheet.
+    func testTheLastConnectionOfAnEvening() async throws {
+        XCTAssertTrue(store.hasLastConnection)
+        let minute = Int(try XCTUnwrap(SwissTime.moment(date: "2026-12-09", time: "00:31")).timeIntervalSince1970) / 60 - Int(Fx.noon) / 60
+        var night = Fx.direct("last", dep: minute)
+        night.dep = Fx.at(minute - 3, 40)
+        engine.plan = { _ in .with { $0.journeys = [Fx.direct("early", dep: 60), night] } }
+        let last = try await store.lastDeparture(on: "2026-12-08")
+        XCTAssertEqual(last.map(SwissTime.date), "2026-12-09", "the evening goes on past midnight")
+        XCTAssertEqual(last, Date(kante: Fx.at(minute - 3)), "to the minute, as the wheels have it")
+        let asked = try XCTUnwrap(engine.plans.last)
+        XCTAssertTrue(asked.arriveBy)
+        XCTAssertEqual(asked.to.pos.coordinate.latitude, zurich.coordinate.latitude, accuracy: 0.001)
+
+        engine.plan = { _ in throw KanteError(reason: .refused, code: 5) }
+        let none = try await store.lastDeparture(on: "2026-12-08")
+        XCTAssertNil(none)
+        engine.plan = { _ in throw KanteError(reason: .down) }
+        do { _ = try await store.lastDeparture(on: "2026-12-08"); XCTFail("not said") } catch {}
+
+        store.vias = [JourneyVia(place: JourneyEnd(bern), stayS: 0)]
+        XCTAssertFalse(store.hasLastConnection, "with a stop on the way it is not looked for")
+        store.vias = []
+        app.to = nil
+        XCTAssertFalse(store.hasLastConnection)
+    }
 }

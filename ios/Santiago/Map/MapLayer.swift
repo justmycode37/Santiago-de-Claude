@@ -36,6 +36,8 @@ protocol MapLayer: AnyObject {
     func themeChanged(_ theme: MapTheme)
     /// A tap on a marker (`MapMarker.rank`) or shape (`MapShape.rank`) of this layer.
     func tapped(_ id: String, at coordinate: CLLocationCoordinate2D)
+    /// A marker of this layer (`MapMarker.isMovable`) was let go at another place. False: it goes back to where it was.
+    func moved(_ id: String, to coordinate: CLLocationCoordinate2D) -> Bool
     /// What a layer that draws in its own way has near a tap (markers and shapes are found by themselves).
     func hits(at point: CGPoint) -> [MapHit<String>]
 }
@@ -49,6 +51,7 @@ extension MapLayer {
     func drivesChanged() {}
     func themeChanged(_ theme: MapTheme) {}
     func tapped(_ id: String, at coordinate: CLLocationCoordinate2D) {}
+    func moved(_ id: String, to coordinate: CLLocationCoordinate2D) -> Bool { false }
 }
 
 /// A layer's own part of the map: it says which markers and shapes there are, and the surface works out what changed.

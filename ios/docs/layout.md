@@ -24,7 +24,8 @@ Not another maps app and not another timetable form: the app **answers first**. 
   what scrolls it is the system's own soft scroll edge (`softEdges()`), by the height of what is in the `safeAreaBar`s; it needs something in them, so room kept free is a
   `BarRoom`, never `Color.clear`. At the foot of Now, Explore and what is opened from them that lets large words through among the tabs, only paler: there it is `EdgeBlur` too
   (`blurredFoot`), a strong blur, full from the strip's lower edge on, with less of the page's colour over photos (`EdgeReach.overPhotos`), so that they keep theirs.
-  An opened screen with buttons at its foot gives them to `footBar`, not to a `safeAreaBar`: there the same one blur begins behind the buttons, between them and what scrolls.
+  An opened screen with buttons at its foot gives them to `footBar`, not to a `safeAreaBar`: there, and in the sheet over the map, the same one blur begins behind the buttons, between them and what scrolls
+  (over the bar's room and under the bar: what lies under a `safeAreaBar` is not blurred, only paler). While the search is open it lies behind its field and down to the keyboard (`blurredField`).
   Over the map, where nothing scrolls, `EdgeBlur` draws the same, shorter still (`EdgeReach`),
   with a little grain under the colour, so that the few shades between the map and the page make no bands. In a card over the map nothing of what scrolls is seen behind the head,
   nor behind "Show full journey" at the foot (`cardEdges`): large words would stand in others there. It ends within the head's own lower edge.
@@ -82,7 +83,9 @@ page's solid colour is there instead.
 - At the bottom, floating: **New trip** (the one filled capsule) and on one piece of glass search, light or dark, settings (a clear gear)
 
 The switch shows what a tap switches **to**: a sun while the app is dark, a moon while it is light. The symbol turns into the other, the whole app fades over and the menu
-stays open. It only changes the setting; `WindowLook` puts that on the window, whoever changed it. Held: Light, Dark, Same as the iPhone. VoiceOver: "Switch to light", "Switch to dark".
+stays open. It only changes the setting; `WindowLook` puts that on the window, whoever changed it. Held: Light, Dark, Same as the iPhone. VoiceOver: "Switch to light", "Switch to dark". In the background the look is held:
+iOS takes the app switcher's pictures there in light and in dark, and every page would be laid out anew for them on the main thread (with a trip followed 2.9 s of work, held 1.7 s,
+measured in the simulator). Should the iPhone change its look meanwhile, the app has it as soon as it is opened.
 
 A tap beside it, a swipe back or choosing something closes it. VoiceOver: a page of its own with "Close"; Reduce Motion: it fades; Reduce Transparency: a plain ground.
 Right to left everything is mirrored, the swipe too.
