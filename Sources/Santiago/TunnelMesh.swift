@@ -7,8 +7,6 @@ import simd
 ///
 /// Known are the place, the height, the direction and how wide the way is, and how high the land stands behind the front (`TunnelFile`). The rest is as plain as that: a wall with a
 /// coping, a round opening or a box, a tube one looks into until it is dark.
-nonisolated(unsafe) var countsTubes = false
-nonisolated(unsafe) var overTubes = Set<Int>()
 nonisolated struct TunnelMesh {
     /// 16 bytes; `TunnelShader` has the same.
     struct Vertex: BitwiseCopyable, Sendable {
@@ -152,7 +150,6 @@ nonisolated struct TunnelMesh {
             // (as deep as the front's wall right beside it, and as much more as it stands further in, or one would look through below it)
             let floor = m.line[0].z, ends = [max(-f.left, m.middle - m.half - 3), min(f.rightEnd, m.middle + m.half + 3)]
             let under = ends.flatMap { feet(i, f.right * m.middle, f.right * $0, floor: SIMD2(floor, floor)) }, low = under.filter(\.isUsual).map { min($0.low.x, $0.low.y) }.min() ?? floor - Self.foot
-            if countsTubes, !under.allSatisfy(\.isUsual) { overTubes.insert(i) }
             tube(m, i, Array(file.tracks[m.hole.tracks]), foot: floor - low + Self.end)
             if m.isFree { shell(m) }
         }
