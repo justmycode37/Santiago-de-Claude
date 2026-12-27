@@ -101,7 +101,7 @@ import Testing
         t.add(Self.train(3, east: 0, north: 100, sea: 0))
         #expect(t.order(from: .zero, beyond: 500) { _, _ in } == 4 && t.order(from: .zero, beyond: 50) { _, _ in } == 7 && t.order(from: .zero, beyond: 2000) { _, _ in } == 0)
         // (all of a big station twice, at its roughest)
-        #expect(TrafficShader.triangles(TrafficShader.round) == 78 && 2 * 1500 * TrafficShader.triangles(TrafficShader.rough) <= Budget.triangles.vehicles)
+        #expect(TrafficShader.triangles(TrafficShader.round) == 78 && 1500 * (TrafficShader.triangles(TrafficShader.rough) + 14) <= Budget.triangles.vehicles)
     }
 
     /// The shader reads what Swift writes.
@@ -123,12 +123,12 @@ import Testing
 
     private static func saturation(_ c: SIMD3<Double>) -> Double { c.max() - c.min() }
 
-    /// A post stands before a train: there the train is seen, but pale, and no stronger where two lie behind each other. Beside it, it has its line's colour, and nothing shines
+    /// A post stands before a train: there the same train is seen, half of it, and no stronger where two lie behind each other. Beside it, it is all there, and nothing shines
     /// through between two coaches.
     @MainActor @Test(arguments: [false, true]) func behindAHouseItIsPale(isDark: Bool) async throws {
-        let part = TrafficPart(), traffic = Traffic()
+        let part = TrafficPart(), traffic = Traffic(), land = GridPart(Self.bern, height: 540)
         let made = await WorldPicture(feed: TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "no-world"))) {
-            $0.add(GridPart(Self.bern, height: 540))
+            $0.add(land)
             $0.add(part)
         }
         let p = try #require(made), camera = p.camera(Self.bern.latitude, Self.bern.longitude, 18, 60)
@@ -150,14 +150,17 @@ import Testing
         await look([Self.train(4, east: -51.8, north: 12, sea: 540)])
         let hidden = try colour(0, 12, 1), open = try colour(-20, 10.4, 1)
         #expect(Self.saturation(open) > 0.5 && simd_distance(open, ground) > 0.2)
-        // (half of the pixel is the post's, which is red itself)
-        let pale = Self.saturation(2 * hidden - post)
-        #expect(simd_distance(hidden, post) > 0.03 && pale < 0.3 * Self.saturation(open), "\(post) \(hidden) \(open)")
+        // half of the pixel is the post's, and the other half the train as it is there without the post
+        land.hasPost = false
+        await look([Self.train(4, east: -51.8, north: 12, sea: 540)])
+        let free = try colour(0, 12, 1)
+        land.hasPost = true
+        #expect(simd_distance(hidden, post) > 0.03 && simd_distance(2 * hidden - post, free) < 0.03, "\(post) \(hidden) \(free)")
         // where two coaches meet there is a joint, and no ground
         #expect(Self.saturation(try colour(-26.3, 10.4, 1)) > 0.25)
         await look([Self.train(4, east: -51.8, north: 12, sea: 540), Self.train(4, east: -51.8, north: 12.5, sea: 540), Self.train(4, east: -51.8, north: 13, sea: 540)])
         #expect(simd_distance(try colour(0, 12, 1), hidden) < 0.06)
-        // one that is only half there in the open (not heard of) is as strong as the others behind something; with Increase Contrast all are stronger
+        // one that is only half there in the open (not heard of) is as strong as the others behind something, and nowhere stronger than in the open; with Increase Contrast the others are
         await look([Self.train(4, east: -51.8, north: 12, sea: 540, there: 0.5, flags: Traffic.Coach.faded)])
         let (halfHidden, half) = (try colour(0, 12, 1), try colour(-20, 10.4, 1))
         #expect(simd_distance(halfHidden, hidden) < 0.02 && simd_distance(half, open) > 0.1)
@@ -166,7 +169,7 @@ import Testing
         let strong = try colour(0, 12, 1)
         #expect(simd_distance(strong, post) > 1.2 * simd_distance(hidden, post))
         await look([Self.train(4, east: -51.8, north: 12, sea: 540, there: 0.5, flags: Traffic.Coach.faded)])
-        #expect(simd_distance(try colour(0, 12, 1), strong) < 0.02)
+        #expect(simd_distance(try colour(0, 12, 1), hidden) < 0.02)
         // (one that steps back from another is as faint as in the open)
         await look([Self.train(4, east: -51.8, north: 12, sea: 540, there: 0.25, flags: Traffic.Coach.aside)])
         #expect(simd_distance(try colour(0, 12, 1), post) < 0.6 * simd_distance(hidden, post))
@@ -219,7 +222,7 @@ import Testing
         }
         let live = try await colours(isLive: true), planned = try await colours(isLive: false), unheard = try await colours(isLive: true, isStale: true)
         #expect(simd_distance(planned.open, live.open) < 0.02 && simd_distance(planned.hidden, live.hidden) < 0.02, "\(planned) \(live)")
-        #expect(Self.saturation(planned.open) > 0.5 && simd_distance(planned.open, planned.hidden) > 0.2, "\(planned)")
+        #expect(Self.saturation(planned.open) > 0.5 && simd_distance(planned.open, planned.hidden) > 0.12, "\(planned)")
         // (while nothing is heard of any they fade, before they go)
         #expect(simd_distance(unheard.open, live.open) > 0.1 && simd_distance(unheard.hidden, live.hidden) < 0.02)
     }
@@ -406,7 +409,7 @@ import Testing
             s.picture.renderer.context.look.strong = false
             if let folder = ProcessInfo.processInfo.environment["WORLD_PICTURES"] { s.picture.write("\(folder)/traffic-roof-\(gains.count).png") }
         }
-        // (red in the open has more than 0.6)
-        #expect(gains.sorted()[2] > 0.01 && gains.sorted()[4] < 0.13 && strong.sorted()[4] < 0.2, "\(gains) \(strong)")
+        // (red in the open has more than 0.6: half of that, and three quarters)
+        #expect(gains.sorted()[2] > 0.15 && gains.sorted()[4] < 0.45 && strong.sorted()[2] > gains.sorted()[2] + 0.08 && strong.sorted()[4] < 0.65, "\(gains) \(strong)")
     }
 }

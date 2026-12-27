@@ -406,7 +406,7 @@ nonisolated struct LandMesh: Sendable {
         guard head.count == 4, parts.count == 17, head.allSatisfy(\.isFinite), (0...1e7).contains(head[2]), (0...1e8).contains(head[3]) else { return nil }
         (low, range, points, quays) = (head[0], head[1], blob.array(2, as: Point.self), blob.array(4, as: UInt32.self))
         let n = points.count, count = Int(head[3])
-        // Whole triangles, the parts one after the other from the first corner on, and behind what is not drawn the skirt. (`LandCut` goes by that, and by none of the surface's points being beside the tile or one of the skirt's.)
+        // Whole triangles, the parts one after the other from the first corner on, and behind what is not drawn the skirt. (`LandCut` goes by that, and by none of the surface's points being beside the tile or one of the skirt's. It reads the points a triangle names without asking again: whoever loosens a check here lets it read beside them.)
         var at = 0
         for p in parts[..<16] {
             guard Int(p.first) == at, p.count % 3 == 0, [p.west, p.north, p.east, p.south].allSatisfy({ (0...Self.full).contains($0) }) else { return nil }
