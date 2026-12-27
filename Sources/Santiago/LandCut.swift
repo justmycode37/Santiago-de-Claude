@@ -122,6 +122,22 @@ nonisolated struct LandCut: Sendable {
             return [0.5, 1, 1.5, 2, 2.5].contains { back in near.contains { $0.holds(p - foot.out * back) } }
         }
     }
+    /// A wall that is drawn: its two ends on Mercator's square, and how high its top is there.
+    struct Wall { let from: SIMD2<Double>, to: SIMD2<Double>, top: SIMD2<Double> }
+    /// Whether no other wall stands behind it that is lower than the earth may be there.
+    func isFree(of walls: [Wall]) -> Bool {
+        guard let foot, let back = foot.back else { return true }
+        let long = simd_distance(foot.from, foot.to) / metre, way = (foot.to - foot.from) / (long * metre), away = -foot.out / metre
+        return !walls.contains { w in
+            let n = max(1, Int(simd_distance(w.from, w.to) / metre * 4)), a = (w.from - foot.from) / metre, step = (w.to - w.from) / (metre * Double(n))
+            return (0...n).contains { i in
+                let p = a + step * Double(i), along = simd_dot(p, way), behind = simd_dot(p, away)
+                // (half as thick as a wall is further)
+                guard along > -0.4, along < long + 0.4, behind > -0.1, behind < Self.far + 0.4 else { return false }
+                return back.most(max(0, min(long, along)), max(0, min(Self.far, behind)), long) > w.top.x + (w.top.y - w.top.x) * Double(i) / Double(n) - 0.1
+            }
+        }
+    }
     /// The same without the earth behind the wall.
     var withoutBack: LandCut {
         var c = self
