@@ -4,14 +4,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { BoardDeparture } from '../src/engine-departures.ts';
-import { SAVED_JOURNEYS, SAVED_PLACES, type SavedPlace } from '../src/saved-places.ts';
+import { SAVED_PLACES, type SavedPlace } from '../src/saved-places.ts';
 import { SEARCH_HISTORY, type HistoryEntry, type HistoryItem, type HistoryPlace } from '../src/search-history.ts';
 import {
   LOOK_REST_S, LOOK_S, boardNext, boardShown, cleanAnswers, hereLook, hereNote, isDue, isGoodFix, isWalk, keyMeans, knownOf, lastWaySays, minutesTo, nextOption, nextTick, otherDay, questions, shownOf, stillGood,
   type Answer, type Fix, type NearbyBoard, type NowOption, type Place,
 } from '../src/shell/now-rules.ts';
 import { swipeBegins, swipeRules } from '../src/shell/now-swipe.ts';
-import { NOW_PINS, PINS_KEY, keepingOrder, pinList, takeAway, target, targets, type NowPin, type NowRoute, type NowTarget } from '../src/shell/now-targets.ts';
+import { NOW_PINS, PINS_KEY, keepingOrder, pinList, takeAway, target, targets, type NowPin, type NowTarget } from '../src/shell/now-targets.ts';
 import { useBackend } from '../src/store.ts';
 import { ROOT, SRC_URL, assert, deepEq, eq, finish, group, memStorage, test, testAsync, withMocks } from './test-util.mts';
 
@@ -22,8 +22,8 @@ const SAVED: SavedPlace[] = [{ id: 'h', role: 'home', p: home, t: 1 }, { id: 'w'
 const entry = (id: string, item: HistoryItem, uses: number, hoursAgo = 1): HistoryEntry => ({ ...item, id, t: now - hoursAgo * 3_600_000, s: uses });
 const at = (p: HistoryPlace): HistoryItem => ({ k: 'p', p });
 const pinOf = (t: NowTarget): NowPin => ({ kind: t.kind, ...(t.kind === 'route' && { p: t.to }) });
-const cards = ({ pins = [], saved = SAVED, journeys = [], history = [], from = bern, hour = 9 }: { pins?: NowTarget[]; saved?: SavedPlace[]; journeys?: NowRoute[]; history?: HistoryEntry[]; from?: LngLat; hour?: number } = {}) =>
-  targets({ pins: pins.map(pinOf), saved, journeys, history, here: from, hour, now, hourOf: (t) => (((9 - Math.floor((now - t) / 3_600_000)) % 24) + 24) % 24 });
+const cards = ({ pins = [], saved = SAVED, taken, history = [], from = bern, hour = 9 }: { pins?: NowTarget[]; saved?: SavedPlace[]; taken?: (p: HistoryPlace) => boolean; history?: HistoryEntry[]; from?: LngLat; hour?: number } = {}) =>
+  targets({ pins: pins.map(pinOf), saved, taken, history, here: from, hour, now, hourOf: (t) => (((9 - Math.floor((now - t) / 3_600_000)) % 24) + 24) % 24 });
 const ids = (l: readonly NowTarget[]) => l.map((t) => t.id), kinds = (l: readonly NowTarget[]) => l.map((t) => t.kind);
 const route = (p: HistoryPlace) => target('route', { of: 'history', id: '1' }, p), homeCard = target('home', { of: 'place', id: 'h' }, home);
 
@@ -33,11 +33,13 @@ test('work first in the morning, home first later; none for where you are, not a
   deepEq(kinds(cards({ from: work.ll })), ['home']);
   deepEq(kinds(cards({ from: work.ll, history: [entry('1', at(work), 9)] })), ['home']);
 });
-test('saved journeys, then what is searched most; at the end of a route the way back', () => {
-  const t = cards({ journeys: [{ id: 's', from: here, to: zurich }], history: [entry('1', at(thun), 5), entry('2', at(zurich), 9)] });
-  deepEq(ids(t), ['work', 'home', 'route:st:Zürich HB', 'route:st:Thun']);
-  deepEq([t[2].source, t[3].source], [{ of: 'journey', id: 's' }, { of: 'history', id: '1' }]);
-  deepEq(cards({ saved: [], journeys: [{ id: 's', from: here, to: zurich }], from: zurich.ll }).map((c) => c.to.title), ['Bern']);
+test('what is searched most; at the end of a route the way back; none for where a saved journey goes, but Home, Work and what is pinned stay', () => {
+  const history = [entry('1', at(thun), 5), entry('2', { k: 'j', from: here, to: zurich }, 9)], taken = (p: HistoryPlace) => p.title === zurich.title;
+  deepEq(ids(cards({ history })), ['work', 'home', 'route:st:Zürich HB', 'route:st:Thun']);
+  deepEq(cards({ saved: [], history: [history[1]], from: zurich.ll }).map((c) => c.to.title), ['Bern']);
+  deepEq(ids(cards({ history, taken })), ['work', 'home', 'route:st:Thun']);
+  deepEq(ids(cards({ history, taken, pins: [route(zurich)] })), ['route:st:Zürich HB', 'work', 'home', 'route:st:Thun']);
+  deepEq(ids(cards({ taken: () => true })), ['work', 'home']);
 });
 test('once is not usual, a category is no place, and a route of this time of day goes first', () => {
   eq(cards({ saved: [], history: [entry('1', at(thun), 1), entry('2', { k: 'c', key: 'restaurants', label: 'Restaurants' }, 9)] }).length, 0);
@@ -72,9 +74,9 @@ test('none where you are; a pinned place that is Home by now is Home\'s; a pin m
   deepEq(ids(keepingOrder(cards({ hour: 11 }), cards({ pins: [homeCard], hour: 11 }))), ['home', 'work']);
 });
 test('pinned it is the same card, though a pin keeps fewer places after the point', () => {
-  const journeys = [{ id: 's', from: here, to: { title: 'Weg 1', sub: '', kind: 'address', origin: 'address', ll: [7.6000451, 46.7000499] } as HistoryPlace }], [was] = cards({ saved: [], journeys });
-  const [pinned] = cards({ pins: [was], saved: [], journeys });
-  deepEq([pinned.pinned, pinned.id, pinned.source], [true, was.id, { of: 'journey', id: 's' }]);
+  const history = [entry('1', at({ title: 'Weg 1', sub: '', kind: 'address', origin: 'address', ll: [7.6000451, 46.7000499] }), 5)], [was] = cards({ saved: [], history });
+  const [pinned] = cards({ pins: [was], saved: [], history });
+  deepEq([pinned.pinned, pinned.id, pinned.source], [true, was.id, { of: 'history', id: '1' }]);
 });
 const stored = (fn: (s: ReturnType<typeof memStorage>) => void) => { const s = memStorage(); useBackend(s); try { fn(s); } finally { useBackend(null); } };
 test('kept in their order, the last one first; Undo puts one back in its place, and once', () => stored((s) => {
@@ -97,21 +99,21 @@ test('kept in their order, the last one first; Undo puts one back in its place, 
 }));
 test('Remove takes away what a card was made of, and Undo brings it back', () => stored(() => {
   SAVED_PLACES.KEY.set(SAVED);
-  const back = takeAway(homeCard, now);
+  const back = takeAway(homeCard);
   deepEq(SAVED_PLACES.list().map((e) => e.id), ['w', 'f']);
   eq(back(), true);
   deepEq(SAVED_PLACES.list().map((e) => e.role).sort(), ['fav', 'home', 'work']);
-  const again = takeAway(homeCard, now);
+  const again = takeAway(homeCard);
   SAVED_PLACES.setRole('home', zurich);
   eq(again(), false, 'another Home has its place');
   const history = [entry('2', { k: 'j', from: here, to: thun }, 3), entry('1', at(thun), 5, 2), entry('3', at(zurich), 5, 3)];
   SEARCH_HISTORY.KEY.set(history);
-  const undo = takeAway(route(thun), now);
+  const undo = takeAway(route(thun));
   deepEq(SEARCH_HISTORY.list().map((e) => e.id), ['3'], 'a place goes with its trips');
   eq(undo(), true);
   deepEq(SEARCH_HISTORY.list().map((e) => e.id), ['2', '1', '3']);
-  eq(takeAway({ ...route(thun), source: { of: 'pin' } }, now)(), true);
-  deepEq([SEARCH_HISTORY.count(), SAVED_JOURNEYS.list(now).length], [3, 0], 'a pin alone: the history had no part in it');
+  eq(takeAway({ ...route(thun), source: { of: 'pin' } })(), true);
+  deepEq(SEARCH_HISTORY.count(), 3, 'a pin alone: the history had no part in it');
 }));
 
 group('Swiped');
@@ -294,6 +296,7 @@ await testAsync('when to leave, with what and from where; none that cannot be ma
   await withMocks([
     ['engine-journey.ts', { runs: () => going }, SRC_URL], ['ride-trouble.ts', { rideTrouble: () => trouble }],
     ['journey-steps.ts', { buildSteps: () => steps, isRide: (p: { type: string }) => p.type === 'ride', startOf: (s: { t0?: number }[], j: { t0: number }) => s[0]?.t0 ?? j.t0, endOf: (_: unknown, j: { t1: number }) => j.t1,
+      lineLabel: () => '', liveMs: () => null, stopName: () => '',
       spareOf: () => ({ level }), lateMin: (c: { dep: number; aimedDep: number }) => Math.round((c.dep - c.aimedDep) / 60) }],
   ], async () => {
     const { optionOf } = await import(`${new URL('../src/shell/now-option.ts', import.meta.url).href}`) as { optionOf(j: unknown): NowOption | null };
