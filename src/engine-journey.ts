@@ -96,6 +96,26 @@ function applyTrip(ride: JourneyRide, n: number, trip: Trip) {
   let prev = -Infinity;
   for (const s of ride.stops) if (!s.skipped) for (const t of ['arr', 'dep'] as const) if (s[t] != null) s[t] = prev = Math.max(prev, s[t]!);
 }
+/** The leg of `ride` as `trip` makes it, another vehicle of its line that stops at the same stops from where you board to where you get off: with
+ *  that one's calls, times and way. null: it is none (or the same one, or you stay seated while it goes on as another trip). */
+function legOn(ride: JourneyRide, trip: Trip): RideLeg | null {
+  const was = ride.legs[0], station = (c: StopCall) => c.quay?.stationId || '', want = ride.stops.filter((c) => !c.skipped).map(station), calls = trip.calls.filter((c) => !c.skipped);
+  if (ride.legs.length !== 1 || trip.cancelled || (trip.tripId === was.tripId && trip.serviceDate === was.serviceDate) || want.includes('')
+    || (['mode', 'category', 'name'] as const).some((k) => trip.line?.[k] !== was.line?.[k])) return null;
+  const a = calls.findIndex((_, i) => i + want.length <= calls.length && want.every((s, k) => station(calls[i + k]) === s));
+  // (`from`: none, all of the leg is cut out of the trip; the other ways and changes are of the vehicle you are not on)
+  return a < 0 ? null : rideFrom({ ...was, tripId: trip.tripId, serviceDate: trip.serviceDate, line: trip.line, headsign: trip.headsign, number: trip.number, towards: undefined,
+    cancelled: false, live: trip.live, otherWays: [], changeStops: [], from: undefined, to: calls[a + want.length - 1] }, trip, calls[a].seq);
+}
+/** You are on `trip` in place of the vehicle planned for `ride`, asked for at `tripAt`: the ride is that one's from here on, with its times and
+ *  platforms, and it is asked for in place of the other. */
+function rideOn(ride: JourneyRide, trip: Trip, tripAt: number) {
+  const leg = legOn(ride, trip);
+  if (!leg) return;
+  Object.assign(ride, rideOf([leg]));
+  ride.live[0] = { trip, at: toNow(tripAt), fails: 0 };
+  applyTrip(ride, 0, trip);
+}
 function legWay(ride: JourneyRide, n: number, nCalls: number): { path: LngLat[]; at: number[] } | null {
   const leg = ride.legs[n], trip = ride.live[n]?.trip, tripWay = trip ? lls(trip.path) : [];
   if (trip && tripWay.length > 1 && trip.pathAt.length === trip.calls.length) {
@@ -396,4 +416,4 @@ function requay(steps: JourneyStep[], changed: () => void) {
 const longWalks = (j: ApiJourney, at?: readonly Pick<Walk, 'dep'>[]): Set<WalkKind> =>
   new Set((j.alerts || []).filter((a) => a.kind === AlertKind.LONG_WALK && a.leg != null)
     .flatMap((a) => ((w) => (w && (!at || (w.kind !== WalkKind.TO_VIA && w.kind !== WalkKind.FROM_VIA) || at.some((x) => x.dep === w.dep)) ? [w.kind] : []))(walkLeg(j.legs[a.leg!]))));
-export const KanteJourney = { line: lineOf, plans, coreOf, more, onboard, at, ridePath, walkSecs: shownSecs, setWalk, routed, applyTrip, requay, options, longWalks };
+export const KanteJourney = { line: lineOf, plans, coreOf, more, onboard, at, ridePath, walkSecs: shownSecs, setWalk, routed, applyTrip, legOn, rideOn, requay, options, longWalks };
