@@ -31,6 +31,18 @@ nonisolated struct LevelRails: Sendable {
         }
         return best.map { ($0.floor, $0.up) }
     }
+
+    /// The same on the flat map, where only the place is known, and whether that is in a tunnel.
+    func floor(at p: XY, where isOn: (Int) -> Bool) -> Int? {
+        var best: (away: Double, floor: Int)?
+        for r in rails where p.x > r.low.x && p.y > r.low.y && p.x < r.high.x && p.y < r.high.y && isOn(r.floor) {
+            for i in 1..<r.line.count {
+                let away = Plane.distance(p, r.line[i - 1], r.line[i])
+                if away < min(Self.beside, best?.away ?? .infinity) { best = (away, r.floor) }
+            }
+        }
+        return best?.floor
+    }
 }
 
 /// What of the vehicles is seen while one looks at a level: those on it stand on its tracks, those on the others are not in the way.
@@ -45,6 +57,13 @@ nonisolated struct LevelSight {
         let p = scene.frame.metres(c)
         guard scene.mesh.floors[floor].field.contains(p) else { return !stands(before: p, sea) }
         return scene.rails.rail(at: p, sea: sea).map { $0.floor == floor } ?? (abs(sea - up) < 1.5)
+    }
+
+    /// The same on the flat map, by whether it is in a tunnel.
+    func sees(_ c: CLLocationCoordinate2D, isUnder: Bool) -> Bool {
+        let p = scene.frame.metres(c)
+        guard scene.mesh.floors[floor].field.contains(p) else { return true }
+        return scene.rails.floor(at: p) { (scene.levels[$0].id < 0) == isUnder }.map { $0 == floor } ?? (!isUnder && scene.levels[floor].id == 0)
     }
 
     /// Whether what stands on the land there has to go: the land is open there, or it is between the eye and the level.
@@ -69,7 +88,11 @@ nonisolated struct LevelSight {
         for c in parts {
             let p = at((c.rear + c.front) / 2)
             guard field.contains(p) else { if !stands(before: p, Double(c.rear.z + c.front.z) / 2) { out.append(c) }; continue }
-            guard !c.isBar, let r = scene.rails.rail(at: p, sea: Double(c.rear.z + c.front.z) / 2), r.floor == floor else { continue }
+            guard !c.isBar else { continue }
+            let sea = Double(c.rear.z + c.front.z) / 2
+            // (a tram over the square has no track among the station's)
+            guard let r = scene.rails.rail(at: p, sea: sea) else { if abs(sea - up) < 1.5 { out.append(c) }; continue }
+            guard r.floor == floor else { continue }
             var on = c
             on.lies(from: SIMD3(c.rear.x, c.rear.y, Float(r.up)), to: SIMD3(c.front.x, c.front.y, Float(r.up)))
             out.append(on)

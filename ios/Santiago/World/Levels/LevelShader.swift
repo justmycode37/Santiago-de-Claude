@@ -102,9 +102,9 @@ nonisolated enum LevelShader {
         }
         // (over the last pixel of the ground, which is there or not)
         if (o.uv.x < 1000) o.p.xy += o.n.xy * max(0.0, 1.2 * pixel - 0.15);
-        if (copy == 0) { o.at = clipOf(w, o.p); return o; }
-        // (before the platforms and what else lies a little higher than the land there)
-        o.at = forward(w, clipOf(w, o.p), o.p, 3);
+        // (before the platforms, the ballast and what else lies a little higher than the land there: a station counts for up to 5 m more, `StationPart.before`)
+        o.at = clipOf(w, o.p);
+        if (o.tone == kLip) o.at = forward(w, o.at, o.p, 5.5);
         return o;
     }
 
@@ -125,7 +125,8 @@ nonisolated enum LevelShader {
         if (in.tone == kRim && dot(in.n, in.p) > 0) discard_fragment();
         if (in.tone == kLip) {
             float3 beside = in.p - float3(in.n.xy * 0.6, 0);
-            if (in.deep > 0) discard_fragment();
+            // (its outer side goes down into the land: across the level it stands behind the wall)
+            if (in.deep > 0 || (in.back == 0 && in.uv.x > 2250 && dot(in.n, in.p) < 0)) discard_fragment();
             if (in.back > 0 ? isOpen(w, cut, in.at, beside) : stoodBefore(w, cut, in.at, beside)) discard_fragment();
         }
         return softly(levelColour(in, w, cut, near), in.tone == kTrackBed ? 0 : 0.25);

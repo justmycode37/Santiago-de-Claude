@@ -15,7 +15,7 @@ final class LevelsMapLayer: MapLayer {
 
     private var places: LevelPlaces?, wanted: String?, coming: Task<Void, Never>?
     /// The last ones: to and fro between two stations, or out and in again, nothing is made anew.
-    private var made: [LevelScene] = []
+    private var made: [LevelScene] = [], short: (any NSObjectProtocol)?
     /// Those that could not be had, and when.
     private var missed: [String: CFTimeInterval] = [:]
     private static let again = 20.0
@@ -30,6 +30,9 @@ final class LevelsMapLayer: MapLayer {
             self?.places = p
             self?.look()
         }
+        short = NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.forget() }
+        }
         surface.observe { [weak self] in self?.read() }
         surface.observe { [weak self] in // (by itself: it goes on every second)
             guard let self else { return }
@@ -40,6 +43,7 @@ final class LevelsMapLayer: MapLayer {
     func detach() {
         coming?.cancel()
         listens?.cancel()
+        short.map(NotificationCenter.default.removeObserver)
         levels.changed = {}
         levels.leave()
         surface = nil
@@ -78,6 +82,9 @@ final class LevelsMapLayer: MapLayer {
             look()
         }
     }
+
+    /// Memory is short: only the station that is there stays.
+    private func forget() { made.removeAll { $0.key != levels.scene?.key } }
 
     /// The model from the phone or the web app, and all that is drawn of it.
     @concurrent private nonisolated static func make(_ key: String, _ heights: WorldHeights?) async -> LevelScene? {

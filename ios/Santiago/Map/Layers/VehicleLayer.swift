@@ -266,6 +266,7 @@ final class VehicleLayer: MapLayer {
             scene.zero = traffic.zero
         }
         (isComing, sight) = (false, scene.fills ? surface.host.model.levels.sight(from: scene.world?.eye) : nil)
+        let plan = scene.fills ? nil : surface.host.model.levels.sight(from: nil)
         scene.ground = ground3D &+ (scene.world?.standVersion ?? 0) &* 4096
         let look = Look(scene, isMoving: surface.isMoving)
         scene.isStill = !surface.isMoving && look == self.look
@@ -323,6 +324,8 @@ final class VehicleLayer: MapLayer {
                     seen.insert(p.vehicle.id)
                     let g = glyph(p.vehicle.id)
                     if behind.contains(p.vehicle.id), !scene.isMarked(p.vehicle.id), !scene.isUnder(p) { isRoomOld = isRoomOld || g.isInPicture; g.hide(); continue }
+                    // (on the plan of a level only what runs there)
+                    if let plan, !plan.sees(p.middle, isUnder: scene.isUnder(p)) { isRoomOld = isRoomOld || g.isInPicture; g.hide(); continue }
                     // (who is that far from the picture is not laid out before it can be there)
                     if scene.isStill, start < g.awayUntil { continue }
                     if scene.isStill, g.stays(p, scene) {

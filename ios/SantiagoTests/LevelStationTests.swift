@@ -48,6 +48,11 @@ struct LevelStationTests {
             for off in [-1.5, 0, 1.5] { #expect(s.rails.rail(at: s.frame.metres(track), sea: up - 0.9 + off)?.floor == n, "track \(ref), \(off) m") }
             let isSeen = LevelSight(scene: s, floor: n).sees(track, sea: up - 0.9), isSeenOver = LevelSight(scene: s, floor: n).sees(track, sea: up + 12)
             #expect(isSeen && !isSeenOver, "track \(ref)")
+            // on the flat map, where nobody knows how high it is: there on its own level, on no other one that is open there
+            for other in s.levels.indices {
+                let on = LevelSight(scene: s, floor: other)
+                #expect(on.sees(track, isUnder: stop.level < 0) == (other == n || !s.mesh.floors[other].field.contains(s.frame.metres(track))), "track \(ref) on \(s.levels[other].id)")
+            }
         }
     }
 
