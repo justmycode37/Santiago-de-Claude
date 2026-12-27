@@ -10,6 +10,8 @@
 #       --phone SE: the smallest iPhone (375 × 667, with a home button), started for this picture only
 #       --full: every pixel of the screen; --film <seconds>: instead of a picture a recording from the app's start on (out.mp4)
 #   scripts/dev.sh archive [out.xcarchive]     a release archive for devices, unsigned: does it build and hold what the App Store asks for?
+#   scripts/dev.sh starts [out folder]         before every upload: does the app stay up as people get it? Built like the release (optimised), started five times in
+#       Bern, with Home and Work saved, and once in the mountains with nothing near; fails when it is gone after 15 s (WAIT). A picture of each start
 #   scripts/dev.sh gen                         the Xcode project again from project.yml
 #   scripts/dev.sh reboot                      restarts the simulators (a system prompt left open lies over every picture)
 #
@@ -118,6 +120,25 @@ archive)
   ! grep -qa "Run the app at this time" "$a/Santiago" || echo "WARNING: the testing tools (Settings › Developer mode) are in this build"
   "$here/scripts/shaders/check.sh" || exit 1
   du -sh "$a" ;;
+starts) # (some faults only the optimised app has, and no test shows them)
+  out="${1:-$dd/starts}"; mkdir -p "$out"
+  xcb -configuration Release -destination 'generic/platform=iOS Simulator' ARCHS=arm64 ONLY_ACTIVE_ARCH=NO build | summary; [ ${PIPESTATUS[0]} = 0 ] || { echo "THE BUILD FAILED" >&2; exit 1; }
+  app="$dd/Build/Products/Release-iphonesimulator/Santiago.app"; [ -d "$app" ] || exit 1
+  in_slot; id=$(device $SLOT); up "$id"; emptied "$id" || { echo "the app cannot be installed" >&2; exit 3; }
+  xcrun simctl terminate "$id" $bundle 2>/dev/null
+  saved=$(python3 -c 'import json
+at = lambda role, title, lat, lon: {"id": role, "role": role, "t": 1, "p": {"title": title, "sub": "Bern", "kind": "address", "origin": "address", "lat": lat, "lon": lon}}
+print(json.dumps({"v": 1, "items": [at("home", "Länggassstrasse 12", 46.9527, 7.4325), at("work", "Bundesplatz 3", 46.9466, 7.4441)]}).encode().hex())')
+  gone=0 n=0
+  for loc in 46.9490,7.4390 46.9490,7.4390 46.9490,7.4390 46.9490,7.4390 46.9490,7.4390 46.0000,7.9900; do
+    n=$((n + 1)); xcrun simctl location "$id" set $loc
+    pid=$(limit 60 xcrun simctl launch --terminate-running-process "$id" $bundle -santiago.onboarded YES -santiago.settings.v1 '<7b7d>' -santiago.saved-places.v1 "<$saved>" -AppleLanguages "(en)" | awk '{print $2}')
+    sleep "${WAIT:-15}"
+    if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then echo "start $n at $loc: up"; else gone=$((gone + 1)); echo "start $n at $loc: GONE"; fi
+    xcrun simctl io "$id" screenshot "$out/$n.png" >/dev/null 2>&1
+  done
+  xcrun simctl terminate "$id" $bundle 2>/dev/null; xcrun simctl location "$id" set 46.9490,7.4390
+  echo "$((n - gone)) of $n stayed up; pictures: $out"; [ $gone = 0 ] ;;
 test) # built under the build lock, run outside it
   xcb -destination 'generic/platform=iOS Simulator' ARCHS=arm64 ONLY_ACTIVE_ARCH=NO build-for-testing | summary; built ${PIPESTATUS[0]}
   in_slot; id=$(device $SLOT); up "$id"; tests=
@@ -194,5 +215,5 @@ for f in t["frames"][:14]: print("  ",b["usedImages"][f["imageIndex"]].get("name
     xcrun simctl spawn "$id" launchctl stop com.apple.SpringBoard; sleep 6; xcrun simctl bootstatus "$id" >/dev/null
   fi
   xcrun simctl terminate "$id" $bundle 2>/dev/null; true ;;
-*) sed -n 2,17p "$0"; exit 2 ;;
+*) sed -n 2,19p "$0"; exit 2 ;;
 esac
