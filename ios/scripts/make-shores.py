@@ -2,7 +2,7 @@
 """Makes `Resources/Data/Map/shores.bin`: the quays of Switzerland for the 3D map, where water that is painted on the land meets a wall.
 
 The picture on the land is swisstopo's vector map, whose water ends at a line to some decimetres; the land's mesh knows a quay only as a row of teeth, up to some metres before or behind that line. So water is painted up the walls,
-and dry crumbs lie before them. The file says where along the painted line a wall stands, how high the water and the land behind it are; the app cuts it into its land (`ShoreCuts`).
+and dry crumbs lie before them. The file says where along the painted line a wall stands, how high the water and the land behind it are; the app cuts it into its land (`LandCut`).
 Where nothing says for certain that it is a wall (banks, steps, landing places, ramps) there is nothing in the file, and the land stays.
 
 Only shores near houses are looked at. The lines: `shore_lines.py`; what is a wall: `shore_walls.py`; the file: `shore_file.py`.
@@ -30,6 +30,7 @@ ROUGH, FINE = 11, 17
 HOUSE, MORE = 60, 60
 # The part of a wall's land that may be wood; metres its face may be wide, also where it is lower than that; metres it is long at least, or where it goes on after a gap.
 WOODED, STEEP, LONG, SHORT, BESIDE = 0.5, 1, 15, 6, 8
+BUILT = 10
 store = None
 
 
@@ -59,14 +60,16 @@ def rough(k):
 
 
 def shore(k):
-    """What a tile paints as water, its shores, where houses stand, and what is wood."""
+    """What a tile paints as water, its shores, where houses stand, what is wood, and what is built near the water."""
     d = store.vector(shore_lines.LEVEL, *k)
     water = shore_lines.painted(d, *k)
-    if water is None: return k, None, [], np.zeros((0, 2)), None
+    if water is None: return k, None, [], np.zeros((0, 2)), None, np.zeros((0, 2))
     fs, extent = shore_lines.layer(d, "building")
     p = [q for kind, rings, _ in fs if kind == 3 for r in rings for q in r]
     houses = np.column_stack(metres(*shore_lines.lonlat(shore_lines.LEVEL, *k, extent, p))) if p else np.zeros((0, 2))
-    return k, water, shore_lines.shores(water, *k), houses, shore_lines.woods(d, *k)
+    b, by = shore_lines.built(d, *k), water.buffer(BUILT + 5)
+    prepare(by)
+    return k, water, shore_lines.shores(water, *k), houses, shore_lines.woods(d, *k), b[contains_xy(by, b[:, 0], b[:, 1])]
 
 
 def near_houses(line, tree):
@@ -105,6 +108,7 @@ def begin(folder, water, wood):
     swiss_mesh.fetch = store.land
     waters.update(water)
     woods.update(wood)
+    for areas in (waters, woods): prepare([a for a in areas.values() if a is not None])
 
 
 def inside(areas, q):
@@ -162,7 +166,8 @@ def walls(line):
     places = shore_walls.stations(line, 5.0)[0]
     near, by = (all_[sorted({i for k in tree.query_ball_point(places, 12) for i in k})] for all_, tree in (ends[0], mouths[0]))
     found, told = shore_walls.along(line, lambda q: swiss_mesh.heights(q, FINE, 1), wet, near, by)
-    for w in found: w["wood"] = float(inside(woods, w.pop("behind")).mean())
+    for w in found:
+        w["wood"] = float(inside(woods, w["behind"]).mean())
     # For the count: how high the water is painted up the land today, and how wide a dry strip lies before it.
     up, z = told["up"], shore_walls.ZERO
     ok = np.isfinite(told["level"]) & (np.abs(up[:, z:z + 12]).max(1) > 0)
@@ -215,12 +220,13 @@ def main():
     if o.some < 1: some = [k for k in some if hash((k[0] // 8 * 7919 + k[1] // 8 * 104729) % 1000) < o.some * 1000]
     say(len(keys), "overview tiles,", len(some), "tiles with a shore near homes")
     load(store.vector, [(shore_lines.LEVEL, *k) for k in some])
-    lines, houses = [], []
+    lines, houses, builds = [], [], []
     with pool_of() as pool:
-        for k, water, ls, h, wood in pool.imap_unordered(shore, some, chunksize=4):
+        for k, water, ls, h, wood, b in pool.imap_unordered(shore, some, chunksize=4):
             waters[k], woods[k] = water, wood
             lines += ls
             if len(h): houses.append(h)
+            builds.append(b)
     say(len(lines), "lines,", round(sum(np.hypot(*np.diff(l, axis=0).T).sum() for l in lines) / 1000), "km of shore")
     lines, tree = shore_lines.joined(lines), cKDTree(np.concatenate(houses))
     parts = [q for l in lines if len(l) > 1 for q in near_houses(l, tree) if np.hypot(*np.diff(q, axis=0).T).sum() > 8]
@@ -232,16 +238,20 @@ def main():
     if len(tiles) > 40_000: raise SystemExit("more than is polite to ask for")
     load(store.land, [(FINE, *k) for k in tiles])
     say("all there,", store.asked, "asked for")
-    out, count = [], np.zeros(6)
+    out, count, by = [], np.zeros(6), cKDTree(np.concatenate(builds))
     with pool_of(waters, woods) as pool:
         for found, n in pool.imap(walls, parts, chunksize=8):
             out += found
             count += n
     say(f"{count[0] / 1000:.0f} km near houses, {count[1] / 1000:.0f} known; water painted more than 0.3 m up {count[2] / 1000:.0f} km, more than 0.8 m {count[3] / 1000:.0f}; a dry strip over 0.5 m {count[4] / 1000:.0f}")
+    for w in out: w["built"] = by.query(w["edge"], distance_upper_bound=20)[0]
+    say("measured")
     if o.list:
+        import pickle
+        pathlib.Path(o.list).with_name("found.pickle").write_bytes(pickle.dumps(out))
         near = lambda w: float(np.median(tree.query(w["at"])[0]))
-        rows = [(*np.ravel(degrees(*w["at"][len(w["at"]) // 2])), w["long"], np.median(w["value"][:, 1]), w["steep"], w["wood"], near(w), len(w["at"])) for w in out]
-        pathlib.Path(o.list).write_text("lon lat long high steep wood house points\n" + "".join(" ".join(f"{v:.5f}" for v in r) + "\n" for r in rows))
+        rows = [(*np.ravel(degrees(*w["at"][len(w["at"]) // 2])), w["long"], np.median(w["value"][:, 1]), w["steep"], w["wood"], near(w), len(w["at"]), w["over"], 0, *[(w["built"] < m).mean() for m in (4, 6, 8, 10, 13)]) for w in out]
+        pathlib.Path(o.list).write_text("lon lat long high steep wood house points over green b4 b6 b8 b10 b13\n" + "".join(" ".join(f"{v:.5f}" for v in r) + "\n" for r in rows))
     every, out = len(out), certain(out)
     say(f"{every} walls, {len(out)} of them certain")
     whole, left = [], collections.Counter()
