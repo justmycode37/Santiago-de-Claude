@@ -64,9 +64,8 @@ nonisolated enum LevelShader {
         float3 c = tones[dark][in.tone], n = in.n;
         float high = max(0.0, in.uv.y / 32), pixel = length(in.p) / w.focal;
         if (in.tone == kRim || in.tone == kLip) {
-            // One tone all along it, whichever way it goes: darker down the cut, and where its edge is round.
-            float up = sin(in.uv.x / 1000);
-            c *= 1 - w.shade * (in.tone == kRim ? 0.35 + 0.75 * exp(-high / 4) : 0.35 * (1 - saturate(up)));
+            // One tone all along it, whichever way it goes: darker the deeper down the cut, as a pit is, and where its edge is round.
+            c *= 1 - w.shade * (in.tone == kRim ? 0.3 + 1.9 * (1 - exp(-max(0.0, in.uv.x - in.uv.y) / 32 / 7)) : 0.35 * (1 - saturate(sin(in.uv.x / 1000))));
             return aired(w, c, in.p);
         }
         // (steps and arrows that are finer than the picture: their mean, not a pattern of dots)
@@ -89,22 +88,25 @@ nonisolated enum LevelShader {
         return aired(w, c, in.p);
     }
 
-    /// The cut round the level, twice: where it is, and its edge (`kLip`) once more where the eye has it before the level. The ground there is left out up to where one sees the level's outline (`cutAway`), and that is
-    /// where its edge lies for the eye. `Place`: a, how high the ground is cut open; c, one: the second.
-    vertex Out rimVertex(uint i [[vertex_id]], uint copy [[instance_id]], constant World& w [[buffer(0)]], constant Place& place [[buffer(2)]], device const Corner* corners [[buffer(3)]]) {
+    /// The cut round the level and the edge on it. `Place.a`: how high the ground is cut open. Of the cut `uv.x` is how high the land is over that, as `uv.y` is of the place itself.
+    vertex Out rimVertex(uint i [[vertex_id]], constant World& w [[buffer(0)]], constant Place& place [[buffer(2)]], device const Corner* corners [[buffer(3)]]) {
         Out o = cornerOut(corners[i], w, place);
         o.deep = 0;
-        o.back = copy;
-        float top = place.at(float3(0, 0, place.a)).z, pixel = length(o.p) / w.focal;
-        if (copy > 0) {
-            // (`deep`: the eye does not have it before the level)
-            if (o.tone != kLip || top > -0.5 || o.p.z < top + 0.1 || o.p.z > -0.1) o.deep = 1; else o.p.xy *= o.p.z / top;
-        }
         // (over the last pixel of the ground, which is there or not)
-        if (o.uv.x < 1000) o.p.xy += o.n.xy * max(0.0, 1.2 * pixel - 0.15);
+        if (o.tone == kRim || o.uv.x < 1000) o.p.xy += o.n.xy * max(0.0, 1.2 * length(o.p) / w.focal - 0.15);
         // (before the platforms, the ballast and what else lies a little higher than the land there: a station counts for up to 5 m more, `StationPart.before`)
         o.at = clipOf(w, o.p);
         if (o.tone == kLip) o.at = forward(w, o.at, o.p, 5.5);
+        return o;
+    }
+
+    /// The side of the cut between the eye and the level (`levelFront`). `deep`: how high the land over it is, from the eye.
+    vertex Out frontVertex(uint i [[vertex_id]], constant World& w [[buffer(0)]], constant Place& place [[buffer(2)]], device const Corner* corners [[buffer(3)]]) {
+        Out o = cornerOut(corners[i], w, place);
+        o.deep = place.at(float3(0, 0, place.a + (o.tone == kRim ? o.uv.x / 32 : 0))).z;
+        // (a little into the land, which hides it there: no gap between the two)
+        o.p.xy -= o.n.xy * (0.5 + 2 * length(o.p) / w.focal);
+        o.at = clipOf(w, o.p);
         return o;
     }
 
@@ -117,19 +119,23 @@ nonisolated enum LevelShader {
         return level > 0 && top < -0.5 && p.z > top + 0.1 && p.z < -0.1 && inCut(w, cut, p.xy * (top / p.z), level);
     }
 
-    inline bool isOpen(constant World& w, texture2d_array<float> cut, float4 at, float3 p) { int level = cutLevel(w, at); return level > 0 && inCut(w, cut, p.xy, level); }
-
     fragment float4 levelFading(Out in [[stage_in]], constant World& w [[buffer(0)]], constant float& shown [[buffer(2)]], constant int& near [[buffer(3)]], texture2d_array<float> cut [[texture(\(WorldShaders.cut))]]) {
         if (shown >= 0 ? dithered(in.at, shown) : !dithered(in.at, 1 + shown)) discard_fragment();
-        // (of the cut round it one sees the far side: the near one would stand before the floor)
+        // (the side of the cut before the floor is `levelFront`'s)
         if (in.tone == kRim && dot(in.n, in.p) > 0) discard_fragment();
-        if (in.tone == kLip) {
-            float3 beside = in.p - float3(in.n.xy * 0.6, 0);
-            // (its outer side goes down into the land: across the level it stands behind the wall)
-            if (in.deep > 0 || (in.back == 0 && in.uv.x > 2250 && dot(in.n, in.p) < 0)) discard_fragment();
-            if (in.back > 0 ? isOpen(w, cut, in.at, beside) : stoodBefore(w, cut, in.at, beside)) discard_fragment();
-        }
+        // (the edge's outer side goes down into the land: across the level it stands behind the wall, and before it there is no land it would go into)
+        if (in.tone == kLip && in.uv.x > 2250 && (dot(in.n, in.p) < 0 || stoodBefore(w, cut, in.at, in.p - float3(in.n.xy * 0.6, 0)))) discard_fragment();
         return softly(levelColour(in, w, cut, near), in.tone == kTrackBed ? 0 : 0.25);
+    }
+
+    /// The side of the cut before the level, over all that is behind it: the land goes on to the edge and hides what a pit's edge does, but the floor shines through a little. It has the land's own picture, where the eye has it.
+    fragment float4 levelFront(Out in [[stage_in]], constant World& w [[buffer(0)]], const device Ground& g [[buffer(1)]], constant float& shown [[buffer(2)]], texture2d_array<float> pages [[texture(0)]], texture2d<float> sight [[texture(1)]]) {
+        float3 p = in.p * min(1.0, in.deep / min(in.p.z, -0.01));
+        float3 c = groundColour(g, pages, sight, p) * (w.dark > 0 || w.satellite > 0 ? 1 : 0.978);
+        if (in.tone != kRim || dot(in.n, in.p) <= 0 || in.deep > -0.1) discard_fragment();
+        // (all of it at its foot: there it goes over into the land without a line)
+        float up = saturate(in.uv.y / max(in.uv.x, 1.0));
+        return float4(hazed(w, c, p), 1) * mix(mix(0.66, 0.8, up), 1.0, 1 - smoothstep(0.0, 0.22, up)) * abs(shown);
     }
 
     fragment float4 levelGlass(Out in [[stage_in]], constant World& w [[buffer(0)]], constant float& shown [[buffer(2)]]) {

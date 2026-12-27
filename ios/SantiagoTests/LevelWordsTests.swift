@@ -10,15 +10,15 @@ import Testing
 struct LevelWordsTests {
     /// (made once each: several tests look at the same station, at the same time)
     nonisolated private static let made = Mutex<[String: Task<LevelScene?, any Error>]>([:])
-    nonisolated static func scene(_ key: String) async throws -> LevelScene {
+    /// - Parameter cell: coarser than the app's grid of a metre (`LevelMesh.cell`): on that a big station takes a minute in a debug build
+    nonisolated static func scene(_ key: String, cell: Double = 2) async throws -> LevelScene {
         let t = made.withLock { m in
-            if let t = m[key] { return t }
+            if let t = m["\(key) \(cell)"] { return t }
             let t = Task.detached { () throws -> LevelScene? in
                 let (m, s) = if let uic = StationLayout.uic(ofKey: key) { try StationLayout.decode(RepoFiles.data("stations3d/\(StationLayout.pack(ofUic: uic))"), uic: uic) } else { try LevelTests.model(key) }
-                // (coarser than the app's, whose grid is a metre: a big station takes minutes on that in a debug build; `aLevelIsOpenedWhole` has a small one on it)
-                return LevelScene(m, s, stations: LevelTests.stations, cell: 2, land: { _ in 400 })
+                return LevelScene(m, s, stations: LevelTests.stations, cell: cell, land: { _ in 400 })
             }
-            m[key] = t
+            m["\(key) \(cell)"] = t
             return t
         }
         return try #require(try await t.value)
@@ -88,15 +88,15 @@ struct LevelWordsTests {
 
     // MARK: The edge
 
-    /// One closed line round each place, and an edge that lies over the land all along it, without steps.
-    @Test(arguments: ["zurich", "bern", "lausanne"]) nonisolated func theEdgeIsOneSmoothLine(_ key: String) async throws {
-        let s = try await Self.scene(key)
+    /// One closed line round each place, and an edge that lies over the land all along it, without steps: two stations as the app has them, the biggest on the coarser grid.
+    @Test(arguments: [("stadelhofen", LevelMesh.cell), ("lausanne", LevelMesh.cell), ("zurich", 2), ("bern", 2)]) nonisolated func theEdgeIsOneSmoothLine(_ key: String, _ cell: Double) async throws {
+        let s = try await Self.scene(key, cell: cell)
         // (land as rough as the survey has it: a wall of a metre here and there)
         func land(_ c: CLLocationCoordinate2D) -> Double { let p = s.frame.metres(c); return s.sea + 0.4 * sin(p.x / 3) * cos(p.y / 4) + (Int(p.x / 11) % 5 == 0 ? 0.8 : 0) }
         for f in s.mesh.floors where f.id < 0 {
             let rings = f.field.rings()
             #expect(!rings.isEmpty)
-            for r in rings { for k in r.points.indices { #expect(simd_distance(r.points[k], r.points[(k + 1) % r.points.count]) < 3, "level \(f.id): it is open") } }
+            for r in rings { for k in r.points.indices { #expect(simd_distance(r.points[k], r.points[(k + 1) % r.points.count]) < 3 * cell, "level \(f.id): it is open") } }
             let rim = LevelRim(f, frame: s.frame, sea: s.sea, land: land), top = rim.vertices.filter { $0.tone == LevelTone.lip.rawValue && $0.u == 1570 }
             #expect(top.count == 2 * rings.reduce(0) { $0 + $1.points.count })
             var last: Double?
