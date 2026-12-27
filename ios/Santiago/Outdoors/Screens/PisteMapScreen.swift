@@ -162,7 +162,7 @@ private final class PisteScrollView: UIScrollView, UIScrollViewDelegate {
 }
 
 extension Outdoors {
-    /// The piste map of where you are, for the side menu; nil away from the slopes.
+    /// The piste map of where you are, for the map's ••• menu; nil away from the slopes.
     var mapHere: OpenMap? {
         guard let at = ski.pisteMap, let area = ski.areas.first(where: { $0.id == at.area }) else { return nil }
         return OpenMap(area: area, map: at.map)

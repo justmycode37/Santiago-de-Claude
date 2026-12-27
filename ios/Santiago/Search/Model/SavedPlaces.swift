@@ -164,11 +164,13 @@ nonisolated struct SavedLog: Sendable {
         return true
     }
 
-    /// A place kept before its name was known (a pin just dropped) is called what stands there.
+    /// A place kept before its name was known (a pin just dropped) is called what stands there. Only that very spot: another pin without a name
+    /// a few houses on would count as the same place.
     @discardableResult
     mutating func retitle(_ p: HistoryPlace, _ title: String) -> Bool {
         var all = list
-        guard let i = all.firstIndex(where: { HistoryRules.sameKept($0.p, p) }) ?? all.firstIndex(where: { HistoryRules.samePlace($0.p, p) }) else { return false }
+        let here = all.indices.filter { all[$0].p.position.metres(to: p.position) < 2 } // (kept to about a metre)
+        guard let i = here.first(where: { HistoryRules.sameKept(all[$0].p, p) }) ?? here.first(where: { HistoryRules.samePlace(all[$0].p, p) }) else { return false }
         all[i].p.title = title
         guard all[i].sanitized != nil else { return false }
         items = all

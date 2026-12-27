@@ -22,7 +22,7 @@ The ground is swisstopo's vector map in the app's own colours (or its satellite 
 | `MapPictures.swift`, `NameRoom.swift` | Pictures the style asks for that are ours; the room our names take from swisstopo's |
 | `MapKeep.swift` | What is kept for where there is no network |
 | `WhereYouAre.swift` | The traveller's dot |
-| `Model/` | Pure and tested: `MapZoom`, `MapProjection`, `ZoomCurve`, `GeoBox`, `MapFit`, `MapBand`, `MapTapPicker`, `MapLabelLayout`, `MapOutline`, `MapTilt`, `MapHand`, `MapSteer`, `MapEye`, `MapGlide`, `MapKept`, `JourneyMapParts`, `JourneyMapDrawing`, `VehicleLayout`, `VehicleTrack`, `VehicleMake`, `RailTunnels`, `SpokenOrder` |
+| `Model/` | Pure and tested: `MapZoom`, `MapProjection`, `ZoomCurve`, `GeoBox`, `MapFit`, `MapBand`, `MapTapPicker`, `MapLabelLayout`, `MapOutline`, `MapTilt`, `MapKept`, `JourneyMapParts`, `JourneyMapDrawing`, `VehicleLayout`, `VehicleTrack`, `VehicleMake`, `RailTunnels`, `SpokenOrder` |
 | `StopStore.swift` | The stops of the timetable, `app.stops` |
 | `Layers/` | Stops and platforms, the journey, places and events, live vehicles, search pins |
 
@@ -67,7 +67,8 @@ app.map.follow = .location                     // .none, .location, .heading
 - Before the map has a size, moves are kept and made then.
 - Any move ends `follow`. A pan by the traveller ends it too.
 - `pitch: 0` is how the map lies at rest: flat, and in 3D (`in3D`, the setting `map3d`) tilted from near and flat over the country
-  (`MapTilt`). `fit` keeps every corner in view on the tilted map too. With the setting "Map in 3D" off no world is made: the map is MapLibre's alone, and "3D" is off until one switches it on again. In debug builds `-santiago.world NO` does without it altogether.
+  (`MapTilt`). `fit` keeps every corner in view on the tilted map too. Two fingers choose another tilt, which is kept; laid flat it is
+  2D again. With the setting "Map in 3D" off no world is made: the map is MapLibre's alone, and "3D" is off until one switches it on again. In debug builds `-santiago.world NO` does without it altogether.
 - `fit` flies a short way. Far away (`MapFit.isFar`) the map is there at once, and what was seen fades into it: a flight would ask for tiles of zooms nobody
   stops at. For a second after it the same is fitted again when the sheet comes up. The picture of what was seen goes as soon as the flat map has been whole once and, in 3D, the world has something everywhere (`MapWorld.isBare`: a flat map hidden under it is whole at once, and may be at work again when the ground comes), after 0.6 s in any case.
 - A trip's ends are fitted as soon as it is asked for (`JourneysScreen.aim`), so that the tiles come while the engine plans; the journey itself only
@@ -92,12 +93,6 @@ out to be somewhere else than thought, the camera eases over; let go, it comes s
 it stands still meanwhile. `MapPage` sets it.
 
 `onUserGesture(self) { gesture in … }` tells of every gesture (`.pan .zoom .rotate .pitch`).
-
-Fingers move the map as on the web (`MapTouches` hears them, `MapHand` understands them, `MapSteer` moves the camera, `MapHost.touched`); MapLibre's own gestures
-are off. **Two quick taps tilt it to 45°, or lay it flat**, at any zoom (this is the setting `map3d`). A pinch zooms and changes neither the tilt nor, before
-a twist of 20°, the direction; it runs on when it is let go. Two fingers that tap go a step out; a tap and then a drag up or down zooms with one finger. Two
-fingers side by side tilt it only while it goes along with the traveller (`onTilt`). North's button is there while the map is turned or tilted, and puts both
-right (`straighten`). `MapSteerTests` holds all this against what the web's own map did with the same touches (`scripts/build-map-tracks.mjs`).
 
 Touches: `onLongPress`, `onEmptyTap`, and `pickPoint`, which while set gets every tap ("Pick a spot on the map").
 
@@ -338,8 +333,8 @@ colours are ours. A new layer of theirs stops the script until it has been given
   loaded behind a picture of the last one, and all shapes go into it again.
 - Of swisstopo's places only those stay that a traveller looks for or finds the way by (`PLACES` in the script): museums, churches, parks,
   hospitals; schools from near; no offices and firms. Where a name of ours stands theirs give way: an unseen layer on top (`name-room`)
-  takes the room in MapLibre's own search for collisions. "© swisstopo · © OpenStreetMap" (`MapCredit`, on a layer of its own over the soft edges) takes its room there too, but only at rest: in a move its place on the map is another in every frame.
-  In 3D the names of the ground are ours: they keep clear of it in a move, too
+  takes the room in MapLibre's own search for collisions. "© swisstopo, OpenStreetMap" (`MapCredit`) takes its room there too, but only at rest: in a move its place on the map is another in every frame.
+  Then, and for lines and houses, a still picture under it fades into the ground's colour. In 3D the names of the ground are ours: they keep clear of it in a move, too
   (`reserved` in `MapLabelLayout.place`).
 - After every move the map comes to rest once and lays out the names, whether MapLibre tells of it or not (`settleSoon`).
 - `MapHost.world` is the way in for the world in 3D: its layer, the height of its ground for markers, names and taps, and
@@ -357,7 +352,7 @@ source named; "©swisstopo" is [enough](https://www.swisstopo.admin.ch/en/terms-
 ## Your location
 
 A dot in the accent, a cone for the way the phone points, and round it how far off it may be. The locate button goes through off, in the middle, and turned
-the way you face. The north button is there while the map is turned; a tap puts north up. The map opens where you were last; without the permission
+the way you face. The compass is there while the map is turned; a tap puts north up. The map opens where you were last; without the permission
 that place is forgotten, with the map kept round it (`MapKeep.forgetPlace`), and the dot goes.
 
 ## Pictures and measuring
@@ -388,6 +383,8 @@ scripts/dev.sh shot map-meter meter.png --wait 25
   the simulator it was 48 to 138 ms in all, of which 11 to 17 ms came after the first map, the part `MapWarmUp` can save. In the ninth a single
   shader took 1,044 ms in the middle of a zoom, although `MapWarmUp` had run on that simulator before: so it does not rule the pause out.
   To find: which shader, whether iOS had thrown its cache away, and whether a new installation on a phone pauses at its first zoom out.
+  Before the first map of a new installation `MapWarmUp.prepare` therefore draws one picture of 64 pt on MapLibre's own thread, with the ground's layers over a land of three shapes and nothing to fetch (`MapStyle.toPrepare`; both in `Map/MapPrepare.swift`, and `-santiago.prepares NO` starts a debug build without it), and at the
+  screen's own scale (`nativeScale`), which MapLibre writes into its programs; the light ground has all of the dark one's, too. How much of the pause goes with it has not been measured. The picture is never cancelled: MapLibre lets the main thread wait for the end of one that is let go of.
 - **Late frames at 120 Hz.** The aim is at most 1 % for the map alone. The simulator runs at 60 Hz and shares its Mac.
   Measured in turn with the map on MapKit before it, two runs each on a busy Mac, main thread a frame (ms), MapKit → MapLibre:
 

@@ -39,7 +39,7 @@ final class TripActivity {
         } else {
             guard isVisible, let n = asks.ask(now: clock) else { return }
             let words = TripNowWords(destination: f.trip.destination, next: String(localized: "Next"), end: String(localized: "End"), stale: String(localized: "Not updated for a while"),
-                                     arrival: String(localized: "Arrival"))
+                                     arrival: String(localized: "Arrival"), isRightToLeft: AppText.language.isRightToLeft)
             Task {
                 let new = await Self.request(TripActivityAttributes(words: words), content)
                 guard asks.answered(n, isThere: new != nil, now: ProcessInfo.processInfo.systemUptime) else {

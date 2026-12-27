@@ -47,12 +47,12 @@ struct ExplorePage: View {
             .sceneScroll()
             .softEdges()
             .modifier(TopEdge(list: underClock))
-            .scrollEdgeEffectHidden(true, for: .bottom)
             .safeAreaBar(edge: .bottom, spacing: 0) { BarRoom(height: foot - app.footInset) }
-            .overlay(alignment: .bottom) { FootShade(strip: app.stripHeight) }
+            .blurredFoot(strip: app.stripHeight, hasPhotos: true)
             .task(id: whole) { await gallery.warm(CGSize(width: whole.width, height: coverHeight(whole)), scale: scale) }
         }
-        .onChange(of: isShown) { if isShown { gallery.retry() } else { store.leave() } }
+        // (it may only be made as it is opened)
+        .onChange(of: isShown, initial: true) { was, now in if now { gallery.retry() } else if was { store.leave() } }
         .task(id: watch) { await keepUpToDate() }
         .task(id: [isShown, app.location.isAuthorized]) { if isShown { await app.location.keepFixGood(for: "explore") } }
     }
@@ -247,7 +247,8 @@ struct ExplorePage: View {
             for (addon, kind) in [(Addon.events, Suggestion.Kind.event), (.ski, .ski), (.mtb, .bike), (.hiking, .hike)] where addons.isEnabled(addon) { kinds.insert(kind) }
             let c = ExploreStore.Circumstances(here: SportPoint(here ?? app.map.center), isPosition: here != nil, kinds: kinds, isBarrierFree: isBarrierFree, tags: Set(settings.settings.eventTags),
                                                events: kinds.contains(.event) ? events.visible(for: settings.settings, now: now) : [], options: options,
-                                               pictured: { day in gallery.photos.pictured(store.data.trips, day, shelf: gallery.shelf, isOnline: app.journeys.takesPhotos) })
+                                               pictured: { day in gallery.photos.pictured(store.data.trips, day, shelf: gallery.shelf, isOnline: app.journeys.takesPhotos) },
+                                               own: { day in gallery.photos.own(store.data.trips, day, shelf: gallery.shelf, isOnline: app.journeys.takesPhotos) })
             await store.update(c, now: now, openLifts: openLifts, ask: ask)
             #if DEBUG
             if let i = ExploreScenes.opens, store.cover.indices.contains(i) { ExploreScenes.opens = nil; app.open(.suggestion(store.cover[i])); return }
@@ -300,22 +301,6 @@ private struct TopEdge: ViewModifier {
 
     func body(content: Content) -> some View {
         content.scrollEdgeEffectHidden(list.isOn, for: .top).onChange(of: list.isOn, initial: true) { app.photoTop.page = list.isOn }
-    }
-}
-
-/// The page's own colour at the foot, more of it than the system has there: over dark photos its edge turns grey, and the strip and the
-/// tabs with it.
-struct FootShade: View {
-    let strip: CGFloat
-    @Environment(\.colorScheme) private var scheme
-
-    var body: some View {
-        // (behind all of the strip: half on a photo and half not, it would have two colours)
-        // In the dark it begins lower: the photos keep their light, and the strip's own glass is calm enough on them.
-        let isDark = scheme == .dark, span = EdgeReach.Span(end: ShellSize.tabs + ShellSize.gap + (isDark ? strip * 0.3 : strip + 14), full: ShellSize.tabs * (isDark ? 0.6 : 0.8))
-        LinearGradient(stops: (0...12).map { .init(color: Palette.sheet.opacity(span.share(at: span.end * (1 - Double($0) / 12)) * 0.95), location: Double($0) / 12) }, startPoint: .top, endPoint: .bottom)
-            .frame(height: span.end).frame(maxHeight: .infinity, alignment: .bottom).ignoresSafeArea()
-            .allowsHitTesting(false).accessibilityHidden(true)
     }
 }
 

@@ -117,6 +117,15 @@ final class RailFadeTests: XCTestCase {
         XCTAssertLessThan(c.last!.b, 0.5, "the strip goes on under it")
     }
 
+    /// The strip is set aside, the words are not: "Walking directions" in petrol was half as strong and hard to read, while iOS drew the black ones in full.
+    func testWhatCanBeReadStaysInFull() throws {
+        let away = RailFade(own: aside, above: aside, below: aside)
+        let rows = RailRow(above: .line(.red), below: .line(.red), padding: 0) { Color.black.frame(width: 50, height: 40) } mark: {} content: { Color.black.frame(height: 40) }.environment(\.railFade, away)
+        for (x, strength) in [(30 - 54 - Rail.middle, 1), (0, aside), (Rail.width - Rail.middle + 20, 1)] {
+            for p in try column(rows, x: x) { XCTAssertEqual(p.a, strength, accuracy: 0.02, "at \(x)") }
+        }
+    }
+
     // MARK: Beside what
 
     /// A step that is folded away, or an add-on that is not there, is nothing to fade from.

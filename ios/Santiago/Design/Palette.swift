@@ -35,11 +35,6 @@ enum Palette {
     static let walk = Color(light: 0x444444, dark: 0xE5E5E5)
     static let marker = walk
 
-    /// The round buttons over the map and what comes out of them, pressed, and what is drawn on them: the web's (`--bar-bg`, `--pressed`, `--icon`).
-    static let fab = Color(light: 0xFFFFFF, dark: 0x2C2C2E)
-    static let fabPressed = Color(light: 0xF2F2F7, dark: 0x3A3A3C)
-    static let fabInk = Color(light: 0x000000, dark: 0xFFFFFF)
-
     /// Small print (sources): quieter than what it stands under, and still to be read. (`.secondary` has 3.4 : 1 by day, `.tertiary` 1.7 : 1.)
     static let small = Color(light: 0x666666, dark: 0xA0A0A0, strong: (0x444444, 0xC8C8C8))
 

@@ -45,8 +45,8 @@ struct PlaceSheet: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .animation(.smooth, value: details)
         }
-        .softEdges()
-        .safeAreaBar(edge: .bottom, spacing: 0) { PlaceCardActions(place: current, details: details) }
+        .cardEdges()
+        .footBar(hasPhotos: true) { PlaceCardActions(place: current, details: details) }
         .cardHead { head }
         .ownHeader()
         .accessibilityAction(.escape, close)

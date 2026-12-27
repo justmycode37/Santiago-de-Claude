@@ -35,7 +35,15 @@ nonisolated enum TourCard: CaseIterable, Sendable { case way, platform }
 /// Which shot there is at a second of the film, what the guide says then, and which part of it a page plays.
 nonisolated enum TourReel {
     /// The places of the first page, and how long the change from one to the next is, in which they lie over each other (`scripts/tour-round.py`).
-    static let scenes = [(name: "landwasser", seconds: 5.5), (name: "walensee", seconds: 4.5), (name: "stmoritz", seconds: 5.0)], change = 1.1
+    static let scenes = [(name: "landwasser", seconds: 5.5), (name: "aare", seconds: 6.0), (name: "walensee", seconds: 4.5), (name: "bern", seconds: 6.0), (name: "stmoritz", seconds: 5.0)], change = 1.1
+
+    /// How much of the page's colour lies over the film, from the top (0) to the foot (1) of a screen so high.
+    /// - Parameter drop: how far the message has pushed the words down (pt): nothing behind them gets thinner for it
+    static func veil(drop: Double, height: Double) -> [(at: Double, share: Double)] {
+        let down = height > 0 ? min(0.3, max(0, drop) / height) : 0, told = min(1, max(0, drop) / 60)
+        func between(_ a: Double, _ b: Double) -> Double { a + (b - a) * told }
+        return [(0, 0.78), (0.16 + down, between(0.6, 0.76)), (0.27 + down, between(0.28, 0.68)), (between(0.38, 0.43) + down, 0), (0.76, 0), (1, 0.55)]
+    }
 
     static func start(of shot: TourShot) -> Double { TourShot.allCases.prefix { $0 != shot }.reduce(0) { $0 + $1.seconds } }
     static func end(of shot: TourShot) -> Double { start(of: shot) + shot.seconds }

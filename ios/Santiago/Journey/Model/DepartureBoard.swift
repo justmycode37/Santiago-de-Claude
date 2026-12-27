@@ -226,6 +226,12 @@ actor DepartureBoardLoader {
         return board
     }
 
+    /// The engine's own answer that the last `load` had for it: one without any departures where it does not know the station.
+    func answer(_ station: String) -> Kante_V1_DeparturesResponse? {
+        if case .some(.none) = stationOf[station] { return .init() }
+        return stops[station]?.data
+    }
+
     /// The next departures of the boarding points, where the whole stop's answer has too few of them.
     private func add(to data: inout Kante_V1_DeparturesResponse, stop: BoardStop, edges: [Int]) async {
         let own = DepartureBoard.edges(of: data.quays, at: stop).filter { $0.value.contains(where: edges.contains) }.map(\.key).sorted()

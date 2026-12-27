@@ -20,7 +20,7 @@ struct StationsScreen: View {
                     .sheetRow()
             }
         }
-        .sheetList()
+        .sheetList(hasHead: true)
         .cardHead {
             VStack(spacing: 6) {
                 SheetHeader(Text("Stations in 3D"), onClose: close)

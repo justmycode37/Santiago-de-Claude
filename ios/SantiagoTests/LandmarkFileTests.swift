@@ -87,7 +87,7 @@ struct LandmarkFileTests {
 
     /// Ways that do not lie on their model's deck: how far off they may be (nil: not compared), and why. The scripts say more (`OFF_LINE` in `ios/scripts/landmarks/models/`).
     private nonisolated static let offTheirDeck: [UInt32: (most: Double?, why: String)] = [
-        0xDEE0E08F: (0.17, "Kornhaus: the road, over the tracks that lie in it"), 0xE2464736: (0.07, "Mittlere Brücke: a track, over its road"), 0x908B9B19: (0.07, "Mittlere Brücke: the other one"),
+        0xDEE0E08F: (0.17, "Kornhaus: the road, over the tracks that lie in it"), 0x9727AB40: (0.06, "Kornhaus: its last piece"), 0xE2464736: (0.07, "Mittlere Brücke: a track, over its road"), 0x908B9B19: (0.07, "Mittlere Brücke: the other one"),
         0xE9625E97: (0.13, "Wettstein: the road, under the tracks that lie in it"), 0x82E8C3DD: (0.13, "Wettstein: its second piece"),
         0xD27EE25F: (0.26, "Wettstein: a way across to the stairs, as high as the pavement"), 0x2BF47BBF: (0.26, "Wettstein: the other one"),
         0x9687A6B2: (0.14, "Quaibrücke: the lane on the trams' tracks"), 0x1C110C85: (0.4, "Sitter, SBB: the walk, higher at its ends in the scan"),

@@ -8,7 +8,7 @@ needs one opens it.
 - **The cover** (`ExploreCover`): what is good for today, and once hardly anything is left of it for tomorrow ("In the evening", below), one photo from edge to edge under the clock, the next ones beside it. Over the name what it is and when ("Skiing · today"), below it one line, what
   one has to know of today, and on glass when to leave. The photo goes slower than its words as one swipes. After six seconds the second one comes by itself, once, never after a touch, and not with Reduce Motion, VoiceOver or
   Switch Control. A tap opens the suggestion (`SuggestionScreen`): the same photo grows into its head, and "Directions" plans the journey that was promised. A ski area has "Plan a ski day" beside it (with very large text a row of the page instead), which finds its own times ([outdoors.md](outdoors.md), "Ski day").
-- **With a photo first**: a town, a castle or a museum without a photo of its own (or whose photo cannot be had: offline, in Low Data Mode, or it failed the last time and there is no second one) is not on the cover but in "More ideas near you" below the tiles, on a plain card. The choice is made for each by itself, by the same rules, so the
+- **With a photo first**: a town, a castle or a museum without a photo of its own (or whose photo cannot be had: offline, in Low Data Mode, or it failed the last time and there is no second one) is not on the cover but in "More ideas near you" below the tiles, on a plain card. That is a row of three; what has a photo of its own and found no room on the cover comes first there, then what has an example, plain ones last. The choice is made for each by itself, by the same rules, so the
   cover is full wherever there are enough photos. With a single photo one plain card with a time comes behind it, never first (`reviewGuest`); with none the cover shows what the season is best for and says that the ideas are further down. Decided when a card is put on show (`ExploreStore.hadPhoto`): a photo that fails then, or
   one that can be had later, moves no card until one has been away for five minutes.
 - **A card needs a journey**: as soon as one of them has a time to leave, those without go (`ExploreStore.cover`); an answer that comes late is put behind. Only while nobody has said any (offline) they say how far away they are.
@@ -26,7 +26,7 @@ needs one opens it.
 `Resources/Data/Explore/photos.json` says which there are (`ExplorePhotos`): of activities, and of places by the file and id of the data ("ski/murren-schilthorn"), each with author, licence, page, the point every crop keeps in
 sight, its tone, its season and, where checked, one line in each of the app's languages.
 
-- **Which one**: the place's own or none. A town, a castle, a museum or a viewpoint never stands over the photo of another one: without its own, or until that is there, its card is plain, in the tone of the photo to come, and a row without one is a plain row.
+- **Which one**: the place's own or none. A town, a castle, a museum or a viewpoint never stands over the photo of another one: without its own, or until that is there, its card is plain, in the tone of the photo to come or the colour of its kind, with a large quiet symbol of the kind (`PlainLook`), and a row without one is a plain row.
   Only what one *does* has an example (somebody on skis, a hiker, a concert: ski and bike areas, hikes, events), no photo twice as long as there are others. The card and the list's picture then say "Example photo", VoiceOver "The photo is an example."
 - **Of the season** (`isSeasonal`): a hike's and a viewpoint's green photo is tagged `summer` and is not shown from December to April; the hike has an example then, the viewpoint none. Towns, castles and museums keep theirs all year.
 - **Only with a name**: a photo without author, licence or https page is left out as the file is read, and one that cannot be read takes no other with it.
@@ -85,7 +85,7 @@ only where the other kinds have nothing. In the ski season skiing comes first, e
     a sight like any other. So is the Staubbach fall: its hours in OpenStreetMap are the same all year and say nothing of the fall itself (`NO_HOURS`).
 - **Without stairs or in a wheelchair**: ways signed as barrier-free and places marked accessible, no skiing or biking.
 
-The page asks twice for a day: those with a photo for the cover (four), then those without (two, or as many as make four), `ExploreQuestion.pictured`.
+The page asks three times for a day: those with a photo for the cover (four); then a row of three, those with a photo first (`ExploreQuestion.own`; a day trip may take two hours there instead of an hour and a half, `isFar`), and what is left of it with those without (`pictured`, `isPlain`). With fewer than two photos all of them are on the cover, and there are up to four without. "For the weekend" takes what has a photo of its own first, too.
 
 Of hikes the day picks among the eight nearest that hold, of day trips among the nearest three of each sort: another one tomorrow, the same all day. What was shown stays as long as it is true, until one is more than 5 km further on.
 

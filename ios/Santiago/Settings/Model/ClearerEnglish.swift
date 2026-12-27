@@ -209,8 +209,6 @@ nonisolated enum ClearerEnglish {
         "Rope tow": "Rope tow ski lift",
         "T-bar": "T-bar ski lift",
         "Mine": "My own pace",
-        // how the map looks, not how often it was looked at
-        "Views": "Map views",
         "Steady": "Steady pace",
         "Slow": "Slow speed",
     ]

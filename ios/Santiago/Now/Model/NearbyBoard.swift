@@ -5,6 +5,8 @@ nonisolated struct NearbyBoard: Sendable {
     var departures: [BoardDeparture]
     /// When it was read.
     var at: Date
+    /// Restored from the last launch before a live refresh has answered: always shown with `asOf`, never as live.
+    var isKept = false
 
     /// A departure stays this long after it has left: for who is running, and no longer.
     static let graceS = 30.0
@@ -19,7 +21,7 @@ nonisolated struct NearbyBoard: Sendable {
         case departures([BoardDeparture], asOf: Date?)
     }
 
-    func isOld(_ now: Date, every: Double) -> Bool { abs(now.timeIntervalSince(at)) > every + Self.lateS } // (the clock can be set back)
+    func isOld(_ now: Date, every: Double) -> Bool { isKept || abs(now.timeIntervalSince(at)) > every + Self.lateS } // (the clock can be set back)
 
     /// When something that is shown of it at `now` goes. (What moves up then goes with the minute, or with the next answer.)
     func goes(after now: Date) -> [Date] { next(now).map { $0.date.addingTimeInterval(Self.graceS) } }

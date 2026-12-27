@@ -12,12 +12,13 @@ final class Outdoors {
     private let skiPlaces: SportPlaceActions, bikePlaces: SportPlaceActions
     @ObservationIgnored private let app: AppModel
 
-    init(app: AppModel) {
+    /// - Parameter files: what the ski and bike areas are read from
+    init(app: AppModel, files: SiteFiles = .live) {
         self.app = app
         /// Your position, when it is not older than a quarter of an hour.
         func you() -> SportPoint? { app.location.location.flatMap { $0.timestamp.timeIntervalSinceNow > -900 ? SportPoint($0.coordinate) : nil } }
-        ski = SportStore(.ski, you: you)
-        bike = SportStore(.mtb, you: you)
+        ski = SportStore(.ski, files: files, you: you)
+        bike = SportStore(.mtb, files: files, you: you)
         func trip(_ store: SportStore) -> SportTripPlanner {
             SportTripPlanner(store: store, plan: SportTripPlanner.engine(app), onDetour: app.journeys.timesOnDetour) { app.journeys.take($0) }
         }
@@ -69,6 +70,12 @@ final class Outdoors {
 
     /// The piste map open over everything.
     var openMap: OpenMap? { get { app.pisteMap } set { app.pisteMap = newValue } }
+    /// Asked for in a sheet that has to go first (the map's layers).
+    @ObservationIgnored var nextMap: OpenMap?
+    func openNextMap() {
+        guard let next = nextMap else { return }
+        (openMap, nextMap) = (next, nil)
+    }
     struct OpenMap: Identifiable {
         var area: SportAreaInfo
         var map: PisteMap
@@ -118,9 +125,9 @@ struct OutdoorStores: ViewModifier {
     @Environment(SearchStore.self) private var search: SearchStore?
     @Environment(\.scenePhase) private var scenePhase
 
-    init(app: AppModel) {
+    init(app: AppModel, files: SiteFiles = .live) {
         self.app = app
-        _outdoors = State(initialValue: Outdoors(app: app))
+        _outdoors = State(initialValue: Outdoors(app: app, files: files))
     }
 
     private struct Trip: Equatable {
@@ -281,7 +288,7 @@ struct OutdoorStores: ViewModifier {
 
 extension View {
     /// The ski, bike and hiking add-ons' stores (see `OutdoorStores`).
-    func outdoorStores(_ app: AppModel) -> some View { modifier(OutdoorStores(app: app)) }
+    func outdoorStores(_ app: AppModel, files: SiteFiles = .live) -> some View { modifier(OutdoorStores(app: app, files: files)) }
 }
 
 extension SportTripPlanner {
