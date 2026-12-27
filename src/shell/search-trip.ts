@@ -21,6 +21,7 @@ import { h, kBtn, kIcon, kSaid, nameSpan } from '../app/sheet.ts';
 import { buildBody, buildHead, connSecs, connStart, renderSheet, rowConn, setJourneyTab, sheetPage, updateItems } from '../app/sheet-content.ts';
 import { journey, searchState, sheet, type JourneyTab } from '../app/state.ts';
 import { applyQuery, chooseTrip, dropVia, openField, setStart, setVia, showDestinationJourney, whenWords } from '../app/trip-ends.ts';
+import { placeNames } from '../app/via-host.ts';
 import { icon, type IconName } from './icons.ts';
 import { BUSY, currentPage, currentSize, onPage } from './pages.ts';
 import { SWAP, drawing, pin } from './search-art.ts';
@@ -121,7 +122,7 @@ function offers(): HTMLElement[] {
     ...last.map((e) => (e.k === 'j' ? placeRow('turn', nameSpan(`${e.from.title} → ${e.to.title}`), null, () => void chooseTrip(historyResult(e.from), historyResult(e.to)))
       : e.k === 'p' ? placeRow(KIND[e.p.kind as keyof typeof KIND] ?? KIND.other, nameSpan(e.p.title), about(e.p), to(historyResult(e.p))) : h('span'))),
     ...(trips.length ? [head('Saved journeys')] : []),
-    ...trips.map((t) => placeRow('calendar', nameSpan([t.j.from, ...viasOf(t.j.via), t.j.to].map((x) => x.title).join(' → ')), small(t.j.description!.split('\n')[0]), () => openSaved(t.j)))];
+    ...trips.map((t) => placeRow('calendar', nameSpan(placeNames([t.j.from, ...viasOf(t.j.via), t.j.to]).join(' → ')), small(t.j.description!.split('\n')[0]), () => openSaved(t.j)))];
 }
 /** What the planner says while there is no list: that it looks, what went wrong, and what can be done. */
 function message(): HTMLElement[] {

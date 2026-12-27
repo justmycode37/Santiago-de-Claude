@@ -23,7 +23,7 @@ import { map, openedOnFallback } from './map.ts';
 import { refreshOverlays, setMenu } from './overlays.ts';
 import { mapBarSpace } from './map-bar.ts';
 import { SLOTS } from '../extensions/slots.ts';
-import { dropVia, keepScreenOn, setField, setPlanOpen, setVia, topUiBottom, updateWhenChip } from './trip-ends.ts';
+import { dropVia, keepScreenOn, setField, setPlanOpen, setVia, syncViaPins, topUiBottom, updateWhenChip } from './trip-ends.ts';
 import { inputs, startMarker } from './search.ts';
 import { engineFailure, engineMessage, startPlatforms } from './platforms.ts';
 import { warmStations } from './station-walk.ts';
@@ -447,7 +447,7 @@ export function renderJourney(conn: Journey, destTitle: string) {
 }
 function drawJourney() {
   Object.assign(sheet, { focus: null, msg: '', retry: false });
-  for (const fn of [updatePillTimes, trackJourney, renderBar, renderSheet, () => redrawRoute(true), vehUpdate, updateNowMarker, refreshRouteHighlight]) fn();
+  for (const fn of [updatePillTimes, trackJourney, syncViaPins, renderBar, renderSheet, () => redrawRoute(true), vehUpdate, updateNowMarker, refreshRouteHighlight]) fn();
   if (!followCamOn() && !vehicleFollowing()) fitJourney();
   journeyShown();
 }

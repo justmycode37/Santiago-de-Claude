@@ -90,7 +90,7 @@ const any: unknown = new Proxy(function () {}, {
 const REAL = new Set([
   'app/pill.ts', 'app/tracking.ts', 'app/journey-steps.ts', 'app/live-line.ts', 'app/journey-nav.ts', 'app/trip-ends.ts',
   'app/location.ts', 'app/state.ts', 'layers.ts', 'engine-journey.ts', 'shared-journey.ts', 'kante-api.ts', 'geo.ts',
-  'swiss-time.ts', 'gps-filter.ts', 'toast.ts', 'announce.ts', 'line-colors.ts', 'line-color-data.ts', 'dom.ts', 'app/journey-actions.ts', 'app/ride-detect.ts', 'app/ride-trouble.ts', 'app/journey-notes.ts',
+  'swiss-time.ts', 'gps-filter.ts', 'toast.ts', 'announce.ts', 'line-colors.ts', 'line-color-data.ts', 'dom.ts', 'app/journey-actions.ts', 'app/ride-detect.ts', 'app/ride-trouble.ts', 'app/journey-notes.ts', 'app/via-host.ts', 'search-history.ts', 'store.ts',
 ].map((f) => new URL(f, SRC_URL).href));
 
 let clock = Math.floor(Date.now() / 60000) * 60000, renders = 0, metaKnown = true, metaComes = false, askedBeforeMeta = 0, features = ['via', 'via_place'];
@@ -109,7 +109,8 @@ function atEnd(b: { via?: { place?: End; station?: string }[]; to?: End; start?:
   return ends.some((e) => (vs ? st(e) === vs : !!vll && !!ll(e) && Math.hypot((vll[0] - ll(e)![0]) * KX, (vll[1] - ll(e)![1]) * KY) < 10));
 }
 const prefs = { walkKmh: 4.68, stepFree: false, fewerStairs: false, noEscalators: false, wheelchair: false, extraChangeMin: 0, maxWalkMin: 20, lessOutside: false };
-const mkMarker = () => ({ setLngLat: () => ({ addTo: nothing }), remove: nothing, _map: null });
+const mkMarker = () => { const m = { on: false, setLngLat: () => ({ addTo: () => { m.on = true; } }), remove: () => { m.on = false; }, _map: null }; return m; };
+const viaPins = [mkMarker(), mkMarker(), mkMarker()], pinsOn = () => viaPins.map((m) => m.on);
 let joined: object | null = null, vehiclesAsked = 0, tripsAsked = 0, around: { vehicles: object[] } | null = null, onboard = 'idle', cardsEnded = 0, trip: object | null = null, gone = false; // (`gone`: every ride was measured leaving)
 const given: Record<string, Record<string, unknown>> = {
   '../engine.ts': {
@@ -153,7 +154,7 @@ const given: Record<string, Record<string, unknown>> = {
   'platforms.ts': { engineFailure: () => null, platformKey: () => '' },
   'search.ts': {
     inputs: { from: new FEl(), to: new FEl(), via: new FEl() }, toks: { via: new FEl(), from: new FEl(), to: new FEl() },
-    clears: { via: new FEl(), from: new FEl(), to: new FEl() }, destMarker: mkMarker(), startMarker: mkMarker(), viaMarkers: [mkMarker(), mkMarker(), mkMarker()],
+    clears: { via: new FEl(), from: new FEl(), to: new FEl() }, destMarker: mkMarker(), startMarker: mkMarker(), viaMarkers: viaPins,
     FIELDS: [], list: new FEl(), wrap: new FEl(), form: new FEl(),
   },
   '../join-trip.ts': { joinPlans: async () => joined, meetingOf: () => null },
@@ -1372,6 +1373,7 @@ group('29: Several vias');
   const where = () => (SJ.viasOf(S.journey.via) as Via[]).map((v) => STEPS.viaStep(steps, v.kanteId, SJ.viasOf(v).length));
   deepEq([stays(bodies.at(-1)), where()], ['[900,1800,0]', [{ i: 0, walk: 'to' }, { i: 3, walk: 'to' }, { i: 5, k: 1 }]], '29a. each found where the journey has it');
   deepEq([steps[0].toName, steps[3].toName, steps[1].t0, steps[4].t0], ['Lunch', 'Shop', (t + 1050) * 1000, (t + 3440) * 1000], '29b. each walk with its own via and stay');
+  deepEq(pinsOn(), [true, true, true], '29b2. on foot and ridden through: a pin each');
   deepEq([titles(entryVia()), titles(JA.shownJourney()!.via)], ['Lunch,Shop,Bern, Wankdorf', 'Lunch,Shop,Bern, Wankdorf'], '29c. kept for a reload, a link and a saved journey');
   await backAndForth();
   deepEq([titles(S.journey.via), stays(bodies.at(-1))], ['Lunch,Shop,Bern, Wankdorf', '[900,1800,0]'], '29d. a reload plans through all');
@@ -1469,6 +1471,7 @@ group('29: Several vias');
   const second = () => Math.round((STEPS.viaArrival(S.journey.steps, 'st:x', 1200, { i: ch, kmIn: 0 }, clock, 1)!.t - t32 * 1000) / 1000);
   clock = (t32 + 300) * 1000;
   deepEq([ch, spare(), second()], [2, 180, 660 + 1200 + 160], '29o. two stays at one change: each at its own stop');
+  deepEq(pinsOn(), [false, false, false], '29o. got off at and boarded at: those stops have their marks on the map, no pins beside them');
   await fix(400, -1000, (t32 + 665) * 1000);
   await fix(400, -1000, (t32 + 660 + 600) * 1000);
   deepEq([(S.tracking.track as { i: number } | null)?.i, spare(), second()], [ch, 180, 660 + 1200 + 160], '29o. waiting at the first: still on time');
