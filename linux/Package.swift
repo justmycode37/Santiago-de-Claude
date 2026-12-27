@@ -11,6 +11,7 @@ let package = Package(name: "Santiago", targets: [
     .executableTarget(name: "Holes", dependencies: ["Santiago", "simd", "CoreLocation"], swiftSettings: plain),
     .executableTarget(name: "Walls", dependencies: ["Santiago", "simd", "CoreLocation"], swiftSettings: plain),
     .executableTarget(name: "Joints", dependencies: ["Santiago", "simd", "CoreLocation"], swiftSettings: plain),
+    .executableTarget(name: "Steep", dependencies: ["Santiago", "simd", "CoreLocation"], swiftSettings: plain),
     .executableTarget(name: "Teeth", dependencies: ["Santiago", "simd", "CoreLocation"], swiftSettings: plain),
     .testTarget(name: "SantiagoTests", dependencies: ["Santiago", "simd", "CoreLocation"], swiftSettings: plain),
 ])
