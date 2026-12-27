@@ -39,6 +39,8 @@ nonisolated struct LandCut: Sendable {
 
     /// Metres. (Coarser tiles than `first` are only seen from so far that the land may be off by more than a cut.)
     static let ramp = 0.25, first = 13, far = 2.5
+    /// Metres over which a quay's own end rises out of the land, and over which the land behind it comes back to where it was.
+    static let quayEnd = 1.5, quayFades = 0.75
     static let brim = (foot: 0.02, head: 0.05)
 
     /// `polygon`: longitude and latitude of its corners, either way round.
@@ -100,9 +102,11 @@ nonisolated struct LandCut: Sendable {
     }
 
     /// The tile with the cuts that touch it, one after the other; most tiles come back as they are.
-    /// - Parameter tubes: where one lies under the tile's edge the skirt hangs down to its ceiling only
-    static func apply(_ cuts: [LandCut], tubes: [LandTube] = [], to blob: TileBlob, _ key: TileKey) -> TileBlob {
-        guard key.level >= first, !cuts.isEmpty || !tubes.isEmpty else { return blob }
+    /// - Parameters:
+    ///   - tubes: where one lies under the tile's edge the skirt hangs down to its ceiling only
+    ///   - shores: the quays near it; they are there before anything is cut
+    static func apply(_ cuts: [LandCut], tubes: [LandTube] = [], shores: [ShoreLine] = [], to blob: TileBlob, _ key: TileKey) -> TileBlob {
+        guard key.level >= first, !cuts.isEmpty || !tubes.isEmpty || !shores.isEmpty else { return blob }
         let rect = LandGrid.rect(key), here = cuts.filter { $0.rect.meets(rect) }, corner = SIMD2(rect.west, rect.north), size = SIMD2(rect.width, rect.height)
         let bare = tubes.map { $0.within(corner, size) }.filter { tube in
             let ring = tube.ring
@@ -111,13 +115,16 @@ nonisolated struct LandCut: Sendable {
             let low = ring.reduce(ring[0]) { simd_min($0, $1) }, high = ring.reduce(ring[0]) { simd_max($0, $1) }, full = Double(LandMesh.full)
             return low.x < full && low.y < full && high.x > 0 && high.y > 0 && (low.x < 0 || low.y < 0 || high.x > full || high.y > full)
         }
-        guard !here.isEmpty || !bare.isEmpty, let mesh = LandMesh(blob) else { return blob }
-        var c = Cutter(mesh, rect, near: here.map(\.rect))
+        let quays = shores.compactMap { Quay($0, rect) }
+        guard !here.isEmpty || !bare.isEmpty || !quays.isEmpty, let mesh = LandMesh(blob) else { return blob }
+        var c = Cutter(mesh, rect, near: here.map(\.rect), quays)
         guard !c.isEmpty || !bare.isEmpty else { return blob }
+        c.build(quays)
         for cut in here { if let foot = cut.foot { c.level(cut, foot, rect, over: here.filter { $0.least != nil && $0.foot == nil && $0.rect.meets(cut.rect) }) } else { c.cut(cut, rect) } }
         for cut in here where !cut.mouth.isEmpty { c.open(cut, rect) }
         c.shade()
         c.wall()
+        c.face(quays)
         return (try? c.mesh(mesh, bare).blob()) ?? blob
     }
 }
@@ -131,6 +138,61 @@ nonisolated struct LandTube: Sendable {
         let unit = size / Double(LandMesh.full)
         return LandTube(ring: ring.map { ($0 - corner) / unit }, top: top, from: (from - corner) / unit, slope: slope * unit)
     }
+}
+
+/// A quay on a tile, in metres from its north-west, x to the east and y to the south; the land is on its right.
+private nonisolated struct Quay {
+    struct Point {
+        /// The wall's foot, on the painted edge, and its head, `LandCut.ramp` behind it.
+        var foot: SIMD2<Double>, head: SIMD2<Double>
+        /// Towards the land: of the side before it, of the one behind it, and of the two together; and whether it is a corner one sees.
+        var before = SIMD2<Double>.zero, behind = SIMD2<Double>.zero, both = SIMD2<Double>.zero, isCorner = false
+        var level: Double, high: Double, land: Double, water: Double
+        /// How much of a wall there is: none at its own end, all of it `LandCut.quayEnd` further on.
+        var share = 1.0
+    }
+    private(set) var points: [Point] = []
+    let begins: Bool, ends: Bool
+
+    init?(_ line: ShoreLine, _ rect: MercatorRect) {
+        (begins, ends) = (line.begins, line.ends)
+        let metre = cosh(.pi * (1 - rect.north - rect.south)) / LocalFrame.equatorM, corner = SIMD2(rect.west, rect.north)
+        for p in line.points {
+            let at = (p.at - corner) / metre
+            if let last = points.last, simd_distance(last.foot, at) < 0.03 { continue }
+            points.append(Point(foot: at, head: at, level: p.level, high: p.high, land: p.land, water: p.water))
+        }
+        guard points.count > 1 else { return nil }
+        if begins { enter() }
+        if ends { points.reverse(); enter(); points.reverse() }
+        let n = points.count, isRing = !begins && !ends && n > 3 && simd_distance(points[0].foot, points[n - 1].foot) < 0.03
+        func side(_ i: Int) -> SIMD2<Double> { let d = simd_normalize(points[i + 1].foot - points[i].foot); return SIMD2(-d.y, d.x) }
+        for i in 0..<n {
+            let a = i > 0 ? side(i - 1) : isRing ? side(n - 2) : side(0), b = i < n - 1 ? side(i) : isRing ? side(0) : side(n - 2), turn = simd_dot(a, b)
+            (points[i].before, points[i].behind, points[i].isCorner) = (a, b, turn < 0.8)
+            points[i].both = turn > -0.99 ? simd_normalize(a + b) : a
+            points[i].head = points[i].foot + (a + b) / max(0.3, 1 + turn) * LandCut.ramp
+        }
+    }
+    /// A place more on its first side, up to which it rises out of the land that is there.
+    private mutating func enter() {
+        points[0].share = 0
+        var long = 0.0
+        for i in 1..<points.count {
+            let (a, b) = (points[i - 1], points[i]), d = simd_distance(a.foot, b.foot)
+            if long + d < LandCut.quayEnd - 0.1 { long += d; points[i].share = min(points[i].share, long / LandCut.quayEnd); continue }
+            let t = (LandCut.quayEnd - long) / d
+            guard t < 0.95 else { return }
+            var m = a
+            m.foot = a.foot + (b.foot - a.foot) * t
+            (m.level, m.high, m.land, m.water, m.share) = (a.level + (b.level - a.level) * t, a.high + (b.high - a.high) * t, a.land + (b.land - a.land) * t, a.water + (b.water - a.water) * t, 1)
+            points.insert(m, at: i)
+            return
+        }
+    }
+    /// The box round one of its sides, with what is put right beside it.
+    func box(_ i: Int, _ room: Double) -> (low: SIMD2<Double>, high: SIMD2<Double>) { (simd_min(points[i].foot, points[i + 1].foot) - room, simd_max(points[i].foot, points[i + 1].foot) + room) }
+    func room(_ i: Int) -> Double { max(points[i].land, points[i].water, points[i + 1].land, points[i + 1].water) }
 }
 
 /// The part of a tile's mesh that lies near its cuts, while it is cut: in metres from the north-west, x to the east and y to the south. A tile has up to some ten thousand triangles and a cut a hundred near it: the others are neither
@@ -178,7 +240,7 @@ private nonisolated struct Cutter {
     static let same = 0.02, line = 0.005
     var isEmpty: Bool { pieces.isEmpty }
 
-    init(_ m: LandMesh, _ rect: MercatorRect, near cuts: [MercatorRect]) {
+    init(_ m: LandMesh, _ rect: MercatorRect, near cuts: [MercatorRect], _ quays: [Quay] = []) {
         metre = 1 / (LocalFrame.equatorM / cosh(.pi * (1 - rect.north - rect.south)))
         scale = SIMD2(rect.width, rect.height) / metre / Double(LandMesh.full)
         square = SIMD2(rect.width, rect.height) / metre / Double(Self.net)
@@ -193,6 +255,14 @@ private nonisolated struct Cutter {
                 for x in of((b.west - room - rect.west) / rect.width)...of((b.east + room - rect.west) / rect.width) { isNear[y * side + x] = true }
             }
         }
+        let tile = SIMD2(rect.width, rect.height) / metre
+        var sides = 0
+        for q in quays { for i in 0..<q.points.count - 1 {
+            let b = q.box(i, q.room(i) + 0.2), low = b.low / tile, high = b.high / tile
+            guard high.x > 0, high.y > 0, low.x < 1, low.y < 1 else { continue }
+            sides += 1
+            for y in of(low.y)...of(high.y) { for x in of(low.x)...of(high.x) { isNear[y * side + x] = true } }
+        } }
         var found: [Int32] = []
         m.points.withUnsafeBufferPointer { p in m.triangles.withUnsafeBufferPointer { t in isNear.withUnsafeBufferPointer { isNear in
             func touches(_ west: Int, _ north: Int, _ east: Int, _ south: Int) -> Bool {
@@ -218,7 +288,8 @@ private nonisolated struct Cutter {
         } } }
         guard !found.isEmpty else { return }
         // The points of those get numbers of their own.
-        corners.reserveCapacity(found.count + 80 * cuts.count); pieces.reserveCapacity(found.count + 120 * cuts.count); boxes.reserveCapacity(found.count + 120 * cuts.count); links.reserveCapacity(3 * found.count)
+        let more = 120 * cuts.count + 20 * sides
+        corners.reserveCapacity(found.count + more); pieces.reserveCapacity(found.count + more); boxes.reserveCapacity(found.count + more); links.reserveCapacity(3 * found.count)
         var own = [Int32](repeating: -1, count: m.points.count)
         let low = Double(m.low), range = Double(m.range)
         func point(_ i: UInt32) -> Int32 {
@@ -323,6 +394,82 @@ private nonisolated struct Cutter {
     private func box(_ a: Int32, _ b: Int32, _ c: Int32) -> Box {
         let (a, b, c) = (corners[Int(a)].at, corners[Int(b)].at, corners[Int(c)].at)
         return Box(simd_min(simd_min(a, b), c), simd_max(simd_max(a, b), c))
+    }
+
+    /// The quays: the water is level up to the painted edge, there the wall stands, and the land behind it is as high as its head. What the tile knew of it, a row of teeth before or behind the edge, is gone.
+    /// How high a place is follows from where it is and how high it was: so two tiles find the same at the edge between them.
+    mutating func build(_ quays: [Quay]) {
+        guard !quays.isEmpty else { return }
+        let size = square * Double(Self.net)
+        for q in quays { for i in 1..<q.points.count { for (a, b) in [(q.points[i - 1].foot, q.points[i].foot), (q.points[i - 1].head, q.points[i].head)] {
+            guard let (a, b) = Self.within(a, b, size), let i = insert(a), let j = insert(b) else { continue }
+            draw(i, j)
+        } } }
+        // (for each point the nearest wall counts)
+        var nearest = [(away: Double, quay: Int32, side: Int32, t: Double, isLand: Bool)](repeating: (.infinity, -1, 0, 0, false), count: corners.count)
+        for (n, q) in quays.enumerated() { for s in 0..<q.points.count - 1 {
+            let room = q.room(s), box = q.box(s, room), a = q.points[s], b = q.points[s + 1], way = b.foot - a.foot, long = simd_length_squared(way)
+            guard box.high.x > 0, box.high.y > 0, box.low.x < size.x, box.low.y < size.y else { continue }
+            look(box.low, box.high)
+            for k in near { for i in [Int(pieces[Int(k)].a), Int(pieces[Int(k)].b), Int(pieces[Int(k)].c)] where corners[i].seen != turn {
+                corners[i].seen = turn
+                let e = corners[i].at - a.foot, along = simd_dot(e, way) / long
+                // (beyond its own end there is no wall)
+                if s == 0, q.begins, along < 0 { continue }
+                if s == q.points.count - 2, q.ends, along > 1 { continue }
+                let t = max(0, min(1, along)), off = e - way * t, away = simd_length_squared(off)
+                guard away < nearest[i].away - 1e-9, away < room * room else { continue }
+                nearest[i] = (away, Int32(n), Int32(s), t, simd_dot(off, t <= 0 ? a.both : t >= 1 ? b.both : a.behind) > 0)
+            } }
+        } }
+        for i in corners.indices where nearest[i].quay >= 0 {
+            let n = nearest[i], q = quays[Int(n.quay)], a = q.points[Int(n.side)], b = q.points[Int(n.side) + 1], away = n.away.squareRoot()
+            func at(_ v: KeyPath<Quay.Point, Double>) -> Double { a[keyPath: v] + (b[keyPath: v] - a[keyPath: v]) * n.t }
+            let old = corners[i], level = at(\.level)
+            var share = at(\.share), h = level
+            if away > Self.same {
+                if n.isLand {
+                    share *= max(0, min(1, (at(\.land) - away) / LandCut.quayFades))
+                    h += at(\.high) * min(1, (away - Self.same) / (LandCut.ramp - 2 * Self.same))
+                } else {
+                    guard away < at(\.water) else { continue }
+                    h = min(old.height, level)
+                }
+            }
+            guard share > 0 else { continue }
+            (corners[i].height, corners[i].lean, corners[i].wall, corners[i].isChanged) = (old.height + (h - old.height) * share, old.lean * (1 - share), old.wall * (1 - share), true)
+        }
+    }
+
+    /// Once all is cut: the quays' faces have points of their own, for neither the water before them nor the land behind them is a wall.
+    mutating func face(_ quays: [Quay]) {
+        for q in quays { for s in 0..<q.points.count - 1 {
+            let a = q.points[s], b = q.points[s + 1], way = b.foot - a.foot, box = q.box(s, 0.9), size = square * Double(Self.net)
+            guard box.high.x > 0, box.high.y > 0, box.low.x < size.x, box.low.y < size.y else { continue }
+            var own: [Int32: Int32] = [:]
+            look(box.low, box.high)
+            for k in near {
+                let t = pieces[Int(k)], c = [t.a, t.b, t.c], m = (corners[Int(t.a)].at + corners[Int(t.b)].at + corners[Int(t.c)].at) / 3
+                guard !t.isHidden, Self.cross(way, m - a.foot) > 0, Self.cross(b.head - a.head, m - a.head) < 0, Self.cross(a.head - a.foot, m - a.foot) <= 0, Self.cross(b.head - b.foot, m - b.foot) > 0 else { continue }
+                // (a cut may have taken it away)
+                let p = corners[Int(t.b)].at - corners[Int(t.a)].at, r = corners[Int(t.c)].at - corners[Int(t.a)].at, h = SIMD2(corners[Int(t.b)].height - corners[Int(t.a)].height, corners[Int(t.c)].height - corners[Int(t.a)].height), flat = Self.cross(p, r)
+                guard simd_length_squared(h.x * r - h.y * p) > 0.7 * flat * flat else { continue }
+                let new = c.map { i -> Int32 in
+                    if let n = own[i] { return n }
+                    let along = max(0, min(1, simd_dot(corners[Int(i)].at - a.foot, way) / simd_length_squared(way)))
+                    // (round a bend the light goes on, at a corner it changes)
+                    let to = simd_normalize((a.isCorner ? a.behind : a.both) * (1 - along) + (b.isCorner ? b.before : b.both) * along)
+                    // (both are as high to the last bit: `shade`)
+                    corners[Int(i)].isChanged = true
+                    var c = corners[Int(i)]
+                    (c.lean, c.wall) = (SIMD2(-to.x, to.y) * 0.95, 2)
+                    corners.append(c)
+                    own[i] = Int32(corners.count - 1)
+                    return Int32(corners.count - 1)
+                }
+                (pieces[Int(k)].a, pieces[Int(k)].b, pieces[Int(k)].c, pieces[Int(k)].isOther) = (new[0], new[1], new[2], true)
+            }
+        } }
     }
 
     /// Leaves out what of the ramp is in a mouth, once all is cut. A rock that goes on over the front begins at its top, behind it.
