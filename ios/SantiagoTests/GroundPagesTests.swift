@@ -91,9 +91,9 @@ import Testing
     /// The seconds after which the world's own ground is asked for, looked at ten times in each.
     /// - Parameter tiles: when the network brings the flat map's tiles
     private static func turn(_ turns: inout WorldTurns, from: Double = 100, picture: Double = .infinity, tiles: [Double] = (0...600).map { Double($0) / 10 }, houses: Double = .infinity,
-                             isShown: (Double) -> Bool = { _ in false }) -> Double? {
+                             isShown: (Double) -> Bool = { _ in false }, quick: Double = .infinity) -> Double? {
         (0...600).lazy.map { Double($0) / 10 }.first { t in
-            turns.groundWaits(from + t, hasPicture: t >= picture, cameAt: from + (tiles.last { $0 <= t } ?? -.infinity), isShown: isShown(t), hasHouses: t >= houses) == nil
+            turns.groundWaits(from + t, hasPicture: t >= picture, cameAt: from + (tiles.last { $0 <= t } ?? -.infinity), isShown: isShown(t), hasHouses: t >= houses, isQuick: t >= quick) == nil
         }
     }
 
@@ -115,6 +115,61 @@ import Testing
         #expect(t.groundWaits(100, hasPicture: true, cameAt: 100, isShown: false, hasHouses: false) != nil)
         #expect(t.groundWaits(101, hasPicture: true, cameAt: 100, isShown: true, hasHouses: false) != nil)
         #expect(t.groundWaits(102, hasPicture: false, cameAt: 100, isShown: true, hasHouses: false) == nil)
+    }
+
+    /// Where the network is quick nobody has to wait for anybody: the own ground came 0.6 s later than without any order.
+    @Test func onAQuickNetworkTheOwnGroundDoesNotWait() {
+        var t = WorldTurns()
+        #expect(Self.turn(&t, picture: 0.6, houses: 1.2, quick: 0) == 0, "known from before")
+        t.begin()
+        #expect(Self.turn(&t, picture: 0.6, houses: 1.2, quick: 0.3) == 0.3)
+        t.begin()
+        #expect(Self.turn(&t, picture: 0.6, houses: 1.2, quick: 0.8) == 0.8, "while the houses come")
+        #expect(t.groundWaits(300, hasPicture: false, cameAt: 300, isShown: false, hasHouses: false, isQuick: false) == nil, "once it had its turn it keeps it")
+    }
+
+    /// Eight tiles of the flat map, all asked for at once, as they came in Bern on 27 December 2026 on a quick line, and with 20 and 4 Mbit/s.
+    private static let quickLine = [0.08, 0.09, 0.1, 0.11, 0.18, 0.2, 0.22, 0.24], mbit20 = [0.24, 0.28, 0.36, 0.4, 0.43, 0.47, 0.5, 0.51], mbit4 = [0.47, 0.8, 1.1, 1.3, 1.54, 1.7, 1.8, 1.89]
+    private static func ask(_ pace: inout FlatPace, _ n: Int, from: Int = 0, at now: Double) { for i in from..<from + n { pace.asked(.init(source: "base", x: i, y: 0, z: 14), at: now) } }
+    /// When it is first known that the network is quick, looked at a hundred times a second.
+    private static func known(_ pace: inout FlatPace, _ tiles: [Double], from: Int = 0, at start: Double = 100) -> Double? {
+        ask(&pace, tiles.count, from: from, at: start)
+        var next = 0
+        for k in 0...600 {
+            let s = Double(k) / 100
+            while next < tiles.count, tiles[next] <= s { pace.came(.init(source: "base", x: from + next, y: 0, z: 14), at: start + tiles[next], fromNetwork: true); next += 1 }
+            if pace.isQuick(start + s) { return s }
+        }
+        return nil
+    }
+
+    @Test func aNetworkIsQuickByWhatItsTilesTake() throws {
+        var p = FlatPace()
+        #expect(!p.isQuick(100), "nothing is known yet")
+        #expect(try abs(#require(Self.known(&p, Self.quickLine)) - 0.24) < 0.015, "not before all are there: the first are the small ones")
+        #expect(abs(p.cameAt - 100.24) < 1e-9)
+        #expect(p.isQuick(160), "remembered: the map may be tilted a minute later")
+        #expect(Self.known(&p, Self.mbit20, from: 10, at: 200) == nil, "it got slower")
+        for tiles in [Self.mbit20, Self.mbit4, Array(Self.quickLine.prefix(3))] {
+            var p = FlatPace()
+            #expect(Self.known(&p, tiles) == nil, "\(tiles)")
+        }
+    }
+
+    /// What the map gives up without a word, and what it has from its cache, does not keep it from being known.
+    @Test func whatNeverComesDoesNotHideAQuickNetwork() {
+        var p = FlatPace()
+        Self.ask(&p, 1, from: 50, at: 100)
+        #expect(Self.known(&p, Self.quickLine) == FlatPace.given, "given up")
+        let kept = FlatPace.Tile(source: "relief", x: 1, y: 1, z: 13), other = FlatPace.Tile(source: "relief", x: 2, y: 1, z: 13)
+        p.asked(kept, at: 200)
+        #expect(!p.isQuick(200.1))
+        p.came(kept, at: 200.1, fromNetwork: false)
+        p.asked(kept, at: 200.2)
+        #expect(p.isQuick(200.3), "from the cache: that request goes out in an hour")
+        p.asked(other, at: 201)
+        p.gone(other)
+        #expect(p.isQuick(201.1), "cancelled")
     }
 
     /// Without the flat map's picture the world comes with its own ground: where the network brings nothing, or hardly anything, that is asked for nearly at once.

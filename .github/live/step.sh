@@ -24,6 +24,10 @@ show() {
 mkdir -p /tmp/v /tmp/tiles; gunzip -c "$OUT/7-v14.gz" > /tmp/v/v14.txt; rm -f /tmp/v/here.txt /tmp/v/base.txt; say "version 14: $(grep -c '^view' /tmp/v/v14.txt) views"
 (while sleep 60; do show; done) & shower=$!
 mv ios/SantiagoTests/SeenTests.swift /tmp/v/SeenTests.keep; mv ios/SantiagoTests/TightTests.swift /tmp/v/TightTests.keep
+# what the land's build waits for, five times with nothing in Metal's caches
+ios/scripts/test-logic.sh --filter BuildTimesTests > "$OUT/$N-build.txt" 2>&1; w=$(path ios); grep -a "^BUILD\|error:" "$w/test.log" | sort -u | head > /tmp/v/build.lines
+for i in 1 2 3 4; do rm -rf "$(getconf DARWIN_USER_CACHE_DIR)"*/com.apple.metal* "$(getconf DARWIN_USER_CACHE_DIR)"com.apple.metal*; (cd "$w" && SANTIAGO_RESOURCES="$W/ios/Santiago/Resources/Data" swift test --skip-build --filter BuildTimesTests 2>&1 | grep -a "^BUILD" >> /tmp/v/build.lines); done
+say "$(cat /tmp/v/build.lines | tr '\n' ' ')"; rm ios/SantiagoTests/BuildTimesTests.swift
 mkdir -p /tmp/v/clean; rm -rf /tmp/v/clean/ios; cp -R ios /tmp/v/clean/ios
 log() { grep -a "Test run\|recorded\|error:\|^BESIDE\|^TIGHT" "$1" | sort -u | tr '\n' ' ' | cut -c1-1500; }
 raw() { echo "$S/santiago-logic-$(cd "$1" && pwd | shasum | cut -c1-8)/test.log"; }
@@ -39,17 +43,20 @@ leaps() { # name tree
   rm -rf /tmp/v/flat; mkdir -p /tmp/v/flat; for i in 1 2 3 4 5 6; do git fetch -q --depth 1 origin "$(cat .github/live/base)" && break; sleep 3; done; git archive "$(cat .github/live/base)" ios | tar -x -C /tmp/v/flat; leaps flat
   rm -rf /tmp/v/leap; mkdir -p /tmp/v/leap; cp -R /tmp/v/clean/ios /tmp/v/leap/ios; leaps leap
 ) & flat=$!
-ios/scripts/test-logic.sh --filter 'FlatSightTests|TrafficTests|StationTests|LandTests|LandAroundTests|WorldLoadTests|WorldRestTests' > "$OUT/$N-green.txt" 2>&1; say "with the cures: $(log "$OUT/$N-green.txt") $(log "$(raw ios)")"
+ios/scripts/test-logic.sh --filter 'GroundPagesTests|FlatSightTests|TrafficTests|StationTests|LandTests|LandAroundTests|WorldLoadTests|WorldRestTests' > "$OUT/$N-green.txt" 2>&1; say "with the cures: $(log "$OUT/$N-green.txt") $(log "$(raw ios)")"
 (
-  A=ios/Santiago/World/Model/LandAround.swift; P=ios/Santiago/World/Stations/StationPart.swift; new='whatWasAskedForBesideThePictureStays|theLandOfAStopIsGoneThroughOnce|whereTwoStationsHaveATrack'
-  cp .github/live/LandAround.old $A; sed -i '' 's/else { early\[i\] = land.news; continue }/else { continue }/; s/isSeen ? off(r.place) : 0/0/' $P
+  A=ios/Santiago/World/Model/LandAround.swift; P=ios/Santiago/World/Stations/StationPart.swift; new='onAQuickNetworkTheOwnGround|whatWasAskedForBesideThePictureStays|theLandOfAStopIsGoneThroughOnce|whereTwoStationsHaveATrack'
+  cp .github/live/LandAround.old $A; sed -i '' 's/else { early\[i\] = land.news; continue }/else { continue }/; s/isSeen ? off(r.place) : 0/0/' $P; sed -i '' '/if turn != .ground, isQuick() { turn = .ground }/d' ios/Santiago/World/Model/WorldEntry.swift
   ios/scripts/test-logic.sh --filter "$new" > "$OUT/$N-red.txt" 2>&1; say "as it was: $(log "$OUT/$N-red.txt")"
   # a store that is full, as it was; and a station by its own middle always, as in version 15
-  cp /tmp/v/clean/$P $P; sed -i '' 's/isSeen ? off(r.place) : 0/off(r.place)/' $P
+  cp /tmp/v/clean/$P $P; cp /tmp/v/clean/ios/Santiago/World/Model/WorldEntry.swift ios/Santiago/World/Model/WorldEntry.swift; sed -i '' 's/isSeen ? off(r.place) : 0/off(r.place)/' $P
   cp /tmp/v/TightTests.keep ios/SantiagoTests/TightTests.swift; ios/scripts/test-logic.sh --filter 'TightTests|whereTwoStationsHaveATrack' > "$OUT/$N-tight.txt" 2>&1; say "full, dc44d2e74, and a station by its middle: $(log "$(raw ios)")"
   cp /tmp/v/clean/$A $A; cp /tmp/v/clean/$P $P; ios/scripts/test-logic.sh --filter TightTests > "$OUT/$N-tight.txt" 2>&1; say "full, cured: $(log "$(raw ios)")"
 ) & tests=$!
 wait $flat
+# the app itself: what knows the map is in no logic test; with the port for a slow line put in, for whoever measures
+rm -rf /tmp/v/app; mkdir -p /tmp/v/app; cp -R /tmp/v/clean/ios /tmp/v/app/ios; python3 .github/live/slow-net.py /tmp/v/app
+(cd /tmp/v/app && xcodebuild -project ios/Santiago.xcodeproj -scheme Santiago -derivedDataPath /tmp/v/dd -destination 'generic/platform=iOS Simulator' ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=YES build > /tmp/v/app.txt 2>&1); say "the app: $(grep -E 'error:|BUILD (SUCCEEDED|FAILED)' /tmp/v/app.txt | sort -u | head -8 | tr '\n' ' ' | cut -c1-1500)"; rm -rf /tmp/v/dd
 get() { rm -rf "/tmp/v/$1"; mkdir -p "/tmp/v/$1"; if [ "$2" = here ]; then cp -R /tmp/v/clean/ios "/tmp/v/$1/ios"; else for i in 1 2 3 4 5 6; do git fetch -q --depth 1 origin "$2" && break; sleep 3; done; git archive "$2" ios | tar -x -C "/tmp/v/$1"; fi; }
 few() { (cd "/tmp/v/$1/ios/SantiagoTests" && ls *.swift | grep -vE '^(WorldPicture|RepoFiles|SeenTests)\.swift$' | xargs rm); cp /tmp/v/SeenTests.keep "/tmp/v/$1/ios/SantiagoTests/SeenTests.swift"
   sed -i '' 's/^    @ObservationIgnored private var refusals = 0$/&\

@@ -155,6 +155,8 @@ final class WorldRenderer {
     var isHeld: () -> Bool = { false }
     /// When the network brought the last tile of the flat map (`WorldTurns`).
     var flatCameAt: () -> Double = { -.infinity }
+    /// It brings them so fast that nobody has to wait for anybody (`FlatPace`).
+    var isFlatQuick: () -> Bool = { false }
     /// What the phone may draw in a frame: what it could the last time.
     func start(room: Int) { let s = budget.strain; budget = Budget(room: room); budget.strain = s }
 
@@ -514,9 +516,10 @@ final class WorldRenderer {
         let sight = context.sight, houses = parts.lazy.compactMap({ $0 as? BuildingPart }).first
         var left: Double?
         if fades, !isAlone, sight.isPossible, let camera, camera.pitch > WorldFrame.flat {
-            left = turns.groundWaits(now, hasPicture: sight.counts > 0.5, cameAt: flatCameAt(), isShown: blend > 0, hasHouses: isFirstBuilt && houses?.hasNear ?? true)
+            left = turns.groundWaits(now, hasPicture: sight.counts > 0.5, cameAt: flatCameAt(), isShown: blend > 0, hasHouses: isFirstBuilt && houses?.hasNear ?? true, isQuick: isFlatQuick())
         }
         context.feed.holdsMapTiles = left != nil
+        WorldStages.reach("ground's turn", left == nil)
         return left
     }
     private var turns = WorldTurns()
