@@ -90,6 +90,8 @@ nonisolated struct LandCut: Sendable {
     static let ramp = 0.25, first = 13, far = 2.5
     /// Metres over which a quay's own end rises out of the land, and over which the land behind it comes back to where it was.
     static let quayEnd = 1.5, quayFades = 0.75
+    /// Metres beyond the land beside a retaining wall over which its light comes back to what it was.
+    static let quayLight = 6.0
     static let brim = (foot: 0.02, head: 0.05)
 
     /// `polygon`: longitude and latitude of its corners, either way round.
@@ -261,10 +263,10 @@ private nonisolated struct Quay {
         var share = 1.0
     }
     private(set) var points: [Point] = []
-    let begins: Bool, ends: Bool
+    let begins: Bool, ends: Bool, isDry: Bool
 
     init?(_ line: ShoreLine, _ rect: MercatorRect) {
-        (begins, ends) = (line.begins, line.ends)
+        (begins, ends, isDry) = (line.begins, line.ends, line.isDry)
         let metre = cosh(.pi * (1 - rect.north - rect.south)) / LocalFrame.equatorM, corner = SIMD2(rect.west, rect.north)
         for p in line.points {
             let at = (p.at - corner) / metre
@@ -692,8 +694,37 @@ private nonisolated struct Cutter: ~Copyable {
                 }
             }
             guard share > 0 else { continue }
-            (corners[i].height, corners[i].lean, corners[i].wall, corners[i].isChanged) = (old.height + (h - old.height) * share, old.lean * (1 - share), old.wall * (1 - share), true)
+            var lean = SIMD2<Double>.zero
+            if q.isDry {
+                // (what lies before it and behind it climbs along it: a street, a slope. A bank behind it that goes on up stays, and so does what falls away before it)
+                if n.isLand, away > LandCut.ramp + Self.same { h = max(old.height, h) }
+                let way = b.foot - a.foot, long = max(0.01, simd_length(way)), climbs = (b.level - a.level + (n.isLand ? b.high - a.high : 0)) / long
+                lean = SIMD2(-way.x, way.y) / long * max(-0.3, min(0.3, climbs))
+                if away > LandCut.ramp + Self.same, abs(h - old.height) < 0.02, old.wall == 0, simd_length_squared(old.lean) < 0.25 { continue }
+            }
+            (corners[i].height, corners[i].lean, corners[i].wall, corners[i].isChanged) = (old.height + (h - old.height) * share, old.lean * (1 - share) + lean * share, old.wall * (1 - share), true)
             corners[i].quay = corners[i].height
+        }
+        // The land beside a retaining wall has the light of how it lies now: what stood at the torn edge had a part of the wall's, and that lay in stripes across the street behind it. (On the tile's own edge it is as above, for the tile beside it knows no more either.)
+        guard quays.contains(where: \.isDry) else { return }
+        // (swisstopo's light goes round an edge in a wide bend: beyond the land that was put right the change fades out)
+        let shares = Pile(0.0, corners.count), rises = Pile(SIMD3<Double>.zero, corners.count)
+        for i in 0..<corners.count where nearest[i].quay >= 0 && quays[Int(nearest[i].quay)].isDry { shares[i] = 1 }
+        func pass(_ i: Int32, _ j: Int32) { shares[j] = max(shares[j], shares[i] - simd_distance(spots[i], spots[j]) / LandCut.quayLight) }
+        for _ in 0..<3 {
+            for t in pieces.all {
+                let all = shares[t.a] + shares[t.b] + shares[t.c]
+                if all > 0, all < 3 { pass(t.a, t.b); pass(t.a, t.c); pass(t.b, t.a); pass(t.b, t.c); pass(t.c, t.a); pass(t.c, t.b) }
+            }
+        }
+        for t in pieces.all where shares[t.a] + shares[t.b] + shares[t.c] > 0 && !isSteep(t, 0.7) {
+            let area = abs(Self.cross(spots[t.b] - spots[t.a], spots[t.c] - spots[t.a])), r = rise(t) * area, all = SIMD3(r.x, r.y, area)
+            rises[t.a] += all; rises[t.b] += all; rises[t.c] += all
+        }
+        for i in 0..<Int32(corners.count) where shares[i] > 0 && rises[i].z > 1e-6 && edges(spots[i]) == 0 {
+            let r = SIMD2(-rises[i].x, rises[i].y) / rises[i].z, old = corners[i].lean, lean = old + (r / (1 + simd_length_squared(r)).squareRoot() - old) * shares[i]
+            guard simd_length_squared(lean - old) > 0.0004 else { continue }
+            if corners[i].isChanged { corners[i].lean = lean } else { light(i, lean) }
         }
     }
 

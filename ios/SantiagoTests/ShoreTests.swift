@@ -70,8 +70,8 @@ import Testing
             land(SIMD2(r.west + x * r.width - frame.x, frame.y - (r.south - y * r.height)) / frame.metre)
         }), k).blob()
     }
-    private static func line(_ p: [SIMD2<Double>], level: Double = 406, high: Double = 2, land: Double = 4, water: Double = 5, begins: Bool = false, ends: Bool = false) -> ShoreLine {
-        ShoreLine(points: p.map { .init(at: square($0), level: level, high: high, land: land, water: water) }, begins: begins, ends: ends)
+    private static func line(_ p: [SIMD2<Double>], level: Double = 406, high: Double = 2, land: Double = 4, water: Double = 5, begins: Bool = false, ends: Bool = false, isDry: Bool = false) -> ShoreLine {
+        ShoreLine(points: p.map { .init(at: square($0), level: level, high: high, land: land, water: water) }, begins: begins, ends: ends, isDry: isDry)
     }
     /// The way swisstopo's mesh has a quay: the step is some metres wide and goes to and fro. The water is to the south of the line.
     private static func rough(_ m: SIMD2<Double>) -> Double { 406 + 2 * max(0, min(1, (m.y + 2 * sin(m.x * 1.3)) / 3 + 0.5)) }
@@ -290,6 +290,43 @@ import Testing
             let mixed = stride(from: 0, to: mesh.drawn, by: 3).filter { t in Set((0..<3).map { isMarked(Int(mesh.triangles[t + $0])) }).count > 1 }
             #expect(mixed.isEmpty, "\(mixed.count)")
         }
+    }
+
+    /// A retaining wall beside a track: before it lies the bed, which climbs along it, and behind it a bank that goes on up. The wall is put right, and what is behind it stays a bank: a quay's land is level.
+    @Test func aBankBehindARetainingWallStays() throws {
+        func bed(_ m: SIMD2<Double>) -> Double { 406 - 0.03 * m.x }
+        func bank(_ m: SIMD2<Double>) -> Double { bed(m) + 3 + 0.4 * max(0, min(50, m.y) - 0.25) }
+        // (the step is a metre and a half wide, and goes to and fro)
+        func land(_ m: SIMD2<Double>) -> Double { let t = max(0, min(1, (m.y + 1.2 * sin(m.x * 1.3)) / 1.5 + 0.5)); return bed(m) + (bank(SIMD2(m.x, max(m.y, 0.25))) - bed(m)) * t }
+        let ends = [80.0, 40, 0, -40, -80].map { SIMD2($0, 0) }, blob = try Self.tile(Self.key, 60, land), before = try #require(LandSheet(Self.key, blob))
+        func made(_ isDry: Bool) throws -> LandSheet {
+            let line = ShoreLine(points: ends.map { .init(at: Self.square($0), level: bed($0), high: 3, land: 4, water: 3) }, begins: false, ends: false, isDry: isDry)
+            return try #require(LandSheet(Self.key, LandCut.apply([], shores: [line], to: blob, Self.key)))
+        }
+        let wall = try made(true), quay = try made(false)
+        var (low, high, torn, level, far) = (0.0, 0.0, 0.0, 0.0, 0.0)
+        for i in -90...90 { for j in -30...30 {
+            let m = SIMD2(Double(i) * 0.5 + 0.13, Double(j) * 0.1 + 0.03)
+            guard let h = Self.height(wall, m), let old = Self.height(before, m), let q = Self.height(quay, m) else { continue }
+            if m.y < -0.05 { low = max(low, abs(h - bed(m))); torn = max(torn, old - bed(m)) }
+            if m.y > 0.3 { high = max(high, max(bed(m) + 3 - h, h - bank(m))) }
+            if m.y > 1.4, m.y < 1.7 { level = max(level, bank(m) - q); far = max(far, bank(m) - h) }
+        } }
+        #expect(low < 0.05 && high < 0.1 && torn > 1.5, "before it \(low) (was \(torn)), behind it \(high)")
+        #expect(far < 0.3 && level > 0.25, "the bank is lower by \(far), as a quay's land by \(level)")
+        // Its face is masonry as a quay's, and looks to the track; the bed is as light as the slope it has.
+        let mesh = try #require(LandMesh(LandCut.apply([], shores: [ShoreLine(points: ends.map { .init(at: Self.square($0), level: bed($0), high: 3, land: 4, water: 3) }, begins: false, ends: false, isDry: true)], to: blob, Self.key))), r = LandGrid.rect(Self.key)
+        #expect(Self.isWhole(mesh))
+        let face = mesh.quays.map { mesh.points[Int($0)] }.filter { $0.wall == 2 }
+        #expect(face.count > 20 && face.allSatisfy { $0.lean.y < -100 })
+        var banks = 0
+        for p in mesh.points where p.wall < 2 && p.x & 0x8000 == 0 {
+            let y = (Self.frame.y - r.north - Double(p.y) / 32767 * r.height) / Self.frame.metre
+            if y > -2.5, y < 0.1 { #expect(abs(Int(p.lean.x) - 4) < 4 && abs(Int(p.lean.y)) < 4, "\(y) \(p.lean)") }
+            // (the bank's own, not the torn edge's that was there; on the tile's own edge half of the land round a point is not known)
+            if y > 0.6, y < 3, p.x > 0, p.x < 32767 { banks += 1; #expect(abs(Int(p.lean.x) - 4) < 12 && abs(Int(p.lean.y) + 47) < 20, "\(y) \(p.lean)") }
+        }
+        #expect(banks > 20)
     }
 
     /// What is cut for a landmark or a tunnel is cut out of the quay, not the other way round; and a tile no wall comes near to stays as it is.
