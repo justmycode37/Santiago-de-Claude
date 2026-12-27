@@ -266,7 +266,7 @@ nonisolated extension TunnelIndex {
     func walls(_ f: TunnelFile.Front, _ mouths: [TunnelMouth], _ frame: LocalFrame) -> [LandCut.Wall] {
         func wall(_ a: SIMD2<Double>, _ b: SIMD2<Double>, _ thick: SIMD2<Double>, _ top: SIMD2<Double>) -> LandCut.Wall {
             func square(_ m: SIMD2<Double>) -> SIMD2<Double> { SIMD2(frame.x + m.x * frame.metre, frame.y - m.y * frame.metre) }
-            return LandCut.Wall(from: square(a), to: square(b), thick: square(thick) - square(.zero), top: top + f.sea)
+            return LandCut.Wall(from: square(a), to: square(b), thick: square(thick) - square(.zero), top: top + f.sea, metre: frame.metre)
         }
         let line = f.brow(mouths), brim = f.inward * LandCut.Back.brim, middle = mouths.map(\.middle).min()!
         return zip(line, line.dropFirst()).map { wall(f.right * $0.x - brim, f.right * $1.x - brim, brim + f.inward * (TunnelMouth.wall + TunnelMesh.lap), SIMD2($0.y, $1.y)) } + file.wings[f.wings].map { w in
@@ -285,10 +285,8 @@ nonisolated extension TunnelIndex {
             let a = SIMD2(w.from.x, w.from.y), b = SIMD2(w.to.x, w.to.y), along = TunnelMouth.unit(b - a), at = simd_dot(a, f.right), isRight = at > m.middle, side = SIMD2(along.y, -along.x), toward = (simd_dot(side, f.right) > 0) == isRight ? -side : side
             if isRight { ends.right = min(ends.right, at); isHeld.right = true } else { ends.left = max(ends.left, at); isHeld.left = true }
             let begins = TunnelMouth.wall / 2, foot = a - along * begins, away = isRight ? f.right : -f.right
-            // (from there outwards; and beyond its end as it goes up to that)
-            var line = (isRight ? brow : brow.reversed()).map { SIMD2(isRight ? $0.x - at : at - $0.x, $0.y + f.sea) }
-            let end = line[line.count - 1], step = end - line[line.count - 2]
-            line.append(end + SIMD2(1, step.y / max(0.1, step.x)) * 10)
+            // (from there outwards)
+            let line = (isRight ? brow : brow.reversed()).map { SIMD2(isRight ? $0.x - at : at - $0.x, $0.y + f.sea) }
             let back = LandCut.Back(wall: SIMD2(min(f.top, w.from.z), w.to.z) + f.sea, begins: begins, front: line, inward: SIMD3(simd_dot(foot, f.inward), simd_dot(along, f.inward), -simd_dot(toward, f.inward)), aside: SIMD3(simd_dot(foot - a, away), simd_dot(along, away), -simd_dot(toward, away)))
             out.append(LandCut(foot: foot, b, out: toward, inside: 0.08, fades: min(1, simd_distance(a, b) / 3), back: back, least: low, frame, from: start, slope: slope))
         }
