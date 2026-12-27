@@ -23,6 +23,7 @@ struct MapSheetHost: ViewModifier {
             }) {
                 MapSheet(screen: app.screenHeight)
                     .notices()
+                    .modifier(MovedPinQuestion(isInSheet: true))
                     .modifier(Covers(isOn: turn.host == .sheet, isOnPage: false, gone: gone))
             }
             .modifier(Covers(isOn: turn.host == .page, gone: gone))

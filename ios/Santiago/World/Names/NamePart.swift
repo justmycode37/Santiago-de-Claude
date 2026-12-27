@@ -196,6 +196,9 @@ final class NamePart: WorldPart {
         }
     }
 
+    /// What it has loaded of the map there.
+    func tile(_ key: TileKey) -> TileBlob? { blobs.there[key] }
+
     private func load(_ feed: TileFeed) {
         guard tiles == nil else { return }
         tiles = feed.add(VectorSource(name: "base")) { [weak self] key, blob in NameCost.time { self?.blobs.came(key, blob); self?.version += 1 } }

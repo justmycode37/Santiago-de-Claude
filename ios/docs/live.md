@@ -117,8 +117,10 @@ In the background the app gets time only through location updates, so whatever h
 - **Platform changed, ride cancelled, stop skipped, ride missed**: found out from the live times (every 30 s), a missed ride by the clock and their place alone, while following, so only as long as iOS
   lets the app run. The notice for a missed ride is the native app's own; the web says it on the page only.
 
-What is booked is kept on the device, and so is the followed journey itself, with the lines of its walks and what was last heard live of its rides, without their lines (`KeptTrip.plan`): written away from the main thread and in order, as it begins, whenever a
-time, a platform, a cancellation or a walk of it is another, and as the app goes out of sight. Delays, platforms and alarms are so by the live times from the first moment, without a network too.
+What is booked is kept on the device, and so is the followed journey itself, with the lines of its walks and what was last heard live of its rides, without their lines (`KeptTrip.plan`): made away from the main thread and in order, as it begins, whenever a
+time, a platform, a cancellation or a walk of it is another, and as the app goes out of sight. Delays, platforms and alarms are so by the live times from the first moment, without a network too. It is **written on the main thread, always**: `UserDefaults` tells
+SwiftUI of each change on the thread that makes it, and SwiftUI waits there for a lock the main thread holds while the app goes to the background. In version 15 the main thread waited at that moment for the
+queue that wrote: both stood still for ever, and iOS ended the app. Nothing the main thread waits for may write `UserDefaults`.
 If the app was ended on the way, it offers to go on with the journey when it is opened: "Go on" shows it as it was, at once and without a network (`JourneyStore.goOn`), **from where it
 starts and not from its first stop**, or the walk there would be missing from the map. Its live times are asked for as ever, also those of a ride that should be over by now but was not heard of since
 (it may have become later meanwhile; for 6 hours, and not where the engine knows nothing of it), the others of its trip once their list is opened, for the time that was picked (`KeptTrip.asked`; the journey is one of them). "Your location" is where they are by then. A journey that should be over is asked for once more before it is given up,
@@ -180,6 +182,15 @@ does not have it, the camera glides after where its times put it. From far away 
 `dev.sh shot vehicle-trace out.png --wait 45 -- -santiago.trace /path/file.csv` follows a real train while its card goes down and up, and writes where
 it and the ground are in each frame; `node ios/scripts/vehicle-trace.mjs file.csv` says how much that jumps.
 
+## Uphill or downhill
+
+In the first 12 m of a walk that begins steeply, at a good position, the sheet says "Walk uphill" or "Walk downhill" in place of where to, which comes second (`WalkCues.hill`, the web's rule and numbers: src/walk-start.ts).
+It takes the land and the map tile the 3D map has loaded for its picture (`WorldMap.hill`): nothing is asked of the network for it, and without them nothing is said. The land has to be there from level 16 on, and the tile, some 5 to 10
+seconds after the map has come to the place. The streets are looked at as well: at a crossing, a bridge or a stairway nothing is said, nor within 42 m of the tile's edge.
+
+Measured on 27 December 2026 on 720 starts along known streets in Bern, Lausanne, St. Gallen and Zürich, against swisstopo's profile service: never a wrong word, and one at 10 of the 116
+steep starts (8 % and more over 30 m).
+
 ## Unlike the web
 
 - "Get off" comes again where the train is much later than it said; on the web it comes once.
@@ -187,7 +198,7 @@ it and the ground are in each frame; `node ios/scripts/vehicle-trace.mjs file.cs
 - Without a position "get off" comes two minutes before the arrival; on the web five.
 - After the app was ended on the way the journey is offered again; on the web the tab has to stay open.
 - The blue dot stays where GPS has it (`Map/WhereYouAre`); the web puts it on the way.
-- "Walk uphill/downhill" at the start of a walk is missing: the web reads it from the terrain and street tiles its map has loaded; the map here (`docs/map.md`) gives no heights.
+- "Walk uphill", "Walk downhill" (below) is said in the app only, not on the lock screen, and not where the map started in 2D: there is no land then.
 - The floor in a station ([docs/indoor-positioning.md](../../docs/indoor-positioning.md)) is not followed; the web does not show it either.
 
 ## Looking at it

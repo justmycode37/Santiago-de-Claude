@@ -12,6 +12,7 @@ final class AppParts {
     let now: NowHome
 
     init() {
+        CrashListener.shared.listen()
         app = AppModel()
         live = LiveServices(app: app)
         lastWay = LastWayStore(app: app, search: search, live: live)

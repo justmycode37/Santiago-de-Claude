@@ -42,6 +42,17 @@ enum JourneyScenes {
             await list(app, trip)
             app.detent = .large
         },
+        // the destination's pin in the hand; let go it stands where it is, and the journeys are planned to there
+        "journeys-pin-held": { app, trip in
+            await list(app, trip.isEmpty ? "46.9466,7.4440>46.9480,7.4590" : trip)
+            try? await Task.sleep(for: .seconds(4))
+            holdPin(app)
+        },
+        "journeys-pin-moved": { app, trip in
+            await all["journeys-pin-held"]!(app, trip)
+            try? await Task.sleep(for: .seconds(1))
+            app.map.hostView().letGo()
+        },
         "journeys-walk": { app, trip in
             await list(app, trip.isEmpty ? "46.9466,7.4440>46.9480,7.4590" : trip)
             if let w = app.journeys.walkOnly { app.journeys.select(w) }
@@ -196,6 +207,13 @@ enum JourneyScenes {
 
     private static func ready(_ app: AppModel) async {
         for _ in 0..<80 where app.journeys.selected == nil || app.journeys.phase != .loaded { try? await Task.sleep(for: .milliseconds(250)) }
+    }
+    /// Takes hold of the pin at the end and moves it to the middle of what is seen of the map.
+    private static func holdPin(_ app: AppModel) {
+        let host = app.map.hostView()
+        guard let at = host.surfaces.lazy.compactMap({ $0.markers["end"]?.coordinate }).first else { return }
+        let foot = host.view.point(for: at), head = CGPoint(x: foot.x, y: foot.y - 18)
+        if host.lift(at: head) { host.drag(to: CGPoint(x: host.view.bounds.width * 0.55, y: host.view.bounds.height * 0.42)) }
     }
     private static func list(_ app: AppModel, _ trip: String) async {
         await DebugScene.plan(app, trip)

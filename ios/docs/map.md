@@ -191,6 +191,16 @@ else the nearest within 22 points, so a small thing on its own has a reach of 44
 is that near. Of two alike the upper one, then the one whose middle is nearer. A layer that draws without markers answers
 `hits(at:)`.
 
+### A pin in the hand
+
+A long press on a marker with `isMovable` takes hold of it (`MapHost.lift`, `Haptic.lift`): larger, over the others, its foot 28 points above where it was taken, as nobody sees through a finger. The map stays
+still under it, and whatever its layer draws meanwhile leaves it there. Let go, the layer is asked (`moved(_:to:)`): it stays, or glides back. It also goes back where it was held and not moved, or let go over
+the sheet or off the free part of the map. VoiceOver has no such gesture: what it moves has to be changed in another way too.
+
+`JourneyMapLayer` has the trip's start, destination and stops on the way so (`Search/MovedPin.swift`): the place is set and the journeys are planned again, as from the trip's card. Where none are found its pin stays alone on the map, to be moved on. An end that an add-on's way
+covers stays, and a stop on the way where the engine takes only stations. While a trip is followed its start and destination can be moved as well: they are asked whether it ends (`EndFollowing`), and it is
+planned again from there.
+
 ## Vehicles
 
 `VehicleLayer` draws what a `VehicleSource` knows; `LiveVehiclesStore` is one. The source says which vehicles there are, the
@@ -386,6 +396,7 @@ scripts/dev.sh shot map-meter meter.png --wait 25
   To find: which shader, whether iOS had thrown its cache away, and whether a new installation on a phone pauses at its first zoom out.
   Before the first map of a new installation `MapWarmUp.prepare` therefore draws one picture of 64 pt on MapLibre's own thread, with the ground's layers over a land of three shapes and nothing to fetch (`MapStyle.toPrepare`; both in `Map/MapPrepare.swift`, and `-santiago.prepares NO` starts a debug build without it), and at the
   screen's own scale (`nativeScale`), which MapLibre writes into its programs; the light ground has all of the dark one's, too. How much of the pause goes with it has not been measured. The picture is never cancelled: MapLibre lets the main thread wait for the end of one that is let go of.
+  The styles' sources carry no credit (`attribution`): for each picture MapLibre had WebKit read every one on the main thread, 1.6 s on a busy Mac, though the picture shows none. The app's own credit is `MapCredit`.
 - **Late frames at 120 Hz.** The aim is at most 1 % for the map alone. The simulator runs at 60 Hz and shares its Mac.
   Measured in turn with the map on MapKit before it, two runs each on a busy Mac, main thread a frame (ms), MapKit → MapLibre:
 
