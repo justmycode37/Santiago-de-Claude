@@ -30,6 +30,7 @@ A place within 250 m of you has no card, and each place has one. While the page 
 `NowStore` asks for one plan a card, from where you are, leaving now, with the settings of the journeys (`JourneyTrip`). `NowOption` keeps of each journey what
 the card says. Shown is the first to arrive of those that can still be reached; the walk to the stop counts, times are the live ones, and cancelled journeys or
 missed changes are left out. Minutes are rounded down, and count without asking.
+A time of the next day has "Tomorrow" below it (`NowOption.otherDay`), here and in the departures.
 
 A walk leaves whenever you do: its leave is now. Tapping a card starts a trip of its own, from here and now, whatever was planned before (`SearchStore.leave(for:)`).
 
@@ -98,7 +99,7 @@ that they all step together, countdowns count to the minute something leaves in,
 
 ## Scenes
 
-`now`, `now-first` (App/Shell/ShellScenes.swift), `now-no-location`, `now-offline`, `now-late`, `now-finding`, `now-old`, `now-walk`, `now-reminder`, `now-last-way`, `now-last-way-near`, `now-swipe:-84` and `now-pinned:70` (a card so many points to the side, `now-pinned` for one at rest), `now-rough`, `now-missing` (`NowScenes`; the last one says so after half a minute): cards with times counted from now, so that nothing
+`now`, `now-first` (App/Shell/ShellScenes.swift), `now-no-location`, `now-offline`, `now-late`, `now-finding`, `now-old`, `now-walk`, `now-reminder`, `now-last-way`, `now-last-way-near`, `now-swipe:-84` and `now-pinned:70` (a card so many points to the side, `now-pinned` for one at rest), `now-rough`, `now-tomorrow`, `now-missing` (`NowScenes`; the last one says so after half a minute): cards with times counted from now, so that nothing
 is asked for them. The departures below are real.
 
 ## Tests

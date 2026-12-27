@@ -515,7 +515,10 @@ struct NearbyDepartureRow: View {
             } else if let minutes {
                 if minutes == 0 { Text("Now") } else { Text(verbatim: SwissTime.minutes(minutes)).contentTransition(.numericText(countsDown: true)) }
             } else {
-                Text(verbatim: SwissTime.clock(departure.date))
+                VStack(alignment: .trailing, spacing: 0) {
+                    Text(verbatim: SwissTime.clock(departure.date))
+                    if let day = NowOption.otherDay(departure.date.timeIntervalSince1970, now: now.timeIntervalSince1970) { Text(verbatim: day).font(.subheadline).foregroundStyle(.secondary) }
+                }
             }
         }
         .font(.title3.bold().monospacedDigit())

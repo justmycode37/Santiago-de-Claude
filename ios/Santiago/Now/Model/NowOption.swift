@@ -55,6 +55,12 @@ nonisolated struct NowOption: Hashable, Codable, Sendable {
         return s >= 3600 ? nil : max(0, Int((s / 60).rounded(.down)))
     }
 
+    /// The day of a time of day that is not today's: "tomorrow".
+    static func otherDay(_ t: Double, now: Double) -> String? {
+        let day = Date(timeIntervalSince1970: t), now = Date(timeIntervalSince1970: now)
+        return SwissTime.date(day) == SwissTime.date(now) ? nil : SwissTime.dayLabel(day, now: now, inSentence: true)
+    }
+
     /// Asked again after this long, and at once when none can be reached any more.
     static let freshS = 90.0
     /// After no answer it is tried again after this long; on the way somewhere, where "here" is always another place, too.

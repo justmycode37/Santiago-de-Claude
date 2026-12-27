@@ -209,6 +209,16 @@ final class NowModelTests: XCTestCase {
         XCTAssertNil(NowOption.minutes(3600, now: 0), "the time of day says more")
     }
 
+    func testATimeOfAnotherDaySaysWhichOne() throws {
+        let evening = try XCTUnwrap(SwissTime.moment(date: "2027-01-15", time: "22:40")).timeIntervalSince1970
+        func at(_ date: String, _ time: String) throws -> Double { try XCTUnwrap(SwissTime.moment(date: date, time: time)).timeIntervalSince1970 }
+        XCTAssertNil(NowOption.otherDay(try at("2027-01-15", "23:59"), now: evening))
+        XCTAssertEqual(NowOption.otherDay(try at("2027-01-16", "00:01"), now: evening), "tomorrow")
+        XCTAssertEqual(NowOption.otherDay(try at("2027-01-16", "05:12"), now: evening), "tomorrow")
+        XCTAssertNil(NowOption.otherDay(try at("2027-01-16", "05:12"), now: try at("2027-01-16", "00:01")), "by now it is today")
+        XCTAssertNotNil(NowOption.otherDay(try at("2027-01-17", "05:12"), now: evening))
+    }
+
     func testWhenItIsAskedAgain() {
         let all = [option(100, 900)]
         XCTAssertTrue(NowOption.isDue([], asked: nil, now: 0))
