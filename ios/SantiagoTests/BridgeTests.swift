@@ -50,9 +50,9 @@ struct BridgeTests {
         let raw = Data(word(UInt32(pieces.count)) + word(UInt32(bodies.count)) + all.flatMap { word(UInt32($0.count)) + $0 } + after)
         return Data("SNBR".utf8) + Data(word(UInt32(version)) + word(UInt32(raw.count))) + (try (raw as NSData).compressed(using: .zlib) as Data)
     }
-    static func index(_ pieces: [Piece], _ bodies: [Body] = []) throws -> BridgeIndex { BridgeIndex(try #require(BridgeFile(try file(pieces, bodies)))) }
-    static func mesh(_ i: BridgeIndex, isLong: Bool = true, swaps: Set<UInt32> = [], without: Set<UInt32> = [], ends: [LandmarkIndex.End] = [], isWhole: Bool = true, tunnels: TunnelIndex? = nil, off: Double = 0, rough: ((SIMD2<Double>) -> Double)? = nil, _ land: @escaping (SIMD2<Double>) -> Double?) throws -> BridgeMesh {
-        BridgeMesh(i, BridgeIndex.key(middle, BridgeIndex.level), isLong: isLong, swaps: swaps, without: without, ends: Dictionary(uniqueKeysWithValues: ends.map { ($0.key!, $0) }), isWhole: isWhole, tunnels: tunnels, rough: { x, y in rough?(SIMD2(x - frame.x, frame.y - y) / frame.metre) ?? off }) { x, y in land(SIMD2(x - frame.x, frame.y - y) / frame.metre) }
+    static func index(_ pieces: [Piece], _ bodies: [Body] = [], modelled: Set<UInt64> = []) throws -> BridgeIndex { BridgeIndex(try #require(BridgeFile(try file(pieces, bodies))), modelled: modelled) }
+    static func mesh(_ i: BridgeIndex, in square: TileKey? = nil, isLong: Bool = true, swaps: Set<UInt32> = [], without: Set<UInt32> = [], ends: [LandmarkIndex.End] = [], isWhole: Bool = true, tunnels: TunnelIndex? = nil, off: Double = 0, rough: ((SIMD2<Double>) -> Double)? = nil, _ land: @escaping (SIMD2<Double>) -> Double?) throws -> BridgeMesh {
+        BridgeMesh(i, square ?? BridgeIndex.key(middle, BridgeIndex.level), isLong: isLong, swaps: swaps, without: without, ends: Dictionary(uniqueKeysWithValues: ends.map { ($0.key!, $0) }), isWhole: isWhole, tunnels: tunnels, rough: { x, y in rough?(SIMD2(x - frame.x, frame.y - y) / frame.metre) ?? off }) { x, y in land(SIMD2(x - frame.x, frame.y - y) / frame.metre) }
     }
     /// Every corner in metres round `middle` and above the sea.
     static func corners(_ m: BridgeMesh) -> [(p: SIMD3<Double>, v: BridgeMesh.Vertex)] {
@@ -188,6 +188,91 @@ struct BridgeTests {
         let top = Self.corners(try Self.mesh(i, land)).filter { $0.v.nz > 120 && $0.v.tone == 3 }
         #expect(top.count > 12)
         for c in top { let h = try height(max(-60, min(60, c.p.x))); #expect(abs(c.p.z - h) < 0.1, "at \(c.p.x)") }
+    }
+
+    /// Where the survey cuts a bridge a metre or two before the land, that last piece does not come to it alone, as a kink: the one before it takes its part, and what drives there goes as it is drawn. Not where a third one begins there, too: that would be left behind.
+    @Test(arguments: [-0.9, 0.5], [true, false]) func aShortLastPieceComesToTheLandWithTheOneBefore(gap: Double, isForked: Bool) throws {
+        var pieces = [Self.road([SIMD3(-60, 0, 540.5), SIMD3(60, 0, 540.5)], 2, id: 1), Self.road([SIMD3(60, 0, 540.5), SIMD3(62, 0, 540.5)], 1, id: 2)]
+        pieces[1].structure = 7
+        if isForked { pieces.append(Self.road([SIMD3(60, 0, 540.5), SIMD3(90, 60, 540.5)], 3, id: 3)) }
+        let i = try Self.index(pieces), land = { (p: SIMD2<Double>) -> Double in abs(p.x) < 50 ? 510 : p.x > 61.5 ? 540.5 + gap : 537 }, both = try [true, false].map { Self.tops(try Self.mesh(i, isLong: $0, land)) }
+        var last: Double?, steepest = 0.0
+        for x in stride(from: 40.0, through: 61.9, by: 0.3) {
+            let p = Self.frame.place(SIMD2(x, 0)), s = try #require(i.on(.roads, at: p, toward: SIMD2(1, 0))), h = i.height(s, at: p) { land(Self.frame.metres($0)) }, drawn = try #require(both.flatMap { $0(x, 0.01) }.max())
+            if !isForked { #expect(abs(drawn - h) < 0.12, "at \(x): drawn \(drawn), driven \(h)") }
+            if let last { steepest = max(steepest, abs(drawn - last) / 0.3) }
+            last = drawn
+        }
+        #expect(abs((last ?? 0) - (540.56 + gap)) < 0.08, "it ends at \(last ?? 0)")
+        #expect(isForked ? steepest > 0.25 : steepest < 0.17, "\(steepest) m in a metre")
+    }
+
+    /// A short bridge that the survey cuts in two comes to the land at both ends over half of the whole, not of each part.
+    @Test func aShortBridgeInTwoPartsComesToTheLandOverItsWholeLength() throws {
+        var pieces = [Self.road([SIMD3(0, 0, 540.5), SIMD3(8, 0, 540.5)], 2, id: 1), Self.road([SIMD3(8, 0, 540.5), SIMD3(11, 0, 540.5)], 1, id: 2)]
+        pieces[1].structure = 7
+        let i = try Self.index(pieces), land = { (p: SIMD2<Double>) -> Double in p.x < 1 ? 540.9 : p.x > 10 ? 539.8 : 537 }, drawn = Self.tops(try Self.mesh(i, isLong: false, land))
+        var tops: [Double] = [], steepest = 0.0
+        for x in stride(from: 0.4, through: 10.7, by: 0.3) {
+            let p = Self.frame.place(SIMD2(x, 0)), s = try #require(i.on(.roads, at: p, toward: SIMD2(1, 0))), h = i.height(s, at: p) { land(Self.frame.metres($0)) }, top = try #require(drawn(x, 0.01).max())
+            if x > 1 { #expect(abs(top - h) < 0.12, "at \(x): drawn \(top), driven \(h)") }
+            if tops.count > 2 { steepest = max(steepest, abs(top - tops[tops.count - 3]) / 0.9) }
+            tops.append(top)
+        }
+        #expect(steepest < 0.24, "\(steepest) m in a metre")
+    }
+
+    /// Metres a road along the first axis is driven higher or lower than it is drawn, at the worst, and how much its height changes from one place to the next: in all squares it lies in, with what may be swapped for a landmark's model as it is without that.
+    static func driven(_ i: BridgeIndex, _ modelled: Set<UInt64>, from: Double, to: Double, _ land: @escaping (SIMD2<Double>) -> Double) throws -> (off: Double, step: Double) {
+        let swaps = i.squares(of: modelled)
+        var drawn: [(Double, Double) -> [Double]] = [], out = (off: 0.0, step: 0.0), last: Double?
+        for k in i.cells.keys {
+            for isLong in [true, false] {
+                let m = try mesh(i, in: k, isLong: isLong, swaps: swaps[k] ?? [], land)
+                drawn.append(tops(m))
+                for s in m.swaps { drawn.append(tops(m, run: s.plain)) }
+            }
+        }
+        for x in stride(from: from, through: to, by: 0.3) {
+            let p = frame.place(SIMD2(x, 0)), s = try #require(i.on(.roads, at: p, toward: SIMD2(1, 0)))
+            let h: Double = i.height(s, at: p) { land(frame.metres($0)) }, heights: [Double] = drawn.flatMap { $0(x, 0.01) }
+            let top = try #require(heights.max(), "a hole at \(x)")
+            (out.off, out.step, last) = (max(out.off, abs(top - h)), max(out.step, abs(top - (last ?? top))), top)
+        }
+        return out
+    }
+
+    /// Beside a landmark's model a short last piece comes to the land alone, for what is drawn and for what drives there alike, whichever of the two the model stands for, and also where they lie in different squares, of which only one knows of it.
+    @Test(arguments: [0, 1, 2], [false, true]) func besideALandmarkItIsDrivenAsItIsDrawn(which: UInt32, isApart: Bool) throws {
+        let key = BridgeIndex.key(Self.middle, BridgeIndex.level), edge = ((Double(key.x) + 1) / Double(1 << BridgeIndex.level) - Self.frame.x) / Self.frame.metre, x = isApart ? edge - 1 : 60, modelled: Set<UInt64> = which == 0 ? [] : [UInt64(which) << 16]
+        var pieces = [Self.road([SIMD3(x - 120, 0, 540.5), SIMD3(x, 0, 540.5)], 2, id: 1), Self.road([SIMD3(x, 0, 540.5), SIMD3(x + 2, 0, 540.5)], 1, id: 2)]
+        pieces[1].structure = 7
+        let i = try Self.index(pieces, modelled: modelled), land = { (p: SIMD2<Double>) -> Double in p.x < x - 10 ? 510 : p.x > x + 1.5 ? 539.6 : 537 }
+        #expect(i.cells.count == (isApart ? 2 : 1) && i.chains.isEmpty == (which > 0))
+        let r = try Self.driven(i, modelled, from: x - 20, to: x + 1.9, land)
+        #expect(r.off < 0.12, "driven \(r.off) m beside what is drawn")
+        // (told of it only later, it is the same, and both squares are made again)
+        var late = try Self.index(pieces)
+        let again = late.unchain(modelled)
+        #expect(late.chains.isEmpty == (which > 0) && again == (which > 0 ? Dictionary(uniqueKeysWithValues: i.cells.keys.map { ($0, [which]) }) : [:]))
+        // (with the one before it: no step where they meet, and no kink)
+        if which == 0 { #expect(r.step < 0.06, "\(r.step) m") }
+    }
+
+    /// A deck with a short piece at both of its ends has half of itself for each.
+    @Test func aDeckBetweenTwoShortPiecesComesToTheLandAtBothEnds() throws {
+        var pieces = [Self.road([SIMD3(-15, 0, 540.5), SIMD3(15, 0, 540.5)], 3, id: 1), Self.road([SIMD3(15, 0, 540.5), SIMD3(17, 0, 540.5)], 1, id: 2), Self.road([SIMD3(-17, 0, 540.5), SIMD3(-15, 0, 540.5)], 2, id: 3)]
+        for n in 1...2 { pieces[n].structure = 7 }
+        let i = try Self.index(pieces), r = try Self.driven(i, [], from: -16.7, to: 16.7) { $0.x < -16.5 ? 540.9 : $0.x > 16.5 ? 539.6 : 537 }
+        #expect(i.chains.count == 4 && r.off < 0.12 && r.step < 0.06, "driven \(r.off) m beside what is drawn, \(r.step) m from one place to the next")
+    }
+
+    /// A damaged file may have a deck of no length: it is on the land at the end that is there.
+    @Test(arguments: [UInt8(1), 2]) func aDeckOfNoLengthIsOnTheLand(joined: UInt8) throws {
+        let i = try Self.index([Self.road([SIMD3(0, 0, 540.5), SIMD3(0, 0, 540.5)], joined, id: 1)])
+        var far: [Double] = []
+        i.each(at: Self.middle) { far.append($0.toLand) }
+        #expect(far == [0])
     }
 
     /// A bank higher than the deck covers its end: the road does not leap up before it, and what drives there is on the bank.
@@ -441,6 +526,28 @@ struct BridgeTests {
         ctx.replace([id])
         let again = try await step(10.18)
         #expect(again == gone && making == 0 && bridges.builds == (isKnown ? builds : 2))
+        feed.rest()
+    }
+
+    /// A landmark the bridges are told of only later changes how a short last piece comes to the land: whoever rides there is told, once.
+    @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func aLandmarkToldOfLaterIsToldToTheRides() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device)), folder = FileManager.default.temporaryDirectory.appending(path: "bridge-later-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let data = try Self.file([Self.road([SIMD3(-60, 0, 540.5), SIMD3(60, 0, 540.5)], 2, id: 1), Self.road([SIMD3(60, 0, 540.5), SIMD3(62, 0, 540.5)], 1, id: 2)]), id = "ID_00000001-0000-0000-0000-000000000000"
+        let feed = TileFeed(folder: folder, fetch: { _ in (Data(), 404) }), ctx = WorldContext(gpu: gpu, feed: feed), land = LandPart(pictures: 24 << 20), bridges = BridgePart(file: { BridgeFile(data) }, stands: { [] })
+        try await land.build(gpu)
+        ctx.ground = land
+        #expect(bridges.version == 0)
+        try await bridges.build(gpu)
+        let cam = MapCamera(middle: Self.middle, zoom: 14.5, pitch: 60, bearing: 0, size: CGSize(width: 402, height: 874)), f = WorldFrame(cam, anchor: LocalFrame(Self.middle), shift: 520, rise: 1, scale: 3, time: 1, step: 0.02)
+        func told() -> [Int] { _ = bridges.prepare(f, ctx); return [ctx.ridesVersion.z, ctx.under(MercatorRect(west: 0.52, north: 0.35, east: 0.521, south: 0.351))?.what.bridges ?? -1] }
+        #expect(told() == [1, 1])
+        ctx.replace([id])
+        #expect(told() == [2, 2] && bridges.index?.chains.isEmpty == true)
+        ctx.replace([id], false)
+        #expect(told() == [2, 2])
+        ctx.replace([id])
+        #expect(told() == [2, 2])
         feed.rest()
     }
 
@@ -1915,8 +2022,8 @@ struct BridgeTests {
     // MARK: Joints
 
     /// The heights of all that is drawn looking up over a place, metres round `middle`.
-    static func tops(_ m: BridgeMesh, _ layer: BridgeMesh.Layer = .solid, withSlabs: Bool = false) -> (Double, Double) -> [Double] {
-        let most = BridgeMesh.body + (withSlabs ? 1 : 0), c = corners(m), part = m.part(layer), all = stride(from: part.lowerBound, to: part.upperBound, by: 3).map { i in (0..<3).map { c[Int(m.indices[i + $0])] } }.filter { $0.allSatisfy { $0.v.nz > 60 && $0.v.tone & 15 < most } }.map { $0.map(\.p) }
+    static func tops(_ m: BridgeMesh, _ layer: BridgeMesh.Layer = .solid, withSlabs: Bool = false, run: Int = 0) -> (Double, Double) -> [Double] {
+        let most = BridgeMesh.body + (withSlabs ? 1 : 0), c = corners(m), part = run < m.runs.count ? m.runs[run][layer.rawValue] : 0..<0, all = stride(from: part.lowerBound, to: part.upperBound, by: 3).map { i in (0..<3).map { c[Int(m.indices[i + $0])] } }.filter { $0.allSatisfy { $0.v.nz > 60 && $0.v.tone & 15 < most } }.map { $0.map(\.p) }
         return { x, y in
             all.compactMap { t in
                 let a = t[0], u = t[1] - a, v = t[2] - a, d = u.x * v.y - u.y * v.x

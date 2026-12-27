@@ -1,0 +1,6 @@
+Sources/Santiago/*
+!Sources/Santiago/Stubs.swift
+!Sources/Santiago/TunnelPart.swift
+Tests/SantiagoTests/*
+!Tests/SantiagoTests/Helpers.swift
+data/*.bin

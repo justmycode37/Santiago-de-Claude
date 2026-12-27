@@ -987,8 +987,13 @@ nonisolated extension LandSheet {
             let wall = LandMesh.Point.wall(lean), isStep = wall == 2
             guard isStep || wall == 0 && s.wall > 1 else { return s }
             let down = isStep ? SIMD2(Double(lean.x), Double(lean.y)) : SIMD2(Double(s.lean.x), Double(s.lean.y)) * 127, long = (down.x * down.x + down.y * down.y).squareRoot(), far = (isStep ? -8.0 : 8) / 32767
-            guard long > 13, let t = find(u + down.x / long * far, w - down.y / long * far, false) else { return s }
-            return (t.lean.x * t.lean.x + t.lean.y * t.lean.y > s.lean.x * s.lean.x + s.lean.y * s.lean.y) == isStep ? t : s
+            guard long > 13 else { return s }
+            func steep(_ s: Spot) -> Float { s.lean.x * s.lean.x + s.lean.y * s.lean.y }
+            var best = s
+            if let t = find(u + down.x / long * far, w - down.y / long * far, false), (steep(t) > steep(s)) == isStep { best = t }
+            // (at the head of a step beside a gallery the step is the other way)
+            if isStep, steep(best) < 0.5, let t = find(u - down.x / long * far, w + down.y / long * far, false), steep(t) > steep(best) { best = t }
+            return best
         }
         // (whether the skirt has begun, and the point before)
         var isBehind = false, lastX: UInt16 = 0, lastY: UInt16 = 0, lastIsEnd = false
