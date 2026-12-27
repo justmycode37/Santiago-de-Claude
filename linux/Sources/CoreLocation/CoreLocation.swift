@@ -1,0 +1,1 @@
+public struct CLLocationCoordinate2D: Sendable { public var latitude: Double, longitude: Double; public init(latitude: Double, longitude: Double) { (self.latitude, self.longitude) = (latitude, longitude) } }
