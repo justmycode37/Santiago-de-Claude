@@ -9,11 +9,23 @@ The first page: when to leave for work, for home and for the usual places, and w
 
 0. **What you pinned** (below), the last one first, at any time of day. They count towards the four but are never left out: more than four pinned, all of them show.
 1. **Work and Home**: Work first from 3 to 12 o'clock, else Home first.
-2. **Saved journeys**: where they go; at their end already, the way back.
-3. **What is searched most** (`HistoryLog.score`, used more than once lately): what was last used within two hours of this time of day goes first.
-   Only while "Remember searches" is on.
+2. **What is searched most** (`HistoryLog.score`, used more than once lately): what was last used within two hours of this time of day goes first.
+   Only while "Remember searches" is on. A place a saved journey goes to that is not there yet needs no second card; pinned, it keeps its own.
 
 A place within 250 m of you has no card, and each place has one. While the page is looked at the cards keep their order; coming back works it out anew, and what is known of each stays on it.
+
+## Saved journeys
+
+Each journey you saved is a card of its own (`SavedCard`, `SavedJourneyCard`), not the place it goes to: its two ends as the title, the times with the vias ("12:18 – 14:36 · via Zürich HB"), lines and platform, and "Leaves in 12 min" ("Leave in", where it begins on foot; an hour or more before the
+time, and the day). A tap opens that very journey.
+
+- **Where**: pinned ones on top, then those that leave within three hours or are under way, all above Home and Work; the others below the places, those that have arrived last until they go, two hours later. Three at most, but for pinned ones;
+  "Saved journeys · Show all" has the rest.
+- **Before any answer** the card says what was written down with the journey (`SavedWritten`). Live times come by its rides (`SavedRide.asks`, one GetTrip each), without a plan: delay, another platform, "IC 8 is cancelled", a stop left out, a change that
+  is missed. One that cannot be made is not counted down to. One that came with a short link has no rides to ask for.
+- **Asked** (`SavedCardStore`) only while the page is on show and only for the cards on it: every 90 seconds from an hour before and under way, every ten minutes from six hours before, hourly from a day and a half before, else once. Within the last hour an
+  answer of more than three minutes ago says so.
+- **Deleted**, the saved journey itself goes, everywhere, and comes back with "Undo". Pins are kept by the journey (`JourneyPins`, `santiago.now-journey-pins.v1`), apart from those of the places.
 
 ## Swiped
 
@@ -73,7 +85,7 @@ switched on for good. Without it the place is asked for at most every five minut
 
 ## Privacy
 
-The plan requests carry the exact position and the places of the cards; Settings › Privacy says so, with how often; the last way home sends your position and Home, and has its own line there. The last answers are kept on the device
+The plan requests carry the exact position and the places of the cards; Settings › Privacy says so, with how often; of a saved journey only its trains are asked for, without your position; the last way home sends your position and Home, and has its own line there. The last answers are kept on the device
 (`NowKept`, `santiago.now.v1`) until their last connection has gone, twelve hours at most, with where you were to about 10 m: looked at whenever they are written, at each start and as the app comes back. One with times that are none is not read. Clearing the search history or switching off "Remember searches" deletes
 them, and while it is off none is kept (`NowStore.keeps`).
 The departures from here are kept as well (`NearbyKept`, `santiago.nearby.v1`: the next 48 of each stop that answered the last time, not where you were; one that has none by then, or that the engine does not know any more, is not in it), but only while "Remember searches" is on, and written as the page is left and at most every five minutes while it is on show; those of more than twelve hours ago go as the app is opened. Without the permission to know where you are both go. Settings › Privacy says all of this (`PrivacyScreen`): what changes here changes there. "Remove" on a card removes every history entry of that place, and its pin; where only the pin kept it here, the pin alone. Pinned places stay on the device until then (Settings › Privacy says so). They are made ready away from the main thread and written on it, as a followed trip is (docs/live.md).
@@ -100,9 +112,9 @@ that they all step together, countdowns count to the minute something leaves in,
 
 ## Scenes
 
-`now`, `now-first` (App/Shell/ShellScenes.swift), `now-no-location`, `now-offline`, `now-late`, `now-finding`, `now-old`, `now-walk`, `now-reminder`, `now-last-way`, `now-last-way-near`, `now-swipe:-84` and `now-pinned:70` (a card so many points to the side, `now-pinned` for one at rest), `now-rough`, `now-tomorrow`, `now-missing` (`NowScenes`; the last one says so after half a minute): cards with times counted from now, so that nothing
+`now`, `now-first` (App/Shell/ShellScenes.swift), `now-no-location`, `now-offline`, `now-late`, `now-finding`, `now-old`, `now-walk`, `now-reminder`, `now-last-way`, `now-last-way-near`, `now-swipe:-84` and `now-pinned:70` (a card so many points to the side, `now-pinned` for one at rest), `now-rough`, `now-tomorrow`, `now-saved:-84` (saved journeys, the first so far to the side), `now-saved-days`, `now-saved-off`, `now-saved-pinned`, `now-missing` (`NowScenes`; the last one says so after half a minute): cards with times counted from now, so that nothing
 is asked for them. The departures below are real.
 
 ## Tests
 
-`NowModelTests` (which cards, pins, when a failure is said, what comes of a swipe, which connection, when to ask, what a card says) and `NearbyBoardTests` (what is shown of a board), `HereLookTests` (a rough place, or none), `MinuteTicksTests` (when it is drawn), `LastConnectionTests` and `LastWayTests` (which one is the last, when it is asked for and told, its reminder) with `scripts/test-logic.sh`; `NowStoreTests` (one plan a card, offline, moved, late, removed, pinned, cancelled, a rough or old fix), `LastWayStoreTests` (asked, said, booked, moved, opened) and `NearbyDeparturesTests` (slow, missing and unchanged answers) in the simulator. `NowSwipeTests` (SantiagoUITests) has the finger: pin and bin, the menu from the edge, and that no slow drag opens a journey.
+`NowModelTests` (which cards, pins, when a failure is said, what comes of a swipe, which connection, when to ask, what a card says), `SavedCardTests` (the saved journeys' cards: what they say, where they stand, when they are asked for), `NearbyBoardTests` (what is shown of a board), `HereLookTests` (a rough place, or none), `MinuteTicksTests` (when it is drawn), `LastConnectionTests` and `LastWayTests` (which one is the last, when it is asked for and told, its reminder) with `scripts/test-logic.sh`; `NowStoreTests` (one plan a card, offline, moved, late, removed, pinned, cancelled, a rough or old fix), `LastWayStoreTests` (asked, said, booked, moved, opened) and `NearbyDeparturesTests` (slow, missing and unchanged answers) in the simulator. `NowSwipeTests` (SantiagoUITests) has the finger: pin and bin, the menu from the edge, and that no slow drag opens a journey.

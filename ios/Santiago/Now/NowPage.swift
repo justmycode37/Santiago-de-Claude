@@ -69,7 +69,7 @@ private struct NowPageContent: View {
         .onChange(of: isOnShow, initial: true) { _, on in if on { finder.begin(app.location) } }
         .refreshable {
             if finder.place != .exact { finder.begin(app.location); app.location.renew() }
-            await store.refresh(all: true)
+            await store.refreshAll(true)
             await nearby.refresh(finder, app.location, directory: app.stops, force: true)
             Haptics.refreshed()
         }
@@ -85,7 +85,9 @@ private struct NowPageContent: View {
     private var needsLocation: Bool { NowScenes.hidesLocation || (!app.location.isAuthorized && store.here == nil) }
 
     @ViewBuilder private func cards(_ store: NowStore, now: Double) -> some View {
+        let saved = store.journeys.placed(now: now)
         VStack(alignment: .leading, spacing: 10) {
+            ForEach(saved.above) { savedCard($0, now: now) }
             if needsLocation {
                 QuietRow(symbol: "location", title: Text("Show what leaves near you"), detail: Text("Your location shows the stops around you and starts journeys there.")) {
                     askForLocation()
@@ -100,6 +102,8 @@ private struct NowPageContent: View {
                 }
                 ForEach(store.cards) { c in LeaveCard(card: c, shown: store.shown(c, now: now), now: now, store: store, swipes: swipes, swipe: swipes.of(c.id)).zIndex(c.target.isPinned ? 1 : 0) }
             }
+            ForEach(saved.below) { savedCard($0, now: now) }
+            SavedJourneysMore(placed: saved, store: store.journeys)
             LeaveReminders(now: now)
             LastWayRow(now: now)
             if store.missing.count == 2 {
@@ -110,8 +114,12 @@ private struct NowPageContent: View {
                 }
             }
         }
-        .padding(.top, needsLocation || store.cards.isEmpty ? 8 : 0) // (a row without a card's edge, right under the heading)
-        .animation(still ? nil : .smooth, value: store.cards.map(\.id))
+        .padding(.top, saved.above.isEmpty && (needsLocation || store.cards.isEmpty && saved.below.isEmpty) ? 8 : 0) // (a row without a card's edge, right under the heading)
+        .animation(still ? nil : .smooth, value: [saved.above.map(\.id), store.cards.map(\.id), saved.below.map(\.id)])
+    }
+
+    private func savedCard(_ c: SavedCard, now: Double) -> some View {
+        SavedJourneyCard(card: c, note: store.journeys.note(c, now: now, isOnline: store.isOnline), now: now, store: store.journeys, swipes: swipes, swipe: swipes.of(c.id)).zIndex(c.isPinned ? 1 : 0)
     }
 
     /// The question of the system; once it was answered with no, only the iPhone's Settings can change that.
@@ -286,10 +294,6 @@ struct LeaveCard: View {
         let place = card.target.to, isBack = { [store, motion] in withAnimation(motion) { store.cameBack(gone) } }
         switch card.target.source {
         case .savedPlace(let id): if let s = search.saved.list.first(where: { $0.id == id }) { search.removeSaved(s, isBack: isBack) }
-        case .savedJourney(let id):
-            // (out of the history too, else the card would be back at once, from there)
-            if let t = search.savedTrips?.list().first(where: { $0.id == id }) { search.removeTrip(t, andRecent: place, isBack: isBack) }
-            else { search.removeRecent(place: place, isBack: isBack) }
         case .history: search.removeRecent(place: place, isBack: isBack)
         // (what the history may have of it, perhaps switched off, had no part in this card)
         case .pin: search.flash(String(localized: "“\(place.title)” removed"), .done, undo: isBack)
@@ -301,20 +305,33 @@ struct LeaveCard: View {
 struct LeaveIn: View {
     let option: NowOption
     let now: Double
-    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         // (on foot all the way it is always time to leave: large is how long it takes)
         let m = option.isWalk ? max(1, Int(((option.arrive - option.leave) / 60).rounded(.up))) : NowOption.minutes(option.leave, now: now)
+        HowSoon(word: option.isWalk ? "On foot" : m == nil ? "Leave at" : m == 0 ? "Leave" : "Leave in",
+                large: m.map { $0 == 0 ? String(localized: "Now") : SwissTime.minutes($0) } ?? SwissTime.clock(UInt32(option.leave)), minutes: m,
+                day: m == nil ? NowOption.otherDay(option.leave, now: now) : nil)
+    }
+}
+
+/// A card's end: a word, and large below it the minutes or the time.
+struct HowSoon: View {
+    let word: LocalizedStringKey
+    let large: String
+    /// (that they count down)
+    var minutes: Int?
+    var day: String?
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
         VStack(alignment: typeSize.isAccessibilitySize ? .leading : .trailing, spacing: 0) {
-            (option.isWalk ? Text("On foot") : m == nil ? Text("Leave at") : m == 0 ? Text("Leave") : Text("Leave in")).font(.subheadline).foregroundStyle(.secondary)
-            Group {
-                if let m { m == 0 ? Text("Now") : Text(verbatim: SwissTime.minutes(m)) } else { Text(verbatim: SwissTime.clock(UInt32(option.leave))) }
-            }
-            .font(.title.bold().monospacedDigit())
-            .contentTransition(.numericText(countsDown: true))
-            .animation(.snappy, value: m)
-            if m == nil, let day = NowOption.otherDay(option.leave, now: now) { Text(verbatim: day).font(.subheadline).foregroundStyle(.secondary) }
+            Text(word).font(.subheadline).foregroundStyle(.secondary)
+            Text(verbatim: large)
+                .font(.title.bold().monospacedDigit())
+                .contentTransition(.numericText(countsDown: true))
+                .animation(.snappy, value: minutes)
+            if let day { Text(verbatim: day).font(.subheadline).foregroundStyle(.secondary) }
         }
         .fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: true) // (under the name it has the card's width and may break)
     }
@@ -374,7 +391,7 @@ private extension HereNote {
     }
 }
 
-private extension NowShown.Note {
+extension NowShown.Note {
     /// "No internet · as of 14:05"
     var text: String {
         let t = SwissTime.clock(UInt32(asked))

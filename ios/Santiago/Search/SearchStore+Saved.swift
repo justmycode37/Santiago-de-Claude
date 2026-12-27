@@ -68,16 +68,13 @@ extension SearchStore {
         savedTrips?.open(t.id)
     }
 
-    /// Forgets a saved journey, with a way back. `place`: what the history has of it goes too, and comes back with "Undo".
-    func removeTrip(_ t: SavedTrips.Trip, andRecent place: HistoryPlace? = nil, isBack: @escaping () -> Void = {}) {
+    /// Forgets a saved journey, with a way back. `isBack`: told once it is there again.
+    func removeTrip(_ t: SavedTrips.Trip, isBack: @escaping () -> Void = {}) {
         guard let source = savedTrips else { return }
-        let back = source.remove(t.id), gone = place.map { history.remove(place: $0) } ?? []
+        let back = source.remove(t.id)
         flash(String(localized: "“\(t.title)” removed"), .done, undo: back.map { back in
             { [weak self] in
-                self?.history.restore(gone)
-                let isThere = back()
-                isBack() // (also where the journey is over by now: what the history has of the place is back)
-                if !isThere { self?.flash(SavedJourneyLog.Message.failed) }
+                if back() { isBack() } else { self?.flash(SavedJourneyLog.Message.failed) }
             }
         })
     }
