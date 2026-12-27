@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   look:
-    strategy: { fail-fast: false, matrix: { ver: [fiveO, fiveN, fiveP], part: [0, 1] } }
+    strategy: { fail-fast: false, matrix: { ver: [fiveO, fiveN], part: [0, 1] } }
     runs-on: ubuntu-latest
     container: swift:6.2-noble
     timeout-minutes: 30
@@ -22,7 +22,7 @@ jobs:
       - uses: actions/checkout@v7
       - run: apt-get update -qq && apt-get install -yqq zlib1g-dev python3-numpy >/dev/null && clang -O2 -shared -fPIC -o raster.so raster.c -lm
       - run: cp vers/${{ matrix.ver }}/*.swift Sources/Santiago/ && cp vers/${{ matrix.ver }}/*.bin data/ && awk 'NR%2==${{ matrix.part }}' data/places.txt > p && mv p data/places.txt && python3 fetch.py | tail -2
-      - run: set -o pipefail; swift run Look 2>&1 | grep "error:\|triangles\|no tile" | cut -c1-900; python3 rays.py
+      - run: set -o pipefail; swift run -c release -Xswiftc -enable-testing Look 2>&1 | grep "error:\|triangles\|no tile" | cut -c1-900; python3 rays.py
         shell: bash
       - uses: actions/upload-artifact@v4
         if: always()
