@@ -93,7 +93,9 @@ final class JourneyMapLayer: MapLayer {
         let isPlanned = journey.flatMap { app.journeys.journey(id: $0.id) } != nil
         focus = app.journeys.selected?.id == journey?.id ? app.journeys.focusedPart : nil
         endName = (isFollowed ? tracking.trip?.destination : app.journeys.plannedTo?.shownName) ?? String(localized: "Destination")
-        vias = isPlanned ? app.journeys.vias.map(\.place) : []
+        let steps = journey.flatMap { app.journeys.timelines[$0.id] }
+        // (a via they get on or off at has that stop's mark: no pin beside it)
+        vias = isPlanned ? app.journeys.vias.filter { v in steps?.via?.numbered(v.number)?.place != v.place || steps?.viaHost(v.number) == nil }.map(\.place) : []
         friend = !isPlanned ? [] : app.journeys.join?.friend.rides.map(JourneyGeometry.ridePath).filter { $0.count > 1 } ?? []
         if let journey {
             var progress: JourneyMapParts.Progress?, rerouted: [Int: [CLLocationCoordinate2D]] = [:]
@@ -264,7 +266,7 @@ final class JourneyMapLayer: MapLayer {
             m.spoken = s.name
             stand(&m, on: app.map.levels.scene.flatMap { $0.platform(s.platform) ?? $0.trains })
             // (the pin at the end has the name of the stop it stands at)
-            let hasPin = parts.end.map { LiveGeo.distM($0, s.coordinate) < 80 } ?? false
+            let hasPin = (vias.map(\.coordinate) + [parts.end].compactMap { $0 }).contains { LiveGeo.distM($0, s.coordinate) < 80 }
             if let name = s.name, !hasPin, !s.done, z >= 14 || s.end || s.next {
                 m.name = name
                 m.nameStyle = MapNameStyle(size: s.end ? 14 : s.next ? 13 : 12, weight: s.end || s.next ? .semibold : .medium, maxWidth: 150, lines: 2,
@@ -348,7 +350,7 @@ final class JourneyMapLayer: MapLayer {
             stand(&m, numbered: parts.lines.first?.levels.first ?? 0)
             out.append(m)
         }
-        for (i, via) in vias.enumerated() {
+        for (i, via) in vias.enumerated() where ![isAtStart ? nil : parts.start, parts.end].contains(where: { $0.map { LiveGeo.distM($0, via.coordinate) < 25 } ?? false }) {
             var m = MapMarker(id: "via\(i)", coordinate: via.coordinate, icon: .pin(symbol: "smallcircle.filled.circle"))
             m.name = via.title
             m.nameStyle = MapNameStyle(size: 13, weight: .bold, maxWidth: 140, lines: 2, sides: [.below, .right, .left])

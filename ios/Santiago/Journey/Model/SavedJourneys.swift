@@ -15,7 +15,7 @@ nonisolated struct SavedJourney: Identifiable, Hashable, Codable, Sendable {
     }
 
     /// "Bern → Olten → Zürich HB".
-    var title: String { ([JourneyEnd.shown(j.from.title)] + (j.via?.all.map(\.place.title) ?? []) + [JourneyEnd.shown(j.to.title)]).joined(separator: " → ") }
+    var title: String { ([j.from] + (j.via?.all.map(\.place) ?? []) + [j.to]).withoutRepeats.map { JourneyEnd.shown($0.title) }.joined(separator: " → ") }
 
     /// "Today · Stay 30 min · 14:05 – 15:10 · IC 8".
     func subtitle(now: Date) -> String {

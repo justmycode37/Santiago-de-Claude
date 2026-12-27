@@ -184,11 +184,11 @@ final class JourneySheetTests: XCTestCase {
         XCTAssertTrue(w.spoken.contains(", Platform 4 to Platform 5"), w.spoken)
     }
 
-    func testTheViaHasItsOwnRow() {
+    func testWhereTheViaIsSaid() {
         let stop = JourneyVia(place: JourneyEnd(title: "Olten", latitude: 0, longitude: 0, kanteID: olten), stayS: 120)
         let items = timeline(via: stop).items(ctx(0))
-        XCTAssertEqual(names(items)[3], "via 12:40 Olten")
-        if case .place(let p) = items[3] { XCTAssertEqual(p.note, "Via · stay at least 2 min") }
+        XCTAssertFalse(names(items).contains { $0.hasPrefix("via") }, "the row where they get off says it")
+        XCTAssertEqual(ride(timeline(via: stop), 0, ctx(0)).alightVia, "Via · Stay 2 min")
         let through = JourneyVia(place: JourneyEnd(title: "Burgdorf", latitude: 0, longitude: 0, kanteID: "st:b"), stayS: 0)
         XCTAssertEqual(ride(timeline(via: through), 0, ctx(0)).notes.map { [$0.text, $0.name, $0.time] }, [["Via", "Burgdorf", "12:20"]])
         let gone = JourneyVia(place: JourneyEnd(title: "Thun", latitude: 0, longitude: 0, kanteID: "st:t"), stayS: 0)
