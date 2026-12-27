@@ -3,7 +3,7 @@ import pathlib,re,shutil,sys
 ios=pathlib.Path('../ios'); m=ios/'Santiago/World/Model'; out=pathlib.Path('Sources/Santiago')
 for f in list(m.glob('Bridge*.swift'))+[m/f'{n}.swift' for n in 'LandCut LandGrid LandMesh LocalFrame QuantizedMesh TileBlob TunnelCuts TunnelFile TunnelFloors TunnelGround TunnelMesh'.split()]: shutil.copy(f,out/f.name)
 part=(ios/'Santiago/World/Bridges/BridgePart.swift').read_text()
-lines=[l for l in part.split('\n') if re.match(r'    (nonisolated )?static let (laid|near|veil)\b',l)]; away=re.search(r'\n    (?:nonisolated )?static func away\(.*?\n    \}\n',part,re.S) or re.search(r'\n    (?:nonisolated )?static func away\(.*',part)
+lines=[l for l in part.split('\n') if re.match(r'    (nonisolated )?static let (laid|near|veil)\b',l)]; away=re.search(r'\n    (?:nonisolated )?static func away\(.*\}',part)
 (out/'BridgePart.swift').write_text('import Foundation\nimport simd\nnonisolated enum BridgePart {\n'+'\n'.join(lines)+(away.group(0) if away else '')+'\n}\n')
 t=(ios/'SantiagoTests/BridgeTests.swift').read_text()
 t=t.replace('import Metal\n','').replace('import os\n','')
