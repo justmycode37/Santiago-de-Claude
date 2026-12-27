@@ -54,9 +54,10 @@ struct SuggestionScreen: View {
                 .padding(.top, -safe.top)
                 .padding(.bottom, 32)
             }
+            .sceneScroll()
             .softEdges()
             .scrollEdgeEffectHidden(isUnderClock, for: .top)
-            .safeAreaBar(edge: .bottom, spacing: 0) { FootBar(title: "Directions", stacks: suggestion.kind == .ski) { plan() } others: { if suggestion.kind == .ski, !typeSize.isAccessibilitySize { skiDay } } }
+            .footBar(hasPhotos: true) { FootBar(title: "Directions", stacks: suggestion.kind == .ski) { plan() } others: { if suggestion.kind == .ski, !typeSize.isAccessibilitySize { skiDay } } }
         }
         .navigationTitle(Text(verbatim: ExploreText.name(suggestion)))
         .toolbarTitleDisplayMode(.inline)
