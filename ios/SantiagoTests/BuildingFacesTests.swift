@@ -52,13 +52,13 @@ import Testing
         #expect(BuildingFaces.way(nil, SIMD3(0, 0, 1)) == 255 && BuildingFaces.way(SIMD3(0, 0, 1), SIMD3(0, 0, 1)) == 255)
     }
 
-    @Test func aWallBetweenTwoHousesIsNotSeen() {
+    @Test func aWallBetweenTwoHousesIsNotSeen() throws {
         // two houses of 8 × 10 m side by side with flat roofs, 9 and 6 m high; their roofs hang over by 1 m in the south
         typealias D = SIMD3<Double>
         func quad(_ q: [D]) -> [(D, D, D)] { [(q[0], q[1], q[2]), (q[0], q[2], q[3])] }
         let tris = quad([D(0, -1, 9), D(8, -1, 9), D(8, 10, 9), D(0, 10, 9)]) + quad([D(8, -1, 6), D(16, -1, 6), D(16, 10, 6), D(8, 10, 6)])
         let xyz = tris.flatMap { [$0.0, $0.1, $0.2] }, corners = (0..<xyz.count).map(Int32.init)
-        let roofs = xyz.withUnsafeBufferPointer { xp in corners.withUnsafeBufferPointer { cp in BuildingRoofs(xyz: xp, corners: cp) } }
+        let roofs = try xyz.withUnsafeBufferPointer { xp in try corners.withUnsafeBufferPointer { cp in try BuildingRoofs(xyz: xp, corners: cp) } }
         #expect(roofs.top(SIMD2(4, 5)) == 9 && roofs.top(SIMD2(12, 5)) == 6 && roofs.top(SIMD2(20, 5)) == -.infinity)
         func sight(_ q: [D]) -> [BuildingRoofs.Sight] { quad(q).map { roofs.sight($0.0, $0.1, $0.2) } }
         #expect(sight([D(8, 0, 0), D(8, 10, 0), D(8, 10, 6), D(8, 0, 6)]) == [.hidden, .hidden], "the lower one's, between them")

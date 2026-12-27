@@ -44,6 +44,9 @@ nonisolated final class DatedSet: Sendable {
     /// While this one is to be had, 403 means that there is no such tile.
     var proof: URL? { file(now) }
 
+    /// Dataset list ceiling (`trees/tileset.json` is ~1.55 MB; 8 MB leaves >5x headroom while blocking memory exhaustion).
+    static let maxBytes = 8_000_000
+
     /// Asks where the tiles are now, at most every 20 seconds.
     @concurrent func ask(_ fetch: TileFeed.Fetch) async {
         let now: Place? = state.withLock { s in
@@ -51,12 +54,18 @@ nonisolated final class DatedSet: Sendable {
             s.next = Date().addingTimeInterval(20)
             return s.now
         }
-        guard let now, let file = file(now), let answer = try? await fetch(file) else { return }
-        let isGone = answer.1 != 200, asked = defaults().data(forKey: key).flatMap { try? JSONDecoder().decode(Kept.self, from: $0) }?.asked ?? .distantPast
+        guard let now, let file = file(now),
+              let answer = try? await TileFeed.$fetchLimit.withValue(Self.maxBytes, operation: { try await fetch(file) }) else { return }
+        let isGone = answer.1 != 200 || answer.0.count > Self.maxBytes, asked = defaults().data(forKey: key).flatMap { try? JSONDecoder().decode(Kept.self, from: $0) }?.asked ?? .distantPast
         guard isGone || abs(asked.timeIntervalSinceNow) > patience else { return }
-        guard let (data, status) = try? await fetch(list), status == 200, let new = read(data) else { return }
+        guard let (data, status) = try? await TileFeed.$fetchLimit.withValue(Self.maxBytes, operation: { try await fetch(list) }),
+              status == 200, data.count <= Self.maxBytes, let new = read(data) else { return }
         // (a new folder is only believed when it is there)
-        if new != now { guard let file = self.file(new), let answer = try? await fetch(file), answer.1 == 200 else { return } }
+        if new != now {
+            guard let file = self.file(new),
+                  let answer = try? await TileFeed.$fetchLimit.withValue(Self.maxBytes, operation: { try await fetch(file) }),
+                  answer.1 == 200, answer.0.count <= Self.maxBytes else { return }
+        }
         if let data = try? JSONEncoder().encode(Kept(place: new, asked: Date())) { defaults().set(data, forKey: key) }
         if isGone { state.withLock { $0.now = new } }
     }
