@@ -299,7 +299,7 @@ nonisolated struct TunnelMesh {
             // (Not at the front itself: there it was drawn before the land, as a pale sill across half a metre of the way. And further in where the wall beside it is short, or it stood in the grass beside that.)
             let beside = min(m.walls.left, m.walls.right) - m.half, more = max(0, min(0.3, beside - Self.hidden)), far = Self.end + max(0, Self.hidden - beside)
             let (l, r) = (from / m.share - (i == 0 ? more : 0), to / m.share + (i == lines.count - 1 ? more : 0))
-            func edge(_ v: Double, _ z: Double) -> Corner { let p = m.place(0, v) + m.front.inward * far; return Corner(p: SIMD3(p.x, p.y, some[0].p.z + m.rise * far / m.share + z), n: up, tone: h.way.rawValue | Self.inside, beside: v - t, edge: h.way.isRail ? h.wide : wide, high: -0.5) }
+            func edge(_ v: Double, _ z: Double) -> Corner { let p = m.place(0, v) + m.front.inward * far; return Corner(p: SIMD3(p.x, p.y, some[0].p.z + m.rise * far / m.share + z), n: up, tone: h.way.rawValue | Self.inside, beside: v * m.share - t, edge: h.way.isRail ? h.wide : wide, high: -0.5) }
             add([edge(l, -foot), edge(r, -foot), edge(r, 0.05), edge(l, 0.05)])
         }
         // Where it ends, for whoever looks in, it is dark.
