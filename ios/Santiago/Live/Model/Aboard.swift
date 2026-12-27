@@ -17,7 +17,9 @@ nonisolated extension TripFollower {
     func aboard(now: Double) -> Aboard? {
         let t = activeTrack(now: now)
         if t == nil, hasPosition(now: now), (taken?.accuracy ?? 0) <= T.offAcc || (startsElsewhere && track?.onRoute != true) { return nil }
-        guard let p = progress(now: now), case let st = trip.steps[p.i], st.kind == .ride, trip.gotAt(st) == nil, t != nil || mayRide(p.i), t?.missed == nil, t?.arrived != true else { return nil }
+        // (a coarse one along the line is no reason to believe more than that they may be on it)
+        let isTold = t != nil && (taken?.accuracy ?? 0) <= T.offAcc
+        guard let p = progress(now: now), case let st = trip.steps[p.i], st.kind == .ride, trip.gotAt(st) == nil, isTold || mayRide(p.i), t?.missed == nil, t?.arrived != true else { return nil }
         let ride = trip.rides[st.ride!]
         // (a journey planned from on board starts on the vehicle, also while that still stands at its stop)
         guard t.map({ ride.legs[0].onboard || trip.movedOff(p.i, kmIn: $0.kmIn) }) ?? (now < st.t1 ?? 0) else { return nil }

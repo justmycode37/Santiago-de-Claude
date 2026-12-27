@@ -104,6 +104,27 @@ final class LiveAboardTests: XCTestCase {
         XCTAssertNil(m.f.ridesOn(now: m.now))
     }
 
+    /// Left behind at the stop, and then only coarse positions come, along its line: on the way again, as far as they tell.
+    func testCoarsePositionsAlongItsLineDoNotPutThemOnABusTheyMissed() {
+        var m = traveller()
+        for k in 0...30 { m.fix(400 * Double(k) / 30, 0, t0 + 10 * Double(k)) }
+        m.fix(400, -100, dep - 5)
+        m.now = dep + 100
+        m.live(state: .observed, observed: 1)
+        m.fix(400, -100, dep + 100)
+        XCTAssertNotNil(m.f.track?.missed)
+        for k in 1...4 { m.fix(400, -400, dep + 100 + 10 * Double(k), acc: 200) }
+        XCTAssertEqual(m.f.track?.off, false)
+        XCTAssertNil(m.f.track?.missed)
+        XCTAssertNil(m.f.aboard(now: m.now))
+        // on it, and it is cancelled: coarse ones do not keep them on it either
+        var on = board(250)
+        for k in 1...4 { on.fix(400, -400, dep + 60 + 10 * Double(k), acc: 200) }
+        XCTAssertEqual(seqs(on), [1, 2])
+        on.live { $0.cancelled = true }
+        XCTAssertNil(on.f.aboard(now: on.now))
+    }
+
     /// Where another way begins, metres east and north of the start.
     private func again(_ m: Traveller) -> [Double]? {
         m.f.startAgain(now: m.now).map { s in let p = s.from.coordinate, o = T.at(0, 0), e = T.at(100, 0), n = T.at(0, 100)
