@@ -31,7 +31,7 @@ final class LiveRideWatchTests: XCTestCase {
         return Journey(Fx.journey("on", [a, b]))
     }
 
-    private struct Run { var looks: [RideWatch.Look] = [], plans: [RideWatch.Proposal] = [], firstPlanAt: Double? }
+    private struct Run { var looks: [RideWatch.Look] = [], plans: [RideWatch.Proposal] = [], firstPlanAt: Double?, taken: [String] = [] }
     /// Rides north at 10 m/s from the departure on, fixes every 2 s.
     private func ride(_ m: inout Traveller, _ w: inout RideWatch, from: Int = 0, to: Int, found: [Kante_V1_Trip], crowded: Bool = false, journey: Journey?) -> Run {
         var out = Run()
@@ -46,10 +46,32 @@ final class LiveRideWatchTests: XCTestCase {
                 out.plans.append(p)
                 out.firstPlanAt = out.firstPlanAt ?? t
                 w.planned(p, journey, on: m.f, now: t)
+            case .ride(let n, let p, let plansOn):
+                m.f.ride(n, with: p.trip, at: p.at, now: t)
+                m.f.follow(now: t)
+                out.taken.append(p.key)
+                if plansOn {
+                    out.plans.append(p)
+                    w.planned(p, journey, on: m.f, now: t)
+                }
             case nil: break
             }
         }
         return out
+    }
+
+    /// Planned: the 12 to the north, ten minutes later than the one they are on, and there either the walk to the end or a change to the 20.
+    private func townOfThe12(_ late: Double = 600, change: Bool = false) -> Traveller {
+        func n(_ k: Double, id: String? = nil) -> Kante_V1_StopCall { T.stop(UInt32(k) + 10, id ?? "n\(Int(k))", "Nord \(Int(k))", at(0, (k - 1) * 1200), at: dep + late + (k - 1) * 120) }
+        let last = change ? 3.0 : 4.0, north = (last - 1) * 1200, end = dep + late + (last - 1) * 120
+        var legs = [T.ride("12", n(1), n(last), via: last == 4 ? [n(2), n(3)] : [n(2)])]
+        if change {
+            legs.append(T.walk(.transfer, [at(0, north), at(20, north)], dep: end, seconds: 30))
+            legs.append(T.ride("20", T.stop(1, "x", "Nord 3", at(20, north), at: end + 300), T.stop(2, "p", "Park", at(3000, north), at: end + 900)))
+        } else { legs.append(T.walk(.egress, [at(0, north), at(0, north + 200)], dep: end, seconds: 150)) }
+        var m = Traveller(legs, to: "Park", pin: change ? at(3000, north) : at(0, north + 200))
+        m.answer = { _ in .none }
+        return m
     }
 
     func testTheWayOnFromTheOtherVehicleIsOffered() throws {
@@ -116,5 +138,90 @@ final class LiveRideWatchTests: XCTestCase {
         XCTAssertEqual(words.accept, "Update times")
         trip.tripID = "trip-10"
         XCTAssertEqual(RideOfferText(again, trip: trip, on: m.f, now: dep).title, "Still on the 10?")
+    }
+
+    // MARK: Another vehicle of the planned line
+
+    func testAnEarlierOneOfThePlannedLineGivesItsOwnTimes() throws {
+        var m = townOfThe12(), w = RideWatch()
+        let planned = try XCTUnwrap(m.f.trip.rides[0].to.live(arrival: true)), end = m.f.trip.end
+        XCTAssertEqual(planned, dep + 960)
+        let run = ride(&m, &w, to: 50, found: [other(id: "trip-12b")], journey: nil), r = m.f.trip.rides[0]
+        XCTAssertEqual(run.taken, ["trip-12b|2026-12-08"], "once")
+        XCTAssertTrue(run.plans.isEmpty, "nothing comes after it")
+        XCTAssertNil(w.offer)
+        XCTAssertEqual(w.taken?.title, "Looks like you’re on an earlier 12")
+        XCTAssertEqual(r.to.live(arrival: true), dep + 360)
+        XCTAssertEqual(m.f.trip.steps.first { $0.kind == .ride }?.t1, dep + 360)
+        XCTAssertEqual(m.f.trip.end, end - 600, accuracy: 1)
+        XCTAssertEqual(m.f.guidance(now: dep + 98)?.arrivesAt, dep + 360)
+        XCTAssertEqual(m.f.aboard(now: dep + 98)?.leg.tripID, "trip-12b", "Replan goes on from the vehicle they are on")
+        XCTAssertEqual(m.f.trip.toAsk(now: dep + 98).map(\.trip), ["trip-12b"], "and it is asked for in place of the other")
+        // the alarm goes by it, and so does the journey that is kept
+        var rules = TripReminders()
+        let stop = rules.syncStops(m.f, wanted: true, now: dep + 98).compactMap { if case .book(let n) = $0 { n } else { nil } }
+        XCTAssertEqual(stop.map(\.body), ["Get off the 12 at Nord 4 (\(Guidance.clock(dep + 360)))"])
+        let kept = try XCTUnwrap(KeptJourney(m.f.trip, withLive: true)?.timeline(to: "Park"))
+        XCTAssertEqual(kept.rides[0].to.live(arrival: true), dep + 360)
+        XCTAssertEqual(kept.rides[0].legs[0].tripID, "trip-12b")
+        // what comes for the planned one is not this ride's any more
+        var late = other(id: "trip-12")
+        for k in late.calls.indices { late.calls[k].arr += 3000 }
+        _ = m.f.took([(.init(ride: 0, leg: 0, trip: "trip-12", date: "2026-12-08"), late)], now: dep + 98)
+        XCTAssertEqual(m.f.trip.rides[0].to.live(arrival: true), dep + 360)
+    }
+
+    func testALaterOneOfThePlannedLineGivesItsOwnTimes() {
+        var m = townOfThe12(-300), w = RideWatch()
+        _ = ride(&m, &w, to: 50, found: [other(id: "trip-12b")], journey: nil)
+        XCTAssertEqual(w.taken?.title, "Looks like you’re on a later 12")
+        XCTAssertEqual(m.f.trip.rides[0].to.live(arrival: true), dep + 360)
+        XCTAssertNil(m.f.track?.missed)
+    }
+
+    func testAnEarlierConnectionFromItIsStillOffered() throws {
+        for (arrives, isOffered) in [(dep + 700, true), (dep + 1740, false)] {
+            var m = townOfThe12(change: true), w = RideWatch()
+            let run = ride(&m, &w, to: 60, found: [other(id: "trip-12b")], journey: onward(arrives: arrives))
+            XCTAssertEqual(run.taken.count, 1)
+            XCTAssertEqual(run.plans.count, 1)
+            XCTAssertEqual(m.f.trip.rides[0].to.live(arrival: true), dep + 240)
+            XCTAssertEqual(w.offer != nil, isOffered)
+            guard isOffered else { continue }
+            let o = try XCTUnwrap(w.offer)
+            XCTAssertEqual(o.words.title, "Looks like you’re on an earlier 12")
+            XCTAssertEqual(o.words.body, "Update the route? Arrive \(Guidance.clock(arrives)) (17 min earlier)")
+            XCTAssertGreaterThan(o.heldAt, dep + 100, "it stays while they are on it")
+            w.dismiss()
+            XCTAssertTrue(ride(&m, &w, from: 60, to: 100, found: [other(id: "trip-12b")], journey: onward(arrives: arrives)).plans.isEmpty)
+            XCTAssertEqual(m.f.trip.rides[0].to.live(arrival: true), dep + 240, "the times stay its own")
+        }
+    }
+
+    func testPastTheirStopOnItTheWayOnIsOffered() throws {
+        var m = townOfThe12(change: true), w = RideWatch()
+        let run = ride(&m, &w, to: 160, found: [other(id: "trip-12b")], journey: onward(arrives: dep + 1900))
+        XCTAssertEqual([run.taken.count, run.plans.count], [1, 2])
+        XCTAssertEqual(try XCTUnwrap(w.offer).words.title, "Still on the 12?", "also where it gets there later")
+    }
+
+    func testOtherStopsOrAnotherLineAreNotTheRide() throws {
+        let r = townOfThe12().f.trip.rides[0]
+        XCTAssertEqual(r.on(other(id: "b"))?.legs[0].from.seq, 1)
+        XCTAssertNil(r.on(other("11", id: "b")), "another line")
+        XCTAssertNil(r.on(other(id: "trip-12")), "the planned one itself")
+        var express = other(id: "b"), short = other(id: "b"), off = other(id: "b")
+        express.calls[1].skipped = true
+        short.calls.removeLast()
+        off.cancelled = true
+        for t in [express, short, off] { XCTAssertNil(r.on(t)) }
+        // on it, but not between their stops yet
+        var m = townOfThe12()
+        var long = other(id: "b")
+        long.calls = [T.stop(0, "s", "Süd", at(0, -1200), at: dep - 120)] + long.calls
+        m.fix(0, -600, dep - 60)
+        XCTAssertNil(RideWatch.ride(on: long, RideMatch(key: "b", score: 0, boardSeq: 0, lastSeq: 0, nextSeq: 1, km: 0.6), m.f))
+        XCTAssertEqual(RideWatch.ride(on: long, RideMatch(key: "b", score: 0, boardSeq: 0, lastSeq: 1, nextSeq: 2, km: 1.8), m.f), 0)
+        XCTAssertNil(RideWatch.ride(on: long, RideMatch(key: "b", score: 0, boardSeq: 0, lastSeq: 4, nextSeq: nil, km: 4.8), m.f))
     }
 }
