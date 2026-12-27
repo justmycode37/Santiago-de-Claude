@@ -79,7 +79,7 @@ final class BridgePart: WorldPart, WorldDecks {
         if let r = await read { (index, known, swaps) = r }
     }
     @concurrent private nonisolated static func open(_ file: @Sendable () -> BridgeFile?, _ stands: @Sendable () -> Set<UInt64>) async -> (BridgeIndex, Set<UInt64>, [TileKey: Set<UInt32>])? {
-        file().map { f in let i = BridgeIndex(f), all = stands(); return (i, all, i.squares(of: all)) }
+        file().map { f in let all = stands(), i = BridgeIndex(f, modelled: all); return (i, all, i.squares(of: all)) }
     }
 
     func prepare(_ frame: WorldFrame, _ world: WorldContext) -> Bool {
@@ -91,7 +91,7 @@ final class BridgePart: WorldPart, WorldDecks {
             replacings = world.replacings
             // (one nobody told of before is not in its square's mesh yet as one that may go: that is made again, and once is enough)
             let new = world.replaced.subtracting(known)
-            if !new.isEmpty { known.formUnion(new); for (k, ids) in index.squares(of: new) { swaps[k, default: []].formUnion(ids) } }
+            if !new.isEmpty { known.formUnion(new); for (k, ids) in index.squares(of: new).merging(self.index?.unchain(new) ?? [:], uniquingKeysWith: { $0.union($1) }) { swaps[k, default: []].formUnion(ids) } }
             without = Set(world.replaced.map { UInt32(truncatingIfNeeded: $0 >> 16) })
             for s in standing.values where !s.swaps.isEmpty { s.choose(without: without) }
         }

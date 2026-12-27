@@ -23,6 +23,8 @@ RAIL, NARROW, MOTORWAY, ROAD, LANE, PATH = range(6)
 # Metres one line of it takes inside, and the height that is free over it. (Usual ones: the survey has the kind of road and no width; a track's are those of the Swiss clearance, EBV O1/O2 and A.)
 WIDE = {RAIL: 5.4, NARROW: 4.4, MOTORWAY: 10.0, ROAD: 8.4, LANE: 5.0, PATH: 3.0}
 HIGH = {RAIL: 5.9, NARROW: 5.0, MOTORWAY: 5.6, ROAD: 5.0, LANE: 4.4, PATH: 2.8}
+# The tallest of the app's own vehicles on each, and a little (`vehicles.json`: a double-deck train 4.63 m, on narrow tracks 4.02, a post bus with two decks 4.0, on a lane a coach 3.45, somebody on foot 1.9). They are drawn all the way through.
+TALL = {RAIL: 4.7, NARROW: 4.1, MOTORWAY: 4.1, ROAD: 4.1, LANE: 3.6, PATH: 2.0}
 # Metres before and behind the mouth, and to both sides of what goes in, at which the land is looked at.
 BEFORE, BEHIND, ASIDE = 26, 44, 9
 # Metres a tube may stand free before the slope takes it in.
@@ -498,8 +500,8 @@ INSIDE = 36.0
 
 
 def tube(f, o):
-    """The middle of the floor from the front on inwards (east, north, height), as far as one looks in and the land is over it; and whether one sees through to the other end; and up to where the land is to be raised over it, since it
-    dips below the ceiling at one side or by a little: nobody has measured what covers the tube there, only that it is one."""
+    """The middle of the floor from the front on inwards (east, north, height), as far as one looks in and the land is over it; how high the ceiling is at each of its places (`ceiling`); and whether one sees through to the other end; and
+    up to where the land is to be raised over it, since it dips below that right behind the front or at one side: nobody has measured what covers the tube there, only that it is one."""
     m, b = o["main"], math.tan(f["turn"])
     s0 = f["a"] + (o["t"] + 0.0) * b
     beside = o["t"] - m["t"] + f["shift"]
@@ -522,7 +524,8 @@ def tube(f, o):
     if f["deep"] > INSIDE:
         # (free for longer than one looks in: the line is that of its outside)
         long = min(f["deep"] + 2, run_of(m["way"])[-1] - (s0 - m["s"]) - 0.5)
-        return simple(at_(np.linspace(0, long, max(2, int(math.ceil(long / 3)) + 1))), 0.15), False, at_, 0.0
+        q = simple(at_(np.linspace(0, long, max(2, int(math.ceil(long / 3)) + 1))), 0.15)
+        return q, np.full(len(q), o["high"]), False, at_, 0.0
     s = np.arange(f["deep"] + 1, min(INSIDE, BEHIND - f["a"] - 2) + 0.1)
     # (across it as askew as its front is)
     v = np.linspace(-o["wide"] / 2, o["wide"] / 2, 5)
@@ -553,8 +556,55 @@ def tube(f, o):
     flat = d[0] @ np.array([-u[1], u[0]]) < 0.45 * math.hypot(*u)
     long = run_of(q)[-1]
     if run[0] < 0.3 or long < f["deep"] + 0.8 or flat: return None
-    thin = s[thin & (s < long + 1)]
-    return q, through, at_, float(min(long, thin[-1] + 0.6)) if len(thin) and f["deep"] <= 1.05 else 0.0
+    # (the ceiling has places of its own along the same line)
+    crown = ceiling(f, o, long)
+    own, at_all = run_of(q), np.linspace(0, long, max(2, int(math.ceil(long / 0.5)) + 1))
+    own = np.append(own[own < long - 0.3], long)
+    more = simple(np.column_stack([at_all, crown(at_all)]), 0.15)[:, 0]
+    r = np.sort(np.concatenate([own, more[np.abs(more[:, None] - own).min(1) > 0.3]]))
+    q = steady(np.column_stack([along(q, r), crown(r)]), np.isin(r, own), f, o)
+    q, high = q[:, :3], q[:, 3]
+    thin = s[(over.min(1) + o["high"] - np.interp(s, run_of(q), high) < 0.15) & (s < long + 1)]
+    return q, high, through, at_, float(min(long, thin[-1] + 0.6)) if len(thin) and f["deep"] <= 1.05 else 0.0
+
+
+def ceiling(f, o, long):
+    """How high a tube is so far behind its front. The land over it is measured and its height is a usual one: where there is less land over the way in than that needs, as over the A9's flat roof at Turtmann, the ceiling comes down below it, but to no
+    less than what drives through needs (`TALL`), or its roof would come out of the meadow, nor than half of what is usual; where the land is lower than that it is raised. Right behind the front it is as high as its opening: the land's step is not
+    sharp there, and that is filled up, as is what is shorter than 4 m. And it comes down once and stays there: nobody sees what it does behind that."""
+    s = np.arange(0, long + 1.01, 0.5)
+    v, b = np.linspace(-0.35, 0.35, 7) * o["wide"], math.tan(f["turn"])
+    free = (at(f, f["a"] + o["t"] * b + s[:, None] + v * b, f["shift"] + o["t"] + v) - f["lift"]).min(1) - 0.45
+    free = np.nan_to_num(free, nan=o["high"])
+    # (a metre before and behind, too: between two places of the floor all goes straight)
+    def over(v, of, far): return of([v[np.clip(np.arange(len(s)) + d, 0, len(s) - 1)] for d in range(-far, far + 1)], 0)
+    free = over(free, np.min, 2)
+    from_, to = (0.0, max(f["fill"] + 1, 2.0)) if f["deep"] <= 1.05 else (f["deep"] + 1.5, f["deep"] + 3)
+    least = min(o["high"], max(TALL[o["main"]["sort"]], o["high"] / 2))
+    all_ = over(over(np.where(s <= from_, o["high"], np.minimum(free, o["high"])), np.max, 4), np.min, 4)
+    high = np.minimum.accumulate(np.where(s <= from_, o["high"], np.maximum(all_, least)))
+    o["lids"] = float(np.maximum(0, high - free)[(s >= to) & (s <= long)].max(initial=0))
+    inner = (s > from_) & (s < to)
+    high[inner] = o["high"] + (np.interp(to, s, high) - o["high"]) * (s[inner] - from_) / (to - from_)
+    return lambda r: np.interp(r, s, high)
+
+
+def steady(q, own, f, o):
+    """A tube's places without those at which one of its walls would go back: its front may be up to 60° askew, which its sections are less and less so (as the app has them, `TunnelMesh.sections`), and close to that each bend of its middle turns them.
+    `own`: those of its line itself, which stay; the others are there for its ceiling."""
+    u = (world(f, *f["place"](f["wide"], 0)) - world(f, *f["place"](-f["wide"], 0)))[:2]
+    while len(q) > 2:
+        d = np.diff(q[:, :2], axis=0)
+        d /= np.maximum(1e-9, np.hypot(*d.T))[:, None]
+        run, way = run_of(q), np.vstack([d[:1], q[2:, :2] - q[:-2, :2], d[-1:]])
+        way /= np.maximum(1e-9, np.hypot(*way.T))[:, None]
+        right = np.column_stack([way[:, 1], -way[:, 0]])
+        lean = (u @ way[0]) / (u @ right[0])
+        side = (right + way * (lean * (1 if o["wide"] / 2 * abs(lean) > run[-1] * 0.7 else 1 - run / run[-1]))[..., None]) * (o["wide"] / 2)
+        back = [k for i in range(len(d)) if min((q[i + 1, :2] + g * side[i + 1] - q[i, :2] - g * side[i]) @ d[i] for g in (-1, 1)) < 0.1 for k in (i + 1, i) if not own[k]]
+        if not back: break
+        q, own = np.delete(q, back[0], 0), np.delete(own, back[0])
+    return q
 
 
 def simple(q, room):
@@ -756,12 +806,12 @@ def shaped(some):
         for o in openings(f):
             t = tube(f, o)
             if t is None: continue
-            path, through, at_, earth = t
+            path, crown, through, at_, earth = t
             # (a small way whose step in the land is far from where the survey has its mouth: another's)
             if o["main"]["sort"] == PATH and abs((path[0][:2] - g["o"]) @ np.array([-g["u"][1], g["u"][0]]) / math.hypot(*g["u"])) > 8: continue
             far = ahead(f, o)
             first = at_([-far])[0]
-            g["holes"].append(dict(path=path, first=first, through=through, arch=is_arch(f, o), sort=o["main"]["sort"], wide=o["wide"], high=o["high"], deep=f["deep"], earth=earth,
+            g["holes"].append(dict(path=path, crown=crown, lids=o.get("lids", 0), first=first, through=through, arch=is_arch(f, o), sort=o["main"]["sort"], wide=o["wide"], high=o["high"], deep=f["deep"], earth=earth,
                                    tracks=[m["t"] - o["t"] for m in o["mouths"]] if o["main"]["sort"] in (RAIL, NARROW) else [], bridge=any(m["bridge"] for m in o["mouths"]), moved="moved" in o["main"], under=o["main"]["built"] == "Unterfuehrung"))
         if g["holes"]: out.append(g)
     return out
@@ -1126,7 +1176,7 @@ def write(some, roofs, through, over, to):
     Numbers are folded (`step`: with a sign), those of a place are the difference to the one before. Metres are centimetres, but for `fill`, `deep`, `earth` (decimetres).
     A front: its middle (quarters of a millionth of a degree east and north, centimetres above the sea), which way its right is (hundredths of a degree from the east to the north), its top, how far it reaches to the left and
     to the right and how high it is there, how far behind it the land is to be filled up, how many wings and holes. A wing: its two ends (east, north, top). A hole: what goes in (bits 0-2), round (8), one sees through (16),
-    a bridge ends there (32), the survey has its mouth further out (64), an underpass (128); its width and height, how far behind the front the land begins, up to where that is to be raised over the tube, how many tracks and points; the place before the front from which on the land goes; the tracks beside its middle; the points of its floor.
+    a bridge ends there (32), the survey has its mouth further out (64), an underpass (128); its width and height, how far behind the front the land begins, up to where that is to be raised over the tube, how many tracks and points; the place before the front from which on the land goes; the tracks beside its middle; the points of its floor, and how much lower than at the front its ceiling is over each.
     A gallery: its middle, as a front's; what goes in (bits 0-2), open on the left (8) and on the right (16), what is beyond its first end (bits 5-6: the open, another, a tunnel) and its last (7-8); its ceiling; how many corners and ways
     more than one; those, metres to the right of the first. A corner: left and right edge, and the floor, each from the corner before; how far the way lies from the left edge; the roof's height over the floor on both sides.
     A passage: what goes through (bits 0-2) and how many places; each of those from the one before, also from one passage to the next: east and north (as a front's), and centimetres above the sea.
@@ -1185,6 +1235,7 @@ def write(some, roofs, through, over, to):
             x, y = local(i, h["first"][:2])[0]
             step("before", cm(x)); step("before", cm(y)); step("beforeUp", cm(h["first"][2] - g["z"]))
             for t in h["tracks"]: step("tracks", cm(t)); count["tracks"] += 1
+            for v in h["crown"]: put("wayLow", max(0, cm(h["high"]) - cm(v)))
             was = (0, 0, 0)
             for (x, y), up in zip(local(i, h["path"][:, :2]), h["path"][:, 2] - g["z"]):
                 p = cm(x), cm(y), cm(up)
@@ -1303,6 +1354,9 @@ def main():
     if len(names) < 2: print("measured, and nothing written: that takes rail and road"); return
     roofs = single(roofs)
     out = ending(clear(room(walled(indoors(unblocked(apart(out), roofs), roofs)))))
+    all_ = [h for g in out for h in g["holes"]]
+    lids = [h["lids"] for h in all_ if h["lids"] > 0.3]
+    print(f"openings {len(all_)}: with a ceiling that comes down behind them {sum(h['high'] - min(h['crown']) > 0.1 for h in all_)}, with land raised further in than 3 m {sum(h['earth'] > 3 for h in all_)}, over the middle by more than 0.3 m {len(lids)} (at most {max(lids, default=0):.1f})", flush=True)
     write(out, roofs, through, above(out, o.cache), o.out)
 
 

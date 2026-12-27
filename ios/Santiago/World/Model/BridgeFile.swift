@@ -364,7 +364,8 @@ nonisolated struct BridgeIndex: Sendable {
     private(set) var chains: [Int: BridgeChain] = [:]
     private var ledNear: [SIMD2<Int32>: [Int]] = [:]
 
-    init(_ file: BridgeFile) {
+    /// - Parameter modelled: what a landmark's model stands for, or may (`BuildingMesh.key` of the ids)
+    init(_ file: BridgeFile, modelled: Set<UInt64> = []) {
         self.file = file
         let squares = file.bodies.map { Self.key(file.spines[($0.points.lowerBound + $0.points.upperBound) / 2], Self.level) }
         for (i, b) in file.bodies.enumerated() {
@@ -377,7 +378,7 @@ nonisolated struct BridgeIndex: Sendable {
         ids.reserveCapacity(file.pieces.count)
         for (i, p) in file.pieces.enumerated() {
             // (with what it lies on: they come and go together)
-            let square = p.body.map { squares[$0] } ?? Self.key(file.points[(p.points.lowerBound + p.points.upperBound) / 2], Self.level)
+            let square = p.body.map { squares[$0] } ?? self.square(i)
             var corner = BridgeFile.Point(repeating: .max), other = BridgeFile.Point(repeating: .min)
             for j in p.points { corner = simd_min(corner, file.points[j]); other = simd_max(other, file.points[j]) }
             cells[square, default: Cell()].add(piece: i, corner, other, Double(p.width) / 2 + 1)
@@ -394,6 +395,7 @@ nonisolated struct BridgeIndex: Sendable {
         near = Near(low, high)
         ids.sort { $0.id < $1.id }
         chains = BridgeChain.all(self)
+        unchain(modelled)
         led = BridgeJoints.led(self)
         for i in led.keys.sorted() {
             var a = SIMD2<Int32>(repeating: .max), b = SIMD2<Int32>(repeating: .min), wide: Int32 = 0
@@ -408,6 +410,21 @@ nonisolated struct BridgeIndex: Sendable {
             for y in from.y...to.y { for x in from.x...to.x { ledNear[SIMD2(x, y), default: []].append(i) } }
         }
     }
+    /// A landmark's model stays as high as it is, so what is beside it comes to the land alone: these are in none of the `chains`, for whoever draws and whoever drives there alike.
+    /// - Returns: the squares drawn otherwise from now on, and of which of these: a chain may lie in two of them
+    @discardableResult mutating func unchain(_ keys: Set<UInt64>) -> [TileKey: Set<UInt32>] {
+        let ids = Set(keys.map { UInt32(truncatingIfNeeded: $0 >> 16) })
+        var out: [TileKey: Set<UInt32>] = [:]
+        for (k, c) in ids.isEmpty ? [:] : chains {
+            let both = [c.last, c.before], of = ids.intersection(both.map { file.pieces[$0].id })
+            guard !of.isEmpty else { continue }
+            chains[k] = nil
+            for i in both { out[square(i), default: []].formUnion(of) }
+        }
+        return out
+    }
+    /// The square a piece that lies on no body is drawn in.
+    private func square(_ i: Int) -> TileKey { let r = file.pieces[i].points; return Self.key(file.points[(r.lowerBound + r.upperBound) / 2], Self.level) }
     /// So many metres and as far as anything beside an edge is still asked for, in these units: 1 to the north is 2.8 cm, to the east 1.9.
     private static func room(_ half: Double) -> SIMD2<Int32> { SIMD2(Int32((half + beside.rails) / 0.019), Int32((half + beside.rails) / 0.0278)) }
 
@@ -490,9 +507,9 @@ nonisolated struct BridgeIndex: Sendable {
             guard let c = chains[i * 2 + e] else { return (isOn ? .infinity : s, i, e, length) }
             return (c.far + s, c.last, c.end, c.length)
         }
-        // (the one in whose half it is)
+        // (the one in whose half it is; a damaged file may have a deck of no length)
         let a = to(0, here, isOn: p.goesOn.first), b = to(1, beyond, isOn: p.goesOn.last)
-        return a.far * b.length <= b.far * a.length ? a : b
+        return a.far * max(b.length, 1e-6) <= b.far * max(a.length, 1e-6) ? a : b
     }
 
     /// The slip roads that run out beside a carriageway and reach into a box as they are drawn, given by two of its corners.
