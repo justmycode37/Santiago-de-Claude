@@ -1188,7 +1188,7 @@ struct TunnelTests {
 
     /// That is for the ways into a tunnel only: beside a gallery's open edge what lies as it did keeps its light, that of the foot of a slope. As ground it was a pale strip below the edge, and in specks where the land lies now a little lower, now higher.
     @Test func theFootBesideAGalleryKeepsItsLight() throws {
-        let place = CLLocationCoordinate2D(latitude: 46.8004, longitude: 8.2006), all = [[-5, -30, 5, -30, 0, 5, 6, 7], [-5, 0, 5, 0, 0, 5, 6, 7], [-5, 30, 5, 30, 0, 5, 6, 7]]
+        let place = CLLocationCoordinate2D(latitude: 46.8004, longitude: 8.2006), all: [[Double]] = [[-5, -30, 5, -30, 0, 5, 6, 7], [-5, 0, 5, 0, 0, 5, 6, 7], [-5, 30, 5, 30, 0, 5, 6, 7]]
         func index(_ lat: Double) throws -> TunnelIndex { TunnelIndex(try #require(TunnelFile(try Self.file([Front(lat: 46.9)], roofs: [Roof(lat: lat, lon: place.longitude, corners: all)])))) }
         let was = { (p: SIMD2<Double>) -> Double in let out = -5 - p.x, step = 0.65 + 0.5 * sin(p.y * 2.1); return abs(p.y) > 31 ? 0 : out > step + 0.3 ? -0.4 : out > step ? 6 - 6.4 * (out - step) / 0.3 : p.x > 5 ? 9 : 6 }
         let now = try spots(try index(place.latitude), round: place, was), before = try spots(try index(47.2), round: place, was)
