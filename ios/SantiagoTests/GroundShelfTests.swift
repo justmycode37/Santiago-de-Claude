@@ -222,4 +222,57 @@ import Testing
         for _ in 0..<200 where gone != nil { try await Task.sleep(for: .milliseconds(10)) }
         #expect(gone == nil)
     }
+
+    /// So does the feed itself, and with it the graphics chip's memory: what each part does with a tile is kept by the feed, and must not keep that.
+    @Test(arguments: ["land", "houses", "trees"]) func aFeedThatIsGoneFreesItsMemory(_ which: String) async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "feed-gone-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let device = try #require(MTLCreateSystemDefaultDevice())
+        weak var gone: TileFeed?
+        weak var chip: WorldGPU?
+        do {
+            let gpu = try #require(WorldGPU(device)), feed = TileFeed(folder: folder, fetch: { _ in throw URLError(.notConnectedToInternet) }), world = WorldContext(gpu: gpu, feed: feed)
+            let part: any WorldPart
+            switch which {
+            case "land": part = LandPart(pictures: 24 << 20)
+            case "houses": part = BuildingPart(sets: .built)
+            default: part = TreePart()
+            }
+            (gone, chip) = (feed, gpu)
+            try await part.build(gpu)
+            let camera = MapCamera(middle: Self.bern, zoom: 16, pitch: 55, bearing: 0, size: CGSize(width: 402, height: 874))
+            for n in 1...3 { _ = part.prepare(WorldFrame(camera, anchor: LocalFrame(Self.bern), shift: 540, rise: 1, time: Double(n)), world) }
+            feed.rest()
+        }
+        for _ in 0..<500 where gone != nil || chip != nil { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(gone == nil && chip == nil)
+    }
+
+    /// All of the app's world, drawn and then let go, as when memory is short behind another page (`MapHost`): nothing of it stays.
+    @Test func aWorldThatWasDrawnIsGone() async throws {
+        GroundDrawing.folder = RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map")
+        let folder = FileManager.default.temporaryDirectory.appending(path: "world-gone-\(UUID().uuidString)"), heights = try LandTests.overview()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        weak var world: WorldRenderer?
+        weak var tiles: TileFeed?
+        weak var chip: WorldGPU?
+        do {
+            let feed = TileFeed(folder: folder, fetch: { url in
+                let n = url.path.split(separator: "/").suffix(3).compactMap { Int($0.prefix { $0.isNumber }) }
+                guard url.path.contains("terrain"), n.count == 3, let d = heights.tile(TileKey(n[0], n[1], n[2])) else { throw URLError(.notConnectedToInternet) }
+                return (d, 200)
+            })
+            let p = try #require(await WorldPicture(feed: feed) { WorldParts.add(to: $0); $0.add(LinePart()); $0.add(TrafficPart()); $0.add(NamePart()) })
+            #expect(p.renderer.troubles == [])
+            (world, tiles, chip) = (p.renderer, feed, p.renderer.context.gpu)
+            // (until there is land, which lies in the graphics chip's memory)
+            _ = await p.rest(p.camera(Self.bern.latitude, Self.bern.longitude, 16, 55), within: Self.long) { p.renderer.context.gpu.arena.used > 0 }
+            #expect(p.renderer.context.gpu.arena.used > 0)
+            p.renderer.end()
+        }
+        for _ in 0..<3000 where world != nil || tiles != nil || chip != nil { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(world == nil, "the world is still there")
+        #expect(tiles == nil, "its feed is still there")
+        #expect(chip == nil, "the graphics chip's memory is still there")
+    }
 }
