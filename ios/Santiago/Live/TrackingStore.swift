@@ -716,7 +716,7 @@ final class TrackingStore {
                 (next.from, next.startsHere) = (own.from, own.startsHere)
                 _ = await planOn(from: on, next, isMine)
             } else {
-                let again = f.strayed == nil ? nil : f.startAgain(now: now)
+                let again = f.startAgain(now: now)
                 if let again { (next.from, next.startsHere) = (again.from, false) }
                 _ = await planAnew(next, isFromHere: at.here != nil || again?.isByPosition == true, isMine)
             }

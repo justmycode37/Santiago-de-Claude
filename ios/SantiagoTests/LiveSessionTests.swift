@@ -1082,6 +1082,31 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertEqual(asked.from.pos.coordinate.latitude, Town.at(0, 1500).latitude, accuracy: 0.0001)
     }
 
+    /// From a start they chose. They were on the train, it is cancelled, and there is no position: "Replan" goes on from where they were last, not from that start.
+    func testReplanWithoutAPositionDoesNotBeginAtTheStartChosen() async throws {
+        defer { AppClock.shared.stop() }
+        try await underWay(in: -3)
+        tracking.stop()
+        app.from = AppPlace(id: "h", name: "Home", coordinate: Town.at(-3000, 0), kind: .address)
+        list("old", in: -3)
+        tracking.start(journeyID: "old")
+        XCTAssertEqual(tracking.own?.startsHere, false)
+        for s in 0..<6 {
+            app.location.onFix?(CLLocation(coordinate: Town.at(2800 + 40 * Double(s), 0), altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5, timestamp: AppClock.now.addingTimeInterval(Double(s) - 6)))
+        }
+        XCTAssertEqual(tracking.follower?.riding, [0])
+        await rides.tell(try said { $0.cancelled = true })
+        AppClock.shared.start(at: AppClock.now.addingTimeInterval(120))
+        tracking.setHidden(true)
+        tracking.setHidden(false) // (back in front it asks at once)
+        await until("it is cancelled") { tracking.trip?.rides[0].trouble() == .cancelled }
+        app.location.changed(.denied, isPrecise: true) // (nothing to wait for)
+        tracking.replan()
+        await until("it is planned") { !tracking.isReplanning }
+        let asked = try XCTUnwrap(Wire.plans.last)
+        XCTAssertEqual(asked.from.pos.coordinate.longitude, Town.at(3000, 0).longitude, accuracy: 0.0001)
+    }
+
     /// Without a position, at the stop that is the destination: from there to there nothing can be planned.
     func testAtTheDestinationThePageStaysToo() async throws {
         try await underWay(in: -31)
