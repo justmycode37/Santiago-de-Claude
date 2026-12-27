@@ -136,7 +136,12 @@ final class LevelPart: WorldPart {
         Task {
             let new = await Self.rim(scene, floor, heights, old?.made)
             s.isCutting = false
-            guard let new else { s.rims[floor]?.version = version; return }
+            guard let new else {
+                s.rims[floor]?.version = version
+                // (what is wanted may wait for just this)
+                world.feed.arrived()
+                return
+            }
             guard let b = device.makeBuffer(length: max(16, new.vertices.count * 16 + new.indices.count * 4), options: .storageModeShared) else { return }
             new.vertices.withUnsafeBytes { if let a = $0.baseAddress { b.contents().copyMemory(from: a, byteCount: $0.count) } }
             new.indices.withUnsafeBytes { if let a = $0.baseAddress { (b.contents() + new.vertices.count * 16).copyMemory(from: a, byteCount: $0.count) } }

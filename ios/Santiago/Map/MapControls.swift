@@ -9,6 +9,8 @@ struct MapControls: View {
     @State private var isTurned = false
     /// Where they begin on the screen.
     @State private var top: CGFloat = 0
+    /// How far from the screen's other side they end.
+    @State private var end: CGFloat = 0
 
     private var room: CGFloat? {
         guard app.sheetIsUp(search), app.screenHeight > 0, app.sheetHeight > 0 else { return nil }
@@ -22,11 +24,12 @@ struct MapControls: View {
                 ForEach(shown, id: \.self) { b in
                     button(b).transition(still ? .opacity : .opacity.combined(with: .scale(scale: 0.8)))
                 }
-                if isOpen { LevelFan(room: room.map { $0 - CGFloat(shown.count) * (MapButtons.size + MapButtons.gap) }).transition(still ? .opacity : .opacity.combined(with: .scale(scale: 0.8, anchor: .topTrailing))) }
+                if isOpen { LevelFan(room: room.map { $0 - CGFloat(shown.count) * (MapButtons.size + MapButtons.gap) }, width: end - 12).transition(still ? .opacity : .opacity.combined(with: .scale(scale: 0.8, anchor: .topTrailing))) }
             }
         }
         .frame(width: MapButtons.size, alignment: .topTrailing)
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { top = $0 }
+        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxX } action: { end = $0 }
         .background { MapTurn(map: app.map, isTurned: $isTurned) }
         .animation(.easeOut(duration: 0.2), value: shown)
         .animation(still ? .easeOut(duration: 0.15) : .bouncy(duration: 0.35, extraBounce: 0.05), value: isOpen)

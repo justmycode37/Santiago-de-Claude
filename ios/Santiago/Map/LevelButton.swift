@@ -34,6 +34,8 @@ struct LevelButton: View {
 struct LevelFan: View {
     /// How high they may be, points; what is more is scrolled to.
     var room: CGFloat?
+    /// How wide they may be, points: a longer name goes on in a second line.
+    var width: CGFloat = 340
     @Environment(AppModel.self) private var app
 
     private var levels: MapLevels { app.map.levels }
@@ -72,9 +74,11 @@ struct LevelFan: View {
     private func line(_ word: Text, isOn: Bool, spoken: Text, value: Text?, action: @escaping () -> Void, @ViewBuilder tag: () -> some View) -> some View {
         Button(action: action) {
             HStack(spacing: MapButtons.gap) {
-                word.font(.subheadline.weight(.semibold)).foregroundStyle(Color.primary).lineLimit(1)
-                    .padding(.horizontal, 14).frame(minHeight: 36)
-                    .glassEffect(.regular, in: .capsule)
+                NoWider(than: max(80, min(width, 400) - RoundGlassButton.size - MapButtons.gap - 28)) {
+                    word.font(.subheadline.weight(.semibold)).foregroundStyle(Color.primary).lineLimit(2).multilineTextAlignment(.trailing).minimumScaleFactor(0.8)
+                }
+                .padding(.horizontal, 14).padding(.vertical, 6).frame(minHeight: 36)
+                .glassEffect(.regular, in: .rect(cornerRadius: 18))
                 tag().frame(width: RoundGlassButton.size, height: RoundGlassButton.size)
                     .glassEffect(.regular.interactive(), in: .circle)
             }
@@ -88,6 +92,18 @@ struct LevelFan: View {
         .accessibilityValue(value ?? Text(verbatim: ""))
         .accessibilityAddTraits(isOn ? [.isButton, .isSelected] : .isButton)
     }
+}
+
+/// As wide as its content is in one line, or, is that too much, so wide and in several.
+private struct NoWider: Layout {
+    let most: CGFloat
+    init(than most: CGFloat) { self.most = most }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let s = subviews.first, case let own = s.sizeThatFits(.unspecified) else { return .zero }
+        return own.width <= most ? own : s.sizeThatFits(ProposedViewSize(width: most, height: nil))
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) { subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size)) }
 }
 
 /// A level's number: filled where it is chosen, ringed where the traveller is.
