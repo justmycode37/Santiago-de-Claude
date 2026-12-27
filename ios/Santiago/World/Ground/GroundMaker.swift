@@ -154,12 +154,6 @@ final class GroundMaker {
         return free.count == 10
     }
 
-    /// Idle staging buffer pair borrowed during `GroundPicture.build()` to warm Metal's ASTC/mipmap encoders off the main thread.
-    var warmPair: (raw: any MTLBuffer, encoded: any MTLBuffer)? {
-        guard let raw = free.first, let encoded = astcFree.first else { return nil }
-        return (raw, encoded)
-    }
-
     private func drainReturnedASTC() {
         let back = returnedASTC.withLock { list -> [SendableBuffer] in
             guard !list.isEmpty else { return [] }
@@ -222,6 +216,12 @@ final class GroundMaker {
         seen = -1
         (wanted, missing) = ([], [:])
         told = 0
+    }
+
+    /// The pages will be of another format (`build`): those that were made, and where they are kept, are of no use.
+    func startsOver() {
+        clear(keeping: true)
+        (pageShelves, leaving, astcLeaving) = ([:], [], [])
     }
 
     private func pageShelf(for kind: Kind, usesDecks: Bool) -> TileShelf? {

@@ -5518,7 +5518,36 @@ import Testing
         feed.rest()
     }
 
-    /// Items 2 & 3: `GroundPicture.warmASTC` runs off-main without leaking staging buffers; while the 3D world is hidden (`!isSeen`),
+    /// What compresses the ground's pages takes longest to make on a first start: the land is there without it, with no page yet, and pages come once it is there. Can it not be made at all,
+    /// they come as they are drawn.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice().map(GroundASTC.isSupported) == true, "no GPU with hardware ASTC support"), arguments: [true, false])
+    @MainActor func theLandDoesNotWaitForWhatCompressesItsPages(canBeMade: Bool) async throws {
+        GroundDrawing.folder = RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map")
+        let folder = FileManager.default.temporaryDirectory.appending(path: "ground-encoder-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let tile = LandTests.tile(2, low: 400, high: 600) { _, _ in 500 }, map = Data([0x1a, 0x0b, 0x0a, 0x09]) + Data("landcover".utf8)
+        let feed = TileFeed(folder: folder, fetch: { url in (url.path.hasSuffix(".terrain") ? tile : map, 200) })
+        let land = LandPart(pictures: 24 << 20), gate = AsyncStream<Void>.makeStream()
+        defer { gate.continuation.finish() }
+        land.picture.makeEncoder = { gpu in
+            for await _ in gate.stream { break }
+            return canBeMade ? await GroundASTC.build(gpu) : nil
+        }
+        let made = await WorldPicture(feed: feed) { $0.add(land) }, p = try #require(made)
+        try #require(p.renderer.isBuilt, "the land waits for it")
+        let c = p.camera(46.9489, 7.4391, 15.5, 45)
+        #expect(await p.rest(c, within: 20) { land.isThere && land.picture.took.count >= 4 }, "the land is there, and pages are drawn")
+        for _ in 0..<5 { await p.draw(c) }
+        let n = land.picture.numbers
+        #expect(land.picture.awaitsEncoder && n.wanted > 0 && n.missing == n.wanted && land.pictures == .few, "\(n)")
+        gate.continuation.yield()
+        #expect(await p.rest(c, within: 30) { land.pictures == .all }, "\(land.picture.numbers)")
+        #expect(land.picture.isASTC == canBeMade && !land.picture.awaitsEncoder)
+        p.renderer.end()
+        feed.rest()
+    }
+
+    /// Items 2 & 3: the encoder is tried out off-main without the pages' staging buffers; while the 3D world is hidden (`!isSeen`),
     /// fresh pages burst up to 6 per frame within `hiddenEncodeBudget` (4 ms default), and once shown (`isSeen`), ASTC reverts to `astcFreshMaxBatch = 1` / `encodeBudget`.
     @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) @MainActor func groundPictureWarmsASTCOffMainAndBurstsWhileHidden() async throws {
         let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
@@ -5533,7 +5562,7 @@ import Testing
         ctx.isSeen = false
         let store = LandStore()
         let picture = GroundPicture(memory: 64 << 20)
-        try await picture.build(gpu) // exercises off-main `warmASTC(gpu)` when ASTC is supported
+        try await picture.build(gpu)
         picture.configure(styleHashes: await GroundMaker.resolvedStyleHashes())
         picture.copyPrepBudget = 0.04 // below the 0.05 test-lift threshold so hidden vs shown budgets apply
         picture.hiddenEncodeBudget = 0.04 // generous so busy-Mac CPU never truncates the hidden burst test
