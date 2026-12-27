@@ -23,7 +23,7 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
-        with: { sparse-checkout: "ios/scripts\nios/Santiago/Resources/Data/Map\nlinux-tunnels\ntools/station3d_data", persist-credentials: false }
+        with: { sparse-checkout: "ios/scripts\nios/Santiago/Resources/Data/Map\nlinux-tunnels\ntools/station3d_data\nios/Santiago/Resources/Stations", persist-credentials: false }
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - run: pip install -q numpy scipy shapely imagecodecs
@@ -48,17 +48,18 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-        with: { sparse-checkout: "ios/scripts\nios/Santiago/Resources/Data/Map\nlinux-tunnels\ntools/station3d_data", persist-credentials: false }
+        with: { sparse-checkout: "ios/scripts\nios/Santiago/Resources/Data/Map\nlinux-tunnels\ntools/station3d_data\nios/Santiago/Resources/Stations", persist-credentials: false }
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - run: pip install -q numpy scipy shapely imagecodecs
       - uses: actions/download-artifact@v4
         with: { path: parts, pattern: "part-*" }
       - shell: bash
-        run: mkdir -p ~/out; set -o pipefail; python -W ignore ios/scripts/make-walls.py --put parts/*/each.pickle --out ~/out/walls.bin --each ~/out/each.pickle 2>&1 | tee ~/out/log.txt
+        run: mkdir -p ~/out; set -o pipefail; python -W ignore ios/scripts/make-walls.py --put parts/*/each.pickle --out ~/out/walls.bin --each ~/out/each.pickle 2>&1 | tee ~/out/log.txt; python -W ignore linux-tunnels/views.py ~/out/each.pickle ~/out
       - uses: actions/upload-artifact@v4
         with: { name: walls, path: ~/out, retention-days: 7 }
   test:
+    needs: make
     strategy: { fail-fast: false, matrix: { without: [nothing, light, bank, end] } }
     runs-on: ubuntu-latest
     container: swift:6.2-noble
@@ -67,6 +68,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
+      - uses: actions/download-artifact@v4
+        with: { name: walls, path: ios/Santiago/Resources/Data/Map }
       - run: apt-get update -qq && apt-get install -yqq zlib1g-dev python3 >/dev/null; python3 prepare.py
       - run: |
           f=$(grep -rl "static let quayLight" Sources | head -1); grep -c "for i in 0..<corners.count where nearest" $f
@@ -102,25 +105,27 @@ jobs:
         with: { name: "country-${{ matrix.part }}", path: ~/out, retention-days: 7 }
   look:
     needs: make
-    strategy: { fail-fast: false, matrix: { level: [15, 16, 17, 18] } }
+    strategy: { fail-fast: false, matrix: { include: [{ level: 15, places: places, pace: 1 }, { level: 16, places: places, pace: 1 }, { level: 17, places: places, pace: 1 }, { level: 18, places: places, pace: 2 }, { level: 18, places: stations, pace: 2 }, { level: 18, places: risk, pace: 1 }] } }
     runs-on: ubuntu-latest
     container: swift:6.2-noble
-    timeout-minutes: 40
+    timeout-minutes: 75
     defaults: { run: { shell: bash, working-directory: linux-tunnels } }
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
       - uses: actions/download-artifact@v4
-        with: { name: walls, path: linux-tunnels/data }
-      - run: apt-get update -qq && apt-get install -yqq zlib1g-dev python3 python3-numpy python3-scipy python3-shapely python3-pil >/dev/null; python3 prepare.py; mkdir -p land out trees
+        with: { name: walls, path: ios/Santiago/Resources/Data/Map }
+      - run: apt-get update -qq && apt-get install -yqq zlib1g-dev python3 python3-numpy python3-scipy python3-shapely python3-pil >/dev/null; python3 prepare.py; mkdir -p land out trees; cp ../ios/Santiago/Resources/Data/Map/{stations,risk}.txt .
       - run: set -o pipefail; swift build -c release -Xswiftc -enable-testing --product Quays 2>&1 | grep -E "error|Build" | sort -u | tail
       - uses: actions/cache/restore@v4
-        with: { path: linux-tunnels/land, key: "railwalls-land-${{ matrix.level }}-${{ github.run_id }}", restore-keys: "railwalls-land-${{ matrix.level }}-" }
-      - run: python3 tiles.py land ${{ matrix.level }} walls 0; python3 tiles.py land ${{ matrix.level }} places places.txt
+        with: { path: linux-tunnels/land, key: "railwalls-land-${{ matrix.level }}-${{ matrix.places }}-${{ github.run_id }}", restore-keys: "railwalls-land-${{ matrix.level }}-" }
+      - run: '[ ${{ matrix.places }} != places ] || python3 tiles.py land ${{ matrix.level }} walls 0; python3 tiles.py land ${{ matrix.level }} places ${{ matrix.places }}.txt'
+        env: { PACE: "${{ matrix.pace }}" }
       - uses: actions/cache/save@v4
-        with: { path: linux-tunnels/land, key: "railwalls-land-${{ matrix.level }}-${{ github.run_id }}" }
-      - run: set -o pipefail; python3 bridge-ends.py > out/ends.txt; wc -l out/ends.txt; .build/release/Quays count land ${{ matrix.level }} out/ends.txt | tee out/count-${{ matrix.level }}.txt
-      - run: .build/release/Quays scene land ${{ matrix.level }} places.txt out && python3 scene.py places.txt out ${{ matrix.level }}; rm -rf out/*.bin out/vt
+        with: { path: linux-tunnels/land, key: "railwalls-land-${{ matrix.level }}-${{ matrix.places }}-${{ github.run_id }}" }
+      - if: matrix.places == 'places'
+        run: set -o pipefail; python3 bridge-ends.py > out/ends.txt; wc -l out/ends.txt; .build/release/Quays count land ${{ matrix.level }} out/ends.txt | tee out/count-${{ matrix.level }}.txt
+      - run: .build/release/Quays scene land ${{ matrix.level }} ${{ matrix.places }}.txt out && python3 scene.py ${{ matrix.places }}.txt out ${{ matrix.level }}; rm -rf out/*.bin out/vt
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: "look-${{ matrix.level }}", path: linux-tunnels/out, retention-days: 5 }
+        with: { name: "look-${{ matrix.level }}-${{ matrix.places }}", path: linux-tunnels/out, retention-days: 5 }

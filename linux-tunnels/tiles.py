@@ -11,8 +11,9 @@ if what=='walls':
         for i in range(len(p)-1):
             for t in np.linspace(0,1,8): keys.add(at(lon[i]+(lon[i+1]-lon[i])*t,lat[i]+(lat[i+1]-lat[i])*t))
 elif what=='places':
+    R=2 if arg.startswith('stations') else 3
     for l in open(arg):
-        x,y=at(float(l.split()[2]),float(l.split()[1])); keys|={(x+i,y+j) for i in range(-3,4) for j in range(-3,4)}
+        x,y=at(float(l.split()[2]),float(l.split()[1])); keys|={(x+i,y+j) for i in range(-R,R+1) for j in range(-R,R+1)}
 if what=='trees':
     # (the trees' own tiles, over a box of their own: `TreeGrid`)
     import urllib.request,time
@@ -29,6 +30,6 @@ if what=='trees':
         import gzip
         f.write_bytes(gzip.decompress(d) if d[:2]==b'\x1f\x8b' else d); size+=len(d); time.sleep(.12)
     print(len(keys),'tiles of trees',size,'bytes'); sys.exit()
-s=shore_lines.Store(folder)
+import os; s=shore_lines.Store(folder,float(os.environ.get('PACE',8)))
 with ThreadPoolExecutor(6) as e: r=list(e.map(lambda k:len(s.land(z,*k)),sorted(keys)))
 print(len(keys),'tiles of level',z,'asked for',s.asked,'empty',sum(not x for x in r))

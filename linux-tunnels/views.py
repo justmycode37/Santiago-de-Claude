@@ -11,7 +11,7 @@ for n in M.STATIONS:
     if not ws: continue
     c=P[n]; s=[q for q in station_file.read(D,(c[0]-1600,c[1]-1600,c[0]+1600,c[1]+1600))]; tag=ascii(n)
     p=np.concatenate([w['p'] for w in ws]); go=np.concatenate([rail_walls.ways(w['p']) for w in ws]); high=np.concatenate([np.full(len(w['p']),w['tall']) for w in ws]); who=np.concatenate([np.full(len(w['p']),i) for i,w in enumerate(ws)])
-    plates=[shapely.Polygon(q[0][:,:2],[h[:,:2] for h in q[1:]]) for t in s for q in t['platforms'] if len(q[0])>2]; stairs=[shapely.LineString(q[:,:2]).buffer(w/2) for t in s for _,well,w,q in t['flights']]
+    plates=[shapely.Polygon(q[0][:,:2],[h[:,:2] for h in q[1:]]) for t in s for q in t['platforms'] if len(q[0])>2]; plates=[g.buffer(0) for g in plates]; stairs=[shapely.LineString(q[:,:2]).buffer(w/2) for t in s for _,well,w,q in t['flights']]
     far=lambda g:shapely.distance(shapely.union_all(g),shapely.points(p)) if g else np.full(len(p),999.)
     a,b=far(plates),far(stairs); near=[q for q in R if (np.abs(q[:,:2]-c).max(1)<2500).any()]; t=cKDTree(np.concatenate([shore_walls.stations(q[:,:2],.5)[0] for q in near])).query(p)[0]
     big=max(ws,key=lambda w:w['long']*min(w['tall'],6)); m=len(big['p'])//2; g=rail_walls.ways(big['p'])[m]; views.append(look(tag+'-a',big['p'][m],g,45))
