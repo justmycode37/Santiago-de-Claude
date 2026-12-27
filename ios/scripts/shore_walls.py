@@ -16,11 +16,14 @@ PASS, RAMP = 0.4, 0.25
 # Metres along the shore: what is much higher than its wall and shorter than that is not of it.
 PLATE = 8
 
+# Metres: a wall that goes round a corner for less than that, and nothing for so far behind it, ends at the corner.
+HOOK, ALONE = 4, 8
+
 # Metres behind the edge: whether a wood begins there.
 BEHIND = 2.5
 
 # How far the file may be off, metres: from the painted line; the water's level, the wall's height, and how far land and water are put right.
-ASIDE, ENOUGH = 0.12, (0.1, 0.2, 1.2, 2.5)
+ASIDE, ENOUGH = 0.15, (0.1, 0.2, 1.2, 2.5)
 
 
 def stations(line, step=1.0):
@@ -53,6 +56,13 @@ def opened(v, k):
     if len(v) <= k: return np.full(len(v), v.min())
     low = np.lib.stride_tricks.sliding_window_view(v, k).min(1)
     return np.lib.stride_tricks.sliding_window_view(np.pad(low, k - 1, constant_values=-np.inf), k).max(1)
+
+
+def hook(turned):
+    """How many stations at a wall's end look another way than the wall some metres before it. `turned`: the way each looks, from the end on."""
+    k = min(HOOK, len(turned) - 1)
+    off = np.abs(turned[:k + 1] - turned[k])
+    return int((off > 0.3).argmin()) if off[0] > 0.6 else 0
 
 
 def median(w, axis):
@@ -173,6 +183,8 @@ def walls(land, wet, s, go, told=None, ends=None):
         if b < n:
             while j > i + 1 and cost[j - 1] > most: j -= 1
             j -= int(cost[max(i, j - many(2) - 1):j][::-1].argmin())
+        if a > 0 and not isWall[max(0, a - many(ALONE)):a].any(): i += hook(turned[a + i:a + j])
+        if b < n and not isWall[b:b + many(ALONE)].any(): j -= hook(turned[a + i:a + j][::-1])
         if (j - 1 - i) * step < SHORTEST: continue
         k = slice(a + i, a + j)
         # (and there it goes back to the land that is there as a point, not as an edge right across that)
