@@ -560,7 +560,7 @@ await testAsync('saved-places-ui: bookmark saving, removal, cap, expiry, delay e
     const keep = (s: object): SavedEntry => {
       saved = [];
       toasts.length = 0;
-      shown = { rides: 'ic|1', to: { title: 'Thun' }, options: { walk: 2 }, ...s };
+      shown = { rides: 'ic|1', to: { title: 'Thun', lngLat: [7.63, 46.755] }, options: { walk: 2 }, ...s };
       ui.saveButton()!.tap();
       return saved[0] as SavedEntry;
     };
@@ -625,10 +625,10 @@ await testAsync('saved-places-ui: bookmark saving, removal, cap, expiry, delay e
     eq(extended.length, 1);
 
     await withGlobals({ document: { createElement: () => ({}) } }, async () => {
-      const mkJ = (v?: object) => ({ rides: 'ic|9', from: { title: 'Bern' }, to: { title: 'Thun' }, description: '07:00 · IC 8\n…', ...(v ? { via: v } : {}) });
+      const mkJ = (v?: object) => ({ rides: 'ic|9', from: { title: 'Bern', lngLat: [7.44, 46.95] }, to: { title: 'Thun', lngLat: [7.63, 46.755] }, description: '07:00 · IC 8\n…', ...(v ? { via: v } : {}) });
       saved = [
-        { id: 'a', j: mkJ({ title: 'Olten', stayS: 300 }), dep: 1, arr: 2 },
-        { id: 'b', j: mkJ({ title: 'Pin', stayS: 0 }), dep: 1, arr: 2 }, { id: 'c', j: mkJ(), dep: 1, arr: 2 },
+        { id: 'a', j: mkJ({ title: 'Olten', lngLat: [7.9, 47.35], stayS: 300 }), dep: 1, arr: 2 },
+        { id: 'b', j: mkJ({ title: 'Pin', lngLat: [7.5, 46.9], stayS: 0 }), dep: 1, arr: 2 }, { id: 'c', j: mkJ(), dep: 1, arr: 2 },
       ];
       rows.length = 0;
       ui.renderSavedJourneys('to');

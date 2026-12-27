@@ -15,6 +15,7 @@ import { PlaceSearch } from '../places.ts';
 import { SETTINGS } from '../settings.ts';
 import { MAX_FAVS, MAX_JOURNEYS, SAVED_JOURNEYS, SAVED_PLACES, label, type SavedJourney, type SavedPlace, type SavedRole } from '../saved-places.ts';
 import { viasOf, type SharedJourney } from '../shared-journey.ts';
+import { placeNames } from './via-host.ts';
 import type { HistoryPlace } from '../search-history.ts';
 import { ll } from '../kante-api.ts';
 import { mk } from '../dom.ts';
@@ -222,7 +223,7 @@ export function saveButton(): HTMLButtonElement | null {
 export const refreshSave = () => { if (saveBtn?.isConnected) paintSave(saveBtn); };
 function journeyRow(e: SavedJourney) {
   const day = words(dayLabel(e.dep * 1000)), rest = name(` · ${e.j.description!.split('\n')[0]}`), vias = viasOf(e.j.via);
-  return listRow(JOURNEY_ICON, [[e.j.from, ...vias, e.j.to].map((x) => x.title).join(' → ')],
+  return listRow(JOURNEY_ICON, [placeNames([e.j.from, ...vias, e.j.to]).join(' → ')],
     [day, ...vias.flatMap((v) => (v.stayS ? [' · ', words(`Stay ${kDur(v.stayS)}`)] : [])), rest],
     () => (SAVED_JOURNEYS.list(nowMs()).some((x) => x.id === e.id) ? openSaved(e.j) : render()),
     () => (!SAVED_JOURNEYS.remove(e.id, nowMs()) && showToast(CANT_J), render()), 'Remove from saved journeys');
