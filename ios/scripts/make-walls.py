@@ -19,8 +19,8 @@ shores = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(shores)
 RAILS = shores.OUT.with_name("rails.bin")
 BRIDGE, UNDER, INSIDE, TRAM = 1, 2, 4, 8
-# Metres from a track a wall is looked for; nearer than that on its low side an edge is a platform's; so near to a tunnel's front or wing the land is that one's.
-NEAR, PLATFORM, TUNNEL = 30, 2.15, 4.0
+# Metres from a track a wall is looked for; nearer than the first on its low side, and lower than the second, an edge is a platform's; so near to a tunnel's front or wing the land is that one's.
+NEAR, PLATFORM, TUNNEL = 30, (2.15, 1.4), 4.0
 
 
 def rails():
@@ -99,9 +99,9 @@ def main():
                 why[0] = ~shapely.intersects_xy(near, *p.T)
                 why[1] = shapely.contains_xy(built, *(p + go * 0.6).T) & shapely.contains_xy(built, *(p - go * 0.6).T)
                 # (the low side's track: from the line's foot on)
-                d, i = rail.query(p, distance_upper_bound=PLATFORM + 0.5)
+                d, i = rail.query(p, distance_upper_bound=PLATFORM[0])
                 e = np.where(np.isfinite(d)[:, None], dots[np.minimum(i, len(dots) - 1)] - p, 0)
-                why[2] = np.isfinite(d) & (d < PLATFORM) & ((e * go).sum(1) < 0)
+                why[2] = np.isfinite(d) & (high < PLATFORM[1]) & ((e * go).sum(1) < 0)
                 why[3] = mouthtree.query(p, distance_upper_bound=TUNNEL)[0] < TUNNEL
                 for x, y, z, half in ends[sorted({j for k in endtree.query_ball_point(p[::4], 14) for j in k})]:
                     v = np.array([x, y]) - p

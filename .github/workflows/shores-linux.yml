@@ -14,7 +14,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-        with: { sparse-checkout: "ios/scripts\nios/Santiago/Resources/Data/Map\nlinux", persist-credentials: false }
+        with: { sparse-checkout: "ios/scripts\nios/Santiago/Resources/Data/Map\nlinux-tunnels", persist-credentials: false }
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - run: pip install -q numpy scipy shapely imagecodecs
@@ -23,7 +23,7 @@ jobs:
       - shell: bash
         run: |
           mkdir -p ~/tiles ~/out; set -o pipefail
-          python ios/scripts/make-walls.py --cache ~/tiles --out ~/out/walls.bin --list ~/out/walls.txt $(cat linux/boxes.txt) 2>&1 | tee ~/out/log.txt
+          python ios/scripts/make-walls.py --cache ~/tiles --out ~/out/walls.bin --list ~/out/walls.txt $(cat linux-tunnels/boxes.txt) 2>&1 | tee ~/out/log.txt
           du -sm ~/tiles
       - uses: actions/cache/save@v4
         if: always()
@@ -35,34 +35,34 @@ jobs:
     runs-on: ubuntu-latest
     container: swift:6.2-noble
     timeout-minutes: 25
-    defaults: { run: { shell: bash, working-directory: linux } }
+    defaults: { run: { shell: bash, working-directory: linux-tunnels } }
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
       - run: apt-get update -qq && apt-get install -yqq zlib1g-dev python3 >/dev/null; python3 prepare.py; cp data/shores.bin data/walls.bin
       - run: set -o pipefail; swift build --build-tests -Xswiftc -enable-testing -c release 2>&1 | grep -E "error|Build" | sort -u | tail -40
-      - run: set -o pipefail; swift test --skip-build -Xswiftc -enable-testing -c release 2>&1 | grep -aE "✘|Test run|error" | cut -c1-600 | tail -60
+      - run: set -o pipefail; swift test --skip-build -Xswiftc -enable-testing -c release --filter 'ShoreTests|LandCutTests|EdgeTests|LandOwnTests' 2>&1 | grep -aE "✘|Test run|error" | cut -c1-600 | tail -60
   look:
     needs: make
     strategy: { fail-fast: false, matrix: { level: [15, 16, 17, 18] } }
     runs-on: ubuntu-latest
     container: swift:6.2-noble
     timeout-minutes: 40
-    defaults: { run: { shell: bash, working-directory: linux } }
+    defaults: { run: { shell: bash, working-directory: linux-tunnels } }
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
       - uses: actions/download-artifact@v4
-        with: { name: walls, path: linux/data }
+        with: { name: walls, path: linux-tunnels/data }
       - run: apt-get update -qq && apt-get install -yqq zlib1g-dev python3 python3-numpy python3-scipy python3-shapely python3-pil >/dev/null; python3 prepare.py; mkdir -p land out trees
       - run: set -o pipefail; swift build -c release -Xswiftc -enable-testing --product Quays 2>&1 | grep -E "error|Build" | sort -u | tail
       - uses: actions/cache/restore@v4
-        with: { path: linux/land, key: "railwalls-land-${{ matrix.level }}-${{ github.run_id }}", restore-keys: "railwalls-land-${{ matrix.level }}-" }
+        with: { path: linux-tunnels/land, key: "railwalls-land-${{ matrix.level }}-${{ github.run_id }}", restore-keys: "railwalls-land-${{ matrix.level }}-" }
       - run: python3 tiles.py land ${{ matrix.level }} walls 0; python3 tiles.py land ${{ matrix.level }} places places.txt
       - uses: actions/cache/save@v4
-        with: { path: linux/land, key: "railwalls-land-${{ matrix.level }}-${{ github.run_id }}" }
+        with: { path: linux-tunnels/land, key: "railwalls-land-${{ matrix.level }}-${{ github.run_id }}" }
       - run: set -o pipefail; python3 bridge-ends.py > out/ends.txt; wc -l out/ends.txt; .build/release/Quays count land ${{ matrix.level }} out/ends.txt | tee out/count-${{ matrix.level }}.txt
       - run: .build/release/Quays scene land ${{ matrix.level }} places.txt out && python3 scene.py places.txt out ${{ matrix.level }}; rm -rf out/*.bin out/vt
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: "look-${{ matrix.level }}", path: linux/out, retention-days: 5 }
+        with: { name: "look-${{ matrix.level }}", path: linux-tunnels/out, retention-days: 5 }

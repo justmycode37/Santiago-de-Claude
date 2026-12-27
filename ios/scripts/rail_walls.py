@@ -10,12 +10,12 @@ STEP = 0.25
 AWAY = np.arange(-28, 29) * STEP
 ZERO = 28
 # Metres: how high a wall is at least where it goes on, somewhere, and in the middle; how wide it may lean for each metre it is high; how long it is.
-LOWEST, HIGHEST, MIDDLE, LEAN, LONG = 0.45, 1.0, 0.8, 0.55, 8
+LOWEST, HIGHEST, MIDDLE, LEAN, LONG = 0.45, 1.3, 1.0, 0.3, 8
 # Metres the app's land may be otherwise than the newer one, further off than its own ragged step reaches: more, and something was built there since.
 OTHER = 0.45
 # Metres land is put right at most, before the wall and behind it.
 BEFORE, BEHIND = 5.0, 4.0
-ENOUGH = (0.1, 0.15, 1.0, 1.0)
+ENOUGH = (0.12, 0.2, 1.0, 1.0)
 
 
 def grid(a, e0, n0, q):
@@ -60,6 +60,7 @@ def look(fine, mesh, s):
     good = np.stack([~bad[:, k] & ~bad[:, k + 1] for k in range(1, 27)], 1)
     behind = np.where(good.any(1), good.argmax(1) + 1, 99) * STEP
     told.update(before=before, behind=behind)
+    isWall &= top - level >= LOWEST
     return isWall, level, top - level, before, behind, told
 
 
@@ -113,7 +114,7 @@ def along(line, fine, mesh, without=None):
         value = np.column_stack([np.interp(t, s[i], v[:, k]) for k in range(4)])
         keep = np.zeros(len(t), bool)
         keep[few(t, value, ENOUGH)] = True
-        keep[straight(place, 0.05)] = True
+        keep[straight(place, 0.12)] = True
         k = np.flatnonzero(keep)
         # (the line is the wall's middle, and its foot half a face before that)
         side = np.column_stack([np.interp(t[k], s, go[:, j]) for j in (0, 1)])
