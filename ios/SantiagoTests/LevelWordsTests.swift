@@ -60,6 +60,8 @@ struct LevelWordsTests {
         #expect(abs(s.height(ofLevel: -2) - 413) < 0.01 && s.height(ofLevel: 0) == 430.5)
         #expect(s.platform("1") == -2 && s.platform("4") == -2 && s.trains == -2)
         #expect(Self.words(s, -2, .platform) == ["1", "2", "3", "4"])
+        // (its plan has no ways: an island is one floor)
+        #expect(Self.words(s, -2, .island) == ["1/2", "3/4"])
         // its trains stand under its platforms
         let two = try #require(s.signs.first { $0.text == "2" })
         let track = try #require(s.rails.rail(at: s.frame.metres(two.place), sea: 412))

@@ -36,7 +36,7 @@ nonisolated struct LevelSign: Sendable, Equatable {
 
         let trains = m.stops.filter { $0.mode == "train" && !$0.ref.isEmpty }, exits = m.entrances.filter { !$0.name.isEmpty }.map { (level: $0.level, name: words($0.name), at: $0.xy) }
         for p in trains { add(p.level, .platform, p.ref, p.xy, stop: p.uic) }
-        for i in islands(trains) { add(i.0.level, .island, "\(i.0.ref)/\(i.1.ref)", (i.0.xy + i.1.xy) / 2, stop: i.0.uic) }
+        for i in islands(trains, s.slabs) { add(i.0.level, .island, "\(i.0.ref)/\(i.1.ref)", (i.0.xy + i.1.xy) / 2, stop: i.0.uic) }
         for c in m.sectors where !c.name.isEmpty { if let p = c.xy, let t = trains.first(where: { $0.ref == c.ref }) { add(t.level, .sector, c.name, p) } }
         for e in exits { add(e.level, .exit, e.name, e.at) }
         let places = s.labels.filter { $0.kind == "place" && !$0.text.isEmpty }.compactMap { l in level(at: l.z).map { (level: $0.id, name: words(l.text), at: XY(l.x, l.y)) } }
@@ -61,15 +61,27 @@ nonisolated struct LevelSign: Sendable, Equatable {
         return out
     }
 
-    /// Platforms one after the other whose people stand on the same floor.
-    private static func islands(_ trains: [Station3D.Stop]) -> [(Station3D.Stop, Station3D.Stop)] {
+    /// Platforms one after the other whose people stand on the same floor: by the ways to them, in a plan (it has none) by the floor itself.
+    private static func islands(_ trains: [Station3D.Stop], _ slabs: [Station3D.Solid.Slab]) -> [(Station3D.Stop, Station3D.Stop)] {
         trains.compactMap { a in
             guard let n = Int(a.ref) else { return nil }
             let next = String(n + 1)
             guard let b = trains.first(where: { $0.ref == next && $0.level == a.level && $0.uic == a.uic }) else { return nil }
+            if a.nodes.isEmpty, b.nodes.isEmpty { return slabs.contains { $0.level == a.level && isOn($0, a.xy) && isOn($0, b.xy) } ? (a, b) : nil }
             let own = Set(a.nodes), others = Set(b.nodes), both = own.intersection(others).count
             return both > 0 && both * 2 >= min(own.count, others.count) ? (a, b) : nil
         }
+    }
+    /// On it, or at its edge, where a platform's own place is.
+    private static func isOn(_ s: Station3D.Solid.Slab, _ p: XY) -> Bool {
+        guard let r = s.rings.first, r.count > 2 else { return false }
+        var isIn = false
+        for i in r.indices {
+            let a = r[i], b = r[(i + 1) % r.count], d = b - a, t = simd_length_squared(d) > 0 ? min(1, max(0, simd_dot(p - a, d) / simd_length_squared(d))) : 0
+            if simd_distance(a + d * t, p) < 2 { return true }
+            if (a.y > p.y) != (b.y > p.y), p.x < a.x + (p.y - a.y) / (b.y - a.y) * (b.x - a.x) { isIn.toggle() }
+        }
+        return isIn
     }
 }
 
