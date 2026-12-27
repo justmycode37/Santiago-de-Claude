@@ -187,9 +187,10 @@ struct TunnelTests {
     /// Where the land before a mouth is open for some metres only, before the next way over it, its floor is still the road's: as high as swisstopo's land is there, right before the front.
     @Test func theFloorIsTheRoadsWhereTheLandIsOpenForSomeMetresOnly() throws {
         let f = try #require(Self.whole).file
-        for (lat, lon, land) in [(46.23261, 7.36963, 486.74), (45.92376, 8.98052, 274.2), (47.39094, 8.17238, 402.85), (47.40263, 8.60158, 427.07), (46.17726, 7.80151, 1123.1), (47.47019, 8.51023, 426.49), (47.57081, 7.58772, 252.69), (47.56266, 7.61166, 255.5)] {
-            let at = LocalFrame(CLLocationCoordinate2D(latitude: lat, longitude: lon))
-            let near = try #require(f.fronts.map { (away: simd_length(at.metres($0.place)), sea: $0.sea) }.min { $0.away < $1.away })
+        // (the first eight lay too high before, the four after them too low)
+        for (lat, lon, land) in [(46.23261, 7.36963, 486.74), (45.92376, 8.98052, 274.2), (47.39094, 8.17238, 402.85), (47.40263, 8.60158, 427.07), (46.17726, 7.80151, 1123.1), (47.47019, 8.51023, 426.49), (47.57081, 7.58772, 252.69), (47.56266, 7.61166, 255.5),
+                                 (46.84303, 9.58734, 1078.27), (46.97413, 9.60951, 572.88), (46.65272, 10.0385, 1610.41), (46.70278, 9.74352, 1278.98)] {
+            let near = try Self.front(lat, lon)
             #expect(near.away < 2 && abs(near.sea - land) < 0.4, "\(lat), \(lon): \(near), the land \(land)")
         }
         // Two underpasses whose mouths were not found for that, both ends of each.
@@ -197,6 +198,25 @@ struct TunnelTests {
             let at = LocalFrame(CLLocationCoordinate2D(latitude: lat, longitude: lon))
             #expect(f.fronts.contains { simd_length(at.metres($0.place)) < 3 }, "\(lat), \(lon)")
         }
+    }
+
+    /// Behind a bridge the floor is as high as its deck, which ends at the survey's height of the road, however deep the land lies below it.
+    @Test func theFloorBehindABridgeIsAsHighAsTheDeck() throws {
+        for (lat, lon, road) in [(47.41445, 7.09122, 445.72), (46.90355, 8.59146, 484.28), (46.22272, 7.00548, 409.79), (46.9909, 8.61064, 461.77)] {
+            let near = try Self.front(lat, lon)
+            #expect(near.away < 2 && abs(near.sea - road) < 0.1, "\(lat), \(lon): \(near), the road \(road)")
+        }
+        // Mouths side by side whose roads are as high as each other: the two of a motorway, a path that comes out for some metres.
+        for (a, b, apart) in [((47.41445, 7.09122), (47.41472, 7.09133), 0.5), ((46.90355, 8.59146), (46.90342, 8.59124), 0.37), ((46.07269, 7.39499), (46.07276, 7.3951), -0.05)] {
+            let one = try Self.front(a.0, a.1), other = try Self.front(b.0, b.1)
+            #expect(abs(one.sea - other.sea - apart) < 0.35, "\(a): \(one), \(b): \(other), the survey \(apart)")
+        }
+    }
+
+    /// The front that is nearest to a place: how far from it, and how high its floor is.
+    private static func front(_ lat: Double, _ lon: Double) throws -> (away: Double, sea: Double) {
+        let at = LocalFrame(CLLocationCoordinate2D(latitude: lat, longitude: lon))
+        return try #require(try #require(whole).file.fronts.map { (away: Double(simd_length(at.metres($0.place))), sea: Double($0.sea)) }.min { $0.away < $1.away })
     }
 
     /// What they cost: all but underpasses within 4.5 km of the densest places, and what is drawn of all of it in a view there, whichever way one looks.

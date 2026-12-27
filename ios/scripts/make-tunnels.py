@@ -404,8 +404,13 @@ def fit(f):
     lift = float(np.nanmedian(lie))
     if abs(lift) > 0.8:
         # (hardly a road lies that far from the survey's: the land is open for some metres only, before the next cover, or soon falls away. The road is what lies right before the front as high as the survey has it, if there is enough of that)
-        near = at(f, a + inner * b - np.arange(1.5, 3.1, 0.5)[:, None], shift + inner)
-        if (np.abs(near) <= 0.5).mean() >= 0.4: lift = float(np.median(near[np.abs(near) <= 0.5]))
+        near = at(f, a + inner * b - np.arange(0, 3.1, 0.5)[:, None], shift + inner)
+        road = np.abs(near[3:]) <= 0.5
+        if road.mean() >= 0.4: lift = float(np.median(near[3:][road]))
+        # (or it climbs away at once: then its lowest place there)
+        elif lift > 0: lift = min(lift, max(0.0, float(np.nanmedian(near, 1).min())))
+    # Over a bridge a road comes as high as the survey has it, like the bridge's deck: the land below says nothing about it.
+    if any(m["bridge"] for m in f["mouths"]): lift = max(lift, 0.0)
     f["lift"] = max(-1.0, min(1.0, lift))
     f["z0"] = float(np.interp(a, f["S"], f["z"])) + f["lift"]
     # From metres along the front (to the right) and behind it to the land's net.
@@ -1134,7 +1139,8 @@ def above(some, cache):
         which, s = np.repeat(np.arange(len(s)), [len(v) for v in s]), np.concatenate(s)
         a, b = (np.concatenate([np.stack([np.interp(np.clip(s_ + d, 0, r[-1]), r, q[:, c]) for c in range(3)], -1) for q, r, s_ in zip(lines, runs, np.split(s, np.flatnonzero(np.diff(which)) + 1))]) for d in (0, 1))
         to = (b - a)[:, :2] / np.maximum(1e-9, np.hypot(*(b - a)[:, :2].T))[:, None]
-        far, js = tree.query(a[:, :2], 24, distance_upper_bound=room)
+        # (all that are near enough: of 24 some were missing where floors lie side by side, and which ones hung on their order)
+        far, js = tree.query(a[:, :2], 64, distance_upper_bound=room)
         k, m = np.nonzero(np.isfinite(far))
         f, v = p[of[js[k, m]]], a[k, :2] - p[of[js[k, m]], :2]
         far = (v * f[:, 3:5]).sum(1)
