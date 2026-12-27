@@ -39,16 +39,16 @@ nonisolated struct LevelRim: Sendable {
             for i in 0..<n {
                 // (on the street, where the land is as high as the floor, the edge goes into it, softly)
                 let t = f.id < 0 ? 1 : min(1, max(0, (up[i] - f.top - Self.least) / (Self.whole - Self.least))), sunk = (1 - t * t * (3 - 2 * t)) * 0.9
-                func corner(_ out: Double, _ z: Double, _ tone: LevelTone, _ turned: Double) {
+                func corner(_ out: Double, _ z: Double, _ tone: LevelTone, _ u: Double) {
                     let q = r.points[i] - r.inwards[i] * out
                     vertices.append(LevelVertex(x: short(q.x / LevelMesh.step), y: short(q.y / LevelMesh.step), z: short(z / LevelMesh.step), tone: tone.rawValue,
-                                                nx: Int8((r.inwards[i].x * 127).rounded()), ny: Int8((r.inwards[i].y * 127).rounded()), nz: 0, u: short(turned * 1000), v: short((z - f.top) * 32)))
+                                                nx: Int8((r.inwards[i].x * 127).rounded()), ny: Int8((r.inwards[i].y * 127).rounded()), nz: 0, u: short(u), v: short((z - f.top) * 32)))
                 }
                 let top = max(foot, up[i] - sunk), inner = Self.lip[0]
-                corner(inner.out, foot, .rim, 0)
-                corner(inner.out, max(foot, top + inner.up), .rim, 0)
-                for l in Self.lip { corner(l.out, max(foot, top + l.up), .lip, l.turned) }
-                corner(Self.hem.out, min(top, own[i]) - Self.hem.deep, .lip, Self.hem.turned)
+                corner(inner.out, foot, .rim, (top - f.top) * 32)
+                corner(inner.out, max(foot, top + inner.up), .rim, (top - f.top) * 32)
+                for l in Self.lip { corner(l.out, max(foot, top + l.up), .lip, l.turned * 1000) }
+                corner(Self.hem.out, min(top, own[i]) - Self.hem.deep, .lip, Self.hem.turned * 1000)
             }
             for i in 0..<UInt32(n) {
                 let j = (i + 1) % UInt32(n)
