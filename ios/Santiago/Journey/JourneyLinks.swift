@@ -38,6 +38,7 @@ struct JourneyNoticeBar: View {
             Text(verbatim: text)
                 .font(.subheadline.weight(.medium))
                 .multilineTextAlignment(.leading)
+                .wholeText()
                 .foregroundStyle(Palette.onAccent)
                 .padding(.horizontal, 18)
                 .padding(.vertical, 13)

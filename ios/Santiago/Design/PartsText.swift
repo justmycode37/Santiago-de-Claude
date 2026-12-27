@@ -4,18 +4,23 @@ import SwiftUI
 /// drawn, so none is left hanging at the end. The text keeps it, for VoiceOver and for the width. In every language in its own order (`LineOrder`).
 struct PartsText: View {
     let line: String
-    init(_ line: String) { self.line = line }
+    /// One more part at its end that looks its own way.
+    var last: Text?
+    init(_ line: String, last: Text? = nil) { (self.line, self.last) = (line, last) }
 
     var body: some View {
-        let shown = LineOrder.line(line)
+        let shown = LineOrder.line(LineOrder.kept(line))
+        let mark = Text(verbatim: "\u{A0}· ").customAttribute(Dot())
         var text = Text(verbatim: ""), from = shown.startIndex
         for dot in shown.matches(of: #/[ \u{A0}]· /#) {
             // (the dot stays with the part before it: a line never begins with one)
-            let part = Text(verbatim: String(shown[from..<dot.range.lowerBound])), mark = Text(verbatim: "\u{A0}· ").customAttribute(Dot())
+            let part = Text(verbatim: String(shown[from..<dot.range.lowerBound]))
             text = Text("\(text)\(part)\(mark)")
             from = dot.range.upperBound
         }
-        return Text("\(text)\(Text(verbatim: String(shown[from...])))").textRenderer(NoDotAtTheEnd())
+        text = Text("\(text)\(Text(verbatim: String(shown[from...])))")
+        if let last { text = Text("\(text)\(mark)\(last)") }
+        return text.textRenderer(NoDotAtTheEnd())
     }
 
     nonisolated private struct Dot: TextAttribute {}

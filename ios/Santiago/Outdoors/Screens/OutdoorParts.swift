@@ -136,7 +136,7 @@ struct RoundButtonLabel: View {
             .font(.system(size: 15, weight: .semibold))
             .foregroundStyle(.secondary)
             .frame(width: 34, height: 34)
-            .background(.fill.tertiary, in: Circle())
+            .background(Palette.quiet, in: Circle())
             .frame(width: 44, height: 44)
             .contentShape(Circle())
     }
@@ -160,7 +160,7 @@ struct ShowAllButton: View {
 struct OutdoorAttribution: View {
     let text: String
 
-    var body: some View { Text(verbatim: text).font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading) }
+    var body: some View { PartsText(text).font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading) }
 }
 
 /// An area's file on its way, or not to be had.

@@ -145,16 +145,20 @@ private struct SkiDayForm: View {
             }
             .buttonStyle(.row)
             .accessibilityElement(children: .combine)
-            BesideOrAbove {
-                Text("At the lift by").accessibilityHidden(true)
-                DatePicker("At the lift by", selection: Binding(get: { day.at }, set: { day.be(at: $0) }), in: SwissTime.calendar.startOfDay(for: AppClock.now)...,
-                           displayedComponents: [.date, .hourAndMinute])
-                    .labelsHidden()
-                    .environment(\.timeZone, SwissTime.zone)
-                    .environment(\.locale, JourneyTimeSheet.locale)
+            Group {
+                if size.isAccessibilitySize { // (the system would put the time under the day's end)
+                    VStack(alignment: .leading, spacing: 6) { Text("At the lift by").accessibilityHidden(true); at([.date]); at([.hourAndMinute]) }
+                } else { BesideOrAbove { Text("At the lift by").accessibilityHidden(true); at([.date, .hourAndMinute]) } }
             }
             .frame(minHeight: 44)
         }
+    }
+
+    private func at(_ parts: DatePicker<Text>.Components) -> some View {
+        DatePicker("At the lift by", selection: Binding(get: { day.at }, set: { day.be(at: $0) }), in: SwissTime.calendar.startOfDay(for: AppClock.now)..., displayedComponents: parts)
+            .labelsHidden()
+            .environment(\.timeZone, SwissTime.zone)
+            .environment(\.locale, JourneyTimeSheet.locale)
     }
 
     private var start: Text {
@@ -270,7 +274,7 @@ private struct SkiDayLiftsRow: View {
         if !list.isEmpty {
             VStack(alignment: .leading, spacing: 1) {
                 Text(title).font(.footnote).foregroundStyle(.secondary)
-                Text(line: list.joined(separator: " · ")).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+                PartsText(list.joined(separator: " · ")).font(.subheadline).fixedSize(horizontal: false, vertical: true)
             }
             .padding(.bottom, 6)
             .accessibilityElement(children: .combine)

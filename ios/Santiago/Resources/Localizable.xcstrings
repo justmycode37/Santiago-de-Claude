@@ -2444,7 +2444,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$lld min all'aperto"
+            "value": "%1$lld min all’aperto"
           }
         }
       }
@@ -2814,15 +2814,39 @@
           }
         },
         "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$lld activé"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld activée"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld activées"
+                }
+              }
+            }
           }
         },
         "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$lld attivato"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld attiva"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld attive"
+                }
+              }
+            }
           }
         }
       }
@@ -36395,7 +36419,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Transports publics · %@"
+            "value": "Transports · %@"
           }
         },
         "it": {
