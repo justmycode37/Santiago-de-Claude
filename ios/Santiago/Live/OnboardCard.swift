@@ -5,10 +5,9 @@ import SwiftUI
 struct OnboardCard: View {
     @Environment(AppModel.self) private var app
     @Environment(OnboardStore.self) private var store
-    @Environment(TrackingStore.self) private var tracking
 
     var body: some View {
-        if isChosen || (store.available && !tracking.isTracking) {
+        if isChosen || store.available {
             content
                 .padding(.vertical, 6)
                 .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)

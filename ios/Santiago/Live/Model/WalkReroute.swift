@@ -320,7 +320,7 @@ nonisolated extension TripFollower {
     }
     /// What the 3D station's model is asked for walk `i`, as it is now; nil: none is, or the walk is one from where they are.
     func stationAsk(_ i: Int, prefs: (_ day: String?) -> StationRouter.Prefs) -> StationAsk? {
-        JourneyStations(trip, destination: destination).ask(forStep: i, options: options.plan, prefs: prefs)
+        JourneyStations(trip, startIsChosen: startsElsewhere, destination: destination).ask(forStep: i, options: options.plan, prefs: prefs)
     }
     /// The stations' own ways for walks of the trip (`refineStep` of src/app/routing.ts): found only after the start, or anew for a platform
     /// that has moved. A walk that is another one since it was asked for keeps what it has. Returns those that took theirs.

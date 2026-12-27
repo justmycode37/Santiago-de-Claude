@@ -64,7 +64,7 @@ extension SearchStore {
                 if inView { flash(why) } else { list?.message = why; Haptics.play(.warning) }
                 return
             }
-            show(PlaceList(title: c.label, text: c.query ?? "", category: c, places: answer.places, openNow: answer.openNow), fit: !inView)
+            show(PlaceList(title: c.label, text: c.query ?? "", category: c, places: answer.places, openNow: answer.openNow), fit: !inView, isAnswer: true)
             if let better = await search.better(answer, of: c), id == listID { update(better) }
         }
     }
@@ -98,7 +98,7 @@ extension SearchStore {
             guard let self, id == listID else { return }
             list?.loading = false
             guard let found, !found.places.isEmpty else { flash(PlaceList.nothingInArea(l.text)); return }
-            show(PlaceList(title: search.placeCategory ?? "“\(l.text)”", text: l.text, places: found.places, openNow: found.openNow), fit: false, id: id)
+            show(PlaceList(title: search.placeCategory ?? "“\(l.text)”", text: l.text, places: found.places, openNow: found.openNow), fit: false, id: id, isAnswer: true)
         }
     }
 
@@ -115,19 +115,29 @@ extension SearchStore {
         return listID
     }
 
+    /// The list is what they look at: no other page, nothing opened over it, no search, and the map waits for no tap.
+    private var isListInFront: Bool { app.map { $0.page == .map && $0.mapPath.isEmpty && !$0.searching } ?? true && pickingOnMap == nil }
+
     /// Shows a list and its pins; with an `id`, photos and hours its places lack are looked up and join it.
-    private func show(_ l: PlaceList, fit shouldFit: Bool = true, id: Int? = nil) {
+    /// - Parameter isAnswer: what the list that is there was waiting for. Where they went meanwhile they stay, and the map as it is.
+    private func show(_ l: PlaceList, fit shouldFit: Bool = true, id: Int? = nil, isAnswer: Bool = false) {
         let found = l.found
-        if let app, app.isTripOpen, let to = app.to, app.journeys.followedID == nil { tripUnder = .init(from: app.from, to: to, via: app.journeys.via, query: app.journeys.query) }
-        list = l
-        areaOffered = false
-        clearPins()
-        // (a list of places is one with the map, wherever it was asked for)
-        app?.page = .map
-        app?.popToRoot()
-        app?.searching = false
-        app?.detent = .half
-        if shouldFit { fit(PlaceList.toFit(l.places, view: context.view)) }
+        if isAnswer, !isListInFront {
+            (list, areaOffered) = (l, false)
+            // (an open card keeps its pin)
+            if selectedID == nil { pins = l.places }
+        } else {
+            if let app, app.isTripOpen, let to = app.to, app.journeys.followedID == nil { tripUnder = .init(from: app.from, to: to, via: app.journeys.via, query: app.journeys.query) }
+            list = l
+            areaOffered = false
+            clearPins()
+            // (a list of places is one with the map, wherever it was asked for)
+            app?.page = .map
+            app?.popToRoot()
+            app?.searching = false
+            app?.detent = .half
+            if shouldFit { fit(PlaceList.toFit(l.places, view: context.view)) }
+        }
         guard let id, places.wantsDetails(found) else { return }
         Task { [weak self, places] in
             let more = await places.enrich(found)
@@ -207,7 +217,7 @@ extension SearchStore {
         }
     }
 
-    private func rename(_ r: SearchResult, title: String) {
+    func rename(_ r: SearchResult, title: String) {
         var named = r
         named.title = title
         renamed[r.id] = named.appPlace
@@ -217,6 +227,9 @@ extension SearchStore {
         pins = pins.map { $0.id == r.id ? named : $0 }
         if app?.to?.id == r.id { app?.to = named.appPlace }
         if app?.from?.id == r.id { app?.from = named.appPlace }
+        app?.journeys.name(JourneyEnd(r.appPlace), title)
+        // (the trip under a list comes back with it)
+        if let t = tripUnder { tripUnder = .init(from: t.from.map(latest), to: latest(t.to), via: app?.journeys.named(t.via) ?? t.via, query: t.query) }
     }
 
     /// The card's place with its name once it is known.

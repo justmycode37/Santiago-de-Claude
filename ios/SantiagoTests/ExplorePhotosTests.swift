@@ -519,6 +519,31 @@ final class ExplorePhotosTests: XCTestCase {
         XCTAssertEqual(with(winter, isOnline: false), ["trip:own", "trip:web"], "on this device")
     }
 
+    /// White words can be read on every kind's colour, and the symbol leaves them their room.
+    func testAPlaceWithoutAPhotoHasTheLookOfItsKind() {
+        let d = ExploreData { name in try? Data(contentsOf: RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Explore/\(name).json")) }, kinds = Set(d.trips.map(\.kind))
+        XCTAssertGreaterThan(kinds.count, 5)
+        XCTAssertEqual(suggestion("trip:a", .sight(kind: "bridge")).plainLook, PlainLook(kind: "bridge"))
+        XCTAssertNil(suggestion("ski:a", .lifts(open: nil, all: 3)).plainLook, "that has an example")
+        for kind in kinds {
+            let p = PlainLook(kind: kind).pixel, ground = PhotoGround(width: 1, height: 1, pixels: [p]), s = PhotoShade.needed([p], hue: ground.hue, contrast: PhotoShade.words)
+            func linear(_ v: Double) -> Double { v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
+            let light = 0.2126 * linear(p.red * s.red) + 0.7152 * linear(p.green * s.green) + 0.0722 * linear(p.blue * s.blue)
+            XCTAssertGreaterThan(1.05 / (light + 0.05), 4.4, kind)
+        }
+        XCTAssertEqual(PlainLook.side(in: CGSize(width: 300, height: 280), words: 150, top: 18) ?? 0, 100, accuracy: 2)
+        XCTAssertNil(PlainLook.side(in: CGSize(width: 300, height: 280), words: 230, top: 18), "the words need it")
+    }
+
+    func testWhatHasAPhotoOfItsOwn() throws {
+        let p = try photos(places: ["trips/a": photo("a.jpg"), "ski/b": photo("b.jpg"), "mtb/c": photo("c.jpg", ["bundled": false]), "hikes/1.02": photo("d.jpg", ["season": "summer"]), "sights/isos/1": photo("e.jpg")])
+        let all = [ExploreData.Trip(id: "a", kind: "castle", name: "a", town: "", hours: "", website: "", wheelchair: "", at: SportPoint(7.4, 46.9)),
+                   ExploreData.Trip(id: "isos/1", kind: "town", name: "e", town: "", hours: "", website: "", wheelchair: "", at: SportPoint(7.4, 46.9))]
+        let shelf = PhotoShelf()
+        XCTAssertEqual(p.own(all, winter, shelf: shelf, isOnline: true), ["trip:a", "trip:isos/1", "ski:b", "bike:c"], "a hike's green one is none in winter")
+        XCTAssertEqual(p.own(all, at("2027-07-15T09:00"), shelf: shelf, isOnline: false), ["trip:a", "trip:isos/1", "ski:b", "hike:1.02"])
+    }
+
     /// Of a place's two photos one could not be had: the other one counts, and is the one that is shown.
     func testTheOtherPhotoOfAPlace() throws {
         let p = try photos(places: ["trips/a": [photo("one.jpg", ["bundled": false]), photo("two.jpg", ["bundled": false])]]), s = suggestion("trip:a", .visit(kind: "castle", from: nil, until: nil))

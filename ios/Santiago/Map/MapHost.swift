@@ -29,6 +29,7 @@ final class MapHost: NSObject {
         hiding?.cancel()
         creditStays?.cancel()
         ahead?.cancel()
+        steps?.cancel()
         fallingAsleep?.cancel()
         scrolledOut?.cancel()
         if let scrolling { CFRunLoopObserverInvalidate(scrolling) }
@@ -90,7 +91,78 @@ final class MapHost: NSObject {
         anchor.coordinate = model.start.center
         map.addAnnotation(anchor)
         optionsChanged()
+        guard model.isMadeInSteps else { giveStyle(); return }
+        waitsToDraw = model.isAway
+        hideOrShow()
+    }
+
+    // MARK: Made in steps
+
+    /// Behind the app's first page the map is made in steps, with the main thread free between them: the view, the style, the first picture, 3D
+    /// (`MapModel.isMadeInSteps`). Who opens it meanwhile has all that is left at once (`hurry`).
+    private var steps: Task<Void, Never>?
+    private var hasStyle = false
+    /// Nothing is drawn yet: it is another step's turn, or its programs are still being made on another thread (`MapWarmUp.prepare`).
+    private var waitsToDraw = false
+    /// The app went to the background in the middle of it: `cameBack` goes on.
+    private var isLeftOff = false
+    /// (asked in a task)
+    private var goesOn: Bool { !Task.isCancelled && !isClosed && !model.isBehind }
+
+    /// Something of the map is still to be made by itself.
+    var isUnderWay: Bool { steps != nil || ahead != nil }
+
+    private func giveStyle() {
+        guard !hasStyle else { return }
+        (hasStyle, isDrawn) = (true, false)
         map.styleJSON = ground.json
+    }
+
+    private func makeInSteps() {
+        steps?.cancel()
+        steps = nil
+        guard !model.isBehind else { isLeftOff = true; return }
+        steps = Task { [weak self] in
+            await Self.turn(isCalm: self?.model.isAway ?? true)
+            guard let self, goesOn else { return }
+            giveStyle()
+            await Self.turn(isCalm: model.isAway)
+            // (drawn before its programs are there, the map would have them made on this thread. Nobody waits for it here: 5 s at most)
+            for _ in 0..<100 where waitsToDraw && MapWarmUp.isPreparing {
+                guard (try? await Task.sleep(for: .milliseconds(50))) != nil else { return }
+            }
+            guard goesOn else { return }
+            waitsToDraw = false
+            hideOrShow()
+            steps = nil
+            if model.isAway { makeWorldAhead(after: .milliseconds(20)) } else { makeWorld() }
+        }
+    }
+
+    /// The map is asked for: the style in this turn, 3D in the next.
+    private func hurry() {
+        let isBegun = steps != nil || !hasStyle || waitsToDraw
+        guard isBegun else { return }
+        steps?.cancel()
+        steps = nil
+        waitsToDraw = false
+        guard !model.isBehind else { isLeftOff = true; return }
+        // (the one it began with goes after a moment)
+        if !isDrawn, view.curtain == nil { view.cover(ground.ground) }
+        giveStyle()
+        steps = Task { [weak self] in
+            await Task.yield()
+            guard let self, goesOn else { return }
+            steps = nil
+            if isReady, !model.isAway { makeWorld() }
+        }
+    }
+
+    /// The main thread is for others now; behind another page for a moment, and as long as that one is scrolled (2 s at most).
+    private static func turn(isCalm: Bool) async {
+        guard isCalm else { return await Task.yield() }
+        try? await Task.sleep(for: .milliseconds(24))
+        for _ in 0..<50 where RunLoop.main.currentMode == .tracking && !Task.isCancelled { try? await Task.sleep(for: .milliseconds(40)) }
     }
 
     // MARK: Size and insets
@@ -123,7 +195,10 @@ final class MapHost: NSObject {
             return
         }
         refreshTheme()
-        if !model.isAway { makeWorld(); looksSoon() }
+        if !model.isAway {
+            if hasStyle { makeWorld() }
+            looksSoon()
+        }
         place(Camera(center: keep, zoom: zoom, heading: 0, pitch: lie(at: zoom)))
         // (what covers the map is still being laid out: until something else is asked for this place is the middle of what is free)
         lastFit = ({ [unowned self] in Camera(center: keep, zoom: zoom, heading: 0, pitch: lie(at: zoom)) }, .infinity)
@@ -135,6 +210,7 @@ final class MapHost: NSObject {
         settleSoon()
         // (the app starts on another page: nobody tells the map so any more)
         if model.isAway { awayChanged() }
+        if !hasStyle || waitsToDraw { makeInSteps() }
     }
 
     /// The sheet goes up or down. What the map goes along with, or was just sent to, comes to the middle of what is free now, as softly as the
@@ -303,6 +379,8 @@ final class MapHost: NSObject {
     var debugHeld = false
     func debugLean() { lean() }
     func debugTilted() { tilted() }
+    /// As if fingers had left it so at a zoom: a scene that is looked at from low down stays there, up to what the map tilts at all.
+    func debugTilt(_ pitch: Double, at zoom: Double) { tilt = MapTilt.left(with: min(pitch, MapZoom.pitch), at: zoom) ?? MapTilt() }
     #endif
 
     /// With Reduce Motion only what follows something glides, and only as far as that moves: how the map lies changes at once, or the land
@@ -638,11 +716,11 @@ final class MapHost: NSObject {
     private var ahead: Task<Void, Never>?
     private static let afterFirst = Duration.milliseconds(400)
     /// While another page is on show: nobody is to wait for it when the map is opened. Not in the way of the app's first picture.
-    private func makeWorldAhead() {
-        guard ahead == nil, world == nil, model.in3D, model.away == .page, !wasShort else { return }
+    private func makeWorldAhead(after wait: Duration = MapHost.afterFirst) {
+        guard hasStyle, !waitsToDraw, ahead == nil, world == nil, model.in3D, model.away == .page, !wasShort else { return }
         // (what is begun in it is not in a hurry either, until the map is asked for: `WorldRenderer.hurry`)
         ahead = Task(priority: .utility) { [weak self] in
-            guard (try? await Task.sleep(for: Self.afterFirst)) != nil, let self, !isClosed else { return }
+            guard (try? await Task.sleep(for: wait)) != nil, let self, !isClosed else { return }
             ahead = nil
             // (begun in the background, by a place or a notice, or about to go there: once somebody is there, `cameBack`)
             guard isActive(), model.away == .page, model.mayMake3DAhead() else { return }
@@ -796,10 +874,10 @@ final class MapHost: NSObject {
             ground = MapStyle(now)
             isDrawn = false
             pictures.withLock { $0 = PictureWatch() }
-            view.cover(nil)
+            view.cover(hasStyle ? nil : ground.ground)
             style = nil
             shapes.forEach { $0.forget() }
-            map.styleJSON = ground.json
+            if hasStyle { map.styleJSON = ground.json }
         } else {
             shapes.forEach { $0.style(theme) }
         }
@@ -828,8 +906,9 @@ final class MapHost: NSObject {
         map.preferredFramesPerSecond = model.isAway ? Self.behind : .maximum
         guard model.isAway else {
             // (it may not have been made, or not yet)
-            if isReady { makeWorld() }
+            if isReady, hasStyle, steps == nil { makeWorld() }
             (sleeps, isScrolled) = (false, false)
+            hurry()
             hideOrShow()
             world?.behind(false)
             tellAhead()
@@ -884,7 +963,7 @@ final class MapHost: NSObject {
     /// It draws nothing. (`MapModel.isAsleep` is for the layers: that one also stays while the map is woken for one picture.)
     private var sleeps = false
     private func hideOrShow() {
-        let rests = sleeps || model.isBehind && model.isAway, now = rests || isScrolled
+        let rests = sleeps || waitsToDraw || model.isBehind && model.isAway, now = rests || isScrolled
         if map.isHidden != now { map.isHidden = now }
         let isDrawnBehind = !rests && !isClosed && model.away == .page
         if model.isDrawnBehind != isDrawnBehind { model.isDrawnBehind = isDrawnBehind }
@@ -917,7 +996,7 @@ final class MapHost: NSObject {
     }
 
     /// The picture of where the map is has been drawn, in 3D where it is to be.
-    private var isWhole: Bool { isDrawn && ahead == nil && (!model.in3D || world?.isWhole ?? true) }
+    private var isWhole: Bool { isDrawn && steps == nil && ahead == nil && (!model.in3D || world?.isWhole ?? true) }
 
     /// Behind another page it shows something else from now on: one picture of that, and it sleeps again. Is it awake still, it has all the time for it anew.
     private func wakeForPicture() {
@@ -942,6 +1021,10 @@ final class MapHost: NSObject {
     @objc func leavesFront() { isInFront = false; tellAhead() }
     @objc func wentBehind() {
         model.isBehind = true
+        if let steps {
+            steps.cancel()
+            (self.steps, isLeftOff) = (nil, true)
+        }
         ahead?.cancel()
         ahead = nil
         // (an app that keeps less is ended later)
@@ -959,6 +1042,10 @@ final class MapHost: NSObject {
         (model.isBehind, isInFront) = (false, true)
         hideOrShow()
         refreshTheme(comingBack: true)
+        if isReady, isLeftOff {
+            isLeftOff = false
+            makeInSteps()
+        }
         if isReady, model.isAway {
             makeWorldAhead()
             if was, !sleeps { world?.behind(true); fallAsleep() }
@@ -1801,6 +1888,8 @@ extension MapHost: MLNMapViewDelegate {
     func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) { styleLoaded(style) }
     func mapView(_ mapView: MLNMapView, regionDidChangeAnimated animated: Bool) { settleSoon() }
     func mapViewDidFinishRenderingFrame(_ mapView: MLNMapView, fullyRendered: Bool) {
+        // (one without a style is nothing to be seen, and whole at once)
+        guard hasStyle else { return }
         world?.drawn(whole: fullyRendered)
         // (not all of it: the first trains come long before the last tile. Without its style yet it has drawn nothing)
         if !model.hasDrawn, mapView.style != nil { model.hasDrawn = true }

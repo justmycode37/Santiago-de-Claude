@@ -161,8 +161,10 @@ final class AppModel {
         self.kante = kante
         let is3D = map.startAgain(settings.settings.map3d) // (before the map is made)
         if is3D != settings.settings.map3d { settings.settings.map3d = is3D }
-        map.away = page == .map ? .no : .page // (the map may be laid out before `MapPage` says so)
-        if !location.isAuthorized { map.forgetPlace() } // ("Allow Once" ran out, or it was taken away, while the app was closed)
+        // (until there is a `MapPage` to say so)
+        map.away = page == .map ? .no : .page
+        map.isCovered = page != .map
+        if !location.isAuthorized { map.forgetPlace(); NowKept.forget(); NearbyKept.forget() } // ("Allow Once" ran out, or it was taken away, while the app was closed)
     }
 
     /// Where searches and plans count as "here": the traveller's position, else the map's centre.
