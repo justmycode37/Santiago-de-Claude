@@ -27,8 +27,8 @@ nonisolated struct LandCut: Sendable {
     static let light = 0.4
     /// What it takes away stays in the tile as a lid over it (`LandMesh.lids`), which is drawn until something else stands there: a gallery, whose roof is the land's own.
     let hasLid: Bool
-    /// The way into a tunnel or through a gallery: what is no higher than that is ground, unless it lies more than `level` metres below.
-    var isWay: Bool { most != nil && keeps > 0 }
+    /// The way into a tunnel: what is no higher than that is ground, unless it lies more than `level` metres below. (Not that through a gallery: along its open edge the light of the slope below was in specks then.)
+    var isWay: Bool { most != nil && keeps > 0 && !hasLid }
     static let level = 1.0
     /// Nothing is cut out: the land before a wall is set right.
     private(set) var foot: Foot?
