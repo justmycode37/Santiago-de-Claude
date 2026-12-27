@@ -110,8 +110,10 @@ In the background the app gets time only through location updates, so whatever h
 - **Platform changed, ride cancelled, stop skipped, ride missed**: found out from the live times (every 30 s), a missed ride by the clock and their place alone, while following, so only as long as iOS
   lets the app run. The notice for a missed ride is the native app's own; the web says it on the page only.
 
-What is booked is kept on the device, and so is the followed journey itself, with the lines of its walks and what was last heard live of its rides, without their lines (`KeptTrip.plan`): written away from the main thread and in order, as it begins, whenever a
-time, a platform, a cancellation or a walk of it is another, and as the app goes out of sight. Delays, platforms and alarms are so by the live times from the first moment, without a network too.
+What is booked is kept on the device, and so is the followed journey itself, with the lines of its walks and what was last heard live of its rides, without their lines (`KeptTrip.plan`): made away from the main thread and in order, as it begins, whenever a
+time, a platform, a cancellation or a walk of it is another, and as the app goes out of sight. Delays, platforms and alarms are so by the live times from the first moment, without a network too. It is **written on the main thread, always**: `UserDefaults` tells
+SwiftUI of each change on the thread that makes it, and SwiftUI waits there for a lock the main thread holds while the app goes to the background. In version 15 the main thread waited at that moment for the
+queue that wrote: both stood still for ever, and iOS ended the app. Nothing the main thread waits for may write `UserDefaults`.
 If the app was ended on the way, it offers to go on with the journey when it is opened: "Go on" shows it as it was, at once and without a network (`JourneyStore.goOn`), **from where it
 starts and not from its first stop**, or the walk there would be missing from the map. Its live times are asked for as ever, also those of a ride that should be over by now but was not heard of since
 (it may have become later meanwhile; for 6 hours, and not where the engine knows nothing of it), the others of its trip once their list is opened, for the time that was picked (`KeptTrip.asked`; the journey is one of them). "Your location" is where they are by then. A journey that should be over is asked for once more before it is given up,
