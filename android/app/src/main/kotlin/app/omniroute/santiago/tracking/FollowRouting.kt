@@ -1,5 +1,6 @@
 package app.omniroute.santiago.tracking
 
+import kante.v1.Choose
 import kante.v1.Coord
 import kante.v1.Journey
 import kante.v1.OnboardRef
@@ -51,7 +52,8 @@ internal class FollowRouting(val options: PlanOptions) {
         return b.build()
     }
 
-    fun fromVehicle(journey: Journey, trip: Trip, nextSeq: Int?, now: Long): PlanRequest? =
+    /** [lastSeq]: the call passed last. What gets off by then is no way on. */
+    fun fromVehicle(journey: Journey, trip: Trip, nextSeq: Int?, now: Long, lastSeq: Int? = null): PlanRequest? =
         plan(journey, now)?.setOnboard(
             OnboardRef.newBuilder().setTripId(trip.tripId).setServiceDate(trip.serviceDate)
                 .apply {
@@ -60,7 +62,7 @@ internal class FollowRouting(val options: PlanOptions) {
                     val call = trip.callsList.firstOrNull { it.seq == nextSeq && !it.skipped }
                     if (call != null && (call.arrMs() ?: call.depMs() ?: 0L) >= now - 60_000L) setNextSeq(call.seq)
                 }
-        )?.build()
+        )?.apply { if (lastSeq != null) setChoose(Choose.newBuilder().setAfterSeq(lastSeq)) }?.build()
 
     fun walk(a: WalkRerouter.Ask, now: Long): WalkRequest =
         WalkRequest.newBuilder()

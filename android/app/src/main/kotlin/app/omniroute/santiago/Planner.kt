@@ -1405,14 +1405,13 @@ internal class Planner @JvmOverloads constructor(
         planJob = viewModelScope.launch {
             val prefs = settings.prefs
             try {
-                val keep = shared?.let { s -> { j: Journey -> matchesShare(j, s) } }
-                var result = client.planJourneys(request, prefs.lessOutside, keep, context = getApplication())
+                var result = client.planJourneys(request, prefs.lessOutside, shared, context = getApplication())
                 var chosen = shared?.let { s -> result.journeysList.find { matchesShare(it, s) } }
                 if (shared != null && chosen == null && shared.rides.isNotBlank()) {
                     val retry = request.toBuilder().setTime(request.time + if (request.arriveBy) 900 else -900)
                     if (shared.hasOptions() && !prefs.needsStepFree && !prefs.noEscalators) retry.setOptions(shared.options)
                     val other = try {
-                        client.planJourneys(retry.build(), prefs.lessOutside, keep, context = getApplication())
+                        client.planJourneys(retry.build(), prefs.lessOutside, shared, context = getApplication())
                     } catch (_: IOException) {
                         ensureActive()
                         null
@@ -1429,7 +1428,7 @@ internal class Planner @JvmOverloads constructor(
                 ensureActive()
                 plannedFrom = from ?: result.from
                 setSchedule(result)
-                val waitingForShelters = prefs.lessOutside && JourneyData.knownShelters == null
+                val waitingForShelters = prefs.lessOutside && !result.hasChoice() && JourneyData.knownShelters == null
                 val pick = chosen ?: preferredJourney(result, arriveBy, prefs.lessOutside, prefs.maxWalkMin.toFloat())
                 active = pick
                 provisionalPick = chosen == null && pick != null && waitingForShelters
@@ -1465,7 +1464,7 @@ internal class Planner @JvmOverloads constructor(
         planJob = viewModelScope.launch {
             try {
                 val next = client.planJourneys(request.toBuilder().setPage(cursor).build(), settings.prefs.lessOutside,
-                    context = getApplication())
+                    shown = current.choice.takeIf { current.hasChoice() }, context = getApplication())
                 ensureActive()
                 val earlier = cursor == current.earlier
                 var merged = mergeJourneyPage(current, next, earlier, active, settings.prefs.lessOutside)

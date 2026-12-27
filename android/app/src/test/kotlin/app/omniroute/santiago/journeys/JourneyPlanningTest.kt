@@ -1,8 +1,13 @@
 package app.omniroute.santiago.journeys
 
 import kante.v1.AlertKind
+import kante.v1.Choice
+import kante.v1.Offer
+import kante.v1.OnboardRef
 import kante.v1.PlanOptions
 import kante.v1.PlanRequest
+import kante.v1.PlanResponse
+import kante.v1.SharedJourney
 import kante.v1.WalkKind
 import org.junit.Assert.*
 import org.junit.Test
@@ -124,5 +129,53 @@ class JourneyPlanningTest {
         val final = mergeJourneyPage(combined, offer(), earlier = false, selected = replacement)
         assertFalse(final.hasLater())
         assertEquals("ee", final.earlier)
+    }
+
+    private fun choice(best: String?, vararg ids: String): Choice = Choice.newBuilder()
+        .addAllOffers(ids.map { Offer.newBuilder().setId(it).build() }).apply { if (best != null) setBest(best) }.build()
+    private fun PlanResponse.choosing(best: String?, vararg ids: String) = toBuilder().setChoice(choice(best, *ids)).build()
+
+    @Test fun theEnginesChoiceIsShownFirstWhateverThisAppWouldChoose() {
+        val slower = trip("slow", ride("S", 0, 1000))
+        val answer = offer(slower, direct, direct = longWalk)
+        assertEquals(direct, preferredJourney(answer))
+        assertEquals(slower, preferredJourney(answer.choosing("slow", "slow", "direct")))
+        assertEquals(longWalk, preferredJourney(answer.choosing("longWalk", "slow", "direct")))
+        // A change this phone's own station times found to be missed is not offered first.
+        assertEquals(direct, preferredJourney(offer(missed, direct).choosing("missed", "missed", "direct")))
+        assertEquals(missed, preferredJourney(offer(missed).choosing("missed", "missed")))
+    }
+
+    @Test fun asksTheEngineToChoose() {
+        val sent = PlanOptions.newBuilder().setMaxWalkMin(4f).build()
+        val share = SharedJourney.newBuilder().setRides("A|20270115|1|4").setCore("B|20270115|1|4").setOptions(sent).build()
+        val asked = choosing(request, true, share).choose
+        assertTrue(asked.lessOutside)
+        assertFalse(asked.asSent)
+        assertEquals(share.rides to share.core, asked.wanted.rides to asked.wanted.core)
+        assertTrue(choosing(request.toBuilder().setOptions(sent).build(), true, share).choose.asSent)
+        // A further page: of the list the engine chose, with its choice so far; of another list, and on board, nothing.
+        val page = request.toBuilder().setPage("l:1").build()
+        assertEquals(choice("a", "a"), choosing(page, false, shown = choice("a", "a")).choose.shown)
+        assertEquals(page, choosing(page, true))
+        val onboard = request.toBuilder().setOnboard(OnboardRef.newBuilder().setTripId("A")).build()
+        assertEquals(onboard, choosing(onboard, true))
+    }
+
+    @Test fun aFurtherPageIsListedAsTheEngineChose() {
+        val late = trip("late", ride("L", 900, 2000))
+        val now = trip("now", ride("A", 20, 960))
+        val current = offer(direct, late, direct = shortWalk).choosing("direct", "direct", "late")
+        val page = offer(now).choosing("now", "now", "late").toBuilder().setLater("ll").build()
+        val merged = mergeJourneyPage(current, page, earlier = false, selected = direct)
+        assertEquals(listOf(now, late), merged.journeysList)
+        assertEquals(now, preferredJourney(merged))
+        assertEquals("ll", merged.later)
+        assertEquals(shortWalk, merged.walkOnly)
+        // The one on the map stays in the list, also when the engine leaves it out.
+        val beaten = mergeJourneyPage(current, offer().choosing("late", "late"), earlier = false, selected = direct)
+        assertEquals(listOf(direct, late), beaten.journeysList)
+        // An older engine answered: chosen here again, and its choice is not sent on.
+        assertFalse(mergeJourneyPage(current, offer(now), earlier = false).hasChoice())
     }
 }

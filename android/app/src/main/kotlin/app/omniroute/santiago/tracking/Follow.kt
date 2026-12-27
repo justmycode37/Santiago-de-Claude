@@ -822,7 +822,7 @@ object Follow {
             val key = p.cand.key
             val trip = tripCache[key]?.first ?: return
             val snapshot = routing
-            val req = snapshot.fromVehicle(journey, trip, p.match.nextSeq, now) ?: return
+            val req = snapshot.fromVehicle(journey, trip, p.match.nextSeq, now, p.match.lastSeq) ?: return
             offerJob = scope.launch {
                 try {
                     val plan = refineTransfers(app, kante().plan(req), snapshot.options)

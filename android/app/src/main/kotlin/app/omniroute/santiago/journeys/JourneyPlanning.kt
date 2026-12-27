@@ -3,24 +3,33 @@ package app.omniroute.santiago.journeys
 import android.content.Context
 import app.omniroute.santiago.kante.KanteClient
 import app.omniroute.santiago.transfers.stationTransfers
+import app.omniroute.santiago.sharing.matchesShare
+import kante.v1.Choice
+import kante.v1.Choose
 import kante.v1.Journey
 import kante.v1.PlanRequest
 import kante.v1.PlanResponse
+import kante.v1.SharedJourney
 import kante.v1.WalkKind
+import kante.v1.Wanted
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
 
-/** When less outside is on, also ask for rides nearer the door with a little more time to change.
+/** The engine chooses which journeys are shown, in what order and which one first, alike in every app
+ * (docs/journeys.md): its answer then has a `choice`. Everything else here is for an engine that sends none.
+ *
+ * When less outside is on, also ask for rides nearer the door with a little more time to change.
  * Page cursors belong to the original request. Failure of the extra call never hides its answer.
- * A shared connection can still be opened even if another journey beats it on all counts. */
+ * A shared connection can still be opened even if another journey beats it on all counts.
+ * [shown] is the choice so far, for a further page. */
 suspend fun KanteClient.planJourneys(
-    request: PlanRequest, lessOutside: Boolean = false, keep: ((Journey) -> Boolean)? = null,
-    context: Context? = null,
+    request: PlanRequest, lessOutside: Boolean = false, shared: SharedJourney? = null,
+    shown: Choice? = null, context: Context? = null,
 ): PlanResponse =
     withContext(Dispatchers.Default) {
-        val extra = if (lessOutside && request.page.isEmpty() && !request.hasOnboard()) {
+        val extra = if (lessOutside && !chooses && request.page.isEmpty() && !request.hasOnboard()) {
             async {
                 try {
                     plan(closerRequest(request))
@@ -31,16 +40,41 @@ suspend fun KanteClient.planJourneys(
                 }
             }
         } else null
-        val raw = plan(request)
+        val raw = plan(choosing(request, lessOutside, shared, shown))
         // Apply station times before pruning. Otherwise an impossible short
         // transfer could displace an alternative that can actually be made.
         val stations = context?.let { stationTransfers(it, this@planJourneys) }
         suspend fun timed(plan: PlanResponse) = stations?.refine(plan, request.options) ?: plan
         val answer = timed(raw)
+        chooses = answer.hasChoice() || chooses
+        if (answer.hasChoice()) {
+            extra?.cancel()
+            return@withContext answer
+        }
         val closer = extra?.await()?.let { timed(it) }
         if (lessOutside) JourneyData.await()
-        preparePlan(answer, request, lessOutside, closer, keep)
+        preparePlan(answer, request, lessOutside, closer, shared?.let { s -> { j -> matchesShare(j, s) } })
     }
+
+/** [request] with what the engine chooses by. Not from on board, where it offers only the best way on and the list
+ * has them all, nor for a page of a list it did not choose. */
+internal fun choosing(
+    request: PlanRequest, lessOutside: Boolean, shared: SharedJourney? = null, shown: Choice? = null,
+): PlanRequest {
+    if (request.hasOnboard() || request.page.isNotEmpty() && shown == null) return request
+    val choose = Choose.newBuilder().setLessOutside(lessOutside)
+    if (shown != null) choose.setShown(shown)
+    if (shared != null) {
+        choose.setAsSent(shared.hasOptions() && shared.options == request.options)
+            .setWanted(Wanted.newBuilder().setRides(shared.rides).apply { if (shared.hasCore()) setCore(shared.core) })
+    }
+    return request.toBuilder().setChoose(choose).build()
+}
+
+/** The journey the engine shows first, unless this phone's own station times found that a change in it is missed. */
+private fun PlanResponse.chosen(): Journey? = if (!hasChoice()) null else
+    (journeysList + listOfNotNull(walkOnly.takeIf { hasWalkOnly() })).find { it.id == choice.best }
+        ?.takeUnless { best -> best.missed && journeysList.any { !it.missed && !it.cancelled } }
 
 internal fun closerRequest(request: PlanRequest): PlanRequest {
     val options = request.options
@@ -141,6 +175,7 @@ fun preferredJourney(
     lessOutside: Boolean = false,
     maxWalkMin: Float = 20f,
 ): Journey? {
+    plan.chosen()?.let { return it }
     val rides = plan.journeysList.usable()
     return prefer(rides, plan.directWalk(), arriveBy, maxWalkMin,
         if (lessOutside) outsideOf(rides) else null)
@@ -193,11 +228,20 @@ fun mergeJourneyPage(
     current: PlanResponse, page: PlanResponse, earlier: Boolean, selected: Journey? = null,
     lessOutside: Boolean = false,
 ): PlanResponse {
-    val seen = current.journeysList.mapNotNull { it.id.takeIf(String::isNotEmpty) }.toHashSet()
-    val fresh = page.journeysList.usable().filter { it.id !in seen }
-    val rides = (fresh + current.journeysList).distinctBy { it.rideKey().ifEmpty { it.id } }
-    val outside = if (lessOutside) outsideOf(rides) else null
-    val result = current.toBuilder().clearJourneys().addAllJourneys(prune(rides, selected, outside))
+    val result = current.toBuilder().clearJourneys()
+    if (page.hasChoice()) {
+        val known = (current.journeysList + page.journeysList).associateBy { it.id }
+        val listed = page.choice.offersList.mapNotNull { known[it.id] }
+        val kept = selected?.takeIf { s -> current.journeysList.any { it.sameAs(s) } && listed.none { it.sameAs(s) } }
+        result.setChoice(page.choice)
+            .addAllJourneys(if (kept == null) listed else (listed + kept).sortedBy { it.dep })
+    } else {
+        val seen = current.journeysList.mapNotNull { it.id.takeIf(String::isNotEmpty) }.toHashSet()
+        val fresh = page.journeysList.usable().filter { it.id !in seen }
+        val rides = (fresh + current.journeysList).distinctBy { it.rideKey().ifEmpty { it.id } }
+        val outside = if (lessOutside) outsideOf(rides) else null
+        result.clearChoice().addAllJourneys(prune(rides, selected, outside))
+    }
     if (earlier) {
         if (page.hasEarlier()) result.setEarlier(page.earlier) else result.clearEarlier()
     } else {

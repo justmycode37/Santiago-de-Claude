@@ -56,8 +56,12 @@ class KanteClient(
             .build()
     }
 
+    /** Known to choose the list itself (`choose` in its features): nothing is searched for here on top. */
+    @Volatile var chooses = false
+        internal set
+
     suspend fun getMeta(request: MetaRequest = MetaRequest.getDefaultInstance()): Meta =
-        unary("GetMeta", request, Meta.parser(), 4_000)
+        unary("GetMeta", request, Meta.parser(), 4_000).also { chooses = "choose" in it.featuresList }
     suspend fun search(request: SearchRequest): SearchResponse =
         unary("Search", request, SearchResponse.parser(), 3_000)
     suspend fun reverse(request: ReverseRequest): Place =
