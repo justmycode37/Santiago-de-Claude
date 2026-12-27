@@ -6,7 +6,7 @@ import type {
   BBox, Coord, DeparturesRequestSchema, DueRequestSchema, Meta, PlanRequestSchema,
   SearchRequestSchema, SharedJourneySchema, VehiclesResponse, WalkRequestSchema,
 } from './gen/kante/v1/engine_pb.js';
-import type { EngineRpc, RpcFailure } from './engine-rpc.ts';
+import type { EngineRpc, RpcFailure, WorkerLike } from './engine-rpc.ts';
 import { CODE, REQUEST_HEADERS } from './kante-api.ts';
 import { LoadError, load, reloadNote } from './lazy.ts';
 import { CLOCK } from './now.ts';
@@ -34,7 +34,9 @@ function engineUrl(search?: string | null, config?: { kanteUrl?: unknown } | nul
   return o && configured && o === originOf(configured) ? { url: configured, fromLink: false } : { url: configured, fromLink: false, ignored: q };
 }
 const g = globalThis as {
-  location?: { search: string }; APP_CONFIG?: { kanteUrl?: unknown };
+  Worker?: new (url: string) => WorkerLike; caches?: unknown; WebAssembly?: unknown; document?: { baseURI: string };
+  navigator?: { deviceMemory?: number; connection?: { saveData?: boolean; effectiveType?: string } };
+  location?: { search: string }; APP_CONFIG?: { kanteUrl?: unknown; kanteInBrowser?: unknown };
   scriptFailed?: (url: string) => void; addEventListener?: (type: string, fn: () => void) => void;
 };
 const { url, fromLink, ignored } = g.location ? engineUrl(g.location.search, g.APP_CONFIG) : { url: null, fromLink: false, ignored: undefined };
@@ -63,12 +65,13 @@ const send: typeof fetch = (input, init) => {
 declare const __ENGINE_WORKER__: string | undefined;
 declare const __KANTE_WASM__: string | undefined;
 let rpcP: Promise<EngineRpc> | null = null, local: EngineRpc['local'] = null, want!: () => void;
-const LOCAL_AFTER_MS = 5000, onPage = (file: string) => new URL(file, document.baseURI).href;
+const LOCAL_AFTER_MS = 5000, onPage = (file: string) => new URL(file, g.document!.baseURI).href;
 /** The timetable of the whole country is not for a phone with little memory, nor for a connection that is paid by the byte. */
-const roomForLocal = () => ((n) => (n.deviceMemory ?? 8) >= 4 && !(n.connection && (n.connection.saveData || /^(slow-2g|2g|3g)$/.test(n.connection.effectiveType ?? ''))))(
-  navigator as Navigator & { deviceMemory?: number; connection?: { saveData?: boolean; effectiveType?: string } });
-const localWorker = () => (typeof __ENGINE_WORKER__ === 'string' && typeof __KANTE_WASM__ === 'string' && __KANTE_WASM__ && g.location && globalThis.Worker && globalThis.caches && globalThis.WebAssembly
-  && !/^(server|off)$/.test(new URLSearchParams(g.location.search).get('engine') ?? '') && roomForLocal() ? () => new Worker(onPage(__ENGINE_WORKER__!)) : null);
+const roomForLocal = ({ deviceMemory = 8, connection: c } = g.navigator ?? {}) => deviceMemory >= 4 && !c?.saveData && !/^(slow-2g|2g|3g)$/.test(c?.effectiveType ?? '');
+/** Only where it is asked for: by `?engine=browser`, or by config.js for all who have room for it. */
+const localAsked = () => ((q) => q === 'browser' || (q !== 'server' && g.APP_CONFIG?.kanteInBrowser === true && roomForLocal()))(new URLSearchParams(g.location?.search).get('engine'));
+const localWorker = () => (typeof __ENGINE_WORKER__ === 'string' && typeof __KANTE_WASM__ === 'string' && __KANTE_WASM__ && g.Worker && g.caches && g.WebAssembly
+  && localAsked() ? () => new g.Worker!(onPage(__ENGINE_WORKER__!)) : null);
 const wanted = new Promise<void>((r) => { want = r; });
 function client(now = true): Promise<EngineRpc> {
   if (now) want();

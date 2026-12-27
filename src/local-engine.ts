@@ -18,7 +18,7 @@ export interface Told { engine: number; load: number; rounds: number; files: num
 /** The response, or a refusal, or `elsewhere`: only the server can answer this. */
 export type Answer = { t: Told } & ({ done: Uint8Array } | { code: string; message: string } | { elsewhere: true });
 export type LocalEngine = ReturnType<typeof openEngine>;
-const AT_ONCE = 8, ROUNDS = 40;
+const AT_ONCE = 24, ROUNDS = 40;
 
 export function openEngine(Kante: Program, base: Uint8Array, { file, live }: Sources) {
   const kante = new Kante(base), stats = { asked: 0, rounds: 0, files: 0, bytes: 0 };

@@ -1,14 +1,23 @@
 import { create, fromBinary, toBinary } from '@bufbuild/protobuf';
 import { Code, ConnectError, createClient, type Client, type Transport } from '@connectrpc/connect';
 import { createGrpcWebTransport } from '@connectrpc/connect-web';
-import type { EngineAsk, EngineSaid } from './engine-worker.ts';
 import { Engine, MetaSchema, type PlanRequest } from './gen/kante/v1/engine_pb.js';
 
 export interface EngineRpc { client: Client<typeof Engine>; errorOf: (e: unknown) => RpcFailure; local: LocalSide | null }
 export interface RpcFailure { code: Code; codeName: string; rawMessage: string; message: string }
 /** `alone`: the last answer was made here without the server: by the timetable, without delays. */
 export interface LocalSide { ready: () => boolean; alone: () => boolean; start: () => void }
-export type WorkerLike = Pick<Worker, 'postMessage' | 'onmessage' | 'onerror' | 'terminate'>;
+/** What the worker (engine-worker.ts) is asked, and what it says. */
+export type EngineAsk =
+  | { type: 'start'; server: string; wasm: string }
+  | { type: 'meta'; meta: Uint8Array }
+  /** `alone`: the server does not answer. */
+  | { type: 'ask'; id: number; method: string; request: Uint8Array; alone: boolean }
+  | { type: 'abort'; id: number };
+export type EngineSaid =
+  | { type: 'ready'; feed: string; meta?: Uint8Array } | { type: 'off'; why: string }
+  | { type: 'answer'; id: number; done?: Uint8Array; code?: string; message?: string; live: boolean; ms: number };
+export interface WorkerLike { postMessage(m: EngineAsk): void; onmessage: ((e: { data: EngineSaid }) => void) | null; onerror: ((e: never) => void) | null }
 
 export const engineRpc = (baseUrl: string, fetch: typeof globalThis.fetch, worker?: (() => WorkerLike | null) | null, wasm = '', onAlone = () => {}): EngineRpc => {
   const server = createGrpcWebTransport({ baseUrl, useBinaryFormat: true, fetch }), both = worker ? withLocal(server, baseUrl, worker, wasm, onAlone) : null;
@@ -44,7 +53,7 @@ function withLocal(server: Transport, base: string, open: () => WorkerLike | nul
     try { worker = open(); } catch { worker = null; }
     if (!worker) return;
     worker.onerror = over;
-    worker.onmessage = ({ data: m }: MessageEvent<EngineSaid>) => {
+    worker.onmessage = ({ data: m }) => {
       if (m.type === 'answer') waiting.get(m.id)?.(m);
       else if (m.type === 'off') (over(), console.info('Engine in the browser: not used;', m.why));
       else [ready, meta] = [true, meta ?? m.meta];

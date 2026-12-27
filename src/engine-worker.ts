@@ -1,17 +1,9 @@
 // Answers the engine's questions in the browser, as the server does (local-engine.ts), with the server's live data.
 // Loads the timetable and pieces of the map from `/client/` of the server, and keeps them for the time without it.
 import * as program from 'kante-program';
+import type { EngineAsk, EngineSaid } from './engine-rpc.ts';
 import { openEngine, type LocalEngine, type Program } from './local-engine.ts';
 
-export type EngineAsk =
-  | { type: 'start'; server: string; wasm: string }
-  | { type: 'meta'; meta: Uint8Array }
-  /** `alone`: the server does not answer. */
-  | { type: 'ask'; id: number; method: string; request: Uint8Array; alone: boolean }
-  | { type: 'abort'; id: number };
-export type EngineSaid =
-  | { type: 'ready'; feed: string; meta?: Uint8Array } | { type: 'off'; why: string }
-  | { type: 'answer'; id: number; done?: Uint8Array; code?: string; message?: string; live: boolean; ms: number };
 interface Release { format: number; release: string; trips: string; feed: string }
 
 const KEPT = 'santiago-engine-', LAST = 'santiago-engine', LIVE_MS = 25e3, NO_LIVE_MS = 15e3, LIVE_WAIT_MS = 4000, FILE_WAIT_MS = 20e3, CHECK_MS = 30 * 60e3;

@@ -80,4 +80,7 @@ speed set in one tab and an access need set in the other are both kept. `tools/t
 | `clock` (session) | `now.ts` | The simulated clock, for the tab |
 | `reloaded-for <file>` (session) | `inline/updated.ts` | The page reloaded once because that file was gone |
 
+The engine in the browser (off by default) keeps its files in Cache Storage: `santiago-engine-<release>` (timetable and
+pieces of the map, one release at a time) and `santiago-engine` (which release, and the server's last `GetMeta`).
+
 The empty cells of the tilted map's buildings in 3D are in IndexedDB (`santiago-buildings`), not here.

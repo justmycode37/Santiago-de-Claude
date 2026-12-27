@@ -38,6 +38,22 @@ jobs:
           path: node_modules/.cache/hf-models
           key: hf-models-${{ steps.models.outputs.key }}
 
+      # The engine's program for the browser (kante/client/README.md), only with the repository variable BROWSER_ENGINE = 1.
+      # Without it the site is built all the same, and every question goes to the server.
+      - uses: actions/cache@v6
+        if: vars.BROWSER_ENGINE == '1'
+        id: program
+        with:
+          path: kante/client/program
+          key: engine-program-${{ hashFiles('kante/engine/**/*.rs', 'kante/engine/**/Cargo.toml', 'kante/engine/Cargo.lock', 'kante/proto/**', 'kante/client/build.sh') }}
+      - name: Build the engine for the browser
+        if: vars.BROWSER_ENGINE == '1' && steps.program.outputs.cache-hit != 'true'
+        continue-on-error: true
+        run: |
+          rustup target add wasm32-unknown-unknown
+          cargo install wasm-bindgen-cli --locked --version "$(kante/client/build.sh --wants)"
+          kante/client/build.sh
+
       # src/ → the page's bundle (main.js, chunks/) and its other scripts, plus the files served as they are (scripts/build.mts)
       - name: Build the site
         run: node scripts/build.mts --release --no-config # (no config.js is published: the pages name none)

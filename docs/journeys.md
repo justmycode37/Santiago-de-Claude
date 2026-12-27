@@ -14,6 +14,8 @@ The one place that knows where the engine is and whether it is up.
   `?engine=off` or `?kante=off` in the page address switches it off; `?kante=<url>` points the page at an engine on
   this machine (`localhost`, `127.x`, `[::1]`). Any other `?kante=<url>` is ignored (and logged): the engine learns
   where the traveller is and where they are going, so a link may not choose who receives that.
+- **In the browser.** With `?engine=browser`, or `kanteInBrowser: true` in `config.js`, the same engine runs in a worker
+  and answers first (`src/engine-rpc.ts`, [`kante/client/README.md`](../kante/client/README.md)); off by default.
 - **Calls.** gRPC-Web (Connect, binary), each through `call()` with the generated request and answer messages.
 - **Availability.** A failed request (no answer, too slow — the timeout covers the body too —, UNAVAILABLE,
   RESOURCE_EXHAUSTED, INTERNAL, UNKNOWN …) marks the engine down; any answer, a refusal included, marks it up. Nothing is held back while it is down: each
@@ -61,7 +63,7 @@ The journey sheet, the map, the pill, tracking, the AR camera, the SBB link and 
 when the engine offers it, the one to show first, and the engine's pages for "Earlier" and "Later"
 (`KanteJourney.more()`). It answers `null` when the engine finds no route and throws when the engine is off or down.
 
-**Which journeys are shown, in what order and which one first, the engine decides** (`kante/engine/crates/server/src/choose.rs`), so that
+**Which journeys are shown, in what order and which one first, the engine decides** (`kante/engine/crates/answer/src/choose.rs`), so that
 it is the same in every app. A request with `choose` says what the traveller wants (less time outside, a journey to find again, the call
 they are at on board); the answer's `choice` has the list by id, the best and the wanted one, and its `journeys` are only the new ones to
 show. For "Earlier" and "Later" the app sends the last `choice` back as it came, and the new one is of both pages together. An app keeps
@@ -208,7 +210,7 @@ left of a stay already begun; and all vias back when there is no way on (`replan
 Known limits: Replan → Yes while following a vehicle picked under "Already on board?" can end following; and removing
 a via with ✕ (or Yes) can extend another saved journey's stored arrival by the old stay.
 
-## Other ways and other change stops: `kante/engine/crates/server/src/plan.rs`, `src/app/sheet-content.ts`
+## Other ways and other change stops: `kante/engine/crates/answer/src/plan.rs`, `src/app/sheet-content.ts`
 
 A journey often has leeway that a single plan hides. From the Central to the Polyterrasse the Polybahn, tram 6, tram 10
 and the walk all get you there within a few minutes of each other; the 70 and the 7 share the stretch from
@@ -369,7 +371,7 @@ later: `tools/test_app_journey.mts`).
 A journey's live times never go back: the engine drops live times that cannot be true (a vehicle logged onto the
 wrong run, a frozen clock) and keeps every trip's times running forward
 ([what it leaves out](../kante/docs/LIVE-API.md#what-is-not-taken-from-the-feeds)), and offers no
-journey whose times would go back all the same (`runs_forward()` in `kante/engine/crates/server/src/plan.rs`).
+journey whose times would go back all the same (`runs_forward()` in `kante/engine/crates/answer/src/plan.rs`).
 
 `src/live.ts` (`KANTE_LIVE`) holds the pure helpers this uses, and that the live vehicles on the map
 (`live-vehicles.ts`, `StreamVehicles` or `Vehicles`) use: positions moved on in time, km along the drawn ride,

@@ -80,7 +80,7 @@ it does not leave before the vehicle arrives (by the timetable where the trip be
 times stay; not for a trip that skips its first stop, which the router does not ride on either). Last,
 `Plan` leaves out any journey that would still go back in time — a ride reaching a stop before the one
 before it, or a ride or walk starting before the ride before it has arrived (`keep_forward()`,
-`server/src/plan.rs`; it logs when it does) — and the app does too. A change walk that ends after the next ride
+`answer/src/plan.rs`; it logs when it does) — and the app does too. A change walk that ends after the next ride
 has left is not time travel: the engine times it so on purpose, with a `missed-connection` alert.
 
 `rt-inspect` reports how many times a feed document had dropped and how many trips would go back in time

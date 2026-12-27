@@ -1,0 +1,171 @@
+// Who answers a question when the engine also runs in the browser: src/engine-rpc.ts, src/engine.ts.
+import { mock } from 'node:test';
+import { create, fromBinary, toBinary } from '@bufbuild/protobuf';
+import { Code } from '@connectrpc/connect';
+import { engineRpc, type EngineAsk, type EngineSaid, type WorkerLike } from '../src/engine-rpc.ts';
+import { DeparturesResponseSchema, MetaSchema, PlanRequestSchema, PlanResponseSchema, SearchResponseSchema } from '../src/gen/kante/v1/engine_pb.js';
+import { SRC_URL, assert, deepEq, eq, finish, group, testAsync, tick, withGlobals, withMocks } from './test-util.mts';
+
+const RESPONSE = { Departures: DeparturesResponseSchema, Plan: PlanResponseSchema, Search: SearchResponseSchema } as const;
+const frame = (flag: number, b: Uint8Array) => [flag, ...new Uint8Array(new Uint32Array([b.length]).buffer).reverse(), ...b];
+const META = create(MetaSchema, { features: ['stream', 'due', 'via', 'choose'], validFrom: '2026-12-13' });
+
+/** A page with both engines. `here`: what the browser's says; the server is `up`, hangs or is gone. */
+function both(here: (m: EngineAsk & { type: 'ask' }) => Partial<EngineSaid & { type: 'answer' }> | null) {
+  const st = { server: 'up' as 'up' | 'hangs' | 'gone', fetched: [] as string[], asked: [] as string[], stopped: 0, alone: 0, skew: 0 };
+  const fetch = (async (url: unknown, init?: RequestInit) => {
+    const method = String(url).split('/').at(-1)!;
+    st.fetched.push(method);
+    if (st.server === 'gone') throw new TypeError('Failed to fetch');
+    if (st.server === 'hangs') return new Promise((_, no) => init?.signal?.addEventListener('abort', () => no(new DOMException('aborted', 'AbortError'))));
+    const body = method === 'GetMeta' ? toBinary(MetaSchema, META) : new Uint8Array();
+    return new Response(new Uint8Array([...frame(0, body), ...frame(0x80, new TextEncoder().encode('grpc-status: 0\r\n'))]), { headers: { 'content-type': 'application/grpc-web+proto' } });
+  }) as typeof globalThis.fetch;
+  const worker: WorkerLike = {
+    onmessage: null, onerror: null,
+    postMessage(m: EngineAsk) {
+      if (m.type === 'abort') st.stopped++;
+      if (m.type !== 'ask') return;
+      st.asked.push(m.method + (m.alone ? ' alone' : ''));
+      const a = here(m);
+      if (a) queueMicrotask(() => say({ type: 'answer', id: m.id, live: true, ms: 1, ...a }));
+    },
+  };
+  const say = (data: EngineSaid) => worker.onmessage!({ data });
+  const rpc = engineRpc('http://engine', fetch, () => worker, 'kante.wasm', () => st.alone++);
+  rpc.local!.start();
+  say({ type: 'ready', feed: 'x' });
+  const took = () => { const t = [st.fetched.splice(0).join(), st.asked.splice(0).join()]; return t; };
+  return { st, rpc, client: rpc.client, local: rpc.local!, say, took };
+}
+const done = (m: EngineAsk & { type: 'ask' }) => ({ done: toBinary(RESPONSE[m.method as keyof typeof RESPONSE], create(RESPONSE[m.method as keyof typeof RESPONSE])) });
+const code = (p: Promise<unknown>) => p.then(() => 'answered', (e) => Code[(e as { code: Code }).code]);
+/** Time stands still but for `pass(ms)`. */
+async function stillTime(fn: (pass: (ms: number) => Promise<void>) => Promise<void>) {
+  const now = performance.now.bind(performance), settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); };
+  let skew = 0;
+  mock.timers.enable({ apis: ['setTimeout'] });
+  performance.now = () => now() + skew;
+  try {
+    await fn(async (ms) => { await settle(); skew += ms; mock.timers.tick(ms); await settle(); });
+  } finally {
+    performance.now = now;
+    mock.timers.reset();
+  }
+}
+
+group('The engine in the browser and the server');
+await testAsync('the browser is asked first, and the server when the browser cannot', async () => {
+  let can = true;
+  const { client, took, local } = both((m) => (can ? done(m) : {}));
+  await client.departures({ at: { case: 'station', value: 'st:1' } });
+  deepEq(took(), ['', 'Departures'], 'browser alone');
+  can = false;
+  await client.departures({ at: { case: 'station', value: 'st:1' } });
+  deepEq(took(), ['Departures', 'Departures'], 'then the server');
+  assert(!local.alone(), 'with live data');
+});
+await testAsync('a search and a trip through other places are for the server', async () => {
+  const { client, took } = both(done);
+  await client.search({ q: 'Bern' });
+  await client.plan(create(PlanRequestSchema, { via: [{ station: 'st:1' }] }));
+  deepEq(took(), ['Search,Plan', '']);
+});
+await testAsync('a refusal by the browser is an answer', async () => {
+  const { client, took } = both(() => ({ code: 'NotFound', message: 'no such station' }));
+  eq(await code(client.departures({ at: { case: 'station', value: 'st:1' } })), 'NotFound');
+  deepEq(took(), ['', 'Departures']);
+});
+await testAsync('without the server the browser answers, says so once, and the server is tried again after half a minute', () => stillTime(async (pass) => {
+  const { st, client, took, local } = both((m) => ({ ...done(m), live: false }));
+  st.server = 'gone';
+  await client.search({ q: 'Bern' });
+  deepEq(took(), ['Search', 'Search alone']);
+  assert(local.alone() && st.alone === 1, 'told');
+  await client.search({ q: 'Thun' });
+  deepEq(took(), ['', 'Search alone'], 'the server is left alone');
+  eq(st.alone, 1, 'told once');
+  st.server = 'up';
+  await pass(31e3);
+  await client.search({ q: 'Thun' });
+  deepEq(took(), ['Search', '']);
+  assert(!local.alone(), 'back');
+}));
+await testAsync('a server that hangs is not waited for', () => stillTime(async (pass) => {
+  const { st, client, took } = both(done);
+  st.server = 'hangs';
+  const p = client.search({ q: 'Bern' });
+  await pass(7100);
+  await p;
+  deepEq(took(), ['Search', 'Search alone']);
+}));
+await testAsync('a browser that is too slow is stopped; after two such answers the server is first', () => stillTime(async (pass) => {
+  const { st, client, took } = both(() => null);
+  for (const n of [1, 2]) {
+    const p = client.departures({ at: { case: 'station', value: 'st:1' } });
+    await pass(6100);
+    await p;
+    deepEq(took(), ['Departures', 'Departures'], `slow ${n}`);
+    eq(st.stopped, n, 'stopped');
+  }
+  await client.departures({ at: { case: 'station', value: 'st:1' } });
+  deepEq(took(), ['Departures', ''], 'server first');
+}));
+await testAsync('a question that is called off stops the browser, and does not go to the server', async () => {
+  const { st, client, took } = both(() => null), ctl = new AbortController(), p = code(client.departures({ at: { case: 'station', value: 'st:1' } }, { signal: ctl.signal }));
+  await tick(5);
+  ctl.abort();
+  eq(await p, 'Canceled');
+  deepEq([took(), st.stopped], [['', 'Departures'], 1]);
+});
+await testAsync('when the browser gives up, what it was asked goes to the server', async () => {
+  const { client, took, say, local } = both(() => null), p = client.departures({ at: { case: 'station', value: 'st:1' } });
+  await tick(5);
+  say({ type: 'off', why: 'crashed' });
+  await p;
+  await client.departures({ at: { case: 'station', value: 'st:1' } });
+  deepEq(took(), ['Departures,Departures', 'Departures']);
+  assert(!local.ready());
+});
+await testAsync('GetMeta without the server: the last one, less what only the server does', async () => {
+  const { st, client } = both(done);
+  eq(await code(client.getMeta({})), 'answered');
+  st.server = 'gone';
+  const m = await client.getMeta({});
+  deepEq([m.features, m.validFrom], [['via', 'choose'], '2026-12-13']);
+});
+await testAsync('what only the server knows fails without it', async () => {
+  const { st, client } = both(done);
+  st.server = 'gone';
+  eq(await code(client.vehicles({})), 'Unknown');
+});
+
+group('Off by default');
+await testAsync('the browser\'s engine starts only where it is asked for', async () => {
+  const opened: string[] = [];
+  class FakeWorker { constructor(url: string) { opened.push(url); } postMessage() {} }
+  const start = async (search: string, config: object, nav = {}) => {
+    opened.length = 0;
+    const globals = {
+      location: { search }, APP_CONFIG: { kanteUrl: 'http://localhost:1', ...config }, document: { baseURI: 'http://page/' },
+      Worker: FakeWorker, caches: {}, __ENGINE_WORKER__: 'engine-worker.js', __KANTE_WASM__: 'kante.wasm',
+      fetch: async () => new Response(new Uint8Array([...frame(0, new Uint8Array()), ...frame(0x80, new TextEncoder().encode('grpc-status: 0\r\n'))]), { headers: { 'content-type': 'application/grpc-web+proto' } }),
+    };
+    Object.defineProperty(globalThis, 'navigator', { configurable: true, writable: true, value: { deviceMemory: 8, ...nav } });
+    await stillTime((pass) => withGlobals(globals, () => withMocks([['lazy.ts', { LoadError: Error, load: (_: string, part: () => Promise<unknown>) => part(), reloadNote: () => null }, SRC_URL]], async () => {
+      const { KANTE } = await import(new URL(`engine.ts?${encodeURIComponent(search + JSON.stringify([config, nav]))}`, SRC_URL).href);
+      KANTE.load();
+      await pass(100);
+      await pass(5100);
+    })));
+    return opened.length;
+  };
+  eq(await start('', {}), 0, 'by default');
+  eq(await start('?engine=browser', {}), 1, '?engine=browser');
+  eq(await start('', { kanteInBrowser: true }), 1, 'config.js');
+  eq(await start('?engine=server', { kanteInBrowser: true }), 0, '?engine=server');
+  eq(await start('', { kanteInBrowser: true }, { deviceMemory: 2 }), 0, 'little memory');
+  eq(await start('', { kanteInBrowser: true }, { connection: { saveData: true } }), 0, 'data saving');
+});
+assert(fromBinary(MetaSchema, toBinary(MetaSchema, META)).features.length === 4);
+finish();
