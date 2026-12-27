@@ -203,6 +203,7 @@ nonisolated struct LandTube: Sendable {
 
 /// The part of a tile's mesh that lies near its cuts, while it is cut: in metres from the north-west, x to the east and y to the south. A tile has up to some ten thousand triangles and a cut a hundred near it: the others are neither
 /// looked at one by one nor sorted anew, they go back into the tile as they lie. (Some sixty triangles are split for each cut: so all of one lies together.)
+nonisolated(unsafe) var debugCut = false
 private nonisolated struct Cutter {
     private struct Corner { var at: SIMD2<Double>, lean: SIMD2<Double>, height: Double, wall: Double, seen: Int32 = 0, isChanged = false, isMoved = false, isFoot = false }
     /// One of the tile's own triangles, or a piece of one.
@@ -460,8 +461,9 @@ private nonisolated struct Cutter {
         lines += [(a - out * head, b - out * head), (a + out * ends.0, a + out * ends.1), (b + out * ends.0, b + out * ends.1)]
         if isBehind, let (p, q) = foot.back?.edge(long) { lines.append((a + way * p.x - out * p.y, a + way * q.x - out * q.y)) }
         for (p, q) in lines {
-            guard let (p, q) = Self.within(p, q, size), let i = insert(p), let j = insert(q) else { continue }
+            guard let (p, q) = Self.within(p, q, size), let i = insert(p), let j = insert(q) else { if debugCut { print("   no line", isBehind, p, q, "in", size) }; continue }
             draw(i, j)
+            if debugCut { print("   line", isBehind, p, q, "at", i, corners[Int(i)].at, edges(corners[Int(i)].at), corners[Int(i)].height, j, corners[Int(j)].at, edges(corners[Int(j)].at), corners[Int(j)].height) }
         }
         let ring = c.inner.map { ($0 - corner) / metre }, held = over.map { (cut: $0, ring: $0.inner.map { ($0 - corner) / metre }) }
         let low = ring.reduce(ring[0]) { simd_min($0, $1) }, high = ring.reduce(ring[0]) { simd_max($0, $1) }
@@ -502,6 +504,7 @@ private nonisolated struct Cutter {
             let old = corners[i].height, h = old + (min(old, max(there.height, least)) - old) * share
             return h < old - 0.01 ? (i, h, corners[i].lean + (there.lean - corners[i].lean) * share) : nil
         }
+        if debugCut { for i in some { let n = new.first { $0.i == i }; print("   ask", isBehind, i, corners[i].at, edges(corners[i].at), corners[i].height, "->", n.map { "\($0.height)" } ?? "stays") } }
         for n in new { (corners[n.i].height, corners[n.i].lean, corners[n.i].wall, corners[n.i].isChanged) = (n.height, n.lean, 0, true) }
         // (a step before the wall's face is seen: beside a gallery)
         guard foot.inside < 0 else { return }

@@ -109,6 +109,8 @@ func trace(_ k: TileKey, _ o: TileKey, _ p: SIMD2<Double>) {
     for some in [d.filter { $0.foot == nil }, d] { print("corners B \(corners(o, some, b))") }
     for n in 0..<some.count {
         let now = profile(n + 1), worse = zip(now, last).contains { abs($0.0.0 - $0.0.1) > abs($0.1.0 - $0.1.1) + 0.05 }
+        if worse { let kept = some[n], x = c.filter { $0.foot == nil || same(kept, $0) }, y = d.filter { $0.foot == nil || same(kept, $0) }
+            debugCut = true; print(" A"); _ = LandCut.apply(x, to: a, k); print(" B"); _ = LandCut.apply(y, to: b, o); debugCut = false }
         if worse { let f = some[n].foot!, u = (p - f.from) / metre, w = (f.to - f.from) / metre, o = f.out / metre; print(String(format: "trace %d back %d inside %.2f from (%.2f %.2f) to (%.2f %.2f) out (%.2f %.2f): %@", n + 1, f.back == nil ? 0 : 1, f.inside, -u.x, u.y, w.x - u.x, u.y - w.y, o.x, -o.y, show(now))) }
         last = now
     }

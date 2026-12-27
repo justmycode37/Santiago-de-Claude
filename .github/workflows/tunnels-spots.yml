@@ -16,7 +16,7 @@ jobs:
       - run: |
           set -o pipefail; swift build --product Count 2>&1 | grep "error:\|Build" | tail -5; mkdir -p out
           B=$(swift build --product Count --show-bin-path)/Count; $B spotkeys 0 8 | sort -u > data/need.txt; cat data/need.txt; python3 fetchkeys.py | tail -5
-          $B spots 0 8 2>&1 | tee out/spots.txt | cut -c1-1500
+          $B spots 0 8 2>&1 | tee out/spots.txt | cut -c1-600
         shell: bash
       - uses: actions/upload-artifact@v4
         if: always()
