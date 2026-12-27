@@ -20,7 +20,8 @@ final class AuditTests: XCTestCase {
             _ = app.buttons.firstMatch.waitForExistence(timeout: 30)
             sleep(6) // (what it shows is loaded)
             // (a control's frame says nothing of its touch area, and iOS's own audit also names what is hidden from VoiceOver: here only the names)
-            let wrong = Self.controls(try app.snapshot()).filter { !Self.isDrawn($0) }.filter { $0.label.isEmpty || $0.label.contains(/^[a-z0-9]+(\.[a-z0-9]+)+$|^(.+), \2$/) }
+            let page = try app.snapshot()
+            let wrong = Self.controls(page).filter { !Self.isDrawn($0) && !Self.isStepperOfARow($0, page) }.filter { $0.label.isEmpty || $0.label.contains(/^[a-z0-9]+(\.[a-z0-9]+)+$|^(.+), \2$/) }
                 .map { "\($0.type.rawValue) “\($0.label)” \($0.frame.integral)" }
             XCTAssertEqual(wrong, [], scene)
         }
@@ -30,6 +31,14 @@ final class AuditTests: XCTestCase {
 
     /// Hidden from VoiceOver, but listed all the same: the pill behind the chosen tab, and the map's dots without a name.
     private static func isDrawn(_ c: Control) -> Bool { c.label.isEmpty && (c.frame.size == CGSize(width: 74, height: 46) || c.frame.width < 12) }
+
+    /// The system's stepper in a row that has its name, its value and up and down itself (`SettingStepper`).
+    private static func isStepperOfARow(_ c: Control, _ page: any XCUIElementSnapshot) -> Bool {
+        func isRow(_ e: any XCUIElementSnapshot) -> Bool {
+            !e.label.isEmpty && "\(e.value ?? "")".isEmpty == false && e.frame.height < 200 && e.frame.contains(CGPoint(x: c.frame.midX, y: c.frame.midY)) || e.children.contains(where: isRow)
+        }
+        return c.type == .stepper && isRow(page)
+    }
 
     /// (what stands in a control with a name, as the switch itself in its row, is not read alone)
     private static func controls(_ e: any XCUIElementSnapshot) -> [Control] {
