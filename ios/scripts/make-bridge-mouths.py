@@ -35,10 +35,9 @@ WIDE = {"1m Weg": 1.2, "2m Weg": 2.0, "1m Wegfragment": 1.2, "2m Wegfragment": 2
 CLEAR = {"path": 2.6, "road": 4.2, "motorway": 4.8, "rail": 5.2}
 # Bridges, by the first eight digits of their house, whose end is closed today, and why.
 CLOSED = {}
-# Ordinary houses that a way on one of our decks goes into, and where (latitude, longitude). Found by a count of what stands on our decks, in 16 cities and in a sample of the rest; the others of it have no wall across the way.
+# Ordinary houses that a way on one of our decks goes into, and where (latitude, longitude). Found by a count of what stands on our decks, in 16 cities and in a sample of the rest; the others of it have no wall across the way. Not the Marzilibahn's upper station in Bern (A68A6228): the cableway's own station stands before that wall and hides it.
 ALSO = {
     "CBFAB08D": (46.94846, 7.45700),   # Bern: the roof over stairs from the street down to the gardens
-    "A68A6228": (46.94593, 7.44220),   # Bern: the upper station of the Marzilibahn
     "6510AB29": (46.52015, 6.63135),   # Lausanne: a lane through a house beside the Grand Pont
 }
 
