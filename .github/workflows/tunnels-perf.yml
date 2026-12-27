@@ -1,0 +1,49 @@
+name: Tunnels, perf
+on:
+  push:
+    branches: [ios3/tunnels-check]
+permissions:
+  contents: read
+concurrency:
+  group: tunnels-perf
+  cancel-in-progress: true
+jobs:
+  same:
+    runs-on: ubuntu-latest
+    container: swift:6.2-noble
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - run: apt-get update -qq && apt-get install -yqq zlib1g-dev python3 >/dev/null
+      - run: |
+          set -o pipefail
+          cp -r . /tmp/o; cp /tmp/o/old/*.swift /tmp/o/Sources/Santiago/
+          go() { (cd $1; swift build -c release -Xswiftc -enable-testing --product Perf 2>&1 | grep "error:\|Compiling\|Build" | tail -12); }
+          go . & go /tmp/o & wait
+          N=.build/release/Perf; O=/tmp/o/.build/release/Perf
+          $N keys > data/need.txt; python3 fetchkeys.py | tail -3
+          $N hash new.txt; $O hash old.txt; echo "DIFFERENT $(diff old.txt new.txt | grep -c '^>')"; diff old.txt new.txt | head -20
+          for i in 1 2; do echo "TIME NEW"; $N time; echo "TIME OLD"; $O time; done
+        shell: bash
+  profile:
+    strategy: { fail-fast: false, matrix: { tile: ["15-34330-24877 wave", "16-68068-49879 real"] } }
+    runs-on: ubuntu-latest
+    container: swift:6.2-noble
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - run: apt-get update -qq && apt-get install -yqq zlib1g-dev valgrind python3 >/dev/null
+      - run: |
+          set +o pipefail
+          swift build -c release -Xswiftc -enable-testing -Xswiftc -g --product Perf 2>&1 | grep "error:\|Build" | tail -3
+          echo "16 68068 49879" > data/need.txt; python3 fetchkeys.py | tail -2
+          P=.build/release/Perf; set -- ${{ matrix.tile }}
+          F=$(nm $P | awk '{print $3}' | grep '^$s8Santiago7LandCutV5apply' | grep 'FZ$' | head -1); echo "FN $1 $2 $F"
+          valgrind --tool=callgrind --toggle-collect="$F" --callgrind-out-file=cg.out $P one $1 10 $2 2>&1 | grep "ONE\|Collected" | sed 's/^/FN /'
+          callgrind_annotate --auto=no --threshold=98 cg.out | swift demangle --simplified | grep -v "^--" | cut -c1-230 | head -60 | sed 's/^/FN /'
+          callgrind_annotate --auto=no --inclusive=yes --threshold=100 cg.out | swift demangle --simplified | cut -c1-230 | head -60 | sed 's/^/IN /'
+          callgrind_annotate --auto=yes --threshold=100 cg.out Sources/Santiago/LandCut.swift Sources/Santiago/LandMesh.swift > lines-$1.txt; wc -l lines-$1.txt
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "profile-${{ strategy.job-index }}", path: "lines-*.txt", retention-days: 2 }

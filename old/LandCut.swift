@@ -241,13 +241,11 @@ nonisolated struct LandTube: Sendable {
 
 /// The part of a tile's mesh that lies near its cuts, while it is cut: in metres from the north-west, x to the east and y to the south. A tile has up to some ten thousand triangles and a cut a hundred near it: the others are neither
 /// looked at one by one nor sorted anew, they go back into the tile as they lie. (Some sixty triangles are split for each cut: so all of one lies together.)
-nonisolated(unsafe) var debugCut = false
 private nonisolated struct Cutter {
     private struct Corner { var at: SIMD2<Double>, lean: SIMD2<Double>, height: Double, wall: Double, seen: Int32 = 0, isChanged = false, isMoved = false, isFoot = false
         /// It lies as it did, and only its light is another one; and when it was found last that the land falls away from it (`brinks`).
-        /// And which of `before` says what light it had until then, if it was a part of a wall.
-        var isGround = false, brink: Int32 = -1, before: Int32 = -1
-        var isKept: Bool { isGround && before >= 0 && wall == 0 }
+        var isGround = false, brink: Int32 = -1
+        mutating func light(_ new: SIMD2<Double>) { (lean, wall, isGround, isChanged) = (new, 0, isGround || !isChanged, true) }
     }
     /// One of the tile's own triangles, or a piece of one.
     private struct Piece {
@@ -272,7 +270,6 @@ private nonisolated struct Cutter {
     }
     /// First those of the tile's points that are near a cut, then the new ones; and which of the tile's points the first are.
     private var corners: [Corner] = [], number: [UInt32] = []
-    private var before: [(lean: SIMD2<Double>, wall: Double)] = []
     /// First those of the tile's triangles, in its order, then the new ones.
     private var pieces: [Piece] = [], boxes: [Box] = []
     /// Of the tile's own: where the first corner stands there, the box round the whole of it, and when it was looked at last.
@@ -503,7 +500,7 @@ private nonisolated struct Cutter {
         }
         guard !still.isEmpty else { return }
         brinks()
-        for i in still where corners[i].brink != turn { light(i, c.lean(corners[i].lean, corner + corners[i].at * metre)) }
+        for i in still where corners[i].brink != turn { corners[i].light(c.lean(corners[i].lean, corner + corners[i].at * metre)) }
     }
 
     /// Sets the land right before a wall, or right behind it. Two tiles find the same at the edge between them: what lies on that is asked for along it, where both have the same land.
@@ -515,9 +512,8 @@ private nonisolated struct Cutter {
         lines += [(a - out * head, b - out * head), (a + out * ends.0, a + out * ends.1), (b + out * ends.0, b + out * ends.1)]
         if isBehind, let back = foot.back { lines += back.bends(long).map { p, q in (a + way * p.x - out * p.y, a + way * q.x - out * q.y) } }
         for (p, q) in lines {
-            guard let (p, q) = Self.within(p, q, size), let i = insert(p), let j = insert(q) else { if debugCut { print("   no line", isBehind, p, q, "in", size) }; continue }
+            guard let (p, q) = Self.within(p, q, size), let i = insert(p), let j = insert(q) else { continue }
             draw(i, j)
-            if debugCut { print("   line", isBehind, p, q, "at", i, corners[Int(i)].at, edges(corners[Int(i)].at), corners[Int(i)].height, j, corners[Int(j)].at, edges(corners[Int(j)].at), corners[Int(j)].height) }
         }
         let ring = c.inner.map { ($0 - corner) / metre }, held = over.map { (cut: $0, ring: $0.inner.map { ($0 - corner) / metre }) }
         let low = ring.reduce(ring[0]) { simd_min($0, $1) }, high = ring.reduce(ring[0]) { simd_max($0, $1) }
@@ -563,9 +559,8 @@ private nonisolated struct Cutter {
             // (and what is as low as that already is no part of the wall either: `cut`. It becomes no steeper by that, or it would look like one still)
             return foot.inside >= 0 && corners[i].wall > 0 && corners[i].brink != now && abs(low - old) < LandCut.level ? (i, old, simd_length_squared(lean) < simd_length_squared(corners[i].lean) ? lean : corners[i].lean) : nil
         }
-        if debugCut { for i in some { let n = new.first { $0.i == i }; print("   ask", isBehind, i, corners[i].at, edges(corners[i].at), corners[i].height, "->", n.map { "\($0.height)" } ?? "stays") } }
         for n in new {
-            if n.height == corners[n.i].height { light(n.i, n.lean); continue }
+            if n.height == corners[n.i].height { corners[n.i].light(n.lean); continue }
             (corners[n.i].height, corners[n.i].lean, corners[n.i].wall, corners[n.i].isChanged, corners[n.i].isGround) = (n.height, n.lean, 0, true, false)
         }
         // (a step before the wall's face is seen: beside a gallery)
@@ -582,12 +577,6 @@ private nonisolated struct Cutter {
             guard isIn, case let rise = Self.rise(some), case let steep = simd_length(rise), steep > 1, simd_dot(rise, out) < 0.5 * steep else { continue }
             pieces[Int(n)].face = Int32(faces.count - 1)
         }
-    }
-    /// What lies as it did is ground from here on, with another light.
-    private mutating func light(_ i: Int, _ lean: SIMD2<Double>) {
-        let c = corners[i]
-        if !c.isChanged, c.wall > 0 { corners[i].before = Int32(before.count); before.append((c.lean, c.wall)) }
-        (corners[i].lean, corners[i].wall, corners[i].isGround, corners[i].isChanged) = (lean, 0, c.isGround || !c.isChanged, true)
     }
     /// Finds those of the corners near from which the land falls away steeply. They keep their light: with a flat way's they were pale teeth in the cliff below it. (On the tile's edge only a fall along that edge counts, which the tile beside it has too: or the two had another light there.)
     private mutating func brinks() {
@@ -702,7 +691,6 @@ private nonisolated struct Cutter {
             if simd_length_squared(h.x * q - h.y * p) > 3 * flat * flat { if t.isHidden { left.append(n) } else { steps.append(n) } }
         }
         for n in steps { for i in [pieces[n].a, pieces[n].b, pieces[n].c] { (corners[Int(i)].wall, corners[Int(i)].isChanged) = (2, true) } }
-        keep()
         guard !left.isEmpty else { return }
         var isDrawn = [Bool](repeating: false, count: corners.count), own: [Int32: Int32] = [:]
         for t in pieces where !t.isHidden { (isDrawn[Int(t.a)], isDrawn[Int(t.b)], isDrawn[Int(t.c)]) = (true, true, true) }
@@ -718,28 +706,6 @@ private nonisolated struct Cutter {
             return Int32(all.count - 1)
         }
         for n in left { let t = pieces[n]; (pieces[n].a, pieces[n].b, pieces[n].c, pieces[n].isOther) = (point(t.a, &corners), point(t.b, &corners), point(t.c, &corners), true) }
-    }
-
-    /// A wall that rises right beside a way was one before, and is: only what lies before it has become ground. So the two have points of their own at its foot, or that had the way's light and the ground's picture.
-    private mutating func keep() {
-        guard !before.isEmpty else { return }
-        var own: [Int32: Int32] = [:]
-        for n in pieces.indices where !pieces[n].isHidden {
-            let t = pieces[n], (a, b, c) = (corners[Int(t.a)], corners[Int(t.b)], corners[Int(t.c)])
-            guard a.isKept || b.isKept || c.isKept, max(a.height, b.height, c.height) - min(a.height, b.height, c.height) > 1 else { continue }
-            let p = b.at - a.at, q = c.at - a.at, h = SIMD2(b.height - a.height, c.height - a.height), flat = Self.cross(p, q)
-            guard simd_length_squared(h.x * q - h.y * p) > 3 * flat * flat else { continue }
-            func point(_ i: Int32, _ all: inout [Corner]) -> Int32 {
-                guard all[Int(i)].isKept else { return i }
-                if let n = own[i] { return n }
-                var c = all[Int(i)]
-                (c.lean, c.wall) = before[Int(c.before)]
-                all.append(c)
-                own[i] = Int32(all.count - 1)
-                return Int32(all.count - 1)
-            }
-            (pieces[n].a, pieces[n].b, pieces[n].c, pieces[n].isOther) = (point(t.a, &corners), point(t.b, &corners), point(t.c, &corners), true)
-        }
     }
 
     /// The part of a polygon on the tile.
