@@ -7,7 +7,7 @@ those are walls for certain, and how far the app's land has to be put right: `ra
 So far round the big stations, `STATIONS`, not in the whole country: that would be some megabytes. `--box` makes any other part of it.
 
 Usage: python make-walls.py --cache folder [--out walls.bin] [--station name …] [--box e0 n0 e1 n1 …]       (numpy, scipy, shapely, imagecodecs; kilometres of LV95)
-       python make-walls.py --without Thun [--without …]       (takes the walls of a station out of the file there is; all the others stay as they are)
+       python make-walls.py --without Zug [--without …]       (takes the walls of a station out of the file there is; all the others stay as they are)
 """
 import argparse, collections, importlib.util, json, math, pathlib, pickle, struct, sys, time, urllib.request, zlib
 import numpy as np
@@ -285,9 +285,12 @@ class Place:
         count["joined"] += long(whole) - long(straight); count["joints"] += len(straight) - len(whole)
         out = []
         for r in whole:
-            s, tall, near = rail_walls.far(r["p"]), float(np.median(r["high"])), float(np.median(self.rail.query(r["p"])[0]))
+            s, tall, off = rail_walls.far(r["p"]), float(np.median(r["high"])), self.rail.query(r["p"])[0]
+            rough = float(np.median(np.interp(np.arange(min(4, s[-1] / 2), max(s[-1] - 4, s[-1] / 2 + 0.1), 0.5), s, r["rough"])))
+            # (a long one may run away from the track: so much of it as a wall is long at least has to be beside it)
+            near = float(np.sort(off)[min(len(off) - 1, int(2 * LONG))])
             isHard = (r["soft"] < 0.2).mean() > 0.8 and (r["crest"] < 0.4).mean() > 0.8
-            why = "short" if s[-1] < LONG else "ragged" if np.median(r["rough"]) > RAGGED[int(r["crest"].mean() > 0.3)] else "far from the track" if near > CLOSE else "low" if tall < (LOW if isHard and np.median(r["wide"]) <= SHARP else HIGH) else None
+            why = "short" if s[-1] < LONG else "ragged" if rough > RAGGED[int(r["crest"].mean() > 0.3)] else "far from the track" if near > CLOSE else "low" if tall < (LOW if isHard and np.median(r["wide"]) <= SHARP else HIGH) else None
             if why: count[why] += s[-1]; continue
             out.append(dict(rail_walls.thinned(r), p=r["p"], long=float(s[-1]), tall=tall, near=near, wide=float(np.median(r["wide"])), isHard=isHard, soft=float(r["soft"].mean()), crest=float(r["crest"].mean())))
         return out
