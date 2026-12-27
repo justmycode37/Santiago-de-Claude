@@ -1,3 +1,4 @@
 3b1e34d1f9ed088eaba58d1316bebc968b97fbed Search only, never to be merged: does the shader pack fit (07:39:58)
 07:41:57 pack, 0:      |1 | static let $fetchLimit  = TaskLocal(wrappedValue: TileFeed.largest)      |  |            `- note: static property declared here      +------------------------------------------------------------------   76 |     typealias Fetch = @concurrent @Sendable (URL) async throws -> (Data, Int)   77 |     /// A tile, or nil for "there is nothing". OK: 15/15 shader libraries ready for iphoneos and iphonesimulator (iOS 26.0, 0 stale). 
 ended, 0 (07:41:58)
+stopped
