@@ -13,8 +13,11 @@ LOWEST, SHORTEST, WATERSIDE, LANDSIDE = 0.45, 4.0, 6.0, 4.5
 # Metres: a bridge's end more than that below a wall's head goes through it.
 PASS = 0.4
 
-# How far the file may be off, metres: the water's level, the wall's height, and how far land and water are put right.
-ENOUGH = (0.06, 0.1, 0.8, 1.5)
+# Metres behind the edge: whether a wood begins there.
+BEHIND = 2.5
+
+# How far the file may be off, metres: from the painted line; the water's level, the wall's height, and how far land and water are put right.
+ASIDE, ENOUGH = 0.1, (0.1, 0.15, 1.2, 2.5)
 
 
 def stations(line, step=1.0):
@@ -127,7 +130,7 @@ def walls(land, wet, s, go, told=None, ends=None):
         # (one is higher than the other: it is a step, not a slope)
         high[b:c] = np.interp(np.arange(b, c), [b - 1, c], [h, g]) if isEven else np.where(np.arange(b, c) * 2 < b + c, h, g)
         foot[b:c] = min(foot[b - 1], foot[c]); head[b:c] = max(head[b - 1], head[c])
-    if told is not None: told.update(up=up, level=level, head=head, foot=foot, high=high, drop=drop, isStep=isStep, isLow=isLow, isWall=isWall, share=share, wide=wide, deep=deep)
+    if told is not None: told.update(steep=steep, up=up, level=level, head=head, foot=foot, high=high, drop=drop, isStep=isStep, isLow=isLow, isWall=isWall, share=share, wide=wide, deep=deep)
     # How far behind the edge the land is put right: to where it is as high as that, and some more.
     reach = np.minimum(np.minimum(running(AWAY[head], many(1), np.max) + 0.75, LANDSIDE), running(deep, many(1), np.min) / 2)
     reach = np.maximum(0.5, reach)
@@ -203,13 +206,13 @@ def along(line, land, wet, ends=()):
         value = np.column_stack([np.interp(t - s[turn], s[i], v[:, k]) for k in range(4)])
         keep = np.zeros(len(t), bool)
         keep[few(t, value, ENOUGH)] = True
-        keep[straight(place, 0.06)] = True
+        keep[straight(place, ASIDE)] = True
         # (two corners nearer than a hand are one)
         k = np.flatnonzero(keep)
         near = np.concatenate([[False], np.hypot(*np.diff(place[k], axis=0).T) < 0.15])
         near[-1] = False
         k = k[~near]
-        if len(k) > 1: out.append(dict(at=place[k], value=value[k], isClosed=isClosed, long=to - from_))
+        if len(k) > 1: out.append(dict(at=place[k], value=value[k], isClosed=isClosed, long=to - from_, behind=p[i] + go[i] * BEHIND, steep=float(np.median(told["steep"][i]))))
     return out, told
 
 

@@ -57,14 +57,14 @@ def rough(k):
 
 
 def shore(k):
-    """What a tile paints as water, its shores, and where houses stand."""
+    """What a tile paints as water, its shores, where houses stand, and what is wood."""
     d = store.vector(shore_lines.LEVEL, *k)
     water = shore_lines.painted(d, *k)
-    if water is None: return k, None, [], np.zeros((0, 2))
+    if water is None: return k, None, [], np.zeros((0, 2)), None
     fs, extent = shore_lines.layer(d, "building")
     p = [q for kind, rings, _ in fs if kind == 3 for r in rings for q in r]
     houses = np.column_stack(metres(*shore_lines.lonlat(shore_lines.LEVEL, *k, extent, p))) if p else np.zeros((0, 2))
-    return k, water, shore_lines.shores(water, *k), houses
+    return k, water, shore_lines.shores(water, *k), houses, shore_lines.woods(d, *k)
 
 
 def near_houses(line, tree):
@@ -93,28 +93,33 @@ def near_houses(line, tree):
     return out
 
 
-waters = {}
+waters, woods = {}, {}
 
 
-def begin(folder, water):
-    """In every process of its own: where the files are, and what is painted as water."""
+def begin(folder, water, wood):
+    """In every process of its own: where the files are, what is painted as water, and what is wood."""
     global store
     store = shore_lines.Store(folder)
     swiss_mesh.fetch = store.land
     waters.update(water)
+    woods.update(wood)
 
 
-def wet(q):
+def inside(areas, q):
+    """Which places lie in a tile's area."""
     lon, lat = degrees(q[:, 0], q[:, 1])
     n = 2 ** shore_lines.LEVEL
     x = np.floor((lon + 180) / 360 * n).astype(int)
     y = np.floor((1 - np.arcsinh(np.tan(np.radians(lat))) / np.pi) / 2 * n).astype(int)
     out = np.zeros(len(q), bool)
     for k in set(zip(x.tolist(), y.tolist())):
-        if waters.get(k) is not None:
+        if areas.get(k) is not None:
             i = (x == k[0]) & (y == k[1])
-            out[i] = contains_xy(waters[k], q[i, 0], q[i, 1])
+            out[i] = contains_xy(areas[k], q[i, 0], q[i, 1])
     return out
+
+
+def wet(q): return inside(waters, q)
 
 
 ends = []
@@ -134,6 +139,7 @@ def walls(line):
     all_, tree = ends[0]
     near = sorted({i for k in tree.query_ball_point(shore_walls.stations(line, 5.0)[0], 12) for i in k})
     found, told = shore_walls.along(line, lambda q: swiss_mesh.heights(q, FINE, 1), wet, all_[near])
+    for w in found: w["wood"] = float(inside(woods, w.pop("behind")).mean())
     # For the count: how high the water is painted up the land today, and how wide a dry strip lies before it.
     up, z = told["up"], shore_walls.ZERO
     ok = np.isfinite(told["level"]) & (np.abs(up[:, z:z + 12]).max(1) > 0)
@@ -155,13 +161,13 @@ def main():
     global store
     a = argparse.ArgumentParser()
     a.add_argument("--cache", required=True); a.add_argument("--out", default=OUT); a.add_argument("--some", type=float, default=1.0); a.add_argument("--workers", type=int, default=4)
-    a.add_argument("--box", type=float, nargs=4, default=COUNTRY)
+    a.add_argument("--box", type=float, nargs=4, default=COUNTRY); a.add_argument("--list", help="what each wall found is like, for whoever sets the limits")
     o, began = a.parse_args(), time.time()
     say = lambda *t: print(f"{time.time() - began:6.0f} s ", *t, flush=True)
     store = shore_lines.Store(o.cache)
     swiss_mesh.fetch = store.land
     # (a process that is begun as a copy of this one, after its threads, stands still on a Mac)
-    pool_of = lambda water={}: get_context("spawn").Pool(o.workers, begin, (o.cache, water))
+    pool_of = lambda water={}, wood={}: get_context("spawn").Pool(o.workers, begin, (o.cache, water, wood))
 
     def load(what, keys):
         with ThreadPoolExecutor(8) as pool: list(pool.map(lambda k: what(*k), keys))
@@ -178,8 +184,8 @@ def main():
     load(store.vector, [(shore_lines.LEVEL, *k) for k in some])
     lines, houses = [], []
     with pool_of() as pool:
-        for k, water, ls, h in pool.imap_unordered(shore, some, chunksize=4):
-            waters[k] = water
+        for k, water, ls, h, wood in pool.imap_unordered(shore, some, chunksize=4):
+            waters[k], woods[k] = water, wood
             lines += ls
             if len(h): houses.append(h)
     say(len(lines), "lines,", round(sum(np.hypot(*np.diff(l, axis=0).T).sum() for l in lines) / 1000), "km of shore")
@@ -194,11 +200,15 @@ def main():
     load(store.land, [(FINE, *k) for k in tiles])
     say("all there,", store.asked, "asked for")
     out, count = [], np.zeros(6)
-    with pool_of(waters) as pool:
+    with pool_of(waters, woods) as pool:
         for found, n in pool.imap(walls, parts, chunksize=8):
             out += found
             count += n
     say(f"{count[0] / 1000:.0f} km near houses, {count[1] / 1000:.0f} known; water painted more than 0.3 m up {count[2] / 1000:.0f} km, more than 0.8 m {count[3] / 1000:.0f}; a dry strip over 0.5 m {count[4] / 1000:.0f}")
+    if o.list:
+        near = lambda w: float(np.median(tree.query(w["at"])[0]))
+        rows = [(*np.ravel(degrees(*w["at"][len(w["at"]) // 2])), w["long"], np.median(w["value"][:, 1]), w["steep"], w["wood"], near(w), len(w["at"])) for w in out]
+        pathlib.Path(o.list).write_text("lon lat long high steep wood house points\n" + "".join(" ".join(f"{v:.5f}" for v in r) + "\n" for r in rows))
     whole, left = [], collections.Counter()
     for w in out:
         lon, lat = degrees(*w["at"].T)

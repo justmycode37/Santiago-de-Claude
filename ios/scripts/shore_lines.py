@@ -186,6 +186,22 @@ def bent(ring, metre, pins):
     return out
 
 
+def woods(data, x, y, z=LEVEL):
+    """What is wood on a tile, in LV95; None: nothing."""
+    features, extent = layer(data, "landcover")
+    some = []
+    for kind, rings, name in features:
+        if kind != 3 or name != "wood": continue
+        area = None
+        for r in rings:
+            if len(r) < 3: continue
+            way = sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(r, r[1:] + r[:1]))
+            e = Polygon(np.column_stack(metres(*lonlat(z, x, y, extent, r)))).buffer(0)
+            area = e if area is None else area.union(e) if way > 0 else area.difference(e)
+        if area is not None and not area.is_empty: some.append(area)
+    return unary_union(some) if some else None
+
+
 def painted(data, x, y, z=LEVEL):
     """What a tile paints as water, in LV95, also beyond the tile's edge as far as it knows it; None: nothing."""
     features, extent = layer(data, "water")

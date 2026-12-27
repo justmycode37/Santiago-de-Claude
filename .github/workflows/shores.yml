@@ -21,7 +21,7 @@ jobs:
       - shell: bash
         run: |
           mkdir -p ~/tiles ~/out && cd ~/out
-          python "$GITHUB_WORKSPACE/ios/scripts/make-shores.py" --cache ~/tiles --out ~/out/shores.bin 2>&1 | tee ~/out/log.txt
+          python "$GITHUB_WORKSPACE/ios/scripts/make-shores.py" --cache ~/tiles --out ~/out/shores.bin --list ~/out/walls.txt 2>&1 | tee ~/out/log.txt
           ls ~/tiles | wc -l; du -sm ~/tiles
       - uses: actions/cache/save@v4
         if: always()
