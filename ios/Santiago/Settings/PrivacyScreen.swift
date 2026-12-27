@@ -30,6 +30,7 @@ struct PrivacyScreen: View {
                 paragraph("Your reminders, and the journey you follow on the Lock Screen and in the Dynamic Island. This iPhone makes them itself, without a push service.")
                 paragraph("What widgets, Siri, Spotlight and the app’s icon show: the names of your places, the last stop you opened and its departures. A place you share with the app is used for 15 minutes, and deleted when you next open the app.")
                 paragraph("The camera’s picture and what AR and Scan read in it. Signs and displays are compared on this iPhone with the stops that come with the app.")
+                paragraph("How the map in 3D ran the last time, and what iOS notes when the app closes unexpectedly. Both are in Settings, and leave this iPhone only if you copy or share them.")
             } header: { Text("Stays on this iPhone") } footer: { Text("Deleting the app removes all of it.") }
             Section {
                 paragraph("Journeys, walks, search and live vehicles come from our own server, \(PrivacyNotice.server). It is reached through Cloudflare, which carries the requests. The server gets:")

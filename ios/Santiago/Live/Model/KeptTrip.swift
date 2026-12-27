@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// The followed journey as it is kept on the device, for when iOS (or the traveller) ends the app on the way: it is offered again, and its
 /// alarms stay until they have answered.
@@ -23,18 +24,49 @@ nonisolated struct KeptTrip: Codable, Sendable, Equatable {
     }
     /// What is there, with all that was still to be written.
     init?(_ defaults: UserDefaults) {
-        guard let data = Self.line.sync(execute: { defaults.data(forKey: Self.key) }), let k = try? JSONDecoder().decode(KeptTrip.self, from: data) else { return nil }
+        Self.line.sync {}
+        let id = ObjectIdentifier(defaults)
+        guard let data = Self.made.withLock({ $0[id]?.data }) ?? defaults.data(forKey: Self.key), let k = try? JSONDecoder().decode(KeptTrip.self, from: data) else { return nil }
         self = k
     }
     func keep(_ defaults: UserDefaults) { Self.keep(defaults) { self } }
-    /// Makes and writes it away from the main thread: with a long journey that takes some milliseconds, and it happens all along the way.
+    /// Makes it away from the main thread: with a long journey that takes some milliseconds, and it happens all along the way.
+    ///
+    /// Written it is on the main thread, always. `UserDefaults` tells SwiftUI of each change there and then (`@AppStorage`), and SwiftUI waits for its own lock,
+    /// which the main thread holds while the app goes to the background. `settle` waited there for this line: neither ever went on, and iOS ended the app.
     static func keep(_ defaults: UserDefaults, _ make: @escaping @Sendable () -> KeptTrip) {
-        nonisolated(unsafe) let defaults = defaults // (safe from any thread, only not marked so)
-        line.async { defaults.set(try? JSONEncoder().encode(make()), forKey: key) }
+        let m = Made(defaults: defaults, data: nil)
+        line.async {
+            let data = try? JSONEncoder().encode(make())
+            made.withLock { $0[ObjectIdentifier(m.defaults)] = Made(defaults: m.defaults, data: data) }
+            DispatchQueue.main.async { write() }
+        }
     }
-    static func forget(_ defaults: UserDefaults) { line.sync { defaults.removeObject(forKey: key) } }
-    /// Waits until all is written: the app may be ended from now on.
-    static func settle() { line.sync {} }
-    /// One after the other, in the order it was asked for.
+    @MainActor static func forget(_ defaults: UserDefaults) {
+        line.sync {}
+        let id = ObjectIdentifier(defaults)
+        made.withLock { $0[id] = nil }
+        defaults.removeObject(forKey: key)
+    }
+    /// Waits until all is made, and writes it: the app may be ended from now on.
+    @MainActor static func settle() {
+        line.sync {}
+        write()
+    }
+    @MainActor private static func write() {
+        let all = made.withLock { m in
+            defer { m = [:] }
+            return m
+        }
+        for m in all.values { m.defaults.set(m.data, forKey: key) } // (not within the lock: whoever hears of it may ask for it)
+    }
+
+    /// One after the other, in the order it was asked for. The main thread waits for it, so nothing on it may wait for the main thread or tell anybody anything.
     private static let line = DispatchQueue(label: "santiago.kept-trip", qos: .userInitiated)
+    /// The last one made for each place it is kept in, until it is written.
+    private static let made = OSAllocatedUnfairLock(initialState: [ObjectIdentifier: Made]())
+    private struct Made: @unchecked Sendable { // (`UserDefaults` is safe from any thread, only not marked so)
+        let defaults: UserDefaults
+        let data: Data?
+    }
 }
