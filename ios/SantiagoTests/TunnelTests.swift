@@ -18,6 +18,8 @@ struct TunnelTests {
     }
     struct Hole {
         var kind: UInt8 = 8, wide = 5.4, high = 5.9, deep = 1.0, earth = 0.0, tracks = [0.0], before = SIMD3(0.0, -8, 0), line = [SIMD3(0.0, 0, 0), SIMD3(0, 20, 0.2), SIMD3(1, 36, 0.4)]
+        /// Metres its ceiling is lower over each of these than at the front; none: nowhere.
+        var lower: [Double] = []
     }
     /// A gallery along the way to the north, open to the left.
     struct Roof {
@@ -43,7 +45,7 @@ struct TunnelTests {
         all += [wings.flatMap { $0[0..<4].flatMap { fold(cm($0)) } }, wings.flatMap { $0[4..<6].flatMap { fold(cm($0)) } }]
         all += [holes.flatMap { number(Int($0.kind)) }, holes.flatMap { number(cm($0.wide)) }, holes.flatMap { number(cm($0.high)) }, holes.flatMap { number(Int($0.deep * 10)) }, holes.flatMap { number(Int($0.earth * 10)) }, holes.flatMap { number($0.tracks.count | $0.line.count << 3) }]
         all += [holes.flatMap { fold(cm($0.before.x)) + fold(cm($0.before.y)) }, holes.flatMap { fold(cm($0.before.z)) }, holes.flatMap { $0.tracks.flatMap { fold(cm($0)) } }]
-        all += [lines.flatMap { fold(cm($0.x)) + fold(cm($0.y)) }, lines.flatMap { fold(cm($0.z)) }]
+        all += [lines.flatMap { fold(cm($0.x)) + fold(cm($0.y)) }, lines.flatMap { fold(cm($0.z)) }, holes.flatMap { h in h.line.indices.flatMap { number(cm($0 < h.lower.count ? h.lower[$0] : 0)) } }]
         all += [steps(roofs.map { Int(($0.lon * 4e6).rounded()) }), steps(roofs.map { Int(($0.lat * 4e6).rounded()) }), steps(roofs.map { cm($0.sea) })]
         all += [roofs.flatMap { number($0.kind) }, roofs.flatMap { number(cm($0.high)) }, roofs.flatMap { number($0.ways.count | $0.corners.count << 3) }, roofs.flatMap { $0.ways.flatMap { fold(cm($0)) } }]
         /// Each number of a corner from the same of the one before.
@@ -151,7 +153,7 @@ struct TunnelTests {
         func isRead(_ change: (inout Front) -> Void) throws -> Bool { var f = Front(); change(&f); return TunnelFile(try Self.file([f])) != nil }
         #expect(try isRead { _ in })
         for change: (inout Front) -> Void in [{ $0.lat = 40 }, { $0.lon = 20 }, { $0.sea = 9000 }, { $0.turn = 400 }, { $0.top = 0.1 }, { $0.side = 90 }, { $0.fill = 70 }, { $0.parts = 1 }, { $0.parts = 9 }, { $0.holes[0].kind = 7 }, { $0.holes[0].kind = 6 | 128 },
-            { $0.holes[0].wide = 0.2 }, { $0.holes[0].high = 40 }, { $0.holes[0].deep = 300 }, { $0.holes[0].earth = 50 }, { $0.holes[0].line = [.zero] }, { $0.holes[0].line = [.zero, .zero] }, { $0.holes[0].line = [.zero, SIMD3(0, 20, 0), .zero] }, { $0.holes[0].line[2] = SIMD3(1, 5, 0) }, { $0.holes[0].before.y = -400 }, { $0.wings[0][3] = -300 }, { $0.holes[0].line[1].y = 500 }, { $0.holes[0].tracks = [80] }, { $0.wings[0] = [0, 0, 0, 0, 1, 1] }] {
+            { $0.holes[0].wide = 0.2 }, { $0.holes[0].high = 40 }, { $0.holes[0].deep = 300 }, { $0.holes[0].earth = 50 }, { $0.holes[0].lower = [0, 4.7] }, { $0.holes[0].line = [.zero] }, { $0.holes[0].line = [.zero, .zero] }, { $0.holes[0].line = [.zero, SIMD3(0, 20, 0), .zero] }, { $0.holes[0].line[2] = SIMD3(1, 5, 0) }, { $0.holes[0].before.y = -400 }, { $0.wings[0][3] = -300 }, { $0.holes[0].line[1].y = 500 }, { $0.holes[0].tracks = [80] }, { $0.wings[0] = [0, 0, 0, 0, 1, 1] }] {
             #expect(try !isRead(change))
         }
     }
@@ -1183,6 +1185,22 @@ struct TunnelTests {
             if v[0].tone == TunnelFile.Way.rail.rawValue | TunnelMesh.inside, v[0].high > 0 { #expect(v.allSatisfy { abs(Int($0.beside)) <= Int($0.edge) }) }
         }
         #expect(day == 4 && dusk > 40, "\(day), \(dusk)")
+    }
+
+    /// The land over a tube is measured and the tube's height is a usual one: where that land is lower the ceiling comes down below it. So whoever looks in sees it, the land stays as it is, and only what is lower than that is raised.
+    @Test func theCeilingComesDownWithTheLand() throws {
+        let index = TunnelIndex(try #require(TunnelFile(try Self.file([Front(side: 7, wings: [], holes: [Hole(kind: 2, wide: 10, high: 5.6, earth: 36, tracks: [], lower: [0, 1.5, 2.1])])])))), f = index.file.fronts[0], own = LocalFrame(f.place)
+        #expect(index.file.lower == [0, 1.5, 2.1])
+        let lining = index.cells.keys.flatMap { triangles(TunnelMesh(index, $0), round: f.place) }.filter { $0.v[0].tone & 15 == TunnelMesh.lining }.flatMap(\.p)
+        for (y, top) in [(0.0, 705.6), (20, 704.3), (36, 703.9)] { #expect(abs((lining.filter { abs($0.y - y) < 0.6 }.map(\.z).max() ?? 0) - top) < 0.06, "\(y)") }
+        let room = 60 * own.metre, over = index.changes(in: MercatorRect(west: own.x - room, north: own.y - room, east: own.x + room, south: own.y + room), level: 17).cuts.filter { $0.least != nil }
+        /// The land in the middle of the tube, so far in, when it was so high.
+        func land(_ y: Double, _ was: Double) -> Double {
+            let p = SIMD2(own.x, own.y - y * own.metre)
+            return over.filter { c in let all = c.inner.map { (own.y - $0.y) / own.metre }; return all.min()! < y && all.max()! > y }.reduce(was) { $1.height($0, p) }
+        }
+        #expect(abs(land(20, 700) - 704.7) < 0.05 && abs(land(10, 700) - 705.35) < 0.05 && abs(land(34, 700) - 704.35) < 0.05)
+        #expect(land(20, 704.9) == 704.9 && land(10, 705.5) == 705.5 && land(34, 704.5) == 704.5)
     }
 
     /// Beside a way that goes in lower the land is as low as that, and the wall goes down as far, on that side only. And over a tube the wall ends above its ceiling.
