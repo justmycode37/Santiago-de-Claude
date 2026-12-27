@@ -1,11 +1,11 @@
-145 and 321 views, 144 compared
-{'not at rest 0': 0, 'not at rest 1': 0, 'views': 144, 'land': 6480, 'cells': 629, 'houses': 5479, 'stops': 897, 'stops in the picture': 943, 'stops version 14 lacks itself': 46, 'stations': 2719, 'landmarks': 2617, 'beams': 0, 'masts': 6963, 'bridges': 527, 'spans': 960562, 'mouths': 90, 'groves': 593, 'trees': 7737460, 'names': 915, 'steps': 119, 'stoppieces': 205}
-until at rest: median 2523 ms, 9 of 10 within 3466 ms
-until at rest: median 2462 ms, 9 of 10 within 3974 ms
-houses reach out of their cell: median 12 m, 95 of 100 43 m, 99 of 100 92 m, most [(153, '11/630/1168'), (487, '9/75/243'), (605, '9/402/371'), (623, '9/402/373'), (1189, '9/108/210'), (1771, '9/19/126')] 1963 cells; highest box 331.0
+162 and 339 views, 161 compared
+{'not at rest 0': 0, 'not at rest 1': 0, 'views': 161, 'land': 7245, 'cells': 726, 'houses': 6081, 'stops': 1035, 'stops in the picture': 1083, 'stops version 14 lacks itself': 48, 'stations': 3019, 'landmarks': 2900, 'beams': 0, 'masts': 7853, 'bridges': 594, 'spans': 1070716, 'mouths': 100, 'groves': 682, 'trees': 8810416, 'names': 1058, 'steps': 137, 'stoppieces': 233}
+until at rest: median 2510 ms, 9 of 10 within 3466 ms
+until at rest: median 2462 ms, 9 of 10 within 3685 ms
+houses reach out of their cell: median 12 m, 95 of 100 43 m, 99 of 100 90 m, most [(153, '11/630/1168'), (487, '9/75/243'), (605, '9/402/371'), (623, '9/402/373'), (1189, '9/108/210'), (1771, '9/19/126')] 2088 cells; highest box 331.0
 
 
-fewer bridges: 12 in 12 views
+fewer bridges: 15 in 15 views
     shot-Zurich-Bahnhofplatz,47.37749,8.542071,20.0,45.0,180.0 3.0 2.0
     shot-Basel-Barfuesserplatz,47.555496,7.586941,20.0,45.0,0.0 4.0 2.0
     Lugano,46.0055,8.9469,18.0,60.0,0.0 4.0 3.0
@@ -18,13 +18,19 @@ fewer bridges: 12 in 12 views
     Chur,46.8532,9.5295,20.0,45.0,330.0 3.0 2.0
     Bellevue,47.367,8.5451,17.0,20.0,60.0 8.0 6.0
     StGallen,47.4251,9.3767,17.0,60.0,240.0 5.0 4.0
+    Lugano,46.0055,8.9469,18.0,60.0,180.0 5.0 4.0
+    Bellevue,47.367,8.5451,17.0,60.0,240.0 13.0 7.0
 
-fewer ground pages: 5 in 5 views
+fewer ground pages: 6 in 6 views
     Lugano,46.0055,8.9469,18.0,60.0,0.0 14.0 12.0
     Neuchatel,46.9897,6.929,18.0,45.0,120.0 16.0 15.0
     Montreux,46.4355,6.9106,19.0,60.0,270.0 20.0 18.0
     Biel,47.1328,7.243,17.0,20.0,270.0 8.0 7.0
     Chur,46.8532,9.5295,20.0,45.0,330.0 12.0 11.0
+    Lauterbrunnen,46.5935,7.9091,17.0,60.0,210.0 18.0 17.0
+
+fewer groves: 1 in 1 views
+    Winterthur,47.5001,8.724,17.0,45.0,0.0 8.0 7.0
 
 fewer mouths: 5 in 5 views
     Interlaken,46.6826,7.8517,17.0,20.0,300.0 1.0 0.0
@@ -33,7 +39,7 @@ fewer mouths: 5 in 5 views
     Interlaken,46.6826,7.8517,17.0,60.0,120.0 1.0 0.0
     StGallen,47.4251,9.3767,17.0,20.0,60.0 1.0 0.0
 
-fewer spans: 55 in 55 views
+fewer spans: 64 in 64 views
     shot-Zurich-Bahnhofplatz,47.37749,8.542071,20.0,45.0,180.0 13808.0 12782.0
     shot-Geneve-Bel-Air,46.204126,6.14053,20.0,45.0,270.0 12124.0 11664.0
     shot-Neuchatel-Pury,46.990149,6.928693,20.0,45.0,180.0 1452.0 1366.0
@@ -52,11 +58,17 @@ fewer spans: 55 in 55 views
 fewer steps: 1 in 1 views
     StGallen,47.4251,9.3767,17.0,60.0,240.0 3.0 2.0
 
+fewer trees: 1 in 1 views
+    Winterthur,47.5001,8.724,17.0,45.0,0.0 62988.0 52380.0
+
+ground pages lacking: 1 in 1 views
+    Winterthur,47.5001,8.724,17.0,45.0,0.0 0.0 2.0
+
 houses' cell gone: 2 in 2 views
     Montreux,46.4355,6.9106,17.0,60.0,150.0 9/108/212 17 1036
     Geneve,46.2044,6.1421,17.0,60.0,150.0 9/21/124 4 1118
 
-land coarser: 84 in 18 views
+land coarser: 134 in 22 views
     Luzern,47.051514,8.310127,17.0,20.0,0.0 1,3 18.0 17.0 557
     Luzern,47.051514,8.310127,17.0,20.0,0.0 2,3 18.0 17.0 555
     Luzern,47.051514,8.310127,17.0,20.0,0.0 3,3 18.0 17.0 557
@@ -72,7 +84,7 @@ land coarser: 84 in 18 views
     Lugano,46.0055,8.9469,17.0,45.0,300.0 2,3 18.0 17.0 595
     Lugano,46.0055,8.9469,17.0,45.0,300.0 3,3 18.0 17.0 597
 
-land higher or lower: 9 in 8 views
+land higher or lower: 11 in 10 views
     Lugano,46.0055,8.9469,18.0,60.0,0.0 4,4 311.8 314.6 321
     Zermatt,46.024,7.7486,18.0,60.0,330.0 2,2 1612.5 1610.2 363
     Lugano,46.0055,8.9469,19.0,45.0,60.0 1,0 300.7 303.9 292
@@ -82,8 +94,10 @@ land higher or lower: 9 in 8 views
     Bern,46.9479,7.444,17.0,60.0,270.0 4,0 550.6 548.6 1297
     Fribourg,46.8065,7.1519,17.0,60.0,120.0 4,7 654.4 651.7 362
     Fribourg,46.8065,7.1519,19.0,45.0,150.0 0,0 635.0 626.4 215
+    Lauterbrunnen,46.5935,7.9091,17.0,60.0,210.0 4,8 786.6 785.1 361
+    Interlaken,46.6826,7.8517,17.0,45.0,210.0 1,1 563.0 561.1 742
 
-landmark gone: 8 in 8 views
+landmark gone: 9 in 9 views
     shot-Bern-Bahnhof,46.947395,7.441207,20.0,45.0,90.0 landmark ID_DEE0E08F-2E98-49AF-BBEE-2EE07DBF47B0ID_813F4504-7D99-4F57-A871-718E3631CCB0ID_942D2AD2-A808-4489-A0DC-FBC7EB414D3AID_00846752-146A-4990-9EBF-A32619EE70BAID_B49CA6C3-DBE6-4613-B1F6-D27128A8F692
     Bern,46.9479,7.444,18.0,45.0,150.0 landmark ID_DEE0E08F-2E98-49AF-BBEE-2EE07DBF47B0ID_813F4504-7D99-4F57-A871-718E3631CCB0ID_942D2AD2-A808-4489-A0DC-FBC7EB414D3AID_00846752-146A-4990-9EBF-A32619EE70BAID_B49CA6C3-DBE6-4613-B1F6-D27128A8F692
     Bern,46.9479,7.444,20.0,20.0,180.0 landmark ID_DEE0E08F-2E98-49AF-BBEE-2EE07DBF47B0ID_813F4504-7D99-4F57-A871-718E3631CCB0ID_942D2AD2-A808-4489-A0DC-FBC7EB414D3AID_00846752-146A-4990-9EBF-A32619EE70BAID_B49CA6C3-DBE6-4613-B1F6-D27128A8F692
@@ -92,7 +106,9 @@ landmark gone: 8 in 8 views
     Bern,46.9479,7.444,20.0,60.0,0.0 landmark ID_DEE0E08F-2E98-49AF-BBEE-2EE07DBF47B0ID_813F4504-7D99-4F57-A871-718E3631CCB0ID_942D2AD2-A808-4489-A0DC-FBC7EB414D3AID_00846752-146A-4990-9EBF-A32619EE70BAID_B49CA6C3-DBE6-4613-B1F6-D27128A8F692
     Bern,46.9479,7.444,17.0,60.0,270.0 landmark ID_DEE0E08F-2E98-49AF-BBEE-2EE07DBF47B0ID_813F4504-7D99-4F57-A871-718E3631CCB0ID_942D2AD2-A808-4489-A0DC-FBC7EB414D3AID_00846752-146A-4990-9EBF-A32619EE70BAID_B49CA6C3-DBE6-4613-B1F6-D27128A8F692
     Bern,46.9479,7.444,19.0,60.0,30.0 landmark ID_DEE0E08F-2E98-49AF-BBEE-2EE07DBF47B0ID_813F4504-7D99-4F57-A871-718E3631CCB0ID_942D2AD2-A808-4489-A0DC-FBC7EB414D3AID_00846752-146A-4990-9EBF-A32619EE70BAID_B49CA6C3-DBE6-4613-B1F6-D27128A8F692
+    Bern,46.9479,7.444,18.0,45.0,330.0 landmark ID_DEE0E08F-2E98-49AF-BBEE-2EE07DBF47B0ID_813F4504-7D99-4F57-A871-718E3631CCB0ID_942D2AD2-A808-4489-A0DC-FBC7EB414D3AID_00846752-146A-4990-9EBF-A32619EE70BAID_B49CA6C3-DBE6-4613-B1F6-D27128A8F692
 
-stops in the picture and not there: 2 in 2 views
+stops in the picture and not there: 3 in 3 views
     StGallen,47.4251,9.3767,17.0,60.0,240.0 13038 24 0
     Biel,47.1328,7.243,17.0,60.0,90.0 3296 4 0
+    Bellevue,47.367,8.5451,17.0,60.0,240.0 9161 2 0
