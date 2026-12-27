@@ -182,7 +182,7 @@ struct SettingsScreen: View {
             }
             SettingToggle(title: "Remember searches", symbol: "clock.arrow.circlepath", isOn: s.searchHistory)
             if search.history.count > 0 {
-                Button("Clear search history", role: .destructive) { confirmClearHistory = true }
+                Button("Clear search history", role: .destructive) { confirmClearHistory = true }.foregroundStyle(Palette.alert)
                     .confirmationDialog(Text("Clear your recent and frequent searches on this device? Your saved places and journeys stay."),
                                         isPresented: $confirmClearHistory, titleVisibility: .visible) {
                         Button("Clear search history", role: .destructive) {
@@ -254,11 +254,12 @@ struct SettingsScreen: View {
 
     private func displaySection(_ s: Binding<Settings>) -> some View {
         Section {
-            Picker(selection: Binding(get: { s.wrappedValue.appearance }, set: { Haptics.play(.select); s.wrappedValue.appearance = $0 })) {
+            let look = s.wrappedValue.appearance
+            ChoicePicker(selection: Binding(get: { look }, set: { Haptics.play(.select); s.wrappedValue.appearance = $0 }), chosen: Text(look == "light" ? "Off" : look == "dark" ? "On" : "Like your device")) {
                 Text("Like your device").tag("system")
                 Text("Off").tag("light")
                 Text("On").tag("dark")
-            } label: { SettingLabel(title: "Dark mode", symbol: "circle.lefthalf.filled") }
+            } title: { SettingLabel(title: "Dark mode", symbol: "circle.lefthalf.filled") }
             SettingToggle(title: "Live vehicles",
                           note: s.wrappedValue.devOptions ? "Show nearby vehicles when zoomed in. Positions use stop times, not GPS." : nil,
                           symbol: "bus", isOn: s.liveVehicles)
@@ -298,7 +299,7 @@ struct SettingsScreen: View {
 
     private var resetSection: some View {
         Section {
-            Button("Reset all settings", role: .destructive) { confirmReset = true }
+            Button("Reset all settings", role: .destructive) { confirmReset = true }.foregroundStyle(Palette.alert)
                 .confirmationDialog(Text("Reset all settings? Your saved places, journeys and search history stay."), isPresented: $confirmReset,
                                     titleVisibility: .visible) {
                     Button("Reset all settings", role: .destructive, action: reset)

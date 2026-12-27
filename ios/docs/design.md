@@ -78,7 +78,13 @@ lighter) in turn. `PaletteTests` computes that accent, red, orange and small pri
 - What cannot be tapped stands on no disc and in no ring, also at the head of a card: a place's kind is a small symbol in the grey line. The star
   is for saving only, never the sign of a kind of place (sights have binoculars).
 - None where the words are enough, and never two beside each other. A line's badge has its number only.
-- In front of a row's words: `rowSymbol()` (`Design/Controls.swift`). Its column grows with the letters; at the accessibility sizes it goes and the words have the row.
+- In front of a row's words: `rowSymbol()` (`Design/Controls.swift`). Its column grows with the letters; at the accessibility sizes it goes and the words have the row (so do the icons of the search, `SearchIconView`). No row gives its symbol a
+  width of its own: `RowTests` looks for one.
+- A line of parts ("Bus 107 · Bay T") that may need more than one line is a `PartsText`: no dot is left hanging at the end of a line, and what is short at the end of a part stays with the word before
+  it (`LineOrder.kept`).
+- What has to be there whole is a `wholeText()`: with hyphens the system measures a text otherwise than it draws it, and ends it in "…".
+- A choice with a value beside its name is a `ChoicePicker`: at the accessibility sizes the value stands under the name, in full.
+- A badge in a line's colour has an outline where that is the page's, and with Increase Contrast wherever it stands out less than 3 : 1 (`BadgeEdge`).
 
 ## Glass
 

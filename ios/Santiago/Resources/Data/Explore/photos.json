@@ -97,7 +97,7 @@
      "en": "Up at the top, with nothing but peaks around",
      "de": "Ganz oben stehen, ringsum nur Gipfel",
      "fr": "Tout en haut, avec des sommets à perte de vue",
-     "it": "Lassù in cima, con solo vette tutt'intorno"
+     "it": "Lassù in cima, con solo vette tutt’intorno"
     },
     "bundled": true
    },
@@ -116,7 +116,7 @@
     "line": {
      "en": "One more bend, and the valley opens up",
      "de": "Noch eine Kurve, und das Tal liegt offen da",
-     "fr": "Encore un virage, et la vallée s'ouvre",
+     "fr": "Encore un virage, et la vallée s’ouvre",
      "it": "Ancora una curva, e la valle si apre"
     },
     "season": "summer",
@@ -183,8 +183,8 @@
     "line": {
      "en": "Out on the water, with the breeze in your face",
      "de": "Hinaus aufs Wasser, den Wind im Gesicht",
-     "fr": "Au fil de l'eau, le vent dans les cheveux",
-     "it": "In barca sull'acqua, con il vento in faccia"
+     "fr": "Au fil de l’eau, le vent dans les cheveux",
+     "it": "In barca sull’acqua, con il vento in faccia"
     },
     "season": "summer",
     "bundled": true
@@ -221,7 +221,7 @@
     "line": {
      "en": "Lights up, music on, and everyone sings along",
      "de": "Licht an, Musik ab, und alle singen mit",
-     "fr": "Les lumières s'allument et tout le monde chante",
+     "fr": "Les lumières s’allument et tout le monde chante",
      "it": "Si accendono le luci e tutti cantano insieme"
     },
     "bundled": true
@@ -241,7 +241,7 @@
     "line": {
      "en": "An evening you will still hum on the way home",
      "de": "Ein Abend, der auf dem Heimweg weiterklingt",
-     "fr": "Une soirée que l'on fredonne encore au retour",
+     "fr": "Une soirée que l’on fredonne encore au retour",
      "it": "Una serata da canticchiare anche al ritorno"
     },
     "bundled": true
@@ -372,7 +372,7 @@
     "en": "Medieval castle on its own island in Lake Geneva",
     "de": "Mittelalterliche Burg auf einer Insel im Genfersee",
     "fr": "Château médiéval sur son île du lac Léman",
-    "it": "Castello medievale su un'isola del lago Lemano"
+    "it": "Castello medievale su un’isola del lago Lemano"
    },
    "bundled": true
   },
@@ -391,7 +391,7 @@
    "line": {
     "en": "Medieval hilltop town that gave the cheese its name",
     "de": "Mittelalterstadt auf dem Hügel, Namensgeberin des Käses",
-    "fr": "Cité médiévale sur sa colline, berceau d'un fromage",
+    "fr": "Cité médiévale sur sa colline, berceau d’un fromage",
     "it": "Borgo medievale sul colle che ha dato nome al formaggio"
    },
    "season": "summer",
@@ -413,8 +413,8 @@
     "line": {
      "en": "Over the Lauberhorn to the pass below the Eiger",
      "de": "Über das Lauberhorn zum Pass am Fuss des Eigers",
-     "fr": "Par le Lauberhorn jusqu'au col au pied de l'Eiger",
-     "it": "Dal Lauberhorn al passo ai piedi dell'Eiger"
+     "fr": "Par le Lauberhorn jusqu’au col au pied de l’Eiger",
+     "it": "Dal Lauberhorn al passo ai piedi dell’Eiger"
     },
     "season": "winter",
     "bundled": true
@@ -434,8 +434,8 @@
     "line": {
      "en": "Over the Lauberhorn to the pass below the Eiger",
      "de": "Über das Lauberhorn zum Pass am Fuss des Eigers",
-     "fr": "Par le Lauberhorn jusqu'au col au pied de l'Eiger",
-     "it": "Dal Lauberhorn al passo ai piedi dell'Eiger"
+     "fr": "Par le Lauberhorn jusqu’au col au pied de l’Eiger",
+     "it": "Dal Lauberhorn al passo ai piedi dell’Eiger"
     },
     "season": "summer",
     "bundled": false,
@@ -460,8 +460,8 @@
    "line": {
     "en": "Over the Hohtürli and down to Lake Oeschinen",
     "de": "Über das Hohtürli hinunter zum Oeschinensee",
-    "fr": "Par le Hohtürli, puis descente au lac d'Oeschinen",
-    "it": "Oltre l'Hohtürli e giù fino al lago di Oeschinen"
+    "fr": "Par le Hohtürli, puis descente au lac d’Oeschinen",
+    "it": "Oltre l’Hohtürli e giù fino al lago di Oeschinen"
    },
    "season": "summer",
    "bundled": true
@@ -481,7 +481,7 @@
    "line": {
     "en": "Five lakes, and the Matterhorn mirrored in three",
     "de": "Fünf Seen, in dreien spiegelt sich das Matterhorn",
-    "fr": "Cinq lacs, et le Cervin se reflète dans trois d'entre eux",
+    "fr": "Cinq lacs, et le Cervin se reflète dans trois d’entre eux",
     "it": "Cinque laghi, e in tre si specchia il Cervino"
    },
    "season": "summer",
@@ -502,8 +502,8 @@
    "line": {
     "en": "All around the most powerful waterfall in Europe",
     "de": "Rund um den mächtigsten Wasserfall Europas",
-    "fr": "Autour de la plus puissante chute d'eau d'Europe",
-    "it": "Intorno alla cascata più potente d'Europa"
+    "fr": "Autour de la plus puissante chute d’eau d’Europe",
+    "it": "Intorno alla cascata più potente d’Europa"
    },
    "bundled": true
   },
@@ -522,8 +522,8 @@
    "line": {
     "en": "Along emerald water to the old double-arched bridge",
     "de": "Dem smaragdgrünen Fluss entlang zur Doppelbogenbrücke",
-    "fr": "Le long d'une eau émeraude jusqu'au pont à deux arches",
-    "it": "Lungo l'acqua color smeraldo fino al ponte a due arcate"
+    "fr": "Le long d’une eau émeraude jusqu’au pont à deux arches",
+    "it": "Lungo l’acqua color smeraldo fino al ponte a due arcate"
    },
    "season": "summer",
    "bundled": false,
@@ -588,8 +588,8 @@
    "line": {
     "en": "Skiing at the foot of the Eiger, around Kleine Scheidegg",
     "de": "Skifahren am Fuss des Eigers, rund um die Kleine Scheidegg",
-    "fr": "À skis au pied de l'Eiger, autour de la Kleine Scheidegg",
-    "it": "Sugli sci ai piedi dell'Eiger, attorno a Kleine Scheidegg"
+    "fr": "À skis au pied de l’Eiger, autour de la Kleine Scheidegg",
+    "it": "Sugli sci ai piedi dell’Eiger, attorno a Kleine Scheidegg"
    },
    "season": "winter",
    "bundled": true
@@ -609,7 +609,7 @@
    "line": {
     "en": "Car-free village facing Eiger, Mönch and Jungfrau",
     "de": "Autofreies Dorf vor Eiger, Mönch und Jungfrau",
-    "fr": "Village sans voitures face à l'Eiger et à la Jungfrau",
+    "fr": "Village sans voitures face à l’Eiger et à la Jungfrau",
     "it": "Villaggio senza auto di fronte a Eiger e Jungfrau"
    },
    "season": "summer",
@@ -693,7 +693,7 @@
     "line": {
      "en": "A view into six countries from 2,502 metres",
      "de": "Blick in sechs Länder auf 2502 Metern",
-     "fr": "Vue sur six pays à 2502 mètres d'altitude",
+     "fr": "Vue sur six pays à 2502 mètres d’altitude",
      "it": "Vista su sei Paesi da 2502 metri"
     },
     "season": "winter",
@@ -718,7 +718,7 @@
     "line": {
      "en": "A view into six countries from 2,502 metres",
      "de": "Blick in sechs Länder auf 2502 Metern",
-     "fr": "Vue sur six pays à 2502 mètres d'altitude",
+     "fr": "Vue sur six pays à 2502 mètres d’altitude",
      "it": "Vista su sei Paesi da 2502 metri"
     },
     "season": "summer",
@@ -795,8 +795,8 @@
     "line": {
      "en": "Medieval covered bridge and Water Tower on the Reuss",
      "de": "Mittelalterliche Holzbrücke und Wasserturm in der Reuss",
-     "fr": "Pont couvert médiéval et tour de l'eau sur la Reuss",
-     "it": "Ponte coperto medievale e torre dell'acqua sulla Reuss"
+     "fr": "Pont couvert médiéval et tour de l’eau sur la Reuss",
+     "it": "Ponte coperto medievale e torre dell’acqua sulla Reuss"
     },
     "season": "winter",
     "bundled": false,
@@ -820,8 +820,8 @@
     "line": {
      "en": "Medieval covered bridge and Water Tower on the Reuss",
      "de": "Mittelalterliche Holzbrücke und Wasserturm in der Reuss",
-     "fr": "Pont couvert médiéval et tour de l'eau sur la Reuss",
-     "it": "Ponte coperto medievale e torre dell'acqua sulla Reuss"
+     "fr": "Pont couvert médiéval et tour de l’eau sur la Reuss",
+     "it": "Ponte coperto medievale e torre dell’acqua sulla Reuss"
     },
     "season": "summer",
     "bundled": false,
@@ -919,7 +919,7 @@
    "line": {
     "en": "Pistes up to 2,112 metres, facing the high peaks",
     "de": "Pisten bis auf 2112 Meter, vor den hohen Gipfeln",
-    "fr": "Des pistes jusqu'à 2112 mètres, face aux sommets",
+    "fr": "Des pistes jusqu’à 2112 mètres, face aux sommets",
     "it": "Piste fino a 2112 metri, di fronte alle vette"
    },
    "bundled": false,
@@ -943,8 +943,8 @@
    "line": {
     "en": "Winter up to 3,238 metres, in Central Switzerland",
     "de": "Winter bis auf 3238 Meter, mitten in der Zentralschweiz",
-    "fr": "L'hiver jusqu'à 3238 mètres, en Suisse centrale",
-    "it": "L'inverno fino a 3238 metri, nella Svizzera centrale"
+    "fr": "L’hiver jusqu’à 3238 mètres, en Suisse centrale",
+    "it": "L’inverno fino a 3238 metri, nella Svizzera centrale"
    },
    "bundled": false,
    "size": [
@@ -1009,7 +1009,7 @@
    ],
    "tone": "#a4927e",
    "line": {
-    "en": "Lucerne's own mountain, 2,128 metres high",
+    "en": "Lucerne’s own mountain, 2,128 metres high",
     "de": "Der Hausberg von Luzern, 2128 Meter hoch",
     "fr": "La montagne de Lucerne, à 2128 mètres",
     "it": "La montagna di Lucerna, alta 2128 metri"
@@ -1035,7 +1035,7 @@
    "line": {
     "en": "Vineyards and water at the foot of the Jura",
     "de": "Reben und Wasser am Fuss des Juras",
-    "fr": "Des vignes et de l'eau au pied du Jura",
+    "fr": "Des vignes et de l’eau au pied du Jura",
     "it": "Vigne e acqua ai piedi del Giura"
    },
    "bundled": false,
@@ -1131,7 +1131,7 @@
    "line": {
     "en": "Animals in a landscape shaped by a rockslide",
     "de": "Tiere in einer Landschaft, die ein Bergsturz formte",
-    "fr": "Des animaux dans un paysage né d'un éboulement",
+    "fr": "Des animaux dans un paysage né d’un éboulement",
     "it": "Animali in un paesaggio nato da una frana"
    },
    "bundled": false,
@@ -1155,7 +1155,7 @@
    "line": {
     "en": "One of the oldest hilltop castles in the country",
     "de": "Eine der ältesten Höhenburgen der Schweiz",
-    "fr": "L'un des plus anciens châteaux perchés de Suisse",
+    "fr": "L’un des plus anciens châteaux perchés de Suisse",
     "it": "Uno dei più antichi castelli in altura della Svizzera"
    },
    "bundled": false,
@@ -1227,8 +1227,8 @@
    "line": {
     "en": "Deer out on the meadow, the Alps on the horizon",
     "de": "Hirsche auf der Wiese, am Horizont die Alpen",
-    "fr": "Des cerfs dans le pré, les Alpes à l'horizon",
-    "it": "Cervi sul prato, le Alpi all'orizzonte"
+    "fr": "Des cerfs dans le pré, les Alpes à l’horizon",
+    "it": "Cervi sul prato, le Alpi all’orizzonte"
    },
    "bundled": false,
    "size": [
@@ -1275,8 +1275,8 @@
    "line": {
     "en": "Where the Habsburgs' rise began around 1030",
     "de": "Hier begann um 1030 der Aufstieg der Habsburger",
-    "fr": "Vers 1030, c'est ici que commença l'essor des Habsbourg",
-    "it": "Qui, verso il 1030, cominciò l'ascesa degli Asburgo"
+    "fr": "Vers 1030, c’est ici que commença l’essor des Habsbourg",
+    "it": "Qui, verso il 1030, cominciò l’ascesa degli Asburgo"
    },
    "bundled": false,
    "size": [
@@ -1345,9 +1345,9 @@
    ],
    "tone": "#7a7676",
    "line": {
-    "en": "One of the country's great medieval fortresses",
+    "en": "One of the country’s great medieval fortresses",
     "de": "Eine der bedeutendsten Burgen der Schweiz",
-    "fr": "L'une des grandes forteresses médiévales du pays",
+    "fr": "L’une des grandes forteresses médiévales du pays",
     "it": "Una delle grandi fortezze medievali del Paese"
    },
    "bundled": false,
@@ -1443,10 +1443,10 @@
    ],
    "tone": "#6f715c",
    "line": {
-    "en": "Bern's bears, on the slope by the river Aare",
+    "en": "Bern’s bears, on the slope by the river Aare",
     "de": "Die Berner Bären, am Hang über der Aare",
-    "fr": "Les ours de Berne, sur la pente au bord de l'Aar",
-    "it": "Gli orsi di Berna, sul pendio lungo l'Aare"
+    "fr": "Les ours de Berne, sur la pente au bord de l’Aar",
+    "it": "Gli orsi di Berna, sul pendio lungo l’Aare"
    },
    "bundled": false,
    "size": [
@@ -1467,7 +1467,7 @@
    ],
    "tone": "#7b94a3",
    "line": {
-    "en": "A round fortress among vines, Schaffhausen's landmark",
+    "en": "A round fortress among vines, Schaffhausen’s landmark",
     "de": "Runde Festung über den Reben, Schaffhausens Wahrzeichen",
     "fr": "Une forteresse ronde, emblème de Schaffhouse",
     "it": "Una fortezza rotonda, simbolo di Sciaffusa"
@@ -1541,8 +1541,8 @@
    "line": {
     "en": "A church by the Aare, known since Carolingian times",
     "de": "Kirche am Wasser, bezeugt seit den Karolingern",
-    "fr": "Une église au bord de l'eau, connue dès les Carolingiens",
-    "it": "Una chiesa sull'acqua, nota dai tempi dei Carolingi"
+    "fr": "Une église au bord de l’eau, connue dès les Carolingiens",
+    "it": "Una chiesa sull’acqua, nota dai tempi dei Carolingi"
    },
    "bundled": false,
    "size": [
@@ -1587,10 +1587,10 @@
    ],
    "tone": "#776e61",
    "line": {
-    "en": "Europe's highest free-standing open-air lift",
+    "en": "Europe’s highest free-standing open-air lift",
     "de": "Der höchste freistehende Freiluft-Aufzug Europas",
-    "fr": "Le plus haut ascenseur en plein air d'Europe",
-    "it": "Il più alto ascensore all'aperto d'Europa"
+    "fr": "Le plus haut ascenseur en plein air d’Europe",
+    "it": "Il più alto ascensore all’aperto d’Europa"
    },
    "bundled": true
   },
@@ -1609,8 +1609,8 @@
    "line": {
     "en": "The high Alps all along the horizon",
     "de": "Die hohen Alpen am ganzen Horizont",
-    "fr": "Les Alpes tout le long de l'horizon",
-    "it": "Le Alpi lungo tutto l'orizzonte"
+    "fr": "Les Alpes tout le long de l’horizon",
+    "it": "Le Alpi lungo tutto l’orizzonte"
    },
    "bundled": false,
    "size": [
@@ -1679,10 +1679,10 @@
    ],
    "tone": "#687142",
    "line": {
-    "en": "Bern's bears, on the slope by the river Aare",
+    "en": "Bern’s bears, on the slope by the river Aare",
     "de": "Die Berner Bären, am Hang über der Aare",
-    "fr": "Les ours de Berne, sur la pente au bord de l'Aar",
-    "it": "Gli orsi di Berna, sul pendio lungo l'Aare"
+    "fr": "Les ours de Berne, sur la pente au bord de l’Aar",
+    "it": "Gli orsi di Berna, sul pendio lungo l’Aare"
    },
    "bundled": true
   },
@@ -1701,8 +1701,8 @@
    "line": {
     "en": "A suspension bridge from one peak to the next",
     "de": "Eine Hängebrücke von einem Gipfel zum nächsten",
-    "fr": "Un pont suspendu d'un sommet à l'autre",
-    "it": "Un ponte sospeso da una vetta all'altra"
+    "fr": "Un pont suspendu d’un sommet à l’autre",
+    "it": "Un ponte sospeso da una vetta all’altra"
    },
    "bundled": false,
    "size": [
@@ -1748,7 +1748,7 @@
    ],
    "tone": "#787981",
    "line": {
-    "en": "The highest of Bellinzona's three World Heritage castles",
+    "en": "The highest of Bellinzona’s three World Heritage castles",
     "de": "Die höchste der drei Welterbe-Burgen von Bellinzona",
     "fr": "Le plus haut des trois châteaux classés de Bellinzone",
     "it": "Il più alto dei tre castelli UNESCO di Bellinzona"
@@ -1774,8 +1774,8 @@
    "line": {
     "en": "Bathing ponds in summer, high above St. Gallen",
     "de": "Weiher zum Baden im Sommer, hoch über St. Gallen",
-    "fr": "Des étangs pour se baigner l'été, au-dessus de Saint-Gall",
-    "it": "Laghetti per fare il bagno d'estate, sopra San Gallo"
+    "fr": "Des étangs pour se baigner l’été, au-dessus de Saint-Gall",
+    "it": "Laghetti per fare il bagno d’estate, sopra San Gallo"
    },
    "bundled": false,
    "size": [
@@ -1846,8 +1846,8 @@
    "line": {
     "en": "A small moated castle among the mountains of Uri",
     "de": "Kleines Wasserschloss zwischen den Urner Bergen",
-    "fr": "Un petit château d'eau parmi les montagnes d'Uri",
-    "it": "Un piccolo castello sull'acqua tra i monti di Uri"
+    "fr": "Un petit château d’eau parmi les montagnes d’Uri",
+    "it": "Un piccolo castello sull’acqua tra i monti di Uri"
    },
    "bundled": false,
    "size": [
@@ -2013,10 +2013,10 @@
    ],
    "tone": "#8f7758",
    "line": {
-    "en": "Over Zurich's own mountain and along the Albis ridge",
+    "en": "Over Zurich’s own mountain and along the Albis ridge",
     "de": "Über den Zürcher Hausberg und den Grat des Albis",
-    "fr": "Par la montagne de Zurich et la crête de l'Albis",
-    "it": "Sulla montagna di Zurigo e lungo la cresta dell'Albis"
+    "fr": "Par la montagne de Zurich et la crête de l’Albis",
+    "it": "Sulla montagna di Zurigo e lungo la cresta dell’Albis"
    },
    "bundled": false,
    "size": [
@@ -2087,8 +2087,8 @@
    "line": {
     "en": "From the bears and the old town along the river Aare",
     "de": "Von den Bären und der Altstadt der Aare entlang",
-    "fr": "Des ours et de la vieille ville, le long de l'Aar",
-    "it": "Dagli orsi e dalla città vecchia lungo l'Aare"
+    "fr": "Des ours et de la vieille ville, le long de l’Aar",
+    "it": "Dagli orsi e dalla città vecchia lungo l’Aare"
    },
    "bundled": false,
    "size": [
@@ -2156,7 +2156,7 @@
    "line": {
     "en": "Out of the lakeside town and over to Laupen Castle",
     "de": "Vom Städtchen am See hinüber zum Schloss Laupen",
-    "fr": "De la petite ville au bord du lac jusqu'à Laupen",
+    "fr": "De la petite ville au bord du lac jusqu’à Laupen",
     "it": "Dalla cittadina sul lago fino al castello di Laupen"
    },
    "bundled": false,
@@ -2205,7 +2205,7 @@
     "en": "Along the lake with two castle ruins on an island",
     "de": "Dem See entlang, in dem zwei Burgruinen stehen",
     "fr": "Le long du lac et de son île aux deux ruines",
-    "it": "Lungo il lago con due rovine su un'isola"
+    "it": "Lungo il lago con due rovine su un’isola"
    },
    "season": "summer",
    "bundled": true
@@ -2300,7 +2300,7 @@
    "line": {
     "en": "Waterfalls inside the mountain, near Lauterbrunnen",
     "de": "Wasserfälle im Innern des Bergs, bei Lauterbrunnen",
-    "fr": "Des chutes d'eau au cœur de la montagne",
+    "fr": "Des chutes d’eau au cœur de la montagne",
     "it": "Cascate nel cuore della montagna"
    },
    "bundled": false,
@@ -2397,7 +2397,7 @@
    "line": {
     "en": "A world of fantastic creatures, built by one artist",
     "de": "Eine Welt voller Fabelwesen, gebaut von einem Künstler",
-    "fr": "Un monde de créatures fantastiques, né d'un artiste",
+    "fr": "Un monde de créatures fantastiques, né d’un artiste",
     "it": "Un mondo di creature fantastiche, opera di un artista"
    },
    "bundled": false,
@@ -2421,8 +2421,8 @@
    "line": {
     "en": "Historic little town on the Aare, between two lakes",
     "de": "Altes Städtchen an der Aare, zwischen zwei Seen",
-    "fr": "Petite ville ancienne sur l'Aar, entre deux lacs",
-    "it": "Antica cittadina sull'Aare, tra due laghi"
+    "fr": "Petite ville ancienne sur l’Aar, entre deux lacs",
+    "it": "Antica cittadina sull’Aare, tra due laghi"
    },
    "bundled": false,
    "size": [
@@ -2445,8 +2445,8 @@
    "line": {
     "en": "Where the Aare leaves the lake, gateway to the Alps",
     "de": "Tor zum Berner Oberland, wo die Aare den See verlässt",
-    "fr": "Porte de l'Oberland, où l'Aar quitte le lac",
-    "it": "Porta dell'Oberland, dove l'Aare lascia il lago"
+    "fr": "Porte de l’Oberland, où l’Aar quitte le lac",
+    "it": "Porta dell’Oberland, dove l’Aare lascia il lago"
    },
    "bundled": false,
    "size": [
@@ -2469,8 +2469,8 @@
    "line": {
     "en": "Old town above the Aare, roof beside roof",
     "de": "Altstadt über der Aare, Dach an Dach",
-    "fr": "Vieille ville au-dessus de l'Aar, toit contre toit",
-    "it": "Città vecchia sopra l'Aare, tetto accanto a tetto"
+    "fr": "Vieille ville au-dessus de l’Aar, toit contre toit",
+    "it": "Città vecchia sopra l’Aare, tetto accanto a tetto"
    },
    "bundled": false,
    "size": [
@@ -2769,7 +2769,7 @@
    "line": {
     "en": "Car-free village facing Eiger, Mönch and Jungfrau",
     "de": "Autofreies Dorf vor Eiger, Mönch und Jungfrau",
-    "fr": "Village sans voitures face à l'Eiger et à la Jungfrau",
+    "fr": "Village sans voitures face à l’Eiger et à la Jungfrau",
     "it": "Villaggio senza auto di fronte a Eiger e Jungfrau"
    },
    "bundled": true
@@ -2789,8 +2789,8 @@
    "line": {
     "en": "Baroque towers and white walls along the Aare",
     "de": "Barocke Türme und weisse Mauern an der Aare",
-    "fr": "Tours baroques et murs blancs au bord de l'Aar",
-    "it": "Torri barocche e mura bianche lungo l'Aare"
+    "fr": "Tours baroques et murs blancs au bord de l’Aar",
+    "it": "Torri barocche e mura bianche lungo l’Aare"
    },
    "bundled": false,
    "size": [
@@ -2933,8 +2933,8 @@
    "line": {
     "en": "A small place at the western end of Lake Walen",
     "de": "Kleiner Ort am westlichen Ende des Walensees",
-    "fr": "Un petit bourg à l'extrémité ouest du lac de Walen",
-    "it": "Un piccolo borgo all'estremità ovest del lago di Walen"
+    "fr": "Un petit bourg à l’extrémité ouest du lac de Walen",
+    "it": "Un piccolo borgo all’estremità ovest del lago di Walen"
    },
    "bundled": false,
    "size": [
@@ -2958,7 +2958,7 @@
     "en": "A small old town on the Rhine, among sunny vineyards",
     "de": "Altes Städtchen am Rhein, mitten in sonnigen Reben",
     "fr": "Une petite ville ancienne sur le Rhin, parmi les vignes",
-    "it": "Un'antica cittadina sul Reno, tra vigneti soleggiati"
+    "it": "Un’antica cittadina sul Reno, tra vigneti soleggiati"
    },
    "bundled": false,
    "size": [
@@ -2981,8 +2981,8 @@
    "line": {
     "en": "A great medieval castle at the gate to the Emmental",
     "de": "Eine grosse Burg aus dem Mittelalter, am Tor zum Emmental",
-    "fr": "Un grand château médiéval à la porte de l'Emmental",
-    "it": "Un grande castello medievale alle porte dell'Emmental"
+    "fr": "Un grand château médiéval à la porte de l’Emmental",
+    "it": "Un grande castello medievale alle porte dell’Emmental"
    },
    "bundled": false,
    "size": [
@@ -3078,7 +3078,7 @@
     "en": "Up the Harder Kulm, with the town far below",
     "de": "Hinauf zum Harder Kulm, die Stadt weit unten",
     "fr": "Montée au Harder Kulm, la ville loin en bas",
-    "it": "Su all'Harder Kulm, con la città lontano in basso"
+    "it": "Su all’Harder Kulm, con la città lontano in basso"
    },
    "bundled": false,
    "size": [
@@ -3170,7 +3170,7 @@
     "en": "Trails above the lakes of the Upper Engadine",
     "de": "Trails über den Seen des Oberengadins",
     "fr": "Des sentiers au-dessus des lacs de Haute-Engadine",
-    "it": "Sentieri sopra i laghi dell'Alta Engadina"
+    "it": "Sentieri sopra i laghi dell’Alta Engadina"
    },
    "bundled": false,
    "size": [
@@ -3241,7 +3241,7 @@
    "line": {
     "en": "The house where Charlie Chaplin lived until 1977",
     "de": "Das Haus, in dem Charlie Chaplin bis 1977 lebte",
-    "fr": "La maison où Charlie Chaplin vécut jusqu'en 1977",
+    "fr": "La maison où Charlie Chaplin vécut jusqu’en 1977",
     "it": "La casa in cui Charlie Chaplin visse fino al 1977"
    },
    "bundled": false,
@@ -3333,7 +3333,7 @@
    "line": {
     "en": "Always along the lake, from Ouchy to Morges",
     "de": "Immer am See entlang, von Ouchy bis Morges",
-    "fr": "Toujours le long du lac, d'Ouchy à Morges",
+    "fr": "Toujours le long du lac, d’Ouchy à Morges",
     "it": "Sempre lungo il lago, da Ouchy a Morges"
    },
    "bundled": false,
@@ -3382,8 +3382,8 @@
    "line": {
     "en": "From the abbey on its island down the Rhine",
     "de": "Vom Kloster auf der Insel den Rhein hinunter",
-    "fr": "De l'abbaye sur son île au fil du Rhin",
-    "it": "Dall'abbazia sull'isola lungo il Reno"
+    "fr": "De l’abbaye sur son île au fil du Rhin",
+    "it": "Dall’abbazia sull’isola lungo il Reno"
    },
    "season": "summer",
    "bundled": false,
@@ -3407,8 +3407,8 @@
    "line": {
     "en": "Up the Aare to the old town of Thun",
     "de": "Der Aare entlang bis in die Altstadt von Thun",
-    "fr": "Le long de l'Aar jusqu'à la vieille ville de Thoune",
-    "it": "Lungo l'Aare fino alla città vecchia di Thun"
+    "fr": "Le long de l’Aar jusqu’à la vieille ville de Thoune",
+    "it": "Lungo l’Aare fino alla città vecchia di Thun"
    },
    "season": "summer",
    "bundled": false,
@@ -3480,8 +3480,8 @@
    "line": {
     "en": "A jet of water 140 metres high above the lake",
     "de": "Ein Wasserstrahl, bis zu 140 Meter hoch über dem See",
-    "fr": "Un jet d'eau de 140 mètres au-dessus du lac",
-    "it": "Un getto d'acqua alto 140 metri sopra il lago"
+    "fr": "Un jet d’eau de 140 mètres au-dessus du lac",
+    "it": "Un getto d’acqua alto 140 metri sopra il lago"
    },
    "bundled": false,
    "size": [
@@ -3504,7 +3504,7 @@
    "line": {
     "en": "Around a small town and its old abbey church",
     "de": "Rund um ein Städtchen und seine alte Klosterkirche",
-    "fr": "Autour d'un bourg et de sa vieille abbatiale",
+    "fr": "Autour d’un bourg et de sa vieille abbatiale",
     "it": "Attorno a un borgo e alla sua antica abbazia"
    },
    "bundled": false,
@@ -3576,7 +3576,7 @@
    "line": {
     "en": "Quiet pistes near Davos, up to 2,500 metres",
     "de": "Pisten bei Davos, bis hinauf auf rund 2500 Meter",
-    "fr": "Des pistes près de Davos, jusqu'à près de 2500 mètres",
+    "fr": "Des pistes près de Davos, jusqu’à près de 2500 mètres",
     "it": "Piste vicino a Davos, fin verso i 2500 metri"
    },
    "bundled": false,
@@ -3644,8 +3644,8 @@
    "line": {
     "en": "Trails near the old town in the bend of the Aare",
     "de": "Trails gleich bei der Altstadt in der Aareschlaufe",
-    "fr": "Des sentiers près de la vieille ville et de l'Aar",
-    "it": "Sentieri vicino alla città vecchia e all'Aare"
+    "fr": "Des sentiers près de la vieille ville et de l’Aar",
+    "it": "Sentieri vicino alla città vecchia e all’Aare"
    },
    "bundled": false,
    "size": [
@@ -3668,8 +3668,8 @@
    "line": {
     "en": "Old town in a bend of the Aare, seen from the roses",
     "de": "Altstadt in der Aareschlaufe, vom Rosengarten aus",
-    "fr": "La vieille ville dans la boucle de l'Aar",
-    "it": "La città vecchia nell'ansa dell'Aare"
+    "fr": "La vieille ville dans la boucle de l’Aar",
+    "it": "La città vecchia nell’ansa dell’Aare"
    },
    "bundled": false,
    "size": [
@@ -3716,7 +3716,7 @@
    "line": {
     "en": "Down to the lake, where the castle of Ouchy stands",
     "de": "Hinunter an den See, wo das Schloss Ouchy steht",
-    "fr": "Descendre au lac, où se dresse le château d'Ouchy",
+    "fr": "Descendre au lac, où se dresse le château d’Ouchy",
     "it": "Giù al lago, dove sorge il castello di Ouchy"
    },
    "bundled": false,
@@ -3740,7 +3740,7 @@
    "line": {
     "en": "From the lakeside at Ouchy around Lausanne and back",
     "de": "Vom Seeufer in Ouchy rund um Lausanne und zurück",
-    "fr": "Des rives d'Ouchy autour de Lausanne, puis retour",
+    "fr": "Des rives d’Ouchy autour de Lausanne, puis retour",
     "it": "Dalle rive di Ouchy attorno a Losanna e ritorno"
    },
    "bundled": false,
@@ -3789,8 +3789,8 @@
     "line": {
      "en": "A medieval covered bridge, with its Water Tower",
      "de": "Gedeckte Holzbrücke aus dem Mittelalter mit Wasserturm",
-     "fr": "Un pont couvert du Moyen Âge et sa tour de l'eau",
-     "it": "Un ponte coperto medievale con la sua torre dell'acqua"
+     "fr": "Un pont couvert du Moyen Âge et sa tour de l’eau",
+     "it": "Un ponte coperto medievale con la sua torre dell’acqua"
     },
     "season": "winter",
     "bundled": false,
@@ -3814,8 +3814,8 @@
     "line": {
      "en": "A medieval covered bridge, with its Water Tower",
      "de": "Gedeckte Holzbrücke aus dem Mittelalter mit Wasserturm",
-     "fr": "Un pont couvert du Moyen Âge et sa tour de l'eau",
-     "it": "Un ponte coperto medievale con la sua torre dell'acqua"
+     "fr": "Un pont couvert du Moyen Âge et sa tour de l’eau",
+     "it": "Un ponte coperto medievale con la sua torre dell’acqua"
     },
     "season": "summer",
     "bundled": false,
@@ -3888,7 +3888,7 @@
    "line": {
     "en": "A Baroque cathedral in a World Heritage abbey precinct",
     "de": "Barocke Kathedrale mitten im UNESCO-Stiftsbezirk",
-    "fr": "Une cathédrale baroque dans un ensemble de l'UNESCO",
+    "fr": "Une cathédrale baroque dans un ensemble de l’UNESCO",
     "it": "Una cattedrale barocca in un complesso UNESCO"
    },
    "bundled": false,
@@ -3960,7 +3960,7 @@
    "line": {
     "en": "Two church towers over a town full of museums",
     "de": "Zwei Kirchtürme über einer Stadt voller Museen",
-    "fr": "Deux clochers au-dessus d'une ville de musées",
+    "fr": "Deux clochers au-dessus d’une ville de musées",
     "it": "Due campanili sopra una città di musei"
    },
    "bundled": false,
@@ -4032,7 +4032,7 @@
    "line": {
     "en": "From Lake Ägeri over green hills down to Zug",
     "de": "Vom Ägerisee über grüne Hügel hinunter nach Zug",
-    "fr": "Du lac d'Ägeri à Zoug, par des collines vertes",
+    "fr": "Du lac d’Ägeri à Zoug, par des collines vertes",
     "it": "Dal lago di Ägeri a Zugo, tra verdi colline"
    },
    "season": "summer",

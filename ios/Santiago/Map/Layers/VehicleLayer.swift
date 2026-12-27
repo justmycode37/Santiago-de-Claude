@@ -646,7 +646,8 @@ final class VehicleLayer: MapLayer {
         return spokenOrder.take(far).compactMap { seen[$0] }.map { v in
             let e = was[v.id] ?? SpokenVehicle(v.id, of: self, in: container)
             e.accessibilityContainer = container
-            e.accessibilityLabel = v.headsign.isEmpty ? v.line.label : String(localized: "\(v.line.label) to \(v.headsign)")
+            let line = "\(v.line.mode.word) \(v.line.label)"
+            e.accessibilityLabel = v.headsign.isEmpty ? line : String(localized: "\(line) to \(v.headsign)")
             e.accessibilityValue = v.live ? nil : String(localized: "No live data for this trip")
             spokenOnes[v.id] = e
             return e
