@@ -129,11 +129,11 @@ impl Engine {
     /// What live data has to be of to go with this timetable.
     pub fn trips(&self) -> u64 { self.trips }
 
-    /// The server's live data. Nothing: the timetable alone.
-    pub fn live(&mut self, data: Option<&[u8]>) -> Result<()> {
+    /// The server's live data, and what its clock says (this device's own may be wrong). Nothing: the timetable alone.
+    pub fn live(&mut self, data: Option<&[u8]>, now: Option<i64>) -> Result<()> {
         let o: Overlay = data.map(|d| file::read_one(d, 0)).transpose()?.unwrap_or_default();
         ensure!(data.is_none() || o.trips == self.trips, "live data of another timetable");
-        if data.is_some() { kante_answer::moment::set_clock(o.now); }
+        if let Some(now) = now { kante_answer::moment::set_clock(now); }
         if self.occupancy != o.occupancy.map(|o| o.2) {
             self.occupancy = o.occupancy.map(|o| o.2);
             *self.app.occupancy.write() = Arc::new(kante_answer::occupancy::Forecast { days: o.occupancy.map(|o| (o.0, o.1)), have: o.occupancy.map(|_| Default::default()), ..Default::default() });
@@ -162,15 +162,19 @@ impl Engine {
         let had = self.was.get_or_insert_default();
         let more = wants.iter().filter(|w| had.insert(w.to_string())).count();
         if more == 0 {
-            self.drop_question();
+            self.give_up();
             bail!("{} did not help", wants.join(", "));
         }
         Ok(Answer::Wants(wants))
     }
-    /// A question is given up.
-    pub fn drop_question(&mut self) {
+    fn drop_question(&mut self) {
         self.was = None;
         self.app.router.remember(false);
+    }
+    /// A question is given up before its answer: what was found on the way may rest on a part of the map.
+    pub fn give_up(&mut self) {
+        self.drop_question();
+        self.app.reaches = Default::default();
     }
 }
 
@@ -237,9 +241,9 @@ mod web {
         pub fn format() -> u32 { FORMAT }
         pub fn trips(&self) -> String { format!("{:016x}", self.0.trips()) }
         pub fn feed(&self) -> String { self.0.app.tt.feed_version.clone() }
-        pub fn live(&mut self, data: Option<Vec<u8>>) -> Result<(), JsError> { self.0.live(data.as_deref()).map_err(js) }
+        pub fn live(&mut self, data: Option<Vec<u8>>, now: Option<f64>) -> Result<(), JsError> { self.0.live(data.as_deref(), now.map(|t| t as i64)).map_err(js) }
         #[wasm_bindgen(js_name = giveUp)]
-        pub fn give_up(&mut self) { self.0.drop_question(); }
+        pub fn give_up(&mut self) { self.0.give_up(); }
         pub fn ask(&mut self, method: &str, request: &[u8]) -> Result<Reply, JsError> {
             let none = Reply { done: None, wants: None, code: None, message: None };
             Ok(match self.0.ask(method, request).map_err(js)? {

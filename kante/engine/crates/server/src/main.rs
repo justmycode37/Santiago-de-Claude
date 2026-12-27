@@ -117,7 +117,7 @@ fn serve(args: &Args) -> Result<()> {
         use tower_http::{compression::CompressionLayer, services::ServeDir};
         let stopping = app.shutdown.clone();
         let grpc_routes = tonic::service::Routes::new(grpc::service(app.clone(), shares.clone())).into_axum_router().layer(tonic_web::GrpcWebLayer::new());
-        let mut router = shares::routes(shares).merge(overlay::routes(app.clone())).merge(overlay::files(&data.join("client"))).merge(grpc_routes).merge(gone_json_api());
+        let mut router = shares::routes(shares).merge(overlay::routes(app.clone(), &data.join("client"))).merge(grpc_routes).merge(gone_json_api());
         let index = app_dir.join("index.html");
         if index.exists() {
             let missing = move |uri: axum::http::Uri| {

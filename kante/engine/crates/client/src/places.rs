@@ -2,7 +2,7 @@
 //! words need, which knows a little less than the server's (`kante_search::shards`).
 use kante_answer::{file, places::Places};
 use kante_core::{BBox, Ground, LatLon};
-use kante_search::{near::{NearCatalog, NearPlaces}, shards::{Catalog, LocalIndex}, Hit};
+use kante_search::{near::{NearCatalog, NearPlaces}, shards::{Catalog, LocalIndex, Shard}, Hit};
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
 
@@ -23,7 +23,10 @@ impl Local {
         let mut p = self.parts.write().unwrap();
         match (file.strip_prefix("search/").and_then(|k| k.parse().ok()), p.near.as_mut()) {
             (None, Some(near)) => near.add(file, file::read_one(data, release)?),
-            (Some(key), _) => if let Some(t) = &mut p.text { t.parts.insert(key, data.to_vec()); },
+            (Some(key), _) => if let Some(t) = &mut p.text {
+                file::read_one::<Shard>(data, release)?; // (kept as it came, which is smaller, but only if it is whole)
+                t.parts.insert(key, data.to_vec());
+            },
             _ => {}
         }
         Ok(())
@@ -49,6 +52,7 @@ impl Places for Local {
             }
             let parts = keys.iter().map(|k| Ok((*k, file::read_one(&t.parts[k], t.release)?))).collect::<anyhow::Result<Vec<_>>>();
             t.now = parts.and_then(|parts| t.catalog.assemble(parts)).ok().map(|ix| (keys, ix));
+            if t.now.is_none() { self.ground.want("server".into()); }
         }
         t.now.as_ref().map(|n| n.1.search(q, near, within, limit)).unwrap_or_default()
     }

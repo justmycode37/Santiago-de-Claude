@@ -15,7 +15,9 @@ pub struct Call { pub uic: u32, pub secs: Secs, pub first: Level, pub second: Le
 #[derive(Default, Serialize, Deserialize)]
 pub struct Forecast { pub trains: FxHashMap<(u32, Date, u32), (u32, u32)>, pub calls: Vec<Call>, pub days: Option<(Date, Date)>,
     /// Where the days are loaded one by one (in a browser): those that are.
-    #[serde(skip)] pub have: Option<FxHashSet<Date>> }
+    #[serde(skip)] pub have: Option<FxHashSet<Date>>,
+    /// When it was read: another forecast, another number.
+    #[serde(skip)] pub version: u64 }
 
 impl Forecast {
     pub fn loaded(&self) -> bool { !self.trains.is_empty() }

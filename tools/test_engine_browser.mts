@@ -95,15 +95,29 @@ await testAsync('a server that hangs is not waited for', () => stillTime(async (
   const { st, client, took } = both(done);
   st.server = 'hangs';
   const p = client.search({ q: 'Bern' });
-  await pass(7100);
+  await pass(1900);
   await p;
   deepEq(took(), ['Search', 'Search alone']);
+}));
+await testAsync('a trip through other places is given its time, and what only the server does is not cut short', () => stillTime(async (pass) => {
+  const { st, client, took } = both(done), ctl = new AbortController(), out: string[] = [];
+  st.server = 'hangs';
+  void code(client.vehicles({}, { signal: ctl.signal })).then((c) => out.push(`vehicles ${c}`));
+  const p = client.plan(create(PlanRequestSchema, { via: [{ station: 'st:1' }] })).then(() => out.push('plan'));
+  await pass(11e3);
+  deepEq([out, took()], [[], ['Vehicles,Plan', '']], 'still waiting');
+  await pass(1100);
+  await p;
+  deepEq([out, took()], [['plan'], ['', 'Plan alone']]);
+  ctl.abort();
+  await pass(1);
+  eq(out[1], 'vehicles Canceled');
 }));
 await testAsync('a browser that is too slow is stopped; after two such answers the server is first', () => stillTime(async (pass) => {
   const { st, client, took } = both(() => null);
   for (const n of [1, 2]) {
     const p = client.departures({ at: { case: 'station', value: 'st:1' } });
-    await pass(6100);
+    await pass(3600);
     await p;
     deepEq(took(), ['Departures', 'Departures'], `slow ${n}`);
     eq(st.stopped, n, 'stopped');

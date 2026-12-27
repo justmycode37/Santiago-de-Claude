@@ -228,12 +228,16 @@ pub fn start(app: Arc<App>) {
     app.live.write().meta = meta_of(&app.feeds.lock(), None, None, None);
 }
 
+/// A number for what is read now that nothing read before has.
+fn version() -> u64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64) }
+
 // ------------------------------------------------------------------ learned hop & dwell profiles
 
 pub mod profiles {
     use super::{mtime, spawn_every};
     use crate::state::App;
     use kante_answer::profiles::{Profiles, Table, ALL_DAY, MISSING};
+    use super::version;
     use kante_core::StationIdx;
     use rustc_hash::FxHashMap;
     use std::io::{BufRead, BufReader};
@@ -293,7 +297,7 @@ pub mod profiles {
                     match (read(&hp, uic), read(&dp, uic)) {
                         (Ok(hop), Ok(dwell)) => {
                             eprintln!("profiles: {} hops, {} dwells", hop.len(), dwell.len());
-                            *app.profiles.write() = Profiles { hop, dwell };
+                            *app.profiles.write() = Profiles { hop, dwell, version: version() };
                         }
                         (Err(e), _) | (_, Err(e)) => {
                             eprintln!("profiles: cannot read {}: {e}", dir.display());
@@ -412,7 +416,7 @@ pub mod occupancy {
                 let (a, b) = f.days.unwrap_or_default();
                 eprintln!("occupancy: {} trains, {} sections, {} to {} ({:.1} s)",
                     f.trains.len(), f.calls.len(), time::fmt_date(a), time::fmt_date(b), t0.elapsed().as_secs_f32());
-                *app.occupancy.write() = Arc::new(f);
+                *app.occupancy.write() = Arc::new(Forecast { version: super::version(), ..f });
             }
             Err(e) => eprintln!("occupancy: cannot read {}: {e}; keeping the forecast there is", path.display()),
         }

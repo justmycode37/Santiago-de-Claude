@@ -3,7 +3,7 @@
 export interface Program {
   new (base: Uint8Array): {
     ask(method: string, request: Uint8Array): { done?: Uint8Array; wants?: string[]; code?: string; message?: string; free(): void };
-    add(name: string, data?: Uint8Array): void; live(data?: Uint8Array): void; giveUp(): void;
+    add(name: string, data?: Uint8Array): void; live(data?: Uint8Array, now?: number): void; giveUp(): void;
     feed(): string; trips(): string; free(): void;
   };
   format(): number;
@@ -13,6 +13,8 @@ export interface Sources {
   file: (name: string, signal?: AbortSignal) => Promise<Uint8Array>;
   /** Of one of the server's live files (`profiles`, `occupancy/<day>`); null: there is none. */
   live: (name: string, signal?: AbortSignal) => Promise<Uint8Array | null>;
+  /** This one could not be read: not to be kept. */
+  broken?: (name: string) => void;
 }
 export interface Told { engine: number; load: number; rounds: number; files: number }
 /** The response, or a refusal, or `elsewhere`: only the server can answer this. */
@@ -20,7 +22,7 @@ export type Answer = { t: Told } & ({ done: Uint8Array } | { code: string; messa
 export type LocalEngine = ReturnType<typeof openEngine>;
 const AT_ONCE = 24, ROUNDS = 40;
 
-export function openEngine(Kante: Program, base: Uint8Array, { file, live }: Sources) {
+export function openEngine(Kante: Program, base: Uint8Array, { file, live, broken }: Sources) {
   const kante = new Kante(base), stats = { asked: 0, rounds: 0, files: 0, bytes: 0 };
   let turn: Promise<unknown> = Promise.resolve();
   /** One at a time: the engine has one set of loaded pieces. */
@@ -39,7 +41,7 @@ export function openEngine(Kante: Program, base: Uint8Array, { file, live }: Sou
         got.set(name, data);
       }
     }));
-    for (const name of names) kante.add(name, got.get(name) ?? undefined);
+    for (const name of names) try { kante.add(name, got.get(name) ?? undefined); } catch (e) { throw (broken?.(name), e); }
   }
   async function one(method: string, request: Uint8Array, signal?: AbortSignal): Promise<Answer> {
     const t: Told = { engine: 0, load: 0, rounds: 0, files: 0 };
@@ -65,8 +67,8 @@ export function openEngine(Kante: Program, base: Uint8Array, { file, live }: Sou
   }
   return {
     stats, feed: kante.feed(), trips: kante.trips(),
-    /** Live data from the server. Null: from here on the timetable alone. Rejects if it is of another timetable. */
-    setLive: (data: Uint8Array | null) => inTurn(() => kante.live(data ?? undefined)),
+    /** Live data from the server, and its clock, in seconds. Null: from here on the timetable alone. Rejects if it is of another timetable. */
+    setLive: (data: Uint8Array | null, now?: number) => inTurn(() => kante.live(data ?? undefined, now)),
     ask: (method: string, request: Uint8Array, signal?: AbortSignal) => inTurn(() => one(method, request, signal)),
     close: () => inTurn(() => kante.free()),
   };

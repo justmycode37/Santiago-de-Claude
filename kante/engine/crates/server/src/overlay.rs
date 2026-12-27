@@ -2,7 +2,7 @@
 //! like, `Overlay`), `/live/profiles` and `/live/occupancy/<day>`. Each is one file, the same for everybody. And the
 //! timetable and the map in pieces, `/client/`, if `kante client` has written them for this release.
 
-use crate::state::App;
+use crate::{liveapi::run_heavy, state::App};
 use axum::extract::{Path, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -10,22 +10,20 @@ use axum::{body::Bytes, routing::get, Router};
 use kante_answer::{file, overlay::Overlay};
 use parking_lot::Mutex;
 use std::collections::HashMap;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, LazyLock, OnceLock};
+use tokio::sync::Semaphore;
 
 type Made = Option<(String, Bytes)>;
 struct Files { app: Arc<App>, trips: OnceLock<u64>, now: Mutex<Made>, profiles: Mutex<Made>, days: Mutex<HashMap<i32, (String, Bytes)>> }
 
-/// A number for a table that is replaced as a whole: another table, another number.
-fn version(n: &[usize]) -> u64 { n.iter().fold(kante_core::util::Fnv(0xcbf2_9ce4_8422_2325), |mut h, &v| { h.mix(v as u64); h }).0 }
-
 impl Files {
     fn occupancy(&self) -> Option<(i32, i32, u64)> {
         let f = self.app.occupancy.read().clone();
-        f.days.map(|(a, b)| (a, b, version(&[f.trains.len(), f.calls.len(), a as usize, b as usize, Arc::as_ptr(&f) as usize])))
+        f.days.map(|(a, b)| (a, b, f.version))
     }
     fn profiles_version(&self) -> Option<u64> {
         let p = self.app.profiles.read();
-        (!p.hop.is_empty() || !p.dwell.is_empty()).then(|| version(&[p.hop.len(), p.dwell.len()]))
+        (!p.hop.is_empty() || !p.dwell.is_empty()).then_some(p.version)
     }
     /// Made anew when `tag` changes, by the first who asks: the others wait for it.
     fn file(slot: &Mutex<Made>, tag: String, make: impl FnOnce() -> anyhow::Result<Vec<u8>>) -> anyhow::Result<(String, Bytes)> {
@@ -36,51 +34,57 @@ impl Files {
     fn now(&self) -> anyhow::Result<(String, Bytes)> {
         let trips = *self.trips.get_or_init(|| self.app.tt.trips_fingerprint());
         let (occupancy, profiles) = (self.occupancy(), self.profiles_version());
-        // The clock goes along, so that it is not older than a minute.
-        let tag = format!("{trips:x}-{}-{:x}-{:x}-{}", *self.app.live_tx.borrow(), occupancy.map_or(0, |o| o.2), profiles.unwrap_or(0), kante_answer::moment::now_unix() / 60);
+        let tag = format!("{trips:x}-{}-{:x}-{:x}", *self.app.live_tx.borrow(), occupancy.map_or(0, |o| o.2), profiles.unwrap_or(0));
         Self::file(&self.now, tag, || file::write_one(0, &Overlay { occupancy, profiles, ..Overlay::of(&self.app, trips) }))
     }
     fn day(&self, date: i32) -> anyhow::Result<Option<(String, Bytes)>> {
-        let Some((a, b, v)) = self.occupancy().filter(|o| (o.0..=o.1).contains(&date)) else { return Ok(None) };
-        let (tag, _) = (format!("{v:x}-{date}"), (a, b));
-        if let Some(f) = self.days.lock().get(&date).filter(|f| f.0 == tag) { return Ok(Some(f.clone())); }
-        let made = (tag, Bytes::from(file::write_one(0, &self.app.occupancy.read().day(date))?));
-        let mut days = self.days.lock();
-        if days.len() > 16 { days.clear(); }
+        let Some((_, _, v)) = self.occupancy().filter(|o| (o.0..=o.1).contains(&date)) else { return Ok(None) };
+        // One day at a time: who asks for the same one meanwhile takes it from here.
+        let (tag, mut days) = (format!("{v:x}-{date}"), self.days.lock());
+        if let Some(f) = days.get(&date).filter(|f| f.0 == tag) { return Ok(Some(f.clone())); }
+        let forecast = self.app.occupancy.read().clone();
+        let made = (tag, Bytes::from(file::write_one(0, &forecast.day(date))?));
+        days.retain(|_, f| f.0.starts_with(&format!("{v:x}-")));
         days.insert(date, made.clone());
         Ok(Some(made))
     }
 }
 
-async fn answer(headers: HeaderMap, max_age: u32, make: impl FnOnce() -> anyhow::Result<Option<(String, Bytes)>> + Send + 'static) -> Response {
-    let (tag, body) = match tokio::task::spawn_blocking(make).await {
-        Ok(Ok(Some(f))) => f,
-        Ok(Ok(None)) => return StatusCode::NOT_FOUND.into_response(),
+/// At most two are made or waited for at once, beside everything else the server does. No older than asked for: `no-cache` lets
+/// the browser keep it, but ask each time whether it is still the one.
+async fn answer(headers: HeaderMap, make: impl FnOnce() -> anyhow::Result<Option<(String, Bytes)>> + Send + 'static) -> Response {
+    static SLOTS: LazyLock<Arc<Semaphore>> = LazyLock::new(|| Arc::new(Semaphore::new(2)));
+    let (tag, body) = match run_heavy(&SLOTS, make).await {
+        Some(Ok(Some(f))) => f,
+        Some(Ok(None)) => return StatusCode::NOT_FOUND.into_response(),
         e => {
             eprintln!("overlay: {:?}", e.map(|r| r.err()));
             return StatusCode::INTERNAL_SERVER_ERROR.into_response();
         }
     };
     let tag = format!("\"{tag}\"");
-    let head = [(header::ETAG, tag.clone()), (header::CACHE_CONTROL, format!("public, max-age={max_age}")), (header::CONTENT_TYPE, "application/octet-stream".into())];
+    let head = [(header::ETAG, tag.clone()), (header::CACHE_CONTROL, "no-cache".to_string()), (header::CONTENT_TYPE, "application/octet-stream".into())];
     if headers.get(header::IF_NONE_MATCH).is_some_and(|v| v.as_bytes() == tag.as_bytes()) { return (StatusCode::NOT_MODIFIED, head).into_response(); }
     (head, body).into_response()
 }
 
-pub fn routes(app: Arc<App>) -> Router {
+/// Only where there are files for a browser (`dir`, from `kante client`): without them nobody has a use for the rest.
+pub fn routes(app: Arc<App>, dir: &std::path::Path) -> Router {
+    if !dir.join("release.json").exists() { return Router::new(); }
     let files = Arc::new(Files { app, trips: OnceLock::new(), now: Default::default(), profiles: Default::default(), days: Default::default() });
     Router::new()
-        .route("/live/now", get(|State(f): State<Arc<Files>>, h: HeaderMap| answer(h, 10, move || f.now().map(Some))))
-        .route("/live/profiles", get(|State(f): State<Arc<Files>>, h: HeaderMap| answer(h, 600, move || {
+        .route("/live/now", get(|State(f): State<Arc<Files>>, h: HeaderMap| answer(h, move || f.now().map(Some))))
+        .route("/live/profiles", get(|State(f): State<Arc<Files>>, h: HeaderMap| answer(h, move || {
             let Some(v) = f.profiles_version() else { return Ok(None) };
             Files::file(&f.profiles, format!("{v:x}"), || file::write_one(0, &*f.app.profiles.read())).map(Some)
         })))
-        .route("/live/occupancy/{day}", get(|State(f): State<Arc<Files>>, Path(day): Path<i32>, h: HeaderMap| answer(h, 600, move || f.day(day))))
+        .route("/live/occupancy/{day}", get(|State(f): State<Arc<Files>>, Path(day): Path<i32>, h: HeaderMap| answer(h, move || f.day(day))))
         .with_state(files)
+        .merge(self::files(dir))
 }
 
 /// `release.json` says which folder to load from; what is in that never changes.
-pub fn files(dir: &std::path::Path) -> Router {
+fn files(dir: &std::path::Path) -> Router {
     async fn keep(req: axum::extract::Request, next: axum::middleware::Next) -> Response {
         let now = req.uri().path().ends_with(".json");
         let mut res = next.run(req).await;
@@ -88,6 +92,5 @@ pub fn files(dir: &std::path::Path) -> Router {
         res.headers_mut().insert(header::CACHE_CONTROL, axum::http::HeaderValue::from_static(how));
         res
     }
-    if !dir.join("release.json").exists() { return Router::new(); }
     Router::new().nest_service("/client", tower_http::services::ServeDir::new(dir)).layer(axum::middleware::from_fn(keep))
 }

@@ -18,8 +18,8 @@ Without either of them every question goes to the server, as always.
 
 | Question | First | Else |
 | --- | --- | --- |
-| `Plan`, `PlanWalk`, `Reach`, `Departures`, `GetTrip`, `Reverse` | browser | server, after 6 s or when the browser cannot |
-| `Plan` through other places, `Search` | server | browser, when the server does not answer for 7 s |
+| `Plan`, `PlanWalk`, `Reach`, `Departures`, `GetTrip`, `Reverse` | browser | server, when the browser cannot or takes too long (6 s for a trip, 3.5 s, 1.4 s for `Reverse`) |
+| `Plan` through other places, `Search` | server | browser, when the server does not answer (12 s and more for such a trip, 1.8 s for a search) |
 | vehicles, `Due`, formations, camera, shared journeys | server | — |
 
 After two answers that took too long, the server is asked first. A server that did not answer is left alone for 30 s.

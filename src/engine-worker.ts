@@ -31,8 +31,9 @@ const last = () => caches.open(LAST).catch(() => null);
 const noted = async (what: string) => (await last())?.match(`/${what}`).catch(() => undefined);
 const note = async (what: string, body: BodyInit) => void (await last())?.put(`/${what}`, new Response(body)).catch(() => {});
 
+const urlOf = (name: string) => `${server}/client/${release!.release}/${name}.bin`;
 async function file(name: string, signal?: AbortSignal): Promise<Uint8Array> {
-  const url = `${server}/client/${release!.release}/${name}.bin`, kept = await files?.match(url).catch(() => undefined);
+  const url = urlOf(name), kept = await files?.match(url).catch(() => undefined);
   if (kept) return bytes(kept);
   const r = await get(url, FILE_WAIT_MS, {}, signal);
   if (!r.ok) throw new Error(`${name}: ${r.status}`);
@@ -43,7 +44,7 @@ async function file(name: string, signal?: AbortSignal): Promise<Uint8Array> {
 }
 async function liveFile(name: string, signal?: AbortSignal): Promise<Uint8Array | null> {
   if (!live.ok) return null;
-  const r = await get(`${server}/live/${name}`, FILE_WAIT_MS, {}, signal).catch((e) => {
+  const r = await get(`${server}/live/${name}`, FILE_WAIT_MS, { cache: 'no-cache' }, signal).catch((e) => {
     if (!signal?.aborted) live.at = 0; // (whether there is any live data still is found out before the next question)
     throw e;
   });
@@ -62,7 +63,7 @@ async function refresh(): Promise<boolean> {
     const r = await get(`${server}/live/now`, LIVE_WAIT_MS, { cache: 'no-store', headers: live.ok && live.etag ? { 'if-none-match': live.etag } : {} });
     if (r.status !== 304) {
       if (!r.ok) throw new Error(`live: ${r.status}`);
-      await engine!.setLive(await bytes(r));
+      await engine!.setLive(await bytes(r), Date.parse(r.headers.get('date') ?? '') / 1000 || undefined);
     }
     live = { at: Date.now(), etag: r.headers.get('etag') ?? live.etag, ok: true };
   } catch {
@@ -94,7 +95,7 @@ async function start(): Promise<void> {
     [engine, release, live] = [null, next, { at: 0, etag: '', ok: false }];
     files = await caches.open(KEPT + next.release).catch(() => null);
     const base = await file('base');
-    engine = openEngine(Kante, base, { file, live: liveFile });
+    try { engine = openEngine(Kante, base, { file, live: liveFile, broken: (name) => void files?.delete(urlOf(name)) }); } catch (e) { throw (void files?.delete(urlOf('base')), e); }
     await note('release', JSON.stringify(next));
     for (const k of await caches.keys().catch(() => [])) if (k.startsWith(KEPT) && k !== KEPT + next.release) await caches.delete(k);
     // Of the oldest pieces some go once there are very many (the timetable, asked for first, stays).
@@ -120,8 +121,8 @@ async function answer({ id, method, request, alone }: EngineAsk & { type: 'ask' 
   } catch (e) {
     // After a crash the program's memory is not to be relied on.
     if (e instanceof WebAssembly.RuntimeError) {
-      [engine, release] = [null, null];
       say({ type: 'off', why: String(e) });
+      return self.close();
     }
     tell({});
   } finally { asked.delete(id); }

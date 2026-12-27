@@ -48,10 +48,12 @@ pub fn get_timetable(r: &mut In) -> Result<Timetable> {
     let none = Trip { pattern: 0, service: 0, headsign: 0, short_name: 0, gtfs_id: 0, sjyid: 0, headway_s: 0, flags: 0, pad: 0 };
     let mut trips = get_vec(r, |service| Trip { service: service as u32, ..none })?;
     let n = trips.len();
-    ensure!(get_steps(r, |i, v| trips[i].headsign = v as u32)? == n && get_steps(r, |i, v| trips[i].short_name = v as u32)? == n
-        && get_steps(r, |i, v| (trips[i].headway_s, trips[i].flags) = ((v >> 8) as u16, v as u8))? == n, "trips cut short");
+    get_steps(r, n, |i, v| trips[i].headsign = v as u32)?;
+    get_steps(r, n, |i, v| trips[i].short_name = v as u32)?;
+    get_steps(r, n, |i, v| (trips[i].headway_s, trips[i].flags) = ((v >> 8) as u16, v as u8))?;
     let mut times = get_vec(r, |off| TripTimes { off: off as u32, start: 0 })?;
-    ensure!(times.len() == n && get_steps(r, |i, v| times[i].start = v)? == n, "times cut short");
+    ensure!(times.len() == n, "times cut short");
+    get_steps(r, n, |i, v| times[i].start = v)?;
     tt.times = get_vec(r, |t| t)?.into();
     let (templates, literal) = get(r)?;
     let (keys, numbers) = (get_vec(r, |v| v as u16)?, get_vec(r, |v| v as u16)?);
@@ -89,7 +91,8 @@ pub fn get_footpaths(r: &mut In) -> Result<Footpaths> {
     let off = get_vec(r, |v| v as u32)?;
     let mut edges = get_vec(r, |to| FootpathEdge { to: to as u32, var_m: 0, fix_s: 0 })?;
     let n = edges.len();
-    ensure!(get_steps(r, |i, v| edges[i].var_m = v as u16)? == n && get_steps(r, |i, v| edges[i].fix_s = v as u16)? == n, "footpaths cut short");
+    get_steps(r, n, |i, v| edges[i].var_m = v as u16)?;
+    get_steps(r, n, |i, v| edges[i].fix_s = v as u16)?;
     Ok(Footpaths { off: off.into(), edges: edges.into(), ..Default::default() })
 }
 

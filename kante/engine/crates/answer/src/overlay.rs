@@ -9,10 +9,10 @@ use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
-/// `trips`: `Timetable::trips_fingerprint`, as the rides are given by their number. `now`: the server's clock.
+/// `trips`: `Timetable::trips_fingerprint`, as the rides are given by their number.
 #[derive(Default, Serialize, Deserialize)]
 pub struct Overlay {
-    pub trips: u64, pub now: i64, pub view: Option<View>, pub meta: Vec<u8>, pub siri_at: Option<i64>, pub gtfs_at: Option<i64>,
+    pub trips: u64, pub view: Option<View>, pub meta: Vec<u8>, pub siri_at: Option<i64>, pub gtfs_at: Option<i64>,
     /// The days there is a forecast for, and which forecast and learned times those are.
     pub occupancy: Option<(Date, Date, u64)>, pub profiles: Option<u64>,
 }
@@ -53,7 +53,7 @@ impl Overlay {
     pub fn of(app: &App, trips: u64) -> Overlay {
         let live = app.live.read();
         Overlay {
-            trips, now: crate::moment::now_unix(), view: live.view.as_deref().map(View::of), meta: live.meta.encode_to_vec(),
+            trips, view: live.view.as_deref().map(View::of), meta: live.meta.encode_to_vec(),
             siri_at: live.siri_at, gtfs_at: live.gtfs_at, occupancy: None, profiles: None,
         }
     }

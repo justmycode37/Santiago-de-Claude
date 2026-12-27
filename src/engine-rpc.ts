@@ -30,12 +30,17 @@ export const engineRpc = (baseUrl: string, fetch: typeof globalThis.fetch, worke
   };
 };
 
-const HERE = new Set(['Plan', 'PlanWalk', 'Reach', 'Departures', 'GetTrip', 'Reverse', 'Search']);
+/** How long the browser, then the server is waited for while the other could answer instead: together less than `call()` (engine.ts) waits. */
+const WAIT_MS: Record<string, [here: number, server: number]> = {
+  Plan: [6000, 7000], PlanWalk: [3500, 3500], Reach: [3500, 3500], Departures: [3500, 3500], GetTrip: [3500, 3500], Reverse: [1400, 1200], Search: [0, 1800], GetMeta: [0, 3000],
+};
+/** A trip through several places takes the server long, too. */
+const serverMs = (method: string, req: object) => (method === 'Plan' ? [7000, 12e3][(req as PlanRequest).via.length] ?? 22e3 : WAIT_MS[method]?.[1]);
 /** Better on the server while it answers: it knows more words, and a trip through several places takes many searches. */
 const serversOwn = (method: string, req: object) => method === 'Search' || (method === 'Plan' && !!(req as PlanRequest).via.length);
 /** No answer, rather than one that says no. */
 const gone = (e: unknown) => [Code.Unavailable, Code.Unknown, Code.DeadlineExceeded, Code.Internal].includes(ConnectError.from(e).code);
-const LOCAL_MS = 6000, SERVER_MS = 7000, DOWN_MS = 30e3, TOO_SLOW = 2;
+const DOWN_MS = 30e3, TOO_SLOW = 2;
 
 /** Questions the browser can answer itself (engine-worker.ts) are answered there; whenever it cannot, by the server, and the other way round. */
 function withLocal(server: Transport, base: string, open: () => WorkerLike | null, wasm: string, onAlone: () => void): LocalSide & { transport: Transport } {
@@ -73,7 +78,7 @@ function withLocal(server: Transport, base: string, open: () => WorkerLike | nul
   const transport: Transport = {
     stream: (...a) => server.stream(...a),
     async unary(method, signal, timeoutMs, header, input, context) {
-      const down = () => performance.now() - downAt < DOWN_MS, here = HERE.has(method.name), full = create(method.input, input), request = here ? toBinary(method.input, full) : null;
+      const down = () => performance.now() - downAt < DOWN_MS, [hereMs, thereMs] = WAIT_MS[method.name] ?? [0, 0], here = !!thereMs && method.name !== 'GetMeta', full = create(method.input, input), request = here ? toBinary(method.input, full) : null;
       const answer = (message: Uint8Array) => ({ stream: false as const, service: method.parent, method, header: new Headers(), trailer: new Headers(), message: fromBinary(method.output, message) });
       const local = async (isAlone: boolean, ms: number) => {
         const a = await askHere(method.name, request!, isAlone, signal, ms);
@@ -87,11 +92,11 @@ function withLocal(server: Transport, base: string, open: () => WorkerLike | nul
         return a.done ? answer(a.done) : null;
       };
       if (here && ready && (down() || (slow < TOO_SLOW && !serversOwn(method.name, full)))) {
-        const a = await local(down(), down() ? 60e3 : LOCAL_MS);
+        const a = await local(down(), down() ? hereMs + thereMs : hereMs);
         if (a) return a;
       }
-      // While the browser could answer instead, the server is not waited for long.
-      const late = new AbortController(), giveUp = () => late.abort(signal?.reason), timer = ready && (here || meta) ? setTimeout(giveUp, SERVER_MS) : undefined;
+      // While the browser could answer instead, the server is not waited for as long.
+      const late = new AbortController(), giveUp = () => late.abort(signal?.reason), timer = ready && (here || (thereMs && meta)) ? setTimeout(giveUp, serverMs(method.name, full)) : undefined;
       if (signal?.aborted) giveUp();
       signal?.addEventListener('abort', giveUp, { once: true });
       try {
