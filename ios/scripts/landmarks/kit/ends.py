@@ -47,7 +47,7 @@ def goes_on(l, id, p, z, d, own):
         c = P[first[n]:first[n + 1]]; o = bridge.Line(np.stack([*F.from_lonlat(c[:, 0], c[:, 1]), c[:, 2]], 1)); is_own = f"{int(f['id'][n]):08X}" in own; tips = np.array([o.p[0, :2], o.p[-1, :2]]) - p; i = int(np.argmin(np.hypot(*tips.T)))
         if is_own and np.hypot(*tips[i]) < 1 and tips[1 - i] @ d > 0.5: return True
         def off(q): s = float(np.clip(o.to(*q)[0][0], 0, o.length)); return float(np.hypot(*(o.at(s)[0] - q))) + max(0, abs(o.z(s) - z) - 1)
-        if off(p) < 1.5 and off(p + d * 5) < (3 if is_own else 1.5): return True
+        if off(p) < 1.5 and off(p + d * 6) < (3 if is_own else 1.5): return True
     return False
 
 
@@ -85,7 +85,7 @@ def ends(l):
             for m, o in enumerate(lines):
                 c = o.cross(p, r); other = pieces[m][1]; by, far = (float(v[0]) for v in o.to(*p)); is_in |= m != n and kind in ROADS and other in ROADS and abs(far) < 10 and abs(float(o.way(by) @ d)) < 0.8
                 if m == n or c is None or abs(c[1] - z) > 1.5 or not -half[0] - 1 < c[0] < half[1] + 1 or not -5 < by < o.length + 5: continue
-                if kind == 'tram' and other in ROADS: is_in |= not l.get('tracks'); half = [min(h, 1.2) for h in half]; continue
+                if kind == 'tram' and other in ROADS: half = [min(h, 1.2) for h in half]; continue     # (rails in a road go on for themselves, over its strip)
                 if abs(c[0]) < 0.8 or other == 'tram' and kind != 'tram': continue
                 i = int(c[0] > 0); half[i] = min(half[i], max((abs(c[0]) + (width - pieces[m][2]) / 2) / 2, 0.3 if kind == 'path' else width / 2))
             if is_in or max(half) < 0.2: continue
