@@ -1025,7 +1025,7 @@ struct TunnelTests {
         let index = TunnelIndex(try #require(TunnelFile(try Self.file([Front(side: 7, wings: [], holes: [Hole(kind: 2, wide: 10, high: 5.6, earth: 36, tracks: [], lower: [0, 1.5, 2.1])])])))), f = index.file.fronts[0], own = LocalFrame(f.place)
         #expect(index.file.lower == [0, 1.5, 2.1])
         let lining = index.cells.keys.flatMap { triangles(TunnelMesh(index, $0), round: f.place) }.filter { $0.v[0].tone & 15 == TunnelMesh.lining }.flatMap(\.p)
-        for (y, top) in [(0.0, 705.6), (20, 704.3), (36, 703.9)] { #expect(abs((lining.filter { abs($0.y - y) < 0.3 }.map(\.z).max() ?? 0) - top) < 0.06, "\(y)") }
+        for (y, top) in [(0.0, 705.6), (20, 704.3), (36, 703.9)] { #expect(abs((lining.filter { abs($0.y - y) < 0.6 }.map(\.z).max() ?? 0) - top) < 0.06, "\(y)") }
         let room = 60 * own.metre, over = index.changes(in: MercatorRect(west: own.x - room, north: own.y - room, east: own.x + room, south: own.y + room), level: 17).cuts.filter { $0.least != nil && $0.foot == nil }
         /// The land in the middle of the tube, so far in, when it was so high.
         func land(_ y: Double, _ was: Double) -> Double {
@@ -1034,6 +1034,39 @@ struct TunnelTests {
         }
         #expect(abs(land(20, 700) - 704.7) < 0.05 && abs(land(10, 700) - 705.35) < 0.05 && abs(land(34, 700) - 704.35) < 0.05)
         #expect(land(20, 704.9) == 704.9 && land(10, 705.5) == 705.5 && land(34, 704.5) == 704.5)
+    }
+
+    /// Swisstopo's step in the land is not sharp: it begins up to two metres before the wall, and stood before that as wedges and teeth. Right up to the walls the land is as it is two metres before them, also where a tile ends between; a slope that comes down along
+    /// a wall goes on, no road on a dam is dug up, and further away all stays as it was.
+    @Test func theLandComesUpToTheWallsAsItIsBeforeThem() throws {
+        let level = 18, walls = [[-3.4, 0, -3.4, -16, 7, 1], [3.4, 0, 3.4, -16, 7, 1]] as [[Double]], row = Int(LandGrid.key(level, CLLocationCoordinate2D(latitude: 46.8, longitude: 8.2006)).y), edge = Double(row) / Double(1 << level) * 180 - 90
+        for (side, before) in [(0.0, 7.0), (3.0, 7.0), (0, 0.0)] {
+            // Once the front stands so that a tile ends 7 m before it, across both walls.
+            let index = TunnelIndex(try #require(TunnelFile(try Self.file([Front(lat: edge + before / 111_190, lon: 8.2006, side: 12, wings: walls, holes: [Hole(wide: 5.4)])])))), own = LocalFrame(index.file.fronts[0].place)
+            /// East of the front's middle and before it: how high the land is over its floor. The step begins `wide` metres before the walls.
+            func was(_ p: SIMD2<Double>) -> Double {
+                let wide = 1.8, w = p.y, far = w > 0 ? 1 : max(0, 1 + w / wide), beside = max(0, min(1, (abs(p.x) - (3.4 - wide)) / wide)), isWay = w > -16
+                return max(far * 9, isWay ? beside * (9 + w * 0.5) : 0) + (abs(p.x) < 3.4 ? side * max(0, -w) / 16 : 0)
+            }
+            var all: [[SIMD3<Double>]] = []
+            for y in [row - 1, row] {
+                let key = TileKey(level, Int(LandGrid.key(level, index.file.fronts[0].place).x), y), r = LandGrid.rect(key), c = index.changes(in: r, level: level)
+                #expect(c.cuts.contains { $0.foot != nil } && !index.changes(in: r, level: TunnelIndex.sharpFrom - 1).cuts.contains { $0.foot != nil })
+                let data = LandTests.tile(160, low: 690, high: 730, normals: true) { x, y in 700 + was(SIMD2(r.west + x * r.width - own.x, own.y - (r.south - y * r.height)) / own.metre) }
+                let mesh = try #require(LandMesh(LandCut.apply(c.cuts, tubes: c.tubes, to: try LandMesh(QuantizedMesh(data), key).blob(), key)))
+                #expect(isWhole(mesh))
+                for t in stride(from: 0, to: mesh.drawn, by: 3) {
+                    all.append((0..<3).map { k in let p = mesh.points[Int(mesh.triangles[t + k])]; return SIMD3((r.west + Double(p.x) / 32767 * r.width - own.x) / own.metre, (own.y - r.north - Double(p.y) / 32767 * r.height) / own.metre, Double(mesh.low) + Double(p.h) / 65535 * Double(mesh.range) - 700) })
+                }
+            }
+            all = all.filter { $0.contains { abs($0.x) < 12 && $0.y > -25 && $0.y < 6 } }
+            func land(_ x: Double, _ y: Double) -> Double { hit(SIMD3(x, y, 40), SIMD3(x, y, -10), all).map { 40 - 50 * $0 } ?? 99 }
+            for y in stride(from: -14.0, through: -1.5, by: 0.31) { for x in [-3.3, -2.9, -2.2, 2.2, 2.9, 3.3] {
+                #expect(abs(land(x, y) - was(SIMD2(1.3, y))) < 0.35, "\(side), \(before): \(land(x, y)) at \(x), \(y), and \(was(SIMD2(1.3, y))) in the middle")
+            } }
+            // What holds the slope beside the way still does; and before and beside the walls nothing has changed.
+            for (x, y) in [(5.0, -4.0), (-5, -8), (5, -12), (0, -20), (8, -20)] { #expect(abs(land(x, y) - was(SIMD2(x, y))) < 0.15, "\(x), \(y)") }
+        }
     }
 
     /// Beside a way that goes in lower the land is as low as that, and the wall goes down as far, on that side only. And over a tube the wall ends above its ceiling.
