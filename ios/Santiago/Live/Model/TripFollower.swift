@@ -36,8 +36,9 @@ nonisolated struct TrackState: Sendable, Equatable {
 nonisolated enum TrackTuning {
     /// A position older than this (ms) says nothing any more; nor does one coarser than this (m).
     static let freshMs = 90_000.0, usableAcc = 400.0
-    /// GPS coarser than this (m) needs more fixes, over at least this long (ms), before "Off the route".
-    static let poorAcc = 50.0, offPoorMs = 8000.0
+    /// GPS coarser than this (m) needs more fixes, over at least this long (ms), before "Off the route"; one coarser than `offAcc` says nothing of
+    /// being on a vehicle.
+    static let poorAcc = 50.0, offPoorMs = 8000.0, offAcc = 150.0
     /// When a ride has gone without you: measured leaving; else, not at its stop, after so long with and without a forecast (s).
     static let missedMeasured = 90.0, missedForecast = 180.0, missedTimetable = 480.0
     static let atStopKm = 0.05
@@ -81,6 +82,9 @@ nonisolated struct TripFollower: Sendable {
     private(set) var arrivedForGood = false
     /// The rides a position has shown them on.
     private(set) var riding: Set<Int> = []
+    /// The last position good enough to tell had them off the way, or where their ride has left without them: a coarser one since does not put them
+    /// on board (`aboard`).
+    private(set) var isOffForSure = false
 
     // MARK: The position
 
@@ -114,8 +118,9 @@ nonisolated struct TripFollower: Sendable {
     }
 
     /// The same traveller, where they are, on another plan.
-    func on(_ trip: JourneyTimeline) -> TripFollower {
-        var f = TripFollower(trip, options: options, destination: destination)
+    /// - Parameter isAhead: from the same start, with other stops: one picked elsewhere is still elsewhere
+    func on(_ trip: JourneyTimeline, isAhead: Bool = false) -> TripFollower {
+        var f = TripFollower(trip, options: options, destination: destination, startsElsewhere: isAhead && startsElsewhere)
         (f.filter, f.recent, f.taken, f.position, f.accuracy, f.fixAt, f.course) = (filter, recent, taken, position, accuracy, fixAt, course)
         return f
     }
@@ -235,7 +240,11 @@ nonisolated struct TripFollower: Sendable {
         let lastOn = s.d <= tol || onPlatform ? s.place : was?.lastOn
         track = TrackState(snap: s, version: version, offCount: offCount, offAt: offAt ?? (wasOff ? was!.offAt : nil), off: off, backCount: back, onRoute: onRoute, lastOn: lastOn,
                            aside: arrival?.snap == nil || s.d <= 30 ? 0 : s.d)
-        if off { if fresh { self.seen(from: lastOn?.i ?? 0, now: now) }; return }
+        if off {
+            if fresh, rawAcc <= T.offAcc { isOffForSure = true }
+            if fresh { self.seen(from: lastOn?.i ?? 0, now: now) }
+            return
+        }
         if fresh {
             if st.kind == .ride { noteRolling(s.i, kmIn: s.kmIn) }
             if s.d <= tol, arrival == nil { noteArrival(s, now: now) }
@@ -252,6 +261,7 @@ nonisolated struct TripFollower: Sendable {
             if there { arrivedForGood = true }
         }
         track!.missed = track!.arrived ? nil : missedRide(track!, now: now)
+        if rawAcc <= T.offAcc { if track!.missed != nil { isOffForSure = true } else if fresh { isOffForSure = false } }
     }
 
     /// Metres to the platform of the ride ahead, from the end of the walk to it: waiting further along it is not off the route.

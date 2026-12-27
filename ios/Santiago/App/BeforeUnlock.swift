@@ -9,11 +9,13 @@ final class AppParts {
     let live: LiveServices
     let search = SearchStore()
     let lastWay: LastWayStore
+    let now: NowHome
 
     init() {
         app = AppModel()
         live = LiveServices(app: app)
         lastWay = LastWayStore(app: app, search: search, live: live)
+        now = NowHome(app: app, search: search)
     }
 }
 

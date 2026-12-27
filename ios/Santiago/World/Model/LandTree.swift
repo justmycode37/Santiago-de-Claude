@@ -195,14 +195,14 @@ nonisolated struct LandTree: Sendable {
     ///   - isLight: fewer triangles, and only the main strokes on rock (`Budget.Quality.isLight`)
     ///   - allowPredict: whether to descend unloaded subtrees to emit direct target leaf wishes (false on non-`due` frames or when `LandStore.isEarlyFull`)
     ///   - essential: first-look terrain column under camera middle (`WorldRenderer.isClear`) that keeps top priority
+    ///   - under: how many of `slots` lie under a tile (`LandStore.under`); counted here where it is not given. (No closure: one written after the call is `isOpen`, whatever comes to these.)
     ///   - isOpen: whether what a tile leaves out for tunnels and galleries (`LandCut.mouth`, `LandCut.hasLid`) is left out: only once those are drawn. Until then it is land like the rest. (Asked for tiles with an opening only.)
-    ///   - hasDescendant: optional O(1) lookup whether `slots` holds any loaded descendant strictly under `key`
     mutating func choose(
         _ frame: WorldFrame, error: Double, isLight: Bool = false,
         slots: [TileKey: LandSlot], empty: Set<TileKey>,
         allowPredict: Bool = true, essential: Set<TileKey> = [],
-        isOpen: (TileKey) -> Bool = { _ in true },
-        hasDescendant: ((TileKey) -> Bool)? = nil
+        under: [TileKey: Int]? = nil,
+        isOpen: (TileKey) -> Bool = { _ in true }
     ) {
         places.removeAll(keepingCapacity: true)
         runs.removeAll(keepingCapacity: true)
@@ -223,9 +223,9 @@ nonisolated struct LandTree: Sendable {
         /// Something of it is nearer than `reach`: to the eye, or in a film to any place the eye comes past.
         @inline(__always) func isWithin(_ reach: Double, _ box: Box, _ away: Double) -> Bool { stands.isEmpty ? away < reach : stands.contains { box.away($0) < reach } }
 
-        // Fallback ancestor set when callers (unit tests) don't pass `LandStore.hasDescendant`.
+        // Fallback ancestor set when callers (unit tests) don't pass `LandStore.under`.
         var fallbackAncestors: Set<TileKey>?
-        if hasDescendant == nil, !slots.isEmpty {
+        if under == nil, !slots.isEmpty {
             var set = Set<TileKey>()
             set.reserveCapacity(slots.count * 4)
             for k in slots.keys where k.level > Self.first {
@@ -238,7 +238,7 @@ nonisolated struct LandTree: Sendable {
             fallbackAncestors = set
         }
         @inline(__always) func hasDesc(_ k: TileKey) -> Bool {
-            if let fn = hasDescendant { return fn(k) }
+            if let under { return (under[k] ?? 0) > 0 }
             return fallbackAncestors?.contains(k) ?? false
         }
 

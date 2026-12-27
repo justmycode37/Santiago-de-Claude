@@ -143,7 +143,7 @@ final class LandPart: WorldPart, WorldGround {
         // (until a tunnel's front is there its opening is land: there is no hole to see the sky through while the fronts are built, on their way, or cannot be had)
         let tunnels = world.tunnels
         tree.choose(frame, error: finest * world.quality.error / 2, isLight: world.quality.isLight, slots: store.slots, empty: store.empty, allowPredict: predicting, essential: essentialLand,
-                    isOpen: { tunnels?.isOpen($0) ?? false }, hasDescendant: store.hasDescendant)
+                    under: store.under, isOpen: { tunnels?.isOpen($0) ?? false })
         wishRects = nil
         store.used(tree.visited, gpu.ring.frame)
         slack = finest * world.quality.error / 2 * tree.strain / frame.focal

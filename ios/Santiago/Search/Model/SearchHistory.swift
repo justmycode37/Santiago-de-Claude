@@ -334,8 +334,8 @@ final class SearchHistory {
     @ObservationIgnored var isOn: () -> Bool = { true }
     /// Whatever else would tell of the searches goes with them (the pictures in memory).
     @ObservationIgnored var whenCleared: () -> Void = {}
-    /// The entries taken out one by one since the last clearing, by their ids.
-    @ObservationIgnored private var canComeBack: Set<String> = []
+    /// The entries taken out one by one since the last clearing, by their ids, each with whether searches were remembered then.
+    @ObservationIgnored private var canComeBack: [String: Bool] = [:]
     @ObservationIgnored private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
@@ -371,16 +371,17 @@ final class SearchHistory {
     func remove(place: HistoryPlace) -> [HistoryEntry] { taken(log.remove(place: place)) }
 
     private func taken(_ gone: [HistoryEntry]) -> [HistoryEntry] {
-        canComeBack.formUnion(gone.map(\.id))
+        for e in gone { canComeBack[e.id] = isOn() }
         save()
         return gone
     }
 
-    /// "Undo". Nothing comes back once everything was cleared, nor while searches are not remembered.
+    /// "Undo". Nothing comes back once everything was cleared, nor once searches are no longer remembered. What was kept unseen all along, and went
+    /// with a place that was taken away meanwhile, is kept again.
     func restore(_ gone: [HistoryEntry]) {
-        let back = gone.filter { canComeBack.contains($0.id) }
-        guard isOn(), !back.isEmpty else { return }
-        canComeBack.subtract(back.map(\.id))
+        let back = gone.filter { e in canComeBack[e.id].map { !$0 || isOn() } == true }
+        guard !back.isEmpty else { return }
+        for e in back { canComeBack[e.id] = nil }
         log.restore(back)
         save()
     }
@@ -388,7 +389,7 @@ final class SearchHistory {
     /// Forgets everything.
     func clear() {
         log.entries = []
-        canComeBack = []
+        canComeBack = [:]
         defaults.removeObject(forKey: Self.key)
         defaults.removeObject(forKey: Stored.damaged(Self.key))
         whenCleared()

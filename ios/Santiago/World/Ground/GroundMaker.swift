@@ -361,10 +361,11 @@ final class GroundMaker {
         if sources.isEmpty {
             cacheFolder = feed.folderURL
             func add(_ s: any TileSource, _ i: Int) {
-                sources.append(feed.add(s) { [weak self] key, blob in
+                // (not the world itself: it owns the feed, which keeps this)
+                sources.append(feed.add(s) { [weak self, ring = world.gpu.ring] key, blob in
                     guard let self else { return }
                     let job = TileQueue.Job(source: sources[i], key: key)
-                    if let blob { tiles[job] = Tile(blob, world.gpu.ring.frame) } else { nothing.insert(job) }
+                    if let blob { tiles[job] = Tile(blob, ring.frame) } else { nothing.insert(job) }
                     version += 1
                 })
             }

@@ -231,9 +231,9 @@ nonisolated extension TunnelIndex {
             // (an askew way comes nearer to one end of the wall the further in it is)
             (min(half, max(m.half - 0.1, walls.left + inside * m.lean - LandCut.ramp)), min(half, max(m.half - 0.1, walls.right - inside * m.lean - LandCut.ramp)))
         }
-        /// Where the land's step is left out: between its foot and its head, a little wider than the way in.
+        /// Where the land's step is left out: between its foot and its head, a little wider than the way in. (Where the wall ends beside that it ends in the wall: 2 cm beyond it were open from above.)
         func mouth(_ at: Double) -> [SIMD2<Double>] {
-            func edge(_ inside: Double) -> [SIMD2<Double>] { [m.place(inside, -min(half + 0.6, walls.left + inside * m.lean + 0.02)), m.place(inside, min(half + 0.6, walls.right - inside * m.lean + 0.02))] }
+            func edge(_ inside: Double) -> [SIMD2<Double>] { [m.place(inside, -min(half + 0.6, walls.left + inside * m.lean - 0.02)), m.place(inside, min(half + 0.6, walls.right - inside * m.lean - 0.02))] }
             return edge(at - LandCut.brim.foot) + edge(at + LandCut.ramp + LandCut.brim.head).reversed()
         }
         var out: [LandCut?] = []

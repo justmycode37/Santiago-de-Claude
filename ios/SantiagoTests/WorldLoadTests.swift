@@ -1392,7 +1392,7 @@ import Testing
         let cam = MapCamera(middle: bern, zoom: 15.5, pitch: 55, bearing: 0, size: CGSize(width: 402, height: 874))
         let frame = WorldFrame(cam, anchor: LocalFrame(bern), shift: 545, rise: 1, time: 10)
         var tree = LandTree()
-        tree.choose(frame, error: 0.5, slots: warm.slots, empty: [], hasDescendant: warm.hasDescendant)
+        tree.choose(frame, error: 0.5, slots: warm.slots, empty: [], under: warm.under)
         let z14Runs = tree.runs.filter { $0.place == warmSlot14.place }
         #expect(!z14Runs.isEmpty)
         for r in z14Runs {

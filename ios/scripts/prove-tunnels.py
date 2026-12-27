@@ -26,6 +26,34 @@ way(area.c)["highway"~"^(motorway|trunk|primary|secondary|tertiary|unclassified|
 def flat(lat, lon): return np.column_stack([np.asarray(lon) * 111_320 * math.cos(math.radians(46.8)), np.asarray(lat) * 111_195.0])
 
 
+def through(c, of, first, many, lat, lon, z):
+    """The ways in that go through the tube of another front, below its ceiling: how many metres of each, for some metres (0.3 are the least there are) take the land off that. By opening."""
+    k = 40_075_016.7 / 360
+    lines = [np.cumsum(np.column_stack([c["way"].reshape(-1, 2), c["wayUp"]])[a:a + m], 0) / 100 for a, m in zip(first, many)]
+    before, out = np.column_stack([c["before"].reshape(-1, 2), c["beforeUp"]]) / 100, []
+    tree = cKDTree(flat(lat, lon)[of])
+    for i, near in enumerate(tree.query_ball_point(tree.data, 62)):
+        a, b = lines[i][0], before[i]
+        long = math.hypot(*(b - a)[:2])
+        if long < 0.5: continue
+        t = np.arange(0.4, long, 0.25)
+        across, half = np.array([(b - a)[1], (a - b)[0]]) / long, max(0.3, c["wide"][i] / 200 - 0.6)
+        p, up = a[:2] + (b - a)[:2] * (t / long)[:, None], a[2] + (b - a)[2] * t / long
+        p, bad = p[:, None] + across * np.array([-half, 0, half])[None, :, None], np.zeros(len(t), bool)
+        for j in near:
+            if of[j] == of[i]: continue
+            off = np.array([(lon[of[i]] - lon[of[j]]) * k * math.cos(math.radians(lat[of[i]])), (lat[of[i]] - lat[of[j]]) * k])
+            for n, (q, r) in enumerate(zip(lines[j], lines[j][1:])):
+                e = (r - q)[:2]
+                l = math.hypot(*e)
+                s = (p + off - q[:2]) @ e / l
+                x = np.abs((p + off - q[:2]) @ np.array([e[1], -e[0]])) / l
+                floor = z[of[j]] - z[of[i]] + q[2] + (r - q)[2] * s / l
+                bad |= ((s > (0.5 if n == 0 else 0)) & (s < l) & (x < c["wide"][j] / 200 - 0.3) & (up[:, None] < floor + c["high"][j] / 100 - 0.5)).any(1)
+        if bad.any(): out.append((i, float(bad.sum()) / 4))
+    return out
+
+
 def main():
     a = argparse.ArgumentParser()
     a.add_argument("--osm", action="store_true")
@@ -71,6 +99,7 @@ def main():
     begin = np.concatenate([[0], np.cumsum(c["parts"] >> 2)])
     for w, k in enumerate(side):
         if (np.abs(at_wall[w] - middle[begin[k]:begin[k + 1]]) < reach[begin[k]:begin[k + 1]] - 0.3).any(): wrong.append(("wall in the opening", k, at_wall[w]))
+    for i, long in through(c, of, first, many, lat, lon, z): wrong.append(("way in through another's tube", of[i], long))
     p = flat(lat, lon)
     missing = 0
     for name, y, x, high, kinds in KNOWN:
@@ -98,9 +127,31 @@ def main():
         # (a gallery begins and ends without a front: the middles of its roof's ends are its mouths)
         at = np.concatenate([[0], np.cumsum(c["roofMany"] >> 3)])
         ends = np.array([(q[:2] + q[2:]) / 200 for i in range(roofs) for q in np.cumsum(c["cornerAt"].reshape(-1, 4)[at[i]:at[i + 1]], 0)[[0, -1]]])
+        d = c["way"].reshape(-1, 2)[first + 1] / 100.0
+        a = way == 2
+        beside(p[of][a] + c["way"].reshape(-1, 2)[first][a] / 100, (d / np.hypot(*d.T)[:, None])[a])
         osm(np.concatenate([p[of], np.repeat(flat(c["rooflat"] / 4e6, c["rooflon"] / 4e6), 2, 0) + ends]), np.concatenate([way, np.repeat(c["roofKind"] & 7, 2)]), o.list)
     print(len(wrong), "wrong,", missing, "missing")
     if wrong or missing: raise SystemExit(1)
+
+
+def beside(at, inward):
+    """How far the openings of motorways lie beside OpenStreetMap's tunnels of motorways, metres: that has each carriageway's line in its middle."""
+    q, d = [], []
+    for e in json.loads((KEPT / "osm-tunnels.json").read_bytes())["elements"]:
+        if e["tags"].get("highway") not in ("motorway", "trunk"): continue
+        x = flat([g["lat"] for g in e["geometry"]], [g["lon"] for g in e["geometry"]])
+        long = np.hypot(*np.diff(x, axis=0).T)
+        s = np.arange(0, long.sum(), 1.0)
+        q.append(np.column_stack([np.interp(s, np.concatenate([[0], np.cumsum(long)]), x[:, c]) for c in (0, 1)]))
+    q = np.concatenate(q)
+    # (six metres in; and only what goes along there, as much in as out)
+    here = at + inward * 6
+    off, i = cKDTree(q).query(here)
+    v = q[i] - here
+    good = (off < 12) & (np.abs((v * inward).sum(1)) < 1.5)
+    x = np.abs(v[:, 0] * inward[:, 1] - v[:, 1] * inward[:, 0])[good]
+    print(f"  openings of motorways beside the middle of OpenStreetMap's carriageway: {good.sum()} of {len(at)}, median {np.median(x):.1f} m, nine in ten within {np.percentile(x, 90):.1f} m")
 
 
 def osm(p, way, long):

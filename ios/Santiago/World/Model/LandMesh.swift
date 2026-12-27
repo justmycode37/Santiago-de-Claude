@@ -35,7 +35,7 @@ nonisolated struct LandMesh: Sendable {
         var low: Float = 0, high: Float = 0
     }
 
-    static let version = 8
+    static let version = 9
     static let side = 4, full: Float = 32767, hang: UInt16 = 0x8000
 
     var low: Float, range: Float
@@ -146,14 +146,23 @@ nonisolated struct LandMesh: Sendable {
                         // In pieces, over the tubes and beside them, each with points of its own: always one of the edge, and then what hangs from that.
                         let ends = ([u, v] + here.flatMap { [$0.from, $0.to] }.filter { $0 > u && $0 < v }).sorted()
                         for (s, t) in zip(ends, ends.dropFirst()) where t - s >= 1 {
-                            let n = UInt32(points.count), over = here.filter { $0.from < (s + t) / 2 && $0.to > (s + t) / 2 }
-                            for at in [s, t] {
-                                let m = Self.between(p, q, (at - u) / (v - u))
-                                points.append(m)
-                                guard let top = over.map({ $0.top(at) }).max() else { points.append(Point(x: m.x | Self.hang, y: m.y, h: m.h, lean: m.lean)); continue }
-                                points.append(Point(x: m.x, y: m.y, h: UInt16(max(0, min(Double(m.h), ((top - Double(low)) / Double(range) * 65535).rounded()))), lean: m.lean))
+                            let over = here.filter { $0.from < (s + t) / 2 && $0.to > (s + t) / 2 }
+                            func ceiling(_ at: Double) -> Double? { over.map { ($0.top(at) - Double(low)) / Double(range) * 65535 }.max() }
+                            // (where the land goes up through the ceiling, at the step behind a front, it hangs from there on only: from the step's foot on it was a strip across the opening)
+                            var some = [s, t]
+                            if let a = ceiling(s), let b = ceiling(t), case let (c, d) = (Double(p.h) + (Double(q.h) - Double(p.h)) * (s - u) / (v - u) - a, Double(p.h) + (Double(q.h) - Double(p.h)) * (t - u) / (v - u) - b), c * d < 0 {
+                                some.insert(s + (t - s) * c / (c - d), at: 1)
                             }
-                            triangles += [n, n + 1, n + 2, n + 2, n + 1, n + 3]
+                            for (s, t) in zip(some, some.dropFirst()) {
+                                let n = UInt32(points.count)
+                                for at in [s, t] {
+                                    let m = Self.between(p, q, (at - u) / (v - u))
+                                    points.append(m)
+                                    guard let top = ceiling(at) else { points.append(Point(x: m.x | Self.hang, y: m.y, h: m.h, lean: m.lean)); continue }
+                                    points.append(Point(x: m.x, y: m.y, h: UInt16(max(0, min(Double(m.h), top.rounded()))), lean: m.lean))
+                                }
+                                triangles += [n, n + 1, n + 2, n + 2, n + 1, n + 3]
+                            }
                         }
                         continue
                     }
@@ -197,7 +206,7 @@ nonisolated struct LandMesh: Sendable {
     /// The ways up on walls, evened out. There swisstopo's points stand in a zigzag of the wall's upper and its lower edge, and each looks another way: drawn so, a cliff
     /// is a comb. So where the land is steeper than 50° the way up is that of its heights, smoothed over some 8 m. Less steep land takes a good half of it near by, so that
     /// ridges and edges are rounded by the light and slopes are quiet. Short, low slopes in otherwise even land (quays, ramps, dams of up to some 5 m) have next to no light of
-    /// their own: they are a few rough triangles, and drew bright streaks along every river in a town. The shape stays as it is. Points at the tile's edge keep theirs, which the neighbour has too.
+    /// their own: they are a few rough triangles, and drew bright streaks along every river in a town. The shape stays as it is. Points at the tile's edge go by those along that edge alone (`Walls.even`), which the neighbour has too.
     ///
     /// Near by it also says what is a wall (`Point.wall`): there the ground's picture, which is from above, is not drawn. That is land with more height within 2.5 m to each side than the slope round it gives, from 1.6 m on. The upper edge is
     /// none of it, or the street there would have the zigzag that edge has in swisstopo's mesh.
@@ -313,7 +322,8 @@ nonisolated struct LandMesh: Sendable {
         // The points at the tile's edges go by the heights along that edge alone, which the neighbour has too; and what lies in a corner, in four tiles, is no wall.
         for edge in 0..<4 {
             let line = points.indices.filter { edge < 2 ? points[$0].y == (edge == 0 ? 0 : 32767) : points[$0].x == (edge == 2 ? 0 : 32767) }.map { (i: $0, at: Float(edge < 2 ? points[$0].x : points[$0].y) / full, height: Float(points[$0].h) * scale) }.sorted { $0.at < $1.at }
-            for (p, wall) in zip(line, Walls.along(line.map { ($0.at, $0.height) }, Float(edge < 2 ? wide : tall))) where p.at > 0 && p.at < 1 { points[p.i].lean = Point.lean(SIMD2<Float>(points[p.i].lean) / 127, wall: wall) }
+            let long = Float(edge < 2 ? wide : tall), ways = Walls.even(line.map { ($0.at, SIMD2<Float>(points[$0.i].lean) / 127) }, long)
+            for ((p, wall), way) in zip(zip(line, Walls.along(line.map { ($0.at, $0.height) }, long)), ways) where p.at > 0 && p.at < 1 { points[p.i].lean = Point.lean(way, wall: wall) }
         }
     }
 
@@ -336,7 +346,28 @@ nonisolated struct LandMesh: Sendable {
             drop <= from ? 0 : Int((ease(from, full, drop - given) * ease(0.05, 0.25, below / drop) * (1 - ease(0.55, 0.85, 1 / (1 + steep * steep).squareRoot())) * 3).rounded())
         }
 
-        /// The same along one edge of a tile, `long` metres, in order.
+        /// The ways up along one edge of a tile, `long` metres, in order. On a cliff each goes by those within 6 m of it, the nearer the more: a single ledge between two rocks was a light notch there, one above the other as if the
+        /// rock had a crack from tile to tile, while beside the edge all is even. What is less steep than 50° there keeps its own.
+        static func even(_ line: [(at: Float, way: SIMD2<Float>)], _ long: Float) -> [SIMD2<Float>] {
+            let reach = 6 / max(1, long)
+            var first = 0
+            return line.indices.map { i in
+                while line[i].at - line[first].at > reach { first += 1 }
+                var sum = SIMD2<Float>.zero, all: Float = 0, j = first
+                while j < line.count, line[j].at - line[i].at < reach {
+                    // (each stands for the stretch to half way to the next ones, however close they are)
+                    let share = (1 - abs(line[j].at - line[i].at) / reach) * (line[min(line.count - 1, j + 1)].at - line[max(0, j - 1)].at)
+                    sum += line[j].way * share
+                    all += share
+                    j += 1
+                }
+                guard all > 0 else { return line[i].way }
+                let way = sum / all, up = max(0, 1 - simd_length_squared(way)).squareRoot(), t = max(0, min(1, (0.643 - up) / 0.18))
+                return line[i].way + (way - line[i].way) * (t * t * (3 - 2 * t))
+            }
+        }
+
+        /// How much of a wall the places along one edge of a tile are, `long` metres, in order.
         static func along(_ line: [(at: Float, height: Float)], _ long: Float) -> [Int] {
             let none = [Int](repeating: 0, count: line.count), count = 192, step = long / Float(count)
             guard line.count > 1, let low = line.map(\.height).min(), let high = line.map(\.height).max(), high - low > from else { return none }
@@ -946,6 +977,15 @@ nonisolated extension LandSheet {
         // (from this tile's numbers to the other's 0…1)
         let ax = rect.width / 32767 / above.rect.width, bx = (rect.west - above.rect.west) / above.rect.width, ay = rect.height / 32767 / above.rect.height, by = (rect.north - above.rect.north) / above.rect.height
         let toMetres = range / 65535
+        // The foot of a step (`LandCut`) lies on the line between the flat way and the step, on the coarser tile too, and there it was chance which of the two was found: white teeth stood in the rock behind a gallery. What counts is the step,
+        // so it is also asked a little further up the slope, eight of the coarser tile's smallest steps: 10 cm on level 16. And the way before it is no step: where one was found for that, it is asked as far down from it, or a dark seam lay along the foot.
+        func sure(_ s: Spot, _ lean: SIMD2<Int8>, _ u: Double, _ w: Double) -> Spot {
+            let wall = LandMesh.Point.wall(lean), isStep = wall == 2
+            guard isStep || wall == 0 && s.wall > 1 else { return s }
+            let down = isStep ? SIMD2(Double(lean.x), Double(lean.y)) : SIMD2(Double(s.lean.x), Double(s.lean.y)) * 127, long = (down.x * down.x + down.y * down.y).squareRoot(), far = (isStep ? -8.0 : 8) / 32767
+            guard long > 13, let t = find(u + down.x / long * far, w - down.y / long * far, false) else { return s }
+            return (t.lean.x * t.lean.x + t.lean.y * t.lean.y > s.lean.x * s.lean.x + s.lean.y * s.lean.y) == isStep ? t : s
+        }
         // (whether the skirt has begun, and the point before)
         var isBehind = false, lastX: UInt16 = 0, lastY: UInt16 = 0, lastIsEnd = false
         @inline(__always) func emit(_ i: Int, x rawX: UInt16, y: UInt16, h: UInt16, lean: SIMD2<Int8>) {
@@ -965,7 +1005,7 @@ nonisolated extension LandSheet {
                 let step = s.height - (low + Float(h) * toMetres), away = step < 0 ? -step : step
                 v.step = Float16(step)
                 // (between three points: beside them it goes on without end)
-                v.leanAbove = Self.lean(s)
+                v.leanAbove = Self.lean(sure(s, lean, u, w))
                 if away > steps.most { steps.most = away }
                 if x == 0 || x == 32767 || y == 0 || y == 32767, away > steps.edge { steps.edge = away }
                 if i & 3 == 0 { all.append(away) }

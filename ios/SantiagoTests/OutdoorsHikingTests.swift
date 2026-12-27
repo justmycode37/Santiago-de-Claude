@@ -1,4 +1,5 @@
 // LOGIC_TEST
+import CoreLocation
 import XCTest
 @testable import Santiago
 
@@ -254,6 +255,21 @@ final class OutdoorsHikeTests: XCTestCase {
         let still = Array(repeating: HikePoint(8, 47), count: 50)
         XCTAssertEqual(Hike.thinInParts(still, starts: [20], 10, at: \.at.coordinate).all.count, 10)
         XCTAssertEqual(Hike.thinInParts(line(1, 47) + line(1, 48) + line(1, 49), starts: [1, 2], 1, at: \.at.coordinate).all.count, 1)
+    }
+
+    /// 1 km straight in 2 points, then 1 km of bends in 598 that the line swisstopo is asked along cuts short.
+    func testHeightsAreWhereTheyWereMeasured() throws {
+        let bends = (0..<598).map { i in
+            let at = LiveGeo.offset(CLLocationCoordinate2D(latitude: 47, longitude: 8), east: i % 2 == 1 ? 1.5 : 0, north: 1000 + Double(i) * 0.7)
+            return HikePoint(at.longitude, at.latitude, 500 + Double(i))
+        }
+        let hike = Hike(id: "g:1", name: "", stretch: "", points: [HikePoint(8, 47)] + bends), all = 1000 + 597 * 0.7
+        let p = try XCTUnwrap(HikeProfile.measured([0, 500, 1000, all].map { ($0 / all, 500) }, along: hike)), own = try XCTUnwrap(HikeProfile.own(hike))
+        XCTAssertGreaterThan(hike.km, 1.9)
+        for (sample, want) in zip(p.samples, [0, 0.5, 1, hike.km]) { XCTAssertEqual(sample.km, want, accuracy: 0.02) }
+        XCTAssertEqual(p.samples[3].km, hike.km, accuracy: 1e-9)
+        XCTAssertEqual(own.samples[0].km, 1, accuracy: 0.01)
+        XCTAssertEqual(own.samples.last?.km ?? 0, hike.km, accuracy: 1e-9)
     }
 
     /// Two parts of 10 km, 30 km and 500 m of height apart.

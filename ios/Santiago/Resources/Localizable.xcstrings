@@ -46841,6 +46841,28 @@
         }
       }
     },
+    "The journeys and departures near you that the Now page last showed, and where you were then, until you clear your search history, turn off location for the app, or open it more than 12 hours later.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Verbindungen und die Abfahrten in Ihrer Nähe, die die Seite «Jetzt» zuletzt gezeigt hat, und wo Sie dabei waren, bis Sie den Suchverlauf löschen, den Standort für die App ausschalten oder sie mehr als 12 Stunden später öffnen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les trajets et les départs près de vous que la page « Maintenant » a affichés en dernier, et l’endroit où vous étiez alors, jusqu’à ce que vous effaciez l’historique de recherche, désactiviez la position pour l’app ou ouvriez celle-ci plus de 12 heures après."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "I viaggi e le partenze vicino a te che la pagina «Adesso» ha mostrato per ultimi, e dove eri in quel momento, finché non cancelli la cronologia delle ricerche, non disattivi la posizione per l’app o non la apri più di 12 ore dopo."
+          }
+        }
+      }
+    },
     "The last place you were at, to about 10 metres, so that the map opens there. It goes when you turn off location for the app.": {
       "localizations": {
         "de": {

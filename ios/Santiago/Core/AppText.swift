@@ -39,7 +39,11 @@ nonisolated final class AppText: Observable, @unchecked Sendable {
             registrar.access(self, keyPath: \.table)
             return lock.withLock { stored }
         }
-        set { registrar.withMutation(of: self, keyPath: \.table) { lock.withLock { stored = newValue } } }
+        set {
+            // (every view with a word on it is drawn again. A language's strings that came anew lie in a folder of their own)
+            guard lock.withLock({ stored.language != newValue.language || stored.bundle != newValue.bundle || stored.locale != newValue.locale }) else { return }
+            registrar.withMutation(of: self, keyPath: \.table) { lock.withLock { stored = newValue } }
+        }
     }
 }
 

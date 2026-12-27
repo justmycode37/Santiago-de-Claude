@@ -15,8 +15,8 @@ final class LandStore {
     private(set) var bytes = 0
     private(set) var places: [Place?] = []
     var slots: [TileKey: LandSlot] = [:]
-    /// Reference counts of loaded descendants per ancestor key so `hasDescendant(_:)` and `drop(to:)` stay O(1) with skipped levels.
-    private var descendantCounts: [TileKey: Int] = [:]
+    /// Reference counts of loaded descendants per ancestor key so `hasDescendant(_:)`, `LandTree.choose` and `drop(to:)` stay O(1) with skipped levels.
+    private(set) var under: [TileKey: Int] = [:]
     private(set) var empty: Set<TileKey> = []
     /// Grows with every tile that comes: what stands on the land looks again.
     private(set) var version = 0
@@ -64,7 +64,7 @@ final class LandStore {
         if isNew, slot.key.level > LandTree.first {
             var p = LandGrid.parent(slot.key)
             while p.level >= LandTree.first {
-                descendantCounts[p, default: 0] += 1
+                under[p, default: 0] += 1
                 p = LandGrid.parent(p)
             }
         }
@@ -75,8 +75,8 @@ final class LandStore {
         if key.level > LandTree.first {
             var p = LandGrid.parent(key)
             while p.level >= LandTree.first {
-                let n = (descendantCounts[p] ?? 1) - 1
-                descendantCounts[p] = n <= 0 ? nil : n
+                let n = (under[p] ?? 1) - 1
+                under[p] = n <= 0 ? nil : n
                 p = LandGrid.parent(p)
             }
         }
@@ -84,7 +84,7 @@ final class LandStore {
     }
 
     /// O(1) check whether any loaded tile exists strictly under `key`.
-    func hasDescendant(_ key: TileKey) -> Bool { (descendantCounts[key] ?? 0) > 0 }
+    func hasDescendant(_ key: TileKey) -> Bool { (under[key] ?? 0) > 0 }
 
     /// Nearest loaded ancestor of `key` in `slots` (walks up through skipped intermediate levels to `LandTree.first`).
     private func nearestAncestor(of key: TileKey, requireSheet: Bool = false) -> LandSlot? {

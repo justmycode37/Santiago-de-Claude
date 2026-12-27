@@ -62,7 +62,7 @@ struct JourneysScreen: View {
             .animation(.snappy(duration: 0.25), value: store.phase)
         }
         .sceneScroll()
-        .softEdges()
+        .cardEdges()
         .cardHead { header }
         .ownHeader(swipesBack: isPage || hasBack) // (from the first screen of the trip only ✕ leads out: it ends the trip)
         .refreshable {

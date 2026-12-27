@@ -14,6 +14,30 @@ final class OnboardingTests: XCTestCase {
         XCTAssertLessThan(TourReel.end - TourShot.round.seconds, 30, "the trip takes less than half a minute")
     }
 
+    /// The message to get off pushes the words down: what lies behind them comes along, and they are never on a barer picture than before.
+    func testTheVeilGoesDownWithTheWords() {
+        func share(_ y: Double, drop: Double, height: Double) -> Double {
+            let veil = TourReel.veil(drop: drop, height: height), i = veil.lastIndex { $0.at * height <= y } ?? 0
+            guard i + 1 < veil.count else { return veil[i].share }
+            let (a, b) = (veil[i], veil[i + 1])
+            return a.share + (b.share - a.share) * (y / height - a.at) / (b.at - a.at)
+        }
+        for height in [667.0, 874, 956] {
+            for drop in [0.0, 30, 84, 160, 400] {
+                let veil = TourReel.veil(drop: drop, height: height)
+                XCTAssertEqual(veil.map(\.at), veil.map(\.at).sorted(), "\(height), \(drop)")
+                XCTAssertEqual(veil.map(\.at).last, 1)
+            }
+            // (from the title's first line to the end of the note, on the other pages of the trip)
+            for y in stride(from: 120.0, through: 240, by: 20) {
+                XCTAssertGreaterThanOrEqual(share(y + 84, drop: 84, height: height), share(y, drop: 0, height: height) - 1e-9, "\(height), \(y)")
+            }
+            // (the clock's room, the title's two lines and the message)
+            XCTAssertGreaterThan(share((height > 700 ? 62 : 20) + 265, drop: 84, height: height), 0.5, "the note, over the roofs of Zürich")
+        }
+        XCTAssertEqual(TourReel.veil(drop: 0, height: 874).map(\.share), [0.78, 0.6, 0.28, 0, 0, 0.55])
+    }
+
     /// Each place of the first page is seen for a while, and not only on its way into the next one.
     func testThePlacesOfTheFirstPageHaveTheirTime() {
         XCTAssertGreaterThanOrEqual(TourReel.scenes.count, 3)

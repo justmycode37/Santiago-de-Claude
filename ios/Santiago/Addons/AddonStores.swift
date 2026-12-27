@@ -49,6 +49,13 @@ struct AddonStores: ViewModifier {
                         topic: topic, events: events.all.count, clock: app.clockEra)
     }
 
+    /// Something that is open shows them: their file is large, and Now has none. (Explore and the events' own page also ask for it themselves.)
+    private var needsEvents: Bool {
+        addons.isEnabled(.events) && (eventsOn || app.page == .explore || app.searching || app.paths.everywhere.contains {
+            switch $0 { case .events, .languageCourses, .event: true; default: false }
+        })
+    }
+
     func body(content: Content) -> some View {
         content
             .environment(addons)
@@ -65,7 +72,7 @@ struct AddonStores: ViewModifier {
             .onChange(of: scenePhase) { _, phase in
                 if phase != .active { pace.pause() }
             }
-            .task(id: addons.isEnabled(.events)) { if addons.isEnabled(.events) { await events.load() } }
+            .task(id: needsEvents) { if needsEvents { await events.load() } }
             .task {
                 #if DEBUG
                 DebugScene.stores = (fares, pace)
