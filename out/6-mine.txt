@@ -1,11 +1,11 @@
-245 and 428 views, 244 compared
-{'not at rest 0': 0, 'not at rest 1': 0, 'views': 244, 'land': 10980, 'cells': 1079, 'houses': 9517, 'stops': 1483, 'stops in the picture': 1551, 'stops version 14 lacks itself': 68, 'stations': 4524, 'landmarks': 4348, 'beams': 0, 'masts': 11876, 'bridges': 902, 'spans': 1641164, 'mouths': 148, 'groves': 1050, 'trees': 13909254, 'names': 1658, 'steps': 203, 'stoppieces': 354}
-until at rest: median 2508 ms, 9 of 10 within 3530 ms
-until at rest: median 2499 ms, 9 of 10 within 3486 ms
-houses reach out of their cell: median 12 m, 95 of 100 42 m, 99 of 100 89 m, most [(153, '11/630/1168'), (487, '9/75/243'), (605, '9/402/371'), (623, '9/402/373'), (1189, '9/108/210'), (1771, '9/19/126')] 2472 cells; highest box 331.0
+263 and 446 views, 262 compared
+{'not at rest 0': 0, 'not at rest 1': 0, 'views': 262, 'land': 11790, 'cells': 1185, 'houses': 10494, 'stops': 1609, 'stops in the picture': 1677, 'stops version 14 lacks itself': 68, 'stations': 4857, 'landmarks': 4667, 'beams': 0, 'masts': 12616, 'bridges': 963, 'spans': 1764538, 'mouths': 158, 'groves': 1130, 'trees': 14777758, 'names': 1811, 'steps': 220, 'stoppieces': 383}
+until at rest: median 2506 ms, 9 of 10 within 3486 ms
+until at rest: median 2488 ms, 9 of 10 within 3486 ms
+houses reach out of their cell: median 12 m, 95 of 100 42 m, 99 of 100 85 m, most [(153, '11/630/1168'), (487, '9/75/243'), (605, '9/402/371'), (623, '9/402/373'), (1189, '9/108/210'), (1771, '9/19/126')] 2612 cells; highest box 331.0
 
 
-fewer bridges: 23 in 23 views
+fewer bridges: 25 in 25 views
     shot-Zurich-Bahnhofplatz,47.37749,8.542071,20.0,45.0,180.0 3.0 2.0
     shot-Basel-Barfuesserplatz,47.555496,7.586941,20.0,45.0,0.0 4.0 2.0
     Lugano,46.0055,8.9469,18.0,60.0,0.0 4.0 3.0
@@ -46,7 +46,7 @@ fewer mouths: 6 in 6 views
     StGallen,47.4251,9.3767,17.0,20.0,60.0 1.0 0.0
     Bern,46.9479,7.444,19.0,60.0,210.0 1.0 0.0
 
-fewer spans: 93 in 93 views
+fewer spans: 101 in 101 views
     shot-Zurich-Bahnhofplatz,47.37749,8.542071,20.0,45.0,180.0 13808.0 12782.0
     shot-Geneve-Bel-Air,46.204126,6.14053,20.0,45.0,270.0 12124.0 11664.0
     shot-Neuchatel-Pury,46.990149,6.928693,20.0,45.0,180.0 1452.0 1366.0
@@ -78,7 +78,7 @@ houses' cell gone: 5 in 4 views
     Geneve,46.2044,6.1421,17.0,60.0,330.0 9/20/129 54 958
     Zermatt,46.024,7.7486,17.0,60.0,180.0 9/202/56 89 1027
 
-land coarser: 232 in 34 views
+land coarser: 242 in 36 views
     Luzern,47.051514,8.310127,17.0,20.0,0.0 1,3 18.0 17.0 557
     Luzern,47.051514,8.310127,17.0,20.0,0.0 2,3 18.0 17.0 555
     Luzern,47.051514,8.310127,17.0,20.0,0.0 3,3 18.0 17.0 557
