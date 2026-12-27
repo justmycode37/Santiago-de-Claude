@@ -9,9 +9,11 @@ nonisolated struct MapTilt: Equatable, Sendable {
 
     /// How far the traveller tilted it, or as it comes.
     var chosen = MapTilt.usual
+    /// From which zoom on: nearer than `full` never, further out where two taps tilted it there.
+    var from = MapTilt.full
 
     func pitch(at zoom: Double) -> Double {
-        let t = min(1, max(0, (zoom - Self.flat) / (Self.full - Self.flat)))
+        let t = min(1, max(0, 1 + (zoom - from) / (Self.full - Self.flat)))
         return chosen * t * t * (3 - 2 * t)
     }
 
@@ -30,6 +32,12 @@ nonisolated struct MapTilt: Equatable, Sendable {
         let share = MapTilt(chosen: 1).pitch(at: zoom)
         guard pitch > 5 else { return nil }
         return share < 0.2 ? MapTilt() : MapTilt(chosen: min(70, pitch / share))
+    }
+
+    /// What two taps make of a map that lies at `pitch`: all of 3D where it is flat or hardly tilted, from as far away as it is seen. nil: flat.
+    /// - Parameter most: over steep land it cannot be tilted further than that
+    func tapped(from pitch: Double, at zoom: Double, most: Double) -> MapTilt? {
+        pitch > min(Self.usual, most) / 2 ? nil : MapTilt(chosen: max(chosen, Self.usual), from: min(zoom, Self.full))
     }
 
     /// How much further away the camera has to be for what fits a flat map to fit the tilted one: a corner that comes nearer
