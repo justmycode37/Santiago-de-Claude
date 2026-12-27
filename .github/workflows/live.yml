@@ -1,4 +1,4 @@
-name: 3D loading, live
+name: 3D loading, live (count)
 
 # Search only, never to be merged: one Mac builds the side branch, tests it, and looks for the next commit on it, so that a slip does not wait for another Mac.
 on:

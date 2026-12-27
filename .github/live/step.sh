@@ -1,3 +1,29 @@
-# Does the shader pack fit the joined sources?
+# The count of the joined head with rest in every view, against version 14's list and against native-ios-dev as it is.
 set +e
-cd "$W"; ios/scripts/shaders/check.sh > "$OUT/$N-pack.txt" 2>&1; echo "$(date +%H:%M:%S) pack, $?: $(tail -6 "$OUT/$N-pack.txt" | tr '\n' ' ' | cut -c1-900)"
+cd "$W"; S="${TMPDIR%/}"; export QUIET=90 TAIL=80
+say() { echo "$(date +%H:%M:%S) $*"; }
+path() { echo "$S/santiago-logic-$(cd "$1" && pwd | shasum | cut -c1-8)"; }
+get() { rm -rf "/tmp/v/$1"; mkdir -p "/tmp/v/$1"; if [ "$2" = here ]; then cp -R ios "/tmp/v/$1/ios"; else for i in 1 2 3 4 5 6; do git fetch -q --depth 1 origin "$2" && break; sleep 3; done; git archive "$2" ios | tar -x -C "/tmp/v/$1"; fi; }
+few() { (cd "/tmp/v/$1/ios/SantiagoTests" && ls *.swift | grep -vE '^(WorldPicture|RepoFiles|SeenTests)\.swift$' | xargs rm); cp ios/SantiagoTests/SeenTests.swift "/tmp/v/$1/ios/SantiagoTests/"
+  # (the compiler falls over this class's own deinit when it optimises)
+  sed -i '' 's/^    @ObservationIgnored private var refusals = 0$/&\
+    nonisolated deinit {}/' "$(find "/tmp/v/$1/ios/Santiago" -name WhenUnlocked.swift)"; }
+quick() { local w; w=$(path /tmp/v/$1/ios); echo "$w" > /tmp/v/$1.path
+  (cd /tmp/v/$1 && sed 's/^log="\$work\/test.log".*/exit 0/' ios/scripts/test-logic.sh > ios/scripts/only-folder.sh && bash ios/scripts/only-folder.sh > /dev/null 2>&1)
+  (cd "$w" && swift build --build-tests -Xswiftc -O > /tmp/v/$1.build 2>&1); say "$1: $(tail -1 /tmp/v/$1.build | cut -c1-200)"; grep -aE "error:" /tmp/v/$1.build | sort -u | head -12 | cut -c1-300
+}
+count() { # name quick
+  (cd "$(cat /tmp/v/$1.path)" && export SEEN_MOST=10000 SANTIAGO_RESOURCES=/tmp/v/$1/ios/Santiago/Resources/Data SANTIAGO_LANDMARKS=/tmp/v/$1/ios/Santiago/Resources/Landmarks SEEN=/tmp/v/$1.txt SEEN_TILES=/tmp/tiles; [ -z "$2" ] || export SEEN_QUICK=1; swift test --skip-build -Xswiftc -O --filter SeenTests > /tmp/v/$1.run 2>&1; say "$1 ended, $?: $(grep -aE 'Test run|recorded|error' /tmp/v/$1.run | tr '\n' ' ' | cut -c1-500)") &
+}
+show() {
+  [ -f /tmp/v/here.txt ] || return
+  python3 .github/live/compare.py /tmp/v/v14.txt /tmp/v/here.txt > "$OUT/$N-mine.txt" 2>&1; gzip -c /tmp/v/here.txt > "$OUT/$N-here.gz"
+  [ -f /tmp/v/base.txt ] || return
+  python3 .github/live/compare.py /tmp/v/base.txt /tmp/v/here.txt > "$OUT/$N-base.txt" 2>&1; gzip -c /tmp/v/base.txt > "$OUT/$N-base.gz"
+}
+mkdir -p /tmp/v /tmp/tiles; gunzip -c "$OUT/7-v14.gz" > /tmp/v/v14.txt; rm -f /tmp/v/here.txt /tmp/v/base.txt; say "version 14: $(grep -c '^view' /tmp/v/v14.txt) views"
+(while sleep 60; do show; done) & shower=$!
+get here here; few here; quick here; count here
+get base "$(cat .github/live/base)"; few base; quick base; count base quick
+while pgrep -qf "filter SeenTests"; do sleep 10; done
+kill $shower; show; say over
