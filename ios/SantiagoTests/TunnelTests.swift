@@ -766,7 +766,7 @@ struct TunnelTests {
         func look(_ isOpen: Bool?, zoom: Double = 16.5) -> (runs: [Range<Int>], asked: [TileKey], visited: [Int], places: Int) {
             let camera = MapCamera(middle: f.place, zoom: zoom, pitch: 0, bearing: 0, size: CGSize(width: 402, height: 874)), frame = WorldFrame(camera, anchor: LocalFrame(f.place), shift: f.sea, rise: 1, time: 100)
             var asked: [TileKey] = []
-            if let isOpen { tree.choose(frame, error: 1, slots: slots, empty: []) { asked.append($0); return isOpen } } else { tree.choose(frame, error: 1, slots: slots, empty: []) }
+            if let isOpen { tree.choose(frame, error: 1, slots: slots, empty: [], isOpen: { asked.append($0); return isOpen }) } else { tree.choose(frame, error: 1, slots: slots, empty: []) }
             return (tree.runs.filter { $0.place == 99 }.map { $0.first..<$0.first + $0.count }, asked, tree.visited, tree.places.count)
         }
         let closed = look(false), open = look(true), before = look(nil)
@@ -797,7 +797,7 @@ struct TunnelTests {
         func look(_ isOpen: Bool) -> (runs: [Range<Int>], cuts: [LandInnerCut], asked: Set<TileKey>) {
             let camera = MapCamera(middle: f.place, zoom: 17.2, pitch: 0, bearing: 0, size: CGSize(width: 402, height: 874)), frame = WorldFrame(camera, anchor: LocalFrame(f.place), shift: f.sea, rise: 1, time: 100)
             var asked: Set<TileKey> = []
-            tree.choose(frame, error: 1, slots: slots, empty: []) { asked.insert($0); return isOpen }
+            tree.choose(frame, error: 1, slots: slots, empty: [], isOpen: { asked.insert($0); return isOpen })
             return (tree.runs.filter { $0.place == 99 }.map { $0.first..<$0.first + $0.count }, tree.innerCuts.filter { $0.place == 99 }, asked)
         }
         let closed = look(false), open = look(true)
@@ -890,7 +890,7 @@ struct TunnelTests {
         while Int(key.level) > LandTree.first { key = LandGrid.parent(key); slots[key] = LandSlot(try LandTests.sheet(key, high: 3000) { _, _ in 700 }, steps: .init(), place: slots.count, born: 0) }
         func look(_ isOpen: Bool) -> [Range<Int>] {
             let camera = MapCamera(middle: at, zoom: 16.5, pitch: 0, bearing: 0, size: CGSize(width: 402, height: 874))
-            tree.choose(WorldFrame(camera, anchor: LocalFrame(at), shift: 700, rise: 1, time: 100), error: 1, slots: slots, empty: []) { _ in isOpen }
+            tree.choose(WorldFrame(camera, anchor: LocalFrame(at), shift: 700, rise: 1, time: 100), error: 1, slots: slots, empty: [], isOpen: { _ in isOpen })
             return tree.runs.filter { $0.place == 99 }.map { $0.first..<$0.first + $0.count }
         }
         let skirt = Int(m.parts[16].first)..<m.lids.lowerBound

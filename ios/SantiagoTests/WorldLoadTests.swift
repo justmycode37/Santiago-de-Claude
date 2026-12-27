@@ -3778,15 +3778,18 @@ import Testing
         let dir = tmp.appending(path: "overflow-1", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let badNames = ["99999999999-0-0", "14-99999999999-0", "14-0--99999999999"]
-        for n in badNames {
+        // (of an hour ago: what is newer may be a tile that is just being written, under the name it has until it is whole)
+        let writing = "14-1-1.sb-5c0ffee5-abcdef"
+        for n in badNames + [writing] {
             try Data(repeating: 0x55, count: 512).write(to: dir.appending(path: n))
+            if n != writing { try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -7200)], ofItemAtPath: dir.appending(path: n).path) }
         }
         let shelf = TileShelf(folder: tmp, name: "overflow", version: 1, limit: 1000)
         for _ in 0..<200 where shelf.isScanning {
             try await Task.sleep(for: .milliseconds(5))
         }
         #expect(!shelf.isScanning)
-        // Trigger `tidy()` by writing a valid tile; malformed overflow-named files should be removed without trapping.
+        // Trigger `tidy()` by writing a valid tile; malformed overflow-named files should be removed without trapping, once they are old.
         var w = TileBlob.Writer(); w.add([UInt8](repeating: 7, count: 200))
         let blob = try w.blob()
         shelf.write(TileKey(1, 0, 0), blob)
@@ -3797,6 +3800,7 @@ import Testing
         }
         let remaining = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
         for n in badNames { #expect(!remaining.contains(n), "tidy must clean up unparseable overflow filename \(n)") }
+        #expect(remaining.contains(writing), "a tile that is being written is lost")
     }
 
     /// Mapped `BuildingSource` (`isMapped == true, countsTowardUpload == false`), Frame-1 immediate `BuildingPart` wishes on empty store,
