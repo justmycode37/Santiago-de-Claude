@@ -1,24 +1,24 @@
 name: Tunnels, probe
-
-# The land's cuts and the tunnels' file, compiled and tested without a Mac (throwaway).
 on:
   push:
     branches: [ios3/tunnels-try]
-
 permissions:
   contents: read
-
 concurrency:
   group: tunnels-probe
   cancel-in-progress: true
-
 jobs:
   probe:
+    strategy: { fail-fast: false, matrix: { part: [0, 1] } }
     runs-on: ubuntu-latest
     container: swift:6.2-noble
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
       - run: apt-get update -qq && apt-get install -yqq zlib1g-dev >/dev/null
-      - run: swift test --filter probe 2>&1 | grep "error:\|tunnels:\|Test run" | cut -c1-900
+      - run: |
+          go() { swift test -c release -Xswiftc -enable-testing --filter probeTime 2>&1 | grep "error:\|tunnels:\|Test run" | cut -c1-900; }
+          echo 'print("none")' | tee Sources/Count/main.swift > Sources/Look/main.swift
+          mkdir keep; cp Sources/Santiago/LandCut.swift Sources/Santiago/TunnelCuts.swift keep/
+          echo "tunnels: NEW"; go; cp old/*.swift Sources/Santiago/; echo "tunnels: OLD"; go
         shell: bash

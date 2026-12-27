@@ -14,6 +14,7 @@ concurrency:
 
 jobs:
   test:
+    strategy: { fail-fast: false, matrix: { part: ['TunnelTests/[a-m]', 'TunnelTests/n', 'TunnelTests/[o-s]', 'TunnelTests/theE|TunnelTests/theL', 'TunnelTests/t(h[^e]|he[^EL]|[^h])|TunnelTests/[u-z]', 'BridgeTests|LandCutTests|EdgeTests'] } }
     runs-on: ubuntu-latest
     container: swift:6.2-noble
     timeout-minutes: 20
@@ -22,5 +23,5 @@ jobs:
       - run: apt-get update -qq && apt-get install -yqq zlib1g-dev >/dev/null
       - name: Tests
         run: |
-          set -o pipefail; swift test --skip probe 2>&1 | sed -E 's/LandMesh\(low: .*$/MESH/' | cut -c1-420 | grep -v "warning:\|^ *|\|^ *[0-9]* |\|◇\|✔ Test case" | tail -150
+          set -o pipefail; swift test --skip probe --filter '${{ matrix.part }}' 2>&1 | sed -E 's/LandMesh\(low: .*$/MESH/' | cut -c1-420 | grep -v "warning:\|^ *|\|^ *[0-9]* |\|◇\|✔ Test case" | tail -150
         shell: bash
