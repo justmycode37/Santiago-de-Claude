@@ -89,7 +89,7 @@ nonisolated struct Spare: Sendable, Equatable {
     var text: String
     var easy: Bool { level == .ok && !short && !estimated }
 
-    /// - Parameter isAsPlanned: nothing has made the change worse than the engine offered it (`JourneyRide.isAsPlanned`)
+    /// - Parameter isAsPlanned: the change still fits the engine's own walk (`JourneyRide.isAsPlanned`)
     init(_ s: Double, estimated: Bool, extraMin: Int, isAsPlanned: Bool = false) {
         seconds = s
         level = .init(s, isAsPlanned: isAsPlanned)
@@ -354,7 +354,7 @@ nonisolated struct JourneyTimeline: Sendable {
                     // moves with its ride's departure since the plan (a delay known then was planned for); never later for a cancelled ride
                     let ride = rides[n], leg = ride.legs[0]
                     let moved = ride.from.hasDep && leg.from.hasDep ? Double(ride.from.dep) - Double(leg.from.dep) : 0
-                    let shift = leg.cancelled || ride.live[0].trip?.cancelled == true ? min(0, moved) : moved, by = shift - st.liveShift
+                    let shift = ride.live[0].trip?.cancelled ?? leg.cancelled ? min(0, moved) : moved, by = shift - st.liveShift
                     (st.t0, st.t1, st.liveShift) = (t0 + by, t1 + by, shift)
                 }
                 if st.isFinal { end = st.t1 }
@@ -401,12 +401,14 @@ nonisolated struct JourneyTimeline: Sendable {
         let after = stay > 0 && !isOnGettingOff(st, vias(at: st).last), end = after ? endAt(i, place: place, now: now) : nil
         let there = end.map { walkedTo(st, off: arr, end: min($0, st.got?.at ?? .infinity)) }
         let s: Double, isByTimes = st.reroute == nil && (!after || (end == st.t1 && there == end))
-        if isByTimes { s = dep - arr - stay - st.footS }
+        let room = dep - arr - stay
+        if isByTimes { s = room - st.footS }
         else if after, let there, let end { s = dep - max(there + stay - stayBefore(st), end) }
         else if let r = st.reroute { s = dep - r.eta - max(0, arr + stay - now) } else { return nil }
-        // (from where the traveller is, on another way or late at the via, too little time is too little)
-        let isSeen = st.reroute != nil || (!isByTimes && st.got != nil), engineS = journey.engineWalkS(before: st.next!) ?? st.footS
-        return Spare(s, estimated: st.estimated, extraMin: extraMin, isAsPlanned: !isSeen && rides[st.from!].isAsPlanned(to: rides[st.next!], walkS: engineS, stayS: stay))
+        // (from where the traveller is, on another way or late at the via or on the way to it, too little time is too little)
+        let isLate = end.flatMap { e in st.t1.map { e > $0 } } ?? false, isSeen = st.reroute != nil || (!isByTimes && (st.got != nil || isLate))
+        return Spare(s, estimated: st.estimated, extraMin: extraMin,
+                     isAsPlanned: !isSeen && rides[st.from!].isAsPlanned(to: rides[st.next!], roomS: room, walkS: journey.engineWalkS(before: st.next!)))
     }
 
     // MARK: The vias

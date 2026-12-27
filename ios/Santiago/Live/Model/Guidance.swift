@@ -47,6 +47,8 @@ nonisolated struct Guidance: Sendable, Equatable {
     var replan = false
     /// The stop to get off at is the next: said and felt once per ride (`key`).
     var alight = false
+    /// By position the stop to get off at is as near as `soonS`, whatever the planned times say (`TripFollower.isClose`).
+    var isClose = false
     /// What makes it the same thing to say, whatever its distance and times.
     var key: String
     /// The step it is about.
@@ -75,7 +77,7 @@ nonisolated struct Guidance: Sendable, Equatable {
     }
 
     /// Their stop is near enough to get up for: on a ride without a stop between, "Next stop" is true for the whole of it.
-    func isSoonOff(now: Double) -> Bool { action == .alight && (arrivesAt.map { $0 - now <= Self.soonS } ?? true) }
+    func isSoonOff(now: Double) -> Bool { action == .alight && (isClose || arrivesAt.map { $0 - now <= Self.soonS } ?? true) }
     static let soonS = 300.0
 
     var stopsText: String? { stops.flatMap { $0 == 1 ? String(localized: "Next stop") : $0 > 1 ? String(localized: "\($0) stops") : nil } }
@@ -252,7 +254,9 @@ nonisolated extension TripFollower {
         if st.kind == .ride {
             if waitsToBoard(i, kmIn: t.kmIn, now: now) { return boarding(st.ride!, step: i, left: nil, now: now) }
             let km = ridingPlace(t, now: now).kmIn, r = trip.rides[st.ride!], kms = layout.steps[i].stops
-            return onRide(i, ahead: r.stops.indices.filter { kms.indices.contains($0) && kms[$0] > km + 0.03 && !r.stops[$0].skipped }.map { r.stops[$0] }, kind: .gps, now: now, edges: edges)
+            var g = onRide(i, ahead: r.stops.indices.filter { kms.indices.contains($0) && kms[$0] > km + 0.03 && !r.stops[$0].skipped }.map { r.stops[$0] }, kind: .gps, now: now, edges: edges)
+            g.isClose = g.action == .alight && isClose(i, km: km)
+            return g
         }
         var cue: String?
         if !t.snap.guess, let way = st.parts, st.reroute == nil, st.lines.count == 1 {
@@ -274,6 +278,15 @@ nonisolated extension TripFollower {
             if g.hurry?.level == .ok { g.hurry = nil }
         }
         return g
+    }
+
+    /// The stop to get off at is as near as `soonS` by position: on a vehicle before the planned one, or ahead of its times, it comes sooner than they
+    /// say. By the share of the way from the stop before that is left, of the time it takes (`isClose` in src/app/live-line.ts).
+    private func isClose(_ i: Int, km: Double) -> Bool {
+        let r = trip.rides[trip.steps[i].ride!], kms = layout.steps[i].stops, end = r.stops.count - 1
+        guard kms.count == r.stops.count, let last = r.stops.indices.last(where: { $0 < end && !r.stops[$0].skipped }),
+              let arr = r.to.live(arrival: true), let dep = r.stops[last].live(arrival: false) else { return false }
+        return max(0, kms[end] - km) / max(0.001, kms[end] - kms[last]) * (arr - dep) <= Guidance.soonS
     }
 
     /// `ahead`: the stops still to come, without those left out.

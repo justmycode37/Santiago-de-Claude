@@ -10,7 +10,7 @@ import Foundation
 nonisolated struct ChangeSpare: Sendable, Equatable {
     enum Level: Sendable {
         case ok, tight, missed
-        /// - Parameter isAsPlanned: nothing has made it worse than the engine offered it (`JourneyRide.isAsPlanned`): only our own walk takes longer
+        /// - Parameter isAsPlanned: it still fits the engine's own walk (`JourneyRide.isAsPlanned`): only ours takes longer
         init(_ seconds: Double, isAsPlanned: Bool) { self = seconds < 0 && !isAsPlanned ? .missed : seconds < 120 ? .tight : .ok }
     }
     var seconds: Int
@@ -20,14 +20,12 @@ nonisolated struct ChangeSpare: Sendable, Equatable {
 }
 
 nonisolated extension JourneyRide {
-    /// Nothing heard has made the change to `next` worse than the engine offered it: no less time between the trains than by the timetable, both
-    /// platforms the planned ones, and by the timetable alone the time for the walk (`walkS`, the engine's) and a stay: else it was offered only as a
-    /// train was late. With too little time it is then tight, not missed (`isAsPlanned` in src/app/journey-notes.ts).
-    func isAsPlanned(to next: JourneyRide, walkS: Double, stayS: Double = 0) -> Bool {
-        guard let arr = to.live(arrival: true), let dep = next.from.live(arrival: false), let plannedArr = to.planned(arrival: true),
-              let plannedDep = next.from.planned(arrival: false), QuayText.changedFrom(to) == nil, QuayText.changedFrom(next.from) == nil else { return false }
-        let planned = plannedDep - plannedArr
-        return dep - arr >= planned && planned - stayS >= walkS
+    /// The change to `next` still fits the engine's own walk (`walkS`; nil: it has none for it): both platforms are the planned ones, and the time
+    /// between the trains as they now run (`roomS`, less a stay) is not a minute shorter than that walk. None at all is too little for any walk. With too
+    /// little time by our own walk it is then tight, not missed (`isAsPlanned` in src/app/journey-notes.ts).
+    func isAsPlanned(to next: JourneyRide, roomS: Double, walkS: Double?) -> Bool {
+        guard let walkS, roomS > 0, walkS - roomS < 60 else { return false }
+        return QuayText.changedFrom(to) == nil && QuayText.changedFrom(next.from) == nil
     }
 }
 
@@ -65,7 +63,7 @@ nonisolated enum JourneyNotes {
             case .ride(let ride):
                 if let prev, let a = prev.to.expectedArr, let d = ride.from.expectedDep {
                     let s = Int(d) - Int(a) - walkS
-                    out.append(ChangeSpare(seconds: s, level: .init(Double(s), isAsPlanned: prev.isAsPlanned(to: ride, walkS: j.engineWalkS(before: rides) ?? Double(walkS))), short: extraMin > 0 && s < extraMin * 60))
+                    out.append(ChangeSpare(seconds: s, level: .init(Double(s), isAsPlanned: prev.isAsPlanned(to: ride, roomS: Double(d) - Double(a), walkS: j.engineWalkS(before: rides))), short: extraMin > 0 && s < extraMin * 60))
                 }
                 prev = ride
                 (walkS, rides) = (0, rides + 1)

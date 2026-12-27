@@ -28,7 +28,8 @@ A walk rerouted from where they are stays that one, and so does any that has cha
 
 Whoever gets off a long train further along the platform than its line ends is on the way (`TripFollower.onArrivalPlatform`), as on the web
 (`src/app/arrival-platform.ts`): up to 200 m straight on from the line's end, beside it as far as a position may be off a walk (45 m with good GPS), for five minutes or until they have gone down their walk. The engine is
-asked for the way from where they stand; until it answers, or without an answer, the metres along the platform are added to the walk. Trains only. The
+asked for the way from where they stand; until it answers, or without an answer, the metres along the platform are added to the walk. Where the next train leaves from the same platform (the walk stays on it,
+without stairs, and 50 m of it are left at most) they are at it already, and nothing is asked. Trains only. The
 platform's own length is not known: the known edges are single points.
 
 ## On the screen
@@ -105,6 +106,7 @@ In the background the app gets time only through location updates, so whatever h
 - **Get off at the next stop**: two minutes before each arrival (on a shorter ride as it leaves), booked when following starts and moved by live times and GPS. It comes even
   if the app is ended. Once it has come and the arrival is then at least five minutes later than it said (a train that stands on open track), it is booked again, and says the new time.
   The others need no such thing: a change is said again whenever it changes, and after "Time to leave" they are on their way. GPS brings it forward only once the stop is less than five minutes away: on a nonstop train it is the next stop all along.
+  Less than that by the planned time, or by the share still to go of the way from the stop before (`TripFollower.isClose`): on an earlier vehicle than the planned one the stop comes long before its time.
   With the app on screen the app says it itself, by where they are, and the alarm is silent. If it has not by the alarm's time (no position in a tunnel, Low Power Mode, "Vibrate before your stop" off, or
   the app was ended and its question not answered yet) **the alarm is heard over the app**, and no buzz follows for the same stop. Where notifications are off the app buzzes at that time.
 - **Platform changed, ride cancelled, stop skipped, ride missed**: found out from the live times (every 30 s), a missed ride by the clock and their place alone, while following, so only as long as iOS

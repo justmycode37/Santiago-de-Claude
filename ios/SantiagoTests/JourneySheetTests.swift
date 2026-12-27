@@ -419,17 +419,27 @@ final class JourneySheetTests: XCTestCase {
         XCTAssertEqual(step?.text.hasPrefix("Missed change"), isMissed, what, line: line)
     }
 
-    /// The change is the one the engine offered, and only our own walk is some seconds longer than the engine's: tight.
+    /// The change still fits the engine's own walk, and only ours is some seconds longer: tight.
     func testAChangeAsItWasPlannedIsNotLost() throws {
         assertChange(try change(), isMissed: false, -11, "nothing heard")
         assertChange(try change(first: 0, second: 0), isMissed: false, -11, "both on time")
         assertChange(try change(first: 0), isMissed: false, -11, "one on time")
         assertChange(try change(first: 240, second: 240), isMissed: false, -11, "both as late")
+        for s in [1, 5, 30, 59] {
+            assertChange(try change(first: s), isMissed: false, -11 - Double(s), "the first some seconds late")
+            assertChange(try change(second: -s), isMissed: false, -11 - Double(s), "the second some seconds early")
+        }
+        assertChange(try change(first: 5, engineS: 120), isMissed: false, -16, "175 s for the engine's walk of 120 s")
+        assertChange(try change(first: 119, engineS: 120), isMissed: false, -130, "61 s for it")
+        assertChange(try change(first: 120, engineS: 120), isMissed: true, -131, "60 s for it")
+        assertChange(try change(first: 300, room: 480), isMissed: false, -11, "offered with the delay it had then")
+        assertChange(try change(first: 179, engineS: 45), isMissed: false, -190, "a second between them, for a walk of 45 s")
+        assertChange(try change(first: 180, engineS: 45), isMissed: true, -191, "none")
         XCTAssertEqual(walk(try change(), 1, ctx(0)).spare?.text, "Tight connection")
         XCTAssertEqual(try change().firstAction(ctx(0)).state, .plain)
     }
 
-    /// Something has made it worse than planned.
+    /// A minute less than the engine's own walk takes, or another platform.
     func testAChangeThatIsWorseThanPlannedIsLost() throws {
         assertChange(try change(first: 60), isMissed: true, -71, "the first a minute late")
         assertChange(try change(second: -60), isMissed: true, -71, "the second a minute early")
@@ -464,6 +474,14 @@ final class JourneySheetTests: XCTestCase {
         t.via = stop
         t.applyLiveTimes(now: 0)
         XCTAssertEqual(t.spare(at: 2, now: 0)?.level, .tight)
+        // not there yet, on the way to it or still on the train: as late as it is by now
+        for (step, minute, s) in [(2, 47, -240.0), (1, 43, -180)] {
+            var late = t
+            late.steps[step].seen = Double(Fx.at(minute))
+            late.applyLiveTimes(now: 0)
+            XCTAssertEqual(late.spare(at: 2, now: 0)?.seconds ?? 0, s, accuracy: 12, "step \(step)")
+            XCTAssertEqual(late.spare(at: 2, now: 0)?.level, .missed, "step \(step)")
+        }
         t.steps[2].got = .init(at: Double(Fx.at(45)), coordinate: north(5200))
         XCTAssertEqual(t.spare(at: 2, now: 0)?.seconds, -120)
         XCTAssertEqual(t.spare(at: 2, now: 0)?.level, .missed)
@@ -486,6 +504,28 @@ final class JourneySheetTests: XCTestCase {
         XCTAssertEqual(on.firstAction(ctx(0) { $0.riding = [0] }).state, .plain, "they are on it")
         let both = timeline { $0.legs[1].ride.from.skipped = true; $0.legs[3].ride.cancelled = true }
         XCTAssertEqual(both.firstAction(ctx(0)).text, "Cancelled", "the worst first")
+    }
+
+    /// Cancelled already as it was planned, and a newer live answer says that it runs: that one counts, everywhere.
+    func testARideThatRunsAfterAllIsNotCancelled() {
+        var t = timeline { $0.legs[1].ride.cancelled = true }
+        XCTAssertTrue(t.isCancelled(ctx(0)))
+        var news = LiveNews(t.rides)
+        func hear(_ off: Bool) {
+            let leg = t.rides[0].legs[0]
+            t.apply(.with { ($0.tripID, $0.serviceDate, $0.line, $0.calls, $0.cancelled) = (leg.tripID, leg.serviceDate, leg.line, [leg.from, leg.to], off) },
+                    ride: 0, leg: 0, at: Date(timeIntervalSince1970: ctx(0).now))
+        }
+        hear(true)
+        XCTAssertEqual(t.rides[0].trouble(), .cancelled)
+        hear(false)
+        XCTAssertNil(t.rides[0].trouble())
+        XCTAssertFalse(t.isCancelled(ctx(0)))
+        XCTAssertFalse(t.row(ctx(0)).cancelled)
+        XCTAssertEqual(t.firstAction(ctx(0)).state, .plain)
+        XCTAssertEqual(news.changes(t.rides, now: Date(timeIntervalSince1970: ctx(0).now)), [])
+        hear(true)
+        XCTAssertEqual(news.changes(t.rides, now: Date(timeIntervalSince1970: ctx(0).now)).count, 1, "and again")
     }
 
     /// Tight is not lost: "Leave in", and Start.

@@ -666,6 +666,34 @@ final class LiveTripRemindersTests: XCTestCase {
     }
 
     /// On the way too: as planned, with our own walk 11 s longer than the engine's, nothing is lost; from too far away it is, with both trains on time.
+    /// On an earlier vehicle than the planned one the stop comes long before its time: by the way still to go, once, and the booked alarm with it.
+    func testGetOffComesOnAnEarlierVehicle() throws {
+        for early in [10.0, 20] {
+            var m = Traveller([T.ride("1", T.stop(1, "a", "Bern", at(0, 0), at: t0 + 60 * min), T.stop(2, "b", "Zürich HB", at(40_000, 0), at: t0 + 116 * min), category: "IC", mode: .rail)], to: "Zürich HB")
+            var r = TripReminders()
+            m.now = t0 + 40 * min
+            _ = r.syncStops(m.f, wanted: true, now: m.now)
+            let start = t0 + (60 - early) * min
+            func ride(to s: Double) { while m.now < start + s { let t = max(m.now + 15, start); m.fix(40_000 * (t - start) / (56 * min), 0, t) } }
+            ride(to: 50 * min)
+            XCTAssertEqual(m.says?.action, .alight)
+            XCTAssertFalse(try XCTUnwrap(m.says).isSoonOff(now: m.now), "six minutes to go")
+            XCTAssertEqual(r.alight(m.f, try XCTUnwrap(m.says), now: m.now).count, 0)
+            ride(to: 51.5 * min)
+            XCTAssertTrue(try XCTUnwrap(m.says).isSoonOff(now: m.now), "under five, \(early) minutes ahead")
+            XCTAssertEqual(r.alight(m.f, try XCTUnwrap(m.says), now: m.now).count, 1, "said now, not at the booked time")
+            XCTAssertEqual(r.syncStops(m.f, wanted: true, now: m.now).count, 0)
+            XCTAssertEqual(r.alight(m.f, try XCTUnwrap(m.says), now: m.now + 15).count, 0, "once")
+        }
+        // the bus before, 400 s ahead, a stop a minute
+        let stops = (0...5).map { T.stop(UInt32($0 + 1), "h\($0)", "Halt \($0)", at(200 * Double($0), 0), at: t0 + 60 * min + 60 * Double($0)) }
+        var m = Traveller([T.ride("10", stops[0], stops[5], via: Array(stops[1...4]))], to: "Halt 5")
+        for k in 0...7 { m.fix(100 * Double(k), 0, t0 + 60 * min - 400 + 30 * Double(k)) }
+        XCTAssertEqual(m.says?.isSoonOff(now: m.now), false)
+        m.fix(850, 0, m.now + 45)
+        XCTAssertEqual(m.says?.isSoonOff(now: m.now), true)
+    }
+
     func testAChangeAsPlannedIsNotSaidToBeMissed() throws {
         var m = Traveller([
             T.ride("1", T.stop(1, "a", "Bern", at(0, 0), at: t0 + 10 * min, label: "7"), T.stop(5, "b", "Thun", at(20_000, 0), at: t0 + 40 * min, label: "2"), category: "S", mode: .rail),
