@@ -12,9 +12,9 @@ protocol VehicleSource: AnyObject {
     func engineNow() -> Double
     /// No answer for a while: all are drawn faded.
     var isStale: Bool { get }
-    /// The one that is followed, or that you are on: ringed, the others step back.
+    /// The one that is followed, or that you are on: the others step back, nothing else marks it (up to version 15 a disc in the line's colour lay over it).
     var focusedVehicle: String? { get }
-    /// The one whose card is open: ringed.
+    /// The one whose card is open: its badge has room first, and says where it goes.
     var openVehicle: String? { get }
     /// Shown however far the map is (a journey's own rides).
     var showsAtAnyZoom: Bool { get }
@@ -25,13 +25,13 @@ protocol VehicleSource: AnyObject {
 
 /// The vehicles (src/app/live-vehicles.ts): from zoom 14 a badge each, from 15 each part true to size along its way, with
 /// the badge above, from 16 the line's name and from 17 where it goes. Drawn as Core Animation layers that are only moved:
-/// one display link, which runs while vehicles are known and the map is seen. In 3D the parts are the world's to draw (`Traffic`), and only badges,
-/// signs and rings are layers.
+/// one display link, which runs while vehicles are known and the map is seen. In 3D the parts are the world's to draw (`Traffic`), and only badges
+/// and signs are layers.
 final class VehicleLayer: MapLayer {
     private let source: VehicleSource
     private var surface: MapSurface?
     private var ground: MapGround?
-    private let bodies = StillLayer(), rings = StillLayer(), signs = StillLayer(), badges = StillLayer(), letters = StillLayer()
+    private let bodies = StillLayer(), signs = StillLayer(), badges = StillLayer(), letters = StillLayer()
     private var glyphs: [String: VehicleGlyph] = [:]
     private var link: CADisplayLink?
     /// Points a second: the one in the picture that goes the furthest on the screen.
@@ -60,7 +60,7 @@ final class VehicleLayer: MapLayer {
 
     func attach(to surface: MapSurface) {
         self.surface = surface
-        for (n, l) in [letters, bodies, rings, signs, badges].enumerated() { l.zPosition = CGFloat(n) * 1000 }
+        for (n, l) in [letters, bodies, signs, badges].enumerated() { l.zPosition = CGFloat(n) * 1000 }
         surface.observe { [weak self] in
             guard let self else { return }
             layoutChanged(Set(source.vehicles.map(\.id)))
@@ -145,7 +145,7 @@ final class VehicleLayer: MapLayer {
         guard wanted, let surface else { rest(); return }
         if ground == nil {
             let g = surface.ground(band: .vehicles)
-            for l in [letters, bodies, rings, signs, badges] { g.content.addSublayer(l) }
+            for l in [letters, bodies, signs, badges] { g.content.addSublayer(l) }
             g.elements = { [weak self] in self?.spoken(in: $0) ?? [] }
             ground = g
         }
@@ -481,7 +481,7 @@ final class VehicleLayer: MapLayer {
 
     private func glyph(_ id: String) -> VehicleGlyph {
         if let g = glyphs[id] { return g }
-        let g = VehicleGlyph(bodies: bodies, rings: rings, signs: signs, badges: badges)
+        let g = VehicleGlyph(bodies: bodies, signs: signs, badges: badges)
         glyphs[id] = g
         return g
     }
@@ -677,10 +677,9 @@ final class VehicleGlyph {
     /// The body from below: what joins the parts, their sides, their roofs.
     private let links = StillLayer(), walls = StillLayer(), roofs = StillLayer()
     private var cars: [(layer: CALayer, art: VehicleArt.Car?)] = [], joints: [CALayer] = []
-    private var ring: CALayer?, dot: CALayer?
+    private var dot: CALayer?
     /// On a tilted map the side one sees of each part, and the rear or front.
     private var sides: [CALayer] = [], end: CALayer?
-    private weak var rings: CALayer?
     /// Each part from its rear to its front, on the body; nil: behind the camera.
     private var spans: [(CGPoint, CGPoint)?] = [], half = 0.0
     /// Some of the parts that are to be seen are behind the camera, others before it. (Those left out of a long train have no place either.)
@@ -746,8 +745,7 @@ final class VehicleGlyph {
         }
     }
 
-    init(bodies: CALayer, rings: CALayer, signs: CALayer, badges: CALayer) {
-        self.rings = rings
+    init(bodies: CALayer, signs: CALayer, badges: CALayer) {
         Self.slots += 1
         slot = Self.slots % Self.turns
         sign.opacity = 0
@@ -770,14 +768,12 @@ final class VehicleGlyph {
         (body.isHidden, top.isHidden) = (true, true)
         signBox = nil
         setSigned(false)
-        setRing(nil, at: .zero, 0)
     }
 
     func remove() {
         body.removeFromSuperlayer()
         top.removeFromSuperlayer()
         sign.removeFromSuperlayer()
-        ring?.removeFromSuperlayer()
     }
 
     /// Other colours: every picture is drawn anew.
@@ -859,14 +855,14 @@ final class VehicleGlyph {
         let c = s.place(p), marked = s.focus == v.id || s.open == v.id
         top.isHidden = false // (from near, those beside the one that is followed have none)
         // a dot in the line's colour; the followed one says which it is
-        let size: CGSize, fill: UInt32
+        let size: CGSize
         if marked {
             let w = words(v, signed: false, s)
-            (size, fill) = (w.size, w.fill)
+            size = w.size
             Self.show(w.badge, on: badge, at: c)
         } else {
             let icon = dotIcon(v, s.theme), scale = VehicleLook.dotScale(s.camera.zoom)
-            (size, fill) = (CGSize(width: icon.size.width * scale, height: icon.size.height * scale), 0)
+            size = CGSize(width: icon.size.width * scale, height: icon.size.height * scale)
             Self.show(icon.image, on: badge, at: c, scale: scale)
         }
         signBox = nil
@@ -877,7 +873,6 @@ final class VehicleGlyph {
         top.zPosition = marked ? 1 : 0
         (spans, laid) = ([], nil)
         box = CGRect(x: c.x - size.width / 2, y: c.y - size.height / 2, width: size.width, height: size.height)
-        setRing(marked ? size.width / 2 + 8 : nil, at: c, fill, there)
     }
 
     private var far: (line: ShownLine, live: Bool, theme: MapTheme, size: CGSize, image: UIImage)?
@@ -886,16 +881,6 @@ final class VehicleGlyph {
         let icon = MapIcon.vehicleDot(LineColors.color(for: v.line), isLive: v.live), image = icon.image(theme)
         far = (v.line, v.live, theme, icon.size, image)
         return (icon.size, image)
-    }
-
-    private func setRing(_ radius: CGFloat?, at c: CGPoint, _ color: UInt32, _ there: Double = 1) {
-        guard let radius else { ring?.removeFromSuperlayer(); ring = nil; return }
-        let l = ring ?? { let l = StillLayer(); rings?.addSublayer(l); ring = l; return l }()
-        l.backgroundColor = UIColor(hex: color).withAlphaComponent(0.22).cgColor
-        l.opacity = Float(there)
-        l.bounds = CGRect(x: 0, y: 0, width: 2 * radius, height: 2 * radius)
-        l.cornerRadius = radius
-        l.position = c
     }
 
     // MARK: True to size
@@ -950,10 +935,8 @@ final class VehicleGlyph {
             top.isHidden = true
             signBox = nil
             setSigned(false)
-            setRing(nil, at: .zero, fill)
             return
         }
-        setRing(marked ? max(16, W * 1.6) : nil, at: centre, fill, there)
         top.isHidden = s.isAside(v.id)
         top.opacity = Float((s.stale ? 0.7 : 1) * there)
         top.zPosition = marked ? 1 : 0

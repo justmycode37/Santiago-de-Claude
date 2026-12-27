@@ -98,11 +98,11 @@ final class LandStore {
         return nil
     }
 
-    /// Baked `land-gpu` binary format version (v2 adds mapped `starts`/`touching` spatial grid and `aboveLevel` for zero-copy warm `LandSheet`, v3 the lids' grid).
-    private nonisolated static let bakedFormatVersion = 3
+    /// Baked `land-gpu` binary format version (v2 adds mapped `starts`/`touching` spatial grid and `aboveLevel` for zero-copy warm `LandSheet`, v3 the lids' grid, v4 the quays' points).
+    private nonisolated static let bakedFormatVersion = 4
 
-    /// Deterministic FNV-1a cache version hashing baked format, terrain day/version, mesh format, app build, every landmark cut polygon and the tunnels' file so any change invalidates stale GPU-layout tiles.
-    nonisolated static func cacheVersion(day: Int, version: String, meshVersion: Int, build: String, cuts: [LandCut], tunnels: UInt64 = 0) -> Int {
+    /// Deterministic FNV-1a cache version hashing baked format, terrain day/version, mesh format, app build, every landmark cut polygon, the tunnels' file and the quays' so any change invalidates stale GPU-layout tiles.
+    nonisolated static func cacheVersion(day: Int, version: String, meshVersion: Int, build: String, cuts: [LandCut], tunnels: UInt64 = 0, shores: UInt64 = 0) -> Int {
         var h: UInt64 = 0xcbf2_9ce4_8422_2325
         @inline(__always) func mix(_ v: UInt64) { h ^= v; h &*= 0x0000_0100_0000_01b3 }
         @inline(__always) func mixString(_ s: String) { for b in s.utf8 { mix(UInt64(b)) }; mix(0xff) }
@@ -119,6 +119,7 @@ final class LandStore {
             for p in c.outer { mix(p.x.bitPattern); mix(p.y.bitPattern) }
         }
         mix(tunnels)
+        mix(shores)
         let folded = Int((h ^ (h >> 32)) & 0x7fff_ffff)
         return folded == 0 ? 1 : folded
     }
@@ -133,7 +134,7 @@ final class LandStore {
     /// Computes and caches the `land-gpu` version (including `landmarks.json` cuts) off the main thread once per app start.
     @concurrent nonisolated static func resolvedGPUVersion() async -> Int {
         if let cached = versionCache.withLock({ $0 }) { return cached }
-        let v = cacheVersion(day: DatedSet.land.start.day, version: DatedSet.land.start.version, meshVersion: LandMesh.version, build: appBuild, cuts: cuts, tunnels: TunnelFile.appFingerprint)
+        let v = cacheVersion(day: DatedSet.land.start.day, version: DatedSet.land.start.version, meshVersion: LandMesh.version, build: appBuild, cuts: cuts, tunnels: TunnelFile.appFingerprint, shores: ShoreFile.appFingerprint)
         return versionCache.withLock { existing in
             if let existing { return existing }
             existing = v
@@ -143,7 +144,7 @@ final class LandStore {
 
     private nonisolated static var gpuVersion: Int {
         if let cached = versionCache.withLock({ $0 }) { return cached }
-        let v = cacheVersion(day: DatedSet.land.start.day, version: DatedSet.land.start.version, meshVersion: LandMesh.version, build: appBuild, cuts: cuts, tunnels: TunnelFile.appFingerprint)
+        let v = cacheVersion(day: DatedSet.land.start.day, version: DatedSet.land.start.version, meshVersion: LandMesh.version, build: appBuild, cuts: cuts, tunnels: TunnelFile.appFingerprint, shores: ShoreFile.appFingerprint)
         return versionCache.withLock { existing in
             if let existing { return existing }
             existing = v
@@ -484,7 +485,8 @@ final class LandStore {
     @concurrent private nonisolated static func open(_ key: TileKey, _ blob: TileBlob) async -> (sheet: LandSheet, own: Int)? {
         let index = key.level < LandCut.first ? nil : TunnelIndex.app, rect = LandGrid.rect(key), level = Int(key.level)
         let mouths = index?.changes(in: rect, level: level) ?? (cuts: [], tubes: [])
-        let new = LandCut.apply(cuts + mouths.cuts, tubes: mouths.tubes, to: blob, key), isSame = blob.data.withUnsafeBytes { a in new.data.withUnsafeBytes { a.baseAddress == $0.baseAddress } }
+        let quays = level < ShoreIndex.from ? [] : ShoreIndex.app?.lines(in: rect, level: level) ?? []
+        let new = LandCut.apply(cuts + mouths.cuts, tubes: mouths.tubes, shores: quays, to: blob, key), isSame = blob.data.withUnsafeBytes { a in new.data.withUnsafeBytes { a.baseAddress == $0.baseAddress } }
         return LandSheet(key, new).map { ($0, $0.bytes + (isSame ? 0 : new.bytes)) }
     }
     @concurrent private nonisolated static func readBaked(_ shelf: TileShelf, _ key: TileKey) async -> TileShelf.Kept? { shelf.read(key, isMapped: true) }
@@ -528,7 +530,7 @@ final class LandStore {
         guard isGrid(4, squares, of: 0..<surfaceCorners / 3) else { return nil }
         // (what lies behind the skirt are the lids: they have a grid of their own, and only they)
         let hasLids = skirtEnd < corners
-        guard hasLids == (lidSquares > 0), hasLids ? skirtEnd % 3 == 0 && corners % 3 == 0 && isGrid(6, lidSquares, of: skirtEnd / 3..<corners / 3) : blob.size(6) == 0 && blob.size(7) == 0 else { return nil }
+        guard blob.size(LandSheet.keptQuays) % 4 == 0, hasLids == (lidSquares > 0), hasLids ? skirtEnd % 3 == 0 && corners % 3 == 0 && isGrid(6, lidSquares, of: skirtEnd / 3..<corners / 3) : blob.size(6) == 0 && blob.size(7) == 0 else { return nil }
         var valid = true
         blob.read(2, as: LandVertex.self) { verts in
             if short {
@@ -566,7 +568,7 @@ final class LandStore {
         return steps
     }
 
-    /// The file of a tile as the graphics chip has it (`land-gpu`): head, parts, vertices, corners, and the two grids that find a place on it.
+    /// The file of a tile as the graphics chip has it (`land-gpu`): head, parts, vertices, corners, the two grids that find a place on it, and the points that are a quay's, if it has any.
     nonisolated static func bake(_ sheet: LandSheet, _ vertices: UnsafePointer<LandVertex>, _ steps: LandSheet.Steps, aboveLevel: Int) throws -> TileBlob {
         var w = TileBlob.Writer()
         w.add([sheet.low, sheet.range, Float(sheet.points), Float(sheet.corners), steps.usual, steps.most, steps.edge, Float(sheet.squares), Float(aboveLevel), Float(sheet.lidSquares), Float(sheet.lidPoint), 0])
@@ -577,6 +579,7 @@ final class LandStore {
             w.add(grid.starts)
             w.add(grid.touching)
         }
+        if sheet.hasQuays { w.add(sheet.quays) }
         return try w.blob()
     }
     /// The tile in such a file; nil: it is damaged.
