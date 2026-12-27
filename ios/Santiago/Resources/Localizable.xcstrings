@@ -53119,6 +53119,28 @@
         }
       }
     },
+    "Walk downhill": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bergab gehen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descendre"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cammina in discesa"
+          }
+        }
+      }
+    },
     "Walk it": {
       "localizations": {
         "de": {
@@ -53270,6 +53292,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "A piedi fino a destinazione"
+          }
+        }
+      }
+    },
+    "Walk uphill": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bergauf gehen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Monter"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cammina in salita"
           }
         }
       }

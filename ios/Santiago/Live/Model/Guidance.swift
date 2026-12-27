@@ -34,6 +34,8 @@ nonisolated struct Guidance: Sendable, Equatable {
     var moved: Move?
     /// "Head toward the front of the bus", "Continue straight".
     var cue: String?
+    /// The first steps go clearly up or down (`WalkCues.hill`): that is what they look for then, where to comes after it.
+    var hill: WalkCues.Hill?
     /// On board: the stops still to come, when it is there, the next of them, and the ride after a change.
     var stops: Int?
     var arrivesAt: Double?
@@ -76,6 +78,10 @@ nonisolated struct Guidance: Sendable, Equatable {
         }
     }
 
+    /// The first line on the sheet, where the way is seen beside it, and what then comes second.
+    var headline: String { hill?.text ?? title }
+    var onward: String? { hill == nil ? nil : place }
+
     /// Their stop is near enough to get up for: on a ride without a stop between, "Next stop" is true for the whole of it.
     func isSoonOff(now: Double) -> Bool { action == .alight && (isClose || arrivesAt.map { $0 - now <= Self.soonS } ?? true) }
     static let soonS = 300.0
@@ -101,11 +107,11 @@ nonisolated struct Guidance: Sendable, Equatable {
         if kind == .trouble {
             return [metres.map { String(localized: "\(JourneyTimeline.distance($0)) away") }, action == .noTime ? line?.label : nil, departureText].compactMap { $0 }
         }
-        return [metres.map(JourneyTimeline.distance), second, line?.label, towardText, leaves, stopsText, arrivesAt.map(Self.clock), late >= 2 ? SwissTime.delay(late) : nil, movedText,
+        return [metres.map(JourneyTimeline.distance), onward, second, line?.label, towardText, leaves, stopsText, arrivesAt.map(Self.clock), late >= 2 ? SwissTime.delay(late) : nil, movedText,
                 timetable ? String(localized: "Timetable") : nil, cue, nextStop.map { String(localized: "Next stop \($0)") }, changeText].compactMap { $0 }
     }
     /// All of it, for VoiceOver.
-    var spoken: String { SignedNumber.spoken(([title] + details + [hurry?.text].compactMap { $0 }).joined(separator: " · ")) }
+    var spoken: String { SignedNumber.spoken(([headline] + details + [hurry?.text].compactMap { $0 }).joined(separator: " · ")) }
 
     static func clock(_ t: Double) -> String { SwissTime.clock(t >= 0 ? UInt32(min(t, Double(UInt32.max))) : 0) }
     /// "Platform 7", "Bay B", "Pier 2".
@@ -278,6 +284,14 @@ nonisolated extension TripFollower {
             if g.hurry?.level == .ok { g.hurry = nil }
         }
         return g
+    }
+
+    /// The walk whose first steps they take, if it may be said that it goes uphill (`walkingGrade` of src/app/tracking.ts). - Parameter g: what is said now: no other hint is
+    func hillWalk(_ g: Guidance?, now: Double) -> (step: Int, way: WalkParts)? {
+        guard let g, g.kind == .gps, g.action == .walk, g.cue == nil, g.place?.isEmpty == false, let t = activeTrack(now: now), !t.snap.guess, t.kmIn < 0.012 else { return nil }
+        let st = trip.steps[t.i]
+        guard st.isFoot, st.reroute == nil, st.lines.count == 1, let way = st.parts, WalkCues.mayTellHill(way, at: recent.last, now: now * 1000) else { return nil }
+        return (t.i, way)
     }
 
     /// The stop to get off at is as near as `soonS` by position: on a vehicle before the planned one, or ahead of its times, it comes sooner than they

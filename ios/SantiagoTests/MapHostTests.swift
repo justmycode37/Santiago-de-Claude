@@ -666,6 +666,9 @@ struct MapHostTests {
         var landVersion = 0, sea: Double?, looks = 0, blend = 1.0
         /// How high the land is at a place, where it is not the same all over.
         var slope: ((CLLocationCoordinate2D) -> Double)?
+        /// Whether a walk's start goes uphill, where that is known, and how often it was asked.
+        var hill: WalkCues.Hill?, knowsHill = false, hillAsks = 0
+        func hill(of way: WalkParts) -> Task<WalkCues.Hill?, Never>? { hillAsks += 1; return knowsHill ? Task { [hill] in hill } : nil }
         func land(at c: CLLocationCoordinate2D) -> Double? { looks += 1; return slope?(c) ?? sea }
         func up(_ sea: Double) -> Double { sea * blend }
         var isSeen: Bool { blend > 0 }

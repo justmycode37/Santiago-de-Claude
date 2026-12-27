@@ -220,6 +220,25 @@ final class LiveSessionTests: XCTestCase {
         app.map.remove(layer)
     }
 
+    /// "Walk downhill" at the start of a walk comes as soon as the land there is known, and is looked up once.
+    func testTheFirstStepsDownhill() async throws {
+        let world = MapHostTests.World("world")
+        app.map.hostView().world = world
+        list("a", in: 10, walk: 600)
+        func stand() { app.location.onFix?(CLLocation(coordinate: Town.at(-600, 0), altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5, timestamp: AppClock.now)) }
+        tracking.start(journeyID: "a")
+        stand()
+        await until("they are at its start") { stand(); return tracking.guidance?.action == .walk && tracking.guidance?.kind == .gps && world.hillAsks > 0 }
+        XCTAssertNil(tracking.guidance?.hill, "the land is not known yet")
+        XCTAssertTrue(tracking.guidance?.headline.hasPrefix("Walk to") == true)
+        (world.hill, world.knowsHill) = (.down, true)
+        await until("it is said") { stand(); return tracking.guidance?.headline == "Walk downhill" }
+        let asks = world.hillAsks
+        for _ in 0..<5 { stand(); await turns() }
+        XCTAssertEqual(world.hillAsks, asks, "once for each walk")
+        XCTAssertEqual(tracking.guidance?.hill, .down)
+    }
+
     /// The time that was picked is kept with the journey, also with another one of the same trip; not that of a trip the page is on meanwhile.
     func testThePickedTimeIsKeptWithTheJourney() async throws {
         let picked = JourneyTimeQuery.picked(arriveBy: true, Date(timeIntervalSince1970: now + 7200))

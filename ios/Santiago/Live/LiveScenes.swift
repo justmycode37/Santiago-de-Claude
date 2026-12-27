@@ -23,6 +23,8 @@ enum LiveScenes {
 
     static let all: [String: DebugScene.Run] = [
         "tracking-walk": { app, trip in await follow(app, trip) { t in t.steps.firstIndex { $0.isFoot }.map { ($0, 0.45) } } },
+        // at the start of a steep walk down the Kirchgasse in Zurich (`--loc 47.370266,8.545182`)
+        "tracking-hill": { app, trip in await follow(app, trip.isEmpty ? "47.370266,8.545182>47.3698132,8.5446036" : trip) { t in t.steps.firstIndex { $0.isFoot }.map { ($0, 0) } } },
         "tracking-wait": { app, trip in await follow(app, trip) { t in t.steps.firstIndex { $0.isFoot }.map { ($0, 1) } } },
         "tracking-ride": { app, trip in await follow(app, trip) { t in t.steps.firstIndex { $0.kind == .ride }.map { ($0, 0.4) } } },
         "tracking-alight": { app, trip in await follow(app, trip) { t in t.steps.firstIndex { $0.kind == .ride }.map { ($0, 0.97) } } },

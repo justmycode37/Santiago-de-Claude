@@ -8,7 +8,7 @@ nonisolated enum WalkCues {
     enum BusEnd: String, Sendable { case front, back }
 
     /// The point so many metres along a walk that starts at street level on a mapped way; nil where it is shorter or leaves the street.
-    private static func start(_ w: WalkParts, atLeast metres: Double) -> ((Double) -> CLLocationCoordinate2D)? {
+    static func start(_ w: WalkParts, atLeast metres: Double) -> ((Double) -> CLLocationCoordinate2D)? {
         let cs = w.coordinates
         guard !w.approximate, !w.noPath, w.approxTo == nil, cs.count > 1, (w.levels.first ?? nil) ?? 0 == 0 else { return nil }
         var pts = [cs[0]], length = 0.0
