@@ -75,6 +75,31 @@ for a in all {
         }
     }
 }
+// Behind the walls beside a way: the wall's top and the land at some places behind its face, over the front's sea, and whether a way of some front lies there.
+var backs = ""
+for n in mine {
+    let f = file.fronts[n], own = LocalFrame(f.place), mouths = file.holes[f.holes].compactMap { TunnelMouth(file, f, $0) }
+    guard let m = mouths.min(by: { $0.middle < $1.middle }) else { continue }
+    func square(_ p: SIMD2<Double>) -> SIMD2<Double> { SIMD2(own.x + p.x * own.metre, own.y - p.y * own.metre) }
+    for (number, w) in file.wings[f.wings].enumerated() {
+        let a = SIMD2(w.from.x, w.from.y), b = SIMD2(w.to.x, w.to.y), long = simd_distance(a, b), d = (b - a) / long, isRight = simd_dot(a, f.right) > m.middle
+        var side = SIMD2(d.y, -d.x)
+        if (simd_dot(side, f.right) > 0) == isRight { side = -side }
+        var t = 0.25
+        while t < long - 0.5 {
+            let p = a + d * t, k = key(square(p))
+            let ways = index.changes(in: LandGrid.rect(k), level: level).cuts.filter { $0.most != nil }
+            var line = String(format: "%d %d %.2f %.2f %.2f", n, number, t, long, w.from.z + (w.to.z - w.from.z) * t / long)
+            for back in [-0.15, 0.36, 0.5, 0.75, 1, 1.5, 2, 2.5, 3, 4, 5] {
+                let q = square(p - side * back), h = tile(key(q))?.set.spot(mercator: q.x, q.y)?.height
+                let isWay = back > 0.4 && ways.contains { c in var isIn = false; let r = c.inner; for i in r.indices { let u = r[i], v = r[(i + 1) % r.count]; if (u.y > q.y) != (v.y > q.y), q.x < (v.x - u.x) * (q.y - u.y) / (v.y - u.y) + u.x { isIn.toggle() } }; return isIn }
+                line += h.map { String(format: " %.2f", Double($0) - f.sea) } ?? " nan"; line += isWay ? " 1" : " 0"
+            }
+            backs += line + "\n"; t += 0.5
+        }
+    }
+}
 try FileManager.default.createDirectory(atPath: "out", withIntermediateDirectories: true)
+try backs.write(toFile: "out/back-\(part).txt", atomically: true, encoding: .utf8)
 try lines.write(toFile: "out/feet-\(part).txt", atomically: true, encoding: .utf8)
 print("count: \(all.count) fronts, \(made) tiles, \(feet) feet, \(missing) places without land; \(times.plain) ms without, \(times.set) ms with; \(corners.plain / 3) and \(corners.set / 3) triangles; borders \(border.places) places, \(border.worse) worse by more than 10 cm, most \(border.most)")
