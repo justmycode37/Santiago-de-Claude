@@ -1,18 +1,30 @@
-13 and 179 views, 12 compared
-{'not at rest 0': 0, 'not at rest 1': 0, 'views': 12, 'land': 540, 'cells': 11, 'houses': 30, 'stops': 31, 'stops in the picture': 47, 'stops version 14 lacks itself': 16, 'stations': 220, 'landmarks': 236, 'beams': 0, 'masts': 412, 'bridges': 33, 'spans': 71806, 'mouths': 5, 'groves': 24, 'trees': 369564, 'names': 12, 'steps': 5, 'stoppieces': 13}
-until at rest: median 3433 ms, 9 of 10 within 4657 ms
-until at rest: median 4134 ms, 9 of 10 within 5502 ms
-houses reach out of their cell: median 15 m, 95 of 100 59 m, 99 of 100 112 m, most [(116, '11/1444/1734'), (116, '11/1184/1270'), (116, '11/1327/1611'), (125, '11/1445/1737'), (153, '11/630/1168'), (1771, '9/19/126')] 620 cells; highest box 331.0
+29 and 197 views, 28 compared
+{'not at rest 0': 0, 'not at rest 1': 0, 'views': 28, 'land': 1260, 'cells': 37, 'houses': 130, 'stops': 114, 'stops in the picture': 130, 'stops version 14 lacks itself': 16, 'stations': 564, 'landmarks': 549, 'beams': 0, 'masts': 1195, 'bridges': 91, 'spans': 177192, 'mouths': 14, 'groves': 71, 'trees': 989814, 'names': 52, 'steps': 17, 'stoppieces': 37}
+until at rest: median 3175 ms, 9 of 10 within 4627 ms
+until at rest: median 3596 ms, 9 of 10 within 5924 ms
+houses reach out of their cell: median 14 m, 95 of 100 51 m, 99 of 100 98 m, most [(116, '11/1184/1270'), (116, '11/1327/1611'), (125, '11/1445/1737'), (153, '11/630/1168'), (487, '9/75/243'), (1771, '9/19/126')] 1026 cells; highest box 331.0
 
 
 fewer bridges: 2 in 2 views
     shot-Zurich-Bahnhofplatz,47.37749,8.542071,20.0,45.0,180.0 3.0 2.0
     shot-Basel-Barfuesserplatz,47.555496,7.586941,20.0,45.0,0.0 4.0 2.0
 
-fewer spans: 3 in 3 views
+fewer spans: 10 in 10 views
     shot-Zurich-Bahnhofplatz,47.37749,8.542071,20.0,45.0,180.0 13808.0 12782.0
     shot-Geneve-Bel-Air,46.204126,6.14053,20.0,45.0,270.0 12124.0 11664.0
     shot-Neuchatel-Pury,46.990149,6.928693,20.0,45.0,180.0 1452.0 1366.0
+    Lausanne,46.5167,6.6291,20.0,60.0,270.0 5298.0 4802.0
+    Interlaken,46.6826,7.8517,20.0,20.0,30.0 3052.0 2700.0
+    Geneve,46.2044,6.1421,20.0,20.0,60.0 13008.0 11866.0
+    Zermatt,46.024,7.7486,19.0,60.0,300.0 4312.0 3852.0
+    Biel,47.1328,7.243,19.0,45.0,300.0 8604.0 8314.0
+    Montreux,46.4355,6.9106,19.0,20.0,90.0 3386.0 3165.0
+    Luzern,47.051514,8.310127,18.0,60.0,150.0 9024.0 8712.0
+
+land coarser: 3 in 1 views
+    Luzern,47.051514,8.310127,17.0,20.0,0.0 1,3 18.0 17.0 557
+    Luzern,47.051514,8.310127,17.0,20.0,0.0 2,3 18.0 17.0 555
+    Luzern,47.051514,8.310127,17.0,20.0,0.0 3,3 18.0 17.0 557
 
 landmark gone: 1 in 1 views
     shot-Bern-Bahnhof,46.947395,7.441207,20.0,45.0,90.0 landmark ID_DEE0E08F-2E98-49AF-BBEE-2EE07DBF47B0ID_813F4504-7D99-4F57-A871-718E3631CCB0ID_942D2AD2-A808-4489-A0DC-FBC7EB414D3AID_00846752-146A-4990-9EBF-A32619EE70BAID_B49CA6C3-DBE6-4613-B1F6-D27128A8F692
