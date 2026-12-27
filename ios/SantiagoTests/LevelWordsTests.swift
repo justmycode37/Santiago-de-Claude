@@ -15,7 +15,8 @@ struct LevelWordsTests {
             if let t = m[key] { return t }
             let t = Task.detached { () throws -> LevelScene? in
                 let (m, s) = if let uic = StationLayout.uic(ofKey: key) { try StationLayout.decode(RepoFiles.data("stations3d/\(StationLayout.pack(ofUic: uic))"), uic: uic) } else { try LevelTests.model(key) }
-                return LevelScene(m, s, stations: LevelTests.stations, land: { _ in 400 })
+                // (coarser than the app's, whose grid is a metre: a big station takes minutes on that in a debug build; `aLevelIsOpenedWhole` has a small one on it)
+                return LevelScene(m, s, stations: LevelTests.stations, cell: 2, land: { _ in 400 })
             }
             m[key] = t
             return t
@@ -49,6 +50,18 @@ struct LevelWordsTests {
         for a in s.signs.indices { for b in s.signs.indices where b > a && s.signs[a].floor == s.signs[b].floor && s.signs[a].text == s.signs[b].text && [.exit, .up, .passage].contains(s.signs[a].kind) && [.exit, .up, .passage].contains(s.signs[b].kind) {
             #expect(LiveGeo.distM(s.signs[a].place, s.signs[b].place) > 60, "\(s.signs[a].text)")
         } }
+    }
+
+    /// Whoever changes trains looks for a number: each platform has one, and those of islands side by side do not cover each other.
+    @Test(arguments: ["zurich", "bern", "basel", "winterthur"]) nonisolated func everyPlatformHasItsSignToItself(_ key: String) throws {
+        let (m, s) = try LevelTests.model(key), some = StationLevels.offered(StationLevels.placed(m, s).solid)
+        let all = LevelSign.all(m, s) { l in some.firstIndex { $0.id == l } }
+        for (n, l) in some.enumerated() {
+            let edges = all.filter { $0.floor == n && $0.kind == .platform }, islands = all.filter { $0.floor == n && $0.kind == .island }
+            #expect(Set(edges.map(\.text)).isSuperset(of: Set(m.stops.filter { $0.mode == "train" && $0.level == l.id && !$0.ref.isEmpty }.map(\.ref)).filter { !$0.contains("/") }), "level \(l.id)")
+            for a in islands.indices { for b in islands.indices where b > a { #expect(LiveGeo.distM(islands[a].place, islands[b].place) > 30, "\(islands[a].text) and \(islands[b].text)") } }
+        }
+        if key == "zurich" { #expect(Set(all.filter { $0.kind == .island && some[$0.floor].id == -5 }.map(\.text)) == ["31/32", "33/34"]) }
     }
 
     // MARK: Zürich Flughafen

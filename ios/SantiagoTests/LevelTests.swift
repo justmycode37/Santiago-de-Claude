@@ -16,9 +16,9 @@ import Testing
     nonisolated static var stations: StationFile? { (try? Data(contentsOf: resources.appending(path: "Stations/stations.bin"))).flatMap { try? StationFile($0) } }
 
     /// `LEVEL_LOOK`: a file with "name light|dark|photo latitude,longitude,zoom,pitch,bearing station level[>level@share]", one a line: the real places as the app draws them, into the folder `LEVEL_SHOTS`.
-    @MainActor @Test func pictures() async throws {
-        let environment = ProcessInfo.processInfo.environment
-        guard let list = environment["LEVEL_LOOK"], let folder = environment["LEVEL_SHOTS"] else { return }
+    nonisolated private static let look = (list: ProcessInfo.processInfo.environment["LEVEL_LOOK"], folder: ProcessInfo.processInfo.environment["LEVEL_SHOTS"])
+    @MainActor @Test(.enabled(if: look.list != nil && look.folder != nil, "no pictures are asked for")) func pictures() async throws {
+        let list = try #require(Self.look.list), folder = try #require(Self.look.folder)
         let resources = Self.resources
         GroundDrawing.folder = resources.appending(path: "Data/Map")
         let feed = TileFeed(folder: URL.cachesDirectory.appending(path: "santiago-levels/world")), part = LevelPart()

@@ -40,7 +40,8 @@ nonisolated struct LevelMesh: Sendable {
     /// - Parameters:
     ///   - offered: the floors, by their numbers; the lowest first
     ///   - scale: from the model's metres to those of a `LocalFrame` round its origin
-    init(_ model: Station3D.Model, _ solid: Solid, floors offered: [Double], scale: XY) {
+    ///   - cell: metres between two points of the fields (the tests, whose code isn't optimised, look at the large stations a little coarser)
+    init(_ model: Station3D.Model, _ solid: Solid, floors offered: [Double], scale: XY, cell: Double = LevelMesh.cell) {
         let plan = StationPlan(model: model, solid: solid, route: nil, showAll: true, firstPerson: true)
         let levels = plan.levels.filter { offered.contains($0.id) }
         let tracks = Dictionary(uniqueKeysWithValues: Dictionary(grouping: solid.tracks.filter { $0.kind != "tram" && $0.line.count > 1 }, by: plan.trackLevel).map { l, all in
@@ -57,7 +58,7 @@ nonisolated struct LevelMesh: Sendable {
         guard let first = all.first else { return }
         let low = all.reduce(first, simd_min) * scale - room, high = all.reduce(first, simd_max) * scale + room
         // (a grid of a million places at most)
-        let empty = LevelField(low: low, high: high, cell: max(Self.cell, ((high.x - low.x) * (high.y - low.y) / 1_000_000).squareRoot()))
+        let empty = LevelField(low: low, high: high, cell: max(cell, ((high.x - low.x) * (high.y - low.y) / 1_000_000).squareRoot()))
         func on(_ r: [XY]) -> [XY] { r.map { $0 * scale } }
         // (a track ends some metres before what stops the trains: its bed goes on up to that)
         func ways(_ l: Double) -> [LevelField.Way] { (tracks[l] ?? []).map { (on(Self.longer($0.line, by: Self.buffer)), Self.bed) } }
