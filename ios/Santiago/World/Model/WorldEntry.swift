@@ -37,7 +37,7 @@ nonisolated struct WorldEntry: Sendable {
 /// Who may use the network first when a place is looked at in 3D for the first time. The world begins with the flat map's picture on the land (`FlatSight`), so that map's tiles come
 /// first, and then the houses nearby, which grow out of it. The world's own ground is made of the same tiles once more, and as long as that picture lies on the land nobody
 /// misses it: it waits for both, but for neither longer than `most`, and for the flat map only as long as the network brings its tiles. One that stalls is never whole, and then
-/// the world comes with its own ground (`WorldEntry`): that must not have lost time.
+/// the world comes with its own ground (`WorldEntry`): that must not have lost time. On a quick network (`FlatPace`) nobody is in anybody's way, and nothing waits.
 nonisolated struct WorldTurns: Sendable {
     /// Seconds.
     static let most = 5.0
@@ -55,8 +55,10 @@ nonisolated struct WorldTurns: Sendable {
     ///   - cameAt: when the network brought the last tile of the flat map
     ///   - isShown: the world is seen
     ///   - hasHouses: none of the houses nearby is still to be loaded
+    ///   - isQuick: the network is (asked only as long as it matters)
     /// - Returns: seconds the world's own ground still waits at most; nil: it is its turn
-    mutating func groundWaits(_ now: Double, hasPicture: Bool, cameAt: Double, isShown: Bool, hasHouses: Bool) -> Double? {
+    mutating func groundWaits(_ now: Double, hasPicture: Bool, cameAt: Double, isShown: Bool, hasHouses: Bool, isQuick: @autoclosure () -> Bool = false) -> Double? {
+        if turn != .ground, isQuick() { turn = .ground }
         let from = since ?? now, end = from + Self.most, stalls = min(end, max(from, cameAt) + Self.quiet)
         since = from
         switch turn {
@@ -67,5 +69,56 @@ nonisolated struct WorldTurns: Sendable {
         case .houses: return end - now
         case .ground: return nil
         }
+    }
+}
+
+/// How long the network takes for a tile of the flat map, from when it is asked for until it is here. Eight at once, 0.8 MB, took 0.1 to 0.2 s each on a quick line (the middle one), 0.45 to
+/// 0.5 s at 20 Mbit/s with 40 ms a round trip, 1.5 s at 4 Mbit/s. (From the first to the last says less: they share the line and come nearly together, the slower the later. And the land's
+/// tiles are so small that they take as long at 20 Mbit/s as on a quick line.)
+nonisolated struct FlatPace: Sendable {
+    struct Tile: Hashable, Sendable { var source: String, x: Int, y: Int, z: Int }
+
+    /// Seconds: with no more than that the network is quick.
+    static let quick = 0.35
+    /// Seconds after which one that is asked for says nothing about those to come: the map gives up without a word what it no longer wants.
+    static let given = 1.0
+    /// So many have to have come, and so many of the last ones count.
+    private static let few = 4, many = 8
+    private static let most = 500
+
+    private var since: [Tile: Double] = [:], kept: Set<Tile> = [], took: [Double] = []
+    /// When the last one came.
+    private(set) var cameAt = -Double.infinity
+
+    /// (one from the cache is asked for as well, and that only goes out when it runs out, an hour later)
+    mutating func asked(_ tile: Tile, at now: Double) {
+        guard !kept.contains(tile) else { return }
+        if since.count >= Self.most { since = [:] }
+        since[tile] = now
+    }
+
+    mutating func came(_ tile: Tile, at now: Double, fromNetwork: Bool) {
+        let asked = since.removeValue(forKey: tile)
+        guard fromNetwork else {
+            if kept.count >= Self.most { kept = [] }
+            kept.insert(tile)
+            return
+        }
+        kept.remove(tile)
+        cameAt = now
+        guard let asked else { return }
+        took = (took + [now - asked]).suffix(Self.many)
+    }
+
+    /// It does not come, or is not wanted any more.
+    mutating func gone(_ tile: Tile) { since[tile] = nil }
+
+    /// What the middle one of the last took, seconds.
+    var middle: Double? { took.count < Self.few ? nil : took.sorted()[took.count / 2] }
+
+    /// (while some are on their way it is not known: those that came by then are the small ones)
+    func isQuick(_ now: Double) -> Bool {
+        guard let middle, middle <= Self.quick else { return false }
+        return !since.values.contains { now - $0 < Self.given }
     }
 }

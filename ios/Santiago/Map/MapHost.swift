@@ -851,8 +851,8 @@ final class MapHost: NSObject {
 
     /// (asked from MapLibre's threads)
     private nonisolated let pictures = OSAllocatedUnfairLock(initialState: PictureWatch())
-    /// When the network brought the last tile.
-    nonisolated let tileCameAt = OSAllocatedUnfairLock(initialState: -Double.infinity)
+    /// How fast the network brings its tiles, and when the last one came.
+    nonisolated let flatPace = OSAllocatedUnfairLock(initialState: FlatPace())
 
     private var ground: MapStyle
     /// The style's own layers are there: ours can go between them.
@@ -1916,7 +1916,11 @@ extension MapHost: MLNMapViewDelegate {
         guard fullyRendered else { return }
         isDrawn = true
         WorldStages.reach("map whole")
-        if !warmed { warmed = true; warm() }
+        if !warmed {
+            warmed = true
+            WorldStages.reach("flat map's tiles: \(flatPace.withLock { $0.middle } ?? -1) s each")
+            warm()
+        }
     }
     func mapView(_ mapView: MLNMapView, didFailToLoadImage imageName: String) -> UIImage? { MapPictures.image(imageName) }
     /// (some of it did not come: better what there is than nothing)
@@ -1928,7 +1932,13 @@ extension MapHost: MLNMapViewDelegate {
         TileCount.now.withLock { $0[operation.rawValue, default: 0] += 1 }
         #endif
         let now = CACurrentMediaTime()
-        if operation == .loadFromNetwork { tileCameAt.withLock { $0 = now } }
+        let which = FlatPace.Tile(source: sourceID, x: x, y: y, z: z)
+        switch operation {
+        case .requestedFromNetwork: flatPace.withLock { $0.asked(which, at: now) }
+        case .loadFromNetwork, .loadFromCache: flatPace.withLock { $0.came(which, at: now, fromNetwork: operation == .loadFromNetwork) }
+        case .error, .cancelled: flatPace.withLock { $0.gone(which) }
+        default: break
+        }
         guard sourceID == MapStyle.pictures else { return }
         let tile = PictureWatch.Tile(x: x, y: y, z: z)
         let isToLook = pictures.withLock { w in
