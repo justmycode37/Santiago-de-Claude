@@ -1,0 +1,23 @@
+name: Tunnels, time
+on:
+  push:
+    branches: [ios3/tunnels-check]
+permissions:
+  contents: read
+concurrency:
+  group: tunnels-time
+  cancel-in-progress: true
+jobs:
+  time:
+    strategy: { fail-fast: false, matrix: { part: [0, 1] } }
+    runs-on: ubuntu-latest
+    container: swift:6.2-noble
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - run: apt-get update -qq && apt-get install -yqq zlib1g-dev >/dev/null
+      - run: |
+          go() { swift test -c release -Xswiftc -enable-testing --filter $1 2>&1 | grep "error:\|tunnels:\|Test run" | cut -c1-900; }
+          echo "tunnels: NEW"; go probeTime
+          cp old/*.swift Sources/Santiago/; echo "tunnels: F010"; go probeTime
+        shell: bash
