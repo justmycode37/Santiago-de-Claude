@@ -13,6 +13,8 @@ struct SavedJourneyCard: View {
     @Environment(\.accessibilityReduceMotion) private var still
 
     private var says: SavedSays { card.says }
+    /// (with larger text nothing is cut off: it breaks where it has to, and takes as many lines)
+    private var isRoomy: Bool { typeSize <= .xLarge }
     /// The whole way, for VoiceOver.
     private var title: String { card.saved.title }
     private var trip: SavedTrips.Trip? { search.savedTrips?.list().first { $0.id == card.saved.id } }
@@ -26,7 +28,7 @@ struct SavedJourneyCard: View {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         // (two names, not one as on the other cards)
-                        Text(verbatim: card.saved.ends).font(.headline).lineLimit(isLarge ? 4 : 2)
+                        Text(verbatim: card.saved.ends(isRoomy: isRoomy)).font(.headline).lineLimit(isRoomy ? 2 : 4)
                         if card.isPinned { Image(systemName: "pin").font(.footnote.weight(.medium)).foregroundStyle(.secondary) }
                     }
                     detail
@@ -70,9 +72,14 @@ struct SavedJourneyCard: View {
         Group {
             PartsText(["\(Self.clock(says.leave)) – \(Self.clock(says.arrive))", card.saved.viaText].compactMap(\.self).joined(separator: "\u{A0}· ")).monospacedDigit()
             if let first = says.rides.first {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    PartsText([lines(" → "), says.stage == .ahead && first.quay?.planned == nil ? first.quay?.title : nil].compactMap(\.self).joined(separator: "\u{A0}· "))
-                    if says.stage != .there { DelayText(minutes: first.late) }
+                let from = says.stage == .ahead && first.quay?.planned == nil ? first.quay?.title : nil
+                // (the delay stands with the lines, also where the platform has no room beside them)
+                ViewThatFits(in: .horizontal) {
+                    ridden([lines(" → "), from].compactMap(\.self).joined(separator: "\u{A0}· "), late: first.late).lineLimit(1)
+                    VStack(alignment: .leading, spacing: 3) {
+                        ridden(lines(" → "), late: first.late).fixedSize(horizontal: false, vertical: true)
+                        if let from { Text(verbatim: from) }
+                    }
                 }
                 if says.stage == .ahead, let quay = first.quay, quay.planned != nil { alert(quay.text) }
             }
@@ -81,6 +88,13 @@ struct SavedJourneyCard: View {
         }
         .font(.subheadline)
         .foregroundStyle(.secondary)
+    }
+
+    private func ridden(_ text: String, late: Int) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            PartsText(text)
+            if says.stage != .there { DelayText(minutes: late) }
+        }
     }
 
     private func alert(_ text: String) -> some View {
@@ -158,10 +172,10 @@ struct SavedJourneysMore: View {
 }
 
 private extension SavedRide {
-    /// "IC 8"; a number alone says too little: "Bus 107".
+    /// "IC 8", never on two lines; a number alone says too little: "Bus 107".
     var name: String {
-        guard label.first?.isNumber == true, let category else { return label }
-        return "\(LineColors.categoryMode(category).word) \(label)"
+        let line = label.first?.isNumber == true ? category.map { "\(LineColors.categoryMode($0).word) \(label)" } ?? label : label
+        return line.replacingOccurrences(of: " ", with: "\u{A0}")
     }
 }
 

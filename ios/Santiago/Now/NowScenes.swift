@@ -100,6 +100,8 @@ enum NowScenes {
         let all = [card(.work, "Bundesplatz 3", 46.9466, 7.4441, 6, 14, ("B", "107", "PostAuto"), .init(kind: .bay, label: isLate ? "U" : "T", planned: isLate ? "T" : nil), onFoot: isWalk),
                 card(.home, "Länggassstrasse 12", 46.9527, 7.4325, isLate ? 11 : 8, 12, ("B", "101", "PostAuto"), .init(kind: .bay, label: "S"), late: isLate ? 3 : 0, changes: isWalk ? 1 : 0),
                 card(.route, "Zürich HB", 47.3779, 8.5403, 4, 60, ("IC", "1", "SBB"), .init(kind: .platform, label: "7"))]
+        // (a saved journey goes there: no second card)
+        if scene.hasPrefix("now-saved") { return all.dropLast() }
         guard scene == "now-pinned", var top = all.last else { return all }
         top.target.isPinned = true
         return [top] + all.dropLast()

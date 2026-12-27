@@ -75,7 +75,10 @@ final class NowStoreTests: XCTestCase {
     /// A saved journey is asked for by its rides, not planned; the place it goes to, searched for often, has no second card, and has one again once it is deleted.
     func testASavedJourneyIsACardOfItsOwn() async {
         let thun = place("Thun", 46.7549, 7.6295), end = JourneyEnd(thun.searchResult.appPlace), t = Int(answers.now.timeIntervalSince1970)
-        for _ in 0..<4 { search.history.record(place: thun) }
+        for hours in [3, 2, 1] as [Double] { search.history.record(place: thun, now: (answers.now.timeIntervalSince1970 - hours * 3600) * 1000) }
+        let without = newStore()
+        without.update()
+        XCTAssertEqual(without.cards.map(\.target.to.title).last, "Thun")
         let j = SharedJourney(from: JourneyEnd(place("Bern", 46.9488, 7.4391).searchResult.appPlace), to: end, arriveBy: false, at: t + 1200, rides: "ic|2026-12-08|1|3", description: "12:20 – 12:40 · IC 6\n12:20 Bern → 12:40 Thun · IC 6")
         let kept = SavedJourneyStore(defaults: defaults)
         XCTAssertNotNil(kept.toggle(SavedJourneyDraft(journey: j, dep: t + 1200, arr: t + 2400), now: answers.now))
