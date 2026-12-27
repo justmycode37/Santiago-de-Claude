@@ -218,14 +218,14 @@ import Testing
         _ = sheet.write(to: out, above: above)
         func steep(_ v: SIMD2<Int8>) -> Double { simd_length(SIMD2(Double(v.x), Double(v.y))) / 127 }
         // (only what is drawn: a point the face has one of its own for is there still)
-        var faces = 0, flat = 0, pale = 0, dark = 0
+        var faces = 0, flat = 0, pale: [Int] = [], dark: [Int] = []
         for i in Set(mesh.triangles[0..<mesh.drawn]).map({ Int($0) }) where mesh.points[i].x > 0 && mesh.points[i].x < 32767 && mesh.points[i].y > 0 && mesh.points[i].y < 32767 {
             let own = steep(mesh.points[i].lean), to = steep(out[i].leanAbove)
-            if mesh.points[i].wall == 2 { faces += 1; if to < 0.6 { pale += 1 } } else if own < 0.1 { flat += 1; if to > 0.6 { dark += 1 } }
+            if mesh.points[i].wall == 2 { faces += 1; if to < 0.6 { pale.append(i) } } else if own < 0.1 { flat += 1; if to > 0.6 { dark.append(i) } }
         }
         #expect(faces > 50 && flat > 200)
-        #expect(pale == 0)
-        #expect(dark == 0)
+        #expect(pale.isEmpty)
+        #expect(dark.isEmpty)
     }
 
     /// What is cut for a landmark or a tunnel is cut out of the quay, not the other way round; and a tile no wall comes near to stays as it is.
