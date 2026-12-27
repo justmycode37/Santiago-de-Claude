@@ -161,10 +161,35 @@ Notifications capability; without it they are ordinary notifications. Settings: 
 
 ## The Live Activity
 
-`TripNow` is all the activity gets. **The app writes every word**, in its own language, so the extension needs neither the texts nor an App
-Group. Clocks and the bar run by themselves (`Text(timerInterval:)`, `ProgressView(timerInterval:)`). What is said goes out at once,
-distances every 5 s at most, and after 4 minutes without an update it says that it is old. Its buttons are `LiveActivityIntent`s that run in the app
-(`TripActivityActions`): **Next** shows the step after for 15 s, **End** ends following. iOS ends an activity after 8 hours, and lets a new one start only
+`TripNow` is all the activity gets. **The app writes every word** (`TripNowMaker`), in its own language, so the extension needs neither the texts nor an App
+Group; what it looks like is in `SantiagoShared/Views/TripViews.swift`, where the app can show it too.
+
+Two questions have the same two places in every state, as large as each other: **where** (on the left: the platform's sign, or the stop to get off at) and **how long
+until then** (on the right). Over them stands what to do, and what the time below is of ("Leaves 07:53": without its word, 7 min beside "Walk 350 m" is how long they walk). Under them
+is the line, or what comes "Then", and at the foot the trip as the line `JourneyPill` has, with the traveller on it, and the arrival. So:
+
+| State | Where | How long until |
+|---|---|---|
+| Before the trip | the stop to walk to | it is time to leave |
+| On the way to a ride, a change | the platform, with its level if it is not at street level; from far away the stop | it leaves |
+| Too little time | the same | the clock is orange, and red once it is too late |
+| On board | the stop to get off at; under it the next line and its platform, near the stop "11 → 41/42" | it is there |
+| Get off now (the last two minutes, when the alarm rings) | the same, the whole card petrol | |
+| Missed, cancelled, no time to change | red: what it is, and a button to find another way (`FindWayIntent` opens the app and plans) | – |
+| No news for 4 minutes | the same, with "As of 20:29" | grey; it runs on, but they stay where they were on the line |
+| Arrived | the place | – |
+
+- An hour and more before, the clock is the time itself, then "24 min", in the last five minutes "4:12" (`TripNow.left`): "24:10" beside "21:14" would be read as a time of day.
+  It runs by itself. The system has no clock of minutes that is short enough, so this is the one of minutes and seconds with its seconds cut away (`MinutesClock`). In the extension a clock that runs takes all the width
+  there is, and with `fixedSize` so much that the card is empty: it lies on digits nobody sees, which give it its width (`RunningClock`).
+- What has no room goes by what it means, from the end (`TripNow.shorter`): level, then time; "11 →" before either. A long name gets smaller, then has two lines. Nothing ends in "…".
+- The card is solid, white or dark grey: on glass the grey words are lost on a bright photo. (It paints that itself: iOS lets the wallpaper through `activityBackgroundTint`.) On a display that is always on it is black, in StandBy too.
+- In the island: the platform, on board the vehicle's sign, and the clock; before the trip the time to leave, and where it no longer works the line.
+- What is said goes out at once, distances every 5 s at most, the place on the line in steps of a fiftieth of the trip (every 20 s to 2 min, `ActivityPace`).
+- At most 160 points high (iOS cuts the rest), so text grows up to `xLarge` only.
+
+Its buttons are `LiveActivityIntent`s that run in the app (`TripActivityActions`): **Next** (the arrow) shows the step after for 15 s, its platform only outlined. **End** stands beside it
+during that look ahead, where nobody touches it by chance. iOS ends an activity after 8 hours, and lets a new one start only
 with the app on screen. It is asked for away from the main thread, for iOS may take seconds to refuse; after a refusal (or with Live Activities switched off in Settings) it is
 asked again after 10 s, then 20 s and so on up to 10 minutes, and at once when the app comes to the front or a new journey begins (`ActivityAsks`).
 One that iOS has ended is replaced at the next look with the app on screen, also where nothing has changed since.
@@ -205,4 +230,5 @@ steep starts (8 % and more over 30 m).
 
 `scripts/dev.sh shot <scene> out.png --wait 16`: `tracking-walk`, `-wait`, `-ride`, `-alight`, `-change`, `-missed`, `-arrived`, `-half`, `-steps`,
 `-timetable`, `-start-other`, `-pin`, `-pick-on-map`, `-via`, `-vias`, `-offer`, `-resume`, `-gone`, `-elsewhere`, `strip-trip` (`:map`, `:explore`, `:walk`, `:missed`), `vehicle`, `vehicle-full`, `vehicle-trace`, `line`, `onboard`, `onboard-ask`, `onboard-chosen`. They plan a real journey and travel it with made-up fixes.
-The Live Activity's states are previews in `TripLiveActivity.swift`. `LiveTripReplayTests` travels a whole journey with a delay, a missed change and a tunnel.
+The Live Activity: `outside-trip:0` … `:3` shows all of its states as made-up cards, `outside-activity:<state>` starts a real one (states: `TripSample`), and `LiveActivityLookTests` photographs that one in
+the island and on the Lock Screen (`TEST_RUNNER_TRIP_STATES=ride,now:dark:de scripts/dev.sh test …`). **Look at the real one after every change**: the extension draws some things otherwise than the app. `LiveTripReplayTests` travels a whole journey with a delay, a missed change and a tunnel.
