@@ -75,6 +75,19 @@ impl WalkRouter {
         WalkRouter { graph, grid, net, crumbs, islands, last_closed: Default::default() }
     }
     pub fn index(graph: &WalkGraph) -> WalkIndex { Self::build_index(graph, true) }
+    /// A part of a network, whose nodes and edges are in the order they have in the whole one. Walks in it are those in
+    /// the whole one, unless `ground` notes that something was missing. `marks` and `lifts`: those of the whole one.
+    pub fn part(graph: Arc<WalkGraph>, ground: Arc<Ground>, marks: &[u8], lifts: (f32, Vec<f32>)) -> Self {
+        let (grid, mut net) = (index::Grid::build(&graph), net::Net::build(&graph));
+        (net.lift_slack_m, net.lift_reach_m) = (lifts.0, lifts.1.into());
+        net.part = Some(net::Part::new(&graph, ground));
+        let flags = |bit: u8| index::Crumbs::from_flags(marks.iter().map(|m| m & bit != 0));
+        let (crumbs, islands) = (flags(1), flags(2));
+        WalkRouter { graph, grid, net, crumbs, islands, last_closed: Default::default() }
+    }
+    /// What only the whole network tells of an edge (for `part`).
+    pub fn mark(&self, edge: u32) -> u8 { u8::from(self.crumbs.contains(edge)) | u8::from(self.islands.contains(edge)) << 1 }
+    pub fn lifts(&self) -> (f32, Vec<f32>) { (self.net.lift_slack_m, self.net.lift_reach_m.to_vec()) }
     pub fn with_index(graph: Arc<WalkGraph>, ix: WalkIndex) -> Option<Self> {
         if ix.nodes != graph.nodes.len() as u64 || ix.edges != graph.edges.len() as u64 { return None; }
         let WalkIndex { grid, mut net, crumbs, islands, .. } = ix;
@@ -84,6 +97,10 @@ impl WalkRouter {
     fn snap_k(&self, p: LatLon, opts: &SnapOptions, skip: Option<&index::Crumbs>, k: usize) -> Vec<Snap> {
         let mut out = Vec::with_capacity(k.min(64) + 1);
         self.grid.nearest(&self.graph, &self.crumbs, skip, p, opts, k, &mut out);
+        if let Some(part) = &self.net.part {
+            let far = if out.len() == k { out.last().map_or(0.0, |s| s.dist_m) } else { opts.max_dist_m };
+            part.ground.covers(&BBox::around(p, far * 1.01 + 1.0));
+        }
         out
     }
     fn route_mode(&self, f: &[(Snap, f32, f32)], t: &[(Snap, f32, f32)], p: &WalkProfile, w: bool, h: Option<&Heading>) -> Option<(usize, usize, WalkPath, f32)> {
@@ -143,7 +160,10 @@ impl WalkRouter {
         search::route(&self.graph, &self.net, from, to, p).map(|l| l.iter().filter(|l| l.edge != net::NO_EDGE).map(|l| (l.edge, l.f0, l.f1)).collect())
     }
     pub fn transition(&self, node: u32, e_in: u32, e_out: u32) -> (f32, f32, bool) { self.net.transition(&self.graph, node, e_in, e_out) }
-    pub fn edges_in(&self, bbox: &BBox) -> Vec<u32> { self.grid.edges_in(&self.graph, bbox) }
+    pub fn edges_in(&self, bbox: &BBox) -> Vec<u32> {
+        if let Some(part) = &self.net.part { part.ground.covers(bbox); }
+        self.grid.edges_in(&self.graph, bbox)
+    }
     pub fn level_joins(&self) -> &[LevelJoin] { self.net.level_joins() }
     pub fn components(&self, profile: &WalkProfile) -> Vec<u32> { self.net.components(&self.graph, profile) }
     pub fn upside_down_edges(&self) -> &[u32] { &self.net.flipped }
@@ -893,6 +913,8 @@ pub(crate) mod net {
         #[serde(skip)] joins_cache: OnceLock<Vec<LevelJoin>>,
         pub flipped: Arr<u32>, pub jun: Junctions, pub ns: u32, pub hours_str: Strs, pub eh_edge: Arr<u32>, pub eh_idx: Arr<u32>,
         #[serde(skip)] parsed_hours: RwLock<FxHashMap<u32, Option<Hours>>>,
+        /// `None`: this is the whole network.
+        #[serde(skip)] pub part: Option<Part>,
     }
     #[derive(Default, serde::Serialize, serde::Deserialize)]
     pub(crate) struct Junctions { pub of: Arr<u32>, pub base: Arr<u32>, pub off: Arr<u32>, pub deg: Arr<u8>, pub max: Arr<u8>, pub cost: Arr<u8> }
@@ -970,7 +992,30 @@ pub(crate) mod net {
         }));
         Some((kind, vec![l, LEVEL_NONE]))
     }
+    /// Where only a part of the network is loaded. `rough`: nodes of which something is missing, and the node it is
+    /// missing at. What a node costs to pass depends on its edges, on those of its
+    /// neighbours, and on the length of a crossing or stairs it is on.
+    pub struct Part { pub ground: std::sync::Arc<kante_core::Ground>, rough: FxHashMap<u32, u32> }
+    impl Part {
+        pub fn new(g: &WalkGraph, ground: std::sync::Arc<kante_core::Ground>) -> Part {
+            let mut rough: FxHashMap<u32, u32> = (0..g.nodes.len() as u32).filter(|&n| !ground.holds(g.nodes[n as usize])).map(|n| (n, n)).collect();
+            let chain: Vec<&WalkEdge> = g.edges.iter().filter(|e| matches!(e.kind, EdgeKind::Crossing | EdgeKind::Steps)).collect();
+            let spread = |rough: &mut FxHashMap<u32, u32>, e: &WalkEdge| match (rough.get(&e.a).copied(), rough.get(&e.b).copied()) {
+                (Some(n), None) => rough.insert(e.b, n).is_none(), (None, Some(n)) => rough.insert(e.a, n).is_none(), _ => false,
+            };
+            while chain.iter().fold(false, |more, e| spread(&mut rough, e) || more) {}
+            let next: Vec<_> = g.edges.iter().filter_map(|e| match (rough.get(&e.a), rough.get(&e.b)) { (Some(&n), None) => Some((e.b, n)), (None, Some(&n)) => Some((e.a, n)), _ => None }).collect();
+            rough.extend(next);
+            Part { ground, rough }
+        }
+    }
     impl Net {
+        /// To be told of every node a search passes.
+        #[inline] pub fn pass(&self, g: &WalkGraph, node: u32) {
+            if let Some(part) = &self.part {
+                if let Some(&n) = part.rough.get(&self.orig_node(node)) { let p = g.nodes[n as usize]; part.ground.covers(&BBox { min: p, max: p }); }
+            }
+        }
         #[inline] pub fn states_of(&self, node: u32) -> std::ops::Range<u32> {
             self.jun.of(node).map_or(node..node + 1, |j| self.jun.base[j]..self.jun.base[j] + self.jun.deg[j] as u32)
         }
@@ -1164,7 +1209,7 @@ pub(crate) mod net {
                 let (ee, ei): (Vec<_>, Vec<_>) = g.attrs.edge_hours.iter().map(|&[e, i]| (e, i)).unzip();
                 (g.attrs.hours.clone(), ee, ei)
             } else { (Strs::new(), Vec::new(), Vec::new()) };
-            let mut net = Net { id: 0, n0, n, orig: orig.into(), arc_off: arc_off.into(), arcs: arcs.into(),
+            let mut net = Net { part: None, id: 0, n0, n, orig: orig.into(), arc_off: arc_off.into(), arcs: arcs.into(),
                 remap_edge: remap_edge.into(), remap_ends: remap_ends.into(), lift_slack_m, lift_reach_m: lift_reach_m.into(),
                 n_lift_nodes: special.len() as u32, lift_from, join_node: join_node.into(), join_kind: join_kind.into(),
                 join_off: join_off.into(), join_levels: join_levels.into(), joins_cache: OnceLock::new(), flipped: flipped.into(),

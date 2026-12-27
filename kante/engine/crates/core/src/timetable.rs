@@ -134,6 +134,18 @@ impl DayIndex {
 }
 
 impl Timetable {
+    /// Of all that live data is matched to: two timetables with the same one number their trips and stops alike.
+    pub fn trips_fingerprint(&self) -> u64 {
+        let mut h = Fnv(self.stops_fingerprint());
+        h.bytes(self.feed_version.as_bytes());
+        h.mix(self.start_date as u64);
+        for &s in &self.pattern_stops { h.mix(s as u64); }
+        for (i, t) in self.trips.iter().enumerate() {
+            h.mix(((t.pattern as u64) << 32) | t.service as u64);
+            h.bytes(self.trip_gtfs_id(i as TripIdx).as_bytes());
+        }
+        h.0
+    }
     pub fn stops_fingerprint(&self) -> u64 {
         let mut h = Fnv::new();
         h.mix(self.stops.len() as u64);

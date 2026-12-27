@@ -82,6 +82,7 @@ impl PoiInfoInterner {
 macro_rules! consts { ($($k:ident: $t:ty = $v:expr),* $(,)?) => { $(const $k: $t = $v;)* }; }
 pub(crate) use consts;
 macro_rules! push_row { ($($v:expr => $x:expr),* $(,)?) => { $($v.push($x);)* }; }
+pub mod near;
 pub mod shards;
 consts! {
     KIND_STATION: u8 = 0, KIND_POI: u8 = 1, KIND_STREET: u8 = 2, CLS_SHIFT: u32 = 30, CLS_NAME: u32 = 0, CLS_ALT: u32 = 1, CLS_LOC: u32 = 2,
@@ -937,7 +938,7 @@ mod build {
             push_row!(ix.sp_lat => p.lat, ix.sp_lon => p.lon, ix.sp_street => street);
         }
         drop(sp);
-        ix.dgrid = Grid::build(&(0..n_docs).map(|d| (LatLon { lat: ix.lat[d], lon: ix.lon[d] }, d as u32)).collect::<Vec<_>>(), 45_000, 65_700);
+        ix.dgrid = Grid::build(&(0..n_docs).map(|d| (LatLon { lat: ix.lat[d], lon: ix.lon[d] }, d as u32)).collect::<Vec<_>>(), DOC_CELL.0, DOC_CELL.1);
         log(format!("build: index assembled in {:.1}s", t0.elapsed().as_secs_f32()));
         ix
     }
@@ -1042,6 +1043,9 @@ fn keep_smallest(v: &mut Vec<u32>, k: usize) -> bool {
 #[derive(Default)] struct Buf { cand: Vec<u32>, streets: Vec<Res>, tmp: Vec<u32> }
 #[derive(Default)] struct Scratch { toks: text::Toks, specs: Vec<Spec>, buf: Buf, res: Vec<Res> }
 thread_local! { static SCRATCH: RefCell<Scratch> = RefCell::new(Scratch::default()); }
+/// The kinds of place that do not give a point its name.
+const NOT_PLACES: [&str; 10] = ["place", "natural", "waterway", "landuse", "highway", "boundary", "information", "power", "barrier", "route"];
+const DOC_CELL: (i32, i32) = (45_000, 65_700);
 #[derive(Clone, Copy)] struct Near(LocalFrame);
 impl Near {
     fn new(p: LatLon) -> Near { Near(LocalFrame::new(p)) }
@@ -1176,7 +1180,6 @@ impl SearchIndex {
     }
     fn place_at(&self, pos: LatLon, max_m: f32) -> Option<(u32, f32)> {
         if !self.more.present { return None; }
-        const SKIP: [&str; 10] = ["place", "natural", "waterway", "landuse", "highway", "boundary", "information", "power", "barrier", "route"];
         let nr = Near::new(pos);
         self.dgrid.for_rings(pos, 1, None::<(u32, f32)>, |best, d| {
             let di = d as usize;
@@ -1184,7 +1187,7 @@ impl SearchIndex {
             let dist = nr.dist(self.lat[di], self.lon[di]);
             if dist > max_m || best.is_some_and(|b| b.1 <= dist) { return; }
             let key = self.more.tag.get(self.ext[di] as usize).map_or("", |&t| self.tag_name(t)).split(':').next().unwrap_or("");
-            if !key.is_empty() && !SKIP.contains(&key) { *best = Some((d, dist)); }
+            if !key.is_empty() && !NOT_PLACES.contains(&key) { *best = Some((d, dist)); }
         }, |_, _| false)
     }
     pub fn search(&self, query: &str, near: Option<LatLon>, limit: usize) -> Vec<Hit> { self.search_within(query, near, None, limit) }

@@ -3,6 +3,7 @@
 
 pub mod answers;
 pub mod choose;
+pub mod file;
 mod finite;
 pub mod identify;
 pub mod liveapi;
@@ -10,6 +11,7 @@ pub mod moment;
 pub mod motion;
 pub mod occupancy;
 pub mod outside;
+pub mod overlay;
 pub mod places;
 pub mod plan;
 pub mod profiles;

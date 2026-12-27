@@ -4,6 +4,7 @@ mod build;
 mod grpc;
 mod live;
 mod liveapi;
+mod overlay;
 mod state;
 
 pub use build::{clip, manifest};
@@ -30,6 +31,7 @@ const USAGE: &str = concat!(
     "  kante serve [--data DIR] [--port 8080] [--bind 0.0.0.0] [--app DIR] [--shares DIR] [--share-app URL]\n",
     "  kante probe [--url http://127.0.0.1:8080] --meta | --search QUERY\n",
     "  kante features [--data DIR]\n",
+    "  kante client --out DIR [--data DIR]\n",
     "  kante wikidata-wanted [--data DIR] [--pbf FILE]",
 );
 
@@ -43,6 +45,7 @@ fn main() -> Result<()> {
         "serve" => serve(&args),
         "probe" => probe::run(&args),
         "features" => features(&args),
+        "client" => client(&args),
         "wikidata-wanted" => wikidata_wanted(&args),
         _ => {
             eprintln!("{USAGE}");
@@ -56,6 +59,16 @@ fn features(args: &Args) -> Result<()> {
     occupancy::load_now(&app);
     println!("features={}", grpc::features(&app).join(","));
     Ok(())
+}
+
+/// The files with which a browser answers by itself.
+fn client(args: &Args) -> Result<()> {
+    let (data, out) = (data_dir(args), PathBuf::from(args.get("out").context("--out DIR")?));
+    let app = state::App::load(&data)?;
+    let links = kante_core::io::load::<kante_core::LinkData>(&data.join("built/links.bin"), kante_core::LINKS_SCHEMA)?;
+    let index = kante_search::load(&data.join("built/search.bin"))?;
+    if app.links.is_none() || app.search.is_none() || app.doors.is_none() || app.shapes.is_none() { bail!("not all of the data is there"); }
+    kante_client::pack::pack(&app, &links, Some(&index), &out)
 }
 
 fn wikidata_wanted(args: &Args) -> Result<()> {
@@ -102,7 +115,7 @@ fn serve(args: &Args) -> Result<()> {
         use tower_http::{compression::CompressionLayer, services::ServeDir};
         let stopping = app.shutdown.clone();
         let grpc_routes = tonic::service::Routes::new(grpc::service(app.clone(), shares.clone())).into_axum_router().layer(tonic_web::GrpcWebLayer::new());
-        let mut router = shares::routes(shares).merge(grpc_routes).merge(gone_json_api());
+        let mut router = shares::routes(shares).merge(overlay::routes(app.clone())).merge(grpc_routes).merge(gone_json_api());
         let index = app_dir.join("index.html");
         if index.exists() {
             let missing = move |uri: axum::http::Uri| {

@@ -14,7 +14,7 @@ pub fn lookup(table: &Table, a: StationIdx, b: StationIdx, date: time::Date, aim
     (secs != MISSING).then_some(i64::from(secs))
 }
 
-#[derive(Default)]
+#[derive(Default, serde::Serialize, serde::Deserialize)]
 pub struct Profiles { pub hop: Table, pub dwell: Table }
 impl Profiles {
     pub fn hop(&self, a: StationIdx, b: StationIdx, date: time::Date, aimed: Option<i64>) -> Option<i64> { lookup(&self.hop, a, b, date, aimed) }

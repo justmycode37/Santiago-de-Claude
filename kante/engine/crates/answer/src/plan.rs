@@ -14,6 +14,8 @@ use std::sync::{atomic::AtomicBool, Arc, OnceLock};
 const LONG_WALK_SAVES: Secs = 30 * 60;
 const FARTHEST_REACH: Secs = 90 * 60;
 const LONGEST_WALK_M: f32 = 20_000.0;
+/// See `Ground`: nobody gets to read this.
+const SHORT: &str = "not all of the data is loaded yet";
 const NO_STOP: &str = "no public transport stop within walking distance of the destination";
 const TIGHT_S: i64 = 90;
 const NEAR_WALK_S: i64 = 300;
@@ -159,7 +161,7 @@ impl App {
     fn stop_end(&self, s: StopIdx) -> WalkEnd {
         let stop = &self.tt.stops[s as usize];
         let railish = Mode::Rail.bit() | Mode::Metro.bit() | Mode::RackRail.bit() | Mode::Funicular.bit();
-        let snap = self.link(s).map(|l| l.snap());
+        let snap = self.snap(s);
         let end = match self.walk.as_ref() {
             Some(w) => End::stop(w, self.doors.as_ref(), stop.pos, snap, stop.modes & railish != 0),
             None => End::exact(stop.pos, snap),
@@ -200,6 +202,11 @@ impl App {
         if a.stop.is_some() && a.stop == b.stop {
             (leg.geometry, leg.levels) = (wire::path_ll(&[a.pos, a.pos]), vec![pb::Floor { level: None }; 2]);
             return wire::WalkOut { walk: leg, unsure_end, drawn_s };
+        }
+        if self.ground.is_some() && a.pos.dist_m(&b.pos) < 5000.0 {
+            let mut way = BBox::around(a.pos, 50.0);
+            for p in [BBox::around(b.pos, 50.0).min, BBox::around(b.pos, 50.0).max] { way.extend(&p); }
+            self.ahead(way);
         }
         match self.walk.as_ref().and_then(|w| ends::walk_within(w, &a.end, &b.end, profile, limit)) {
             Some(w) => {
@@ -665,6 +672,7 @@ impl App {
             let mk = |e: &End| WalkEnd { name: ep.place.name.clone(), pos: ep.pos, stop: None, end: e.clone() };
             ViaEnd { to: mk(&to.end), from: mk(&on.end), station: ep.station, stay: i64::from(v.stay_s) }
         }).collect();
+        if self.short() { return Err(SHORT.into()); }
         let places_near = |j: usize| {
             via_ep[j].station.is_none()
                 && via_ep[j + 1].station.is_none()
@@ -687,6 +695,7 @@ impl App {
                 || via_ends.last().and_then(|v| self.walk_between(&v.from, &to_end, &profile, far)),
             )
         };
+        if self.short() { return Err(SHORT.into()); }
         if egress.stops.is_empty() && far_egress.is_empty() && last_walk.is_none() { return Err(NO_STOP.into()); }
         let n_via = via_ep.len();
         let via: Vec<kante_raptor::Via> = via_ep.iter().zip(&via_reach).zip(&req.via).enumerate().map(|(j, ((ep, ((to, _), (on, _))), v))| kante_raptor::Via {

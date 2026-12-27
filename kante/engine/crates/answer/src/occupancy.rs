@@ -2,7 +2,7 @@
 
 use crate::state::App;
 use kante_core::{time::{Date, Secs, DAY}, TripIdx};
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use serde::{Deserialize, Serialize};
 
 pub type Level = u8;
@@ -13,7 +13,9 @@ pub struct Call { pub uic: u32, pub secs: Secs, pub first: Level, pub second: Le
 
 /// Calls by operator, day and train number.
 #[derive(Default, Serialize, Deserialize)]
-pub struct Forecast { pub trains: FxHashMap<(u32, Date, u32), (u32, u32)>, pub calls: Vec<Call>, pub days: Option<(Date, Date)> }
+pub struct Forecast { pub trains: FxHashMap<(u32, Date, u32), (u32, u32)>, pub calls: Vec<Call>, pub days: Option<(Date, Date)>,
+    /// Where the days are loaded one by one (in a browser): those that are.
+    #[serde(skip)] pub have: Option<FxHashSet<Date>> }
 
 impl Forecast {
     pub fn loaded(&self) -> bool { !self.trains.is_empty() }
@@ -36,12 +38,16 @@ impl Forecast {
 impl App {
     pub fn occupancy_at(&self, trip: TripIdx, date: Date, pos: usize) -> Option<(Level, Level)> {
         let (f, stops) = (self.occupancy.read().clone(), self.trip_stops(trip));
-        if !f.loaded() || pos + 1 >= stops.len() { return None; }
+        if (!f.loaded() && f.have.is_none()) || pos + 1 >= stops.len() { return None; }
         let tt = &self.tt;
         let number = tt.str(tt.trips[trip as usize].short_name).parse::<u32>().ok()?;
         let operator = tt.agencies.get(tt.trip_line(trip).agency as usize)?.gtfs_id.parse::<u32>().ok()?;
         let uic = tt.stations[self.stop_station(stops[pos]) as usize].didok;
-        (uic != 0).then(|| f.at(operator, date, number, uic, tt.dep(trip, pos))).flatten()
+        if uic == 0 { return None; }
+        if let (Some(have), Some(ground), Some((from, to))) = (&f.have, &self.ground, f.days) {
+            for d in (date - 1).max(from)..=(date + 1).min(to) { if !have.contains(&d) { ground.want(format!("occupancy/{d}")); } }
+        }
+        f.at(operator, date, number, uic, tt.dep(trip, pos))
     }
 }
 

@@ -1,13 +1,13 @@
 [workspace]
 resolver = "2"
 members = ["crates/*"]
-exclude = ["crates/client"]
 
 [workspace.package]
 edition = "2021"
 version = "0.1.0"
 
 [workspace.dependencies]
+kante-client = { path = "crates/client" }
 kante-answer = { path = "crates/answer" }
 kante-core = { path = "crates/core" }
 kante-gtfs = { path = "crates/gtfs" }

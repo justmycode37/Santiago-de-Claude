@@ -308,7 +308,21 @@ fn is_boardable(tt: &Timetable, p: PatternIdx, pos: u16) -> bool {
 
 pub(crate) struct DayData {
     pub idx: DayIndex, col_off: Vec<u32>, deps: Vec<Secs>, sd_off: Vec<u32>, sd: Vec<u32>,
-    pub sd_ok: bool, pub t_min: Secs, pub t_max: Secs, under: OnceLock<UnderWay>,
+    sd_ok: bool, pub t_min: Secs, pub t_max: Secs, under: OnceLock<UnderWay>,
+    /// Compact: a stop's departures, made when a search first reaches it.
+    reached: Vec<OnceLock<Option<Box<[u32]>>>>,
+}
+
+/// The boardable departures of a stop, in order: time, and the entry of `stop_patterns` it belongs to.
+fn leaving(tt: &Timetable, idx: &DayIndex, s: StopIdx, dep: impl Fn(PatternIdx, usize, usize) -> Secs) -> Vec<u32> {
+    let mut v = Vec::new();
+    for (e, &(p, pos)) in tt.stop_patterns(s).iter().enumerate() {
+        let m = idx.pattern_trips(p).len();
+        if m == 0 || !is_boardable(tt, p, pos) { continue; }
+        v.extend((0..m).map(|j| ((dep(p, pos as usize, j).clamp(0, MAX_PACKED_TIME - 1) as u32) << ENT_BITS) | e as u32));
+    }
+    v.sort_unstable();
+    v
 }
 
 impl DayData {
@@ -317,7 +331,8 @@ impl DayData {
         if COMPACT {
             return DayData {
                 idx, col_off: Vec::new(), deps: Vec::new(), sd_off: Vec::new(), sd: Vec::new(),
-                sd_ok: false, t_min: 0, t_max: 0, under: OnceLock::new(),
+                sd_ok: false, t_min: Secs::MIN, t_max: Secs::MAX, under: OnceLock::new(),
+                reached: std::iter::repeat_with(OnceLock::new).take(tt.stops.len()).collect(),
             };
         }
         let (mut col_off, mut total) = (Vec::with_capacity(tt.patterns.len() + 1), 0u32);
@@ -342,17 +357,7 @@ impl DayData {
         } else {
             (0..tt.stops.len() as StopIdx)
                 .into_par_iter()
-                .map(|s| {
-                    let mut v = Vec::new();
-                    for (e, &(p, pos)) in tt.stop_patterns(s).iter().enumerate() {
-                        let m = (idx.pat_off[p as usize + 1] - idx.pat_off[p as usize]) as usize;
-                        if m == 0 || !is_boardable(tt, p, pos) { continue; }
-                        let b = col_off[p as usize] as usize + pos as usize * m;
-                        v.extend(deps[b..b + m].iter().map(|&t| ((t.clamp(0, MAX_PACKED_TIME - 1) as u32) << ENT_BITS) | e as u32));
-                    }
-                    v.sort_unstable();
-                    v
-                })
+                .map(|s| leaving(tt, &idx, s, |p, pos, j| deps[col_off[p as usize] as usize + pos * idx.pattern_trips(p).len() + j]))
                 .collect()
         };
         let (mut sd_off, mut sd, mut t_min, mut t_max) = (Vec::with_capacity(tt.stops.len() + 1), Vec::with_capacity(lists.iter().map(Vec::len).sum()), Secs::MAX, Secs::MIN);
@@ -365,11 +370,22 @@ impl DayData {
             sd_off.push(sd.len() as u32);
         }
         if !sd_ok { sd_off.resize(tt.stops.len() + 1, 0); }
-        DayData { idx, col_off, deps, sd_off, sd, sd_ok, t_min, t_max, under: OnceLock::new() }
+        DayData { idx, col_off, deps, sd_off, sd, sd_ok, t_min, t_max, under: OnceLock::new(), reached: Vec::new() }
     }
 
+    /// None when they don't fit the packed form.
     #[inline]
-    pub fn stop_departures(&self, s: StopIdx) -> &[u32] { &self.sd[self.sd_off[s as usize] as usize..self.sd_off[s as usize + 1] as usize] }
+    pub fn stop_departures(&self, tt: &Timetable, s: StopIdx) -> Option<&[u32]> {
+        if COMPACT {
+            return self.reached[s as usize].get_or_init(|| {
+                let fits = |t: Secs| (0..MAX_PACKED_TIME).contains(&t);
+                let ok = tt.stop_patterns(s).len() <= 1 << ENT_BITS
+                    && tt.stop_patterns(s).iter().all(|&(p, pos)| self.idx.pattern_trips(p).iter().all(|&t| fits(tt.dep(t, pos as usize))));
+                ok.then(|| leaving(tt, &self.idx, s, |p, pos, j| tt.dep(self.idx.pattern_trips(p)[j], pos)).into_boxed_slice())
+            }).as_deref();
+        }
+        self.sd_ok.then(|| &self.sd[self.sd_off[s as usize] as usize..self.sd_off[s as usize + 1] as usize])
+    }
     fn under_way(&self, tt: &Timetable) -> &UnderWay { self.under.get_or_init(|| UnderWay::build(tt, &self.idx)) }
 }
 

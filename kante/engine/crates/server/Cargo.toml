@@ -9,6 +9,7 @@ path = "src/main.rs"
 
 [dependencies]
 kante-answer.workspace = true
+kante-client.workspace = true
 kante-core.workspace = true
 kante-gtfs.workspace = true
 kante-raptor.workspace = true

@@ -1014,10 +1014,10 @@ impl<'a> Engine<'a> {
                 let (ready, mut budget, list) = (self.s.lab[si][k - 1].ready, 2 * all.len() + 8, tt.stop_patterns(s));
                 'days: for d in 0..3usize {
                     let (day, shift) = (&days.days[d], days.shift(d as i32 - 1));
-                    if !day.sd_ok {
+                    let Some(deps) = day.stop_departures(tt, s) else {
                         listed = false;
                         break;
-                    }
+                    };
                     let (lo_t, hi_t) = if has_live {
                         let (back, ahead) = self.stop_back(d, s).map_or((0, 0), |b| (b, EARLY_SLACK));
                         (ready.saturating_sub(back), bound.saturating_add(ahead))
@@ -1025,7 +1025,6 @@ impl<'a> Engine<'a> {
                         (ready, bound)
                     };
                     if day.t_max.saturating_add(shift) < lo_t || day.t_min.saturating_add(shift) >= hi_t { continue; }
-                    let deps = day.stop_departures(s);
                     let from = ((lo_t as i64 - shift as i64).clamp(0, (MAX_PACKED_TIME - 1) as i64) as u32) << ENT_BITS;
                     for &x in &deps[deps.partition_point(|&x| x < from)..] {
                         if (x >> ENT_BITS) as Secs + shift >= hi_t { break; }

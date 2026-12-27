@@ -17,6 +17,9 @@ serde_json.workspace = true
 rustc-hash.workspace = true
 parking_lot.workspace = true
 prost = "0.14"
+anyhow.workspace = true
+bincode.workspace = true
+flate2.workspace = true
 
 [target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
 web-time = "1"

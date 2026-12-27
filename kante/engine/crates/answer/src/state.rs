@@ -48,19 +48,12 @@ impl StopLinks {
     #[inline] pub fn side_place(&self, l: &FlatStopLink) -> &str { self.side_strings.get(l.side_place as usize).unwrap_or("") }
 }
 
-/// Where only a part of the walking network is loaded (in a browser): which part.
-pub trait Ground: Send + Sync {
-    /// Whether all of `area` is loaded. If not, notes what is missing: the answer in the making is not to be used, and
-    /// is asked for again once that is loaded.
-    fn covers(&self, area: &BBox) -> bool;
-}
-
 pub struct App {
     pub tt: Arc<Timetable>,
     pub router: Router,
     pub walk: Option<WalkRouter>,
-    /// `None`: `walk` is the whole network.
-    pub ground: Option<Box<dyn Ground>>,
+    /// `None`: all of the data is loaded. Else see `Ground`: an answer made while it is `short` is not to be used.
+    pub ground: Option<Arc<Ground>>,
     pub links: Option<StopLinks>,
     pub fp_normal: Footpaths,
     pub fp_step_free: Footpaths,
@@ -166,6 +159,7 @@ impl ReachCache {
 }
 
 pub const ACCESS_BUFFER_S: Secs = 30;
+const AHEAD_M: f32 = 1500.0;
 const SIDE_WORDS: [&str; 8] = ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"];
 const SIDE_COMPASS: [pb::Compass; 8] = [
     pb::Compass::N, pb::Compass::Ne, pb::Compass::E, pb::Compass::Se, pb::Compass::S, pb::Compass::Sw, pb::Compass::W, pb::Compass::Nw,
@@ -218,14 +212,28 @@ impl App {
     }
     pub fn live_view(&self) -> Option<Arc<dyn LiveView>> { self.live.read().view.clone() }
     pub fn footpaths_for(&self, p: &WalkProfile) -> &Footpaths {
-        match p.stairs {
-            StairsPref::Never => &self.fp_step_free,
-            StairsPref::Avoid => &self.fp_few,
-            StairsPref::Ok if !p.escalators || p.wheelchair => &self.fp_few,
-            StairsPref::Ok => &self.fp_normal,
-        }
+        let (paths, name) = match p.stairs {
+            StairsPref::Never => (&self.fp_step_free, "step-free"),
+            StairsPref::Ok if p.escalators && !p.wheelchair => return &self.fp_normal,
+            _ => (&self.fp_few, "few"),
+        };
+        let Some(ground) = self.ground.as_ref().filter(|_| paths.off.is_empty()) else { return paths };
+        ground.want(format!("footpaths/{name}"));
+        &self.fp_normal
     }
     pub fn link(&self, s: StopIdx) -> Option<&FlatStopLink> { self.links.as_ref().and_then(|l| l.get(s)) }
+    /// Where a boarding point joins the walking network.
+    pub fn snap(&self, s: StopIdx) -> Option<Snap> {
+        let snap = self.link(s)?.snap();
+        if let Some(ground) = self.ground.as_ref().filter(|_| snap.edge == u32::MAX) {
+            ground.covers(&BBox { min: snap.pos, max: snap.pos });
+            return None;
+        }
+        Some(snap)
+    }
+    pub fn short(&self) -> bool { self.ground.as_ref().is_some_and(|g| g.short()) }
+    /// Has a part of the map that is about to be needed loaded at once, not piece by piece.
+    pub fn ahead(&self, area: BBox) { if let Some(g) = &self.ground { g.covers(&area); } }
     pub fn station_end(&self, st: StationIdx) -> Endpoint {
         Endpoint { place: self.station_place(st), pos: self.tt.stations[st as usize].pos, station: Some(st) }
     }
@@ -298,7 +306,7 @@ impl App {
                 return Ok(self.station_end(*self.station_ids.get(st).ok_or_else(|| format!("unknown station {id}"))?));
             }
             if id.starts_with("addr:") || id.starts_with("poi:") {
-                if let Some(hit) = self.search.as_ref().and_then(|s| s.resolve(id)) {
+                if let Some(hit) = self.search.as_ref().and_then(|s| s.resolve(id, r.lat.zip(r.lon).map(|(a, b)| LatLon::from_deg(a, b)))) {
                     let pos = match (r.lat, r.lon) { (Some(lat), Some(lon)) if in_area(lat, lon) => LatLon::from_deg(lat, lon), _ => hit.pos };
                     return Ok(Endpoint { place: self.hit_place(&hit, None), pos, station: None });
                 }
@@ -423,6 +431,7 @@ impl App {
         let best: FxHashMap<StopIdx, Secs> = ep.station.map(|st| self.tt.stations[st as usize].stops.iter().map(|&s| (s, 0)).collect()).unwrap_or_default();
         let (radius, mut near) = (max_s as f32 * search.speed_mps, Vec::new());
         self.stop_grid.around(ep.pos, radius, |s| if !best.contains_key(&s) && self.tt.stops[s as usize].pos.dist_m(&ep.pos) <= radius { near.push(s); });
+        self.ahead(BBox::around(ep.pos, radius.min(AHEAD_M)));
         let end = match (ep.station, self.walk.as_ref()) {
             (Some(_), Some(walk)) => End::station(walk, self.doors.as_ref(), ep.pos, &search),
             (None, Some(walk)) => End::place_at(walk, self.doors.as_ref(), ep.pos, &search, Some(ep.place.name.as_str())),
@@ -434,7 +443,7 @@ impl App {
     fn reach_hours_from(&self, profile: &WalkProfile, near: &[StopIdx], end: &End, max_s: Secs) -> Vec<u32> {
         let Some(walk) = self.walk.as_ref() else { return Vec::new() };
         let froms: Vec<_> = end.joins.iter().map(|j| (j.snap, j.extra_m, j.pen_s)).collect();
-        let targets: Vec<_> = near.iter().filter_map(|&s| self.link(s).map(|l| l.snap())).collect();
+        let targets: Vec<_> = near.iter().filter_map(|&s| self.snap(s)).collect();
         walk.hours_within(&froms, &targets, profile, max_s as f32)
     }
 
@@ -442,9 +451,9 @@ impl App {
         let (mut idx, mut targets) = (Vec::new(), Vec::new());
         let costs = if let (Some(walk), false) = (self.walk.as_ref(), end.joins.is_empty()) {
             for (i, &s) in near.iter().enumerate() {
-                if let Some(l) = self.link(s) {
+                if let Some(snap) = self.snap(s) {
                     idx.push(i);
-                    targets.push(l.snap());
+                    targets.push(snap);
                 }
             }
             ends::reach_costs(walk, end, &targets, profile, max_s as f32, (max_s - ACCESS_BUFFER_S).max(0) as f32)
@@ -468,8 +477,8 @@ impl App {
         let (mut idx_short, mut targets_short, mut short_in_far, mut si) = (Vec::new(), Vec::new(), Vec::new(), 0usize);
         for (i, &s) in near_far.iter().enumerate() {
             let is_short = near_short.get(si) == Some(&s);
-            if let Some(l) = self.link(s) {
-                let (snap, k) = (l.snap(), targets_far.len());
+            if let Some(snap) = self.snap(s) {
+                let k = targets_far.len();
                 idx_far.push(i);
                 targets_far.push(snap);
                 if is_short {

@@ -1,394 +1,184 @@
-//! Scheduled transit and local walking shared by native clients and the browser worker.
-use anyhow::{ensure, Context, Result};
-use kante_core::{time, Footpaths, ScheduledTrip, StopIdx};
-use kante_raptor::{Leg, Query, Router};
-use serde_json::{json, Value};
+//! The engine in a browser: the server's own answering code (`kante-answer`) over the timetable of the whole country
+//! and those parts of the map that a question needs.
+use anyhow::{bail, ensure, Context, Result};
+use kante_answer::{answers, file, overlay::Overlay, pb, App, Status};
+use kante_core::{ground::Cell, Ground};
+use kante_raptor::Router;
+use prost::Message;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-mod options;
-pub mod search;
-mod snapshot;
-pub mod tiles;
-use options::Options;
-pub use snapshot::{pack, pack_paths};
+pub mod base;
+pub mod ground;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod pack;
+mod places;
+use ground::Tile;
+use places::Local;
 
-pub struct Planner {
-    router: Router<ScheduledTrip>,
-    paths: Footpaths,
-    ids: snapshot::TripIds,
-    alternate: Option<(bool, Footpaths)>,
+/// Ways kept loaded between two questions: a town or two.
+const WAYS_KEPT: usize = 150_000;
+
+pub enum Answer {
+    /// The response message.
+    Done(Vec<u8>),
+    /// These files are missing: `add` them and ask again.
+    Wants(Vec<String>),
+    Refused(Status),
 }
 
-impl Planner {
-    pub fn load(snapshot: impl AsRef<[u8]>) -> Result<Self> {
-        let (tt, paths, ids) = snapshot::load(snapshot.as_ref())?;
-        // Reuse the input allocation for route indices before growing WASM memory.
-        drop(snapshot);
-        let router = Router::new(Arc::new(tt));
-        router.prepare_footpaths(&paths);
-        Ok(Self {
-            router,
-            paths,
-            ids,
-            alternate: None,
-        })
-    }
+pub struct Engine {
+    pub app: App, ground: Arc<Ground>, release: u64, trips: u64, lifts: (f32, Vec<f32>), cells: BTreeMap<String, Cell>,
+    /// The squares loaded, in the order they came; `stale`: not all of them are in the network yet.
+    tiles: Vec<(Cell, Tile)>, stale: bool, places: Local,
+    /// Which forecast the days are of, whether there are learned times, and which.
+    occupancy: Option<u64>, profiles: (Option<u64>, Option<u64>), was: Option<BTreeSet<String>>,
+}
 
-    fn station(&self, id: &str) -> Result<&kante_core::Station> {
-        let gtfs = id.strip_prefix("st:").context("expected a station ID")?;
-        self.router
-            .timetable()
-            .stations
-            .iter()
-            .find(|s| s.gtfs_id == gtfs)
-            .context("unknown station")
-    }
-
-    fn stop(&self, id: StopIdx) -> Value {
-        let tt = self.router.timetable();
-        let s = &tt.stops[id as usize];
-        let st = &tt.stations[s.station as usize];
-        json!({"id": s.gtfs_id, "station": format!("st:{}", st.gtfs_id), "name": st.name, "platform": s.label,
-            "pos":s.pos,"precision":s.precision as u8 + 1,"access":s.access as u8,"modes":s.modes})
-    }
-
-    fn call(&self, index: u32, date: i32, i: usize) -> Value {
-        let tt = self.router.timetable();
-        let pattern = tt.trips[index as usize].pattern;
-        let flags = tt.pattern_flags(pattern)[i];
-        json!({
-            "seq":i,"stop":self.stop(tt.pattern_stops(pattern)[i]), "arr":time::to_unix(date,tt.arr(index,i)), "dep":time::to_unix(date,tt.dep(index,i)),
-            "pickup":flags & kante_core::FLAG_NO_PICKUP == 0, "dropoff":flags & kante_core::FLAG_NO_DROPOFF == 0,
-            "pickupOnRequest":flags & kante_core::FLAG_PICKUP_ON_REQUEST != 0,"dropoffOnRequest":flags & kante_core::FLAG_DROPOFF_ON_REQUEST != 0
-        })
-    }
-
-    pub fn departures(&self, station: &str, at: &str, limit: usize) -> Result<Value> {
-        ensure!((1..=200).contains(&limit), "invalid departure limit");
-        let tt = self.router.timetable();
-        let (date, secs) = time::from_unix(time::parse_iso(at).context("invalid departure time")?);
-        ensure!(
-            (tt.start_date..=tt.end_date()).contains(&date),
-            "departure outside timetable"
-        );
-        let tt_stop = station
-            .strip_prefix("quay:")
-            .map(|id| {
-                tt.stops
-                    .iter()
-                    .position(|s| s.gtfs_id == id)
-                    .context("unknown quay")
-            })
-            .transpose()?;
-        let stops = if let Some(i) = tt_stop {
-            vec![i as u32]
-        } else {
-            self.station(station)?.stops.clone()
+impl Engine {
+    /// `data`: the file `base`.
+    pub fn new(data: &[u8]) -> Result<Engine> {
+        let (release, (map, tt, links, paths, shapes)) = file::read(data, 0, |r| {
+            let map: base::Map = file::get(r)?;
+            Ok((map, base::get_timetable(r)?, base::get_links(r)?, base::get_footpaths(r)?, base::get_shapes(r)?))
+        })?;
+        ensure!(links.links.len() == tt.stops.len() && paths.off.len() == tt.stops.len() + 1, "links or footpaths of another timetable");
+        let (tt, ground) = (Arc::new(tt), Arc::new(Ground::new(map.cells.iter().copied())));
+        let mut app = App::new(tt.clone(), Router::new(tt), true);
+        (app.links, app.fp_normal, app.walk_bbox, app.walks_abroad) = (Some(links), paths, map.walk_bbox, map.walks_abroad);
+        if !shapes.is_empty() {
+            let blocks = (0..shapes.hop_kind.len().div_ceil(kante_shapes::BLOCK)).map(|_| None).collect();
+            app.shapes = Some(kante_shapes::Shapes { lazy: Some(kante_shapes::Lazy { ground: ground.clone(), blocks }), ..shapes });
+        }
+        let places = Local::new(map.near, map.text, ground.clone(), release);
+        app.search = Some(Box::new(places.clone()));
+        app.ground = Some(ground.clone());
+        let cells = map.cells.iter().map(|&c| (kante_core::ground::file_of(c), c)).collect();
+        let mut e = Engine {
+            app, ground, release, trips: map.trips, lifts: map.lifts, cells, tiles: Vec::new(), stale: true, places,
+            occupancy: None, profiles: (None, None), was: None,
         };
-        let quays: Vec<_> = stops.iter().map(|&s| self.stop(s)).collect();
-        let mut rows = Vec::new();
-        for event in self.router.departures(&stops, date, secs, limit, None) {
-            let trip = event.trip;
-            let line = tt.trip_line(trip);
-            let pattern = tt.trips[trip as usize].pattern;
-            let terminal = *tt.pattern_stops(pattern).last().context("empty pattern")?;
-            rows.push(json!({
-                "trip":self.ids.id(trip)?, "tripIndex":trip, "serviceDate":time::fmt_date(event.date),
-                "category":line.category,"operator":tt.agencies[line.agency as usize].name,"line":line.name, "mode":line.mode.as_str(), "dep":time::to_unix(date, event.dep),
-                "stop":self.stop(event.stop), "position":event.pos, "terminal":self.stop(terminal)
-            }));
-        }
-        Ok(json!({"feed":tt.feed_version, "departures":rows,"quays":quays}))
+        e.join()?;
+        Ok(e)
     }
 
-    // A ride or board row carries its snapshot index. Verify the external ID
-    // before using it so a saved row cannot resolve to a different trip.
-    pub fn trip(&self, index: u32, id: &str, service_date: &str) -> Result<Value> {
-        let tt = self.router.timetable();
-        let date = time::parse_date(service_date).context("invalid service date")?;
-        let trip = tt.trips.get(index as usize).context("unknown trip")?;
-        ensure!(self.ids.id(index)? == id, "trip does not match timetable");
-        ensure!(
-            tt.trip_active(index, date),
-            "trip does not run on service date"
-        );
-        let line = tt.trip_line(index);
-        let calls: Vec<_> = (0..tt.pattern_stops(trip.pattern).len())
-            .map(|i| self.call(index, date, i))
-            .collect();
-        Ok(
-            json!({"feed":tt.feed_version,"trip":id,"serviceDate":time::fmt_date(date),"category":line.category,"operator":tt.agencies[line.agency as usize].name,"line":line.name,"mode":line.mode.as_str(),"calls":calls}),
-        )
+    fn join(&mut self) -> Result<()> {
+        if !std::mem::take(&mut self.stale) { return Ok(()); }
+        self.ground.set(self.tiles.iter().map(|t| t.0));
+        let tiles: Vec<&Tile> = self.tiles.iter().map(|t| &t.1).collect();
+        let part = ground::join(&tiles, &self.ground, &self.lifts)?;
+        let links = &mut self.app.links.as_mut().context("no links")?.links;
+        for l in links.iter_mut() { l.snap_edge = u32::MAX; }
+        for (s, e) in part.stops { links[s as usize].snap_edge = e; }
+        (self.app.walk, self.app.doors) = (Some(part.walk), Some(part.doors));
+        self.app.reaches = Default::default();
+        Ok(())
     }
 
-    pub fn plan(&self, from: &str, to: &str, at: &str) -> Result<Value> {
-        self.plan_local(from, to, at, None, None)
+    /// Between two questions: the oldest squares go once there are too many.
+    fn trim(&mut self) {
+        self.places.trim();
+        let (mut ways, n) = (0, self.tiles.len());
+        let keep = self.tiles.iter().rev().take_while(|t| { ways += t.1.edges.len(); ways <= WAYS_KEPT }).count();
+        self.tiles.drain(..n - keep);
+        self.stale |= keep < n;
     }
 
-    pub fn plan_local(
-        &self,
-        from: &str,
-        to: &str,
-        at: &str,
-        origin: Option<&tiles::Area>,
-        destination: Option<&tiles::Area>,
-    ) -> Result<Value> {
-        self.route(
-            from,
-            to,
-            at,
-            (origin, destination),
-            &[],
-            &Options::default(),
-        )
-    }
-
-    fn route(
-        &self,
-        from: &str,
-        to: &str,
-        at: &str,
-        (origin, destination): (Option<&tiles::Area>, Option<&tiles::Area>),
-        areas: &[Option<&tiles::Area>],
-        opt: &Options,
-    ) -> Result<Value> {
-        let tt = self.router.timetable();
-        let timestamp = time::parse_iso(at).context("invalid departure time")?;
-        let (date, secs) = time::from_unix(timestamp);
-        ensure!(
-            (tt.start_date..=tt.end_date()).contains(&date),
-            "departure outside timetable"
-        );
-        ensure!(from != to, "choose two different endpoints");
-        let first = origin
-            .map(|area| {
-                area.with_profile(tiles::point(from)?, timestamp, opt.profile(), opt.limit())
-            })
-            .transpose()?;
-        let last = destination
-            .map(|area| area.with_profile(tiles::point(to)?, timestamp, opt.profile(), opt.limit()))
-            .transpose()?;
-        let ends = |id: &str, end: Option<&tiles::End>, backwards| -> Result<Vec<_>> {
-            if let Some(end) = end {
-                return end.reach(tt, backwards);
+    /// A file that was wanted. `None`: there is no such file, or it cannot be had.
+    pub fn add(&mut self, name: &str, data: Option<&[u8]>) -> Result<()> {
+        match name.split_once('/').context("no such file")? {
+            ("occupancy", day) => {
+                let (day, mut f) = (day.parse()?, self.app.occupancy.write());
+                let f = Arc::get_mut(&mut f).context("in use")?;
+                if let Some(d) = data { f.add(file::read_one(d, 0)?); }
+                f.have.get_or_insert_default().insert(day);
             }
-            let station = self.station(id)?;
-            Ok(station.stops.iter().map(|&s| (s, 0)).collect())
-        };
-        let (access, egress) = (
-            if opt.onboard.is_some() {
-                vec![]
-            } else {
-                ends(from, first.as_ref(), false)?
-            },
-            ends(to, last.as_ref(), true)?,
-        );
-        let paths = match opt.profile().stairs {
-            kante_core::StairsPref::Ok if opt.profile().escalators => &self.paths,
-            pref => {
-                &self
-                    .alternate
-                    .as_ref()
-                    .filter(|(free, _)| *free == (pref == kante_core::StairsPref::Never))
-                    .context("missing alternate transfers")?
-                    .1
+            ("live", "profiles") => {
+                if let Some(d) = data { *self.app.profiles.write() = file::read_one(d, 0)?; }
+                self.profiles.1 = self.profiles.0;
             }
-        };
-        let mut q = Query::new(date, secs, &access, &egress, paths);
-        q.window = opt.window.unwrap_or(0).clamp(0, 7200);
-        q.walk_speed = opt.profile().speed_mps;
-        q.transfer_margin = opt
-            .transfer_margin_s
-            .unwrap_or(q.transfer_margin)
-            .clamp(0, 1800);
-        q.max_walk = opt.limit().min(1500);
-        q.max_transfers = opt
-            .max_transfers
-            .unwrap_or(q.max_transfers)
-            .min(kante_raptor::MAX_RIDES as u8 - 1);
-        if !opt.modes.is_empty() {
-            q.modes = opt
-                .modes
-                .iter()
-                .filter(|m| (1..=11).contains(*m))
-                .fold(0, |mask, m| mask | (1 << (m - 1)));
-        }
-        ensure!(
-            opt.via.len() <= kante_raptor::MAX_VIA,
-            "too many via stations"
-        );
-        let mut points = Vec::new();
-        let mut tables = Vec::new();
-        for (i, (id, _)) in opt.via.iter().enumerate() {
-            let at_end = |end: &str| {
-                id == end
-                    || tiles::point(end)
-                        .is_ok_and(|p| tiles::point(id).is_ok_and(|v| p.dist_m(&v) < 10.))
-            };
-            ensure!(
-                !at_end(from) && !at_end(to),
-                "a via station or place is an end of the journey"
-            );
-            if id.starts_with("st:") {
-                points.push(None);
-                tables.push((vec![], vec![]));
-            } else {
-                let area = areas
-                    .get(i)
-                    .copied()
-                    .flatten()
-                    .context("missing via network")?;
-                let end =
-                    area.with_profile(tiles::point(id)?, timestamp, opt.profile(), opt.limit())?;
-                tables.push((end.reach(tt, true)?, end.reach(tt, false)?));
-                points.push(Some(end));
-            }
-        }
-        let first_walk = match (&first, points.first()) {
-            (Some(start), Some(Some(_))) => start.direct(tiles::point(&opt.via[0].0)?),
-            _ => None,
-        };
-        let last_walk = match (points.last(), &last) {
-            (Some(Some(end)), Some(_)) => end.direct(tiles::point(to)?),
-            _ => None,
-        };
-        let via = opt
-            .via
-            .iter()
-            .enumerate()
-            .map(|(i, (id, stay))| {
-                Ok(kante_raptor::Via {
-                    stops: if points[i].is_none() {
-                        &self.station(id)?.stops
-                    } else {
-                        &[]
-                    },
-                    stay: (*stay).clamp(0, 86400),
-                    arrive: &tables[i].0,
-                    leave: &tables[i].1,
-                    from_origin: first_walk.as_ref().filter(|_| i == 0).map(|w| w.0),
-                    to_dest: last_walk
-                        .as_ref()
-                        .filter(|_| i + 1 == opt.via.len())
-                        .map(|w| w.0),
-                })
-            })
-            .collect::<Result<Vec<_>>>()?;
-        q.via = &via;
-        if let Some((id, day, seq)) = &opt.onboard {
-            let trip = self.ids.find(id).context("unknown trip")?;
-            let day = time::parse_date(day).context("invalid service date")?;
-            ensure!(tt.trip_active(trip, day), "inactive trip");
-            let n = tt.pattern_stops(tt.trips[trip as usize].pattern).len();
-            let next_pos = seq.unwrap_or_else(|| {
-                (1..n)
-                    .find(|&i| time::to_unix(day, tt.arr(trip, i)) >= timestamp)
-                    .unwrap_or(n) as u16
-            });
-            ensure!((1..n).contains(&(next_pos as usize)), "invalid next stop");
-            q.onboard = Some(kante_raptor::Onboard {
-                trip,
-                date: day,
-                next_pos,
-            });
-            q.window = 0;
-        }
-        let mut journeys;
-        if opt.arrive_by || opt.earlier {
-            q.max_arr = opt.arrive_by.then_some(secs);
-            let mut back = 3600;
-            loop {
-                q.from = secs - back;
-                q.window = back;
-                journeys = self.router.plan(&q);
-                journeys.retain(|j| {
-                    if opt.arrive_by {
-                        j.arr <= secs
-                    } else {
-                        j.dep <= secs
+            (kind, rest) => {
+                let data = data.with_context(|| format!("{name} is missing"))?;
+                match kind {
+                    "ground" => {
+                        let cell = *self.cells.get(name).context("no such square")?;
+                        if self.tiles.iter().all(|t| t.0 != cell) { self.tiles.push((cell, file::read_one::<Tile>(data, self.release)?.unpack()?)); }
+                        self.stale = true;
                     }
-                });
-                if back >= 86400
-                    || journeys
-                        .iter()
-                        .map(|j| j.dep)
-                        .max()
-                        .is_some_and(|d| d >= q.from + 900)
-                {
-                    break;
-                }
-                back = (back * 2).min(86400);
-            }
-            journeys.sort_by_key(|j| std::cmp::Reverse(j.dep));
-        } else {
-            journeys = self.router.plan(&q);
-        }
-        journeys.truncate(24);
-        let unix = |s| time::to_unix(date, s);
-        let stop = |id| self.stop(id);
-        let mut results = Vec::new();
-        if let (Some(start), Some(_), true) = (&first, &last, via.is_empty()) {
-            if let Some((duration, path)) = start.direct(tiles::point(to)?) {
-                let arr = timestamp + duration as i64;
-                results.push(json!({"dep":timestamp,"arr":arr,"transfers":0,"legs":[
-                    {"kind":"walk","dep":timestamp,"arr":arr,"path":path}
-                ]}));
-            }
-        }
-        for j in journeys {
-            let mut legs = Vec::new();
-            for leg in j.legs {
-                match leg {
-                    Leg::Ride { trip, date: day, from_pos, to_pos, dep, arr, stay_seated, onboard } => {
-                        let stops = tt.pattern_stops(tt.trips[trip as usize].pattern);
-                        let line = tt.trip_line(trip);
-                        legs.push(json!({
-                            "kind": "ride", "tripIndex":trip, "trip": self.ids.id(trip)?, "serviceDate": time::fmt_date(day),
-                            "category":line.category,"operator":tt.agencies[line.agency as usize].name,"line": line.name, "mode": line.mode.as_str(), "staySeated": stay_seated, "onboard":onboard,
-                            "calls":(from_pos..=to_pos).map(|i|self.call(trip,day,i as usize)).collect::<Vec<_>>(),
-                            "terminal":stop(*stops.last().context("empty pattern")?),
-                            "from": stop(stops[from_pos as usize]), "to": stop(stops[to_pos as usize]),
-                            "dep": unix(dep), "arr": unix(arr),
-                        }));
+                    "shapes" => {
+                        let lazy = self.app.shapes.as_mut().and_then(|s| s.lazy.as_mut()).context("no shapes")?;
+                        *lazy.blocks.get_mut(rest.parse::<usize>()?).context("no such block")? = Some(file::read_one(data, self.release)?);
                     }
-                    Leg::Transfer { from, to, dep, arr, .. } => legs.push(json!({
-                        "kind": "transfer", "from": stop(from), "to": stop(to), "dep": unix(dep), "arr": unix(arr),
-                    })),
-                    Leg::Access { to, dep, arr } => {
-                        if let Some(start) = &first {
-                            legs.push(json!({
-                                "kind":"access","to":stop(to),"dep":unix(dep),"arr":unix(arr),
-                                "path":start.path(to, false)?,
-                            }))
-                        }
+                    "footpaths" => {
+                        let paths = file::read(data, self.release, base::get_footpaths)?.1;
+                        *(if rest == "few" { &mut self.app.fp_few } else { &mut self.app.fp_step_free }) = paths;
                     }
-                    Leg::Egress { from, dep, arr } => {
-                        if let Some(end) = &last {
-                            legs.push(json!({
-                                "kind":"egress","from":stop(from),"dep":unix(dep),"arr":unix(arr),
-                                "path":end.path(from, true)?,
-                            }))
-                        }
-                    }
-                    Leg::ToVia {via,from,dep,arr} => {
-                        let end = points[via as usize].as_ref().context("missing via point")?;
-                        let (s,path) = if from == u32::MAX {
-                            (None,first_walk.as_ref().context("no walk to via")?.1.clone())
-                        } else { (Some(stop(from)),end.path(from,true)?) };
-                        legs.push(json!({"kind":"toVia","via":via,"from":s,"path":path,"dep":unix(dep),"arr":unix(arr)}));
-                    }
-                    Leg::FromVia {via,to,dep,arr} => {
-                        let end = points[via as usize].as_ref().context("missing via point")?;
-                        let (s,path) = if to == u32::MAX {
-                            (None,last_walk.as_ref().context("no walk from via")?.1.clone())
-                        } else { (Some(stop(to)),end.path(to,false)?) };
-                        legs.push(json!({"kind":"fromVia","via":via,"to":s,"path":path,"dep":unix(dep),"arr":unix(arr)}));
-                    }
+                    "near" | "search" => self.places.add(name, data, self.release)?,
+                    _ => bail!("no such file"),
                 }
             }
-            results.push(json!({"dep": unix(j.dep), "arr": unix(j.arr), "transfers": j.transfers, "legs": legs}));
         }
-        Ok(json!({"feed": tt.feed_version, "journeys": results}))
+        Ok(())
+    }
+
+    /// What live data has to be of to go with this timetable.
+    pub fn trips(&self) -> u64 { self.trips }
+
+    /// The server's live data. Nothing: the timetable alone.
+    pub fn live(&mut self, data: Option<&[u8]>) -> Result<()> {
+        let o: Overlay = data.map(|d| file::read_one(d, 0)).transpose()?.unwrap_or_default();
+        ensure!(data.is_none() || o.trips == self.trips, "live data of another timetable");
+        if data.is_some() { kante_answer::moment::set_clock(o.now); }
+        if self.occupancy != o.occupancy.map(|o| o.2) {
+            self.occupancy = o.occupancy.map(|o| o.2);
+            *self.app.occupancy.write() = Arc::new(kante_answer::occupancy::Forecast { days: o.occupancy.map(|o| (o.0, o.1)), have: o.occupancy.map(|_| Default::default()), ..Default::default() });
+        }
+        self.profiles.0 = o.profiles;
+        o.apply(&self.app);
+        Ok(())
+    }
+
+    /// `method`: a call of the API that needs nothing but the timetable, the map and the live data.
+    pub fn ask(&mut self, method: &str, request: &[u8]) -> Result<Answer> {
+        if self.was.is_none() { self.trim(); }
+        self.join()?;
+        self.ground.take();
+        if self.profiles.0.is_some() && self.profiles.0 != self.profiles.1 { self.ground.want("live/profiles".into()); }
+        let answer = answer(&self.app, method, request)?;
+        let wants = self.ground.take();
+        if wants.is_empty() {
+            self.was = None;
+            return Ok(match answer { Ok(m) => Answer::Done(m), Err(s) => Answer::Refused(s) });
+        }
+        // Every round has to bring something new.
+        let had = self.was.get_or_insert_default();
+        let more = wants.iter().filter(|w| had.insert(w.to_string())).count();
+        if more == 0 {
+            self.was = None;
+            bail!("{} did not help", wants.join(", "));
+        }
+        Ok(Answer::Wants(wants))
+    }
+    /// A question is given up.
+    pub fn drop_question(&mut self) { self.was = None; }
+}
+
+fn answer(app: &App, method: &str, request: &[u8]) -> Result<Result<Vec<u8>, Status>> {
+    fn to<M: Message + Default>(request: &[u8]) -> Result<M> { Ok(M::decode(request)?) }
+    fn bytes<M: Message>(r: Result<M, Status>) -> Result<Result<Vec<u8>, Status>> { Ok(r.map(|m| m.encode_to_vec())) }
+    match method {
+        "Plan" => bytes(answers::Plan::asked(app, to(request)?).and_then(|p| {
+            let trips = p.trips(app)?;
+            let second = if app.short() { Vec::new() } else { p.second(app) };
+            Ok(p.answer(trips, second))
+        })),
+        "PlanWalk" => bytes(answers::plan_walk(app, to(request)?).and_then(|f| f(app))),
+        "Reach" => bytes(answers::reach(app, to(request)?).and_then(|f| f(app))),
+        "Departures" => bytes(answers::departures(app, to(request)?).map(|f| f(app))),
+        "GetTrip" => bytes(answers::get_trip(app, to(request)?)),
+        "Reverse" => bytes(answers::reverse(app, to::<pb::ReverseRequest>(request)?)),
+        "Search" => bytes(answers::search(app, to(request)?)),
+        _ => bail!("{method} is not answered here"),
     }
 }
 
@@ -397,188 +187,32 @@ mod web {
     use super::*;
     use wasm_bindgen::prelude::*;
 
-    fn opts(s: &str) -> Result<Options, JsError> {
-        serde_json::from_str(s).map_err(|e| JsError::new(&e.to_string()))
-    }
-    fn js(e: anyhow::Error) -> JsError {
-        JsError::new(&e.to_string())
-    }
+    fn js(e: anyhow::Error) -> JsError { JsError::new(&format!("{e:#}")) }
 
     #[wasm_bindgen]
+    pub struct Kante(Engine);
 
-    pub struct Walking(tiles::Catalog);
+    /// One of `done`, `wants` or `code` with `message`.
+    #[wasm_bindgen(getter_with_clone)]
+    pub struct Reply { pub done: Option<Vec<u8>>, pub wants: Option<Vec<String>>, pub code: Option<String>, pub message: Option<String> }
 
     #[wasm_bindgen]
-    impl Walking {
+    impl Kante {
         #[wasm_bindgen(constructor)]
-        pub fn new(bytes: &[u8]) -> Result<Walking, JsError> {
-            tiles::Catalog::load(bytes).map(Walking).map_err(js)
-        }
-        pub fn keys(&self, point: &str, options: &str) -> Result<Vec<String>, JsError> {
-            let opt = opts(options)?;
-            let radius = (opt.limit() as f32 * opt.profile().speed_mps + 130.).max(1300.);
-            self.0
-                .with_radius(tiles::point(point).map_err(js)?, radius)
-                .map_err(js)
-        }
-    }
-
-    #[wasm_bindgen]
-    #[derive(Default)]
-    pub struct Neighborhood(tiles::Builder, Option<tiles::Area>);
-
-    #[wasm_bindgen]
-    impl Neighborhood {
-        #[wasm_bindgen(constructor)]
-        pub fn new() -> Neighborhood {
-            Self::default()
-        }
-        pub fn walk(
-            &self,
-            from: &str,
-            to: &str,
-            at: &str,
-            options: &str,
-        ) -> Result<String, JsError> {
-            let opt = opts(options)?;
-            let route = || -> Result<_> {
-                let time = time::parse_iso(at).context("invalid departure time")?;
-                let start = self
-                    .1
-                    .as_ref()
-                    .context("missing walking network")?
-                    .with_profile(tiles::point(from)?, time, opt.profile(), opt.limit())?;
-                let (duration, path) = start
-                    .direct(tiles::point(to)?)
-                    .context("no local walking path")?;
-                Ok(
-                    json!({"kind":"walk","dep":time,"arr":time+duration as i64,"path":path})
-                        .to_string(),
-                )
-            };
-            route().map_err(js)
-        }
-
-        pub fn add(&mut self, index: &Walking, name: &str, data: &[u8]) -> Result<(), JsError> {
-            self.0.add(&index.0, name, data).map_err(js)
-        }
-        pub fn build(&mut self) -> Result<(), JsError> {
-            self.1 = Some(std::mem::take(&mut self.0).build().map_err(js)?);
-            Ok(())
-        }
-    }
-
-    #[wasm_bindgen]
-    pub struct Transit(Planner);
-
-    #[wasm_bindgen]
-    impl Transit {
-        #[wasm_bindgen(constructor)]
-        pub fn new(snapshot: Vec<u8>) -> Result<Transit, JsError> {
-            Planner::load(snapshot)
-                .map(Transit)
-                .map_err(|e| JsError::new(&e.to_string()))
-        }
-
-        pub fn departures(&self, station: &str, at: &str, limit: usize) -> Result<String, JsError> {
-            self.0
-                .departures(station, at, limit)
-                .map(|v| v.to_string())
-                .map_err(js)
-        }
-
-        pub fn transfers(&mut self, free: bool, data: &[u8]) -> Result<(), JsError> {
-            let paths = snapshot::read_paths(data, self.0.router.timetable()).map_err(js)?;
-            self.0.alternate = Some((free, paths));
-            Ok(())
-        }
-
-        pub fn trip(&self, index: Option<u32>, id: &str, date: &str) -> Result<String, JsError> {
-            let index = index
-                .or_else(|| self.0.ids.find(id))
-                .context("unknown trip")
-                .map_err(js)?;
-            self.0
-                .trip(index, id, date)
-                .map(|v| v.to_string())
-                .map_err(js)
-        }
-
-        #[allow(clippy::too_many_arguments)]
-        pub fn local(
-            &self,
-            from: &str,
-            to: &str,
-            at: &str,
-            a: &Neighborhood,
-            b: &Neighborhood,
-            c: &Neighborhood,
-            d: &Neighborhood,
-            e: &Neighborhood,
-            options: &str,
-        ) -> Result<String, JsError> {
-            self.0
-                .route(
-                    from,
-                    to,
-                    at,
-                    (a.1.as_ref(), b.1.as_ref()),
-                    &[c.1.as_ref(), d.1.as_ref(), e.1.as_ref()],
-                    &opts(options)?,
-                )
-                .map(|v| v.to_string())
-                .map_err(js)
-        }
-
-        pub fn plan(
-            &self,
-            from: &str,
-            to: &str,
-            at: &str,
-            options: &str,
-        ) -> Result<String, JsError> {
-            self.0
-                .route(from, to, at, (None, None), &[], &opts(options)?)
-                .map(|v| v.to_string())
-                .map_err(|e| JsError::new(&e.to_string()))
+        pub fn new(base: &[u8]) -> Result<Kante, JsError> { Engine::new(base).map(Kante).map_err(js) }
+        pub fn add(&mut self, name: &str, data: Option<Vec<u8>>) -> Result<(), JsError> { self.0.add(name, data.as_deref()).map_err(js) }
+        pub fn trips(&self) -> String { format!("{:016x}", self.0.trips()) }
+        pub fn feed(&self) -> String { self.0.app.tt.feed_version.clone() }
+        pub fn live(&mut self, data: Option<Vec<u8>>) -> Result<(), JsError> { self.0.live(data.as_deref()).map_err(js) }
+        #[wasm_bindgen(js_name = giveUp)]
+        pub fn give_up(&mut self) { self.0.drop_question(); }
+        pub fn ask(&mut self, method: &str, request: &[u8]) -> Result<Reply, JsError> {
+            let none = Reply { done: None, wants: None, code: None, message: None };
+            Ok(match self.0.ask(method, request).map_err(js)? {
+                Answer::Done(m) => Reply { done: Some(m), ..none },
+                Answer::Wants(w) => Reply { wants: Some(w), ..none },
+                Answer::Refused(s) => Reply { code: Some(format!("{:?}", s.code)), message: Some(s.message), ..none },
+            })
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use kante_core::Timetable;
-
-    #[test]
-    fn snapshot_round_trip_and_bad_downloads() {
-        let tt = Timetable {
-            start_date: time::parse_date("2026-12-21").unwrap(),
-            n_days: 1,
-            stop_pattern_off: vec![0].into(),
-            ..Default::default()
-        };
-        let paths = Footpaths {
-            off: vec![0].into(),
-            ..Default::default()
-        };
-        let mut bytes = Vec::new();
-        pack(&mut bytes, &tt, &paths).unwrap();
-        let planner = Planner::load(&bytes).unwrap();
-        let err = planner
-            .plan("st:a", "st:b", "2026-12-20T08:00")
-            .unwrap_err();
-        assert_eq!(err.to_string(), "departure outside timetable");
-        let err = planner
-            .plan("st:a", "st:b", "2026-12-21T08:00")
-            .unwrap_err();
-        assert_eq!(err.to_string(), "unknown station");
-        let len = bytes.len();
-        assert!(Planner::load(&bytes[..len - 1]).is_err());
-        bytes[len - 8] ^= 1; // gzip CRC
-        assert!(Planner::load(&bytes).is_err());
-    }
-}
-
-#[cfg(test)]
-mod real;

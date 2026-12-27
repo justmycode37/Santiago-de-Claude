@@ -38,7 +38,8 @@ struct Doc {
 #[derive(Serialize, Deserialize)]
 enum Target {
     Station(u32, String),
-    Poi(u64, u8, String),
+    // Code, prominence, kind of place, what is known about it (as `PoiInfo::encode` writes it).
+    Poi(u64, u8, String, String),
     // National street index, first national house index, then house number,
     // locality and exact position relative to the street.
     Street(u32, u32, Vec<(u32, u16, i32, i32)>),
@@ -211,6 +212,7 @@ impl SearchIndex {
                             .get(ext)
                             .map(|&i| self.tag_name(i).to_owned())
                             .unwrap_or_default(),
+                        self.poi_info_at(ext).map(|i| i.encode()).unwrap_or_default(),
                     ),
                     _ => {
                         let start = self.house_off[ext];
@@ -320,6 +322,7 @@ impl Catalog {
         }
         let mut tags = FxHashMap::default();
         ix.more.present = true;
+        let mut infos = PoiInfoInterner::new(&ix.poi_logos);
         ix.house_off.push(0);
         let (mut fwd, mut offsets, mut name_counts) = (vec![], vec![0], vec![]);
         let (mut stations, mut streets, mut houses) = (vec![], vec![], vec![]);
@@ -331,7 +334,7 @@ impl Catalog {
                     ix.st_ids.push(id);
                     (KIND_STATION, stations.len() as u32 - 1)
                 }
-                Target::Poi(code, prom, tag) => {
+                Target::Poi(code, prom, tag, info) => {
                     ix.poi_code.push(code);
                     ix.more.prom.push(prom);
                     ix.more
@@ -340,6 +343,7 @@ impl Catalog {
                             ix.more.tag_names.push(tag);
                             ix.more.tag_names.len() as u16 - 1
                         }));
+                    ix.poi_info_id.push(infos.intern(&info, &mut ix.poi_logos));
                     (KIND_POI, ix.poi_code.len() as u32 - 1)
                 }
                 Target::Street(street, start, entries) => {
@@ -381,6 +385,7 @@ impl Catalog {
             offsets.push(fwd.len() as u32);
             name_counts.push(n);
         }
+        ix.poi_info = infos.infos;
         build::index_words(&mut ix, fwd, offsets, &name_counts);
         Ok(LocalIndex {
             index: ix,
@@ -455,56 +460,6 @@ mod tests {
             .assemble(vec![])?
             .search("unknown", None, None, 10)
             .is_empty());
-        Ok(())
-    }
-}
-
-// Separate the spatial lookup from prefix files. Keep only references while
-// grouping the national register, then materialize one cell at a time.
-#[cfg(not(target_arch = "wasm32"))]
-impl SearchIndex {
-    pub fn spatial(&self, mut write: impl FnMut(&str, &[Hit]) -> Result<()>) -> Result<()> {
-        let cell = |p: LatLon| (p.lat.div_euclid(1_000_000), p.lon.div_euclid(1_500_000));
-        let mut groups = BTreeMap::<_, Vec<u32>>::new();
-        for i in 0..self.h_hn.len() {
-            groups
-                .entry(cell(self.house_pos(i)))
-                .or_default()
-                .push(i as u32);
-        }
-        for ((y, x), ids) in groups {
-            let hits: Vec<_> = ids.into_iter().map(|i| self.house_hit(i, 0.)).collect();
-            write(&format!("a{y}_{x}"), &hits)?;
-        }
-        let m = &self.more;
-        let mut groups = BTreeMap::<_, Vec<(u32, u16)>>::new();
-        for t in 0..m.tag_names.len() {
-            for i in m.t_off[t] as usize..m.t_off[t + 1] as usize {
-                let pos = LatLon {
-                    lat: m.t_lat[i],
-                    lon: m.t_lon[i],
-                };
-                groups
-                    .entry(cell(pos))
-                    .or_default()
-                    .push((m.t_ref[i], t as u16));
-            }
-        }
-        for ((y, x), ids) in groups {
-            let hits: Vec<_> = ids
-                .into_iter()
-                .map(|(id, tag)| {
-                    let mut h = if id & TAG_ONLY != 0 {
-                        self.extra_hit((id & !TAG_ONLY) as usize, 0.)
-                    } else {
-                        self.doc_hit(self.poi_doc[id as usize], 0.)
-                    };
-                    h.tag = self.tag_name(tag).to_owned();
-                    h
-                })
-                .collect();
-            write(&format!("p{y}_{x}"), &hits)?;
-        }
         Ok(())
     }
 }
