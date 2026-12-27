@@ -105,7 +105,7 @@ export function liveParts(now: number, following = false): LiveLine | null {
   if (t?.off) return off(`Off the route · ${fmtDist(t.d)} away`);
   if (t?.missed) return off('Missed ', kBadge(t.missed.s.line), `? It ${rideGone(t.missed.s) === 'measured' ? 'left' : 'was due'} at ${fmtTime(t.missed.t0)}`);
   for (const [i, st] of steps.entries()) {
-    const what = st.type === 'ride' && (!t || i >= t.i) ? rideTrouble(st.s, (n) => rideTrip(st.s, n, true)) : null;
+    const what = st.type === 'ride' && (!t || i >= t.i) ? rideTrouble(st.s) : null;
     if (st.type !== 'ride' || !what || !(now < st.t1! || (what === 'to' && t?.i === i))) continue; // (still on it past the time: still so)
     return what === 'cancelled' ? off(kBadge(st.s.line), ' is cancelled') : off(kBadge(st.s.line), ' no longer stops at ', place(stopName(st.s[what])));
   }
@@ -158,7 +158,7 @@ export const renderLive = () => void renderHead();
 /** The vehicle to go on from: not one cancelled, nor, without GPS to show you on it, one that leaves out the stop you get on at. */
 function rideOn() {
   const on = aboardNow(), st = on && journey.steps.find((x): x is JourneyRideStep => x.type === 'ride' && x.s.legs.includes(on.leg));
-  const what = st && rideTrouble(st.s, (n) => rideTrip(st.s, n, true));
+  const what = st && rideTrouble(st.s);
   return what === 'cancelled' || what === 'from' ? null : on;
 }
 export function replan() {

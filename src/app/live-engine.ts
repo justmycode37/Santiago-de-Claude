@@ -69,7 +69,7 @@ export function sayTripState(conn: Journey, state: 'alight' | 'off' | null, key 
 }
 const liveSig = () => rides().map((s) => [liveMs(s.from, 'dep'), liveMs(s.to, 'arr'), platformOf(s.from), platformOf(s.to), s.from.quay?.id, s.to.quay?.id,
   s.stops.map((c) => (c.skipped ? 1 : 0)).join(''),
-  s.legs.map((_, n) => (rideTrip(s, n, true)?.cancelled ? 1 : 0)).join('')].join()).join(';')
+  s.legs.map((_, n) => (s.live[n]?.trip?.cancelled ? 1 : 0)).join('')].join()).join(';')
   + viasOf(journey.via).map((v) => `|${JSON.stringify(viaStep(journey.steps, v.kanteId, viasOf(v).length))}`).join('');
 export const platSig = () => rides().map((s) => `${platformOf(s.from)},${platformOf(s.to)}`).join(';');
 function kanteConnect(force?: boolean) {
@@ -105,7 +105,7 @@ export async function livePoll() {
     globalThis.dispatchEvent?.(new Event('app:live-changed'));
   }
   renderHead();
-  if (journey.conn === conn) sayLiveChanges(conn, (s, n) => ((t) => (t ? !!t.cancelled : null))(rideTrip(s, n, true)));
+  if (journey.conn === conn) sayLiveChanges(conn, (s, n) => s.live[n]?.trip?.cancelled ?? null);
   refineWalks(id, true);
 }
 export function liveStale(now: number): string | null {

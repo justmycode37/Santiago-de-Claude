@@ -3,7 +3,6 @@
 import type { Journey } from '../engine-journey.ts';
 import { rowNotes } from '../app/journey-notes.ts';
 import { fmtTime, hasForecast, isOnboard, isRide, kDur, lateMin, liveMs, startOf, endOf, stopName } from '../app/journey-steps.ts';
-import { rideTrip } from '../app/live-engine.ts';
 import { rideTrouble } from '../app/ride-trouble.ts';
 import { h, kBtn, kDelay, kIcon, kPlat, kSaid, nameSpan, quayOf } from '../app/sheet.ts';
 import { buildChain, changesText, joinRow, leavePhrase, outside, rideCancelled, rowSpares, spanOf, stepsOf } from '../app/sheet-content.ts';
@@ -35,7 +34,7 @@ export function connectionRow(conn: Journey, now: number): HTMLElement {
   const notes = rowNotes(conn, extraChangeMin || 0, rowSpares(steps)), cancelled = (notes.cancelled || rideCancelled(conn)) && !aboard;
   const boards = first && !aboard ? liveMs(first.from, 'dep') : null, secs = ((walks || boards == null ? t0 : boards) - now) / 1000;
   const state = rowState({ cancelled, aboard, secs, phrase: leavePhrase(secs, walks) });
-  const trouble = cancelled ? null : rides.flatMap((r) => ((t) => (t && t !== 'cancelled' ? [stopName(r[t])] : []))(rideTrouble(r, (n) => rideTrip(r, n, true))))[0];
+  const trouble = cancelled ? null : rides.flatMap((r) => ((t) => (t && t !== 'cancelled' ? [stopName(r[t])] : []))(rideTrouble(r)))[0];
   const times = h('span', 'jt-times', h('span', null, `${fmtTime(t0)} – ${fmtTime(span.t1)}`)), dur = h('span', 'jt-dur', kDur((t1 - t0) / 1000)), meeting = meetingOf(conn);
   const flag = (cls: string, ...kids: (Node | string)[]) => h('strong', 'jt-flag ' + cls, kIcon('alert', 15), h('span', null, ...kids));
   const board = boards != null && walks && !cancelled ? h('span', null, `Board ${fmtTime(boards)}`) : null, late = first && boards != null && hasForecast(first.from, 'dep') ? lateMin(first.from, 'dep') : 0;

@@ -663,9 +663,9 @@ await testAsync('1-16: noise, parallel street, approxStart, down/cooldown, stale
   const liveS = (depS: number, arrS: number, name: string, q?: { stationId: string; stationName: string }, extra?: object) => ({
     from: { ...(q ? { quay: q } : {}), dep: depS, aimedDep: depS, live: true, ...extra },
     to: { ...(q ? { quay: q } : {}), arr: arrS, aimedArr: arrS, live: true },
-    line: { name }, legs: [] as object[], stops: [] as object[],
+    line: { name }, legs: [] as object[], live: [], stops: [] as object[],
   });
-  const LEGS = { legs: [{}], seqIdx: [new Map([[0, 0], [1, 1], [2, 2]])] };
+  const LEGS = { legs: [{}], live: [], seqIdx: [new Map([[0, 0], [1, 1], [2, 2]])] };
   const vs = [
     { type: 'walk' }, { type: 'ride', s: { line: {}, ...LEGS, stops: [call('st:a'), call('st:v'), call('st:b')] } },
     { type: 'change', prev: { to: call('st:b') }, next: { from: call('st:b') } }, { type: 'ride', s: { line: {}, ...LEGS, stops: [call('st:b'), call('st:c')] } },
@@ -834,7 +834,7 @@ await testAsync('1-16: noise, parallel street, approxStart, down/cooldown, stale
   // Boarded right at via place (ride, walk:to, ride) & missedRide
   S.journey.via = { ...PIN_VIA, stayS: 300 };
   const a1 = { from: { dep: T / 1000 }, to: { arr: T / 1000 + 600 }, legs: [] };
-  const a2 = { from: { dep: T / 1000 + 1200, quay: { stationName: 'Bahnhof' } }, to: { arr: T / 1000 + 2400 }, line: { name: 'S1' }, legs: [] as object[] };
+  const a2 = { from: { dep: T / 1000 + 1200, quay: { stationName: 'Bahnhof' } }, to: { arr: T / 1000 + 2400 }, line: { name: 'S1' }, legs: [] as object[], live: [] };
   const direct = [
     { type: 'ride', s: a1, path: [] }, { type: 'walk', via: 'to', from: a1, walkS: 120, min: 2 },
     { type: 'ride', s: a2, path: [] }, { type: 'arrive' },
@@ -979,7 +979,7 @@ await testAsync('1-16: noise, parallel street, approxStart, down/cooldown, stale
   clock = Math.max(clock, LOC.fixTime()) + 60000;
   const T19 = Math.floor(clock / 60000) * 60000 - 12 * MIN, s19 = T19 / 1000, qv19 = { stationId: 'st:v', stationName: 'Bahnhof' };
   const s19a = liveS(s19 - 1200, s19, 'S1', qv19), s19b = liveS(s19 + 600, s19 + 1800, 'S2', qv19, { seq: 1 });
-  Object.assign(s19b, { legs: [{ from: { seq: 1 } }], seqIdx: [new Map([[1, 0], [2, 1]])] });
+  Object.assign(s19b, { legs: [{ from: { seq: 1 } }], live: [], seqIdx: [new Map([[1, 0], [2, 1]])] });
   s19b.stops = [s19b.from, s19b.to];
   const r19a = { type: 'ride', s: s19a, t0: T19 - 20 * MIN, t1: T19, path: [], got: { at: T19, ll: at(0, 0) } };
   const r19b = { type: 'ride', s: s19b, t0: T19 + 10 * MIN, t1: T19 + 30 * MIN, path: [at(0, 0), at(0, 1000)], stops: [at(0, 0), at(0, 1000)], stopIdx: [0, 1], pathIdx: [0, 1] };
@@ -1445,6 +1445,18 @@ await testAsync('a stop of yours left out by the live data (rideTrouble)', async
   eq(live(), 'B 10 no longer stops at Halt 0');
   clock = (dep + 30) * 1000;
   eq([live(), kind()], ['B 10 no longer stops at Halt 0', 'off'], 'its time come: still so');
+});
+
+await testAsync('a cancellation stays until a newer answer, however old the last one is', async () => {
+  const { dep, s, live, kind } = await showLine();
+  clock = (dep - 600) * 1000;
+  busTrip = null; // (none of the last 100 s)
+  s.live[0] = { trip: { cancelled: true }, at: clock - 101000, fails: 3 };
+  eq([live(), kind()], ['B 10 is cancelled', 'off'], 'no signal for 101 s');
+  s.live[0].at = clock - 3600000;
+  eq(live(), 'B 10 is cancelled', 'nor for an hour');
+  s.live[0] = { trip: { cancelled: false }, at: clock, fails: 0 };
+  assert(!live().includes('cancelled'), `a newer answer: it runs (${live()})`);
 });
 
 await testAsync('"Next stop, get off" counts neither a stop left out nor one passed since GPS was lost', async () => {
