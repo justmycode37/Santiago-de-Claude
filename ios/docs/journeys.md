@@ -105,7 +105,7 @@ The model, by what it answers:
 - Such a journey has "Next at 04:08" in Start's place, unless it is followed or its first ride has left (`needsAnother`; Start then leads to the trip and its "Replan"): of the list what leaves after now and whose rides and changes all work, the first after this one, else the last before it
   ("Next at 05:12 tomorrow" on another day; what is too late for "arrive by" comes last; `JourneyListModel.next`, nothing is asked for to draw it). Where the list has none it is "Other
   journeys": back to the list, which asks for later ones, and for "arrive by" for earlier ones first (`findOthers`). A cancellation stays until a newer answer says otherwise,
-  without a signal too (`JourneyRide.trouble`); on purpose not as on the web, which drops it after 100 s. The line of a ride that does not run
+  without a signal too (`JourneyRide.trouble`), as on the web. The line of a ride that does not run
   is grey (`Rail.ink`), and in a pale row of the list the word "Cancelled" keeps its full red.
 - **The strip** (`RailLines`) is drawn in full first, with its ring, and then made weaker as one (`RailFade`): a step the map does not look at, or that is behind the
   traveller, has half of it (its words, chips and buttons stay in full: at half their colours cannot be read), and over the edge it goes softly from one to the other within 36 pt of the weaker step. Weak rows end at their edge, full ones reach a point
