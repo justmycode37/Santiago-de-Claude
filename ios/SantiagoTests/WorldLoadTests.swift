@@ -4083,6 +4083,35 @@ import Testing
         #expect(psnr > 42.0, "ASTC 4×4 ground page PSNR must exceed 42 dB (got \(String(format: "%.1f", psnr)) dB)")
     }
 
+    /// Whatever the machine, decodes leave Swift's tasks a thread, and there is always one of them. With a decode on every thread nothing else goes on, not even what is to end them: `whatIsFoundBetweenTheLanesIsLoaded` stood
+    /// for 40 minutes on a Mac of 3 cores, and never ended on one of 4. (A single core has no thread to leave: there it is one decode at a time.)
+    @Test(arguments: 1...24) func decodesNeverTakeTheLastThread(cores: Int) async throws {
+        let s = DecodePool.sizing(cores: cores), pool = DecodePool(total: s.total, maxSlow: s.maxSlow)
+        // (the pool itself does not make more of it)
+        #expect(pool.total == s.total && pool.maxSlow == s.maxSlow, "\(cores) cores: \(s), but \(pool.total) and \(pool.maxSlow)")
+        #expect(pool.total >= 1 && pool.maxSlow >= 1, "\(cores) cores: nothing would ever be decoded")
+        #expect(pool.total <= max(1, cores - 1), "\(cores) cores: \(pool.total) decodes leave no thread")
+        #expect(pool.total == 1 || pool.maxSlow < pool.total, "\(cores) cores: no slot is left for the fast ones")
+
+        // Both kinds get through, never more at once than that.
+        let now = OSAllocatedUnfairLock(initialState: (all: 0, slow: 0, most: 0, mostSlow: 0, done: 0))
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            for n in 0..<(pool.total * 4) {
+                let isSlow = n % 2 == 0
+                group.addTask {
+                    try await pool.run(rank: Float(n), isSlow: isSlow) {
+                        now.withLock { $0.all += 1; $0.slow += isSlow ? 1 : 0; $0.most = max($0.most, $0.all); $0.mostSlow = max($0.mostSlow, $0.slow) }
+                        try await Task.sleep(for: .milliseconds(2))
+                        now.withLock { $0.all -= 1; $0.slow -= isSlow ? 1 : 0; $0.done += 1 }
+                    }
+                }
+            }
+            try await group.waitForAll()
+        }
+        let end = now.withLock { $0 }
+        #expect(end.done == pool.total * 4 && end.most <= pool.total && end.mostSlow <= pool.maxSlow, "\(cores) cores: \(end)")
+    }
+
     /// `DecodePool` sizes cleanly across 3/4/6/8 cores, bursts fast decodes across all `total` slots, caps slow decodes at `maxSlow`, and never blocks a fast decode behind running slow decodes.
     @Test func decodePoolReservesFastSlotsAndBurstsAcrossCores() async throws {
         let s3 = DecodePool.sizing(cores: 3)
@@ -4091,8 +4120,6 @@ import Testing
         #expect(s3.total == 2 && s3.maxSlow == 1)
         #expect(s6.total == 5 && s6.maxSlow == 4)
         #expect(s8.total == 6 && s8.maxSlow == 4)
-        // (with a decode on every thread there is, the test that is to end them never comes to it: `whatIsFoundBetweenTheLanesIsLoaded` stood for 40 minutes on a Mac of 3 cores)
-        for cores in 3...24 { let s = DecodePool.sizing(cores: cores); #expect(s.total < cores && s.maxSlow < s.total, "\(cores) cores: \(s)") }
 
         let pool = DecodePool(total: 3, maxSlow: 2)
         let activeSlow = OSAllocatedUnfairLock(initialState: 0)

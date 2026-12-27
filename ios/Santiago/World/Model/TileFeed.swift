@@ -950,14 +950,14 @@ actor DecodePool {
     private var waiting: [(id: UInt64, rank: Float, isSlow: Bool, cont: CheckedContinuation<Bool, Never>)] = []
 
     init(total: Int, maxSlow: Int) {
-        self.total = max(2, total)
+        self.total = max(1, total)
         self.maxSlow = max(1, min(self.total - 1, maxSlow))
     }
 
     /// By the number of cores: one is always left. All of Swift's tasks share as many threads as there are cores, and a decode holds its thread from its first to its last byte:
-    /// with one on each of them nothing else goes on, not even a timer. One slot is always kept for the fast ones while the slow ones are busy.
+    /// with one on each of them nothing else goes on, not even a timer. (On a single core there is none to leave: one at a time.) One slot is always kept for the fast ones while the slow ones are busy, where there are two.
     nonisolated static func sizing(cores: Int) -> (total: Int, maxSlow: Int) {
-        let total = max(2, min(6, cores - 1))
+        let total = max(1, min(6, cores - 1))
         let maxSlow = max(1, min(4, total - max(1, total / 3)))
         return (total, maxSlow)
     }
