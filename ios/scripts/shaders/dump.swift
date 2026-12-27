@@ -1,12 +1,5 @@
-import CoreLocation
 import Foundation
 import Metal
-
-/// Stands in for the app's (`LevelRails.swift`), which would bring all of a station's model with it: no shader's text depends on it.
-nonisolated struct LevelSight: Sendable {
-    var floor = 0
-    func hides(_ c: CLLocationCoordinate2D, land: Double) -> Bool { false }
-}
 
 /// Extracts every shader library from the app's live Swift sources (including string interpolation) and computes its
 /// exact `WorldShaderPack` SHA-256 hash, or audits an existing pack directory using `WorldShaderPack.audit`.
