@@ -23,6 +23,8 @@ final class MapLevels {
     private(set) var isByHand = false
     /// All of them are open under their button: until one is chosen, or a tap on the map.
     var isListed = false
+    /// The platforms the journey has its own boards at here ("41/42"): they are not named twice.
+    var boards: Set<String> = []
     /// What is drawn of it.
     @ObservationIgnored private(set) var scene: LevelScene?
     @ObservationIgnored private var guide = LevelGuide()

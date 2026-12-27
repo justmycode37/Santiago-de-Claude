@@ -34,6 +34,11 @@ final class LevelsMapLayer: MapLayer {
             MainActor.assumeIsolated { self?.forget() }
         }
         surface.observe { [weak self] in self?.read() }
+        surface.observe { [weak self] in
+            guard let self, case let now = levels.boards, now != boards else { return }
+            boards = now
+            if levels.level != nil { draw(on: surface) }
+        }
         surface.observe { [weak self] in // (by itself: it goes on every second)
             guard let self else { return }
             kmIn = tracking.place
@@ -111,7 +116,11 @@ final class LevelsMapLayer: MapLayer {
     // MARK: Where the traveller is
 
     /// What the journey does at this station: the step, its walk by levels, and from where to where of it is here, metres.
-    private struct Here { var step: Int, way: LevelWay? = nil, span: ClosedRange<Double>? = nil, level: Double? = nil, isFollowed: Bool, day: String? }
+    private struct Here {
+        var step: Int, way: LevelWay? = nil, span: ClosedRange<Double>? = nil, level: Double? = nil, isFollowed: Bool, day: String?
+        /// The walk's line, and how much of the step they had gone before it began where they left another way, metres.
+        var line: [CLLocationCoordinate2D] = [], before = 0.0
+    }
     private var here: Here?, kmIn: StepPlace?, indoor: Double?
     private var listens: Task<Void, Never>?
 
@@ -120,7 +129,10 @@ final class LevelsMapLayer: MapLayer {
         // (all of it is asked for each time, or its news would not come)
         let followed = tracking.trip, at = tracking.currentStep, chosen = app.journeys.timeline, part = app.journeys.focusedPart, isAboard = tracking.isAboard, key = levels.station?.key
         guard let key, let s = levels.scene else { here = nil; return }
-        if let t = followed, let at { here = Self.here(at, t, s, key, isFollowed: true, isAboard: isAboard) } else if let t = chosen, let part, let i = JourneyStations.step(ofPart: part, in: t) {
+        if let t = followed, let at { 
+            here = Self.here(at, t, s, key, isFollowed: true, isAboard: isAboard)
+            here?.before = (tracking.follower?.walkedKm(at) ?? 0) * 1000
+        } else if let t = chosen, let part, let i = JourneyStations.step(ofPart: part, in: t) {
             here = Self.here(i, t, s, key, isFollowed: false, isAboard: false)
         } else { here = nil }
         step()
@@ -132,7 +144,7 @@ final class LevelsMapLayer: MapLayer {
         if st.isFoot {
             guard let p = st.parts, let span = span(of: p.coordinates, in: s) else { return nil }
             let own = p.coordinates.indices.map { n in (p.levels.indices.contains(n) ? p.levels[n] : nil).map { s.level(numbered: $0, at: p.coordinates[n]) } }
-            return Here(step: i, way: LevelWay(p.coordinates, levels: own), span: span, isFollowed: isFollowed, day: day)
+            return Here(step: i, way: LevelWay(p.coordinates, levels: own), span: span, isFollowed: isFollowed, day: day, line: p.coordinates)
         }
         // (on the platform, before it comes; on the train there is nothing to look at but the way)
         guard st.kind == .ride, !isAboard, let n = st.ride, let c = Optional(t.rides[n].from), StationLevels.key(uic: c.uic) == key,
@@ -158,13 +170,16 @@ final class LevelsMapLayer: MapLayer {
         var play: LevelGuide.Play?
         if let h = here {
             if !h.isFollowed { play = .init(step: -1 - h.step, way: h.way) } else if let way = h.way, let span = h.span {
-                let m = kmIn.flatMap { $0.i == h.step ? $0.kmIn * 1000 : nil } ?? 0
+                let m = metres(h)
                 if m > span.lowerBound - Self.before, m < span.upperBound + Self.after || span.upperBound - span.lowerBound < 1 { play = .init(step: h.step, way: way, metres: m) }
             } else { play = .init(step: h.step, level: h.level) }
         }
         hears(play == nil || here?.isFollowed != true ? nil : levels.station?.key)
         levels.go(play, indoor: indoor, now: CACurrentMediaTime())
     }
+
+    /// How far along its walk they are.
+    private func metres(_ h: Here) -> Double { max(0, (kmIn.flatMap { $0.i == h.step ? $0.kmIn * 1000 : nil } ?? 0) - h.before) }
 
     /// The phone's own sensors, while a followed walk is in the station and somebody looks at the map: which level they are sure of, twice a second.
     private func hears(_ key: String?) {
@@ -184,8 +199,11 @@ final class LevelsMapLayer: MapLayer {
                 if let fix = l.location, fix.timestamp != fed.fix, -fix.timestamp.timeIntervalSinceNow < 60 { fed.fix = fix.timestamp; IndoorNavigator.shared.feed(fix) }
                 if let h = l.heading, h != fed.heading { fed.heading = h; IndoorNavigator.shared.feed(heading: h, accuracy: l.headingAccuracy) }
                 if app.map.isSeen, !IndoorNavigator.shared.isResting {
-                    // (no news: they are where they were)
-                    if let news = await session.news(now: ProcessInfo.processInfo.systemUptime) { indoor = (news.levelProb ?? 0) > Self.sure ? news.level : nil }
+                    if let h = here, h.isFollowed, let way = h.way, h.line.count > 1 {
+                        let m = metres(h), at = LiveGeo.pointAt(h.line, LiveGeo.cumKm(h.line), km: m / 1000)
+                        await session.start(level: way.level(at: m), at: model.toLocal(at), key: "walk \(h.step)")
+                    }
+                    indoor = await session.level(now: ProcessInfo.processInfo.systemUptime, over: Self.sure)
                     step()
                 }
                 try? await Task.sleep(for: .milliseconds(500))
@@ -218,7 +236,7 @@ final class LevelsMapLayer: MapLayer {
         // (an island has one sign from afar, and one at each edge from near)
         let paired = Set(s.signs.lazy.filter { $0.floor == floor && $0.kind == .island }.flatMap { $0.text.split(separator: "/").map(String.init) })
         var out: [MapMarker] = []
-        for (n, sign) in s.signs.enumerated() where sign.floor == floor {
+        for (n, sign) in s.signs.enumerated() where sign.floor == floor && !((sign.kind == .platform || sign.kind == .island) && boards.contains(sign.text)) {
             var m = MapMarker(id: "level\(n)", coordinate: sign.place, icon: .nothing)
             m.height = up + 0.3
             m.band = .places
@@ -256,6 +274,8 @@ final class LevelsMapLayer: MapLayer {
     }
 
     private var isPlan = false
+    /// The journey's boards here: what they say is not said again.
+    private var boards: Set<String> = []
     /// From this zoom on each side of an island has its own number.
     private static let edges = 18.0
 

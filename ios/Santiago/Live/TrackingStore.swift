@@ -29,7 +29,7 @@ final class TrackingStore {
     private(set) var currentStep: Int?
     /// For the map: how far they are, and the walks that go another way than planned, by the journey's parts.
     private(set) var mapProgress: JourneyMapParts.Progress?
-    private(set) var mapWays: [Int: [CLLocationCoordinate2D]] = [:]
+    private(set) var mapWays: [Int: JourneyMapParts.Moved] = [:]
     /// Those of them that start where the traveller was.
     private(set) var mapFromTraveller: Set<Int> = []
     /// "Looks like you're on the 12 to Bern".

@@ -48,7 +48,7 @@ final class ChangeWalkTests: XCTestCase {
     func testTheJourneyIsOneLineOnTheMap() async throws {
         let net = TrackNet(try XCTUnwrap(RailTracks(try RepoFiles.data("ios/Santiago/Resources/Data/Map/rails.bin"))))
         for c in Self.changes { for isLater in [false, true] {
-            var (t, i) = try timeline(c), rerouted: [Int: [CLLocationCoordinate2D]] = [:], fromTraveller = Set<Int>()
+            var (t, i) = try timeline(c), rerouted: [Int: JourneyMapParts.Moved] = [:], fromTraveller = Set<Int>()
             let way = try await inside(t, i, c)
             if isLater {
                 let prefs = { (day: String?) in StationRouter.Prefs(walkKmh: 4.7, day: day) }

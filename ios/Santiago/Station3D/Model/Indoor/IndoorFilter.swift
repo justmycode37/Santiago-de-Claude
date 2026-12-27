@@ -250,6 +250,9 @@ nonisolated final class IndoorFilter {
         return estimate()
     }
 
+    /// The air pressure has said how far up or down they have been since it started.
+    var knowsHeight: Bool { baro.lastT != nil }
+
     /// Air pressure: how far up or down since it started. A quick jump (a door, a train in the tunnel) is waited out.
     @discardableResult
     func pressure(t: Double, hPa: Double) -> IndoorEstimate? {

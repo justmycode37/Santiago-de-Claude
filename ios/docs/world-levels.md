@@ -33,6 +33,10 @@ number is shown, and `NumberedFloors` finds the way back from a journey's level 
 - By hand: a tap holds until the traveller leaves the station, taps the level they are on, or the next step begins.
 - On a followed walk: what the phone's own sensors are sure of for two seconds (`IndoorNavigator`), otherwise how far along the
   walk they are. A change of level is shown once they are 30 % along the stairs, and taken back only 6 m before them.
+  The sensors are asked only once the air pressure has spoken: GPS alone takes everybody in a station for on the street, and is surer
+  of it with every fix. They begin on the level and the place the walk has them at.
+- Below ground a fix worse than 15 m takes nobody off their walk (`WalkReroute`): the engine's walk from there would begin on the street.
+  A walk that came after the start, or from where they are, has its levels and stairs on the map like any other (`JourneyMapParts.Moved`).
 - Waiting for a train: the level of its platform. On the train: none.
 - Looking at a step without following it: the level where its walk ends.
 
@@ -72,7 +76,7 @@ in the world's own light and tones: a tone a face, no lines.
 - A walk's line has the height of its level at every point, on stairs in between (`MapShape.heights`). It is strong on the
   level shown and faint on the others (`LevelStretches`). A ride is seen on its own level only.
 - What there is to read (`LevelSign`): platform numbers (an island has one sign from afar, "41/42", and one at each edge from near; a tap opens
-  the departures), sectors, the names of passages and shops, the ways out, and under the street where a flight
+  the departures; where the journey has its own board, none), sectors, the names of passages and shops, the ways out, and under the street where a flight
   comes out. No street has its name over the region (`NameMaker.Ask.sight`).
 - A marker with a height stands on its level. One without is hidden inside the region, as the land it would stand on is.
 - `LevelSight` keeps the vehicles of the other levels out, and stands those of this one on its tracks (`LevelRails`: the

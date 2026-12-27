@@ -35,6 +35,8 @@ nonisolated struct LevelWay: Sendable, Equatable {
         changes = all
     }
 
+    /// The level so many metres along it; on stairs that of their nearer end.
+    func level(at m: Double) -> Double { level(after: changes.count { m >= ($0.from + $0.to) / 2 }) }
     /// The level one is on after so many of its changes.
     func level(after n: Int) -> Double { n <= 0 ? start : changes[min(n, changes.count) - 1].end }
 }

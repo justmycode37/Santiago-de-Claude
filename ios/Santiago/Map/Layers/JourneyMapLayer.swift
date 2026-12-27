@@ -98,10 +98,12 @@ final class JourneyMapLayer: MapLayer {
         vias = isPlanned ? app.journeys.vias.filter { v in steps?.via?.numbered(v.number)?.place != v.place || steps?.viaHost(v.number) == nil }.map(\.place) : []
         friend = !isPlanned ? [] : app.journeys.join?.friend.rides.map(JourneyGeometry.ridePath).filter { $0.count > 1 } ?? []
         if let journey {
-            var progress: JourneyMapParts.Progress?, rerouted: [Int: [CLLocationCoordinate2D]] = [:]
+            var progress: JourneyMapParts.Progress?, rerouted: [Int: JourneyMapParts.Moved] = [:]
             // (not `mapProgress`, which would have all of this read again every second: `advance` follows that)
             if isFollowed { (progress, rerouted) = (tracking.follower?.mapProgress(now: tracking.now), tracking.mapWays) }
+            let builds = drawing.builds
             drawing.show(journey, rerouted: rerouted, fromTraveller: isFollowed ? tracking.mapFromTraveller : [], progress: progress)
+            if drawing.builds != builds { stretches = [:] }
             _ = drawing.go(to: progress, metresPerPoint: surface?.camera.metresPerPoint ?? 0)
             if isFollowed, let parts {
                 app.map.keeper.journey(journey.id) {
@@ -251,6 +253,7 @@ final class JourneyMapLayer: MapLayer {
         guard let parts, let view = surface.viewport else {
             steady.clear()
             surface.setMarkers([])
+            name([])
             return
         }
         let box = view.bounds.padded(0.2), z = steady.zoom(view.zoom, in: box)
@@ -367,7 +370,15 @@ final class JourneyMapLayer: MapLayer {
             out.append(m)
         }
         surface.setMarkers(out)
+        name(app.map.levels.scene.map { s in Set(z >= 13 ? parts.signs.filter { s.holds($0.coordinate) }.map(\.label) : []) } ?? [])
     }
+    /// The platforms of the station near by that have a board here (told only when they are others: the levels' own signs are drawn anew for it).
+    private func name(_ platforms: Set<String>) {
+        guard platforms != named else { return }
+        named = platforms
+        app.map.levels.boards = platforms
+    }
+    private var named: Set<String> = []
 
     private static func spoken(_ l: JourneyMapParts.Level) -> String {
         let way = switch l.way {
