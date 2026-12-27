@@ -131,6 +131,18 @@ def ways(p):
     return np.column_stack([go[:, 1], -go[:, 0]])
 
 
+def ragged(p):
+    """How far a line goes to and fro: metres from the straight one through 8 m of it, in the middle of all its places."""
+    s = far(p)
+    t = np.arange(0, s[-1], 0.5)
+    q = np.column_stack([np.interp(t, s, p[:, k]) for k in (0, 1)])
+    if len(q) < 17: return 0.0
+    w = np.lib.stride_tricks.sliding_window_view(q, 17, axis=0).transpose(0, 2, 1)
+    w = w - w.mean(1, keepdims=True)
+    side = np.linalg.svd(w, full_matrices=False)[2][:, 1]
+    return float(np.median(np.abs(np.einsum("nij,nj->ni", w, side)).mean(1)))
+
+
 def split(r, on):
     """What of a piece is left where `on` is false."""
     return [q for a, b in groups(on) if b - a > 2 and far((q := part(r, slice(a, b)))["p"])[-1] >= PIECE]

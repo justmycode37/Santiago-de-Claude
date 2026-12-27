@@ -36,13 +36,15 @@ NEAR, PLATFORM, TUNNEL, EDGE, QUAY = 30, (2.15, 1.4), 4.0, 1.4, 4.0
 HIGH, LONG, CLOSE, LOW = 2.0, 25, 15, 1.2
 # How wide the step of such a lower one may be: a bank of ballast is as low, and as grey.
 SHARP = 1.3
+# Metres its line may go to and fro (half of it does so less, over 8 m each): a hedge, rocks and a bank's edge do, a wall is straight. The second where it is green behind it.
+RAGGED = 0.06, 0.04
 # Metres round a platform or a stair of the app in which there is no wall, and how far before and behind it the land is not moved through one of them, or through a track.
 ROOM, REACH = 0.3, np.arange(0.5, 3.1, 0.5)
 # Metres a track needs beside a wall's foot, and how far the wall is moved for it at most.
 BED, ASIDE = 2.0, 1.0
 # The picture from the air (SWISSIMAGE): its level, and from how much on a colour is green. Metres from which on what stands on the land is a tree. How steep land is a bank. So much of what lies before a wall (metres), within so many metres along it, may be green; and beside a track so near it is not asked.
 PICTURE = "https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.swissimage/default/current/3857/{}/{}/{}.jpeg"
-LEVEL, GREEN, TREE, BANK, FOOT, ALONG, MOST, TRACK = 18, 0.08, 1.5, 0.35, np.arange(0.75, 4.1, 0.5), 5, 0.4, 6.0
+LEVEL, GREEN, TREE, BANK, FOOT, ALONG, MOST, TRACK = 18, 0.08, 1.5, 0.35, np.arange(0.75, 4.1, 0.5), 5, 0.3, 6.0
 
 
 def rails():
@@ -65,16 +67,20 @@ def rails():
     return list(zip(col[1].tolist(), np.split(np.column_stack([*e, h]), np.cumsum(col[0])[:-1])))
 
 
-def houses(store, e0, n0, e1, n1):
+def tiles(box):
+    e0, n0, e1, n1 = box
     lon, lat = degrees(np.array([e0, e1, e0, e1]), np.array([n0, n0, n1, n1]))
     (x0, y1), (x1, y0) = shore_lines.tile(14, lon.min(), lat.min()), shore_lines.tile(14, lon.max(), lat.max())
+    return [(x, y) for x in range(x0, x1 + 1) for y in range(y0, y1 + 1)]
+
+
+def houses(store, box):
     out = []
-    for x in range(x0, x1 + 1):
-        for y in range(y0, y1 + 1):
-            fs, extent = shore_lines.layer(store.vector(14, x, y), "building", lambda t: t)
-            for kind, rings, t in fs:
-                for r in rings:
-                    if kind == 3 and len(r) > 2: out.append((shapely.Polygon(np.column_stack(metres(*shore_lines.lonlat(14, x, y, extent, r)))).buffer(0), t.get("render_height", 5)))
+    for x, y in tiles(box):
+        fs, extent = shore_lines.layer(store.vector(14, x, y), "building", lambda t: t)
+        for kind, rings, t in fs:
+            for r in rings:
+                if kind == 3 and len(r) > 2: out.append((shapely.Polygon(np.column_stack(metres(*shore_lines.lonlat(14, x, y, extent, r)))).buffer(0), t.get("render_height", 5)))
     return out
 
 
@@ -100,17 +106,23 @@ class Place:
         self.store, self.box, (self.ends, self.endtree), self.mouths, self.quays = store, box, ends, mouths, quays
         e0, n0, e1, n1 = box
         some = [(k, shapely.LineString(p[:, :2]), p) for k, p in tracks if not k & (UNDER | TRAM) and ((p[:, 0] > e0) & (p[:, 0] < e1) & (p[:, 1] > n0) & (p[:, 1] < n1)).any()]
+        every = [(k, p) for k, p in tracks if ((p[:, 0] > e0) & (p[:, 0] < e1) & (p[:, 1] > n0) & (p[:, 1] < n1)).any()]
         here = shapely.box(*box)
         self.long = sum(shapely.length(shapely.intersection(l, here)) for _, l, _ in some)
         if not some: return
         self.area = shapely.union_all([l.buffer(NEAR + 12) for _, l, _ in some]).intersection(here)
         self.land = self.raster("ground")
         self.near = shapely.union_all([l.buffer(NEAR) for _, l, _ in some])
-        self.built = shapely.union_all([g.buffer(-0.7) for g, _ in houses(store, *box)])
+        self.built = shapely.union_all([g.buffer(-0.7) for g, _ in houses(store, box)])
         shapely.prepare(self.near); shapely.prepare(self.built)
+        self.wet = [w for x, y in tiles(box) if (w := shore_lines.painted(store.vector(14, x, y), x, y)) is not None]
+        for w in self.wet: shapely.prepare(w)
         self.dots = np.concatenate([shore_walls.stations(p[:, :2], 1.0)[0] for _, _, p in some])
         # (and those of them no bridge carries, with their height)
-        self.firm = np.concatenate([np.column_stack([(q := shore_walls.stations(p[:, :2], 1.0))[0], np.interp(q[2], np.concatenate([[0], np.cumsum(np.hypot(*np.diff(p[:, :2], axis=0).T))]), p[:, 2])]) for k, _, p in some if not k & BRIDGE] or [np.zeros((1, 3))])
+        self.firm = np.concatenate([np.column_stack([(q := shore_walls.stations(p[:, :2], 1.0))[0], np.interp(q[2], np.concatenate([[0], np.cumsum(np.hypot(*np.diff(p[:, :2], axis=0).T))]), p[:, 2])]) for k, p in every if not k & (BRIDGE | UNDER)] or [np.zeros((1, 3))])
+        # (all of them, those in tunnels, too: with the way they go)
+        self.all = np.concatenate([np.column_stack([(q := shore_walls.stations(p[:, :2], 1.0))[0], np.interp(q[2], rail_walls.far(p[:, :2]), p[:, 2]), q[1]]) for _, p in every])
+        self.track = cKDTree(self.all[:, :2])
         self.rail, self.bed = cKDTree(self.dots), cKDTree(self.firm[:, :2])
         # (what the app builds there: platforms and stairs with their height, a dot each half metre)
         plates, steps = [], []
@@ -150,8 +162,14 @@ class Place:
         d, i = self.bed.query(p, distance_upper_bound=EDGE)
         why[5] = np.isfinite(d) & (self.firm[np.minimum(i, len(self.firm) - 1), 2] > level + high - 1)
         why[6] = np.isfinite(self.quays.query(p, distance_upper_bound=QUAY)[0])
-        # (nor does a wall go through what the app builds, or lift or lower the land there)
         head = level + high
+        # (what goes through it: a track, into a tunnel below it, too)
+        near = self.track.query_ball_point(p, 2.6)
+        for i in np.flatnonzero([len(n) > 0 for n in near]):
+            q = self.all[near[i]]
+            why[9, i] = (np.abs(q[:, 3:] @ [go[i, 1], -go[i, 0]]) > 0.4).__and__((q[:, 2] > level[i] - 1) & (q[:, 2] < head[i] - 0.5)).any()
+        for w in self.wet: why[11] |= shapely.contains_xy(w, *(p - go * 1.5).T)
+        # (nor does a wall go through what the app builds, or lift or lower the land there)
         for away in (0, *REACH, *-REACH):
             q = p + go * away
             i, k = self.plates.query(shapely.points(q), predicate="intersects")
@@ -162,11 +180,11 @@ class Place:
             why[8] |= on & (s[:, 2] > level - 0.3) & (s[:, 2] < head - (0.2 if away else -0.3)) & (away >= 0) & ((away == 0) | (s[:, 3] == 0))
             d, k = self.bed.query(q, distance_upper_bound=1)
             on, z = np.isfinite(d), self.firm[np.minimum(k, len(self.firm) - 1), 2]
-            if away: why[9] |= on & (z > level - 1) & (z < head - 0.5) if away > 0 else on & (z > level + 0.8)
+            if away: why[10] |= on & (z > level - 1) & (z < head - 0.5) if away > 0 else on & (z > level + 0.8)
         return why
 
     def tell(self, why, level, high, count):
-        for k in (7, 8, 9): count[f"through {WHY[k]}"] += 0.5 * (why[k] & ~why[:k].any(0) & (high > LOW)).sum()
+        for k in range(7, len(WHY)): count[f"through {WHY[k]}"] += 0.5 * (why[k] & ~why[:k].any(0) & (high > LOW)).sum()
         return why
 
     def moved(self, r):
@@ -246,13 +264,13 @@ class Place:
         for r in whole:
             s, tall, near = rail_walls.far(r["p"]), float(np.median(r["high"])), float(np.median(self.rail.query(r["p"])[0]))
             isHard = (r["soft"] < 0.2).mean() > 0.8 and (r["crest"] < 0.4).mean() > 0.8
-            why = "short" if s[-1] < LONG else "far from the track" if near > CLOSE else "low" if tall < (LOW if isHard and np.median(r["wide"]) <= SHARP else HIGH) else None
+            why = "short" if s[-1] < LONG else "ragged" if rail_walls.ragged(r["p"]) > RAGGED[int(r["crest"].mean() > 0.3)] else "far from the track" if near > CLOSE else "low" if tall < (LOW if isHard and np.median(r["wide"]) <= SHARP else HIGH) else None
             if why: count[why] += s[-1]; continue
             out.append(dict(rail_walls.thinned(r), p=r["p"], long=float(s[-1]), tall=tall, near=near, wide=float(np.median(r["wide"])), isHard=isHard, soft=float(r["soft"].mean()), crest=float(r["crest"].mean())))
         return out
 
 
-WHY = ("far", "in a house", "platform", "tunnel", "bridge lower", "track on it", "quay", "a platform", "stairs", "a track")
+WHY = ("far", "in a house", "platform", "tunnel", "bridge lower", "track on it", "quay", "a platform", "stairs", "a track", "land under a track", "water")
 
 
 def once(walls):
