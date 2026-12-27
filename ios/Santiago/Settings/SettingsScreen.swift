@@ -290,7 +290,9 @@ struct SettingsScreen: View {
                 Link(destination: mail) { SettingValue(title: "Contact", value: Text(verbatim: AppContact.ours.email), symbol: "envelope") }.tint(.primary)
             }
             SettingValue(title: "Version", value: Text(verbatim: WorldDiary.app), symbol: "info.circle")
-            if MapModel.has3D, let diary = WorldDiary.last() { DiaryRow(line: diary.line) }
+            let diary = MapModel.has3D ? WorldDiary.last()?.line : nil
+            if let diary { DiaryRow(line: diary) }
+            if CrashShelf.own.hasReport { CrashRow(map: diary) }
         }
     }
 

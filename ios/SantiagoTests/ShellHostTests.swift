@@ -17,6 +17,32 @@ final class ShellHostTests: XCTestCase {
         }
     }
 
+    /// iOS takes a picture in light and one in dark of an app in the background: no page is laid out anew for them.
+    func testInTheBackgroundTheLookStays() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene), spot = WindowLook.Spot(.unspecified)
+        window.addSubview(spot)
+        window.isHidden = false
+        defer { window.isHidden = true }
+        for system in [UIUserInterfaceStyle.dark, .light] {
+            scene.traitOverrides.userInterfaceStyle = system
+            for _ in 0..<50 where window.traitCollection.userInterfaceStyle != system { try await Task.sleep(for: .milliseconds(20)) }
+            XCTAssertEqual(window.traitCollection.userInterfaceStyle, system)
+            spot.wentBehind()
+            XCTAssertEqual(window.overrideUserInterfaceStyle, system, "held")
+            spot.comesBack()
+            XCTAssertEqual(window.overrideUserInterfaceStyle, .unspecified, "as the iPhone again")
+        }
+        scene.traitOverrides.remove(UITraitUserInterfaceStyle.self)
+        // chosen in the settings it is that one, there too
+        spot.wentBehind()
+        spot.style = .dark
+        for _ in 0..<50 where window.overrideUserInterfaceStyle != .dark { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(window.overrideUserInterfaceStyle, .dark)
+        spot.comesBack()
+        XCTAssertEqual(window.overrideUserInterfaceStyle, .dark)
+    }
+
     /// The buttons in a list (`softEdges`) and what lies around it (`ClosesCards` on Now) both have to hear that it is scrolled.
     func testTwoCanListenToOneScrollView() async throws {
         final class Heard { var inner = 0, outer = 0 }

@@ -2,7 +2,7 @@ enum TrafficShader {
     /// Corners of the outline seen from above, and from further away; the triangles of one part.
     static let round = 16, rough = 8
     static func triangles(_ round: Int) -> Int { 4 * round + round - 2 }
-    /// How much is seen of what is hidden, 0…1; with Increase Contrast.
+    /// How much of a pixel what is hidden gets, 0…1; with Increase Contrast.
     static let hidden: Float = 0.5, strong: Float = 0.75
 
     static let source = ModelShader.common + """
@@ -27,13 +27,13 @@ enum TrafficShader {
     /// A box whose upright edges are round, more so where a cab is, and whose roof goes over into its sides: all of it worked out from the number of the corner.
     /// `which`: the coaches of this draw.
     vertex Out coachVertex(uint v [[vertex_id]], uint i [[instance_id]], constant World& w [[buffer(0)]], constant Place& t [[buffer(2)]], const device Coach* coaches [[buffer(3)]],
-                           const device Car* cars [[buffer(5)]], const device ushort* which [[buffer(6)]], constant float& hidden [[buffer(7)]], constant uint& round [[buffer(8)]]) {
+                           const device Car* cars [[buffer(5)]], const device ushort* which [[buffer(6)]], constant uint& round [[buffer(8)]]) {
         Coach c = coaches[which[i] & kWhich];
         float3 a = t.at(c.rear), b = t.at(c.front), way = b - a;
         float len = max(length(way), 0.01);
         float3 u = way / len, r = normalize(float3(u.y, -u.x, 0) + float3(1e-6, 0, 0)), up = cross(r, u);
         // (a little into the next part, so that nothing opens between them in a bend)
-        bool isModel = hidden == 0 && c.flags >> 16;
+        bool isModel = c.flags >> 16;
         float whole = len + (c.link > 0 ? c.link + 0.3 : 0), half_ = c.width / 2, bevel = min(0.17 * c.width, 0.3 * c.height);
 
         // Which corner: of the sides, of the round edge above them, or of the roof.
@@ -75,8 +75,7 @@ enum TrafficShader {
         o.there = float(c.colour >> 24) / 255;
         o.flags = c.flags; o.doors = c.doors;
         o.width = c.width; o.ahead = isRoof ? 0 : out.y;
-        // (what is hidden is a plain shape however much of another one stands in the open)
-        o.mix = hidden > 0 ? 255 : mixOf(c, which[i]);
+        o.mix = mixOf(c, which[i]);
         o.at = clipOf(w, o.p);
         // It stands on the land, whose mesh is a little off, or on tracks that do the same.
         o.at = forward(w, o.at, o.p, c.before);
@@ -109,10 +108,9 @@ enum TrafficShader {
         return mix(plain, painted(w, t.rgb, t.a, n, in.p, 1), freshOf(w, m));
     }
 
-    /// `hidden`: this draw is of what something stands before, and how much of that is seen; 0: of what is in the open.
-    fragment Seen coachFragment(Out in [[stage_in]], constant World& w [[buffer(0)]], constant float& hidden [[buffer(2)]], const device Car* cars [[buffer(5)]], Pages pages [[texture(4)]]) {
+    fragment Seen coachFragment(Out in [[stage_in]], constant World& w [[buffer(0)]], const device Car* cars [[buffer(5)]], Pages pages [[texture(4)]]) {
         float3 n = normalize(in.n), c = in.colour;
-        bool isModel = hidden == 0 && in.flags >> 16;
+        bool isModel = in.flags >> 16;
         if (isModel) c = unpainted(w);
         float isRoof = smoothstep(0.5, 0.9, n.z), light = 0.5 + 0.5 * dot(n, w.sun.xyz);
         c = mix(c, float3(1), 0.12 * isRoof);
@@ -130,17 +128,35 @@ enum TrafficShader {
         }
         // The joint to the next part.
         if (!(in.flags & (kCabFront | kDisc))) c *= mix(1.0, 0.55, smoothstep(in.len - on, in.len + on, in.along));
-        float there = in.there;
-        if (hidden == 0 && in.flags & kJoint) c = jointed(w, n);
+        if (in.flags & kJoint) c = jointed(w, n);
         else if (isModel) c = pictured(w, in, n, c, cars[(in.flags >> 16) - 1], pages);
-        if (hidden > 0) {
-            // Much paler: near one of the map's greys, that of no roof and no street, with a fifth of the line's colour. A dark line and a bright one are as easy to find.
-            float grey = mix(dot(c, float3(0.3, 0.59, 0.11)), w.dark > 0 ? 0.54 : 0.55, 0.75);
-            c = mix(float3(grey), c, 0.2);
-            // (one strength for all, also for those that are only half there in the open; those that step back stay as faint as they are)
-            if (!(in.flags & kAside)) there = min(1.0, in.flags & kFaded ? 2 * there : there) * hidden;
-        }
-        return { softly(hazed(w, c, in.p), isModel || in.flags & kJoint ? 0 : 0.35), samplesOf(there, in.at) & partOf(in.mix, in.at) };
+        return { softly(hazed(w, c, in.p), isModel || in.flags & kJoint ? 0 : 0.35), samplesOf(in.there, in.at) & partOf(in.mix, in.at) };
     }
+
+    // What stands before a vehicle lets it through. Wherever something is before the far side of the room a part takes up, some of the pixel's samples get the depth of that far side:
+    // the vehicles are drawn once, all alike, and what of them was hidden comes through in those samples, the nearest of it as everywhere. So it is the same vehicle there, only paler.
+    struct Mark { float4 at [[position]]; float there [[flat]]; };
+
+    /// `hidden`: how much of a pixel that is. A box round the part with all it carries, of which the far faces are drawn: larger than need be does no harm, for only the vehicle itself is seen in it.
+    vertex Mark markVertex(uint v [[vertex_id]], uint i [[instance_id]], constant World& w [[buffer(0)]], constant Place& t [[buffer(2)]], const device Coach* coaches [[buffer(3)]],
+                           const device ushort* which [[buffer(6)]], constant float& hidden [[buffer(7)]]) {
+        Coach c = coaches[which[i] & kWhich];
+        float3 a = t.at(c.rear), way = t.at(c.front) - a;
+        float len = max(length(way), 0.01);
+        float3 u = way / len, r = normalize(float3(u.y, -u.x, 0) + float3(1e-6, 0, 0)), up = cross(r, u);
+        // (a strip of 14 corners round all six sides)
+        bool isAhead = 0x287a >> v & 1, isRight = 0x31e3 >> v & 1, isTop = 0x02af >> v & 1;
+        // (bogies two cars share; pantographs and a bus's poles, a steamer's funnel)
+        float along = isAhead ? len + max(c.link, 0.0) + 1 : -1, aside = c.width / 2 + 0.3, high = isTop ? c.height + (c.width > 4.5 ? 7 : 3) : -0.1;
+        float3 p = a + u * along + r * (isRight ? aside : -aside) + up * (high * t.rise);
+        Mark o;
+        o.at = forward(w, clipOf(w, p), p, c.before);
+        // (one strength for all, also for those that are only half there in the open; those that step back stay as faint as they are)
+        float there = float(c.colour >> 24) / 255;
+        o.there = c.flags & kAside ? there : min(1.0, c.flags & kFaded ? 2 * there : there) * hidden;
+        return o;
+    }
+    struct Marked { uint samples [[sample_mask]]; };
+    fragment Marked markFragment(Mark in [[stage_in]]) { return { samplesOf(in.there, in.at) }; }
     """
 }

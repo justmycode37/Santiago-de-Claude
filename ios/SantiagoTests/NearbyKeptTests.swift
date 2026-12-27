@@ -31,7 +31,7 @@ import Testing
         return r
     }
 
-    @Test func packsUpcomingDeparturesAndRoundTrips() throws {
+    @Test func packsUpcomingDeparturesAndRoundTrips() async throws {
         let d = defaults(), base = 1_800_000_000.0
         let raw = response([-10, -2, 0, 5, 15, 30], base: base)
         let packed = try #require(NearbyKept.pack(raw, now: base))
@@ -42,7 +42,7 @@ import Testing
         let snap = NearbyKept(isRough: false, at: base, entries: [
             .init(id: "8507000", name: "Bern", lat: 46.949, lon: 7.439, board: packed)
         ])
-        #expect(snap.writeIfCurrent(generation: NearbyKept.generation(of: d), d))
+        #expect(await snap.writeIfCurrent(generation: NearbyKept.generation(of: d), d))
         let read = try #require(NearbyKept.read(d))
         #expect(read.entries.count == 1 && read.entries[0].id == "8507000")
         #expect(read.isValid(at: base + 600))
@@ -50,22 +50,22 @@ import Testing
     }
 
     /// Settings › Privacy says so.
-    @Test func afterTwelveHoursTheyGoFromTheDevice() throws {
+    @Test func afterTwelveHoursTheyGoFromTheDevice() async throws {
         let d = defaults(), base = 1_800_000_000.0, packed = try #require(NearbyKept.pack(response([5], base: base), now: base))
         let snap = NearbyKept(isRough: false, at: base, entries: [.init(id: "8507000", name: "Bern", lat: 46.949, lon: 7.439, board: packed)])
-        #expect(snap.writeIfCurrent(generation: NearbyKept.generation(of: d), d))
+        #expect(await snap.writeIfCurrent(generation: NearbyKept.generation(of: d), d))
         #expect(NearbyKept.current(d, now: base + 11.9 * 3600) != nil && d.data(forKey: NearbyKept.key) != nil)
         #expect(NearbyKept.current(d, now: base + 12 * 3600) == nil && d.data(forKey: NearbyKept.key) == nil)
         d.set(Data("{}".utf8), forKey: NearbyKept.key)
         #expect(NearbyKept.current(d, now: base) == nil && d.data(forKey: NearbyKept.key) == nil, "nor does what cannot be read stay")
     }
 
-    @Test func whereNoStopHasDeparturesTheOldOnesGo() throws {
+    @Test func whereNoStopHasDeparturesTheOldOnesGo() async throws {
         let d = defaults(), base = 1_800_000_000.0, packed = try #require(NearbyKept.pack(response([5], base: base), now: base)), g = NearbyKept.generation(of: d)
         #expect(NearbyKept.pack(response([], base: base), now: base) == nil)
-        NearbyKept(isRough: false, at: base, entries: [.init(id: "8507000", name: "Bern", lat: 46.949, lon: 7.439, board: packed)]).writeIfCurrent(generation: g, d)
-        #expect(!NearbyKept(isRough: false, at: base + 60, entries: []).writeIfCurrent(generation: g - 1, d) && NearbyKept.read(d) != nil)
-        #expect(NearbyKept(isRough: false, at: base + 60, entries: []).writeIfCurrent(generation: g, d) && d.data(forKey: NearbyKept.key) == nil)
+        await NearbyKept(isRough: false, at: base, entries: [.init(id: "8507000", name: "Bern", lat: 46.949, lon: 7.439, board: packed)]).writeIfCurrent(generation: g, d)
+        #expect(await !NearbyKept(isRough: false, at: base + 60, entries: []).writeIfCurrent(generation: g - 1, d) && NearbyKept.read(d) != nil)
+        #expect(await NearbyKept(isRough: false, at: base + 60, entries: []).writeIfCurrent(generation: g, d) && d.data(forKey: NearbyKept.key) == nil)
     }
 
     @Test func sortsByDepartureBeforeCappingAndPreservesReferencedQuays() throws {
@@ -117,7 +117,7 @@ import Testing
         }
     }
 
-    @Test func forgetClearsDefaultsBumpsGenerationAndBlocksStaleWrite() {
+    @Test func forgetClearsDefaultsBumpsGenerationAndBlocksStaleWrite() async {
         let d = defaults(), base = 1_800_000_000.0
         let before = NearbyKept.deletions(of: d), other = defaults(), others = NearbyKept.deletions(of: other)
         let genBefore = NearbyKept.generation(of: d)
@@ -125,7 +125,7 @@ import Testing
         let snap = NearbyKept(isRough: false, at: base, entries: [
             .init(id: "8507000", name: "Bern", lat: 46.949, lon: 7.439, board: packed)
         ])
-        #expect(snap.writeIfCurrent(generation: genBefore, d))
+        #expect(await snap.writeIfCurrent(generation: genBefore, d))
         #expect(NearbyKept.read(d) != nil)
 
         NearbyKept.forget(d)
@@ -133,7 +133,25 @@ import Testing
         #expect(NearbyKept.deletions(of: d) == before + 1)
         #expect(NearbyKept.deletions(of: other) == others, "each place they are kept in counts for itself")
         // (it was about to be written as they were deleted)
-        #expect(!snap.writeIfCurrent(generation: genBefore, d))
+        #expect(await !snap.writeIfCurrent(generation: genBefore, d))
         #expect(NearbyKept.read(d) == nil)
+    }
+
+    /// SwiftUI hears of each change of the defaults on the thread that makes it, and waits there for a lock of its own: away from the main thread that can be for ever.
+    @Test func nothingIsWrittenAwayFromTheMainThread() async throws {
+        nonisolated final class Seen: @unchecked Sendable {
+            let lock = NSLock()
+            var main = 0, others = 0
+        }
+        let d = defaults(), base = 1_800_000_000.0, seen = Seen(), packed = try #require(NearbyKept.pack(response([5], base: base), now: base))
+        let watch = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: d, queue: nil) { _ in
+            seen.lock.withLock { if Thread.isMainThread { seen.main += 1 } else { seen.others += 1 } }
+        }
+        defer { NotificationCenter.default.removeObserver(watch) }
+        nonisolated(unsafe) let there = d
+        let snap = NearbyKept(isRough: false, at: base, entries: [.init(id: "8507000", name: "Bern", lat: 46.949, lon: 7.439, board: packed)]), g = NearbyKept.generation(of: d)
+        #expect(await Task.detached { await snap.writeIfCurrent(generation: g, there) }.value)
+        #expect(NearbyKept.read(d) != nil)
+        #expect(seen.lock.withLock { seen.main } > 0 && seen.lock.withLock { seen.others } == 0)
     }
 }

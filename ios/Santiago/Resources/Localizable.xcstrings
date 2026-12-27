@@ -6301,6 +6301,28 @@
         }
       }
     },
+    "Arrived": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Angekommen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arrivé"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arrivato"
+          }
+        }
+      }
+    },
     "Arrives by %@": {
       "localizations": {
         "de": {
@@ -20986,6 +21008,28 @@
         }
       }
     },
+    "How the map in 3D ran the last time, and what iOS notes when the app closes unexpectedly. Both are in Settings, and leave this iPhone only if you copy or share them.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wie die Karte in 3D das letzte Mal lief, und was iOS festhält, wenn die App unerwartet beendet wird. Beides steht in den Einstellungen und verlässt dieses iPhone nur, wenn Sie es kopieren oder teilen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le déroulement de la dernière utilisation de la carte en 3D, et ce qu’iOS note quand l’app se ferme de façon inattendue. Les deux se trouvent dans les réglages et ne quittent cet iPhone que si vous les copiez ou les partagez."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Come ha funzionato la mappa in 3D l’ultima volta, e ciò che iOS annota quando l’app si chiude in modo imprevisto. Entrambi sono nelle impostazioni e lasciano questo iPhone solo se li copi o li condividi."
+          }
+        }
+      }
+    },
     "Hurry: %lld min to spare": {
       "localizations": {
         "de": {
@@ -23370,6 +23414,28 @@
         }
       }
     },
+    "Leaves": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abfahrt"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Départ"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Partenza"
+          }
+        }
+      }
+    },
     "Leaves %@": {
       "localizations": {
         "de": {
@@ -23388,6 +23454,50 @@
           "stringUnit": {
             "state": "translated",
             "value": "Partenza %@"
+          }
+        }
+      }
+    },
+    "Leaves at": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abfahrt um"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Départ à"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Partenza alle"
+          }
+        }
+      }
+    },
+    "Leaves in": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abfahrt in"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Départ dans"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Partenza tra"
           }
         }
       }
@@ -23675,6 +23785,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Partito %1$@ fa"
+          }
+        }
+      }
+    },
+    "Left at": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abgefahren um"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parti à"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Partito alle"
           }
         }
       }
@@ -40229,6 +40361,28 @@
         }
       }
     },
+    "Share crash report": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Absturzbericht teilen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Partager le rapport de plantage"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Condividi il rapporto di arresto anomalo"
+          }
+        }
+      }
+    },
     "Share journey": {
       "localizations": {
         "de": {
@@ -47743,24 +47897,24 @@
         }
       }
     },
-    "The stops whose departures you see: those nearest to you, every 30 seconds while the Now page is open, and the ones you open. Also the vehicles and trains you follow or look at. While the app is open, also the trains of a journey you have set a reminder for.": {
+    "The stops whose departures you see: those nearest to you, every 30 seconds while the Now page is open, and the ones you open. Also the vehicles and trains you follow or look at. While the app is open, also the trains of a journey you have set a reminder for. And the trains of the journeys you saved, while the Now page shows them.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Die Haltestellen, deren Abfahrten Sie sehen: jene in Ihrer Nähe, alle 30 Sekunden, solange die Seite «Jetzt» offen ist, und jene, die Sie öffnen. Auch die Fahrzeuge und Züge, denen Sie folgen oder die Sie ansehen. Solange die App offen ist, auch die Züge einer Verbindung, für die Sie eine Erinnerung eingestellt haben."
+            "value": "Die Haltestellen, deren Abfahrten Sie sehen: jene in Ihrer Nähe, alle 30 Sekunden, solange die Seite «Jetzt» offen ist, und jene, die Sie öffnen. Auch die Fahrzeuge und Züge, denen Sie folgen oder die Sie ansehen. Solange die App offen ist, auch die Züge einer Verbindung, für die Sie eine Erinnerung eingestellt haben. Und die Züge Ihrer gespeicherten Verbindungen, solange die Seite «Jetzt» sie zeigt."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Les arrêts dont vous voyez les départs : les plus proches de vous, toutes les 30 secondes tant que la page « Maintenant » est ouverte, et ceux que vous ouvrez. Aussi les véhicules et les trains que vous suivez ou consultez. Tant que l’application est ouverte, aussi les trains d’un trajet pour lequel vous avez réglé un rappel."
+            "value": "Les arrêts dont vous voyez les départs : les plus proches de vous, toutes les 30 secondes tant que la page « Maintenant » est ouverte, et ceux que vous ouvrez. Aussi les véhicules et les trains que vous suivez ou consultez. Tant que l’application est ouverte, aussi les trains d’un trajet pour lequel vous avez réglé un rappel. Et les trains de vos trajets enregistrés, tant que la page « Maintenant » les affiche."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Le fermate di cui vedi le partenze: le più vicine a te, ogni 30 secondi finché la pagina «Adesso» è aperta, e quelle che apri. Anche i veicoli e i treni che segui o guardi. Finché l’app è aperta, anche i treni di un viaggio per cui hai impostato un promemoria."
+            "value": "Le fermate di cui vedi le partenze: le più vicine a te, ogni 30 secondi finché la pagina «Adesso» è aperta, e quelle che apri. Anche i veicoli e i treni che segui o guardi. Finché l’app è aperta, anche i treni di un viaggio per cui hai impostato un promemoria. E i treni dei viaggi salvati, finché la pagina «Adesso» li mostra."
           }
         }
       }
@@ -53119,6 +53273,28 @@
         }
       }
     },
+    "Walk downhill": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bergab gehen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descendre"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cammina in discesa"
+          }
+        }
+      }
+    },
     "Walk it": {
       "localizations": {
         "de": {
@@ -53270,6 +53446,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "A piedi fino a destinazione"
+          }
+        }
+      }
+    },
+    "Walk uphill": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bergauf gehen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Monter"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cammina in salita"
           }
         }
       }
@@ -54802,24 +55000,24 @@
         }
       }
     },
-    "While the Now page is open: your exact position together with where you go, which is Home, Work, the places you pinned there and those you saved a journey to or search for most: four at most, or as many as you pinned. It asks for each about every minute and a half, up to four times a minute while you are moving, and stops when you leave the page. That is how it can say when to leave.": {
+    "While the Now page is open: your exact position together with where you go, which is Home, Work, the places you pinned there and those you search for most: four at most, or as many as you pinned. It asks for each about every minute and a half, up to four times a minute while you are moving, and stops when you leave the page. That is how it can say when to leave.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Solange die Seite «Jetzt» offen ist: Ihre genaue Position zusammen mit Ihren Zielen, also Zuhause, Arbeit, die Orte, die Sie dort angeheftet haben, und die, zu denen Sie eine Reise gespeichert haben oder die Sie am häufigsten suchen: höchstens vier oder so viele, wie Sie angeheftet haben. Gefragt wird für jeden etwa alle anderthalb Minuten, unterwegs bis zu viermal pro Minute, und nicht mehr, sobald Sie die Seite verlassen. Nur so kann sie sagen, wann Sie losmüssen."
+            "value": "Solange die Seite «Jetzt» offen ist: Ihre genaue Position zusammen mit Ihren Zielen, also Zuhause, Arbeit, die Orte, die Sie dort angeheftet haben, und die, die Sie am häufigsten suchen: höchstens vier oder so viele, wie Sie angeheftet haben. Gefragt wird für jeden etwa alle anderthalb Minuten, unterwegs bis zu viermal pro Minute, und nicht mehr, sobald Sie die Seite verlassen. Nur so kann sie sagen, wann Sie losmüssen."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tant que la page « Maintenant » est ouverte : votre position exacte avec vos destinations, c’est-à-dire le domicile, le travail, les lieux que vous y avez épinglés et ceux vers lesquels vous avez enregistré un trajet ou que vous cherchez le plus : quatre au maximum, ou autant que vous en avez épinglé. La demande part pour chacun environ toutes les minutes et demie, jusqu’à quatre fois par minute quand vous vous déplacez, et s’arrête quand vous quittez la page. C’est ainsi qu’elle peut dire quand partir."
+            "value": "Tant que la page « Maintenant » est ouverte : votre position exacte avec vos destinations, c’est-à-dire le domicile, le travail, les lieux que vous y avez épinglés et ceux que vous cherchez le plus : quatre au maximum, ou autant que vous en avez épinglé. La demande part pour chacun environ toutes les minutes et demie, jusqu’à quatre fois par minute quand vous vous déplacez, et s’arrête quand vous quittez la page. C’est ainsi qu’elle peut dire quand partir."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Finché la pagina «Adesso» è aperta: la tua posizione esatta insieme alle tue destinazioni, cioè casa, lavoro, i luoghi che hai fissato lì e quelli verso cui hai salvato un viaggio o che cerchi di più: al massimo quattro, o quanti ne hai fissati. La richiesta parte per ognuno circa ogni minuto e mezzo, fino a quattro volte al minuto mentre ti sposti, e si ferma quando lasci la pagina. Così può dire quando partire."
+            "value": "Finché la pagina «Adesso» è aperta: la tua posizione esatta insieme alle tue destinazioni, cioè casa, lavoro, i luoghi che hai fissato lì e quelli che cerchi di più: al massimo quattro, o quanti ne hai fissati. La richiesta parte per ognuno circa ogni minuto e mezzo, fino a quattro volte al minuto mentre ti sposti, e si ferma quando lasci la pagina. Così può dire quando partire."
           }
         }
       }
@@ -58322,6 +58520,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "arrivo %@"
+          }
+        }
+      }
+    },
+    "iOS noted on this iPhone how the app closed unexpectedly. Nobody gets it unless you send it.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iOS hat auf diesem iPhone festgehalten, wie die App unerwartet beendet wurde. Niemand erhält das, ausser Sie senden es."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iOS a noté sur cet iPhone comment l’app s’est fermée de façon inattendue. Personne ne reçoit ces notes, sauf si vous les envoyez."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iOS ha annotato su questo iPhone come l’app si è chiusa in modo imprevisto. Nessuno riceve queste note, a meno che non le invii tu."
           }
         }
       }

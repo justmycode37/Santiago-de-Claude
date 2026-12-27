@@ -21,6 +21,21 @@ struct MapTiltTests {
         #expect(try #require(MapTilt.left(with: 60, at: 13)).chosen <= 70)
     }
 
+    /// Two taps tilt a flat map all the way, from the country too, and lay a tilted one flat. From there it lies down further out, and on the way in it stays.
+    @Test func twoTapsTiltItAllTheWay() throws {
+        let near = try #require(MapTilt().tapped(from: 0, at: 16, most: 60))
+        #expect(near == MapTilt())
+        #expect(near.tapped(from: 45, at: 16, most: 60) == nil)
+        let far = try #require(MapTilt().tapped(from: 0, at: 9, most: 60))
+        #expect(far.pitch(at: 9) == 45 && far.pitch(at: 12) == 45 && far.pitch(at: 17) == 45)
+        #expect(far.pitch(at: 6.5) == 0 && far.pitch(at: 8) < 45)
+        // (hardly tilted by fingers is not all the way; further than usual by choice stays so)
+        #expect(MapTilt(chosen: 15).tapped(from: 15, at: 16, most: 60) == MapTilt())
+        #expect(try #require(MapTilt(chosen: 60).tapped(from: 0, at: 16, most: 60)).chosen == 60)
+        // (beside a mountain it lies as far tilted as it can)
+        #expect(MapTilt().tapped(from: 20, at: 16, most: 20) == nil)
+    }
+
     /// Beside steep land the camera cannot lie as low as it should: it rests there, and does not try again and again.
     @Test func restsAsFarAsTheLandLetsIt() {
         let t = MapTilt()
