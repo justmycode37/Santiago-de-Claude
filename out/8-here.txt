@@ -1,20 +1,37 @@
-109 and 13 views, 12 compared
-{'not at rest 0': 0, 'not at rest 1': 0, 'views': 12, 'looks': 48, 'land': 540, 'cells': 11, 'houses': 30, 'stops': 31, 'stops in the picture': 47, 'stops version 14 lacks itself': 16, 'stations': 220, 'landmarks': 236, "places on the ground's pages": 1836, 'beams': 0, 'masts': 412, 'bridges': 34, 'spans': 74860, 'mouths': 5, 'groves': 24, 'trees': 369564, 'names': 12, 'steps': 5, 'stoppieces': 13, "bridges' triangles in the picture": 158}
-until at rest: median 3560 ms, 9 of 10 within 4247 ms
-until at rest: median 3669 ms, 9 of 10 within 3915 ms
-at rest, first: 12 looks, median 3669 ms, at most 4764 ms; frames median 63, at most 115
-at rest, turned: 12 looks, median 996 ms, at most 2156 ms; frames median 21, at most 30
-at rest, back: 12 looks, median 692 ms, at most 1713 ms; frames median 9, at most 16
-at rest, other page: 12 looks, median 831 ms, at most 1945 ms; frames median 14, at most 23
-houses reach out of their cell: median 15 m, 95 of 100 59 m, 99 of 100 112 m, most [(116, '11/1444/1734'), (116, '11/1184/1270'), (116, '11/1327/1611'), (125, '11/1445/1737'), (153, '11/630/1168'), (1771, '9/19/126')] 620 cells; highest box 331.0
+116 and 20 views, 19 compared
+{'not at rest 0': 0, 'not at rest 1': 0, 'views': 19, 'looks': 76, 'land': 855, 'cells': 19, 'houses': 62, 'stops': 80, 'stops in the picture': 96, 'stops version 14 lacks itself': 16, 'stations': 398, 'landmarks': 395, "places on the ground's pages": 2907, 'beams': 0, 'masts': 805, 'bridges': 70, 'spans': 116181, 'mouths': 10, 'groves': 43, 'trees': 632560, 'names': 27, 'steps': 10, 'stoppieces': 25, "bridges' triangles in the picture": 555}
+until at rest: median 2491 ms, 9 of 10 within 4247 ms
+until at rest: median 2542 ms, 9 of 10 within 3915 ms
+at rest, first: 19 looks, median 2542 ms, at most 4764 ms; frames median 54, at most 115
+at rest, turned: 19 looks, median 1075 ms, at most 2222 ms; frames median 21, at most 32
+at rest, back: 19 looks, median 764 ms, at most 1713 ms; frames median 9, at most 17
+at rest, other page: 19 looks, median 831 ms, at most 1945 ms; frames median 13, at most 23
+houses reach out of their cell: median 14 m, 95 of 100 56 m, 99 of 100 112 m, most [(116, '11/1184/1270'), (116, '11/1327/1611'), (125, '11/1445/1737'), (153, '11/630/1168'), (487, '9/75/243'), (1771, '9/19/126')] 707 cells; highest box 331.0
 
 
-fewer bridges: 2 in 2 views
+fewer bridges: 3 in 3 views
     shot-Zurich-Bellevue,47.366558,8.545353,20.0,45.0,0.0 5.0 4.0
     shot-Zurich-Bahnhofplatz,47.37749,8.542071,20.0,45.0,180.0 3.0 2.0
+    shot-Lausanne-eye,46.5167,6.6291,19.0,60.0,90.0 11.0 6.0
 
-fewer spans: 4 in 4 views
+fewer spans: 7 in 7 views
     shot-Zurich-Bahnhofplatz,47.37749,8.542071,20.0,45.0,180.0 14088.0 12782.0
     shot-Basel-Barfuesserplatz,47.555496,7.586941,20.0,45.0,0.0 11543.0 10608.0
     shot-Geneve-Bel-Air,46.204126,6.14053,20.0,45.0,270.0 12380.0 11786.0
     shot-Neuchatel-Pury,46.990149,6.928693,20.0,45.0,180.0 1453.0 1356.0
+    Luzern,47.051514,8.310127,17.0,20.0,0.0 9110.0 8834.0
+    Lausanne,46.5167,6.6291,20.0,60.0,270.0 5432.0 4858.0
+    Lauterbrunnen,46.5935,7.9091,20.0,60.0,120.0 6874.0 6582.0
+
+land coarser: 11 in 1 views
+    Luzern,47.051514,8.310127,17.0,20.0,0.0 1,0 18.0 17.0 642
+    Luzern,47.051514,8.310127,17.0,20.0,0.0 2,0 18.0 17.0 640
+    Luzern,47.051514,8.310127,17.0,20.0,0.0 3,0 18.0 17.0 642
+    Luzern,47.051514,8.310127,17.0,20.0,0.0 1,1 18.0 17.0 607
+    Luzern,47.051514,8.310127,17.0,20.0,0.0 2,1 18.0 17.0 605
+    Luzern,47.051514,8.310127,17.0,20.0,0.0 3,1 18.0 17.0 607
+    Luzern,47.051514,8.310127,17.0,20.0,0.0 1,2 18.0 17.0 577
+    Luzern,47.051514,8.310127,17.0,20.0,0.0 2,2 18.0 17.0 576
+    Luzern,47.051514,8.310127,17.0,20.0,0.0 3,2 18.0 17.0 577
+    Luzern,47.051514,8.310127,17.0,20.0,0.0 1,3 18.0 17.0 554
+    Luzern,47.051514,8.310127,17.0,20.0,0.0 3,3 18.0 17.0 554

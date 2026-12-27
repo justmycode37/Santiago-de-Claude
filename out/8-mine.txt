@@ -1,20 +1,27 @@
-446 and 13 views, 12 compared
-{'not at rest 0': 0, 'not at rest 1': 0, 'views': 12, 'looks': 48, 'land': 540, 'cells': 11, 'houses': 30, 'stops': 31, 'stops in the picture': 47, 'stops version 14 lacks itself': 16, 'stations': 220, 'landmarks': 236, 'beams': 0, 'masts': 412, 'bridges': 33, 'spans': 71806, 'mouths': 5, 'groves': 24, 'trees': 369564, 'names': 12, 'steps': 5, 'stoppieces': 13}
-until at rest: median 3433 ms, 9 of 10 within 4657 ms
-until at rest: median 3669 ms, 9 of 10 within 3915 ms
-at rest, first: 12 looks, median 3669 ms, at most 4764 ms; frames median 63, at most 115
-at rest, turned: 12 looks, median 996 ms, at most 2156 ms; frames median 21, at most 30
-at rest, back: 12 looks, median 692 ms, at most 1713 ms; frames median 9, at most 16
-at rest, other page: 12 looks, median 831 ms, at most 1945 ms; frames median 14, at most 23
-houses reach out of their cell: median 15 m, 95 of 100 59 m, 99 of 100 112 m, most [(116, '11/1444/1734'), (116, '11/1184/1270'), (116, '11/1327/1611'), (125, '11/1445/1737'), (153, '11/630/1168'), (1771, '9/19/126')] 620 cells; highest box 331.0
+446 and 20 views, 19 compared
+{'not at rest 0': 0, 'not at rest 1': 0, 'views': 19, 'looks': 76, 'land': 855, 'cells': 20, 'houses': 63, 'stops': 80, 'stops in the picture': 96, 'stops version 14 lacks itself': 16, 'stations': 398, 'landmarks': 395, 'beams': 0, 'masts': 805, 'bridges': 69, 'spans': 111990, 'mouths': 10, 'groves': 43, 'trees': 632560, 'names': 27, 'steps': 10, 'stoppieces': 25}
+until at rest: median 2930 ms, 9 of 10 within 4657 ms
+until at rest: median 2542 ms, 9 of 10 within 3915 ms
+at rest, first: 19 looks, median 2542 ms, at most 4764 ms; frames median 54, at most 115
+at rest, turned: 19 looks, median 1075 ms, at most 2222 ms; frames median 21, at most 32
+at rest, back: 19 looks, median 764 ms, at most 1713 ms; frames median 9, at most 17
+at rest, other page: 19 looks, median 831 ms, at most 1945 ms; frames median 13, at most 23
+houses reach out of their cell: median 14 m, 95 of 100 56 m, 99 of 100 112 m, most [(116, '11/1184/1270'), (116, '11/1327/1611'), (125, '11/1445/1737'), (153, '11/630/1168'), (487, '9/75/243'), (1771, '9/19/126')] 707 cells; highest box 331.0
 
 
-fewer bridges: 1 in 1 views
+fewer bridges: 2 in 2 views
     shot-Zurich-Bahnhofplatz,47.37749,8.542071,20.0,45.0,180.0 3.0 2.0
+    shot-Lausanne-eye,46.5167,6.6291,19.0,60.0,90.0 11.0 6.0
 
-fewer spans: 2 in 2 views
+fewer spans: 3 in 3 views
     shot-Zurich-Bahnhofplatz,47.37749,8.542071,20.0,45.0,180.0 13808.0 12782.0
     shot-Neuchatel-Pury,46.990149,6.928693,20.0,45.0,180.0 1452.0 1356.0
+    Lausanne,46.5167,6.6291,20.0,60.0,270.0 5298.0 4858.0
+
+land coarser: 3 in 1 views
+    Luzern,47.051514,8.310127,17.0,20.0,0.0 1,3 18.0 17.0 557
+    Luzern,47.051514,8.310127,17.0,20.0,0.0 2,3 18.0 17.0 555
+    Luzern,47.051514,8.310127,17.0,20.0,0.0 3,3 18.0 17.0 557
 
 landmark gone: 1 in 1 views
     shot-Bern-Bahnhof,46.947395,7.441207,20.0,45.0,90.0 landmark ID_DEE0E08F-2E98-49AF-BBEE-2EE07DBF47B0ID_813F4504-7D99-4F57-A871-718E3631CCB0ID_942D2AD2-A808-4489-A0DC-FBC7EB414D3AID_00846752-146A-4990-9EBF-A32619EE70BAID_B49CA6C3-DBE6-4613-B1F6-D27128A8F692
