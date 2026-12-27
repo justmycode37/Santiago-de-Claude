@@ -29,8 +29,8 @@ export function swipeBegins(dx: number, dy: number, { from, width, open }: { fro
   if (Math.abs(dx) <= Math.abs(dy) * 1.4) return false;
   return open || (dx > 0 ? from > EDGE : width - from > EDGE);
 }
-export interface Swipes { close(but?: Swipe | null): void; readonly open: Swipe | null }
 export interface Swipe { close(): void; leave(done: () => void): void }
+export type Swipes = ReturnType<typeof swipesOf>;
 /** One card open at a time; scrolling, or a tap elsewhere, closes it. */
 export function swipesOf(host: HTMLElement) {
   let open: Swipe | null = null, scrolledAt = 0;

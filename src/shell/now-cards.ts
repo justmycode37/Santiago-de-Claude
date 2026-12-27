@@ -13,16 +13,17 @@ import { hideToast, showToast } from '../toast.ts';
 import { kDur, lineLabel, modeOf } from '../app/journey-steps.ts';
 import { nounOf } from '../app/live-vehicles.ts';
 import { setRole } from '../app/saved-places-ui.ts';
-import { MODE_NAME, h, kBtn, kDelay, kSaid } from '../app/sheet.ts';
+import { MODE_NAME, h, kDelay, kSaid } from '../app/sheet.ts';
 import { showDestinationJourney, startHere } from '../app/trip-ends.ts';
 import { icon } from './icons.ts';
 import { glide, plain, quoted, steady } from './now-bits.ts';
 import { nowIcon } from './now-icons.ts';
 import { optionOf } from './now-option.ts';
-import { cardMenu } from './now-menu.ts';
-import { cleanAnswers, GRACE_S, isDue, isWalk, keyMeans, knownOf, minutesTo, otherDay, questions, shownOf, stillGood, type Answer, type NowOption, type NowShown, type Place } from './now-rules.ts';
-import { swipesOf, type Swipe } from './now-swipe.ts';
-import { NOW_PINS, isSame, keepingOrder, pinList, routeOf, takeAway, targets, type GonePins, type NowTarget } from './now-targets.ts';
+import { cardShell, type CardShell } from './now-card.ts';
+import { cleanAnswers, GRACE_S, isDue, isWalk, knownOf, minutesTo, otherDay, questions, shownOf, stillGood, type Answer, type NowOption, type NowShown, type Place } from './now-rules.ts';
+import type { Swipes } from './now-swipe.ts';
+import { goesTo } from './now-saved-rules.ts';
+import { NOW_PINS, isSame, keepingOrder, pinList, takeAway, targets, type GonePins, type NowTarget } from './now-targets.ts';
 import { hideWay, showOnMap, showWay } from './now-way.ts';
 interface Card { target: NowTarget; options: NowOption[]; ways: Journey[]; asked: number | null; from: LngLat | null }
 export const ANSWERS_KEY = jsonKey<Record<string, Answer>>('now-answers-v1', { clean: cleanAnswers, default: () => ({}), empty: (v) => !Object.keys(v).length });
@@ -36,8 +37,8 @@ export const clock = (s: number) => swissParts(s * 1000).time;
 const nowS = () => nowMs() / 1000, hourOf = (ms: number) => swissParts(ms).hour;
 
 /** `wake`: a card had no answer, and `next()` says when it is asked again. */
-export function cardsOf(host: HTMLElement, moving: () => Iterable<Element>, wake: () => void) {
-  const box = h('div', 'look-cards'), made = new Map<string, ReturnType<typeof elementOf>>(), swipes = swipesOf(host);
+export function cardsOf(host: HTMLElement, swipes: Swipes, moving: () => Iterable<Element>, wake: () => void) {
+  const box = h('div', 'look-cards'), made = new Map<string, ReturnType<typeof elementOf>>();
   let cards: Card[] = [], here: LngLat | null = null, place: Place = { is: 'looking' }, kept = stillGood(ANSWERS_KEY.get(), Math.min(nowMs(), Date.now()) / 1000, false);
   const plans = questions({ secs, passes }), tried = new Map<string, number>(), turns = new Map<string, number>();
   let turn = 0, askedWith = '', mine = false, undoToast = 0;
@@ -61,8 +62,8 @@ export function cardsOf(host: HTMLElement, moving: () => Iterable<Element>, wake
   function update(inOrder = false) {
     // (where Home was does not stay here once it is taken away in the settings)
     for (const role of ['home', 'work'] as const) if (kept[role] && !SAVED_PLACES.get(role)) (delete kept[role], keep());
-    const ms = nowMs(), wanted = targets({
-      pins: pinList(), saved: SAVED_PLACES.list(), journeys: SAVED_JOURNEYS.list(ms).flatMap((s) => routeOf(s) ?? []),
+    const ms = nowMs(), trips = SAVED_JOURNEYS.list(ms).filter((s) => s.arr * 1000 > ms), wanted = targets({
+      pins: pinList(), saved: SAVED_PLACES.list(), taken: (p) => trips.some((s) => goesTo(s, p.ll, p.kanteId)),
       history: SEARCH_HISTORY.isOn() ? SEARCH_HISTORY.list() : [], here, hour: hourOf(ms), now: ms, hourOf,
     });
     cards = (inOrder ? wanted : keepingOrder(cards.map((c) => c.target), wanted)).map((target): Card => {
@@ -109,15 +110,16 @@ export function cardsOf(host: HTMLElement, moving: () => Iterable<Element>, wake
 
   // What a card looks like
   function elementOf(card: Card) {
-    const face = kBtn('look-card now-face', null, () => open(el.card.target)), acts = h('span', 'now-acts look-glass'), ground = h('span', 'now-ground');
-    const root = h('div', 'now-card', ground, face, acts), el = { root, face, acts, ground, card, drawn: '', swipe: null as Swipe | null };
-    root.dataset.key = card.target.id;
-    el.swipe = swipes.bind(root, face, { atOnce: () => el.card.target.kind === 'route', end: (rest) => (rest === 'pinned' ? pin(el.card.target) : remove(el.card.target, true)) });
-    cardMenu(root, () => actions(el.card.target));
-    root.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') way(el.card); });
-    root.addEventListener('pointerleave', hideWay);
-    face.addEventListener('focus', () => { if (face.matches(':focus-visible')) way(el.card); });
-    face.addEventListener('blur', hideWay);
+    const el: { card: Card; drawn: string } & CardShell = {
+      card, drawn: '',
+      ...cardShell(card.target.id, swipes, {
+        open: () => open(el.card.target), pin: () => pin(el.card.target), remove: (swiped) => remove(el.card.target, swiped), actions: () => actions(el.card.target), atOnce: () => el.card.target.kind === 'route',
+      }),
+    };
+    el.root.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') way(el.card); });
+    el.root.addEventListener('pointerleave', hideWay);
+    el.face.addEventListener('focus', () => { if (el.face.matches(':focus-visible')) way(el.card); });
+    el.face.addEventListener('blur', hideWay);
     return el;
   }
   const way = (c: Card) => { const s = shown(c, nowS()); if (s.says === 'option' && c.ways[s.i]) showWay(c.ways[s.i]); };
@@ -152,13 +154,7 @@ export function cardsOf(host: HTMLElement, moving: () => Iterable<Element>, wake
     el.root.classList.toggle('dim', s.says === 'option' && s.dim);
     const name = h('span', 'now-name', titleOf(t), t.pinned && [' ', nowIcon('pinned', 16), kSaid('Pinned')]);
     el.face.replaceChildren(h('span', 'now-sign', nowIcon(t.kind === 'home' ? 'house' : t.kind, 30)), h('span', 'look-card-text', name, ...details(s)), ...[when(s, now)].filter((x) => !!x));
-    const act = (what: string, sign: SVGSVGElement, run: () => void) => { const b = kBtn('now-act', what, run, sign); b.title = what; b.dataset.do = what; return b; };
-    const held = el.acts.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.do : null;
-    el.acts.replaceChildren(act(t.pinned ? 'Unpin' : 'Pin', nowIcon(t.pinned ? 'unpin' : 'pinned', 20), () => pin(el.card.target)), act('Remove', nowIcon('bin', 20), () => remove(el.card.target)));
-    if (held) (el.acts.children[held === 'Remove' ? 1 : 0] as HTMLElement).focus({ preventScroll: true });
-    const bin = kBtn('now-bin', 'Remove', () => remove(el.card.target, true), nowIcon('bin', 23));
-    bin.tabIndex = -1;
-    el.ground.replaceChildren(h('span', 'now-pin', nowIcon(t.pinned ? 'unpin' : 'pinned', 23)), bin);
+    el.sign(t.pinned);
   }
   function draw() {
     const now = nowS(), was = [...box.children], next = cards.map((c) => {
@@ -202,7 +198,7 @@ export function cardsOf(host: HTMLElement, moving: () => Iterable<Element>, wake
       let gone: GonePins = [], back = () => true;
       hideWay();
       moved(() => {
-        [back, gone] = byMyself(() => [takeAway(t, nowMs()), NOW_PINS.remove(t)]);
+        [back, gone] = byMyself(() => [takeAway(t), NOW_PINS.remove(t)]);
         delete kept[t.id];
         tried.delete(t.id);
         turns.delete(t.id);
@@ -227,15 +223,6 @@ export function cardsOf(host: HTMLElement, moving: () => Iterable<Element>, wake
       : { label: 'Change', sign: nowIcon('pencil', 20), run: () => setRole(t.kind as 'home' | 'work') },
     { label: 'Remove', sign: nowIcon('bin', 20), run: () => remove(t), alert: true },
   ];
-  // P pins the card with the focus, else the one under the mouse; Delete deletes the one the keyboard is on
-  addEventListener('keydown', (e) => {
-    if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || host.inert || document.querySelector('[aria-modal="true"]:not([hidden], [inert], [aria-hidden="true"]), .now-menu')) return;
-    const at = document.activeElement;
-    if (at?.closest('input, textarea, select, [contenteditable]')) return;
-    const keyOf = (state: string) => box.querySelector<HTMLElement>(`.now-card${state}`)?.dataset.key ?? null;
-    const means = keyMeans(e.key, { keyboard: keyOf(':has(:focus-visible)'), mouse: keyOf(':hover') }), card = means && cards.find((c) => c.target.id === means.id);
-    if (card) (e.preventDefault(), (means.does === 'pin' ? pin : remove)(card.target));
-  });
   return {
     box, update, refresh, draw, close: () => (swipes.close(), hideWay()),
     count: () => cards.length,

@@ -112,11 +112,15 @@ journey, in order, and marks its steps with its count from the last (the ones yo
 A short link's record holds one via only, so a trip with several is always shared with its `#r=` link (five fields per
 via), which a version of the app from before them refuses rather than leaving one out.
 
-The sheet shows the station as a stop of its own, with the stay ("Via · stay at least 30 min"): before the change there
-(after its walk when that leads there from another station), before the first ride when it is walked to from the
-start, after the last ride when the destination is walked to from there (that walk leaves after the stay, as the
-engine has it: `JourneyWalk.waitS`). Passed seated, it is said under the ride ("Via Olten 10:02"), and its row stands
-out among the ride's stops (`viaStep()` in `src/app/journey-steps.ts`). The map shows a smaller pin there. Walking all the way is not offered
+Where the trip gets on or off at the via anyway, that stop's own row says so under its name: "Via", or "Via · Stay
+30 min" (`viaHost()` in `src/app/via-host.ts`), and there is no second row and no pin on the map beside the stop's mark.
+It is the via's stop by its id, else by its name: "Zürich HB" and the trams at "Zürich, Bahnhofquai/HB" are one station
+(`sameStation()`: under 300 m apart, and the same name but for the words for "station"). A start or a destination that is
+the via says it on its row too. A via reached on foot has a row of its own, with the stay ("Via · stay at least
+30 min"), between the walk there and the walk on, which leaves after the stay, as the engine has it (`JourneyWalk.waitS`).
+Passed seated, it is said under the ride ("Via Olten 10:02"), or by its stop while the ride's stops are open, or where
+the vehicle goes on as another line there (`viaStep()` in `src/app/journey-steps.ts`). The map shows a smaller pin for
+both. The title of a saved journey names a station once (`placeNames()`). Walking all the way is not offered
 (it goes through no station), and such journeys have no other ways or other change stops (below). Shared links, saved journeys and a reload keep the via (`SharedJourney.via`,
 `viaStayS`; a `#r=` link has five fields more; a saved journey is another one through another via or with another
 stay), and a recent trip or place, or an app-icon shortcut, goes without one. Ski and bike add-ons' rows to a lift's
