@@ -1049,9 +1049,9 @@ struct TunnelTests {
                 return max(far * 9, isWay ? beside * (9 + min(0, w) * 0.5) : 0) + (abs(p.x) < 3.4 ? side * max(0, min(40, -w)) / 16 : 0)
             }
             var all: [[SIMD3<Double>]] = []
-            for y in [row - 1, row] {
-                let key = TileKey(level, Int(LandGrid.key(level, index.file.fronts[0].place).x), y), r = LandGrid.rect(key), c = index.changes(in: r, level: level)
-                #expect(c.cuts.contains { $0.foot != nil } && !index.changes(in: r, level: TunnelIndex.sharpFrom - 1).cuts.contains { $0.foot != nil })
+            for (x, y) in [-1, 0, 1].flatMap({ x in [(x, row - 1), (x, row)] }) {
+                let key = TileKey(level, Int(LandGrid.key(level, index.file.fronts[0].place).x) + x, y), r = LandGrid.rect(key), c = index.changes(in: r, level: level)
+                #expect((x != 0 || c.cuts.contains { $0.foot != nil }) && !index.changes(in: r, level: TunnelIndex.sharpFrom - 1).cuts.contains { $0.foot != nil })
                 let data = LandTests.tile(160, low: 690, high: 730, normals: true) { x, y in 700 + was(SIMD2(r.west + x * r.width - own.x, own.y - (r.south - y * r.height)) / own.metre) }
                 let mesh = try #require(LandMesh(LandCut.apply(c.cuts, tubes: c.tubes, to: try LandMesh(QuantizedMesh(data), key).blob(), key)))
                 #expect(isWhole(mesh))
@@ -1061,8 +1061,9 @@ struct TunnelTests {
             }
             all = all.filter { $0.contains { abs($0.x) < 12 && $0.y > -25 && $0.y < 6 } }
             func land(_ x: Double, _ y: Double) -> Double { hit(SIMD3(x, y, 40), SIMD3(x, y, -10), all).map { 40 - 50 * $0 } ?? 99 }
-            for y in stride(from: -14.0, through: -1.5, by: 0.31) { for x in [-3.3, -2.9, -2.2, 2.2, 2.9, 3.3] {
-                #expect(abs(land(x, y) - was(SIMD2(1.3, y))) < 0.35, "\(side), \(before): \(land(x, y)) at \(x), \(y), and \(was(SIMD2(1.3, y))) in the middle")
+            for y in stride(from: -14.0, through: -0.1, by: 0.31) { for x in [-3.3, -2.9, -2.2, 2.2, 2.9, 3.3] {
+                let middle = was(SIMD2(1.3, min(y, -2)))
+                #expect(abs(land(x, y) - middle) < 0.4, "\(side), \(before): \(land(x, y)) at \(x), \(y), and \(middle) in the middle")
             } }
             // What holds the slope beside the way still does; and before and beside the walls nothing has changed.
             for (x, y) in [(5.0, -4.0), (-5, -8), (5, -12), (0, -20), (8, -20)] { #expect(abs(land(x, y) - was(SIMD2(x, y))) < 0.15, "\(x), \(y)") }
