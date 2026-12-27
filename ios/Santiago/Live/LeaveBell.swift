@@ -13,7 +13,7 @@ struct LeaveBell: View {
 
     var body: some View {
         let isSet = reminders.rules.isLeaveSet(timeline)
-        if !tracking.follows(timeline.journey.id), reminders.rules.offersLeave(timeline, now: now) {
+        if isOffered(by: reminders, tracking) {
             Button(action: toggle) {
                 Text(isSet ? "Reminder set" : "Remind me")
             }
@@ -26,6 +26,9 @@ struct LeaveBell: View {
             } message: { Text("Allow them in Settings to be reminded when to leave.") }
         }
     }
+
+    /// While there is time for one, and the journey is not followed yet.
+    func isOffered(by reminders: ReminderCenter, _ tracking: TrackingStore) -> Bool { !tracking.follows(timeline.journey.id) && reminders.rules.offersLeave(timeline, now: now) }
 
     /// (felt here: the reminder also goes by itself, once its time has come)
     private func toggle() {
