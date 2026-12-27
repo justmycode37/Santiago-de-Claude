@@ -15,10 +15,10 @@ nonisolated struct LevelMesh: Sendable {
         var top: Double
         var solid = 0..<0, glass = 0..<0
         var low = SIMD3<Double>(repeating: .infinity), high = SIMD3<Double>(repeating: -.infinity)
-        /// What one looks into, and where its ground is open for the stairs down.
-        var field: LevelField, open: LevelField
-        /// Where there is no such ground: on its floors and tracks, and where a flight goes up.
-        var room: LevelField
+        /// What one looks into.
+        var field: LevelField
+        /// Where there is no such ground: on its floors and tracks, and where a flight goes up or down. None over the street.
+        var room: LevelField?
         /// The floors its stairs lead down to, from the lowest on; of one above the street all between that and it.
         var under: [Int]
     }
@@ -27,8 +27,10 @@ nonisolated struct LevelMesh: Sendable {
     static let step = 1.0 / 32
     /// How high walls are drawn: lower than they are, so that one looks into the corridors.
     static let wall = 2.0, wallWide = 0.24, slab = 0.35, railing = 1.05
-    /// Metres between two points of the fields.
-    static let cell = 1.0
+    /// Metres between two points of the fields, how far the outline of the deepest floor goes beyond it, and half of what a track takes.
+    static let cell = 1.0, margin = 7.0, bed = 2.6
+    /// How far a track's bed goes on after its end, and how far beyond its platforms a tunnel is open.
+    static let buffer = 8.0, tunnel = 45.0
 
     private(set) var vertices: [LevelVertex] = [], indices: [UInt32] = [], floors: [Floor] = []
     var bytes: Int { vertices.count * MemoryLayout<LevelVertex>.stride + indices.count * 4 }
@@ -38,59 +40,102 @@ nonisolated struct LevelMesh: Sendable {
     ///   - scale: from the model's metres to those of a `LocalFrame` round its origin
     init(_ model: Station3D.Model, _ solid: Solid, floors offered: [Double], scale: XY) {
         let plan = StationPlan(model: model, solid: solid, route: nil, showAll: true, firstPerson: true)
-        var b = Builder(plan: plan, scale: scale)
         let levels = plan.levels.filter { offered.contains($0.id) }
-        var parts: [(solid: [UInt32], glass: [UInt32])] = []
-        for lv in levels { parts.append(b.floor(lv)) }
-        vertices = b.vertices
-        let all = solid.slabs.flatMap { $0.rings.first ?? [] } + solid.tracks.filter { $0.kind != "tram" }.flatMap(\.line), room = 40.0
+        let tracks = Dictionary(uniqueKeysWithValues: Dictionary(grouping: solid.tracks.filter { $0.kind != "tram" && $0.line.count > 1 }, by: plan.trackLevel).map { l, all in
+            // (a tunnel is looked into at its platforms, not all along)
+            (l, l < 0 ? all.flatMap { Self.pieces($0, near: plan.slabs(at: l).map { $0.rings[0] }.filter { abs(Triangulation.area($0)) > 100 }) } : all)
+        }), flights = solid.connectors.filter { $0.kind != "elevator" && $0.pts.count > 1 }
+        // (the stops on the street beside a station are the map's own)
+        let slabs = Dictionary(uniqueKeysWithValues: levels.map { l in (l.id, l.id == 0 ? Self.own(plan.slabs(at: 0), tracks[0] ?? []) : plan.slabs(at: l.id)) })
+        let all = slabs.values.flatMap { $0.flatMap { $0.rings[0] } } + levels.flatMap { tracks[$0.id] ?? [] }.flatMap(\.line), room = Self.margin + Double(LevelField.reach) + Self.buffer
         guard let first = all.first else { return }
         let low = all.reduce(first, simd_min) * scale - room, high = all.reduce(first, simd_max) * scale + room
         // (a grid of a million places at most)
-        let cell = max(Self.cell, ((high.x - low.x) * (high.y - low.y) / 1_000_000).squareRoot())
+        let empty = LevelField(low: low, high: high, cell: max(Self.cell, ((high.x - low.x) * (high.y - low.y) / 1_000_000).squareRoot()))
+        func on(_ r: [XY]) -> [XY] { r.map { $0 * scale } }
+        // (a track ends some metres before what stops the trains: its bed goes on up to that)
+        func ways(_ l: Double) -> [LevelField.Way] { (tracks[l] ?? []).map { (on(Self.longer($0.line, by: Self.buffer)), Self.bed) } }
+        func way(_ c: Solid.Connector) -> LevelField.Way { (c.pts.map { XY($0.x, $0.y) * scale }, min(2.6, max(1, c.width)) / 2 + 0.2) }
+
+        var b = Builder(plan: plan, scale: scale)
         for (n, lv) in levels.enumerated() {
-            let shown = lv.id <= 0 ? [lv] : levels.filter { $0.id >= 0 && $0.id <= lv.id }, deep = max(0, -lv.z)
-            let shapes = shown.flatMap { l in plan.slabs(at: l.id).map { $0.rings[0].map { $0 * scale } } + (solid.inside?.fills ?? []).filter { $0.level == l.id }.map { $0.ring.map { $0 * scale } } }
-            let ways = shown.flatMap { l in solid.tracks.filter { $0.kind != "tram" && plan.trackLevel($0) == l.id }.map { ($0.line.map { $0 * scale }, 2.6) } }
+            let own = slabs[lv.id] ?? [], through = flights.filter { c in c.pts.contains { $0.z < lv.z - 0.6 } && c.pts.contains { $0.z > lv.z - 0.7 } }, stairs = flights.filter { c in c.pts.contains { abs($0.z - lv.z) < 0.8 } }, blocks = plan.solid.rooms.filter { $0.level == lv.id && $0.ring.count > 2 }.map(\.ring)
+            // (a landing by itself, far off in the ground, is no place to look into)
+            func shapes(_ l: Double) -> [[XY]] { (slabs[l] ?? []).filter { l >= 0 || abs(Triangulation.area($0.rings[0])) > 30 }.map { on($0.rings[0]) } + (solid.inside?.fills ?? []).filter { $0.level == l }.map { on($0.ring) } }
             // (nothing stands between the eye and it, whatever the depth: so a little room round it is enough)
-            let field = lv.id < 0 ? LevelField.outline(shapes, ways: ways, close: 12, margin: min(7, 3 + deep * 0.4), low: low, high: high, cell: cell)
-                : LevelField.round(shapes, ways: ways, close: lv.id > 0 ? 3 : 10, margin: lv.id > 0 ? 1 : 0.5, low: low, high: high, cell: cell)
-            let flights = solid.connectors.filter { c in c.kind != "elevator" && c.pts.count > 1 }
-            let down = flights.filter { c in c.pts.contains { $0.z < lv.z - 0.6 } && c.pts.contains { $0.z > lv.z - 0.6 } }
-            let up = flights.filter { c in c.pts.contains { abs($0.z - lv.z) < 0.8 } }
-            let room = plan.slabs(at: lv.id).map { $0.rings[0].map { $0 * scale } } + plan.solid.rooms.filter { $0.level == lv.id && $0.ring.count > 2 }.map { $0.ring.map { $0 * scale } }
-            let walks = up.map { c in (c.pts.map { XY($0.x, $0.y) * scale }, min(2.6, max(1, c.width)) / 2 + 0.2) }
-            let holes = plan.slabs(at: lv.id).flatMap { $0.rings.dropFirst().map { $0.map { $0 * scale } } }
-            let wells = down.map { c -> ([XY], Double) in (Self.below(c.pts, lv.z - 0.1).map { XY($0.x, $0.y) * scale }, min(2.6, max(1, c.width)) / 2) }.filter { $0.0.count > 1 }
-            let beds = solid.tracks.filter { $0.kind != "tram" && plan.trackLevel($0) == lv.id }.map(\.z)
+            let field = lv.id < 0 ? LevelField.outline(shapes(lv.id) + blocks.map(on), ways: ways(lv.id) + stairs.map(way), close: 12, margin: min(Self.margin, 3 - lv.z * 0.4), least: 60, like: empty)
+                : LevelField.whole(levels.filter { $0.id >= 0 && $0.id <= lv.id }.flatMap { shapes($0.id) }, ways: levels.filter { $0.id >= 0 && $0.id <= lv.id }.flatMap { ways($0.id) } + stairs.filter { c in c.pts.contains { p in abs(p.z - lv.z) < 0.8 && own.contains { Self.isNear([XY(p.x, p.y)], $0.rings[0], isRing: true, 2) } } }.map(way), grown: 0.6, shut: 5000, like: empty)
+            let down = stairs.filter { c in c.pts.contains { $0.z < lv.z - 0.6 } }
+            let floor = own.map { s in Solid.Slab(level: s.level, z: s.z, rings: [s.rings[0]] + s.rings.dropFirst().filter { $0.count > 2 }) }
+            // (a hole in a floor is open where stairs lead down through it, and a small one always; the others are what the corridors go round)
+            let solidly = floor.map { s in [s.rings[0]] + s.rings.dropFirst().filter { !Self.isOpen($0, through) } }
             let under = levels.indices.filter { k in
                 let l = levels[k]
-                if k >= n { return false }
-                return lv.id > 0 ? l.id >= 0 : down.contains { c in c.pts.contains { abs($0.z - l.z) < 0.8 } }
+                return k < n && (lv.id > 0 ? l.id >= 0 : down.contains { c in c.pts.contains { abs($0.z - l.z) < 0.8 } })
             }
-            let tubes = solid.tracks.filter { $0.kind != "tram" && plan.trackLevel($0) == lv.id }.map { ($0.line.map { $0 * scale }, lv.id < 0 ? 2.5 : 1.7) }
-            var f = Floor(id: lv.id, z: lv.z, soil: min(lv.z - Self.slab - 0.02, (beds.min() ?? .infinity) - 0.12), top: lv.id < 0 ? lv.z + Self.wall - 0.04 : lv.z - 0.06, field: field,
-                          open: LevelField.exact(lv.id > 0 ? [] : holes, ways: lv.id > 0 ? [] : wells, grown: 0.05, like: field),
-                          room: LevelField.exact(lv.id > 0 ? [] : room, ways: lv.id > 0 ? [] : tubes + walks, grown: 0.12, like: field), under: under)
-            if lv.id <= 0 { parts[n].solid += b.banks(f); vertices = b.vertices }
-            f.solid = indices.count..<indices.count + parts[n].solid.count
-            indices += parts[n].solid
-            f.glass = indices.count..<indices.count + parts[n].glass.count
-            indices += parts[n].glass
-            for i in indices[f.solid] { let v = vertices[Int(i)], p = SIMD3(Double(v.x), Double(v.y), Double(v.z)) * Self.step; f.low = simd_min(f.low, p); f.high = simd_max(f.high, p) }
+            let beds = (tracks[lv.id] ?? []).map(\.z)
+            var f = Floor(id: lv.id, z: lv.z, soil: min(lv.z - Self.slab - 0.02, (beds.min() ?? .infinity) - 0.12), top: lv.id < 0 ? lv.z + Self.wall - 0.04 : lv.z - 0.06, field: field, under: under)
+            if lv.id <= 0 { f.room = LevelField.rooms(solidly.map { $0.map(on) } + blocks.map { [on($0)] }, ways: ways(lv.id), stairs: stairs.map(way), grown: 0.12, like: field) }
+            let part = b.floor(lv, floor, tracks[lv.id] ?? [], f)
+            f.solid = indices.count..<indices.count + part.solid.count
+            indices += part.solid
+            f.glass = indices.count..<indices.count + part.glass.count
+            indices += part.glass
+            for i in part.solid { let v = b.vertices[Int(i)], p = SIMD3(Double(v.x), Double(v.y), Double(v.z)) * Self.step; f.low = simd_min(f.low, p); f.high = simd_max(f.high, p) }
             floors.append(f)
+        }
+        vertices = b.vertices
+    }
+
+    /// The slabs of the street that are the station's: those at its tracks, large ones, and what lies against them.
+    private static func own(_ all: [Solid.Slab], _ tracks: [Solid.Track]) -> [Solid.Slab] {
+        var mine = all.filter { s in abs(Triangulation.area(s.rings[0])) >= 800 || tracks.contains { $0.line.count > 1 && isNear(s.rings[0], $0.line, isRing: false, 8) } }
+        guard !mine.isEmpty else { return all }
+        var rest = all.filter { s in !mine.contains { $0.rings[0] == s.rings[0] } }
+        while true {
+            let new = rest.filter { s in mine.contains { isNear(s.rings[0], $0.rings[0], isRing: true, 3) } }
+            guard !new.isEmpty else { return mine }
+            mine += new
+            rest.removeAll { s in new.contains { $0.rings[0] == s.rings[0] } }
         }
     }
 
-    /// The part of a flight that lies lower than this.
-    static func below(_ pts: [SIMD3<Double>], _ z: Double) -> [SIMD3<Double>] {
-        var out: [SIMD3<Double>] = []
-        for (a, b) in zip(pts, pts.dropFirst()) {
-            if a.z <= z, out.isEmpty { out.append(a) }
-            if (a.z > z) != (b.z > z) { out.append(a + (b - a) * ((z - a.z) / (b.z - a.z))) }
-            if b.z <= z { out.append(b) }
+    /// Whether a ring comes as near as that to a line, or to another ring.
+    private static func isNear(_ r: [XY], _ line: [XY], isRing: Bool, _ d: Double) -> Bool {
+        let a = r.reduce(r[0], simd_min) - d, b = r.reduce(r[0], simd_max) + d
+        for k in 0..<(isRing ? line.count : line.count - 1) {
+            let p = line[k], q = line[(k + 1) % line.count], lo = simd_min(p, q), hi = simd_max(p, q)
+            guard lo.x < b.x, hi.x > a.x, lo.y < b.y, hi.y > a.y else { continue }
+            for i in r.indices where Plane.distance(r[i], p, q) < d || Plane.distance((r[i] + r[(i + 1) % r.count]) / 2, p, q) < d || Plane.distance(p, r[i], r[(i + 1) % r.count]) < d { return true }
         }
+        return false
+    }
+
+    /// What of a track lies at these platforms, or a little beyond.
+    private static func pieces(_ t: Solid.Track, near platforms: [[XY]]) -> [Solid.Track] {
+        var line: [XY] = [], out: [Solid.Track] = []
+        func close() { if line.count > 1 { var p = t; p.line = line; out.append(p) }; line = [] }
+        for (n, (a, b)) in zip(t.line, t.line.dropFirst()).enumerated() {
+            let steps = max(1, Int((Plane.length(a, b) / 6).rounded(.up)))
+            for k in (n == 0 ? 0 : 1)...steps {
+                let p = a + (b - a) * (Double(k) / Double(steps))
+                if platforms.contains(where: { isNear([p], $0, isRing: true, tunnel) || Plane.isInside(p, $0) }) { line.append(p) } else { close() }
+            }
+        }
+        close()
         return out
+    }
+
+    /// A line that goes on straight at both ends.
+    private static func longer(_ l: [XY], by d: Double) -> [XY] {
+        guard let a = l.first, let b = l.last, l.count > 1 else { return l }
+        func on(_ p: XY, _ from: XY) -> XY { let v = p - from, n = simd_length(v); return n > 1e-6 ? p + v / n * d : p }
+        return [on(a, l[1])] + l + [on(b, l[l.count - 2])]
+    }
+
+    private static func isOpen(_ hole: [XY], _ down: [Solid.Connector]) -> Bool {
+        let size = abs(Triangulation.area(hole)), flights = down.filter { c in Plane.isInside(c.pts.reduce(.zero) { $0 + XY($1.x, $1.y) } / Double(c.pts.count), hole) }
+        return size < 30 || size < 14 * flights.reduce(0) { $0 + min(2.6, max(1, $1.width)) * zip($1.pts, $1.pts.dropFirst()).reduce(0) { $0 + simd_distance(XY($1.0.x, $1.0.y), XY($1.1.x, $1.1.y)) } }
     }
 
     // MARK: -
@@ -145,40 +190,46 @@ nonisolated struct LevelMesh: Sendable {
         }
 
         /// Where the ground beside a floor ends: upright, from under the floor to its top.
-        mutating func banks(_ f: Floor) -> [UInt32] {
-            (solid, foot) = ([], f.z)
-            for e in f.room.edge() where f.field.at(e.a) > 0 || f.field.at(e.b) > 0 {
+        private mutating func banks(_ f: Floor) {
+            for e in f.room?.edge() ?? [] where f.field.at(e.a) > 0 || f.field.at(e.b) > 0 {
                 var at: [UInt32] = []
                 for (p, n) in [(e.a, e.na), (e.b, e.nb)] { for z in [f.soil, f.top] { at.append(corner(V3(p / scale, z), V3(SIMD2<Double>(n), 0), .wall)) } }
                 solid += [at[0], at[2], at[3], at[0], at[3], at[1]]
             }
-            return solid
         }
 
-        mutating func floor(_ lv: Station3D.Level) -> (solid: [UInt32], glass: [UInt32]) {
+        /// - Parameters:
+        ///   - slabs: those of its floor that are the station's
+        ///   - f: where it is looked into: what stands beside that is left out
+        mutating func floor(_ lv: Station3D.Level, _ slabs: [Solid.Slab], _ tracks: [Solid.Track], _ f: Floor) -> (solid: [UInt32], glass: [UInt32]) {
             (solid, glass, foot) = ([], [], lv.z)
+            let scale = scale
+            func isIn(_ p: XY) -> Bool { f.field.at(p * scale) > -0.5 }
+            func isIn(_ r: [XY]) -> Bool { isIn(r.reduce(.zero, +) / Double(max(1, r.count))) }
             let isPlatform = plan.trackLevels.contains(lv.id), tone: LevelTone = isPlatform ? .platform : .floor, thick = isPlatform ? plan.bedDepth(lv.id) + 0.1 : LevelMesh.slab
-            for s in plan.slabs(at: lv.id) {
+            for s in slabs {
                 area(s.rings, z: lv.z, tone)
                 sides(s.rings, low: lv.z - thick, high: lv.z, .side)
             }
-            edges(lv)
+            if isPlatform { edges(lv, isIn) }
             for l in plan.openWalls[lv.id] ?? [] where l.count > 1 {
-                for (a, b) in zip(l, l.dropFirst()) { bar(V3(a, lv.z), V3(b, lv.z), wide: LevelMesh.wallWide, low: 0, high: LevelMesh.wall, side: .wall, top: .top, longer: LevelMesh.wallWide / 2) }
+                for (a, b) in zip(l, l.dropFirst()) where isIn((a + b) / 2) { bar(V3(a, lv.z), V3(b, lv.z), wide: LevelMesh.wallWide, low: 0, high: LevelMesh.wall, side: .wall, top: .top, longer: LevelMesh.wallWide / 2) }
             }
-            for r in plan.solid.rooms where r.level == lv.id && r.ring.count > 2 {
+            for r in plan.solid.rooms where r.level == lv.id && r.ring.count > 2 && isIn(r.ring) {
                 sides([r.ring], low: lv.z, high: lv.z + LevelMesh.wall - 0.1, .room)
                 area([r.ring], z: lv.z + LevelMesh.wall - 0.1, .roof)
             }
-            for p in plan.solid.inside?.pillars ?? [] where p.level == lv.id && p.ring.count > 2 {
+            for p in plan.solid.inside?.pillars ?? [] where p.level == lv.id && p.ring.count > 2 && isIn(p.ring) {
                 sides([p.ring], low: lv.z, high: lv.z + LevelMesh.wall, .pillar)
                 area([p.ring], z: lv.z + LevelMesh.wall, .top)
             }
-            for t in plan.solid.tracks where t.kind != "tram" && plan.trackLevel(t) == lv.id { track(t) }
-            for w in plan.solid.walls where w.kind == "rail" && w.level == lv.id { railing(w.line, lv.z) }
+            for t in tracks { track(t); bed(LevelMesh.longer(t.line, by: LevelMesh.buffer), f.soil) }
+            for w in plan.solid.walls where w.kind == "rail" && w.level == lv.id && isIn(w.line) { railing(w.line, lv.z) }
             for (n, c) in plan.solid.connectors.enumerated() {
-                if c.kind == "elevator" { if let p = c.xy, c.zs.contains(where: { abs($0 - lv.z) < 0.8 }) { lift(p, lv.z) }; continue }
-                guard let lo = c.pts.map(\.z).min(), let hi = c.pts.map(\.z).max(), lo - 0.6 < lv.z, hi + 0.6 > lv.z else { continue }
+                if c.kind == "elevator" { if let p = c.xy, isIn(p), c.zs.contains(where: { abs($0 - lv.z) < 0.8 }) { lift(p, lv.z) }; continue }
+                guard let lo = c.pts.map(\.z).min(), let hi = c.pts.map(\.z).max(), lo - 0.6 < lv.z, hi + 0.6 > lv.z, isIn(c.pts.map { XY($0.x, $0.y) }) else { continue }
+                // (the floor goes on under the stairs up)
+                if lo > lv.z - 0.6 { bed(c.pts.map { XY($0.x, $0.y) }, lv.z - 0.03, half: min(2.6, max(1, c.width)) / 2 + 0.6, tone) }
                 if flights[n] == nil {
                     let was = solid
                     solid = []
@@ -188,15 +239,23 @@ nonisolated struct LevelMesh: Sendable {
                 }
                 solid += flights[n]!
             }
+            banks(f)
             return (solid, glass)
         }
 
+        /// The ground along a line.
+        private mutating func bed(_ line: [XY], _ z: Double, half: Double = LevelMesh.bed + 0.2, _ tone: LevelTone = .soil) {
+            for (a, b) in zip(line, line.dropFirst()) where Plane.length(a, b) > 0.02 {
+                let d = (b - a) / Plane.length(a, b) * half, s = XY(-d.y, d.x), p = a - d * 0.4, q = b + d * 0.4
+                quad(V3(p - s, z), V3(q - s, z), V3(q + s, z), V3(p + s, z), tone)
+            }
+        }
+
         /// The white line along the platforms' edges.
-        private mutating func edges(_ lv: Station3D.Level) {
-            guard plan.trackLevels.contains(lv.id) else { return }
+        private mutating func edges(_ lv: Station3D.Level, _ isIn: (XY) -> Bool) {
             let near = plan.tracks(on: lv.id)
             for run in plan.edgeRuns(lv.id, where: { near.isNear($0, within: 3.2) }) {
-                for (a, b) in zip(run, run.dropFirst()) where Plane.length(a, b) >= 0.3 {
+                for (a, b) in zip(run, run.dropFirst()) where Plane.length(a, b) >= 0.3 && isIn(a) {
                     let f = (b - a) / Plane.length(a, b), m = (a + b) / 2
                     var n = XY(-f.y, f.x)
                     if !plan.isOnFloor(lv.id, m + n) { n = -n }

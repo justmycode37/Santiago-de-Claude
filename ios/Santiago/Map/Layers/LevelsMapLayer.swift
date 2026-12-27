@@ -104,7 +104,7 @@ final class LevelsMapLayer: MapLayer {
     // MARK: Where the traveller is
 
     /// What the journey does at this station: the step, its walk by levels, and from where to where of it is here, metres.
-    private struct Here { var step: Int, way: LevelWay?, span: ClosedRange<Double>?, level: Double?, isFollowed: Bool, day: String? }
+    private struct Here { var step: Int, way: LevelWay? = nil, span: ClosedRange<Double>? = nil, level: Double? = nil, isFollowed: Bool, day: String? }
     private var here: Here?, kmIn: StepPlace?, indoor: Double?
     private var listens: Task<Void, Never>?
 
@@ -174,8 +174,8 @@ final class LevelsMapLayer: MapLayer {
                 if let fix = l.location, fix.timestamp != fed.fix, -fix.timestamp.timeIntervalSinceNow < 60 { fed.fix = fix.timestamp; IndoorNavigator.shared.feed(fix) }
                 if let h = l.heading, h != fed.heading { fed.heading = h; IndoorNavigator.shared.feed(heading: h, accuracy: l.headingAccuracy) }
                 if app.map.isSeen, !IndoorNavigator.shared.isResting {
-                    let news = await session.news(now: ProcessInfo.processInfo.systemUptime)
-                    indoor = news.flatMap { $0.levelProb > Self.sure ? $0.level : nil }
+                    // (no news: they are where they were)
+                    if let news = await session.news(now: ProcessInfo.processInfo.systemUptime) { indoor = (news.levelProb ?? 0) > Self.sure ? news.level : nil }
                     step()
                 }
                 try? await Task.sleep(for: .milliseconds(500))

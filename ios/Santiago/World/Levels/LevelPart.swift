@@ -115,14 +115,14 @@ final class LevelPart: WorldPart {
         m.indices.withUnsafeBytes { if let b = $0.baseAddress { (to.at + indices).copyMemory(from: b, byteCount: $0.count) } }
     }
 
-    /// First an empty one, then the outline of each level, then its openings, then where it has no ground.
+    /// First an empty one, then the outline of each level, then where those under the street have no ground.
     private static func mask(_ m: LevelMesh, _ device: any MTLDevice) -> (any MTLTexture)? {
         guard let f = m.floors.first?.field else { return nil }
         let d = MTLTextureDescriptor()
-        (d.textureType, d.pixelFormat, d.width, d.height, d.arrayLength, d.usage) = (.type2DArray, .r8Unorm, f.width, f.height, 1 + 3 * m.floors.count, .shaderRead)
+        let all = [[UInt8](repeating: 0, count: f.width * f.height)] + m.floors.map(\.field.bytes) + m.floors.compactMap { $0.room?.bytes }
+        (d.textureType, d.pixelFormat, d.width, d.height, d.arrayLength, d.usage) = (.type2DArray, .r8Unorm, f.width, f.height, all.count, .shaderRead)
         guard let t = device.makeTexture(descriptor: d) else { return nil }
         t.label = "World levels"
-        let all = [[UInt8](repeating: 0, count: f.width * f.height)] + m.floors.map(\.field.bytes) + m.floors.map(\.open.bytes) + m.floors.map(\.room.bytes)
         for (n, b) in all.enumerated() { t.replace(region: MTLRegionMake2D(0, 0, f.width, f.height), mipmapLevel: 0, slice: n, withBytes: b, bytesPerRow: f.width, bytesPerImage: b.count) }
         return t
     }
@@ -183,8 +183,9 @@ final class LevelPart: WorldPart {
             (p.b, p.c) = (Float(LevelMesh.step), back)
             return p
         }
-        func bind(_ how: (shown: Float, back: Float)) {
-            var p = place(how.back), shown = how.shown
+        func bind(_ how: (shown: Float, back: Float), _ room: Int32 = 0) {
+            var p = place(how.back), shown = how.shown, room = room
+            e.setFragmentBytes(&room, length: 4, index: 3)
             e.setVertexBytes(&p, length: MemoryLayout<WorldPlace>.stride, index: 2)
             e.setFragmentBytes(&shown, length: 4, index: 2)
         }
@@ -192,14 +193,14 @@ final class LevelPart: WorldPart {
         case .solid where share == 1, .fading where share < 1:
             e.setRenderPipelineState(share == 1 ? solid : fading)
             for (n, how) in drawn {
-                bind(how)
+                bind(how, how.back == 0 ? Self.room(floors, n) : 0)
                 e.setVertexBuffer(s.slice.buffer, offset: s.slice.offset, index: 3)
                 e.drawIndexedPrimitives(type: .triangle, indexCount: floors[n].solid.count, indexType: .uint32, indexBuffer: s.slice.buffer, indexBufferOffset: s.slice.offset + s.indices + floors[n].solid.lowerBound * 4)
             }
-            if share < 1 { cuts(e, s, bind); ground(e, frame, s, soil) }
+            if share < 1 { cuts(e, s) { bind($0) }; ground(e, frame, s, soil) }
         case .fading:
             e.setRenderPipelineState(fading)
-            cuts(e, s, bind)
+            cuts(e, s) { bind($0) }
             ground(e, frame, s, soil)
         case .glass:
             e.setRenderPipelineState(glass)
@@ -221,26 +222,30 @@ final class LevelPart: WorldPart {
         }
     }
 
-    /// The ground under each level, and of the one that is looked at also what goes on beside its floor, cut open at its `top`. Only of the one looked at does it end at its outline, those under it are seen through its openings alone.
+    /// Which picture of the mask says where a level has no ground beside its floor; 0: it has none anywhere.
+    private static func room(_ floors: [LevelMesh.Floor], _ n: Int) -> Int32 { floors[n].room == nil ? 0 : Int32(1 + floors.count + floors[..<n].filter { $0.room != nil }.count) }
+
+    /// The ground: of the level that is looked at what goes on beside its floor, cut open at its `top`, as far as its outline goes; and under the lowest floor one may look down to, so that there is one everywhere.
     private func ground(_ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ s: Standing, _ pipeline: any MTLRenderPipelineState) {
         let floors = s.scene.mesh.floors
         e.setRenderPipelineState(pipeline)
-        for (n, how) in drawn where how.back == 0 || floors[n].id < 0 || !floors.contains(where: { $0.id < floors[n].id && $0.id >= 0 }) {
-            // (over the street there is no ground)
-            guard floors[n].id <= 0 else { continue }
-            let f = floors[n], c = f.field.corner, all = frame.place(s.scene.frame, height: s.scene.sea), isShown = how.back == 0, count = Int32(floors.count)
+        for (n, how) in drawn where how.back == 0 {
+            let f = floors[n], c = f.field.corner, all = frame.place(s.scene.frame, height: s.scene.sea)
             var shown = how.shown
             e.setFragmentBytes(&shown, length: 4, index: 2)
-            func plane(_ z: Double, _ slices: SIMD4<Int32>) {
+            func plane(_ z: Double, _ slices: SIMD4<Int32>, back: Float) {
                 var p = all, slices = slices
                 p.offset += SIMD3(Float(c.x) * all.scale, Float(c.y) * all.scale, Float(z) * all.rise)
-                (p.a, p.b, p.c) = (Float(f.field.size.x) * all.scale, Float(f.field.size.y) * all.scale, how.back)
+                (p.a, p.b, p.c) = (Float(f.field.size.x) * all.scale, Float(f.field.size.y) * all.scale, back)
                 e.setVertexBytes(&p, length: MemoryLayout<WorldPlace>.stride, index: 2)
                 e.setFragmentBytes(&slices, length: 16, index: 3)
                 e.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
             }
-            plane(f.soil, SIMD4(isShown ? Int32(1 + n) : 0, isShown ? 1 + count + Int32(n) : 0, Int32(LevelTone.soil.rawValue), 0))
-            if isShown { plane(f.top, SIMD4(Int32(1 + n), 1 + 2 * count + Int32(n), Int32(LevelTone.earth.rawValue), f.id < 0 ? 1 : 0)) }
+            // (over the street it is the street's: it lies under all of them)
+            let at = f.id <= 0 ? n : floors.firstIndex { $0.id == 0 }, back = how.back + (at == n ? 0 : 0.25), g = at.map { floors[$0] } ?? f
+            let deep = ([g.soil - 1.5] + (at == n ? f.under.map { floors[$0].soil - 0.05 } : [])).min()!
+            plane(deep, SIMD4(Int32(1 + n), 0, Int32(LevelTone.soil.rawValue), 0), back: 0.45)
+            if let at { plane(g.top, SIMD4(Int32(1 + n), Self.room(floors, at), Int32(LevelTone.earth.rawValue), f.id < 0 ? 1 : 0), back: back) }
         }
     }
 

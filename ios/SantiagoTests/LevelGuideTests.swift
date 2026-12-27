@@ -34,7 +34,7 @@ struct LevelGuideTests {
         g.go(at(50))
         #expect(g.level == 0 && !g.go(at(64)))
         #expect(g.go(at(67)) && g.level == -2, "on the stairs")
-        for m in [62.0, 70, 58, 66, 55] { #expect(!g.go(at(m)), "still, at \(m) m") }
+        for m in [62.0, 70, 58, 66, 55] { #expect(g.go(at(m)) == false, "still, at \(m) m") }
         #expect(g.go(at(50)) && g.level == 0, "turned round")
     }
 
@@ -44,10 +44,10 @@ struct LevelGuideTests {
         #expect(g.level == -2)
         #expect(!g.go(at(100), indoor: -4, now: 1) && !g.go(at(100), indoor: -4, now: 2.5))
         #expect(g.go(at(100), indoor: -4, now: 3) && g.level == -4)
-        #expect(!g.go(at(100), indoor: -4, now: 4), "and stays")
+        #expect(g.go(at(100), indoor: -4, now: 4) == false, "and stays")
         #expect(g.go(at(100), indoor: nil, now: 5) && g.level == -2)
         // now one level, now the other: neither
-        for n in 0..<20 { #expect(!g.go(at(100), indoor: n % 2 == 0 ? -4 : 0, now: 10 + Double(n))) }
+        for n in 0..<20 { #expect(g.go(at(100), indoor: n % 2 == 0 ? -4 : 0, now: 10 + Double(n)) == false) }
     }
 
     @Test func whatIsChosenByHandHoldsUntilTheNextStep() {

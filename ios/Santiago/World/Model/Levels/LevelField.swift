@@ -7,7 +7,8 @@ nonisolated struct LevelField: Sendable {
     /// The middle of the first cell, and how far one is from the next; metres.
     let low: SIMD2<Double>, cell: Double
     let width: Int, height: Int
-    private(set) var metres: [Float]
+    /// One a cell, 128 at the edge: `reach` metres to either side.
+    private(set) var bytes: [UInt8]
 
     /// How many metres on either side of the edge the picture tells apart.
     static let reach: Float = 6
@@ -16,19 +17,24 @@ nonisolated struct LevelField: Sendable {
         (self.low, self.cell) = (low, cell)
         width = max(2, Int(((high.x - low.x) / cell).rounded(.up)) + 1)
         height = max(2, Int(((high.y - low.y) / cell).rounded(.up)) + 1)
-        metres = Array(repeating: -Self.reach, count: width * height)
+        bytes = Array(repeating: 0, count: width * height)
+    }
+    private init(like o: LevelField, _ metres: [Float]) {
+        self = o
+        bytes = metres.map { UInt8(min(255, max(0, ($0 / Self.reach * 127 + 128).rounded()))) }
     }
 
     /// From its first cell's outer corner to its last one's.
     var size: SIMD2<Double> { SIMD2(Double(width), Double(height)) * cell }
     var corner: SIMD2<Double> { low - cell / 2 }
     func place(_ i: Int, _ j: Int) -> SIMD2<Double> { low + SIMD2(Double(i), Double(j)) * cell }
+    private func metres(_ k: Int) -> Float { (Float(bytes[k]) - 128) / 127 * Self.reach }
 
     /// Between the cells as the graphics chip reads it.
     func at(_ p: SIMD2<Double>) -> Float {
         let q = (p - low) / cell, x = min(max(q.x, 0), Double(width - 1)), y = min(max(q.y, 0), Double(height - 1))
         let i = min(width - 2, Int(x)), j = min(height - 2, Int(y)), f = Float(x - Double(i)), g = Float(y - Double(j)), k = j * width + i
-        return (metres[k] * (1 - f) + metres[k + 1] * f) * (1 - g) + (metres[k + width] * (1 - f) + metres[k + width + 1] * f) * g
+        return (metres(k) * (1 - f) + metres(k + 1) * f) * (1 - g) + (metres(k + width) * (1 - f) + metres(k + width + 1) * f) * g
     }
     /// - Returns: false also beside the grid
     func contains(_ p: SIMD2<Double>) -> Bool {
@@ -36,59 +42,72 @@ nonisolated struct LevelField: Sendable {
         return q.x >= 0 && q.y >= 0 && q.x < size.x && q.y < size.y && at(p) > 0
     }
 
-    /// One byte a cell, 128 at the edge.
-    var bytes: [UInt8] { metres.map { UInt8(min(255, max(0, ($0 / Self.reach * 127 + 128).rounded()))) } }
-
     // MARK: Made
 
-    /// All that lies within `close` metres of several of the shapes counts as between them, and the whole then reaches `margin` metres beyond them: corridors side by side become one place to look into, not trenches.
-    static func round(_ shapes: [[SIMD2<Double>]], ways: [(line: [SIMD2<Double>], half: Double)] = [], close: Double, margin: Double, low: SIMD2<Double>, high: SIMD2<Double>, cell: Double) -> LevelField {
-        var f = LevelField(low: low, high: high, cell: cell)
-        var isIn = [Bool](repeating: false, count: f.metres.count)
-        for s in shapes { f.fill(s, &isIn) }
-        for w in ways { for (a, b) in zip(w.line, w.line.dropFirst()) { f.fill(from: a, to: b, half: w.half, &isIn) } }
-        let far = f.away(from: isIn), wide = Float(max(close, margin)), back = wide - Float(margin)
-        let isNear = far.map { $0 > wide }
-        let deep = f.away(from: isNear)
-        for i in f.metres.indices { f.metres[i] = deep[i] > back ? deep[i] - back : back == 0 ? wide - far[i] : deep[i] - back }
-        return f
-    }
+    typealias Ring = [SIMD2<Double>]
+    typealias Way = (line: Ring, half: Double)
 
-    /// The same with straight edges: what lies within `close` metres of each other gets one outline without a bay, `margin` metres round it. One looks at a floor as at a model that somebody has cut out, not into a pond.
-    static func outline(_ shapes: [[SIMD2<Double>]], ways: [(line: [SIMD2<Double>], half: Double)] = [], close: Double, margin: Double, low: SIMD2<Double>, high: SIMD2<Double>, cell: Double) -> LevelField {
-        let f = round(shapes, ways: ways, close: close, margin: 0, low: low, high: high, cell: cell)
-        var isIn = f.metres.map { $0 > 0 }, hulls: [[SIMD2<Double>]] = []
+    /// The place round a floor under the ground: what lies within `close` metres of each other gets one outline with straight edges and without a bay, `margin` metres round it. One looks at a floor as at a model that somebody
+    /// has cut out, not into a pond, and corridors side by side are one place, not trenches.
+    /// - Parameter least: a thing smaller than this, square metres, gets none beside others (a lift's shaft)
+    static func outline(_ shapes: [Ring], ways: [Way] = [], close: Double, margin: Double, least: Double = 0, like f: LevelField) -> LevelField {
+        var isIn = [Bool](repeating: false, count: f.bytes.count), hulls: [Ring] = []
+        for s in shapes { f.fill([s], &isIn) }
+        for w in ways { for (a, b) in zip(w.line, w.line.dropFirst()) { f.fill(from: a, to: b, half: w.half, &isIn) } }
+        let far = f.away(from: isIn).map { $0 > Float(close) }
+        isIn = f.away(from: far).map { $0 > 0 }
         // (two outlines that touch become one, until none do)
         for _ in 0..<6 {
             let new = f.groups(isIn).map(hull).filter { $0.count > 2 }
             let isSame = new.count == hulls.count
             hulls = new
             if isSame { break }
-            for h in hulls { f.fill(h, &isIn) }
+            for h in hulls { f.fill([h], &isIn) }
         }
-        return exact(hulls, ways: [], grown: margin, like: f)
+        let big = hulls.filter { size($0) >= least }
+        return exact((big.isEmpty ? hulls : big).map { [$0] }, grown: margin, like: f)
     }
 
-    /// The cells of each thing that hangs together, those at its edge.
-    private func groups(_ isIn: [Bool]) -> [[SIMD2<Double>]] {
-        var seen = [Bool](repeating: false, count: isIn.count), out: [[SIMD2<Double>]] = [], next: [Int] = []
+    /// The place round floors on the street and over it: as they are, and with what they shut in.
+    /// - Parameter shut: square metres a yard between them may have to go with them; the land goes on in a larger one
+    static func whole(_ shapes: [Ring], ways: [Way], grown: Double, shut: Double, like f: LevelField) -> LevelField {
+        var m = measured(shapes.map { [$0] }, ways: ways, grown: grown, like: f)
+        for g in f.pieces(m.map { $0 <= 0 }) where !g.isOpen && Double(g.cells.count) * f.cell * f.cell <= shut { for k in g.cells { m[k] = 0.1 - m[k] } }
+        return LevelField(like: f, m)
+    }
+
+    /// The cells of each thing that hangs together, and whether it reaches the grid's edge.
+    private func pieces(_ isIn: [Bool]) -> [(cells: [Int], isOpen: Bool)] {
+        var seen = [Bool](repeating: false, count: isIn.count), out: [(cells: [Int], isOpen: Bool)] = []
         for first in isIn.indices where isIn[first] && !seen[first] {
-            var edge: [SIMD2<Double>] = []
+            var cells = [first], isOpen = false, n = 0
             seen[first] = true
-            next = [first]
-            while let k = next.popLast() {
-                let i = k % width, j = k / width
-                var isEdge = i == 0 || j == 0 || i == width - 1 || j == height - 1
-                for (di, dj) in [(-1, 0), (1, 0), (0, -1), (0, 1)] where i + di >= 0 && i + di < width && j + dj >= 0 && j + dj < height {
-                    let n = k + dj * width + di
-                    if !isIn[n] { isEdge = true } else if !seen[n] { seen[n] = true; next.append(n) }
-                }
-                if isEdge { edge.append(place(i, j)) }
+            while n < cells.count {
+                let k = cells[n], i = k % width, j = k / width
+                n += 1
+                if i == 0 || j == 0 || i == width - 1 || j == height - 1 { isOpen = true }
+                func look(_ m: Int) { if isIn[m], !seen[m] { seen[m] = true; cells.append(m) } }
+                if i > 0 { look(k - 1) }
+                if i < width - 1 { look(k + 1) }
+                if j > 0 { look(k - width) }
+                if j < height - 1 { look(k + width) }
             }
-            out.append(edge)
+            out.append((cells, isOpen))
         }
         return out
     }
+    /// Those of them at its edge.
+    private func groups(_ isIn: [Bool]) -> [Ring] {
+        pieces(isIn).map { g in
+            g.cells.filter { k in
+                let i = k % width, j = k / width
+                return i == 0 || j == 0 || i == width - 1 || j == height - 1 || !isIn[k - 1] || !isIn[k + 1] || !isIn[k - width] || !isIn[k + width]
+            }.map { place($0 % width, $0 / width) }
+        }
+    }
+
+    /// Square metres of a ring.
+    private static func size(_ r: Ring) -> Double { abs(r.indices.reduce(0) { $0 + r[$1].x * r[($1 + 1) % r.count].y - r[($1 + 1) % r.count].x * r[$1].y }) / 2 }
 
     /// The line one would stretch round some places, against the clock.
     static func hull(_ some: [SIMD2<Double>]) -> [SIMD2<Double>] {
@@ -105,11 +124,21 @@ nonisolated struct LevelField: Sendable {
         return half(p) + half(p.reversed())
     }
 
-    /// Shapes as they are: near their edges each place is measured, not counted in cells. `grown`: metres wider than they are.
-    static func exact(_ shapes: [[SIMD2<Double>]], ways: [(line: [SIMD2<Double>], half: Double)], grown: Double, like o: LevelField) -> LevelField {
-        var f = o
+    /// Shapes as they are, each with its holes: near their edges each place is measured, not counted in cells. `grown`: metres wider than they are.
+    static func exact(_ shapes: [[Ring]], ways: [Way] = [], grown: Double, like o: LevelField) -> LevelField { LevelField(like: o, measured(shapes, ways: ways, grown: grown, like: o)) }
+
+    /// Floors and tracks with the stairs to them. What is left of the ground between a stair and the floor beside it, less than two metres wide, goes: it would stand there as a row of teeth.
+    static func rooms(_ shapes: [[Ring]], ways: [Way], stairs: [Way], grown: Double, like o: LevelField) -> LevelField {
+        var m = measured(shapes, ways: ways + stairs, grown: grown, like: o)
+        if !stairs.isEmpty {
+            let far = o.away(from: m.map { $0 < -0.9 }), beside = measured([], ways: stairs, grown: 1.6, like: o)
+            for k in m.indices where m[k] <= 0 && beside[k] > 0 && far[k] > 2.3 { m[k] = 0.3 }
+        }
+        return LevelField(like: o, m)
+    }
+    private static func measured(_ shapes: [[Ring]], ways: [Way], grown: Double, like o: LevelField) -> [Float] {
         let room = Double(reach) + max(0, grown) + o.cell
-        f.metres = Array(repeating: -reach, count: o.metres.count)
+        var metres = [Float](repeating: -reach, count: o.bytes.count)
         /// The places within `room` of a line, and how far they are from it.
         func near(_ a: SIMD2<Double>, _ b: SIMD2<Double>, _ each: (Int, Double) -> Void) {
             let p = (simd_min(a, b) - room - o.low) / o.cell, q = (simd_max(a, b) + room - o.low) / o.cell
@@ -117,42 +146,41 @@ nonisolated struct LevelField: Sendable {
             guard i0 <= i1, j0 <= j1 else { return }
             let d = b - a, l = simd_length_squared(d)
             for j in j0...j1 { for i in i0...i1 {
-                let v = o.place(i, j) - a, t = l > 0 ? min(1, max(0, simd_dot(v, d) / l)) : 0, away = simd_length(v - d * t)
-                if away < room { each(j * o.width + i, away) }
+                let v = o.place(i, j) - a, t = l > 0 ? min(1, max(0, simd_dot(v, d) / l)) : 0, away = simd_length_squared(v - d * t)
+                if away < room * room { each(j * o.width + i, away) }
             } }
         }
-        var away = [Float](repeating: .infinity, count: o.metres.count), touched: [Int] = [], isIn = [Bool](repeating: false, count: o.metres.count)
-        for s in shapes where s.count > 2 {
+        var away = [Float](repeating: .infinity, count: metres.count), touched: [Int] = [], isIn = [Bool](repeating: false, count: metres.count)
+        for s in shapes {
             var inside: [ClosedRange<Int>] = []
             o.rows(of: s) { inside.append($0); for k in $0 { isIn[k] = true } }
-            for k in s.indices { near(s[k], s[(k + 1) % s.count]) { n, d in if away[n] == .infinity { touched.append(n) }; away[n] = min(away[n], Float(d)) } }
-            for r in inside { for n in r { f.metres[n] = max(f.metres[n], away[n] == .infinity ? reach * 2 : away[n] + Float(grown)) } }
-            for n in touched { if !isIn[n] { f.metres[n] = max(f.metres[n], Float(grown) - away[n]) }; away[n] = .infinity }
+            for r in s { for k in r.indices { near(r[k], r[(k + 1) % r.count]) { n, d in if away[n] == .infinity { touched.append(n) }; away[n] = min(away[n], Float(d)) } } }
+            for r in inside { for n in r { metres[n] = max(metres[n], away[n] == .infinity ? reach * 2 : away[n].squareRoot() + Float(grown)) } }
+            for n in touched { if !isIn[n] { metres[n] = max(metres[n], Float(grown) - away[n].squareRoot()) }; away[n] = .infinity }
             touched.removeAll(keepingCapacity: true)
             for r in inside { for n in r { isIn[n] = false } }
         }
-        for w in ways { for (a, b) in zip(w.line, w.line.dropFirst()) { near(a, b) { n, d in f.metres[n] = max(f.metres[n], Float(w.half + grown - d)) } } }
-        return f
+        for w in ways { for (a, b) in zip(w.line, w.line.dropFirst()) { near(a, b) { n, d in metres[n] = max(metres[n], Float(w.half + grown - d.squareRoot())) } } }
+        return metres
     }
 
-    private func fill(_ ring: [SIMD2<Double>], _ isIn: inout [Bool]) { rows(of: ring) { for k in $0 { isIn[k] = true } } }
-    /// The cells in a ring, a piece of a row at a time.
-    private func rows(of ring: [SIMD2<Double>], _ each: (ClosedRange<Int>) -> Void) {
-        guard ring.count > 2 else { return }
-        var cuts: [Double] = []
-        let y0 = ring.reduce(.infinity) { min($0, $1.y) }, y1 = ring.reduce(-.infinity) { max($0, $1.y) }
-        let j0 = max(0, Int(((y0 - low.y) / cell).rounded(.up))), j1 = min(height - 1, Int(((y1 - low.y) / cell).rounded(.down)))
-        guard j0 <= j1 else { return }
-        for j in j0...j1 {
-            let y = low.y + Double(j) * cell
-            cuts.removeAll(keepingCapacity: true)
+    private func fill(_ rings: [Ring], _ isIn: inout [Bool]) { rows(of: rings) { for k in $0 { isIn[k] = true } } }
+    /// The cells in a shape, a piece of a row at a time.
+    private func rows(of rings: [Ring], _ each: (ClosedRange<Int>) -> Void) {
+        // (each edge once, in the rows it crosses)
+        var cuts: [Int: [Double]] = [:]
+        for ring in rings where ring.count > 2 {
             for k in ring.indices {
-                let a = ring[k], b = ring[(k + 1) % ring.count]
-                if (a.y > y) != (b.y > y) { cuts.append(a.x + (y - a.y) / (b.y - a.y) * (b.x - a.x)) }
+                let a = ring[k], b = ring[(k + 1) % ring.count], (lo, hi) = a.y < b.y ? (a, b) : (b, a)
+                let j0 = max(0, Int(((lo.y - low.y) / cell).rounded(.up))), j1 = min(height - 1, Int(((hi.y - low.y) / cell).rounded(.up)) - 1)
+                guard j0 <= j1 else { continue }
+                for j in j0...j1 { cuts[j, default: []].append(lo.x + (low.y + Double(j) * cell - lo.y) / (hi.y - lo.y) * (hi.x - lo.x)) }
             }
-            cuts.sort()
-            for k in stride(from: 0, to: cuts.count - 1, by: 2) {
-                let i0 = max(0, Int(((cuts[k] - low.x) / cell).rounded(.up))), i1 = min(width - 1, Int(((cuts[k + 1] - low.x) / cell).rounded(.down)))
+        }
+        for (j, some) in cuts {
+            let x = some.sorted()
+            for k in stride(from: 0, to: x.count - 1, by: 2) {
+                let i0 = max(0, Int(((x[k] - low.x) / cell).rounded(.up))), i1 = min(width - 1, Int(((x[k + 1] - low.x) / cell).rounded(.down)))
                 if i0 <= i1 { each(j * width + i0...j * width + i1) }
             }
         }
@@ -215,8 +243,9 @@ nonisolated struct LevelField: Sendable {
             return l > 1e-6 ? v / l : SIMD2(1, 0)
         }
         for j in 0..<height - 1 { for i in 0..<width - 1 {
-            let k = j * width + i, v = [metres[k], metres[k + 1], metres[k + width + 1], metres[k + width]], isIn = v.map { $0 > 0 }
-            if isIn[0] == isIn[1], isIn[1] == isIn[2], isIn[2] == isIn[3] { continue }
+            let k = j * width + i, b = (bytes[k] > 128, bytes[k + 1] > 128, bytes[k + width + 1] > 128, bytes[k + width] > 128)
+            if b.0 == b.1, b.1 == b.2, b.2 == b.3 { continue }
+            let v = [metres(k), metres(k + 1), metres(k + width + 1), metres(k + width)], isIn = v.map { $0 > 0 }
             let c = [place(i, j), place(i + 1, j), place(i + 1, j + 1), place(i, j + 1)]
             // (against the clock: where it leaves the inside, and where it comes back into it)
             var leaves: [SIMD2<Double>] = [], enters: [SIMD2<Double>] = []

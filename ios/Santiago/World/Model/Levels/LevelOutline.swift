@@ -15,7 +15,7 @@ nonisolated struct LevelOutline: Sendable {
         ground = Self.rings(field).map { $0.map { $0.map { frame.place($0) } } }
         // (what trains stop at has a platform of the model over most of it)
         let platforms = m.areas.filter { $0.level == l.id && $0.kind == .platform }.map(\.ring)
-        floors = s.slabs.filter { $0.level == l.id && !$0.rings.isEmpty }.map { slab in
+        floors = s.slabs.filter { $0.level == l.id && !($0.rings.first ?? []).isEmpty && field.at(frame.metres(m.toCoordinate($0.rings[0][0]))) > -0.5 }.map { slab in
             let p = slab.rings[0], mid = p.reduce(.zero, +) / Double(max(1, p.count))
             return (slab.rings.map(on), platforms.contains { Plane.isInside(mid, $0) })
         }
