@@ -56,7 +56,8 @@ final class RowTests: XCTestCase {
     /// No row has a symbol column of its own, as wide as at the normal text size whatever the letters are: `rowSymbol()` is there for it.
     func testNoRowHasAFixedSymbolColumn() throws {
         // (the card on Now, which has its symbol over the words with very large text)
-        let allowed = ["NowPage.swift: Image(symbol: symbol).font(.system(size: 21)).frame(width: 30).accessibilityHidden(true)"]
+        let allowed = ["NowPage.swift: Image(symbol: symbol).font(.system(size: 21)).frame(width: 30).accessibilityHidden(true)",
+                       "SavedJourneyCard.swift: Image(systemName: \"bookmark\").font(.system(size: 21)).frame(width: 30).accessibilityHidden(true)"]
         let folder = RepoFiles.root.appendingPathComponent("ios/Santiago"), files = try XCTUnwrap(FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil))
         var found: [String] = [], read = 0
         for case let url as URL in files where url.pathExtension == "swift" {

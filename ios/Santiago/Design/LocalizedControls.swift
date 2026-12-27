@@ -25,8 +25,6 @@ nonisolated extension Text {
 nonisolated extension LineOrder {
     /// In the language of the app.
     static func line(_ s: String) -> String { line(s, isRightToLeft: AppText.language.isRightToLeft) }
-    /// "Bay T", "5 min": what is short at the end of a part stays with the word before it, or a letter would have a line of its own.
-    static func kept(_ s: String) -> String { s.replacing(#/(^|[ \u{A0}])([^·\s]{1,20}) (\S{1,3})(?=$|[ \u{A0}]·)/#) { "\($0.1)\($0.2)\u{A0}\($0.3)" } }
 }
 
 nonisolated extension Text {
