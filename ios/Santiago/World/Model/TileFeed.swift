@@ -174,7 +174,7 @@ final class TileFeed {
     /// Some of them are wanted, and wait for that.
     var isHolding: Bool { holdsMapTiles && queue.hasWaiting { job, _ in Self.mapHosts.contains(self.sources[job.source].source.networkHost) } }
     private let network = HostNetworkGate(total: TileFeed.maxNetwork)
-    private let decodePool: DecodePool
+    private let decodePool = DecodePool.shared
     private let proofs = TileProofs()
     private(set) var counts = Counts()
     /// Monotonic counter incremented by `rest()` so delayed callbacks (e.g. `GroundMaker.flushPendingScan`) drop work from before a rest.
@@ -196,8 +196,6 @@ final class TileFeed {
     init(folder: URL? = nil, clock: @escaping () -> Double = { ProcessInfo.processInfo.systemUptime }, fetch: @escaping Fetch = TileFeed.web) {
         (self.fetch, self.clock) = (fetch, clock)
         self.folder = folder ?? FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appending(path: "World", directoryHint: .isDirectory)
-        let sizing = DecodePool.sizing(cores: ProcessInfo.processInfo.activeProcessorCount)
-        decodePool = DecodePool(total: sizing.total, maxSlow: sizing.maxSlow)
     }
 
     /// Streaming delegate that counts unpacked bytes chunk-by-chunk on a shared HTTP/2 `URLSession` and cancels immediately above the ceiling.
@@ -944,6 +942,12 @@ actor TileProofs {
 /// Fast bursts use up to `total` cores while slow decodes cap at `maxSlow`, always reserving fast seats so slow Draco decodes
 /// never block terrain/ground while avoiding thread oversubscription when both lanes run together.
 actor DecodePool {
+    /// The one of all feeds: the threads are theirs together. With one for each feed every one of them left a thread, and two at once left none.
+    nonisolated static let shared: DecodePool = {
+        let s = sizing(cores: ProcessInfo.processInfo.activeProcessorCount)
+        return DecodePool(total: s.total, maxSlow: s.maxSlow)
+    }()
+
     nonisolated let total: Int, maxSlow: Int
     private var activeFast = 0, activeSlow = 0
     private var nextID: UInt64 = 0
