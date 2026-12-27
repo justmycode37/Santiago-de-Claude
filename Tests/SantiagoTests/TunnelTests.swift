@@ -1148,17 +1148,22 @@ struct TunnelTests {
     @Test func theLandEndsAlongAGallerysEdge() throws {
         let place = CLLocationCoordinate2D(latitude: 46.8004, longitude: 8.2006)
         let index = TunnelIndex(try #require(TunnelFile(try Self.file([Front(lat: 46.9)], roofs: [Roof(lat: place.latitude, lon: place.longitude, corners: [[-5, -30, 5, -30, 0, 5, 6, 7], [-5, 0, 5, 0, 0, 5, 6, 7], [-7, 30, 3, 32, 0, 5, 6.5, 7]])]))))
-        /// The open edge is the left one. The roof is part of the land, and its step stands now here and now there.
+        /// The open edge is the left one. The roof is part of the land, and its step stands now here and now there, at most outside of the edge, but in places up to 40 cm inside.
         func edge(_ y: Double) -> Double { y < 0 ? -5 : -5 - 2 * y / 30 }
-        let was = { (p: SIMD2<Double>) -> Double in let out = edge(p.y) - p.x, step = 0.9 + 0.8 * sin(p.y * 2.1); return abs(p.y) > 31 ? 0 : out > step + 0.3 ? -8 : out > step ? 6 - 14 * (out - step) / 0.3 : p.x > 5 ? 9 : 6 }
+        let was = { (p: SIMD2<Double>) -> Double in let out = edge(p.y) - p.x, step = 0.65 + 1.05 * sin(p.y * 2.1); return abs(p.y) > 31 ? 0 : out > step + 0.3 ? -8 : out > step ? 6 - 14 * (out - step) / 0.3 : p.x > 5 ? 9 : 6 }
         let spots = try spots(index, round: place, was), land = { (x: Double, y: Double) in spots(x, y).map { Double($0.height) - 700 } ?? .nan }
+        var short = 0
         for y in stride(from: -27.0, through: 27, by: 0.7) {
             // (the step between them is one straight wall, and has the light of that)
             let step = try #require(spots(edge(y) - 0.12, y))
             #expect(step.lean.x < -0.9 && abs(step.lean.y) < 0.15 && step.wall > 1.5, "\(step) at \(y)")
             for out in [0.45, 0.9, 1.4, 2, 2.4, 4] { #expect(abs(land(edge(y) - out, y) + 8) < 0.5, "\(land(edge(y) - out, y)) at \(out) m outside, \(y)") }
-            for out in [-0.3, -2, -6] { #expect(abs(land(edge(y) - out, y)) < 0.15, "\(land(edge(y) - out, y)) at \(-out) m inside, \(y)") }
+            // (and where the land falls away before the edge already it is the same wall)
+            let inside = try #require(spots(edge(y) + 0.12, y))
+            if Double(inside.height) - 700 < -1.5 { short += 1; #expect(inside.lean.x < -0.9 && abs(inside.lean.y) < 0.15 && inside.wall > 1.5, "\(inside) before the edge at \(y)") }
+            for out in [-0.9, -2, -6] { #expect(abs(land(edge(y) - out, y)) < 0.15, "\(land(edge(y) - out, y)) at \(-out) m inside, \(y)") }
         }
+        #expect(short > 5, "\(short)")
         // It keeps that light as the tile goes over into the coarser one: at the step's head it was chance whether that or the way was found there.
         let key = LandGrid.key(18, place), fine = try sheet(index, key, round: place, was), over = try sheet(index, LandGrid.parent(key), round: place, was), m = try #require(LandMesh(fine.blob)), r = LandGrid.rect(key), own = LocalFrame(place)
         let vertices = UnsafeMutablePointer<LandVertex>.allocate(capacity: fine.points)
@@ -1359,18 +1364,20 @@ struct TunnelTests {
         #expect(!file.fronts.contains { over(at.metres($0.place), line, 12) != nil })
     }
 
-    /// Between the road and the paths beside it at Zürich's Langstrasse the walls of the paths ended above the road's: one saw the sky under them.
+    /// Between the road and the paths beside it at Zürich's Langstrasse the walls of the paths ended above the road's: one saw the sky under them. And under the end of their floors.
     @Test func underTheWallsOfTheLangstrasseIsNoSky() throws {
         let index = try #require(Self.whole), place = CLLocationCoordinate2D(latitude: 47.38073, longitude: 8.52840), f = index.file.fronts
         let near = f.indices.filter { simd_length(LocalFrame(place).metres(f[$0].place)) < 14 }, road = try #require(near.min { f[$0].sea < f[$1].sea }), square = try #require(index.cells.first { $0.value.fronts.contains(Int32(road)) }?.key)
         #expect(near.count == 3)
-        let all = triangles(TunnelMesh(index, square), round: f[road].place).filter { $0.v[0].tone == TunnelMesh.wall }
+        let whole = triangles(TunnelMesh(index, square), round: f[road].place), all = whole.filter { $0.v[0].tone == TunnelMesh.wall }, ends = whole.filter { $0.v[0].tone & TunnelMesh.inside != 0 && $0.v[0].high < 0 }
         for i in near where i != road {
             let at = LocalFrame(f[road].place).metres(f[i].place), isRight = simd_dot(at, f[road].right) > 0, end = isRight ? -f[i].left : f[i].rightEnd
             // (at the end of its wall that is beside the road)
             let some = all.filter { t in t.p.allSatisfy { p in let q = SIMD2(p.x, p.y) - at; return abs(simd_dot(q, f[i].inward)) < 0.03 && abs(simd_dot(q, f[i].right) - end) < 1.4 } }
             let low = try #require(some.flatMap { $0.p.map(\.z) }.min())
             #expect(low < f[road].sea - 1.5, "down to \(low - f[road].sea) over the road")
+            let foot = try #require(ends.filter { t in t.p.allSatisfy { simd_distance(SIMD2($0.x, $0.y), at) < 4 } }.flatMap { $0.p.map(\.z) }.min())
+            #expect(foot < f[road].sea - 1.5, "the floor down to \(foot - f[road].sea) over the road")
         }
     }
 
