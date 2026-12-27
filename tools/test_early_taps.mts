@@ -3,7 +3,8 @@
 import fs from 'node:fs';
 import { askedFor } from '../src/extensions/start-time.ts';
 import { APP_URL, assert, deepEq, eq, finish, group, test, testAsync } from './test-util.mts';
-Object.assign(globalThis, { localStorage: { getItem: () => null, setItem() {}, removeItem() {} }, addEventListener() {} });
+const dataset: { page?: string } = { page: 'now' };
+Object.assign(globalThis, { document: { documentElement: { dataset } }, localStorage: { getItem: () => null, setItem() {}, removeItem() {} }, addEventListener() {} });
 interface Bridge { setAppLoader(fn: () => Promise<void>): void; registerAppActions(a: object): void; runApp(fn: () => void): void }
 const bridge = await import(new URL('app-bridge.ts', APP_URL).href) as Bridge;
 const done: string[] = [];
@@ -15,12 +16,15 @@ await testAsync('the app could not be loaded: nothing is done, and nothing throw
   await new Promise((r) => setTimeout(r, 0));
   deepEq(done, []);
 });
-await testAsync('done once it has come, in their order, and at once from then on', async () => {
+await testAsync('done once it has come, in their order and only on the page they were made on, and at once from then on', async () => {
   let come!: () => void;
   const app = new Promise<void>((r) => { come = r; });
   bridge.setAppLoader(() => app);
   bridge.runApp(() => done.push('first'));
   bridge.runApp(() => done.push('second'));
+  dataset.page = 'explore';
+  bridge.runApp(() => done.push('on a page that was left'));
+  dataset.page = 'now';
   await new Promise((r) => setTimeout(r, 0));
   deepEq(done, [], 'not before');
   bridge.registerAppActions({ on3D() {} });

@@ -116,8 +116,10 @@ async function keepAppRest() {
   } catch {}
 }
 async function keptAppRest(href: string): Promise<HTMLStyleElement | null> {
-  const css = await caches.match(new URL(href, document.baseURI).href, { ignoreSearch: true }).then((r) => r?.text()).catch(() => '');
-  return css ? Object.assign(document.createElement('style'), { id: 'appRestCss', textContent: css }) : null;
+  try { // (without https there is no store)
+    const css = await (await caches.match(new URL(href, document.baseURI).href, { ignoreSearch: true }))?.text();
+    return css ? Object.assign(document.createElement('style'), { id: 'appRestCss', textContent: css }) : null;
+  } catch { return null; }
 }
 
 function ensureAppRest(): Promise<void> {
@@ -284,6 +286,8 @@ if (fastNow) {
   });
 } else {
   if (look13 && innerWidth >= 1000) void loadMapOnly();
+  // (a link opens the search or a trip: their files are asked for with the app's, not after it)
+  if (look13) void load(import.meta.url, () => import('./shell/frame.ts')).then((m) => (m.needsImmediateTrip() ? m.preloadTrip() : undefined)).catch(() => {});
   void loadApp();
 }
 

@@ -1,7 +1,7 @@
 import { rememberWhen } from './search-history.ts';
 import { LAYERS } from './layers.ts';
 import { load } from './lazy.ts';
-import { ensureApp } from './app/app-bridge.ts';
+import { ensureApp, stillHere } from './app/app-bridge.ts';
 import { failed } from './shell/failed.ts';
 import { reloadAction, showToast } from './toast.ts';
 import {
@@ -109,8 +109,9 @@ function open(anchor?: string, sub?: string) {
     ui.isOpen() ? ui.reveal() : (ui.setOpen(true), settingsLayer.open({ h: 'settings' }));
     if (sub) LAYERS.openAddress('#settings/' + sub);
   } else {
+    const here = stillHere();
     void ensureUI().then((u) => {
-      if (!wantOpen) return;
+      if (!wantOpen || !here()) return void (wantOpen = false);
       u.setScrollTo(wantAnchor);
       u.isOpen() ? u.reveal() : (u.setOpen(true), settingsLayer.open({ h: 'settings' }));
       if (sub) LAYERS.openAddress('#settings/' + sub);

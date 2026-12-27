@@ -7,6 +7,7 @@ import type { JourneyDest, JourneyOrigin } from './state.ts';
 import type { SearchField, SearchResult } from './search.ts';
 import type { JourneyQuery } from './trip-ends.ts';
 import type { MapView } from './overlays.ts';
+import { LAYERS } from '../layers.ts';
 import { flagKey } from '../store.ts';
 
 export interface AppActions {
@@ -29,7 +30,7 @@ export interface AppActions {
   set3D(on: boolean): void;
   on3D(fn: () => void): void;
   isAddonOn(id: string): boolean;
-  /** Once the add-ons that are on have started: before that none counts as on. */
+  /** Starts the add-ons that are on, if they have not been: before that none counts as on. */
   addonsStarted(): Promise<void>;
 }
 
@@ -59,10 +60,17 @@ export function registerAppActions(actions: AppActions) {
 
 export const getAppActions = () => appActions;
 
-/** Run an action synchronously if the full app is ready, otherwise load the full app and run it. */
+/** Whether the page is still the one of now, with nothing else opened on it: what was tapped before the app had come is dropped otherwise. */
+export function stillHere(): () => boolean {
+  const { dataset } = document.documentElement, page = dataset.page, top = LAYERS.top();
+  return () => dataset.page === page && [null, 'page', top].includes(LAYERS.top());
+}
+
+/** Run an action synchronously if the full app is ready, otherwise load the full app and run it, if the user has not moved on. */
 export function runApp(fn: (a: AppActions) => void) {
   if (appActions) return fn(appActions);
-  void ensureApp().then(() => { if (appActions) fn(appActions); });
+  const here = stillHere();
+  void ensureApp().then(() => { if (appActions && here()) fn(appActions); });
 }
 
 export function getMapView(): MapView {
@@ -80,7 +88,7 @@ export function in3D(): boolean {
 
 export function set3D(on: boolean): void {
   if (appActions) appActions.set3D(on);
-  else { FLAT_KEY.set(!on); runApp((a) => a.set3D(on)); }
+  else { FLAT_KEY.set(!on); void ensureApp().then(() => appActions?.set3D(on)); }
 }
 
 export function on3D(fn: () => void): void {

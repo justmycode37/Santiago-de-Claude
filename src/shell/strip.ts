@@ -1,7 +1,7 @@
 // The search strip "Where to?" at the foot of the pages, and what it opens: the search (search-page.ts), the timetable (search-trip.ts), and trip (trip.ts), with search13.css.
 import { wrap } from '../app/search-dom.ts';
 import { h, kBtn } from '../app/ui-bits.ts';
-import { ensureApp, getAppActions } from '../app/app-bridge.ts';
+import { ensureApp, getAppActions, stillHere } from '../app/app-bridge.ts';
 import { LAYERS } from '../layers.ts';
 import { load } from '../lazy.ts';
 import { reloadAction, showToast } from '../toast.ts';
@@ -48,9 +48,10 @@ function whenReady(run: () => void) {
   if (pageMod && getAppActions()) return run();
   if (waiting) return;
   waiting = true;
+  const here = stillHere();
   const strip = document.querySelector('.look-strip');
   strip?.setAttribute('aria-busy', 'true');
-  void Promise.all([ensureApp(), ensureSearchTrip()]).then(() => { if (getAppActions()) run(); }, warnFailed).finally(() => {
+  void Promise.all([ensureApp(), ensureSearchTrip()]).then(() => { if (getAppActions() && here()) run(); }, warnFailed).finally(() => {
     waiting = false;
     strip?.removeAttribute('aria-busy');
   });
