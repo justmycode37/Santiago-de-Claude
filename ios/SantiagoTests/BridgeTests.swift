@@ -1887,6 +1887,17 @@ struct BridgeTests {
         if min(left, right) > 5 { for y in stride(from: 8.5, to: 11, by: 0.25) { for side in [-1.0, 1] { #expect(tops(-2.9, y * side).count == 1, "the line is covered at \(y * side)") } } }
     }
 
+    /// Nobody falls off a deck onto another one's slab that lies beside it: no parapet stands between the two, also where the road on that one is further away.
+    @Test func noParapetStandsAtAnothersSlab() throws {
+        let slab = [SIMD3(0.0, 0, 540), SIMD3(60, 0, 540)], other = Self.road([SIMD3(-60, 9, 540), SIMD3(60, 9, 540)], 0, 5, id: 2)
+        let m = try Self.mesh(try Self.index([Piece(way: 3, id: 1, body: 1, line: slab), other], [Body(line: slab, left: 8, right: 8)])) { _ in 510 }
+        let wall = Self.corners(m).filter { $0.v.tone == BridgeMesh.fence }.map(\.p)
+        // (its edges are 6.1 and 11.9 m to the north of the slab's middle, that one's 8 m)
+        func isThere(_ x: ClosedRange<Double>, _ y: Double) -> Bool { wall.contains { x.contains($0.x) && abs($0.y - y) < 0.5 } }
+        #expect(!isThere(3...57, 6.1) && !isThere(3...57, 8))
+        #expect(isThere(-50 ... -1, 6.1) && isThere(-61...61, 11.9) && isThere(0...60, -8))
+    }
+
     /// Beside its road a slab's top lies lower than a deck that goes on from it, whose pavement is as wide there: that comes down to it, and ends in no step; also where the slab climbs from there.
     @Test(arguments: [false, true], [0.0, 0.1]) func aPavementComesDownToTheSlab(isTurned: Bool, climb: Double) throws {
         let far = SIMD3(60, 0, 540 + 60 * climb), near = SIMD3(0.0, 0, 540), line = isTurned ? [far, near] : [near, far], joined: UInt8 = isTurned ? 2 : 1
