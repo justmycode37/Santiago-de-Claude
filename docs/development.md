@@ -512,7 +512,7 @@ checked in, never edited by hand, and `npm run check` fails when one is not what
 | the colours both apps have (accent, page, tile, line, ink, alert …) | the two blocks at the top of `shell.css`; the iPhone's others are its own (`Palette.swift`) |
 | German, French and Italian | `src/i18n/`; the iPhone's catalog takes what it has the same text for (`ios/scripts/build-string-catalog.mjs`, which needs a build of the app, so it is not checked) |
 
-Which journeys are shown and in what order is for the engine to say, alike for every app that asks it to (the website does): [journeys.md](journeys.md).
+Which journeys are shown and in what order is for the engine to say, alike for every app that asks it to (the website and the iPhone app do): [journeys.md](journeys.md).
 
 ## Outside the site
 

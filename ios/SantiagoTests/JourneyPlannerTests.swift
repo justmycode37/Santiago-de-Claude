@@ -165,6 +165,85 @@ final class JourneyPlannerTests: XCTestCase {
         XCTAssertNil(more?.result.later)
     }
 
+    // MARK: The engine's own choice
+
+    private nonisolated static func offer(_ j: Kante_V1_Journey, outsideMs: UInt32 = 0) -> Kante_V1_Offer {
+        .with { o in
+            o.id = j.id
+            o.rides = "h" + j.id
+            o.dep = j.dep
+            o.arr = j.arr
+            o.outsideMs = outsideMs
+        }
+    }
+
+    func testTheEnginesChoiceIsShownAsItIs() async throws {
+        // (a list these rules would not make: "slow" leaves before and arrives after "quick", and "quick" is not the first)
+        var slow = Fx.direct("slow", dep: 0, mins: 90)
+        slow.outside = .with { o in
+            o.secs = 90
+            o.waits = [.with { $0.ride = 0; $0.secs = 90; $0.cover = .roof; $0.refugeS = 30; $0.refuge = true }]
+        }
+        let quick = Fx.direct("quick", dep: 10), walk = Fx.journey("w", [Fx.walk(.direct, dep: Fx.at(0), arr: Fx.at(20))])
+        let answer = Kante_V1_PlanResponse.with { r in
+            r.journeys = [quick, slow]
+            r.walkOnly = walk
+            r.later = "l"
+            r.choice.offers = [Self.offer(slow, outsideMs: 45_000), Self.offer(quick)]
+            r.choice.best = "slow"
+        }
+        let e = Engine { _ in answer }
+        var planner = e.planner
+        planner.chooses = true
+        let found = try await planner.journeys(request(), lessOutside: true, wanted: .init(rides: "gone", core: "g"))
+        let r = try XCTUnwrap(found)
+        XCTAssertEqual(r.list.map(\.id), ["slow", "quick"])
+        XCTAssertEqual(r.best.id, "slow")
+        XCTAssertEqual(r.walk?.id, "w")
+        XCTAssertTrue(r.isSharedMissing)
+        XCTAssertNil(r.earlier)
+        XCTAssertEqual(r.later, "l")
+        XCTAssertEqual(r.list[0].outside?.waits, [OutsideWait(ride: 0, secs: 90, cover: .roof, refugeS: 30, refuge: true)])
+        XCTAssertEqual(r.list[0].outside?.secs, 90)
+        XCTAssertEqual(r.list[0].outside?.cost, 45)
+        let asked = await e.asked
+        XCTAssertEqual(asked.count, 1, "no search of its own on top")
+        XCTAssertTrue(asked[0].choose.lessOutside)
+        XCTAssertEqual(asked[0].choose.wanted.rides, "gone")
+        XCTAssertEqual(asked[0].choose.wanted.core, "g")
+        XCTAssertFalse(r.request.hasChoose)
+
+        let nothing = try await Engine { _ in .with { $0.choice = .init() } }.planner.journeys(request(), lessOutside: false)
+        XCTAssertNil(nothing)
+    }
+
+    func testAPageOfTheEnginesChoice() async throws {
+        let old = trips("old", ["x"], dep: 0), beaten = trips("beaten", ["y"], dep: 5), left = trips("left", ["z"], dep: -40)
+        var again = trips("again", ["x"], dep: 0)
+        again.arr = Fx.at(18)
+        let moved = again, late = trips("late", ["v"], dep: 60)
+        let e = Engine { r in
+            r.page.isEmpty
+                ? .with { $0.journeys = [old, beaten]; $0.later = "p"; $0.choice.offers = [Self.offer(old), Self.offer(beaten)]; $0.choice.best = "old" }
+                : .with { $0.journeys = [moved, late]; $0.choice.offers = [Self.offer(moved), Self.offer(late)]; $0.choice.best = "again"; $0.choice.wanted = "late" }
+        }
+        let found = try await e.planner.journeys(request(), lessOutside: false, wanted: .init(rides: Journey.ridesKey(late)))
+        var first = try XCTUnwrap(found)
+        first.list = JourneyPlanning.keeping(Journey(left), in: first).list
+        let next = try await e.planner.more(first, earlier: false, lessOutside: false), r = try XCTUnwrap(next)
+        XCTAssertEqual(r.result.list.map(\.id), ["left", "again", "late"], "what the engine does not know of stays")
+        XCTAssertEqual(r.result.best.id, "again")
+        XCTAssertEqual(r.result.shared?.id, "late")
+        XCTAssertEqual(r.moved, ["old": "again"])
+        XCTAssertNil(r.result.later)
+        let shown = await e.asked.last?.choose.shown
+        XCTAssertEqual(shown?.offers.map(\.id), ["old", "beaten"], "its choice goes back as it came")
+        XCTAssertEqual(r.result.choice?.offers.map(\.id), ["again", "late"])
+
+        let kept = try await e.planner.more(first, earlier: false, chosen: Journey(beaten), lessOutside: false)
+        XCTAssertEqual(kept?.result.list.map(\.id), ["left", "again", "beaten", "late"], "the one on show too")
+    }
+
     // MARK: On board
 
     private var trip: Kante_V1_Trip {
@@ -197,9 +276,10 @@ final class JourneyPlannerTests: XCTestCase {
 
     func testWhatIsAskedFromOnBoard() {
         let to = JourneyEnd(title: "Z", latitude: 47, longitude: 8, kanteID: "st:z")
-        let r = JourneyPlanning.onboardRequest(trip, nextSeq: 3, to: to, options: .init(), via: pin, now: Date(kante: Fx.at(30)))
+        let r = JourneyPlanning.onboardRequest(trip, lastSeq: 2, nextSeq: 3, to: to, options: .init(), via: pin, now: Date(kante: Fx.at(30)))
         XCTAssertEqual(r.onboard.tripID, "t1")
         XCTAssertEqual(r.onboard.nextSeq, 3)
+        XCTAssertEqual(r.choose.afterSeq, 2)
         XCTAssertEqual(r.to.id, "st:z")
         XCTAssertEqual(r.via.count, 1)
         XCTAssertFalse(JourneyPlanning.onboardRequest(trip, nextSeq: 3, to: to, options: .init(), now: Date(kante: Fx.at(32))).onboard.hasNextSeq, "more than a minute past")

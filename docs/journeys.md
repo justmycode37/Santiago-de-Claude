@@ -65,10 +65,11 @@ when the engine offers it, the one to show first, and the engine's pages for "Ea
 it is the same in every app. A request with `choose` says what the traveller wants (less time outside, a journey to find again, the call
 they are at on board); the answer's `choice` has the list by id, the best and the wanted one, and its `journeys` are only the new ones to
 show. For "Earlier" and "Later" the app sends the last `choice` back as it came, and the new one is of both pages together. An app keeps
-the journeys it has by id and shows them as the choice says, without a rule of its own. The website does so; the native iPhone and Android
-apps still choose by rules of their own until they ask for it too.
+the journeys it has by id and shows them as the choice says, without a rule of its own. The website and the
+iPhone app do so; the native Android app still chooses by rules of its own until it asks for it too.
 
-An engine from before that sends no `choice`. For it `src/choose-here.ts` makes the same one in the page; it goes once the live engine
+An engine from before that sends no `choice`. For it `src/choose-here.ts` makes the same one in the page (the iPhone app has its own older rules
+for that, in `JourneyPlanning.swift`); it goes once the live engine
 says `choose` in `GetMeta`'s features, and with it `outsideOf()`, `pickLessOutside()` and `shelter.js`.
 
 ## What the engine looks for
