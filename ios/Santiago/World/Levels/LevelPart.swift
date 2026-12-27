@@ -20,11 +20,11 @@ final class LevelPart: WorldPart {
     private struct Rim { var made: LevelRim, buffer: any MTLBuffer, indices: Int, count: Int, version: Int }
 
     /// Seconds one level takes to go over into another, and how far all round steps back.
-    static let takes = 0.45, dim = 0.32
+    static let takes = 0.45, dim = 0.5
     /// Bytes a station's levels may have. (Zürich HB, the largest, has 5 MB.)
     static let limit = 12 << 20
 
-    private var solid: (any MTLRenderPipelineState)?, fading: (any MTLRenderPipelineState)?, glass: (any MTLRenderPipelineState)?, soil: (any MTLRenderPipelineState)?
+    private var solid: (any MTLRenderPipelineState)?, fading: (any MTLRenderPipelineState)?, glass: (any MTLRenderPipelineState)?, soil: (any MTLRenderPipelineState)?, edge: (any MTLRenderPipelineState)?
     private weak var world: WorldContext?
     /// The station the map wants, which of its levels, and what is there.
     private var wanted: (scene: LevelScene?, floor: Int?) = (nil, nil)
@@ -38,8 +38,8 @@ final class LevelPart: WorldPart {
     func build(_ gpu: WorldGPU) async throws {
         let l = try await gpu.library(LevelShader.source)
         async let solid = gpu.pipeline(l, "levelVertex", "levelFragment"), fading = gpu.pipeline(l, "levelVertex", "levelFading")
-        async let glass = gpu.pipeline(l, "levelVertex", "levelGlass", blend: .over), soil = gpu.pipeline(l, "soilVertex", "soilFragment")
-        (self.solid, self.fading, self.glass, self.soil) = try await (solid, fading, glass, soil)
+        async let glass = gpu.pipeline(l, "levelVertex", "levelGlass", blend: .over), soil = gpu.pipeline(l, "soilVertex", "soilFragment"), edge = gpu.pipeline(l, "rimVertex", "levelFading")
+        (self.solid, self.fading, self.glass, self.soil, self.edge) = try await (solid, fading, glass, soil, edge)
     }
 
     // MARK: What is wanted
@@ -54,7 +54,7 @@ final class LevelPart: WorldPart {
     func prepare(_ frame: WorldFrame, _ world: WorldContext) -> Bool {
         self.world = world
         triangles = 0
-        world.cut = nil
+        (world.cut, world.levelSight) = (nil, nil)
         change(world)
         world.opening = standing?.opening
         guard let s = standing else { return false }
@@ -69,6 +69,7 @@ final class LevelPart: WorldPart {
         cut.dim = Self.dim * depth * depth * (3 - 2 * depth)
         world.cut = cut
         world.cutBox = cut.box(frame)
+        world.levelSight = now.map { LevelSight(scene: s.scene, floor: $0, eye: frame.eyePlace) }
         for (n, _) in drawn { triangles += f[n].solid.count / 3 }
         world.triangles += triangles
         world.calls += drawn.count * 3 + 2
@@ -115,11 +116,11 @@ final class LevelPart: WorldPart {
         m.indices.withUnsafeBytes { if let b = $0.baseAddress { (to.at + indices).copyMemory(from: b, byteCount: $0.count) } }
     }
 
-    /// First an empty one, then the outline of each level, then where those under the street have no ground.
+    /// First an empty one, then the outline of each level, then where those under the street have no ground, then how far it is on each to the next thing that stands there.
     private static func mask(_ m: LevelMesh, _ device: any MTLDevice) -> (any MTLTexture)? {
         guard let f = m.floors.first?.field else { return nil }
         let d = MTLTextureDescriptor()
-        let all = [[UInt8](repeating: 0, count: f.width * f.height)] + m.floors.map(\.field.bytes) + m.floors.compactMap { $0.room?.bytes }
+        let all = [[UInt8](repeating: 0, count: f.width * f.height)] + m.floors.map(\.field.bytes) + m.floors.compactMap { $0.room?.bytes } + m.floors.map(\.near.bytes)
         (d.textureType, d.pixelFormat, d.width, d.height, d.arrayLength, d.usage) = (.type2DArray, .r8Unorm, f.width, f.height, all.count, .shaderRead)
         guard let t = device.makeTexture(descriptor: d) else { return nil }
         t.label = "World levels"
@@ -146,7 +147,7 @@ final class LevelPart: WorldPart {
     /// - Returns: nil: the one there was is as good
     @concurrent nonisolated private static func rim(_ s: LevelScene, _ floor: Int, _ land: WorldHeights, _ old: LevelRim?) async -> LevelRim? {
         let f = s.mesh.floors[floor]
-        if let old, !old.isOff(f, frame: s.frame, land: { land($0) }) { return nil }
+        if let old, !old.isOff(frame: s.frame, land: { land($0) }) { return nil }
         return LevelRim(f, frame: s.frame, sea: s.sea, land: { land($0) })
     }
 
@@ -176,16 +177,12 @@ final class LevelPart: WorldPart {
     }
 
     func encode(_ pass: WorldPass, _ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext) {
-        guard let s = standing, world.cut != nil, let solid, let fading, let glass, let soil else { return }
+        guard let s = standing, world.cut != nil, let solid, let fading, let glass, let soil, let edge else { return }
         let floors = s.scene.mesh.floors
-        func place(_ back: Float) -> WorldPlace {
-            var p = frame.place(s.scene.frame, height: s.scene.sea)
-            (p.b, p.c) = (Float(LevelMesh.step), back)
-            return p
-        }
-        func bind(_ how: (shown: Float, back: Float), _ room: Int32 = 0) {
-            var p = place(how.back), shown = how.shown, room = room
-            e.setFragmentBytes(&room, length: 4, index: 3)
+        func bind(_ n: Int, _ how: (shown: Float, back: Float), upTo top: Double? = nil) {
+            var p = frame.place(s.scene.frame, height: s.scene.sea), shown = how.shown, near = how.back == 0 ? Self.near(floors, n) : 0
+            (p.a, p.b, p.c) = (Float(top ?? floors[n].z), Float(LevelMesh.step), how.back)
+            e.setFragmentBytes(&near, length: 4, index: 3)
             e.setVertexBytes(&p, length: MemoryLayout<WorldPlace>.stride, index: 2)
             e.setFragmentBytes(&shown, length: 4, index: 2)
         }
@@ -193,37 +190,39 @@ final class LevelPart: WorldPart {
         case .solid where share == 1, .fading where share < 1:
             e.setRenderPipelineState(share == 1 ? solid : fading)
             for (n, how) in drawn {
-                bind(how, how.back == 0 ? Self.room(floors, n) : 0)
+                bind(n, how)
                 e.setVertexBuffer(s.slice.buffer, offset: s.slice.offset, index: 3)
                 e.drawIndexedPrimitives(type: .triangle, indexCount: floors[n].solid.count, indexType: .uint32, indexBuffer: s.slice.buffer, indexBufferOffset: s.slice.offset + s.indices + floors[n].solid.lowerBound * 4)
             }
-            if share < 1 { cuts(e, s) { bind($0) }; ground(e, frame, s, soil) }
+            if share < 1 { e.setRenderPipelineState(edge); cuts(e, s) { bind($0, $1, upTo: floors[$0].top) }; ground(e, frame, s, soil) }
         case .fading:
-            e.setRenderPipelineState(fading)
-            cuts(e, s) { bind($0) }
+            e.setRenderPipelineState(edge)
+            cuts(e, s) { bind($0, $1, upTo: floors[$0].top) }
             ground(e, frame, s, soil)
         case .glass:
             e.setRenderPipelineState(glass)
             e.setVertexBuffer(s.slice.buffer, offset: s.slice.offset, index: 3)
             for (n, how) in drawn where how.back == 0 && !floors[n].glass.isEmpty {
-                bind(how)
+                bind(n, how)
                 e.drawIndexedPrimitives(type: .triangle, indexCount: floors[n].glass.count, indexType: .uint32, indexBuffer: s.slice.buffer, indexBufferOffset: s.slice.offset + s.indices + floors[n].glass.lowerBound * 4)
             }
         default: break
         }
     }
 
-    private func cuts(_ e: any MTLRenderCommandEncoder, _ s: Standing, _ bind: ((shown: Float, back: Float)) -> Void) {
+    private func cuts(_ e: any MTLRenderCommandEncoder, _ s: Standing, _ bind: (Int, (shown: Float, back: Float)) -> Void) {
         for (n, how) in drawn where how.back == 0 {
             guard let r = s.rims[n], r.count > 0 else { continue }
-            bind(how)
+            bind(n, how)
             e.setVertexBuffer(r.buffer, offset: 0, index: 3)
-            e.drawIndexedPrimitives(type: .triangle, indexCount: r.count, indexType: .uint32, indexBuffer: r.buffer, indexBufferOffset: r.indices)
+            e.drawIndexedPrimitives(type: .triangle, indexCount: r.count, indexType: .uint32, indexBuffer: r.buffer, indexBufferOffset: r.indices, instanceCount: 2)
         }
     }
 
     /// Which picture of the mask says where a level has no ground beside its floor; 0: it has none anywhere.
     private static func room(_ floors: [LevelMesh.Floor], _ n: Int) -> Int32 { floors[n].room == nil ? 0 : Int32(1 + floors.count + floors[..<n].filter { $0.room != nil }.count) }
+
+    private static func near(_ floors: [LevelMesh.Floor], _ n: Int) -> Int32 { Int32(1 + floors.count + floors.filter { $0.room != nil }.count + n) }
 
     /// The ground: of the level that is looked at what goes on beside its floor, cut open at its `top`, as far as its outline goes; and under the lowest floor one may look down to, so that there is one everywhere.
     private func ground(_ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ s: Standing, _ pipeline: any MTLRenderPipelineState) {

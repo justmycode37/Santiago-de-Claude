@@ -270,8 +270,7 @@ final class WorldMap: MapWorld {
     var landVersion: Int { renderer.context.ground?.version ?? 0 }
     var standVersion: Int { landVersion &* 1024 &+ (renderer.context.rails?.railsVersion ?? 0) &* 2 &+ (renderer.context.decks == nil ? 0 : 1) &+ CablewayRopes.shared.version &* 512 }
     var eye: (place: CLLocationCoordinate2D, height: Double)? {
-        guard renderer.blend > 0, let f = renderer.frame, f.rise > 0.01 else { return nil }
-        return (f.anchor.place(SIMD2(f.eye.x, f.eye.y)), f.shift + f.eye.z / f.rise)
+        renderer.blend > 0 ? renderer.frame?.eyePlace : nil
     }
     func up(_ sea: Double) -> Double { renderer.blend > 0 ? renderer.frame?.up(sea) ?? 0 : 0 }
 

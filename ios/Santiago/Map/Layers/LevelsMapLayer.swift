@@ -124,7 +124,8 @@ final class LevelsMapLayer: MapLayer {
         let st = t.steps[i], day = st.t0.map { SwissTime.date(Date(timeIntervalSince1970: $0)) }
         if st.isFoot {
             guard let p = st.parts, let span = span(of: p.coordinates, in: s) else { return nil }
-            return Here(step: i, way: LevelWay(p.coordinates, levels: p.levels), span: span, isFollowed: isFollowed, day: day)
+            let own = p.coordinates.indices.map { n in (p.levels.indices.contains(n) ? p.levels[n] : nil).map { s.level(numbered: $0, at: p.coordinates[n]) } }
+            return Here(step: i, way: LevelWay(p.coordinates, levels: own), span: span, isFollowed: isFollowed, day: day)
         }
         // (on the platform, before it comes; on the train there is nothing to look at but the way)
         guard st.kind == .ride, !isAboard, let n = st.ride, let c = Optional(t.rides[n].from), Station3DCatalog.modelKey(for: c.uic) == key,
@@ -207,19 +208,27 @@ final class LevelsMapLayer: MapLayer {
         let f = s.mesh.floors[floor], up = s.sea + f.z
         var out: [MapMarker] = []
         for (n, sign) in s.signs.enumerated() where sign.floor == floor {
-            var m = MapMarker(id: "level\(n)", coordinate: sign.place, icon: .stopDot(5))
+            var m = MapMarker(id: "level\(n)", coordinate: sign.place, icon: .nothing)
             m.height = up + 0.3
             m.band = .places
+            func says(_ size: CGFloat, _ weight: UIFont.Weight, importance: Double, from zoom: Double, sides: [MapNameStyle.Side] = [.below, .above]) {
+                m.name = sign.text
+                m.nameStyle = MapNameStyle(size: size, weight: weight, maxWidth: 120, lines: 2, sides: sides)
+                m.importance = importance
+                m.zooms = ZoomSpan(from: zoom)
+            }
             switch sign.kind {
             case .platform:
                 m.icon = .edge(sign.text, radius: 10)
                 m.order = 0.9
                 m.zooms = ZoomSpan(from: 16.2)
-            case .shop, .exit:
-                m.name = sign.text
-                m.nameStyle = MapNameStyle(size: sign.kind == .exit ? 12 : 11, weight: sign.kind == .exit ? .semibold : .medium, maxWidth: 110, lines: 2, sides: [.right, .left, .below, .above])
-                m.importance = sign.kind == .exit ? 1 : 3
-                m.zooms = ZoomSpan(from: sign.kind == .exit ? 16.4 : 17.6)
+            case .sector: says(11, .medium, importance: 4, from: 17.8)
+            case .passage: says(13, .semibold, importance: 0, from: 16.2)
+            case .exit, .up:
+                m.icon = .place(symbol: sign.kind == .up ? "arrow.up" : "door.left.hand.open", size: 18)
+                m.order = 0.6
+                says(12, .semibold, importance: 1, from: 16.8, sides: [.right, .left, .below, .above])
+            case .shop: says(11, .medium, importance: 3, from: 17.6)
             case .toilets, .lockers, .info, .meeting, .tickets:
                 m.icon = .place(symbol: Self.symbol(sign.kind), size: 18)
                 m.zooms = ZoomSpan(from: sign.kind == .tickets ? 18.6 : 17.4)

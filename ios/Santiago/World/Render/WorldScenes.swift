@@ -167,16 +167,15 @@ enum WorldScenes {
         let words = at.split(separator: ",").dropFirst(5).map(String.init)
         guard let key = words.first else { return }
         await show(app, at, style)
-        guard let model = try? await Station3DLoader.shared.model(key), let solid = try? await Station3DLoader.shared.solid(key) else { NSLog("NO MODEL"); return }
-        while renderer(app).map({ $0.blend < 1 }) ?? true { try? await Task.sleep(for: .milliseconds(100)) }
-        guard let r = renderer(app), let heights = r.context.ground?.heights else { return }
-        let began = CACurrentMediaTime()
-        guard let scene = await Task.detached(operation: { LevelScene(model, solid, stations: .bundled(), land: { heights($0) }) }).value else { NSLog("NO LEVELS"); return }
+        // (by the button's own way: what it does is seen, and the signs of the level are there)
+        let levels = app.map.levels, began = CACurrentMediaTime()
+        while levels.scene?.key != key, CACurrentMediaTime() - began < 60 { try? await Task.sleep(for: .milliseconds(100)) }
+        guard let scene = levels.scene else { NSLog("NO LEVELS"); return }
         let m = scene.mesh
-        NSLog("LEVELS of %@: %.0f ms, street at %.2f m, %d KB, field %d x %d; %@", key, (CACurrentMediaTime() - began) * 1000, scene.sea, m.bytes / 1024, m.floors[0].field.width, m.floors[0].field.height, m.floors.map { "\($0.id): \($0.solid.count / 3) triangles, soil \($0.soil), under \($0.under)" }.joined(separator: "; "))
-        let some = words.dropFirst().map { w in Double(w).flatMap { id in scene.levels.firstIndex { $0.id == id } } }, wait = words.count > 2 ? Double(words.last!) ?? 4 : 0
+        NSLog("LEVELS of %@: there after %.0f ms, street at %.2f m, %d KB, field %d x %d; %@", key, (CACurrentMediaTime() - began) * 1000, scene.sea, m.bytes / 1024, m.floors[0].field.width, m.floors[0].field.height, m.floors.map { "\($0.id): \($0.solid.count / 3)" }.joined(separator: ", "))
+        let some = words.dropFirst().map { Double($0) }, wait = words.count > 2 ? Double(words.last!) ?? 4 : 0
         for f in words.count > 2 ? Array(some.dropLast()) : Array(some) {
-            app.map.hostView().world?.look(into: scene, floor: f)
+            levels.choose(f)
             try? await Task.sleep(for: .seconds(wait))
         }
     }

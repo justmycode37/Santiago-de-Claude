@@ -127,6 +127,8 @@ final class WorldContext {
     /// A level of a station is looked at, or one was a moment ago: what is left out for it (`LevelPart`, before all others), and the box of that, metres round the anchor.
     var cut: WorldCut? { didSet { if cut == nil { cutBox = nil } } }
     var cutBox: WorldCutBox?
+    /// What is seen of the things on the map while one does, of its names and signs too.
+    var levelSight: LevelSight?
     /// The station that stands ready for it.
     var opening: WorldOpening?
 

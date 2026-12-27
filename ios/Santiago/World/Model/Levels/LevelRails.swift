@@ -47,6 +47,12 @@ nonisolated struct LevelSight {
         return scene.rails.rail(at: p, sea: sea).map { $0.floor == floor } ?? (abs(sea - up) < 1.5)
     }
 
+    /// Whether what stands on the land there has to go: the land is open there, or it is between the eye and the level.
+    func hides(_ c: CLLocationCoordinate2D, land: Double) -> Bool {
+        let p = scene.frame.metres(c)
+        return scene.mesh.floors[floor].field.contains(p) || stands(before: p, land)
+    }
+
     /// Whether it is between the eye and the level: a tram on the street before a pit (`cutAway` in the shaders).
     private func stands(before p: SIMD2<Double>, _ sea: Double) -> Bool {
         let f = scene.mesh.floors[floor], top = scene.sea + f.top

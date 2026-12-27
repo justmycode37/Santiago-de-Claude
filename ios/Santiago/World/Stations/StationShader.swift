@@ -156,12 +156,14 @@ enum StationShader {
         if (h > -0.5) discard_fragment();
         float2 q = in.p.xy * min(1.0, h / min(in.p.z, h)), d = q - (m.middle * place.scale + place.offset.xy);
         float2 a = abs(float2(dot(d, m.along), dot(d, float2(-m.along.y, m.along.x)))) / place.scale;
-        if (a.x > m.size.x || a.y > m.size.y || dithered(in.at, abs(shown))) discard_fragment();
-        Out o = { in.at, in.p, in.n, float2(0, 3200), in.shade, 1, in.tone, 0 };
+        // (round a level that is open all is calm: no pattern, but paler)
+        bool isCalm = w.cutAt.z > 0;
+        if (a.x > m.size.x || a.y > m.size.y || dithered(in.at, isCalm ? step(0.02, abs(shown)) : abs(shown))) discard_fragment();
+        Out o = { in.at, in.p, mix(in.n, float3(0, 0, 1), isCalm ? smoothstep(0.05, 0.16, length(in.p) / w.focal) : 0.0), float2(0, 3200), in.shade, 1, in.tone, 0 };
         float3 c = stationColour(o, w, g, pages, sight, false);
         // darker the deeper it is
         float deep = max(0.0, (h - in.p.z) / max(place.rise, 0.05));
-        return float4(c * mix(0.42, 1.0, exp(-deep / 3.2)), 1);
+        return float4(mix(w.haze.rgb, c * mix(0.42, 1.0, exp(-deep / 3.2)), isCalm ? smoothstep(0, 1, abs(shown)) : 1.0), 1);
     }
 
     // Letters: from their picture, as sharp as it has them.

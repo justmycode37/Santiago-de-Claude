@@ -22,6 +22,9 @@ nonisolated struct LevelField: Sendable {
     private init(like o: LevelField, _ metres: [Float]) {
         self = o
         bytes = metres.map { UInt8(min(255, max(0, ($0 / Self.reach * 127 + 128).rounded()))) }
+        // (whatever is asked for, it ends within the grid: its edge is always closed)
+        for i in 0..<width { (bytes[i], bytes[bytes.count - 1 - i]) = (0, 0) }
+        for j in 0..<height { (bytes[j * width], bytes[(j + 1) * width - 1]) = (0, 0) }
     }
 
     /// From its first cell's outer corner to its last one's.
@@ -65,7 +68,7 @@ nonisolated struct LevelField: Sendable {
             for h in hulls { f.fill([h], &isIn) }
         }
         let big = hulls.filter { size($0) >= least }
-        return exact((big.isEmpty ? hulls : big).map { [$0] }, grown: margin, like: f)
+        return LevelField(like: f, measured((big.isEmpty ? hulls : big).map { [$0] }, ways: [], grown: margin, soft: 14, like: f))
     }
 
     /// The place round floors on the street and over it: as they are, and with what they shut in.
@@ -136,9 +139,20 @@ nonisolated struct LevelField: Sendable {
         }
         return LevelField(like: o, m)
     }
-    private static func measured(_ shapes: [[Ring]], ways: [Way], grown: Double, like o: LevelField) -> [Float] {
-        let room = Double(reach) + max(0, grown) + o.cell
-        var metres = [Float](repeating: -reach, count: o.bytes.count)
+    /// How far each place is from these things, and from the edge of the rooms they stand in.
+    static func beside(_ shapes: [[Ring]], ways: [Way], in rooms: LevelField?, like o: LevelField) -> LevelField {
+        var m = measured(shapes, ways: ways, grown: 0, like: o)
+        for k in m.indices { m[k] = min(-m[k], rooms?.metres(k) ?? .infinity) }
+        return LevelField(like: o, m)
+    }
+    /// - Parameter soft: metres over which two shapes grow together: one goes over into the other in a bow, without a corner and without a crack between them
+    private static func measured(_ shapes: [[Ring]], ways: [Way], grown: Double, soft: Double = 0, like o: LevelField) -> [Float] {
+        let room = Double(reach) + max(0, grown) + o.cell + soft
+        var metres = [Float](repeating: -reach - Float(soft), count: o.bytes.count)
+        func join(_ n: Int, _ v: Float) {
+            let a = metres[n], h = soft > 0 ? max(0, Float(soft) - abs(a - v)) : 0
+            metres[n] = max(a, v) + (soft > 0 ? h * h / Float(4 * soft) : 0)
+        }
         /// The places within `room` of a line, and how far they are from it.
         func near(_ a: SIMD2<Double>, _ b: SIMD2<Double>, _ each: (Int, Double) -> Void) {
             let p = (simd_min(a, b) - room - o.low) / o.cell, q = (simd_max(a, b) + room - o.low) / o.cell
@@ -155,8 +169,8 @@ nonisolated struct LevelField: Sendable {
             var inside: [ClosedRange<Int>] = []
             o.rows(of: s) { inside.append($0); for k in $0 { isIn[k] = true } }
             for r in s { for k in r.indices { near(r[k], r[(k + 1) % r.count]) { n, d in if away[n] == .infinity { touched.append(n) }; away[n] = min(away[n], Float(d)) } } }
-            for r in inside { for n in r { metres[n] = max(metres[n], away[n] == .infinity ? reach * 2 : away[n].squareRoot() + Float(grown)) } }
-            for n in touched { if !isIn[n] { metres[n] = max(metres[n], Float(grown) - away[n].squareRoot()) }; away[n] = .infinity }
+            for r in inside { for n in r { join(n, away[n] == .infinity ? reach * 2 + Float(grown) : away[n].squareRoot() + Float(grown)) } }
+            for n in touched { if !isIn[n] { join(n, Float(grown) - away[n].squareRoot()) }; away[n] = .infinity }
             touched.removeAll(keepingCapacity: true)
             for r in inside { for n in r { isIn[n] = false } }
         }
@@ -257,6 +271,34 @@ nonisolated struct LevelField: Sendable {
             }
             for (a, b) in zip(leaves, enters.count == 2 && isIn[0] ? [enters[1], enters[0]] : enters) where simd_distance(a, b) > 1e-6 { out.append((a, b, inwards(a), inwards(b))) }
         } }
+        return out
+    }
+
+    /// The same as whole lines, each closed, a point every metre or so, with the way inwards at each: evened over its neighbours, so that a wall along it is one, not many.
+    func rings() -> [(points: [SIMD2<Double>], inwards: [SIMD2<Double>])] {
+        var next: [SIMD2<Int64>: Int] = [:], out: [(points: [SIMD2<Double>], inwards: [SIMD2<Double>])] = []
+        let all = edge()
+        // (two pieces meet to a hair's breadth)
+        func key(_ p: SIMD2<Double>) -> SIMD2<Int64> { SIMD2<Int64>((p * 1000).rounded(.toNearestOrEven)) }
+        for (n, e) in all.enumerated() { next[key(e.a)] = n }
+        var isUsed = [Bool](repeating: false, count: all.count)
+        for first in all.indices where !isUsed[first] {
+            var points: [SIMD2<Double>] = [], inwards: [SIMD2<Double>] = [], n = first
+            while !isUsed[n] {
+                isUsed[n] = true
+                let e = all[n]
+                if points.last.map({ simd_distance($0, e.a) > cell * 0.7 }) ?? true { points.append(e.a); inwards.append(SIMD2<Double>(e.na)) }
+                let k = key(e.b)
+                guard let m = next[k] ?? next[k &+ SIMD2(1, 0)] ?? next[k &- SIMD2(1, 0)] ?? next[k &+ SIMD2(0, 1)] ?? next[k &- SIMD2(0, 1)] else { break }
+                n = m
+            }
+            guard points.count > 5 else { continue }
+            let c = points.count, even = inwards.indices.map { i in
+                let v = (-2...2).reduce(SIMD2<Double>.zero) { $0 + inwards[(i + $1 + c) % c] }, l = simd_length(v)
+                return l > 1e-6 ? v / l : inwards[i]
+            }
+            out.append((points, even))
+        }
         return out
     }
 }
