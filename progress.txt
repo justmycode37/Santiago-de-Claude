@@ -180,3 +180,10 @@ System-wide memory free percentage: 85%
 451320  52.0 /Applications/Xcode_26.6.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swift-frontend
 401860  66.6 /Applications/Xcode_26.6.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swift-frontend
 280840  49.2 /Applications/Xcode_26.6.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swift-frontend
+== 01:07:42 WorldLoadTests
+total = 0.00M  used = 0.00M  free = 0.00M  (encrypted)
+{ 8.22 9.73 14.28 }
+System-wide memory free percentage: 85%
+663012  81.7 /Applications/Xcode_26.6.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swift-frontend
+461812  89.8 /Applications/Xcode_26.6.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swift-frontend
+426484  87.9 /Applications/Xcode_26.6.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swift-frontend
