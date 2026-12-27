@@ -13,6 +13,9 @@ LOWEST, SHORTEST, WATERSIDE, LANDSIDE = 0.45, 4.0, 6.0, 4.5
 # Metres: a bridge's end more than that below a wall's head goes through it; and how wide a wall's face is in the app (`LandCut.ramp`).
 PASS, RAMP = 0.4, 0.25
 
+# Metres: the land so far before a tunnel's wall or a gallery's edge is set right for those (`LandCut.Foot`), and is not the quay's.
+FOOT = 3.5
+
 # Metres along the shore: what is much higher than its wall and shorter than that is not of it.
 PLATE = 8
 
@@ -77,10 +80,10 @@ def groups(on):
     return list(zip(e[::2], e[1::2]))
 
 
-def walls(land, wet, s, go, told=None, ends=None):
+def walls(land, wet, s, go, told=None, ends=None, tunnels=None):
     """Runs along one line: which stations, how high the water is there, how high the land right behind the edge, and how far land and water have to be put right.
     `land`: heights for each station (rows) at `AWAY`; `wet`: whether that place is painted as water; `go`: the way to the land there.
-    `ends`: of bridges (`beside`)."""
+    `ends`: of bridges (`beside`); `tunnels`: how far behind the line one stands (`before`)."""
     n, step = len(land), s[1] - s[0]
     many = lambda m: max(1, int(round(m / step)))
     # How far it is over the water, or over the land, to the other shore.
@@ -164,6 +167,9 @@ def walls(land, wet, s, go, told=None, ends=None):
         isWall[i[deck < top - PASS]] = False
         i = i[deck > top + PASS]
         reach[i] = np.minimum(reach[i], max(0.5, away - 1))
+    if tunnels is not None:
+        isWall[tunnels < FOOT + 0.5] = False
+        reach = np.minimum(reach, np.maximum(0.5, tunnels - FOOT))
     # A few metres that are much higher than the wall beside them (a house's corner, a bridge's earth) would be a plate that stands alone.
     for a, b in groups(isWall & ok):
         broad = opened(high[a:b], many(PLATE))
@@ -206,9 +212,20 @@ def beside(p, go, ends):
     return out
 
 
-def along(line, land, wet, ends=()):
+def before(p, go, tunnels):
+    """How far behind the line the walls and edges of tunnels and galleries are, at each station; infinitely far: nowhere. `tunnels`: places on them in LV95, a metre from each other or less."""
+    out = np.full(len(p), np.inf)
+    for t in tunnels:
+        e = t - p
+        away = (e * go).sum(1)
+        i = (np.abs(e[:, 0] * go[:, 1] - e[:, 1] * go[:, 0]) < 1) & (away > -WATERSIDE)
+        out[i] = np.minimum(out[i], away[i])
+    return out
+
+
+def along(line, land, wet, ends=(), tunnels=()):
     """The walls of one shore, each as a line of its own: places in LV95, and for each the water's level, how high the wall is, and how far land and water are put right.
-    `land`, `wet`: ask how high the land is at places, and whether they are painted as water; `ends`: of the bridges near it. And what the stations saw, for the count."""
+    `land`, `wet`: ask how high the land is at places, and whether they are painted as water; `ends`: of the bridges near it; `tunnels`: places on tunnels' walls near it. And what the stations saw, for the count."""
     p, go, s, isRing = stations(line)
     q = (p[:, None] + go[:, None] * AWAY[None, :, None]).reshape(-1, 2)
     h, w = land(q).reshape(len(p), -1), wet(q).reshape(len(p), -1)
@@ -223,7 +240,7 @@ def along(line, land, wet, ends=()):
     told = {}
     out, d = [], np.hypot(*np.diff(line, axis=0).T)
     at = np.concatenate([[0], np.cumsum(d)])
-    for r in walls(h, w, s, go, told, beside(p, go, ends)):
+    for r in walls(h, w, s, go, told, beside(p, go, ends), before(p, go, tunnels)):
         i = np.arange(r["a"], r["b"])
         isClosed = isRing and r["a"] == 0 and r["b"] == len(s)
         from_, to = s[i[0]] + s[turn], s[i[-1]] + s[turn]

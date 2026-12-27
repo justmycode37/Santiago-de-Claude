@@ -17,12 +17,12 @@ from scipy.spatial import cKDTree
 from shapely import contains_xy, prepare
 from shapely.geometry import LineString, Polygon, box
 from shapely.ops import unary_union
-import bridge_file, shore_file, shore_lines, shore_walls, swiss_mesh
+import bridge_file, shore_file, shore_lines, shore_walls, swiss_mesh, tunnel_file
 from swiss_land import degrees, metres
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 OUT = ROOT / "ios/Santiago/Resources/Data/Map/shores.bin"
-BRIDGES = OUT.with_name("bridges.bin")
+BRIDGES, TUNNELS = OUT.with_name("bridges.bin"), OUT.with_name("tunnels.bin")
 COUNTRY = (5.94, 45.81, 10.50, 47.82)
 # The level of the overview, and of the land that is measured: a finer one has the same quays.
 ROUGH, FINE = 11, 17
@@ -124,7 +124,7 @@ def inside(areas, q):
 def wet(q): return inside(waters, q)
 
 
-ends = []
+ends, mouths = [], []
 
 
 def bridges():
@@ -136,11 +136,32 @@ def bridges():
     return out, cKDTree(out[:, :2])
 
 
+def tunnels():
+    """Where the walls of the app's tunnels and the edges of its galleries stand: places in LV95, half a metre from each other; and a tree to find them."""
+    c, _ = tunnel_file.read(TUNNELS.read_bytes())
+    turn, many, wings = np.radians(c["turn"] / 100), c["roofMany"] >> 3, c["parts"] & 3
+    right, front, of = np.column_stack([np.cos(turn), np.sin(turn)]), np.arange(len(turn)), np.repeat(np.arange(len(many)), many)
+    w, q = c["wingAt"].reshape(-1, 4) / 100, tunnel_file.summed(c["cornerAt"].reshape(-1, 4) / 100, many)
+    on = np.flatnonzero(of[1:] == of[:-1])
+    sides = [(front, -right * c["left"][:, None] / 100, right * c["right"][:, None] / 100), (np.repeat(front, wings), w[:, :2], w[:, 2:])]
+    roofs = [(of[on], q[on, k:k + 2], q[on + 1, k:k + 2]) for k in (0, 2)]
+    out = []
+    for lon, lat, some in (("lon", "lat", sides), ("rooflon", "rooflat", roofs)):
+        at = np.column_stack(metres(c[lon] / 4e6, c[lat] / 4e6))
+        for i, a, b in some:
+            n = np.maximum(1, np.ceil(np.hypot(*(b - a).T) * 2)).astype(int)
+            k = np.repeat(np.arange(len(i)), n + 1)
+            t = (np.arange(len(k)) - np.repeat(np.cumsum(n + 1) - n - 1, n + 1)) / n[k]
+            out.append(at[i[k]] + a[k] + (b - a)[k] * t[:, None])
+    out = np.concatenate(out)
+    return out, cKDTree(out)
+
+
 def walls(line):
-    if not ends: ends.append(bridges())
-    all_, tree = ends[0]
-    near = sorted({i for k in tree.query_ball_point(shore_walls.stations(line, 5.0)[0], 12) for i in k})
-    found, told = shore_walls.along(line, lambda q: swiss_mesh.heights(q, FINE, 1), wet, all_[near])
+    if not ends: ends.append(bridges()); mouths.append(tunnels())
+    places = shore_walls.stations(line, 5.0)[0]
+    near, by = (all_[sorted({i for k in tree.query_ball_point(places, 12) for i in k})] for all_, tree in (ends[0], mouths[0]))
+    found, told = shore_walls.along(line, lambda q: swiss_mesh.heights(q, FINE, 1), wet, near, by)
     for w in found: w["wood"] = float(inside(woods, w.pop("behind")).mean())
     # For the count: how high the water is painted up the land today, and how wide a dry strip lies before it.
     up, z = told["up"], shore_walls.ZERO
