@@ -1,9 +1,11 @@
 export type LoadFailure = 'offline' | 'updated' | 'stuck';
 export class LoadError extends Error {
   failure: LoadFailure;
-  constructor(message: string, failure: LoadFailure) {
+  files?: string[];
+  constructor(message: string, failure: LoadFailure, files?: string[]) {
     super(message);
     this.failure = failure;
+    if (files) this.files = files;
   }
 }
 export const reloadNote = (e: unknown, action: string): string | null =>
@@ -16,7 +18,15 @@ type DocLike = {
 const doc = (globalThis as { document?: DocLike }).document;
 if (doc) {
   const at = (file: string) => new URL(file, doc.baseURI).href, data = doc.getElementById('bundle-files');
-  if (data) for (const [file, imports] of Object.entries(JSON.parse(data.textContent!) as Record<string, string[]>)) graph.set(at(file), imports.map(at));
+  if (data) {
+    const raw = JSON.parse(data.textContent!) as { f?: string[]; e?: number[][] } | Record<string, string[]>;
+    if (Array.isArray(raw.f) && Array.isArray(raw.e)) {
+      const urls = (raw.f as string[]).map(at);
+      for (const [node, ...deps] of raw.e as number[][]) graph.set(urls[node], deps.map((i) => urls[i]));
+    } else {
+      for (const [file, imports] of Object.entries(raw as Record<string, string[]>)) graph.set(at(file), imports.map(at));
+    }
+  }
   for (const el of doc.querySelectorAll('link[rel="modulepreload"], script[type="module"][src]')) loaded.add(at(el.getAttribute('href') || el.getAttribute('src')!));
 }
 function filesOf(url: string): string[] {
@@ -28,7 +38,7 @@ const statusOf = (f: string, r: Response) => (r.ok && /\.m?js$/.test(new URL(f).
 async function check(files: string[], fresh: boolean): Promise<void> {
   const ans = await Promise.all(files.map((f) => fetch(f, fresh ? { cache: 'no-store' } : {}).then((r) => statusOf(f, r), () => 0)));
   const bad = files.filter((_, i) => ans[i] < 200 || ans[i] > 299);
-  if (bad.length) throw new LoadError('Could not load ' + bad.join(', '), ans.some((s) => s === 404 || s === 410) ? 'updated' : 'offline');
+  if (bad.length) throw new LoadError('Could not load ' + bad.join(', '), ans.some((s) => s === 404 || s === 410) ? 'updated' : 'offline', bad);
 }
 export function load<T>(base: string, part: () => Promise<T>): Promise<T> {
   if (!/^https?:/.test(base)) return part();
@@ -45,8 +55,8 @@ export function load<T>(base: string, part: () => Promise<T>): Promise<T> {
         return mod;
       } catch {
         stuck.add(url);
-        await check(files, true);
-        throw new LoadError('Could not load ' + url, 'stuck');
+        await check(filesOf(url), true);
+        throw new LoadError('Could not load ' + url, 'stuck', [url]);
       }
     })();
     parts.set(url, p);

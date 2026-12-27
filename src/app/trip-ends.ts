@@ -150,12 +150,19 @@ export function setFollowing(onFlag: boolean) {
   layoutTop();
   if (has('journey-mode')) placeSheet(!onFlag && sheetDetent === 'full' && overSearch() ? 'mid' : sheetDetent, true);
 }
+let lastTopUi = -1;
 export function topUiBottom() {
   if (has('home-open') && !has('searching') && !has('plan-open')) return 0;
   const bot = (el: HTMLElement | null, off = 0) => (el?.offsetHeight ? off + el.offsetTop + el.offsetHeight : 0);
   return Math.max(bot(form, wrap.offsetTop), bot(jPillEl), bot(has('vehicle-following') && !has('following') ? document.querySelector<HTMLElement>('.follow-card') : null));
 }
-export const layoutTop = () => root.style.setProperty('--top-ui', `${topUiBottom()}px`);
+export const layoutTop = () => {
+  const px = topUiBottom();
+  if (px !== lastTopUi) {
+    lastTopUi = px;
+    root.style.setProperty('--top-ui', `${px}px`);
+  }
+};
 const refuseSame = (f: TripField): false => (haltSearch(true, true), setField(f, pointOf(f)?.title || ''), showToast("Start and destination can't be the same"), false);
 const syncStartPoint = (r: JourneyDest | null) => ((searchState.tripStart = r), setField('from', r ? r.title : ''), setMarker(startMarker, r));
 const finishEnd = (closeB: boolean) => (closeSearch(), closeB && closeBoard(), setPlanOpen(true), setFollowing(false));

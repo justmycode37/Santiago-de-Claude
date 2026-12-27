@@ -10,7 +10,15 @@ export function failed(e: unknown): { text: string; button: string; reload: bool
     button: reload ? 'Reload' : 'Try again', reload,
   };
 }
-const frame = () => load(import.meta.url, () => import('./frame.ts')).then((m) => m.start());
+import type { BootHandle } from './boot-now.ts';
+let pendingBoot: BootHandle | null = null;
+export const setBootHandle = (b: BootHandle | null) => { pendingBoot = b; };
+const frame = () => load(import.meta.url, () => import('./frame.ts')).then(async (m) => {
+  if (m.needsImmediateTrip()) await m.preloadTrip();
+  const b = pendingBoot;
+  pendingBoot = null;
+  m.start(b);
+});
 export function startFrame(run: () => Promise<void> = frame, reload = () => location.reload()): Promise<void> {
   let box: HTMLElement | null = null, behind: HTMLElement[] = [], busy = false;
   const gone = () => {

@@ -276,4 +276,5 @@ export function start(host: HTMLElement) {
   LAYERS.onChange(sync);
   onPage(sync);
   addEventListener('resize', sync);
+  sync();
 }

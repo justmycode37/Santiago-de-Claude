@@ -1,6 +1,6 @@
 // MapLibre map instance, saved starting viewport, rotation gesture guard, and padding helpers.
 import * as maplibregl from 'maplibre-gl';
-import { root } from '../theme.ts';
+import { pageBg } from '../theme.ts';
 import { jsonKey } from '../store.ts';
 import { LAST_LOCATION } from '../storage-names.ts';
 import { CH_BOUNDS, FALLBACK, FALLBACK_ZOOM, SAVED_ZOOM, cleanLocation } from '../map-style.ts';
@@ -25,7 +25,7 @@ const smoothEdges = () => ((n: Navigator & { deviceMemory?: number }) => (window
 const look13 = lookIs13();
 export const map = new maplibregl.Map({
   container: 'map', pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
-  style: { version: 8, sources: {}, layers: [{ id: 'bg', type: 'background', paint: { 'background-color': getComputedStyle(root).getPropertyValue('--page-bg').trim() } }] },
+  style: { version: 8, sources: {}, layers: [{ id: 'bg', type: 'background', paint: { 'background-color': pageBg() } }] },
   center: SAVED_LOC || FALLBACK, zoom: SAVED_LOC ? SAVED_ZOOM : FALLBACK_ZOOM, minZoom: 6, maxZoom: 20, maxBounds: MAP_BOUNDS,
   zoomLevelsToOverscale: undefined, // the tiles end at zoom 14: cutting them for 15 and on reads the whole tile again for each piece
   attributionControl: false, dragRotate: look13, pitchWithRotate: look13, touchPitch: look13, maxPitch: 60,

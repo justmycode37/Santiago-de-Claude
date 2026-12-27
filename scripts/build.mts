@@ -51,7 +51,7 @@ const notReleased = (file: string) => /-dev\.html$/.test(file) || file === 'conf
 // (the last: the address the pages name it by, which buildPage() replaces by its name by content)
 const NAMED_DATA: [string, string, string[], ((release: boolean) => Buffer)?, string?][] = [
   // The new look's stylesheets, in the order in which their rules count (src/inline/look-css.ts)
-  ...([['look-shell.css', '__LOOK_SHELL__', ['shell.css']], ['look-pages.css', '__LOOK_PAGES__', ['search13.css', 'map13.css', 'now.css', 'explore.css', 'trip.css']]] as const)
+  ...([['look-shell.css', '__LOOK_SHELL__', ['shell.css']], ['look-pages.css', '__LOOK_PAGES__', ['search13.css', 'map13.css', 'now.css', 'explore.css', 'trip.css']], ['app-rest.css', '__APP_REST__', ['app-rest.css', 'travel.css']]] as const)
     .map(([name, def, from]): [string, string, string[], (release: boolean) => Buffer] => [name, def, [...from], (release) => ((css) => Buffer.from(release ? minifyCss(css) : css))(from.map(readText).join('\n'))]),
   ['platforms.bin', '__PLATFORMS__', ['platforms.js', 'src/platform-pack.ts'], platformsBin],
   ['shelter.js', '__SHELTER__', ['shelter.js']],
@@ -64,7 +64,10 @@ const NAMED_DATA: [string, string, string[], ((release: boolean) => Buffer)?, st
 /** The new look's parts that a start without a connection needs as well (docs/look-13.md): the service worker keeps them with the page's own files. */
 // (asked for by src/inline/look.ts as the page is read)
 const LOOK_FIRST = ['src/shell/frame.ts', 'src/app/map13.ts', 'src/engine-rpc.ts'];
-const LOOK_PARTS = ['src/shell/frame.ts', 'src/app/map13.ts', 'src/app/xray.ts', 'src/app/model-layer.ts', 'src/app/map13-trees.ts'];
+const LOOK_PARTS = [
+  'src/shell/frame.ts', 'src/explore/index.ts', 'src/shell/trip.ts', 'src/shell/search-page.ts', 'src/shell/search-trip.ts',
+  'src/app/map13.ts', 'src/app/xray.ts', 'src/app/model-layer.ts', 'src/app/map13-trees.ts',
+];
 const fromNamed = (file: string) => NAMED_DATA.some(([, , from]) => from.includes(file));
 const dirFiles = (rel: string, re: RegExp) =>
   (fs.existsSync(at(rel)) ? fs.readdirSync(at(rel)).filter((f) => re.test(f)).sort().map((f) => `${rel}/${f}`) : []);
@@ -236,32 +239,53 @@ function buildPage(
   html = html.split(MAPLIBRE_CDN).join(`${up}${dirs.maplibre}/`)
     .split(`${three}build/three.module.min.js`).join(`${up || './'}${dirs.three}/three.module.min.js`)
     .split(`${three}examples/jsm/`).join(`${up || './'}${dirs.three}/addons/`);
-  if (page === 'index.html') html = html.replace('<link rel="stylesheet" href="travel.css" />',
-    () => '<style>' + readText('travel.css') + '</style>');
+  if (page === 'index.html') {
+    const restCss = JSON.parse(define.__APP_REST__) as string;
+    html = html.replace('<link rel="stylesheet" href="travel.css" />',
+      () => `<link id="appRestCss" rel="stylesheet" href="${up}${restCss}" media="print" onload="this.media='all'" /><noscript><link rel="stylesheet" href="${up}${restCss}" /></noscript>`);
+  }
   for (const [, def, , , named] of NAMED_DATA) if (named) {
     const file = JSON.parse(define[def]) as string;
     if (!STATION_INDEX.test(file)) throw new Error(`${named} is published as ${file}, which src/sw/names.ts STATION_INDEX does not match`);
     html = html.split(`src="${named}"`).join(`src="${up}${file}"`);
   }
-  if (release) html = html.replace(/^[ \t]*<script\b[^>]*\ssrc="([\w.-]+)"[^>]*><\/script>[ \t]*\r?\n/gm,
-    (tag, file: string) => (notReleased(file) && !(config && file === 'config.js') ? '' : tag))
-    .replace(/(<style>)([\s\S]*?)(<\/style>)/g, (_, o: string, css: string, c: string) => o + minifyCss(css) + c)
-    .replace(/^[ \t]*<!--(?! build: )(?:(?!-->)[\s\S])*-->[ \t]*\r?\n/gm, '');
+  if (release) {
+    html = html.replace(/^[ \t]*<script\b[^>]*\ssrc="([\w.-]+)"[^>]*><\/script>[ \t]*\r?\n/gm,
+      (tag, file: string) => (notReleased(file) && !(config && file === 'config.js') ? '' : tag))
+      .replace(/(<style>)([\s\S]*?)(<\/style>)/g, (_, o: string, css: string, c: string) => o + minifyCss(css) + c)
+      .replace(/^[ \t]*<!--(?! build: )(?:(?!-->)[\s\S])*-->[ \t]*\r?\n/gm, '');
+    const bi = html.indexOf('<body');
+    if (bi >= 0) html = html.slice(0, bi) + html.slice(bi).replace(/(?<!--)>\r?\n[ \t]+<(?!!-- build: )/g, '><');
+  }
   const scripts = [...html.matchAll(MARKER)].map((m) => m[2]), early = scripts.indexOf('src/inline/early.ts');
   if (early >= 0 && !scripts.slice(0, early).includes(START_GUARD))
     throw new Error(`${page}: ${START_GUARD} must run before src/inline/early.ts`);
   const made = html.replace(MARKER, (_line, indent: string, source: string, attributes: string) => {
     const b = built.get(source);
     if (ENTRIES.includes(source)) {
-      const graph = Object.fromEntries(Object.entries(b!.graph || {}).map(([f, i]) => [up + f, i.map((x) => up + x)]));
-      return [`${indent}<script type="application/json" id="bundle-files">${JSON.stringify(graph)}</script>`,
-        ...(source === 'src/main.ts' ? [`${indent}<script type="application/json" id="look-files">${JSON.stringify(lookFiles(built, define))}</script>`] : []),
-        ...b!.imports.map((f) => `${indent}<link rel="modulepreload" href="${up}${f}" />`),
+      const entries = Object.entries(b!.graph || {});
+      const files = [...new Set(entries.flatMap(([f, is]) => [f, ...is]))];
+      const idx = new Map(files.map((f, i) => [f, i]));
+      const compact = { f: files.map((f) => up + f), e: entries.map(([f, is]) => [idx.get(f)!, ...is.map((x) => idx.get(x)!)]) };
+      return [`${indent}<script type="application/json" id="bundle-files">${JSON.stringify(compact)}</script>`,
+        ...(source === 'src/main.ts' ? [
+          `${indent}<script type="application/json" id="boot-files">${JSON.stringify(partFiles(built, ['src/app-boot.ts', 'src/extensions/addons-page.ts', 'src/onboarding.ts', 'src/walk-pace-impl.ts']))}</script>`,
+          `${indent}<script type="application/json" id="look-files">${JSON.stringify(lookFiles(built, define))}</script>`,
+        ] : []),
+        ...(source === 'src/main.ts' ? [] : b!.imports.map((f) => `${indent}<link rel="modulepreload" href="${up}${f}" />`)),
         `${indent}<script${attributes} src="${up}${b!.file}"></script>`].join('\n');
     }
     if (SCRIPTS.includes(source)) return `${indent}<script${attributes} src="${up}${b!.file}"></script>`;
-    const own = source === 'src/inline/look.ts' ? { ...define, __LOOK_FIRST__: JSON.stringify(partFiles(built, LOOK_FIRST)) } : source === 'src/inline/still.ts' ? { ...define, ...stillParts() } : define;
-    return `${indent}<script${attributes}>\n${inlineScript(release, source, own)}${indent}</script>`;
+    const mainBuilt = built.get('src/main.ts');
+    const own = source === 'src/inline/look.ts'
+      ? { ...define, __LOOK_FIRST__: JSON.stringify(partFiles(built, LOOK_FIRST)), __APP_BOOT__: JSON.stringify(partFiles(built, ['src/app-boot.ts'])), __MAPLIBRE_JS__: JSON.stringify(`${up}${dirs.maplibre}/maplibre-gl.mjs`), __MAPLIBRE_WORKER__: JSON.stringify(`${up}${dirs.maplibre}/maplibre-gl-worker.mjs?v=${MAPLIBRE_VERSION}`) }
+      : source === 'src/inline/still.ts' ? { ...define, ...stillParts() }
+      : source === 'src/inline/translate-stub.ts' ? { ...define, __TRANSLATE__: JSON.stringify(`${up}${built.get('src/translate.ts')!.file}`) }
+      : define;
+    const headPreloads = source === 'src/inline/look.ts' && page === 'index.html' && mainBuilt
+      ? '\n' + [mainBuilt.file, ...mainBuilt.imports].map((f) => `${indent}<link rel="modulepreload" href="${up}${f}" />`).join('\n')
+      : '';
+    return `${indent}<script${attributes}>\n${inlineScript(release, source, own)}${indent}</script>${headPreloads}`;
   });
   if (page === 'index.html') {
     checkOfflineMarks(page, made);
@@ -281,7 +305,7 @@ function lookFiles(built: Built, define: Record<string, string>): string[] {
   const styles = ['__LOOK_SHELL__', '__LOOK_PAGES__'].map((d) => JSON.parse(define[d]) as string);
   const bad = styles.find((f) => !LOOK_STYLES.test(f));
   if (bad) throw new Error(`${bad}: src/sw/names.ts LOOK_STYLES does not match it`);
-  return [...styles, ...partFiles(built, LOOK_PARTS)];
+  return [...styles, built.get('src/translate.ts')!.file, ...partFiles(built, LOOK_PARTS)];
 }
 function checkOfflineMarks(page: string, html: string): void {
   for (const [tag] of html.matchAll(/<(?:script|link)\b[^>]*>/gi)) {

@@ -1,6 +1,6 @@
 /// <reference lib="webworker" />
 import { buildOf } from '../app-update.ts';
-import { LOOK_FILES, LOOK_STYLES, STATION_INDEX } from './names.ts';
+import { BOOT_FILES, LOOK_FILES, LOOK_STYLES, STATION_INDEX } from './names.ts';
 declare const self: ServiceWorkerGlobalScope;
 const PREFIX = 'santiago-map-', ORIGIN = self.location.origin, LOCAL_APK = ORIGIN === 'https://localhost', noop = () => {};
 const FROM_SERVER = new Set<RequestCache>(['no-store', 'reload', 'no-cache']);
@@ -15,14 +15,17 @@ const STORES: Store[] = ([
 const [VECTOR, RASTER, TERRAIN, BUILDINGS, STATIC, CODE, LIBS, DATA, BIG_DATA, THUMBS, PAGE] = STORES;
 const FIXED = new Set([CODE, LIBS, DATA, BIG_DATA, THUMBS]), MAPLIBRE = /\/maplibre-[0-9a-f]{10}\/maplibre-gl[\w.-]*\.(?:mjs|css)$/;
 const OWN_STORES: [RegExp, Store][] = [
-  [/\/[\w.-]+-[A-Z2-7]{8}\.js$/, CODE], [STATION_INDEX, CODE], [LOOK_STYLES, CODE], [/\/(?:three|ort)-[0-9a-f]{10}\/[\w./-]+\.(?:m?js|wasm)$/, LIBS],
+  [/\/[\w.-]+-[A-Z2-7]{8}\.js$/, CODE], [STATION_INDEX, CODE], [LOOK_STYLES, CODE], [/\/app-rest-[0-9a-f]{10}\.css$/, CODE], [/\/(?:three|ort)-[0-9a-f]{10}\/[\w./-]+\.(?:m?js|wasm)$/, LIBS],
   [/\/stop-images\/thumbs\/[0-9a-f]{16}\.webp$/, THUMBS], [/-[0-9a-f]{10}\/[\w.%-]+\.json$/, DATA], [/-[0-9a-f]{10}\.(?:bin|js|wasm)$/, BIG_DATA],
 ];
 const TYPES: [RegExp, RegExp][] = [
   [/\.m?js$/, /^(text|application)\/(x-)?javascript\b/i], [/\.css$/, /^text\/css\b/i], [/\.json$/, /^application\/json\b/i],
   [/\.bin$/, /^application\/octet-stream\b/i], [/\.wasm$/, /^application\/wasm\b/i], [/\.webp$/, /^image\/webp\b/i],
 ];
-const scope = () => self.registration.scope, open = (s: Store) => caches.open(s.name), keptPage = () => open(PAGE).then((c) => c.match(scope()));
+const openCache = new Map<string, Promise<Cache>>();
+const scope = () => self.registration.scope;
+const open = (s: Store) => openCache.get(s.name) ?? openCache.set(s.name, caches.open(s.name).catch((e) => (openCache.delete(s.name), Promise.reject(e)))).get(s.name)!;
+const keptPage = () => open(PAGE).then((c) => c.match(scope()));
 const tryUrl = (s: string, base?: string) => { try { return new URL(s, base); } catch { return null; } };
 const cacheKey = (url: URL) => url.href.replace(/^https:\/\/vectortiles\d\./, 'https://vectortiles.');
 const isPageUrl = (url: URL) => url.origin === ORIGIN && ((p) => url.pathname === p || url.pathname === p + 'index.html')(new URL(scope()).pathname);
@@ -50,7 +53,7 @@ self.addEventListener('install', (e) => {
   if (!LOCAL_APK) bg(e, self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((tabs) => tabs.forEach((tab) => tab.postMessage({ whichPage: true }))));
 });
 self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith(PREFIX)
-  && !(LOCAL_APK ? STORES.slice(0, 5) : STORES).some((s) => s.name === k)).map((k) => caches.delete(k))))
+  && !(LOCAL_APK ? STORES.slice(0, 5) : STORES).some((s) => s.name === k)).map((k) => (openCache.delete(k), caches.delete(k)))))
   .then(() => (LOCAL_APK ? undefined : self.registration.navigationPreload?.enable().catch(noop))).then(() => self.clients.claim())));
 self.addEventListener('message', (e) => {
   const d = e.data as { offlineTab?: string; keepPage?: { url?: string; build?: string } } | null;
@@ -203,6 +206,8 @@ function startFiles(html: string, base: string, look = true): string[] {
     if (!ref || (/(?:^|\s)rel=/.test(tag) && !/\srel="(?:modulepreload|preload|stylesheet)"/.test(tag))) continue;
     keep(ref[1].replace(/&amp;/g, '&'));
   }
+  const boot = BOOT_FILES.exec(html);
+  if (boot) (JSON.parse(boot[1]) as string[]).forEach(keep);
   const list = look && LOOK_FILES.exec(html);
   if (list) (JSON.parse(list[1]) as string[]).forEach(keep);
   return [...files];
