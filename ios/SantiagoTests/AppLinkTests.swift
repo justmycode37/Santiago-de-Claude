@@ -53,6 +53,26 @@ struct AppLinkTests {
         #expect(!AppLink.event("a").needsPosition(hasHome: true, hasWork: true) && !AppLink.hikes.needsPosition(hasHome: true, hasWork: true))
     }
 
+    @Test func aSkiDay() {
+        for start in ["santiago://open", SharedJourney.webApp] {
+            #expect(link(start + "#skiday/zermatt") == .skiDay("zermatt", day: nil))
+            #expect(link(start + "#skiday/zermatt/2027-01-16") == .skiDay("zermatt", day: "2027-01-16"))
+            #expect(link(start + "#skiday/a%2Fb") == .skiDay("a/b", day: nil))
+            for none in ["#skiday", "#skiday/", "#skiday/zermatt/", "#skiday/zermatt/soon", "#skiday/zermatt/2027-01-16/x", "#skiday/" + String(repeating: "a", count: 201)] { #expect(link(start + none) == nil, "\(none)") }
+        }
+        #expect(link("https://example.org/#skiday/zermatt") == nil)
+        #expect(AppLink.skiDay("a", day: nil).addon == .ski && !AppLink.skiDay("a", day: nil).needsPosition(hasHome: true, hasWork: true))
+    }
+
+    @Test func thePagesOfTheSettings() {
+        for start in ["santiago://open", SharedJourney.webApp] {
+            #expect(link(start + "#settings/language") == .settings(.language) && link(start + "#settings/addons") == .settings(.addons))
+            for first in ["#settings", "#settings/", "#settings/else", "#settings/language/x"] { #expect(link(start + first) == .settings(.first), "\(first)") }
+            #expect(link(start + "#settingsx") == nil)
+        }
+        #expect(AppLink.settings(.first).addon == nil && !AppLink.settings(.first).needsPosition(hasHome: true, hasWork: true))
+    }
+
     @Test func everyLinkIsReadAsItWasWritten() {
         for l in [OutsideLink.home, .work, .departures, .board("8503000"), .recent("abc12"), .saved("m1abc00"), .search(""), .search("Zürich HB & Café +1 #7")] {
             #expect(AppLink(l.url) == .go(l), "\(l.url)")

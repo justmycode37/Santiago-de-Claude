@@ -7,6 +7,8 @@ struct JourneyTimeSheet: View {
     var meta: Kante_V1_Meta?
     /// The journey on show: its times are where the picker starts.
     var journey: JourneyTimeline?
+    /// When the last sensible connection leaves on the evening of a Swiss day; nil where it cannot be looked for.
+    var last: ((String) async throws -> Date?)?
     let onSearch: (JourneyTimeQuery) -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -16,6 +18,9 @@ struct JourneyTimeSheet: View {
     @State private var arriveBy = false
     @State private var date = AppClock.now
     @State private var isTouched = false
+    @State private var finding: Task<Void, Never>?
+    /// Why "Last connection" led nowhere.
+    @State private var lastNote: String?
 
     /// The app's language with a day of 24 hours, as every other time in the app is written.
     static var locale: Locale {
@@ -48,6 +53,18 @@ struct JourneyTimeSheet: View {
                 .environment(\.locale, Self.locale)
                 Section {
                     Button("Leave now") { onSearch(.init()); dismiss() }.disabled(query.isNow && !isTouched)
+                    if last != nil {
+                        Button(action: findLast) {
+                            HStack {
+                                Text("Last connection")
+                                Spacer(minLength: 8)
+                                if finding != nil { ProgressView().accessibilityLabel("Searching…") }
+                            }
+                        }
+                        .disabled(finding != nil)
+                    }
+                } footer: {
+                    if let lastNote { Text(verbatim: lastNote) }
                 }
             }
             .navigationTitle(Text("When"))
@@ -68,10 +85,39 @@ struct JourneyTimeSheet: View {
             propose()
         }
         .onChange(of: arriveBy) { _, _ in if !isTouched { propose() } }
+        // (another evening: what is looked for is not wanted any more)
+        .onChange(of: SwissTime.date(date)) { _, _ in leaveLast() }
+        .onDisappear { leaveLast() }
         .presentationDetents([.medium, .large])
     }
 
     private var picked: Binding<Date> { Binding(get: { date }, set: { date = $0; isTouched = true }) }
+
+    /// The last connection on the evening of the picked day, which goes on to 04:00: "Depart at" its time.
+    private func findLast() {
+        guard let last else { return }
+        let day = SwissTime.date(date)
+        lastNote = nil
+        finding = Task {
+            let note: String
+            do {
+                if let leaves = try await last(day) {
+                    guard !Task.isCancelled else { return }
+                    lastArriveBy = false
+                    onSearch(.picked(arriveBy: false, leaves))
+                    return dismiss()
+                }
+                note = String(localized: "No last connection was found for that evening.")
+            } catch { note = String(localized: "Connections could not be loaded") }
+            guard !Task.isCancelled else { return }
+            (finding, lastNote) = (nil, note)
+            AccessibilityNotification.Announcement(note).post()
+        }
+    }
+    private func leaveLast() {
+        finding?.cancel()
+        (finding, lastNote) = (nil, nil)
+    }
 
     private func propose() {
         date = JourneyTimeQuery.proposal(arriveBy: arriveBy, asked: query, start: journey?.start, end: journey?.end, now: AppClock.now)

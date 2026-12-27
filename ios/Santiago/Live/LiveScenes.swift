@@ -98,6 +98,23 @@ enum LiveScenes {
             await board(app)
             if case .pick(let picks, _)? = onboard?.state, let p = picks.first { await onboard?.choose(p) }
         },
+        // "Start" on another journey: whether the one under way is to end
+        "tracking-start-other": { app, trip in
+            Task {
+                try? await Task.sleep(for: .seconds(14))
+                if let tracking, let other = app.journeys.journeys.first(where: { !app.journeys.isFollowed($0) }) { app.detent = .large; tracking.open(other) }
+            }
+            await all["tracking-ride"]!(app, trip)
+        },
+        // a dropped pin's card, and the wait for a tap, on the way
+        "tracking-pin": { app, trip in
+            Task { try? await Task.sleep(for: .seconds(14)); await SearchScenes.all["place-pin"]!(app, "") }
+            await all["tracking-ride"]!(app, trip)
+        },
+        "tracking-pick-on-map": { app, trip in
+            Task { try? await Task.sleep(for: .seconds(14)); SearchScenes.pickOnMap(.underWay) }
+            await all["tracking-ride"]!(app, trip)
+        },
         "tracking-timetable": { app, trip in await start(app, trip) },
     ]
 

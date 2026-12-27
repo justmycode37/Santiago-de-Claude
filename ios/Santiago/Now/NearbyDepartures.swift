@@ -37,8 +37,10 @@ extension StopDirectory {
 final class NearbyDepartures {
     struct Stop: Identifiable {
         var stop: NearbyStop
-        /// The last try had no answer.
-        var failed = false
+        /// The last tries that had no answer.
+        var retry = NowRetry()
+        /// It is said that there are none.
+        var failed: Bool { retry.isSaid() }
         var id: String { stop.id }
     }
 
@@ -54,6 +56,7 @@ final class NearbyDepartures {
 
     @ObservationIgnored private let ask: @Sendable (NearbyStop) async throws -> (departures: [BoardDeparture], raw: Kante_V1_DeparturesResponse?)
     @ObservationIgnored private let now: () -> Date
+    @ObservationIgnored private let secs: () -> Double
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var anchor: CLLocationCoordinate2D?
     /// How wide the place is that they were asked for, in metres; nil: exact.
@@ -90,8 +93,8 @@ final class NearbyDepartures {
     /// - Parameters:
     ///   - ask: the departures of a stop, which are not kept
     ///   - boards: where they are asked for else, and those are
-    init(now: @escaping () -> Date = { AppClock.now }, defaults: UserDefaults = .standard, boards: DepartureBoardLoader? = nil, ask: (@Sendable (NearbyStop) async throws -> [BoardDeparture])? = nil) {
-        self.now = now
+    init(now: @escaping () -> Date = { AppClock.now }, secs: @escaping () -> Double = NowRetry.clock, defaults: UserDefaults = .standard, boards: DepartureBoardLoader? = nil, ask: (@Sendable (NearbyStop) async throws -> [BoardDeparture])? = nil) {
+        (self.now, self.secs) = (now, secs)
         self.defaults = defaults
         deletions = NearbyKept.deletions(of: defaults)
         if let ask {
@@ -167,12 +170,12 @@ final class NearbyDepartures {
     var isStarted: Bool { anchor != nil }
 
     /// How old the answers may be as the page comes back or the connection changes, in seconds. A stop without one is asked at once.
-    var backAfter: Double { stops.contains(where: \.failed) ? 0 : Self.justS }
+    var backAfter: Double { stops.contains(where: \.retry.isFailing) ? 0 : Self.justS }
 
     /// "Try again" at a stop without departures: it is shown as looked for until the answer is there.
     func again(_ s: Stop, near c: CLLocationCoordinate2D? = nil, directory: StopDirectory?) async {
         guard directory != nil, c != nil || isStarted else { return }
-        if let i = stops.firstIndex(where: { $0.id == s.id }) { stops[i].failed = false }
+        if let i = stops.firstIndex(where: { $0.id == s.id }) { stops[i].retry = NowRetry() }
         await refresh(near: c, directory: directory, force: true)
     }
 
@@ -189,7 +192,8 @@ final class NearbyDepartures {
         while !Task.isCancelled {
             await refresh(finder, location, directory: directory(), after: after)
             after = Self.every
-            await rest(isStarted ? left(of: after) : HereLook.pauseS(finder.place))
+            await rest(isStarted ? NowRetry.pause(stops.map(\.retry), at: secs(), most: left(of: after)) : HereLook.pauseS(finder.place))
+            await askMissing()
         }
         keep() // (the page was left, or the app)
     }
@@ -240,26 +244,11 @@ final class NearbyDepartures {
         isShowingKept = false
         guard !near.isEmpty else { stops = []; phase = .noStops; refreshed = .now; return }
         if !near.elementsEqual(stops, by: { $0.looksLike($1.stop) }) {
-            stops = near.map { s in Stop(stop: s, failed: stops.first { $0.id == s.id }?.failed ?? false) }
+            stops = near.map { s in Stop(stop: s, retry: stops.first { $0.id == s.id }?.retry ?? NowRetry()) }
         }
         if phase != .shown { phase = .shown }
         // (only these are kept, as of the first of them: a stop without an answer now would be said to be as new as the others)
-        var answers: [String: Kante_V1_DeparturesResponse] = [:], since: Date?
-        await withTaskGroup(of: (String, (departures: [BoardDeparture], raw: Kante_V1_DeparturesResponse?)?).self) { group in
-            for s in near { group.addTask { [ask] in (s.id, try? await ask(s)) } }
-            for await (id, answer) in group {
-                // (cancelled is not failed: the page was left)
-                guard request == version, !Task.isCancelled, let i = stops.firstIndex(where: { $0.id == id }) else { continue }
-                if let answer {
-                    let new = NearbyBoard(departures: answer.departures, at: now()), old = kept[id]
-                    kept[id] = new
-                    if let raw = answer.raw { (answers[id], since) = (raw, since ?? new.at) }
-                    // (one that was shown with its age is live again)
-                    if old.map({ !$0.looksLike(new, now: new.at) || $0.isOld(new.at, every: Self.every) }) ?? true { changes += 1 }
-                }
-                if stops[i].failed != (answer == nil) { stops[i].failed = answer == nil }
-            }
-        }
+        let (answers, since) = await askFor(near, request)
         if request == version {
             refreshed = Task.isCancelled ? nil : .now
             if let since, generation == NearbyKept.generation(of: defaults) {
@@ -268,6 +257,35 @@ final class NearbyDepartures {
             }
         }
         if kept.count > 20 { kept = kept.filter { k, _ in stops.contains { $0.id == k } } }
+    }
+
+    /// The stops that had no answer just now, those alone (`NowRetry`). (Not kept for the next start: with the next questions they are.)
+    func askMissing() async {
+        let due = stops.filter { $0.retry.isDue(secs()) }.map(\.stop)
+        if !due.isEmpty, !Task.isCancelled { _ = await askFor(due, version) }
+    }
+
+    /// The boards of these stops, side by side. `request`: a newer one makes them worthless.
+    private func askFor(_ near: [NearbyStop], _ request: Int) async -> (answers: [String: Kante_V1_DeparturesResponse], since: Date?) {
+        var answers: [String: Kante_V1_DeparturesResponse] = [:], since: Date?
+        await withTaskGroup(of: (String, Result<(departures: [BoardDeparture], raw: Kante_V1_DeparturesResponse?), any Error>).self) { group in
+            for s in near { group.addTask { [ask] in do { return (s.id, .success(try await ask(s))) } catch { return (s.id, .failure(error)) } } }
+            for await (id, answer) in group {
+                // (cancelled is not failed: the page was left)
+                guard request == version, !Task.isCancelled, let i = stops.firstIndex(where: { $0.id == id }) else { continue }
+                switch answer {
+                case .success(let answer):
+                    let new = NearbyBoard(departures: answer.departures, at: now()), old = kept[id]
+                    kept[id] = new
+                    if let raw = answer.raw { (answers[id], since) = (raw, since ?? new.at) }
+                    // (one that was shown with its age is live again)
+                    if old.map({ !$0.looksLike(new, now: new.at) || $0.isOld(new.at, every: Self.every) }) ?? true { changes += 1 }
+                    if stops[i].retry.isFailing { stops[i].retry = NowRetry() }
+                case .failure(let error): stops[i].retry.miss(error, at: secs())
+                }
+            }
+        }
+        return (answers, since)
     }
 
     /// Keeps what the last questions brought for the next start, unless it was deleted since they were asked: as the page is left, and now and then while it is on show
@@ -400,7 +418,7 @@ private struct NearbyStopSection: View {
                 .frame(minHeight: 44)
             }
             .buttonStyle(.row)
-            switch NearbyBoard.shown(board, failed: entry.failed, every: NearbyDepartures.every, now: now) {
+            switch NearbyBoard.shown(board, failed: entry.retry.isSaid(isOnline: isOnline), every: NearbyDepartures.every, now: now) {
             case .loading: NearbySkeleton(rows: 2)
             case .unavailable:
                 if isOnline {
@@ -515,7 +533,10 @@ struct NearbyDepartureRow: View {
             } else if let minutes {
                 if minutes == 0 { Text("Now") } else { Text(verbatim: SwissTime.minutes(minutes)).contentTransition(.numericText(countsDown: true)) }
             } else {
-                Text(verbatim: SwissTime.clock(departure.date))
+                VStack(alignment: .trailing, spacing: 0) {
+                    Text(verbatim: SwissTime.clock(departure.date))
+                    if let day = NowOption.otherDay(departure.date.timeIntervalSince1970, now: now.timeIntervalSince1970) { Text(verbatim: day).font(.subheadline).foregroundStyle(.secondary) }
+                }
             }
         }
         .font(.title3.bold().monospacedDigit())

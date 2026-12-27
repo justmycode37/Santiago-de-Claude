@@ -43,7 +43,7 @@ leaps() { # name tree
   rm -rf /tmp/v/flat; mkdir -p /tmp/v/flat; for i in 1 2 3 4 5 6; do git fetch -q --depth 1 origin "$(cat .github/live/base)" && break; sleep 3; done; git archive "$(cat .github/live/base)" ios | tar -x -C /tmp/v/flat; leaps flat
   rm -rf /tmp/v/leap; mkdir -p /tmp/v/leap; cp -R /tmp/v/clean/ios /tmp/v/leap/ios; leaps leap
 ) & flat=$!
-ios/scripts/test-logic.sh --filter 'GroundPagesTests|FlatSightTests|TrafficTests|StationTests|LandTests|LandAroundTests|WorldLoadTests|WorldRestTests' > "$OUT/$N-green.txt" 2>&1; say "with the cures: $(log "$OUT/$N-green.txt") $(log "$(raw ios)")"
+ios/scripts/test-logic.sh --filter 'GroundPagesTests|GroundShelfTests|FlatSightTests|TrafficTests|StationTests|LandTests|LandAroundTests|WorldLoadTests|WorldRestTests|Tunnel|LandCut|LandSheet|BridgeMouthTests|WorldShaderPackTests' > "$OUT/$N-green.txt" 2>&1; say "with the cures: $(log "$OUT/$N-green.txt") $(log "$(raw ios)")"
 (
   A=ios/Santiago/World/Model/LandAround.swift; P=ios/Santiago/World/Stations/StationPart.swift; new='theLandDoesNotWaitForWhatCompresses|onAQuickNetworkTheOwnGround|whatWasAskedForBesideThePictureStays|theLandOfAStopIsGoneThroughOnce|whereTwoStationsHaveATrack'
   cp .github/live/LandAround.old $A; sed -i '' 's/else { early\[i\] = land.news; continue }/else { continue }/; s/isSeen ? off(r.place) : 0/0/' $P; sed -i '' '/if turn != .ground, isQuick() { turn = .ground }/d' ios/Santiago/World/Model/WorldEntry.swift
@@ -66,7 +66,5 @@ get here here; few here; quick here; count here
 get base "$(cat .github/live/base)"; few base; quick base; count base quick
 wait $tests
 get tight "$(cat .github/live/base)"; cp /tmp/v/TightTests.keep /tmp/v/tight/ios/SantiagoTests/TightTests.swift; (cd /tmp/v/tight && ios/scripts/test-logic.sh --filter TightTests > "$OUT/$N-tight.txt" 2>&1); say "full, native-ios-dev: $(log "$(raw /tmp/v/tight/ios)")"
-# the join with #618, beside the count
-get join "$(cat .github/live/join)"; (cd /tmp/v/join && ios/scripts/test-logic.sh --filter 'Tunnel|LandCut|LandTests|LandSheet|BridgeTests|BridgeMouthTests|WorldShaderPackTests|WorldRestTests|LandAroundTests' > "$OUT/$N-join.txt" 2>&1; say "with 618: $(grep -a 'Test run\|recorded\|error:' "$OUT/$N-join.txt" | tr '\n' ' ' | cut -c1-1800)")
 while pgrep -qf "filter SeenTests"; do sleep 10; done
 kill $shower; show; say over

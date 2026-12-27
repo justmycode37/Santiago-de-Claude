@@ -48,7 +48,7 @@ struct MapSheet: View {
     /// itself, with nothing to go back to.
     private var hasGround: Bool { search.pickingOnMap != nil || search.list != nil }
     private var isPicking: Bool { shown == nil && search.pickingOnMap != nil }
-    private var isPickingForTrip: Bool { if case .trip = search.pickingOnMap { true } else { false } }
+    private var isPickingForTrip: Bool { switch search.pickingOnMap { case .trip, .underWay: true; default: false } }
     private var pushed: Binding<[SheetRoute]> {
         hasGround ? Binding { app.mapPath } set: { app.paths[.map] = $0 }
             : Binding { Array(app.mapPath.dropFirst()) } set: { if let f = app.mapPath.first { app.paths[.map] = [f] + $0 } }

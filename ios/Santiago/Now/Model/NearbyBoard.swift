@@ -33,7 +33,7 @@ nonisolated struct NearbyBoard: Sendable {
     }
 
     /// - Parameters:
-    ///   - failed: the last try to read it had no answer
+    ///   - failed: it is said that the last tries to read it had no answer (`NowRetry`)
     ///   - every: how often it is asked for, in seconds
     static func shown(_ board: NearbyBoard?, failed: Bool, every: Double = everyS, now: Date) -> Shown {
         guard let board else { return failed ? .unavailable : .loading }

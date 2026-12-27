@@ -7,6 +7,8 @@ nonisolated struct NowKept: Codable, Sendable {
         var options: [NowOption]
         var asked: Double
         var from: LatLon
+        /// Where to: Home and Work keep their card when they move.
+        var to: End
 
         /// Its times are some that a card can say. A walk starts whenever it is looked at: there it is how long it takes that counts.
         var isSound: Bool {
@@ -17,6 +19,19 @@ nonisolated struct NowKept: Codable, Sendable {
         }
     }
     var answers: [String: Answer] = [:]
+
+    /// Where a way goes.
+    struct End: Codable, Hashable, Sendable {
+        var at: LatLon
+        var kanteID: String?
+
+        init(_ p: HistoryPlace) { (at, kanteID) = (p.position, p.kanteID) }
+
+        /// Two spots nearer than this are one, in metres.
+        static let sameM = 25.0
+        /// A way to the one is a way to the other.
+        func isSame(_ e: End) -> Bool { kanteID == e.kanteID && at.metres(to: e.at) < Self.sameM }
+    }
 
     static let key = "santiago.now.v1"
     /// Not kept longer than this: a walk never "leaves".
