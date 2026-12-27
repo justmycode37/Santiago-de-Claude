@@ -12,3 +12,10 @@ System-wide memory free percentage: 87%
 188536   0.0 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds_stores
  96240   0.0 /System/Library/CoreServices/Spotlight.app/Contents/MacOS/Spotlight
  79244   0.1 /Users/runner/actions-runner/cached/bin/Runner.Worker
+== 00:54:44 WorldLoadTests
+total = 0.00M  used = 0.00M  free = 0.00M  (encrypted)
+{ 13.86 24.55 22.15 }
+System-wide memory free percentage: 87%
+147236  28.3 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds_stores
+ 96240   0.0 /System/Library/CoreServices/Spotlight.app/Contents/MacOS/Spotlight
+ 79292   1.2 /Users/runner/actions-runner/cached/bin/Runner.Worker
