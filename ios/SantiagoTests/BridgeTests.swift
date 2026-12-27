@@ -2013,14 +2013,14 @@ struct BridgeTests {
         let tunnels = TunnelIndex(try #require(TunnelFile(try TunnelTests.file(fronts))))
         /// Metres past the front at that end, and to its side there.
         func past(_ p: SIMD2<Double>) -> (e: Double, s: Double, x: Double) { let e = simd_dot(p, middle) < 0 ? -1.0 : 1, v = p * e - front.p; return (e, simd_dot(v, inward), simd_dot(v, beside)) }
-        // (on fine land a wall of 8 m half a metre behind it; on coarse land one that is spread over 10 m, and begins before it)
-        func land(_ p: SIMD2<Double>) -> Double { let s = past(p).s; return s < -7 ? 510 : 540 + (off < 1 ? (s > 0.5 ? 8 : 0) : min(8, max(0, s + 3) * 0.8)) }
+        // (on fine land a wall of 8 m half a metre behind it; on coarse land one that is spread over 6 m, and higher than a house where the front stands)
+        func land(_ p: SIMD2<Double>) -> Double { let s = past(p).s; return s < -7 ? 510 : 540 + (off < 1 ? (s > 0.5 ? 8 : 0) : min(8, max(0, s + 4) * 1.4)) }
         let half = stride(from: 0.0, through: 60, by: 3).map { along($0).p }, line = half.dropFirst().reversed().map { SIMD3(-$0.x, -$0.y, 540.5) } + half.map { SIMD3($0.x, $0.y, 540.5) }
         let laid = Self.layer(try Self.mesh(try Self.index([Piece(way: 3, line: line)]), tunnels: tunnels, off: off, land), .laid).filter { $0.v.tone == 3 + BridgeMesh.laid }.map { (at: past(SIMD2($0.p.x, $0.p.y)), z: $0.p.z) }
         for e in [-1.0, 1] {
             let side = laid.filter { $0.at.e == e }
             #expect(!side.isEmpty && side.allSatisfy { $0.at.s < 0.06 }, "it goes on past the front")
-            #expect(side.allSatisfy { $0.z < 542.6 }, "it goes up to \(side.map(\.z).max() ?? 0)")
+            #expect(side.allSatisfy { $0.z < 542.9 }, "it goes up to \(side.map(\.z).max() ?? 0)")
             // (at both its edges, 4.4 m from its middle, and in that)
             for x in [-4.4, 0, 4.4] { #expect(side.contains { abs($0.at.x - x / cos(way.askew)) < 0.3 && $0.at.s > -0.15 }, "it ends before the front at \(x)") }
         }
