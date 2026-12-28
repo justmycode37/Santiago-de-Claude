@@ -86,6 +86,13 @@ fn signs() {
         ],
         ..stop("Bern, Zytglogge", 6.0)
     };
+    let villars = |to: &str| {
+        vec![Stop {
+            edges: vec!["A".into(), "B".into(), "Y".into()],
+            services: vec![service(0, &["5"], &[to]), service(1, &["5"], &[to]), service(2, &["6"], &["Villars"])],
+            ..stop("Bern, Zytglogge", 6.0)
+        }]
+    };
     let around = |which: &str| match which {
         "station" => vec![Stop { edges: vec!["A".into(), "B".into()], ..stop("Bern, Bahnhof", 10.0) }],
         "numbered" => vec![stop("Mendrisio, Centro Studi 2", 80.0), stop("Mendrisio, Centro Studi 1", 95.0)],
@@ -96,19 +103,18 @@ fn signs() {
         }],
         "short" => vec![stop("Bern, Rubin", 10.0)],
         "platforms" => vec![Stop { edges: vec!["1A".into(), "3".into(), "2A-D".into()], ..stop("Bern, Rubin", 10.0) }],
-        "villars" => vec![Stop {
-            edges: vec!["A".into(), "B".into(), "Y".into()],
-            services: vec![
-                service(0, &["5"], &["Villars-sur-Ollon"]),
-                service(1, &["5"], &["Villars-sur-Ollon"]),
-                service(2, &["6"], &["Villars"]),
-            ],
-            ..stop("Bern, Zytglogge", 6.0)
-        }],
+        "villars" => villars("Villars-sur-Ollon"),
+        "villars-gare" => villars("Villars-sur-Ollon, gare"),
+        "villars-lift" => villars("Villars-sur-Ollon, télécabine"),
         "twins" => vec![
             Stop { edges: vec!["1".into()], ..stop("Binzenhof", 10.0) },
             Stop { edges: vec!["A".into(), "B".into(), "1".into()], ..stop("Aarau, Binzenhof", 17.0) },
         ],
+        "twins-2" => vec![
+            Stop { edges: vec!["2A".into()], ..stop("Binzenhof", 10.0) },
+            Stop { edges: vec!["2B".into(), "2C".into()], ..stop("Aarau, Binzenhof", 17.0) },
+        ],
+        "west" => vec![stop("Interlaken West", 10.0)],
         "canton" => vec![stop("Roche VD", 10.0)],
         "wankdorf" => vec![stop("Bern, Wankdorf", 10.0), stop("Bern, Wankdorf Center", 40.0)],
         _ => vec![zytglogge.clone()],

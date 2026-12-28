@@ -32,13 +32,15 @@ pub fn words(text: &str) -> Vec<String> {
 }
 
 /// Words that many stops share: on their own they name none.
-const GENERIC: [&str; 20] = [
+const GENERIC: [&str; 22] = [
     "bahnhof",
     "hauptbahnhof",
     "station",
     "gare",
     "stazione",
+    "staziun",
     "post",
+    "posta",
     "dorf",
     "zentrum",
     "centre",
@@ -54,6 +56,12 @@ const GENERIC: [&str; 20] = [
     "bus",
     "tram",
 ];
+const SIDES: [&str; 8] = ["nord", "sud", "ost", "west", "est", "ouest", "ovest", "mitte"];
+/// "Bahnhof Ost" is not "Bahnhof West", however alike they look.
+pub fn side(words: &[String]) -> Option<&'static str> {
+    SIDES.into_iter().find(|s| words.iter().any(|w| w == s))
+}
+
 /// Whether a word can name a stop on its own.
 pub fn says_much(word: &str) -> bool {
     word.len() >= 4 && !GENERIC.contains(&word)

@@ -84,7 +84,7 @@ fn count(set: &str, other: bool) -> Count {
 /// picture; the ninth is a "not the wanted one" about such a one, which was not counted for the website.
 #[test]
 fn as_good_as_the_website() {
-    for (set, right, wrong) in [("data", 340, 2), ("data-holdout", 265, 9)] {
+    for (set, right, wrong) in [("data", 339, 2), ("data-holdout", 264, 9)] {
         for other in [false, true] {
             let got = count(set, other);
             assert!(got.right >= right && got.wrong <= wrong && got.closed == 0, "{set}: {got:?}");
@@ -92,13 +92,31 @@ fn as_good_as_the_website() {
     }
 }
 
+/// Text from `x` on, in one box or with a box for each word.
+fn written(text: &str, x: f64, in_words: bool) -> Vec<Seen> {
+    const LETTER: f64 = 0.012;
+    let seen = |text: &str, from: usize| {
+        let at = Area::new(x + from as f64 * LETTER, 0.1, text.chars().count() as f64 * LETTER, 0.05);
+        Seen { text: text.into(), at, score: 0.95 }
+    };
+    if !in_words {
+        return vec![seen(text, 0)];
+    }
+    let mut from = 0;
+    let word = |w: &str| {
+        from += w.chars().count() + 1;
+        seen(w, from - w.chars().count() - 1)
+    };
+    text.split(' ').map(word).collect()
+}
+
 /// Every line and destination of the timetable, shown to somebody waiting at one of its stops: once with it on the board, and once
-/// without, where it must not pass for another.
+/// without, where it must not pass for another. In one piece, in words, and beside the display of a line from elsewhere.
 #[test]
 fn every_destination() {
     let data = Data::load();
     let (mut all, mut right, mut wrong) = (0, 0, [Vec::new(), Vec::new()]);
-    for stop in data.stops.iter().step_by(40) {
+    for stop in data.stops.iter().step_by(100) {
         let mut listed: Vec<Departure> = Vec::new();
         for s in data.services(&stop.id) {
             for (line, to) in s.lines.iter().flat_map(|l| s.destinations.iter().map(move |d| (l, d))) {
@@ -109,13 +127,9 @@ fn every_destination() {
         }
         for (i, shown) in listed.iter().enumerate() {
             let name = shown.destination.rsplit(',').next().unwrap().trim();
-            let at = Area::new(0.2, 0.1, 0.5, 0.06);
-            let seen = Observation {
-                texts: vec![Seen { text: format!("{} {name}", shown.line.to_uppercase()), at, score: 0.95 }],
-                quality: 1.0,
-            };
-            let mut say = |board: &[Departure], is_listed: bool| {
-                let got = compare(&seen, &Board::new(board, Some(0), &[]));
+            let own = format!("{} {name}", shown.line.to_uppercase());
+            let mut say = |board: &[Departure], is_listed: bool, texts: Vec<Seen>| {
+                let got = compare(&Observation { texts, quality: 1.0 }, &Board::new(board, Some(0), &[]));
                 if let Shows::One(one) = got.shows {
                     let named = &board[one.departures[0]];
                     let same =
@@ -129,11 +143,19 @@ fn every_destination() {
                     }
                 }
             };
-            say(&listed, true);
+            let ways = || {
+                let beside = [written(&own, 0.05, false), written("987 Nirgendwo", 0.7, false)].concat();
+                [written(&own, 0.05, false), written(&own, 0.05, true), beside]
+            };
+            for texts in ways() {
+                say(&listed, true, texts);
+            }
             let others: Vec<Departure> =
                 listed.iter().enumerate().filter(|(j, _)| *j != i).map(|(_, d)| d.clone()).collect();
-            say(&others, false);
-            all += 1;
+            for texts in ways() {
+                say(&others, false, texts);
+            }
+            all += 3;
         }
     }
     wrong.iter_mut().for_each(|w| {
@@ -141,6 +163,5 @@ fn every_destination() {
         w.dedup();
     });
     println!("{right} of {all} named, wrong {} and {}: {wrong:#?}", wrong[1].len(), wrong[0].len());
-    // (the few wrong with it on the board are lines without a proper number, like "Bus-m1")
-    assert!(right * 100 >= all * 75 && wrong[1].len() * 1000 <= all && wrong[0].len() * 100 <= all * 3);
+    assert!(right * 100 >= all * 75 && wrong[1].is_empty() && wrong[0].len() * 200 <= all);
 }

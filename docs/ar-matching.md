@@ -15,8 +15,8 @@ The same text and the same truth for all three. The iPhone's rules are a copy of
 | 162 photos of signs: the right stop | 106 | 118 | 118 |
 | ... a wrong stop | 0 | 0 | 0 |
 | ... of the 10 that show their bay or platform, read | 0 | 0 | 2 |
-| 903 pictures of trams in Bern: the right departure / a wrong one | 316 / 2 | 313 / 2 | 340 / 2 |
-| 836 more, kept apart and only looked at to check | 204 / 8 | 200 / 8 | 265 / 9 |
+| 903 pictures of trams in Bern: the right departure / a wrong one | 316 / 2 | 313 / 2 | 339 / 2 |
+| 836 more, kept apart and only looked at to check | 204 / 8 | 200 / 8 | 264 / 9 |
 
 What these pictures cannot show: they were all taken beside the stop, and the displays are all German. The rules for a missing position, for signs of other places and for
 other languages rest on written cases (`shared/ar-cases`) and on the same photos with the position taken away or moved 30 km: without one, 59 are named and none wrong.
@@ -46,8 +46,9 @@ country's stops takes about 50 ms once.
 | **"9 via Bern"** | taken for the 9 to Bern | the way counts less, but still just enough | Not enough on its own |
 | **A stop on the way** of the wanted departure stands on the display | taken for the wanted ride | not compared | It counts only behind "via". "10 Zytglogge" is a 10 that ends there: taken for the wanted ride, it would send people onto the wrong tram |
 | **Two displays in one vehicle's box** ("9 Rüti" above "10 Wabern") | nothing, if both are read whole | the 9 may go with Wabern | A number goes with the destination in its own row |
-| **Two displays side by side**, read as one row | the numbers and names mix | the numbers and names mix | Split at the widest gap where both sides have a number and a name. In one single text no number is trusted |
-| **Another word beside the name** ("Kreuzlingen Hafen" for Kreuzlingen) | taken for it | taken for it | A word behind the name makes another place of it. One before it does not (the 12 to Holligen shows "Inselspital-Holligen"), unless the name is only "gare" or "Bahnhof". "Ost" is never "West" |
+| **Two displays side by side**, read as one row | the numbers and names mix | the numbers and names mix | Split at the widest gap where both sides have a number and a name, also where the board does not have that line. In one single text no number is trusted |
+| **Another word beside the name** ("Kreuzlingen Hafen" for Kreuzlingen) | taken for it | taken for it | A word behind the name makes another place of it. One before it does not (the 12 to Holligen shows "Inselspital-Holligen"), unless the name is only "gare" or "Bahnhof". "Ost" is never "West", on signs too |
+| **Two towns with a stop of one name** ("Bern, Markt", "Thun, Markt"), same line | either | either | The one whose town is read; without it, unclear |
 | **"061"** | no line | no line | A line, where the board has it (Arosa) |
 | **"S 7"** written apart | the 7 | the 7 | The S7 |
 | **Only one departure** to compare with | unsure text left out (below 0.7) | all text from 0.3 | Left out: nothing else could prove a misreading wrong |
@@ -67,9 +68,9 @@ These are not right or wrong. What stands first is built in now.
 A name written over two rows ("Petit-Lancy-" above "Place"), names of two or three letters ("Zug", "Au"), and a platform number that stands alone without a word like "Gleis" are not
 read, as in all three apps. Of the 44 photos not named, most were read too badly.
 
-A display is only compared with what the app gave. The Swiss timetable's lines and destinations, each shown at a tenth of all stops, are named right in 76 of 100 cases and wrong in 12
-of 29,819 (lines without a proper number, like "Bus-m1") while they are on the board. If the departure is missing there, 520 pass for another one with nearly the same name
-("Bahnhofplatz/HB" for "Bahnhofstrasse/HB", "Pont Chauderon" for "Chauderon"). So the apps must not say "get on" from an incomplete list.
+A display is only compared with what the app gave. A test shows the lines and destinations of every hundredth stop of the timetable, each in three ways (in one piece, cut into
+words, beside another line's display). With the departure on the board, 75 of 100 are named and none wrong. Without it, 37 different ones pass for another with nearly the same
+name ("Pont Chauderon" for "Chauderon"). So the apps must not say "get on" from an incomplete list.
 
 ## What the apps must still do themselves
 

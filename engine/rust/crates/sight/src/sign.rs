@@ -1,7 +1,7 @@
 //! Which stop a sign names, and which of its edges (bays, platforms) it stands at. The stops nearby come first; a stop
 //! elsewhere is only looked for where the position is unknown, or where the sign says something bigger than a nearby name.
 
-use crate::text::{alike, alike_above, is_route, line_key, says_much, words, Print};
+use crate::text::{alike, alike_above, is_route, line_key, says_much, side, words, Print};
 use crate::{rows, Area, Seen};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -43,6 +43,7 @@ fn numbers(words: &[String]) -> String {
 struct Name {
     words: usize,
     text: String,
+    side: Option<&'static str>,
     distinctive: bool,
     /// The numbers in it: "Centro Studi 1" is not "Centro Studi 2".
     numbers: String,
@@ -58,7 +59,14 @@ fn names(name: &str, here: bool) -> Vec<Name> {
         let text = ws.concat();
         if text.len() >= 4 && !out.iter().any(|n| n.text == text) {
             let distinctive = ws.iter().any(|w| says_much(w));
-            out.push(Name { words: ws.len(), text, distinctive, numbers: numbers(&ws), town: words(town) });
+            out.push(Name {
+                words: ws.len(),
+                text,
+                side: side(&ws),
+                distinctive,
+                numbers: numbers(&ws),
+                town: words(town),
+            });
         }
     };
     add(name, "");
@@ -78,8 +86,17 @@ struct Known {
     distance: f64,
     edges: Vec<Post>,
     lines: HashSet<String>,
-    /// The words of each destination, and its edge where it leaves from one only.
-    destinations: Vec<(Vec<String>, Option<usize>)>,
+    destinations: Vec<Destination>,
+}
+
+/// Where vehicles go from here.
+struct Destination {
+    /// The words a sign has to show: those of the stop, or of the town where the stop's say nothing ("Villars, gare").
+    words: Vec<String>,
+    /// All of its words, the town's too.
+    all: HashSet<String>,
+    /// Where it leaves from, if from one edge only.
+    edge: Option<usize>,
 }
 
 /// The stops around, made ready once for many pictures.
@@ -92,27 +109,34 @@ impl Nearby {
     }
 }
 
+/// From which edges something leaves; none where the edge is not known.
+type Edges = HashSet<Option<usize>>;
+
 impl Known {
     fn new(stop: &Stop) -> Self {
         let mut lines = HashSet::new();
-        let mut edges: BTreeMap<Vec<String>, HashSet<Option<usize>>> = BTreeMap::new();
+        let mut to: BTreeMap<Vec<String>, (HashSet<String>, Edges)> = BTreeMap::new();
         for s in &stop.services {
             lines.extend(s.lines.iter().map(|l| line_key(l)));
             for d in &s.destinations {
-                let d = words(d.rsplit(',').next().unwrap_or(d));
-                edges.entry(d.into_iter().filter(|w| says_much(w)).collect()).or_default().insert(s.edge);
+                let telling = |name: &str| words(name).into_iter().filter(|w| says_much(w)).collect::<Vec<_>>();
+                let (stop, whole) = (telling(d.rsplit(',').next().unwrap_or(d)), telling(d));
+                let (all, edges) = to.entry(if stop.is_empty() { whole.clone() } else { stop }).or_default();
+                all.extend(whole);
+                edges.insert(s.edge);
             }
         }
-        let one = |(d, e): (Vec<String>, HashSet<Option<usize>>)| {
-            let edge = only(e.into_iter()).flatten().filter(|&e| e < stop.edges.len());
-            (!d.is_empty()).then_some((d, edge))
+        to.retain(|words, _| !words.is_empty());
+        let one = |(words, (all, edges)): (_, (_, Edges))| {
+            let edge = only(edges.into_iter()).flatten().filter(|&e| e < stop.edges.len());
+            Destination { words, all, edge }
         };
         Self {
             names: names(&stop.name, stop.distance <= 80.0),
             distance: stop.distance,
             edges: stop.edges.iter().map(|e| Post::new(e)).collect(),
             lines,
-            destinations: edges.into_iter().filter_map(one).collect(),
+            destinations: to.into_iter().map(one).collect(),
         }
     }
 }
@@ -248,11 +272,12 @@ struct Page {
 
 impl Page {
     /// The words in a row that are most like a name of so many words, if more than `at_least`.
-    fn best_run(&self, name: &str, count: usize, at_least: f64) -> Option<(f64, &Run)> {
+    fn best_run(&self, name: &str, side: Option<&str>, count: usize, at_least: f64) -> Option<(f64, &Run)> {
         let (mut best, mut by) = (at_least, None);
         for run in self.runs.iter().filter(|r| r.to - r.from <= count + 1) {
             let (a, b) = (run.text.len() as f64, name.len() as f64);
-            if a < b * 0.6 || a > b * 1.4 || a.min(b) / a.max(b) <= best {
+            let other_side = side.is_some() && run.side.is_some() && side != run.side;
+            if other_side || a < b * 0.6 || a > b * 1.4 || a.min(b) / a.max(b) <= best {
                 continue;
             }
             let score = alike_above(&run.text, name, Print::Paper, best);
@@ -332,6 +357,7 @@ fn split(t: &Seen) -> Vec<Word> {
 /// Words that follow each other in a row, written together.
 struct Run {
     text: String,
+    side: Option<&'static str>,
     row: usize,
     from: usize,
     to: usize,
@@ -342,13 +368,14 @@ fn runs(rows: &[Vec<Word>]) -> Vec<Run> {
     let mut out = Vec::new();
     for (row, words) in rows.iter().enumerate() {
         for from in 0..words.len() {
-            let mut text = String::new();
+            let (mut text, mut own_side) = (String::new(), None);
             for to in from + 1..=words.len().min(from + 9) {
                 text.push_str(&words[to - 1].text);
+                own_side = own_side.or(side(std::slice::from_ref(&words[to - 1].text)));
                 if text.len() > 64 {
                     break;
                 }
-                out.push(Run { text: text.clone(), row, from, to });
+                out.push(Run { text: text.clone(), side: own_side, row, from, to });
             }
         }
     }
@@ -373,11 +400,11 @@ fn find(stop: usize, names: &[Name], page: &Page, located: bool) -> Option<Found
     let mut best: Option<Found> = None;
     for name in names {
         let factor = if name.distinctive { 1.0 } else { 0.85 };
-        let Some((letters, run)) = page.best_run(&name.text, name.words, FITS - 0.01) else { continue };
+        let Some((letters, run)) = page.best_run(&name.text, name.side, name.words, FITS - 0.01) else { continue };
         let mut score = letters * factor;
         if !located && !name.town.is_empty() {
             let town = name.town.concat();
-            let read = page.best_run(&town, name.town.len(), 0.0).map_or(0.0, |r| r.0);
+            let read = page.best_run(&town, None, name.town.len(), 0.0).map_or(0.0, |r| r.0);
             score = score * 0.8 + 0.2 * read;
         }
         if score >= FITS && best.as_ref().is_none_or(|b| score > b.hit.score) {
@@ -488,13 +515,18 @@ fn read_here(
             .map(|edge| Edge { edge, by: By::Label, maybe: false }),
         Label::Several => None,
     };
+    // (or one of several: "Gleis 2" may be 2B or 2C)
+    let has_edge = |stop: &Known| match &label {
+        Label::One(read) => stop.edges.iter().any(|e| e.can_be(read)),
+        _ => edge(stop).is_some(),
+    };
     out.edge = edge(&nearby.0[hit.stop]);
     // (a station and the bus stop in front of it have one name: the bay tells which of them it is)
     let twins = (0..out.others.len()).filter(|&i| out.others[i].name == hit.name);
-    let twins: Vec<(usize, Edge)> = twins.filter_map(|i| Some((i, edge(&nearby.0[out.others[i].stop])?))).collect();
-    if let (None, [(other, own)]) = (&out.edge, &twins[..]) {
-        std::mem::swap(&mut hit, &mut out.others[*other]);
-        out.edge = Some(own.clone());
+    let twins: Vec<usize> = twins.filter(|&i| has_edge(&nearby.0[out.others[i].stop])).collect();
+    if let (false, &[other]) = (has_edge(&nearby.0[hit.stop]), &twins[..]) {
+        std::mem::swap(&mut hit, &mut out.others[other]);
+        out.edge = edge(&nearby.0[hit.stop]);
     } else if let Some(e) = &mut out.edge {
         e.maybe = !twins.is_empty();
     }
@@ -674,12 +706,13 @@ fn label(page: &Page, sign: &Area, name: &Area) -> Label {
 fn by_destination(stop: &Known, words: &[&Word], maybe: bool) -> Option<Edge> {
     let has = |word: &String, share: f64| words.iter().any(|w| alike(&w.text, word, Print::Paper) >= share);
     // ("Villars" is not read where "Villars-sur-Ollon" stands)
-    let is_part = |d: &[String]| {
-        let longer = stop.destinations.iter().filter(|(l, _)| l.len() > d.len() && d.iter().all(|w| l.contains(w)));
-        longer.flat_map(|(l, _)| l).any(|w| !d.contains(w) && has(w, 0.6))
+    let is_part = |d: &Destination| {
+        let is_longer = |l: &&Destination| l.all.len() > d.words.len() && d.words.iter().all(|w| l.all.contains(w));
+        let longer = stop.destinations.iter().filter(is_longer).flat_map(|l| &l.all);
+        longer.filter(|w| !d.all.contains(*w)).any(|w| has(w, 0.6))
     };
-    let read = |(d, edge): &'_ (Vec<String>, Option<usize>)| {
-        (*edge).filter(|_| d.iter().all(|w| has(w, 0.85)) && !is_part(d)).map(|e| (e, d.join(" ")))
+    let read = |d: &Destination| {
+        d.edge.filter(|_| d.words.iter().all(|w| has(w, 0.85)) && !is_part(d)).map(|e| (e, d.words.join(" ")))
     };
     let read: Vec<(usize, String)> = stop.destinations.iter().filter_map(read).collect();
     let (edge, first) = read.first()?;

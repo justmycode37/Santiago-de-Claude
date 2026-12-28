@@ -50,5 +50,10 @@
 {"why": "Two stops with one name side by side: the one that has the bay (seen in Aarau)", "texts": [["Binzenhof", 0.96, 0.25, 0.2, 0.5, 0.1], ["Kante B", 0.98, 0.26, 0.32, 0.3, 0.05]], "stops": "twins", "stop": "Aarau, Binzenhof", "sure": true, "edge": 1},
 {"why": "Without a bay the nearer one", "texts": [["Binzenhof", 0.96, 0.25, 0.2, 0.5, 0.1]], "stops": "twins", "stop": "Binzenhof", "sure": true, "edge": null},
 {"why": "A bay that both have may be the other one's", "texts": [["Binzenhof", 0.96, 0.25, 0.2, 0.5, 0.1], ["Gleis 1", 0.98, 0.26, 0.32, 0.3, 0.05]], "stops": "twins", "stop": "Binzenhof", "sure": true, "edge": 0, "maybe": true},
-{"why": "2E is not in 2A-D", "texts": [["Rubin", 0.96, 0.25, 0.2, 0.5, 0.1], ["Gleis 2E", 0.98, 0.26, 0.32, 0.3, 0.05]], "stops": "platforms", "stop": "Bern, Rubin", "sure": true, "edge": null}
+{"why": "2E is not in 2A-D", "texts": [["Rubin", 0.96, 0.25, 0.2, 0.5, 0.1], ["Gleis 2E", 0.98, 0.26, 0.32, 0.3, 0.05]], "stops": "platforms", "stop": "Bern, Rubin", "sure": true, "edge": null},
+{"why": "East is not west", "texts": [["Interlaken Ost", 0.96, 0.25, 0.2, 0.5, 0.1]], "stops": "west", "stop": null},
+{"why": "And west is", "texts": [["Interlaken West", 0.96, 0.25, 0.2, 0.5, 0.1]], "stops": "west", "stop": "Interlaken West", "sure": true, "edge": null},
+{"why": "A longer destination counts by its town where its last part says nothing (\"gare\")", "texts": [["Zytglogge", 0.96, 0.25, 0.2, 0.5, 0.1], ["Villars-sur-Ollon", 0.98, 0.26, 0.32, 0.3, 0.05]], "stops": "villars-gare", "stop": "Bern, Zytglogge", "sure": true, "edge": null},
+{"why": "Also where its last part is another word", "texts": [["Zytglogge", 0.96, 0.25, 0.2, 0.5, 0.1], ["Villars-sur-Ollon", 0.98, 0.26, 0.32, 0.3, 0.05]], "stops": "villars-lift", "stop": "Bern, Zytglogge", "sure": true, "edge": null},
+{"why": "A platform that is one of two at the other stop of this name may be there", "texts": [["Binzenhof", 0.96, 0.25, 0.2, 0.5, 0.1], ["Gleis 2", 0.98, 0.26, 0.32, 0.3, 0.05]], "stops": "twins-2", "stop": "Binzenhof", "sure": true, "edge": 0, "maybe": true}
 ]

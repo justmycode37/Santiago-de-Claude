@@ -58,7 +58,17 @@
 {"why": "A word behind the name makes another place of it", "texts": [["SN30 Kreuzlingen Hafen", 0.9, 0.1, 0.1, 0.4, 0.08]], "board": [["SN30", "Kreuzlingen"], ["S8", "Schaffhausen"]], "shows": "unclear"},
 {"why": "One before it need not: this is how the 12 to Holligen reads", "texts": [["12 Inselspital-Holligen", 0.9, 0.1, 0.1, 0.4, 0.08]], "board": [["12", "Bern, Holligen"], ["12", "Bern, Zentrum Paul Klee"]], "shows": "one", "is": [0]},
 {"why": "But a common word is only that of the place before it", "texts": [["9 Massongex gare", 0.9, 0.1, 0.1, 0.4, 0.08]], "board": [["9", "Aigle, gare"], ["12", "Bex, Place du Marché"]], "shows": "unlisted"},
+{"why": "Also cut in two pieces", "texts": [["9 Massongex", 0.95, 0.1, 0.1, 0.3, 0.06], ["gare", 0.95, 0.43, 0.1, 0.1, 0.06]], "board": [["9", "Aigle, gare"], ["12", "Bex, Place du Marché"]], "shows": "unlisted"},
 {"why": "East is not west", "texts": [["354 Bahnhof Ost", 0.9, 0.1, 0.1, 0.4, 0.08]], "board": [["354", "Baden, Bahnhof West"], ["1", "Baden, Kappelerhof"]], "shows": "unlisted"},
 {"why": "A number that begins with 0 where a line has it", "texts": [["061 Hörnli", 0.9, 0.1, 0.1, 0.4, 0.08]], "board": [["062", "Arosa, Hörnli"], ["061", "Arosa, Hörnli"]], "shows": "one", "is": [1]},
-{"why": "And where none has it, it is no line", "texts": [["061 Wabern", 0.9, 0.1, 0.1, 0.4, 0.08]], "board": "bern", "shows": "one", "is": [0]}
+{"why": "And where none has it, it is no line", "texts": [["061 Wabern", 0.9, 0.1, 0.1, 0.4, 0.08]], "board": "bern", "shows": "one", "is": [0]},
+{"why": "A name cut in two pieces is still the longer one, before one gets off", "texts": [["7 Bümpliz", 0.95, 0.1, 0.1, 0.27, 0.06], ["Schloss", 0.95, 0.4, 0.1, 0.2, 0.06]], "board": [["7", "Bern, Bümpliz"], ["7", "Bern, Ostring"]], "wanted": 0, "before": ["Bern, Bümpliz Schloss"], "shows": "ends_before", "ends_before": 0},
+{"why": "Also where no such stop is known", "texts": [["SN30 Kreuzlingen", 0.95, 0.1, 0.1, 0.4, 0.06], ["Hafen", 0.95, 0.53, 0.1, 0.12, 0.06]], "board": [["SN30", "Kreuzlingen"], ["S8", "Schaffhausen"]], "shows": "unclear"},
+{"why": "But not an advert further away", "texts": [["9 Wabern", 0.95, 0.1, 0.1, 0.2, 0.06], ["Coiffeur", 0.95, 0.7, 0.1, 0.2, 0.06]], "board": "bern", "shows": "one", "is": [0]},
+{"why": "Nor the same name read twice", "texts": [["9 Wabern", 0.95, 0.1, 0.1, 0.2, 0.06], ["Walern", 0.95, 0.31, 0.1, 0.15, 0.06]], "board": "bern", "shows": "one", "is": [0]},
+{"why": "Two displays side by side, one with a line that is not on the board", "texts": [["9 Rüti", 0.95, 0.05, 0.1, 0.2, 0.06], ["101 Wabern", 0.95, 0.65, 0.1, 0.25, 0.06]], "board": [["9", "Wabern"], ["10", "Schliern"]], "wanted": 0, "shows": "unclear"},
+{"why": "The same in one piece", "texts": [["9 Rüti 101 Wabern", 0.95, 0.05, 0.1, 0.8, 0.06]], "board": [["9", "Wabern"], ["10", "Schliern"]], "wanted": 0, "shows": "unclear"},
+{"why": "The vehicle's own number beside its display is no second one", "texts": [["9 Wabern", 0.95, 0.1, 0.1, 0.3, 0.06], ["731", 0.95, 0.6, 0.1, 0.1, 0.06], ["BERNMOBIL", 0.95, 0.72, 0.1, 0.2, 0.06]], "board": [["9", "Wabern"], ["10", "Schliern"]], "wanted": 0, "shows": "one", "is": [0], "wanted_one": true},
+{"why": "Two towns have a stop with this name, and the town is read", "texts": [["7 Thun Markt", 0.95, 0.1, 0.1, 0.4, 0.06]], "board": [["7", "Bern, Markt"], ["7", "Thun, Markt"]], "wanted": 0, "shows": "one", "is": [1]},
+{"why": "Without the town it could be either", "texts": [["7 Markt", 0.95, 0.1, 0.1, 0.3, 0.06]], "board": [["7", "Bern, Markt"], ["7", "Thun, Markt"]], "wanted": 0, "shows": "unclear"}
 ]

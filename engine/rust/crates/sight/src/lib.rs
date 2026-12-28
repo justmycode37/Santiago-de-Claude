@@ -67,7 +67,7 @@ pub struct Seen {
 impl Seen {
     /// (no reader gives one that long)
     fn is_usable(&self) -> bool {
-        self.at.is_real() && self.text.len() <= 400
+        self.at.is_real() && self.text.len() <= 200
     }
 }
 
