@@ -535,6 +535,11 @@ class LocalEngineTest {
         // (the second time the server is known to be away)
         repeat(2) { assertEquals(14, refusal { server.asked(sides, "GetTrip", isLiveOnly = true) }.code) }
         assertFalse(sides.isAlone)
+        // Nothing else can answer: the server is waited for as long as without the engine.
+        sides.wake()
+        server.isOff = false
+        server.ms = 4_000
+        assertEquals("server", server.asked(sides, "GetTrip", isLiveOnly = true).value)
     }
 
     @Test
