@@ -1,6 +1,7 @@
 // GPS walk navigation tests: off-route rerouting, coarse GPS, missed-bus gating, replan, guessed walk
 // ends (approxStart/approxEnd) with golden parity, arrival hysteresis, loops, tunnels, forecasts & walk-start.
 //   node --experimental-test-module-mocks apps/web/tests/test_walk_nav.mts   (GOLDEN=1 to print golden JSON)
+import { loadRules } from '../src/rules.ts';
 import fs from 'node:fs';
 import { clone, create, fromJson, type JsonValue, type MessageInitShape } from '@bufbuild/protobuf';
 import { DrawnLines, railPortals, rideTunnelParts } from '../src/live-lines.ts';
@@ -60,6 +61,8 @@ import {
   sayer,
   withRules,
 } from './test-util.mts';
+withRules();
+await loadRules();
 import { localFrame, offset } from '../src/geo.ts';
 import { busExit, continuingStraight, hillStart } from '../src/walk-start.ts';
 

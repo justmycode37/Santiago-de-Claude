@@ -3,6 +3,10 @@ import XCTest
 @testable import Santiago
 
 final class JourneyNotesTests: XCTestCase {
+    override func setUpWithError() throws {
+        try RulesDoor.open()
+    }
+
     /// A then B by ride, with `walkS` s on foot between and the second ride leaving `spare` s after the walk ends.
     /// - Parameters:
     ///   - late: the first ride is heard to be so many seconds late, which `spare` counts already

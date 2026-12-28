@@ -1,3 +1,4 @@
+import { rulesNow } from '../rules.ts';
 import { kDur } from '../util.ts';
 export { kDur };
 import type { Journey, JourneyRide } from '../engine-journey.ts';
@@ -81,16 +82,18 @@ export type StopTime = 'arr' | 'dep';
 export const AIMED = { arr: 'aimedArr', dep: 'aimedDep' } as const;
 export const hasForecast = (c: StopCall | null | undefined, which: StopTime) =>
   !!c && c[which] != null && c.live && c[AIMED[which]] != null;
-/** The engine holds the change to `next` for one that can be made as planned: with too little time for the walk as we measure it, it is tight, not missed.
- *  `laterS`: so much later than it is said to one gets there, as the phone has seen; then the engine's own walk has to fit still.
- *  Nothing said yet: missed is then only one that leaves before the other is there (`waitS`, a stay on the way in it). */
-export const isAsPlanned = (next: JourneyRide, waitS: number, laterS = 0): boolean => {
-  const c = saidChange(next);
-  return !c ? waitS >= 0 : c.spareS != null && c.missedOverS == null && (laterS <= 0 || laterS <= c.spareS);
-};
-/** With too little time such a change is tight, not missed: it is only our own walk that takes longer (JourneyNotes.swift). */
-export const spareLevel = (s: number, asPlanned: boolean): ChangeSpare['level'] =>
-  s < 0 && !asPlanned ? 'missed' : s < 120 ? 'tight' : 'ok';
+/** Ask locally. Only the measured walk and the limits from SaidChange are needed. */
+export function measuredChange(roomS: number, walkS: number, seen: boolean, next?: JourneyRide, laterS = 0, stayS = 0) {
+  const c = next && saidChange(next);
+  const said = c && { spareS: c.spareS, tightOverS: c.tightOverS, missedOverS: c.missedOverS };
+  const result = rulesNow()?.<{ spare: number; level: ChangeSpare['level']; stands: boolean }>('ways', {
+    change: { roomS, walkS, laterS, stayS, seen, said },
+  });
+  if (result) return result;
+  // Without the library the journey still has the engine's own assessment.
+  const level = c ? LEVEL[c.level as keyof typeof LEVEL] : undefined;
+  return { spare: roomS - walkS, level: level ?? 'tight', stands: level !== 'missed' };
+}
 const LEVEL = { [ChangeLevel.OK]: 'ok', [ChangeLevel.TIGHT]: 'tight', [ChangeLevel.MISSED]: 'missed' } as const;
 /** The change to `next` as the engine says it. */
 export function spareSaid(next: JourneyRide): Pick<ChangeSpare, 's' | 'level'> | null {

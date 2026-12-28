@@ -107,17 +107,9 @@ nonisolated extension StationRouter {
 
     static func why(_ model: Station3D.Model, from: Endpoint, to: Endpoint, prefs: Prefs = Prefs()) -> Why? {
         guard !model.graph.nodes.isEmpty else { return .unknownPosition }
-        let P = prepare(model), day = Settings(prefs).day
-        for ep in [from, to] where resolve(P, ep, day: day).isEmpty {
-            switch ep {
-            case .stop: return .unknownStop
-            case .entrance: return .unknownEntrance
-            case .node: return .unknownNode
-            case .position, .matched: return .unknownPosition
-            }
-        }
-        guard let pl = plan(model, from, to, prefs) else { return .notConnected }
-        return pl.incomplete || pl.through ? .closed : nil
+        let reply = ask(prepare(model), "route", from, to, prefs: prefs)
+        guard let r = reply?.route else { return reply?.fail.flatMap(Why.init(rawValue:)) ?? .notConnected }
+        return r.incomplete || r.through ? .closed : nil
     }
 
     /// Prepares a model ahead of its first route.

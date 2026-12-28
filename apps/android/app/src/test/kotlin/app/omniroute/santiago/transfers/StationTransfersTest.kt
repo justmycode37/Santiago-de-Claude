@@ -29,6 +29,8 @@ import org.junit.Test
 
 /** Real StationRouter on the station used in the web and native router tests. */
 class StationTransfersTest {
+    @get:org.junit.Rule val stationRules = app.omniroute.santiago.kante.SharedRules.use()
+
     private val model = Station3D.parseModel(StationScript.parse(StationFixture.SCRIPT))
     private val plain = PlanOptions.getDefaultInstance()
     private val stepFree = PlanOptions.newBuilder().setStairs(Stairs.STAIRS_NEVER).setTransferMarginS(60).build()

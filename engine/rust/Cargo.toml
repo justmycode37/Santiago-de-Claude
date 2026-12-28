@@ -15,6 +15,7 @@ kante-gtfs = { path = "crates/gtfs" }
 kante-rules = { path = "crates/rules" }
 kante-raptor = { path = "crates/raptor" }
 kante-osm = { path = "crates/osm" }
+kante-ways = { path = "crates/ways" }
 kante-walk = { path = "crates/walk" }
 kante-link = { path = "crates/link" }
 kante-search = { path = "crates/search" }

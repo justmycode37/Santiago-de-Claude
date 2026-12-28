@@ -13,11 +13,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 
-/**
- * The station model and its router on the made-up station of stations3d/_fixture.js. The expected values are the web
- * app's router's (apps/web/src/station-route.ts) on the same station, as the iOS port checks them.
- */
 class StationRouterTest {
+    @get:org.junit.Rule val stationRules = app.omniroute.santiago.kante.SharedRules.use()
+
     companion object {
         const val DAY = "2026-12-08"
         val F: Station3D.Model by lazy { Station3D.parseModel(StationScript.parse(StationFixture.SCRIPT)) }
@@ -112,15 +110,6 @@ class StationRouterTest {
         assertEquals("", StationRouter.platformKey("–"))
     }
 
-    @Test
-    fun refSectors() {
-        assertEquals(StationRouter.SectorSpec.Range("A", "D"), StationRouter.refSectors("7A-D"))
-        assertEquals(StationRouter.SectorSpec.Names(listOf("B")), StationRouter.refSectors("7 B"))
-        assertEquals(StationRouter.SectorSpec.Names(listOf("B", "C")), StationRouter.refSectors("7BC"))
-        assertNull(StationRouter.refSectors("7"))
-        assertNull(StationRouter.refSectors("K1"))
-    }
-
     // MARK: Routes
 
     @Test
@@ -202,14 +191,6 @@ class StationRouterTest {
         assertEquals(listOf(18, 17, 20, 19, 14), down.nodes)
         assertEquals("Take the lift down to platform 1/2", down.steps[1].text)
         assertFalse(down.steps.any { it.kind == StepKind.ESCALATOR })
-    }
-
-    @Test
-    fun noEscalatorsTakesTheLift() {
-        val r = route(Endpoint.Node(14), Endpoint.Node(18), prefs.copy(noEscalators = true))
-        assertFalse(r.steps.any { it.kind == StepKind.ESCALATOR })
-        assertTrue(r.steps.any { it.kind == StepKind.ELEVATOR })
-        assertTrue(r.relaxed.isEmpty())
     }
 
     @Test

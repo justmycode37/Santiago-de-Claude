@@ -5,6 +5,10 @@ import XCTest
 
 /// Walking guidance as seen by the traveller. The rules and timing boundaries are tested in guidance.rs.
 final class LiveTripRerouteTests: XCTestCase {
+    override func setUpWithError() throws {
+        try RulesDoor.open()
+    }
+
     private typealias T = Town
     private func at(_ e: Double, _ n: Double) -> CLLocationCoordinate2D {
         Town.at(e, n)

@@ -188,6 +188,8 @@ class TrackerTest {
 }
 
 class DescribeTest {
+    @get:org.junit.Rule val stationRules = app.omniroute.santiago.kante.SharedRules.use()
+
     private val m = TestTrips.model()
 
     @Test

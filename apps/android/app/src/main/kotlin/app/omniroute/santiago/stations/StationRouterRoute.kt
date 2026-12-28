@@ -7,8 +7,6 @@ import app.omniroute.santiago.stations.StationRouter.Prefs
 import app.omniroute.santiago.stations.StationRouter.Prepared
 import app.omniroute.santiago.stations.StationRouter.Relaxed
 import app.omniroute.santiago.stations.StationRouter.Route
-import app.omniroute.santiago.stations.StationRouter.SectorSpec
-import app.omniroute.santiago.stations.StationRouter.SectorTime
 import app.omniroute.santiago.stations.StationRouter.SectorTimes
 import app.omniroute.santiago.stations.StationRouter.Step
 import app.omniroute.santiago.stations.StationRouter.StepKind
@@ -21,7 +19,6 @@ import app.omniroute.santiago.stations.StationRouter.platformKey
 import app.omniroute.santiago.stations.StationRouter.r2
 import kotlin.math.abs
 import kotlin.math.hypot
-import kotlin.math.roundToInt
 
 /** The router's entry points: [route] and [sectorTimes]. */
 fun StationRouter.route(model: Station3D.Model, from: Endpoint, to: Endpoint, prefs: Prefs = Prefs()): Route? =
@@ -36,26 +33,13 @@ fun StationRouter.sectorTimes(
 ): SectorTimes? = RouterRoute.sectorTimes(model, from, to, prefs)
 
 internal object RouterRoute {
-    private class Plan(
-        val P: Prepared,
-        val S: RouterSettings,
-        val Q: Query,
-        val r: Walked,
-        val closures: List<ClosureInfo>,
-        val incomplete: Boolean,
-        val through: Boolean,
-    )
-
     fun route(model: Station3D.Model, from: Endpoint, to: Endpoint, prefs: Prefs): Route? {
-        val pl = plan(model, from, to, prefs) ?: return null
-        val P = pl.P
-        val S = pl.S
-        val Q = pl.Q
-        val r = pl.r
+        val P = StationRouter.prepare(model)
+        val r = P.rules.route(from, to, prefs) ?: return null
         var pts = r.pts
         val segs = r.segs
-        val incomplete = pl.incomplete
-        val dc = if (incomplete) Q.wanted else r.dstCand
+        val incomplete = r.incomplete
+        val dc = r.dstCand
         val sc = r.srcCand
         val toStop = stopOf(model, dc)
         val fromStop = stopOf(model, sc)
@@ -98,16 +82,14 @@ internal object RouterRoute {
             }
         val dists = ArrayList<Double>().apply { add(0.0) }
         var length = 0.0
-        var seconds = 0.0
         for (s in segs) {
             length += s.len
-            seconds += s.time
             dists.add(r2(length))
         }
         if (still) dists.add(0.0)
         val toDist =
-            if (incomplete && Q.wantedPoint != null) {
-                val w = Q.wantedPoint!!
+            if (incomplete && dc != null) {
+                val w = dc.point
                 r2(hypot(pts.last().x - w.x, pts.last().y - w.y))
             } else r2(dc?.dist ?: 0.0)
         var fromAssumed: StationRouter.Assumed? = null
@@ -139,11 +121,7 @@ internal object RouterRoute {
             toAssumed = assumed(P, model.stops[dc.stop], pts.last(), segs, atStart = false)
         }
         val sentences = ArrayList<String>()
-        val relaxed = ArrayList<Relaxed>()
-        if (r.used and (V_WCF or V_STEEP) != 0 || (S.wheel && r.used and (V_STAIRS or V_ESC) != 0))
-            relaxed.add(Relaxed.WHEELCHAIR)
-        if (S.stepFree && r.used and (V_STAIRS or V_ESC) != 0) relaxed.add(Relaxed.STEP_FREE)
-        if (S.noEsc && r.used and V_ESC != 0) relaxed.add(Relaxed.NO_ESCALATORS)
+        val relaxed = r.relaxed
         if (relaxed.isNotEmpty()) {
             val what = ArrayList<String>()
             if (r.used and V_STAIRS != 0) what.add("stairs")
@@ -151,29 +129,29 @@ internal object RouterRoute {
             if (r.used and V_WCF != 0) what.add("a part marked not suitable for wheelchairs")
             if (r.used and V_STEEP != 0) what.add("a steep slope")
             val lead =
-                if (S.wheel) "No wheelchair-accessible way here"
-                else if (S.stepFree) "No step-free way here" else "No way here without escalators"
+                if (prefs.wheelchair) "No wheelchair-accessible way here"
+                else if (prefs.stepFree) "No step-free way here" else "No way here without escalators"
             sentences.add("$lead: this route has ${what.joinToString(" and ")}.")
         }
-        if (pl.closures.isNotEmpty()) {
+        if (r.closures.isNotEmpty()) {
             val said =
-                pl.closures.filter { c ->
+                r.closures.filter { c ->
                     !(c.what == "stop" &&
                         c.note == null &&
-                        pl.closures.any { a ->
+                        r.closures.any { a ->
                             a.what == "area" && (a.ref ?: "").split("/").contains(platformKey(c.ref))
                         })
                 }
             val texts = said.map { closureSentence(it) }.distinct()
             sentences.addAll(texts.take(2))
             if (incomplete) sentences.add("This route goes as close as it can.")
-            if (pl.through) sentences.add("The way out goes through the closed part.")
+            if (r.through) sentences.add("The way out goes through the closed part.")
         }
         return Route(
             points = pts.map { XYL(r2(it.x), r2(it.y), r2(it.level)) },
             nodes = r.nodes,
-            length = length.roundToInt(),
-            seconds = seconds.roundToInt(),
+            length = r.length,
+            seconds = r.seconds,
             steps = steps,
             dists = dists,
             edges = if (still) listOf(-1) else segs.map { it.edge },
@@ -181,9 +159,9 @@ internal object RouterRoute {
             toDist = toDist,
             same = same,
             relaxed = relaxed,
-            closed = pl.closures,
+            closed = r.closures,
             incomplete = incomplete,
-            throughClosed = pl.through,
+            throughClosed = r.through,
             fromAssumed = fromAssumed,
             toAssumed = toAssumed,
             notice = if (sentences.isEmpty()) null else sentences.joinToString(" "),
@@ -194,118 +172,6 @@ internal object RouterRoute {
             fromAt = sc?.at ?: false,
             toAt = !incomplete && (dc?.at ?: false),
         )
-    }
-
-    private fun plan(model: Station3D.Model, from: Endpoint, to: Endpoint, prefs: Prefs): Plan? {
-        if (model.graph.nodes.isEmpty()) return null
-        val P = StationRouter.prepare(model)
-        val S = RouterSettings(prefs)
-        val C = P.closed(S.day)
-        val src = StationRouter.resolve(P, from, S.day)
-        val dst = StationRouter.resolve(P, to, S.day)
-        if (src.isEmpty() || dst.isEmpty()) return null
-        val closures = ArrayList<ClosureInfo>()
-        val seenSrc = HashSet<Int>()
-        val seenKey = HashSet<String>()
-        fun addClosure(c: ClosureInfo, id: Int?) {
-            if (id != null && !seenSrc.add(id)) return
-            val key =
-                c.note?.let {
-                    "${if (c.what == "stop" || c.what == "entrance") c.what + (c.ref ?: "") + (c.name ?: "") else "way"}|$it"
-                } ?: "${c.what}|${c.kind ?: ""}|${c.name ?: ""}|${c.ref ?: ""}|${c.until ?: ""}"
-            if (!seenKey.add(key)) return
-            closures.add(c)
-        }
-        for (c in listOf(src[0], dst[0])) {
-            if (c.closedStop && c.stop != null) {
-                val s = model.stops[c.stop]
-                addClosure(
-                    ClosureInfo(
-                        "stop",
-                        name = s.name,
-                        ref = s.ref,
-                        mode = s.mode,
-                        note = s.closed?.note,
-                        from = s.closed?.from,
-                        until = s.closed?.until,
-                    ),
-                    null,
-                )
-            }
-            if (c.closedEntrance && c.entrance != null) {
-                val en = model.entrances[c.entrance]
-                addClosure(
-                    ClosureInfo(
-                        "entrance",
-                        name = en.name,
-                        note = en.closed?.note,
-                        from = en.closed?.from,
-                        until = en.closed?.until,
-                    ),
-                    null,
-                )
-            }
-        }
-        var Q = Query(P, S, if (C.any) C.mask else null, src, dst)
-        var arcs = forward(Q)
-        var incomplete = false
-        if (C.any) {
-            val Q0 = Query(P, S, null, src, dst)
-            val arcs0 = forward(Q0) ?: return null
-            val blocking = ArrayList<Int>()
-            for (a in arcs0.arcs) {
-                val e = Q0.edge(a)
-                if (e >= 0 && C.mask[e]) blocking.addAll(C.by[e] ?: emptyList())
-            }
-            if (arcs == null) {
-                incomplete = true
-                val seen = reachable(Q)
-                val target = dst[0].point
-                var best = -1
-                var bd = Double.POSITIVE_INFINITY
-                for (v in 0 until P.N) if (seen[v]) {
-                    val p = P.nodes[v]
-                    val d = hypot(p.x - target.x, p.y - target.y) + 15 * abs(p.level - target.level)
-                    if (d < bd) {
-                        bd = d
-                        best = v
-                    }
-                }
-                val startNodes = src.map { it.node ?: -1 }.toSet()
-                if (best < 0 || best in startNodes) {
-                    Q = Q0
-                    arcs = arcs0
-                    incomplete = false
-                    Q.through = true
-                } else {
-                    val near = listOf(End(node = best, point = P.nodes[best]))
-                    val qn = Query(P, S, C.mask, src, near)
-                    val a = forward(qn) ?: return null
-                    qn.wantedPoint = target
-                    qn.wanted = dst[0]
-                    Q = qn
-                    arcs = a
-                }
-            }
-            for (si in blocking) {
-                val s = P.closeSrc[si]
-                addClosure(
-                    ClosureInfo(
-                        s.what,
-                        s.kind,
-                        s.name.ifEmpty { null },
-                        s.ref?.ifEmpty { null },
-                        note = s.closure.note,
-                        from = s.closure.from,
-                        until = s.closure.until,
-                    ),
-                    si,
-                )
-            }
-        } else if (arcs == null) return null
-        val found = arcs ?: return null
-        val r = reconstruct(Q, found.arcs)
-        return Plan(P, S, Q, r, closures, incomplete, Q.through)
     }
 
     private val months = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
@@ -440,68 +306,6 @@ internal object RouterRoute {
     }
 
     fun sectorTimes(model: Station3D.Model, from: Endpoint, to: Endpoint, prefs: Prefs): SectorTimes? {
-        if (from !is Endpoint.Stop) return null
-        val ref = from.ref
-        val P = StationRouter.prepare(model)
-        val S = RouterSettings(prefs)
-        val C = P.closed(S.day)
-        val key = platformKey(ref.ref)
-        val plat = StationRouter.resolve(P, Endpoint.Stop(StopRef(ref.uic, key)), S.day)
-        val si = plat.firstOrNull()?.stop ?: return null
-        val level = model.stops[si].level
-        val secs = StationRouter.sectorsOf(model, key)
-        if (secs.isEmpty()) return null
-        val cands = ArrayList<End>()
-        val names = ArrayList<String>()
-        for (s in secs) {
-            StationRouter.sectorAim(
-                    P,
-                    key,
-                    SectorSpec.Names(listOf(s.name.uppercase())),
-                    level,
-                    if (C.any) C.mask else null,
-                )
-                ?.let {
-                    cands.add(it)
-                    names.add(s.name)
-                }
-        }
-        if (cands.isEmpty()) return null
-        val dst = StationRouter.resolve(P, to, S.day)
-        if (dst.isEmpty()) return null
-        val Q = Query(P, S, if (C.any) C.mask else null, cands, dst)
-        val (g, nxt) = backward(Q)
-        val out = ArrayList<Pair<SectorTime, Double>>()
-        for (ci in cands.indices) {
-            var best = -1
-            var bv = Double.POSITIVE_INFINITY
-            for (a in Q.sOut) if (Q.vCs[a - Q.B] == ci && g[a] < Double.POSITIVE_INFINITY) {
-                val v = Q.trans(-1, a) + g[a]
-                if (v < bv) {
-                    bv = v
-                    best = a
-                }
-            }
-            if (best < 0) continue
-            val arcs = ArrayList<Int>()
-            var a = best
-            while (a >= 0) {
-                arcs.add(a)
-                a = nxt[a]
-            }
-            val r = reconstruct(Q, arcs)
-            val length = r.segs.sumOf { it.len }
-            val seconds = r.segs.sumOf { it.time }
-            val conn = r.segs.firstOrNull { it.kind != "walk" }
-            out.add(Pair(SectorTime(names[ci], seconds.roundToInt(), length.roundToInt(), conn?.kind, r.used != 0), bv))
-        }
-        var best = out.firstOrNull() ?: return null
-        for (e in out) if (
-            e.second < best.second - 1e-6 ||
-                (abs(e.second - best.second) <= 1e-6 && e.first.seconds < best.first.seconds)
-        )
-            best = e
-        val list = out.map { it.first.seconds }
-        return SectorTimes(best.first.name, out.map { it.first }, (list.maxOrNull() ?: 0) - (list.minOrNull() ?: 0))
+        return StationRouter.prepare(model).rules.sectors(from, to, prefs)
     }
 }

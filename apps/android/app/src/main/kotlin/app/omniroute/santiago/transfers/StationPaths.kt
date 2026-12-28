@@ -48,7 +48,7 @@ internal data class StationApproach(
 internal fun Station3D.Model.streetJoin(point: Coord, day: String): Endpoint.Position? {
     val at = toLocal(point.lat, point.lon)
     val prepared = StationRouter.prepare(this)
-    val hit = StationRouter.snapToGraph(prepared, at.x, at.y, null, prepared.closed(day).mask) ?: return null
+    val hit = prepared.rules.snap(at, null, day) ?: return null
     if (prepared.kind[hit.edge] != StationRouter.WALK || abs(hit.point.level) >= .01 || hit.dist <= 2.0) return null
     return Endpoint.Position(hit.point.xy, hit.point.level)
 }

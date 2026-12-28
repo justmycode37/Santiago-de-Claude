@@ -5,6 +5,10 @@ import XCTest
 
 /// What the sheet and the list say (apps/web/src/app/sheet-content.ts).
 final class JourneySheetTests: XCTestCase {
+    override func setUpWithError() throws {
+        try RulesDoor.open()
+    }
+
     private let bern = "st:Parentch:1:sloid:7000", olten = "st:Parentch:1:sloid:218",
                 aarau = "st:Parentch:1:sloid:2113",
                 zurich = "st:Parentch:1:sloid:3000"
