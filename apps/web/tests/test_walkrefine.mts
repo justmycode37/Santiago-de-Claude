@@ -28,6 +28,7 @@ import {
   type RefreshResponse,
 } from '../src/gen/kante/v1/engine_pb.js';
 import {
+  chosen,
   assert,
   callAt,
   defer,
@@ -119,15 +120,11 @@ type AppPage = {
   asked: { body: WalkReq; d: Deferred<FakeEngineWalk> }[];
   station: Deferred<FakeModel>[];
   plan: { key: string } | null;
-  features?: string[];
   planned: PlanResponse | null;
   trips: Record<string, Trip>;
   held: Held[][];
   refresh: () => Promise<RefreshResponse>;
-  fetched: string[];
-  foot: ((a: LngLat, b: LngLat) => object | null) | null;
   listDrawn: number;
-  footMode?: 'throw' | '429' | 'hang';
 };
 type Feat = {
   properties: { step: number; kind: string; approx?: boolean; under?: boolean; img?: string };
@@ -221,8 +218,7 @@ const stubs: [string, string[], Record<string, unknown>?][] = [
         base: 'https://engine.test',
         uicOf: (id: string) => id,
         failure: () => 'down',
-        has: (f: string) => !!page.features?.includes(f),
-        plan: async () => page.planned,
+        plan: async () => chosen(page.planned),
         liveTrip: async (id: string) => page.trips[id] || null,
         refresh: (journeys: Held[]) => (page.held.push(journeys), page.refresh()),
         walk: (body: WalkReq) => pushD<FakeEngineWalk>((d) => page.asked.push({ body, d })).then((w) => pbWalk(w)),
@@ -234,21 +230,6 @@ for (const [m, n, e] of stubs) fakeModule(m, stubExports(n, e));
 Object.assign(globalThis, {
   requestAnimationFrame: (f: () => void) => f(),
   document: { hidden: false, body: { classList: { contains: () => false } } },
-  fetch: async (url: string, init?: { signal?: AbortSignal }) => {
-    page.fetched.push(url);
-    if (page.footMode === 'throw') throw new TypeError('network down');
-    if (page.footMode === '429') return { ok: false, status: 429 };
-    if (page.footMode === 'hang')
-      return new Promise((_, rej) => {
-        const sig = init?.signal,
-          stop = () => rej(new Error('aborted'));
-        if (sig?.aborted) stop();
-        else sig?.addEventListener('abort', stop);
-      });
-    const m = /routed-foot\/route\/v1\/foot\/([-\d.]+),([-\d.]+);([-\d.]+),([-\d.]+)\?/.exec(url);
-    const ans = m && page.foot ? page.foot([+m[1], +m[2]], [+m[3], +m[4]]) : null;
-    return ans ? { ok: true, json: async () => ans } : { ok: false };
-  },
 });
 
 const R = await loadMod('routing.ts'),
@@ -267,8 +248,6 @@ function app(planKey?: string): AppPage {
     trips: {},
     held: [],
     refresh: async () => create(RefreshResponseSchema, { trips: Object.values(page.trips), realtime: true }),
-    fetched: [],
-    foot: null,
     listDrawn: 0,
   };
   Object.assign(S.journey, { steps: [], req: 1, routeKey: '', conn: null, dest: null, platKey: '' });
@@ -715,7 +694,7 @@ await testAsync('5, 6, 8, 9 & 10: routeWalk(), doors, double platform change & m
   );
 });
 
-group('Live changes, doors, OSRM fallback & spare-time (11-25)');
+group('Live changes, doors & spare-time (11-25)');
 await testAsync('11-19: spare time, station models, doors, estimates, endpoints, floors & short walks', async () => {
   const s11 = await show(xfer(30, 120), A),
     i11 = idxOf(s11, 'change'),
@@ -860,228 +839,129 @@ await testAsync('11-19: spare time, station models, doors, estimates, endpoints,
   eq(JS.journeyEnd(), Tms(30));
 });
 
-await testAsync(
-  '20-25: OSRM foot fallback, walks-abroad, late answer drop, lift change, rounding & Neon 3/4',
-  async () => {
-    const c20 = app(),
-      W1: LngLat = [7.5891, 47.6318],
-      S1: LngLat = [7.5925, 47.6312],
-      S2: LngLat = [7.601, 47.6305],
-      W2: LngLat = [7.6051, 47.63]; // 20a
-    const s1 = quayAt('qw1', S1, 'A', 0, 'st:8014000'),
-      s2 = quayAt('qw2', S2, 'B', 0, 'st:8014001');
-    const mkS = (distance: number, name: string, maneuver: object, cs?: LngLat[]) => ({
-      distance,
-      name,
-      maneuver,
-      ...(cs ? { geometry: { coordinates: cs } } : {}),
-    });
-    c20.foot = (a, b) => {
-      const mid: LngLat = [(a[0] + b[0]) / 2, a[1]],
-        m = same(a, W1) ? 300 : 420;
-      const st = [
-        mkS(m - 120, 'Hauptstrasse', { type: 'depart' }, [a, mid]),
-        mkS(120, 'Schulstrasse', { type: 'turn', modifier: 'left' }, [mid, b]),
-      ];
-      return {
-        code: 'Ok',
-        routes: [
-          {
-            geometry: { coordinates: [a, mid, b] },
-            distance: m,
-            legs: [{ steps: [...st, mkS(0, '', { type: 'arrive' })] }],
-          },
-        ],
-      };
-    };
-    const dWeil = 'Walk about 300 m to Weil',
-      dKh = 'Walk about 360 m to Kunsthaus';
-    const steps = await show(
-      [
-        walkLeg('access', point(W1), point(S1, s1), T(4), 240, {
-          approximate: true,
-          distanceM: 300,
-          steps: [step('walk', 0, 1, dWeil)],
-        }),
-        rideLeg('t1', callAt(0, s1, undefined, T(8)), callAt(1, s2, T(14))),
-        walkLeg('egress', point(S2, s2), point(W2), T(14), 300, {
-          approximate: true,
-          distanceM: 360,
-          steps: [step('walk', 0, 1, dKh)],
-        }),
-      ],
-      W2,
-      false,
-    );
-    const conn = S.journey.conn as { t0: number; t1: number },
-      expTimes = [Tms(4), Tms(19), Tms(4), Tms(19)];
-    eq([conn.t0, conn.t1, JS.journeyStart(), JS.journeyEnd()], expTimes);
-    await settle();
-    await settle();
-    eq([conn.t0, conn.t1, JS.journeyStart(), JS.journeyEnd()], expTimes);
-    const iLast = idxOf(steps, 'walk'),
-      last = steps[iLast];
-    assert(
-      c20.fetched.filter((u) => u.includes('routed-foot')).length === 2 &&
-        !nAsk() &&
-        last.lines![0].length === 5 &&
-        same(last.lines![0][0], S2) &&
-        same(last.lines![0][4], W2) &&
-        last.walks![0].dist === 420 &&
-        !isApprox(iLast) &&
-        last.walks![0].dirs!.map((d) => d.text).join(' | ') ===
-          'Walk 300 m along Hauptstrasse | Turn left and walk 120 m along Schulstrasse' &&
-        last.min === 5 &&
-        last.walkS === 300 &&
-        steps[0].walkS === 240 &&
-        steps[0].min === 4 &&
-        steps[0].t0 === Tms(4),
-      '20 OSRM',
-    );
-    const rw = (await askWalk(east(W1, 50), east(W2, -50), approx(east(W1, 50), east(W2, -50), 600, 600))).r;
-    assert(rw.dist === 420 && rw.coords.length === 5 && rw.dirs!.length === 2 && rw.walkS === 600, '20 routeWalk OSRM');
-    c20.foot = () => null;
-    const w80a = east(W1, 80),
-      w80b = east(W2, -80);
-    const rw2 = (
-      await askWalk(w80a, w80b, approx(w80a, w80b, 600, 600, { steps: [step('walk', 0, 1, 'Walk about 600 m')] }))
-    ).r;
-    assert(rw2.approx && rw2.dist === 600 && rw2.walkS === 600, '20 OSRM miss');
-    const noOsrm = () => {
-      throw new Error('no OSRM');
-    }; // 20b: walks-abroad & routed walks never call OSRM
-    const c20b = Object.assign(app(), { features: ['walks-abroad'], foot: noOsrm });
-    const rAbr = (await askWalk(A, C, approx(A, C, 600, 600))).r;
-    assert(
-      rAbr.noPath && rAbr.walkS === 600 && c20b.fetched.every((u) => !u.includes('routed-foot')),
-      '20 walks-abroad',
-    );
-    const c20c = Object.assign(app(), { foot: noOsrm });
-    const rRt = (await askWalk(A, B, walk([A, [7.435, 46.945], B], { approxStart: 1 }))).r;
-    assert(
-      rRt.net &&
-        (await show(toDoor(), PLACE, false)).length > 0 &&
-        c20c.fetched.every((u) => !u.includes('routed-foot')),
-      '20 routed no OSRM',
-    );
-    const S1c = east(A, 100),
-      p1 = qSt('q1', S1c, '1'),
-      p2 = qSt('q2', S1c, '2', -1),
-      s21 = await show(access(p1), B); // 21
-    await expectAsk(() => live('t2', depFrom(p2)), 1, undefined, 'q2');
-    await live('t2', depFrom(p1));
-    await answer(0, 420);
-    assert(s21[0].walkS === 120 && JS.journeyStart() === Tms(8), '21 dropped');
-    await live('t2', depFrom(p2));
-    await answer(1, 420);
-    assert(nAsk() === 2 && s21[0].walkS === 420 && JS.journeyStart() === Tms(3), '21 re-asked');
-    const lift: FakeWalkStep = {
-      ...step('lift', 0, 1, 'Take the lift up to level 2'),
-      durS: 150,
-      distM: 0,
-      level: 0,
-      toLevel: 2,
-    }; // 22
-    const ch22 = chg(
-      await show(
-        xfer(21.5, 150, quayAt('q8', B, '8', 2), {
-          distanceM: 0,
-          lifts: 1,
-          geometry: [B, B],
-          levels: [0, 2],
-          steps: [lift],
-        }),
-        A,
-      ),
-    );
-    assert(
-      ch22.walkS === 150 &&
-        ch22.walkMin === 3 &&
-        hasDir(ch22, 'Take the lift up to level 2') &&
-        sp(ch22).s < 0 &&
-        sp(ch22).level === 'tight', // (nothing said of it)
-      '22 lift',
-    );
-    eq(sp(ch22).s, -60);
-    const ch22b = chg(await show(xfer(22, 0, Q7, { distanceM: 0, geometry: [B, B], levels: [0, 0], steps: [] }), A));
-    assert(!ch22b.lines!.length && ch22b.walkMin === 0 && sp(ch22b).text === '2 min to spare', '22 zero');
-    const P23 = east(B, 150),
-      s23 = await show(egress(P23, 120, {}, T(30) + 40), P23); // 23: arrival rounding
-    await live('t1', inT1(30, quayAt('q3', east(B, -200), '3'), T(30) + 40));
-    await answer(0, 143);
-    assert(JS.journeyEnd() === Tms(33) && fin(s23).t1 === Tms(33), '23');
-    const s23b = await show([rideLeg('t1', ...inT1(20)), walkLeg('egress', point(B, Q7), point(P23), T(30), 180)], P23); // 23b: via stay in arrival
-    assert(
-      (S.journey.conn as { t1: number }).t1 === Tms(33) && fin(s23b).t0 === Tms(30) && JS.journeyEnd() === Tms(33),
-      '23b',
-    );
-    const V: LngLat = east(B, 400),
-      r23 = rideLeg('t1', ...inT1(20)),
-      toV = walkLeg('to_via', point(B, Q7), point(V), T(20), 300); // 23c: TO_VIA / FROM_VIA
-    app();
-    S.journey.via = { title: 'Skihang', lngLat: V, stayS: 1800 };
-    const s23c = await show(
-      [
-        r23,
-        toV,
-        walkLeg('from_via', point(V), point(P9, Q9), T(55), 300),
-        rideLeg('t2', callAt(3, Q9, undefined, T(65)), callAt(4, qSt('q2', C, '2'), T(90))),
-      ],
-      C,
-      false,
-    );
-    const sig = (ss: FakeStep[]) => ss.map((x) => x.type + (x.via ? ':' + x.via : '')).join();
-    eq(sig(s23c), 'ride,walk:to,walk:from,ride,arrive');
-    const [, to, on] = s23c;
-    assert(
-      to.toName === 'Skihang' &&
-        to.t0 === Tms(20) &&
-        to.t1 === Tms(25) &&
-        !to.nextRide &&
-        !!to.prevRide &&
-        on.t0 === Tms(55) &&
-        !on.prevRide &&
-        !!on.nextRide &&
-        !to.ends![0][1].platform &&
-        !on.ends![0][0].platform &&
-        JSON.stringify(JS.viaStep(s23c)) === '{"i":1,"walk":"to"}',
-      '23c middle via',
-    );
-    const tail = await show([r23, toV, walkLeg('from_via', point(V), point(PLACE), T(55), 300)], PLACE);
-    const finV = fin(tail);
-    assert(
-      sig(tail) === 'ride,walk:to,walk:from,arrive' &&
-        finV.via === 'from' &&
-        finV.from === null &&
-        (S.journey.conn as { t1: number }).t1 === Tms(60) &&
-        JS.journeyEnd() === Tms(60) &&
-        finV.t0 === Tms(55),
-      '23c tail via',
-    );
-    const head = await show(
-      [
-        walkLeg('to_via', point(A), point(V), T(0), 300),
-        walkLeg('from_via', point(V), point(B, Q7), T(40), 300),
-        rideLeg('t2', callAt(3, Q7, undefined, T(50)), callAt(4, qSt('q2', C, '2'), T(80))),
-      ],
-      C,
-    );
-    assert(sig(head) === 'walk:to,walk:from,ride,arrive' && JS.journeyStart() === Tms(0), '23c head via');
-    S.journey.via = null;
-    const l1 = rideLeg('t1', ...inT1(20)),
-      s24 = await show([l1, rideLeg('t2', ...outT2(26, Q8))], A),
-      i24 = idxOf(s24, 'change'); // 24 & 25
-    eq(s24[i24].lines!.length, 0);
-    await expectAsk(() => t2(26, quayAt('q18', B, '18', -1), qSt('q3', C, '3')), 1, undefined, 'q18');
-    eq(walkLines(i24).length, 1);
-    const ch25 = chg(await show([l1, rideLeg('t2', ...outT2(26, Q8))], A));
-    await t2(26);
-    await rejA(0);
-    assert(sp(ch25).est, '25 est');
-    await t2(26, quayAt('q7b', B, '7'));
-    assert(!ch25.lines!.length && !sp(ch25).est && sp(ch25).text === '6 min to spare', '25 cleared');
-  },
-);
+await testAsync('20-25: a walk without a path, late answer drop, lift change, rounding & Neon 3/4', async () => {
+  app();
+  const far = (await askWalk(A, C, approx(A, C, 600, 600))).r;
+  assert(far.noPath && far.walkS === 600, '20 no path: the engine’s time as the crow flies');
+  const routed = (await askWalk(A, B, walk([A, [7.435, 46.945], B], { approxStart: 1 }))).r;
+  assert(routed.net && (await show(toDoor(), PLACE, false)).length > 0, '20 routed');
+  const S1c = east(A, 100),
+    p1 = qSt('q1', S1c, '1'),
+    p2 = qSt('q2', S1c, '2', -1),
+    s21 = await show(access(p1), B); // 21
+  await expectAsk(() => live('t2', depFrom(p2)), 1, undefined, 'q2');
+  await live('t2', depFrom(p1));
+  await answer(0, 420);
+  assert(s21[0].walkS === 120 && JS.journeyStart() === Tms(8), '21 dropped');
+  await live('t2', depFrom(p2));
+  await answer(1, 420);
+  assert(nAsk() === 2 && s21[0].walkS === 420 && JS.journeyStart() === Tms(3), '21 re-asked');
+  const lift: FakeWalkStep = {
+    ...step('lift', 0, 1, 'Take the lift up to level 2'),
+    durS: 150,
+    distM: 0,
+    level: 0,
+    toLevel: 2,
+  }; // 22
+  const ch22 = chg(
+    await show(
+      xfer(21.5, 150, quayAt('q8', B, '8', 2), {
+        distanceM: 0,
+        lifts: 1,
+        geometry: [B, B],
+        levels: [0, 2],
+        steps: [lift],
+      }),
+      A,
+    ),
+  );
+  assert(
+    ch22.walkS === 150 &&
+      ch22.walkMin === 3 &&
+      hasDir(ch22, 'Take the lift up to level 2') &&
+      sp(ch22).s < 0 &&
+      sp(ch22).level === 'tight', // (nothing said of it)
+    '22 lift',
+  );
+  eq(sp(ch22).s, -60);
+  const ch22b = chg(await show(xfer(22, 0, Q7, { distanceM: 0, geometry: [B, B], levels: [0, 0], steps: [] }), A));
+  assert(!ch22b.lines!.length && ch22b.walkMin === 0 && sp(ch22b).text === '2 min to spare', '22 zero');
+  const P23 = east(B, 150),
+    s23 = await show(egress(P23, 120, {}, T(30) + 40), P23); // 23: arrival rounding
+  await live('t1', inT1(30, quayAt('q3', east(B, -200), '3'), T(30) + 40));
+  await answer(0, 143);
+  assert(JS.journeyEnd() === Tms(33) && fin(s23).t1 === Tms(33), '23');
+  const s23b = await show([rideLeg('t1', ...inT1(20)), walkLeg('egress', point(B, Q7), point(P23), T(30), 180)], P23); // 23b: via stay in arrival
+  assert(
+    (S.journey.conn as { t1: number }).t1 === Tms(33) && fin(s23b).t0 === Tms(30) && JS.journeyEnd() === Tms(33),
+    '23b',
+  );
+  const V: LngLat = east(B, 400),
+    r23 = rideLeg('t1', ...inT1(20)),
+    toV = walkLeg('to_via', point(B, Q7), point(V), T(20), 300); // 23c: TO_VIA / FROM_VIA
+  app();
+  S.journey.via = { title: 'Skihang', lngLat: V, stayS: 1800 };
+  const s23c = await show(
+    [
+      r23,
+      toV,
+      walkLeg('from_via', point(V), point(P9, Q9), T(55), 300),
+      rideLeg('t2', callAt(3, Q9, undefined, T(65)), callAt(4, qSt('q2', C, '2'), T(90))),
+    ],
+    C,
+    false,
+  );
+  const sig = (ss: FakeStep[]) => ss.map((x) => x.type + (x.via ? ':' + x.via : '')).join();
+  eq(sig(s23c), 'ride,walk:to,walk:from,ride,arrive');
+  const [, to, on] = s23c;
+  assert(
+    to.toName === 'Skihang' &&
+      to.t0 === Tms(20) &&
+      to.t1 === Tms(25) &&
+      !to.nextRide &&
+      !!to.prevRide &&
+      on.t0 === Tms(55) &&
+      !on.prevRide &&
+      !!on.nextRide &&
+      !to.ends![0][1].platform &&
+      !on.ends![0][0].platform &&
+      JSON.stringify(JS.viaStep(s23c)) === '{"i":1,"walk":"to"}',
+    '23c middle via',
+  );
+  const tail = await show([r23, toV, walkLeg('from_via', point(V), point(PLACE), T(55), 300)], PLACE);
+  const finV = fin(tail);
+  assert(
+    sig(tail) === 'ride,walk:to,walk:from,arrive' &&
+      finV.via === 'from' &&
+      finV.from === null &&
+      (S.journey.conn as { t1: number }).t1 === Tms(60) &&
+      JS.journeyEnd() === Tms(60) &&
+      finV.t0 === Tms(55),
+    '23c tail via',
+  );
+  const head = await show(
+    [
+      walkLeg('to_via', point(A), point(V), T(0), 300),
+      walkLeg('from_via', point(V), point(B, Q7), T(40), 300),
+      rideLeg('t2', callAt(3, Q7, undefined, T(50)), callAt(4, qSt('q2', C, '2'), T(80))),
+    ],
+    C,
+  );
+  assert(sig(head) === 'walk:to,walk:from,ride,arrive' && JS.journeyStart() === Tms(0), '23c head via');
+  S.journey.via = null;
+  const l1 = rideLeg('t1', ...inT1(20)),
+    s24 = await show([l1, rideLeg('t2', ...outT2(26, Q8))], A),
+    i24 = idxOf(s24, 'change'); // 24 & 25
+  eq(s24[i24].lines!.length, 0);
+  await expectAsk(() => t2(26, quayAt('q18', B, '18', -1), qSt('q3', C, '3')), 1, undefined, 'q18');
+  eq(walkLines(i24).length, 1);
+  const ch25 = chg(await show([l1, rideLeg('t2', ...outT2(26, Q8))], A));
+  await t2(26);
+  await rejA(0);
+  assert(sp(ch25).est, '25 est');
+  await t2(26, quayAt('q7b', B, '7'));
+  assert(!ch25.lines!.length && !sp(ch25).est && sp(ch25).text === '6 min to spare', '25 cleared');
+});
 
 group('Transfer time limits, mezzanine floors & list row timing (26-33)');
 await testAsync('26-29, 31-33: WalkRequest.limitS, stale drop, model fallback, mezzanine & rowSteps', async () => {
@@ -1166,40 +1046,6 @@ await testAsync('26-29, 31-33: WalkRequest.limitS, stale drop, model fallback, m
     '33 reuse',
   );
 });
-
-await testAsync(
-  '34: OSRM foot keeps only answers: a network error, a 429 and a hung request are asked again',
-  async () => {
-    const c = app(),
-      P: LngLat = [7.51, 46.91],
-      P2: LngLat = [7.53, 46.93],
-      Q: LngLat = [7.52, 46.92];
-    const asked = () => c.fetched.filter((u) => u.includes('routed-foot')).length;
-    const ask = async (from: LngLat, mode?: AppPage['footMode']) => {
-      c.footMode = mode;
-      return (await askWalk(from, Q, approx(from, Q, 600, 600))).r;
-    };
-    c.foot = (a, b) => ({
-      code: 'Ok',
-      routes: [{ distance: 420, geometry: { coordinates: [a, b] }, legs: [{ steps: [] }] }],
-    });
-    assert((await ask(P, 'throw')).approx && asked() === 1, 'network error: straight line');
-    assert((await ask(P, '429')).approx && asked() === 2, 'asked again, 429: straight line');
-    const r = await ask(P);
-    assert(asked() === 3 && r.dist === 420 && !r.approx, 'asked again, answered');
-    await ask(P);
-    eq(asked(), 3, 'an answer is kept');
-    const { timeout } = AbortSignal,
-      waits: number[] = [];
-    AbortSignal.timeout = (ms) => (waits.push(ms), AbortSignal.abort());
-    try {
-      assert((await ask(P2, 'hang')).approx && waits.join() === '8000', 'a hung request gives up after 8 s');
-    } finally {
-      AbortSignal.timeout = timeout;
-    }
-    assert((await ask(P2)).dist === 420 && asked() === 5, 'and is asked again');
-  },
-);
 
 await testAsync(
   '35: the walk to the first ride follows its live departure (early, late, cancelled, rerouted, bell)',

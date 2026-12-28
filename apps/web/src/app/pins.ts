@@ -26,7 +26,6 @@ import { renderSheet } from './sheet-content.ts';
 import { journey, searchState, type JourneyDest, type JourneyVia } from './state.ts';
 import { viasAt } from './journey-steps.ts';
 import { MAX_VIAS, viasOf } from '../shared-journey.ts';
-import { KANTE } from '../engine.ts';
 import { PlaceSearch } from '../places.ts';
 import { LAYERS, popupLayer } from '../layers.ts';
 import { SLOTS } from '../extensions/slots.ts';
@@ -187,7 +186,6 @@ export const pinMenuItems = (lngLat: LngLat) => [
           ([pin]) =>
             pin !== 'via' ||
             (!!journey.dest &&
-              KANTE.has('via_place') &&
               (bodyCls.contains('following') ? !journey.via?.next : viasOf(journey.via).length < MAX_VIAS)),
         )
         .map(([pin, label]) => ({

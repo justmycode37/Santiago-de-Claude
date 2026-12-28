@@ -378,6 +378,37 @@ export const pbWalk = (
     noStepFreeDoor: f.noStepFreeDoor,
     lifts: f.lifts,
   });
+interface Asked {
+  via?: unknown;
+  choose?: {
+    shown?: { offers: { id: string; dep: number }[]; best?: string; wanted?: string };
+    wanted?: { rides: string };
+  };
+}
+interface Answered {
+  journeys: { id: string; dep: number; arr: number; legs: Leg[] }[];
+  walkOnly?: { id: string };
+  choice?: unknown;
+}
+const ridesIn = (j: { legs: Leg[] }) =>
+  j.legs
+    .flatMap(({ kind: { case: is, value: v } }) =>
+      is === 'ride' ? [`${v.tripId}|${v.serviceDate}|${v.from?.seq}|${v.to?.seq}`] : [],
+    )
+    .join(' ');
+/** `answer` with a choice, as every answer of the engine to `ask` has one: all its journeys by departure (and those shown before), the first one there
+ *  as the best. */
+export function chosen<T extends object | null>(answer: T, ask: Asked = {}): T {
+  const a = answer as unknown as Answered | null;
+  if (!a || a.choice) return answer;
+  const { shown, wanted: want } = ask.choose ?? {},
+    quickest = a.journeys.reduce<Answered['journeys'][0] | null>((x, y) => (x && x.arr <= y.arr ? x : y), null),
+    wanted = shown?.wanted ?? (want && a.journeys.find((j) => ridesIn(j) === want.rides)?.id),
+    offers = [...(shown?.offers ?? []), ...a.journeys.map(({ id, dep }) => ({ id, dep }))].sort(
+      (x, y) => x.dep - y.dep,
+    );
+  return { ...answer, choice: { offers, best: wanted ?? shown?.best ?? quickest?.id ?? a.walkOnly?.id, wanted } };
+}
 export const quayAt = (id: string, pos: LngLat, label: string, level = 0, station = 'st:8507000'): Quay =>
   create(QuaySchema, {
     id,

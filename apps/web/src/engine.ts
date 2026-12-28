@@ -15,6 +15,7 @@ import type {
   VehiclesResponse,
   WalkRequestSchema,
 } from './gen/kante/v1/engine_pb.js';
+import SERVER from '../../../shared/server.json' with { type: 'json' };
 import type { EngineRpc, RpcFailure, WorkerLike } from './engine-rpc.ts';
 import { CODE, REQUEST_HEADERS } from './kante-api.ts';
 import { LoadError, load, reloadNote } from './lazy.ts';
@@ -47,8 +48,7 @@ export interface KanteError extends Error {
   code?: Code;
 }
 export type KanteAsk<S extends DescMessage> = MessageInitShape<S>;
-const DEFAULT_URL = 'https://kante.omniroute.app',
-  RETRY_MS = 30000,
+const RETRY_MS = 30000,
   LOAD_ANYWAY_MS = 4000,
   LOAD_MS = 5000,
   LATE_MS = 100,
@@ -71,7 +71,7 @@ function engineUrl(search?: string | null, config?: { kanteUrl?: unknown } | nul
   const configured =
     c === '' || c === false || c === null
       ? null
-      : (typeof c === 'string' && /^https?:\/\//i.test(c) ? c.trim() : DEFAULT_URL).replace(/\/+$/, '');
+      : (typeof c === 'string' && /^https?:\/\//i.test(c) ? c.trim() : SERVER.engine).replace(/\/+$/, '');
   if (q == null) return { url: configured, fromLink: false };
   if (/^(|off|none|0)$/i.test(q.trim())) return { url: null, fromLink: true };
   const o = originOf(q);
@@ -251,7 +251,6 @@ let updateChecked = false,
   metaBusy = false,
   meta: Meta | null = null,
   metaP: Promise<Meta | null> | null = null;
-let features = new Set<string>();
 const metaListeners = new Set<(meta: Meta) => void>(),
   aloneListeners = new Set<() => void>();
 const setDown = (at: number | null) => ((downAt = at), ++downGen);
@@ -362,7 +361,7 @@ function ready(force?: boolean, isEarly = false): Promise<Meta | null> {
   return (metaP = call((rpc, o) => rpc.getMeta({}, o), { timeout: 4000, early: isEarly })
     .then(
       (m) => {
-        [meta, features] = [m, new Set(m.features)];
+        meta = m;
         for (const fn of [...metaListeners])
           try {
             fn(m);
@@ -419,7 +418,6 @@ export const KANTE = {
   load: () => {
     if (BASE) client().catch(() => {});
   },
-  has: (f: string) => features.has(f) && !(f === 'stream' && CLOCK.simulated()),
   onMeta: (fn: (meta: Meta) => void): (() => void) => (metaListeners.add(fn), () => metaListeners.delete(fn)),
   failure: (e: unknown): KanteFailure | null =>
     e && typeof e === 'object' && 'reason' in e ? (e as KanteError).reason : null,

@@ -7687,25 +7687,7 @@ html:not(.dev-mode) [data-dev-only] {
   padding: 12px 0;
   cursor: pointer;
 } /* 44 px tap target */
-.addon-kante {
-  margin: 8px 0 0 46px;
-  padding: 0;
-  list-style: none;
-  font-size: 13px;
-  line-height: 1.4;
-  color: var(--bar-secondary);
-}
-.addon-kante li::before {
-  content: "● ";
-  color: var(--k, var(--bar-secondary));
-}
-.addon-kante li[data-state="on"] {
-  --k: #30a46c;
-}
-.addon-kante li[data-state="missing"],
-.addon-kante li[data-state="off"] {
-  --k: #e5484d;
-}
+.addon-kante,
 .addon-note {
   margin: 8px 0 0 46px;
   font-size: 13px;

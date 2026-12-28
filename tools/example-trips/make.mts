@@ -289,9 +289,7 @@ async function make() {
     };
     await plans(examples.get(name)!, async (q) => {
       try {
-        const old = examples.get(name)!.engine === 'old',
-          r = await k.plan(old ? create(PlanRequestSchema, { ...q, choose: undefined }) : q); // (an old server passes over what it does not know)
-        if (old) for (const j of [...r.journeys, ...(r.walkOnly ? [r.walkOnly] : [])]) delete j.said;
+        const r = await k.plan(q);
         out.asked.push(stay(q));
         out.answers.push(create(PlanResponseSchema, { ...r, tookMs: 0 }));
         return structuredClone(r);
