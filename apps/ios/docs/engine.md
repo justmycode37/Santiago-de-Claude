@@ -31,7 +31,7 @@ As [everywhere](../../../engine/client/README.md#who-answers): the app and the s
 
 - A place search and a trip through several places go to the server; the app answers them when there is none, and a search also when the server has not
   answered after 0.7 s: somebody is typing.
-- When the server does not answer, the app does for 30 s without asking it, or until the phone is online again. Without live data that is by the timetable, and
+- When the server does not answer, the app does, and for the next 30 s it is asked first, or until the server or the connection is there again. Without live data that is by the timetable, and
   the app says so; a ride whose delay is known keeps it (`liveTrip`).
 - Vehicles on the map, formations and the coach marks of a platform are the server's alone.
 

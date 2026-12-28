@@ -29,7 +29,7 @@ nonisolated final class EngineSides: Sendable {
     var isAlone: Bool { local.isReady && state.withLock { $0.isAlone } }
     /// The device is online again.
     func wake() {
-        state.withLock { $0.downAt = -.infinity }
+        isThere()
         Task { await local.again(atOnce: true) }
     }
 
@@ -51,7 +51,12 @@ nonisolated final class EngineSides: Sendable {
         read: @escaping @Sendable (Data) throws -> T,
         there: @escaping @Sendable () async throws -> T
     ) async throws -> (T, isTimetable: Bool) {
-        guard var late = Self.late[method] else { return (try await there(), false) }
+        guard var late = Self.late[method] else {
+            let answer = try await there()
+            // (one that was only late may be quick again)
+            isThere()
+            return (answer, false)
+        }
         // (a trip through several places takes long)
         if method == "Plan", vias > 0 { late = vias == 1 ? 12 : 22 }
         if !local.isReady { Task { await local.again() } }
@@ -84,7 +89,7 @@ nonisolated final class EngineSides: Sendable {
                 note(isAlone: isTimetable && (method != "Search" || isDown))
                 return (answer, isTimetable)
             case .there(let answer):
-                state.withLock { $0.downAt = -.infinity }
+                isThere()
                 note(isAlone: false)
                 return (answer, false)
             case .notHere(let isAll, let why):
@@ -143,6 +148,9 @@ nonisolated final class EngineSides: Sendable {
 
     private static func saysNo(_ e: any Error) -> Bool {
         (e as? KanteError)?.reason != .down
+    }
+    private func isThere() {
+        state.withLock { $0.downAt = -.infinity }
     }
     private func isAway() {
         state.withLock { $0.downAt = clock() }

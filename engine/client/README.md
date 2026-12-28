@@ -26,7 +26,7 @@ Without either of them every question goes to the server, as always.
 - With both asked, the browser answers only with live data, at most a minute old. When the server is away, or late (7 s for a trip, 3.5 s, 1.2 s for
   `Reverse`), the browser is asked once more, for an answer by the timetable; the app says so once. The server may still be first.
 - When one of them has no answer or says no, the other's still counts. There is an error only when neither has one.
-- For the next 30 s after it was away or late the server is asked second: after half of those times, or when the browser has no answer.
+- For the next 30 s after it was away or late the server is asked second: after half of those times, or when the browser has no answer. (Any answer of it ends that.)
 - When the server is first, the browser stops, but what a trip needs is still loaded after the other questions, for the time without a connection.
 - A ride whose delay is known is not answered by the timetable (`liveTrip`).
 

@@ -500,6 +500,19 @@ class LocalEngineTest {
     }
 
     @Test
+    fun whatIsAskedOfTheServerAloneTellsThatItIsThere() = runBlocking {
+        val w = world()
+        val sides = EngineSides(w.opened()) { w.t }
+        val server = Server()
+        w.hasLive = false
+        server.isOff = true
+        assertEquals("Reverse ", server.answered(sides, "Reverse"))
+        server.isOff = false
+        assertEquals("server", server.answered(sides, "Vehicles"))
+        assertEquals("server", server.answered(sides, "Reverse"))
+    }
+
+    @Test
     fun aQuestionNobodyWaitsForStops() = runBlocking {
         val w = world()
         val e = w.opened()

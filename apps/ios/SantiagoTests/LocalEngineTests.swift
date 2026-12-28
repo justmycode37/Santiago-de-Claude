@@ -405,6 +405,16 @@ struct LocalEngineTests {
         #expect(w.now.asked == ["Reverse"])
     }
 
+    @Test func whatIsAskedOfTheServerAloneTellsThatItIsThere() async throws {
+        let w = World(), sides = EngineSides(await w.opened(), clock: { w.now.t }), server = Server()
+        w.change { $0.hasLive = false }
+        server.isOff.withLock { $0 = true }
+        #expect(try await Self.says(sides, "Reverse", server) == "Reverse ")
+        server.isOff.withLock { $0 = false }
+        #expect(try await Self.says(sides, "Vehicles", server) == "server")
+        #expect(try await Self.says(sides, "Reverse", server) == "server")
+    }
+
     @Test func aQuestionNobodyWaitsForStops() async throws {
         let w = World(), e = await w.opened(), sides = EngineSides(e, clock: { w.now.t }), server = Server()
         w.change { ($0.wants, $0.slowMs) = (["ground/1"], 30000) }

@@ -39,6 +39,7 @@ writeFileSync(
     .join('\n'),
 );
 adb('push', file, '/data/local/tmp/engine-questions');
+adb('shell', 'run-as', APP, 'mkdir', '-p', 'files');
 adb('shell', 'run-as', APP, 'cp', '/data/local/tmp/engine-questions', 'files/engine-questions');
 const told = String(
   adb(

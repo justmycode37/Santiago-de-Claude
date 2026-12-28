@@ -41,7 +41,7 @@ internal class EngineSides(
 
     /** The phone is online again. */
     fun wake() {
-        synchronized(this) { downAt = Long.MIN_VALUE / 2 }
+        isThere()
         local.again(atOnce = true)
     }
 
@@ -63,7 +63,8 @@ internal class EngineSides(
         read: (ByteArray) -> T,
         there: suspend () -> T,
     ): Answered<T> {
-        val lateMs = lateMs(method, vias) ?: return Answered(there(), false)
+        // (one that was only late may be quick again: what is asked of it alone tells)
+        val lateMs = lateMs(method, vias) ?: return Answered(there(), false).also { isThere() }
         if (!local.isReady) local.again()
         val start = clockMs()
         var by = "nobody"
@@ -115,7 +116,7 @@ internal class EngineSides(
                             }
                             is Event.There -> {
                                 by = "server"
-                                synchronized(this@EngineSides) { downAt = Long.MIN_VALUE / 2 }
+                                isThere()
                                 note(alone = false)
                                 return@coroutineScope Answered(event.answer, false)
                             }
@@ -191,6 +192,8 @@ internal class EngineSides(
 
     private val IOException.saysNo
         get() = (this as? KanteException)?.refused == true
+
+    private fun isThere() = synchronized(this) { downAt = Long.MIN_VALUE / 2 }
 
     private fun isAway() = synchronized(this) { downAt = clockMs() }
 
