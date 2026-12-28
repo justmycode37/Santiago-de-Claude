@@ -58,6 +58,7 @@ class LocationDemandTest {
         for (screen in
             listOf(
                 Panel.Saved,
+                Panel.Explore(),
                 Panel.Settings,
                 Panel.Intro,
                 Panel.Language,
@@ -81,6 +82,7 @@ class LocationDemandTest {
 
     @Test
     fun sensorsStayAvailableForMapCameraAndIndoorNavigation() {
+        assertEquals(PositionMode.HIGH_ACCURACY_AUTO, mode(Panel.Now, sheetCoversMap = true))
         assertFalse(demand(null, ready = false))
         assertTrue(demand(null, ready = false, following = true))
         assertTrue(demand(Panel.Search(false), category = true))

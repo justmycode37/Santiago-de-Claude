@@ -1,0 +1,103 @@
+package app.omniroute.santiago.now
+
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import app.omniroute.santiago.Effect
+import app.omniroute.santiago.Planner
+import app.omniroute.santiago.canNotify
+import app.omniroute.santiago.isReminderSet
+import app.omniroute.santiago.journeys.JourneyActions
+import app.omniroute.santiago.journeys.JourneyDetails
+import app.omniroute.santiago.journeys.swissTime
+import app.omniroute.santiago.sharing.bookmarkFor
+import app.omniroute.santiago.sharing.shareFrom
+import app.omniroute.santiago.sharing.shareTo
+import app.omniroute.santiago.storage.SavedTrip
+import app.omniroute.santiago.toggleReminder
+import app.omniroute.santiago.ui.TopBar
+import app.omniroute.santiago.ui.displayName
+import app.omniroute.santiago.ui.tr
+
+/** Back dismisses the preview. Never openShared/route from here: those can send both endpoints to the server. */
+@Composable
+internal fun NowDetails(model: Planner, selection: NowSelection, close: () -> Unit) {
+    val context = LocalContext.current
+    val journey = selection.journey
+    val query = selection.query
+    val share = remember(selection) { selection.share }
+    val bookmark = remember(selection) { bookmarkFor(share, journey, senderTiming = false) }
+    val existing = model.library.findTrip(share) ?: bookmark?.let { model.library.findTrip(it.share) }
+    val reminded = remember(selection, model.reminderRevision) { context.isReminderSet(share, journey) }
+    fun bell() {
+        model.tell(context.toggleReminder(Effect.Reminder(share, journey)))
+        model.reminderRevision++
+    }
+    val permission =
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (!granted) model.tell("Allow notifications to receive a reminder")
+            else if (!context.isReminderSet(share, journey)) bell()
+        }
+    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.fillMaxSize()) {
+            JourneyDetails(
+                journey = journey,
+                onBack = close,
+                from = query.from.displayName(),
+                to = query.to.displayName(),
+                saved = existing != null,
+                reminded = reminded,
+                lessOutside = query.lessOutside,
+                stepFree = model.settings.prefs.needsStepFree,
+                transferMarginS = query.options.transferMarginS,
+                actions =
+                    JourneyActions(
+                        onReminder = {
+                            if (!reminded && Build.VERSION.SDK_INT >= 33 && !context.canNotify()) {
+                                permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            } else bell()
+                        },
+                        onSave =
+                            bookmark?.let { item ->
+                                {
+                                    if (existing != null) {
+                                        model.library.removeTrip(existing.id)
+                                        model.tell("Journey removed")
+                                    } else if (model.library.saveTrip(item.share, item.dep, item.arr)) {
+                                        model.tell("Journey saved")
+                                    } else model.tell("Could not save this journey. You can keep up to 20 at a time.")
+                                }
+                            },
+                    ),
+            )
+        }
+    }
+}
+
+@Composable
+internal fun WrittenDetails(trip: SavedTrip, close: () -> Unit) {
+    val share = trip.share
+    Dialog(onDismissRequest = close) {
+        Surface {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
+                TopBar(tr("Saved journeys"), close)
+                Text(shareFrom(share).displayName() + " → " + shareTo(share).displayName())
+                if (share.hasVia()) Text(tr("Via") + " " + share.via.title)
+                Text(share.description.ifBlank { swissTime(trip.dep) + " – " + swissTime(trip.arr) })
+                Text(tr("No live data for this trip"), Modifier.padding(top = 12.dp))
+            }
+        }
+    }
+}

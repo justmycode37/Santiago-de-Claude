@@ -63,6 +63,7 @@ import app.omniroute.santiago.community.isCommunityPin
 import app.omniroute.santiago.community.rememberCommunityLayers
 import app.omniroute.santiago.compat.ClassicHandoff
 import app.omniroute.santiago.compat.ClassicTarget
+import app.omniroute.santiago.explore.ExploreScreen
 import app.omniroute.santiago.fares.FaresScreen
 import app.omniroute.santiago.hiking.HikingSheet
 import app.omniroute.santiago.intro.Introduction
@@ -70,6 +71,7 @@ import app.omniroute.santiago.journeys.shownArr
 import app.omniroute.santiago.kante.*
 import app.omniroute.santiago.live.RefreshVisiblePlan
 import app.omniroute.santiago.map.*
+import app.omniroute.santiago.now.NowScreen
 import app.omniroute.santiago.search.RetrySearchWhenBackOnline
 import app.omniroute.santiago.search.SearchScreen
 import app.omniroute.santiago.search.rememberCategoryPage
@@ -240,6 +242,8 @@ private fun Panel?.isMapPage(category: Boolean): Boolean =
     when (this) {
         Panel.Settings,
         Panel.Saved,
+        Panel.Now,
+        is Panel.Explore,
         Panel.Addons,
         Panel.Options,
         Panel.Language -> true
@@ -780,6 +784,8 @@ private fun MapAndPages(
                                 }
                             }
                         Panel.Saved -> SavedScreen(model, full)
+                        Panel.Now -> if (current == target) NowScreen(model, full)
+                        is Panel.Explore -> ExploreScreen(model, current.state, full, model::exploreDirections)
                         Panel.Options -> OptionsScreen(model, full)
                         Panel.Language -> LanguageScreen(model, full)
                         is Panel.Addon ->

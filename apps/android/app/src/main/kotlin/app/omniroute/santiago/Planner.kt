@@ -10,6 +10,7 @@ import app.omniroute.santiago.community.CommunityEngine
 import app.omniroute.santiago.community.eventPlace
 import app.omniroute.santiago.compat.ClassicHandoff
 import app.omniroute.santiago.compat.ClassicTarget
+import app.omniroute.santiago.explore.ExploreState
 import app.omniroute.santiago.incoming.Incoming
 import app.omniroute.santiago.incoming.SharedFields
 import app.omniroute.santiago.incoming.resolveIncoming
@@ -102,6 +103,12 @@ internal sealed interface Panel {
     data object Settings : Panel
 
     data object Saved : Panel
+
+    data object Now : Panel
+
+    class Explore : Panel {
+        val state = ExploreState()
+    }
 
     data object Language : Panel
 
@@ -697,7 +704,8 @@ constructor(
         cancelNearestBoard()
         terrainOpen = false
         explorer.close()
-        if (next is Panel.Addon && next.id in setOf("events", "places")) settings.toggleOverlays(true)
+        if (next is Panel.Addon && next.id in setOf("events", "places") && panel !is Panel.Explore)
+            settings.toggleOverlays(true)
         if (next == Panel.Settings) settings.ensureCommunityApplied(getApplication())
         if (
             next == Panel.Results ||
@@ -705,6 +713,7 @@ constructor(
                 next is Panel.Board ||
                 next is Panel.TripInfo ||
                 next == Panel.Nearby ||
+                next == Panel.Now ||
                 next == Panel.Onboard ||
                 next == Panel.FollowRide
         ) {
@@ -754,7 +763,7 @@ constructor(
                 waitingFor = null
                 locateTimeout?.cancel()
             }
-            if (panel == null) returnToSport()
+            if (panel == null) returnToOuting()
             return true
         }
         val old = panel ?: return false
@@ -805,7 +814,7 @@ constructor(
         if (
             !choosingStart &&
                 (old == Panel.Results || old is Panel.Search && old.start && panel == null) &&
-                returnToSport()
+                returnToOuting()
         )
             return true
         if (panel is Panel.Search) pins = searchReply?.items.orEmpty()
@@ -885,33 +894,45 @@ constructor(
         previousConnection = null
     }
 
-    private data class SportReturn(val to: Place, val state: SessionSnapshot, val panels: List<Panel>)
+    private data class OutingReturn(val to: Place, val state: SessionSnapshot, val panels: List<Panel>)
 
-    private var sportReturn: SportReturn? = null
+    private var outingReturn: OutingReturn? = null
 
-    /**
-     * A transport search from a ski or MTB card is temporary. Keep just one return point in this process, including the
-     * plan underneath a mountain connection.
-     */
     fun sportDirections(place: Place) {
         val sport = panel as? Panel.Addon ?: return
         if (sport.sportsMemory == null) return
-        val previous = SportReturn(place, snapshot(), stack.toList())
+        temporaryDirections(place) {}
+    }
+
+    fun exploreDirections(place: Place, at: Int?, arrive: Boolean) {
+        if (panel !is Panel.Explore) return
+        temporaryDirections(place) {
+            origin = null
+            onboard = null
+            time = at
+            arriveBy = arrive
+        }
+    }
+
+    /** Back restores the outing and its map, including any journey underneath a mountain connection. */
+    private inline fun temporaryDirections(place: Place, prepare: () -> Unit) {
+        val previous = OutingReturn(place, snapshot(), stack.toList())
+        prepare()
         choose(place)
-        sportReturn = previous
+        outingReturn = previous
     }
 
     private fun clearForPlan(to: Place?) {
-        val returning = sportReturn?.takeIf { to != null && samePlace(it.to, to) }
+        val returning = outingReturn?.takeIf { to != null && samePlace(it.to, to) }
         clearWorkspace(keepRouteSession = true)
-        sportReturn = returning
+        outingReturn = returning
     }
 
-    private fun returnToSport(): Boolean {
-        val previous = sportReturn ?: return false
-        val sport = previous.panels.last() as Panel.Addon
-        sportReturn = null
-        if (settings.addons[sport.id] != true) return false
+    private fun returnToOuting(): Boolean {
+        val previous = outingReturn ?: return false
+        val sport = previous.panels.last() as? Panel.Addon
+        outingReturn = null
+        if (sport != null && settings.addons[sport.id] != true) return false
         clearWorkspace(keepRouteSession = false)
         restoreTask(previous.state, previous.panels)
         gesture()
@@ -926,7 +947,7 @@ constructor(
             back()
             return
         }
-        if (sportReturn != null || Panel.FollowRide in stack) {
+        if (outingReturn != null || Panel.FollowRide in stack) {
             if (panel == Panel.Details) back()
             if (panel == Panel.Results) back()
         } else resetRoute()
@@ -940,7 +961,7 @@ constructor(
 
     private fun clearWorkspace(keepRouteSession: Boolean) {
         cancelNearestBoard()
-        sportReturn = null
+        outingReturn = null
         explorer.close()
         if (stack.any { it is Panel.Addon && (it.id == "events" || it.id == "places") })
             settings.captureCommunitySettings(getApplication())
@@ -980,7 +1001,7 @@ constructor(
 
     private fun effectivePanel(): Panel? = stack.lastOrNull { !it.overMap }
 
-    private fun inProtectedSession(): Boolean = sportReturn != null || Panel.FollowRide in stack
+    private fun inProtectedSession(): Boolean = outingReturn != null || Panel.FollowRide in stack
 
     private fun clearPendingExplicitMove() {
         pendingMoveTarget = null

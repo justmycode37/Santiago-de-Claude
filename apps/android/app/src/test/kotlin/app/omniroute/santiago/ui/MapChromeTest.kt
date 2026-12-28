@@ -164,6 +164,8 @@ class MapChromeTest {
             listOf(
                 CornerMenuSlot.Nearby,
                 CornerMenuSlot.Saved,
+                CornerMenuSlot.Now,
+                CornerMenuSlot.Explore,
                 CornerMenuSlot.Addons,
                 CornerMenuSlot.Settings,
                 CornerMenuSlot.Views,
@@ -174,6 +176,8 @@ class MapChromeTest {
             listOf(
                 CornerMenuSlot.Nearby,
                 CornerMenuSlot.Saved,
+                CornerMenuSlot.Now,
+                CornerMenuSlot.Explore,
                 CornerMenuSlot.Events,
                 CornerMenuSlot.Addons,
                 CornerMenuSlot.Settings,
