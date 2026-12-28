@@ -34,6 +34,7 @@ function both(here: (m: EngineAsk & { type: 'ask' }) => Partial<EngineSaid & { t
     stopped: 0,
     alone: 0,
     workers: 0,
+    told: [] as string[],
     skew: 0,
     status: 0,
   };
@@ -51,22 +52,25 @@ function both(here: (m: EngineAsk & { type: 'ask' }) => Partial<EngineSaid & { t
       { headers: { 'content-type': 'application/grpc-web+proto' } },
     );
   }) as typeof globalThis.fetch;
-  const worker: WorkerLike = {
+  let worker: WorkerLike;
+  const open = (): WorkerLike => ({
     onmessage: null,
     onerror: null,
     postMessage(m: EngineAsk) {
+      if (this !== worker) return; // (it has ended)
+      st.told.push(m.type);
       if (m.type === 'abort') st.stopped++;
       if (m.type !== 'ask') return;
       st.asked.push(m.method + (m.alone ? ' alone' : ''));
       const a = here(m);
       if (a) queueMicrotask(() => say({ type: 'answer', id: m.id, live: true, ms: 1, ...a }));
     },
-  };
+  });
   const say = (data: EngineSaid) => worker.onmessage!({ data });
   const rpc = engineRpc(
     'http://engine',
     fetch,
-    () => (st.workers++, worker),
+    () => (st.workers++, (worker = open())),
     'kante.wasm',
     () => st.alone++,
   );
@@ -297,16 +301,37 @@ await testAsync('when the browser gives up, what it was asked goes to the server
   deepEq(took(), ['Departures,Departures', 'Departures']);
   assert(!local.ready());
 });
-await testAsync('a worker whose memory has grown too much makes room for another one', async () => {
-  const { st, client, took, say, local } = both(done);
-  eq(st.workers, 1);
-  say({ type: 'anew' });
-  deepEq([st.workers, local.ready(), local.on()], [2, false, true]);
-  await client.departures({ at: { case: 'station', value: 'st:1' } });
-  deepEq(took(), ['Departures', ''], 'the server until it is ready');
-  say({ type: 'ready', feed: 'x' });
-  await client.departures({ at: { case: 'station', value: 'st:1' } });
-  deepEq(took(), ['', 'Departures']);
+await testAsync(
+  'a worker whose memory has grown too much makes room for another one, and nothing is lost',
+  async () => {
+    let ended = false;
+    const { st, client, took, say, local } = both((m) => (ended ? done(m) : null));
+    await client.getMeta({});
+    took();
+    st.server = 'gone';
+    // Asked while the first one ends: it does not answer any more.
+    const p = client.departures({ at: { case: 'station', value: 'st:1' } });
+    await tick(5);
+    [st.told, ended] = [[], true];
+    say({ type: 'anew' });
+    await p;
+    deepEq(
+      [st.workers, st.told],
+      [2, ['start', 'ask']],
+      'the second is asked again, and not told what the first has kept',
+    );
+    deepEq(took(), ['', 'Departures,Departures']);
+    // And what comes before it is open waits for it there.
+    assert(local.ready());
+    await client.departures({ at: { case: 'station', value: 'st:1' } });
+    deepEq([took()[1], (await client.getMeta({})).validFrom], ['Departures', '2026-12-13']);
+  },
+);
+await testAsync('what only the server can answer is not asked of the browser twice', async () => {
+  const { st, client, took } = both(() => ({ elsewhere: true }));
+  st.server = 'gone';
+  eq(await code(client.departures({ at: { case: 'station', value: 'st:1' } })), 'Unknown');
+  deepEq(took(), ['Departures', 'Departures']);
 });
 await testAsync('GetMeta without the server: the last one, less what only the server does', async () => {
   const { st, client, local } = both(done);

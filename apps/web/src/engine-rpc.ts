@@ -37,7 +37,7 @@ export type EngineAsk =
 export type EngineSaid =
   | { type: 'ready'; feed: string; meta?: Uint8Array }
   | { type: 'off'; why: string }
-  /** It has done: another one is to be started in its place. */
+  /** It has done: another one is to be started in its place, and asked what this one has not answered. */
   | { type: 'anew' }
   /** `noLive`: only by the timetable (`alone`), there is no live data. */
   | {
@@ -47,6 +47,8 @@ export type EngineSaid =
       code?: string;
       message?: string;
       noLive?: boolean;
+      /** Only the server can answer this. */
+      elsewhere?: boolean;
       live: boolean;
       ms: number;
     };
@@ -129,15 +131,11 @@ function withLocal(
     metaKept = false,
     meta: Uint8Array | undefined,
     next: Parameters<LocalSide['prepare']>[0] | undefined;
-  const waiting = new Map<number, (a: EngineSaid & { type: 'answer' }) => void>();
+  const waiting = new Map<number, { ask: EngineAsk; done: (a: EngineSaid & { type: 'answer' }) => void }>();
   const none = (id: number) => ({ type: 'answer', id, live: false, ms: 0 }) as const;
-  const leave = () => {
-    ready = false;
-    for (const [id, done] of [...waiting]) done(none(id));
-  };
   const over = () => {
-    isOff = true;
-    leave();
+    [ready, isOff] = [false, true];
+    for (const [id, { done }] of [...waiting]) done(none(id));
     onOff();
   };
   const tell = (m: EngineAsk) => worker!.postMessage(m);
@@ -156,8 +154,8 @@ function withLocal(
     if (!worker) return void (isAgain && over());
     worker.onerror = over;
     worker.onmessage = ({ data: m }) => {
-      if (m.type === 'answer') waiting.get(m.id)?.(m);
-      else if (m.type === 'anew') leave(), begin(true);
+      if (m.type === 'answer') waiting.get(m.id)?.done(m);
+      else if (m.type === 'anew') begin(true);
       else if (m.type === 'off') over(), console.info('Engine in the browser: not used;', m.why);
       else {
         [ready, meta] = [true, meta ?? m.meta];
@@ -167,7 +165,9 @@ function withLocal(
       }
     };
     tell({ type: 'start', server: base, wasm });
-    if (meta) tell({ type: 'meta', meta });
+    // (the worker before has kept it)
+    if (meta && !isAgain) tell({ type: 'meta', meta });
+    for (const { ask } of waiting.values()) tell(ask);
   };
   const askHere = (
     method: string,
@@ -183,10 +183,11 @@ function withLocal(
       const done = (a: EngineSaid & { type: 'answer' }) => (
         clearTimeout(timer), signal?.removeEventListener('abort', stop), waiting.delete(id), ok(a)
       );
-      waiting.set(id, done);
+      const ask: EngineAsk = { type: 'ask', id, method, request, alone: isAlone };
+      waiting.set(id, { ask, done });
       if (signal?.aborted) return stop();
       signal?.addEventListener('abort', stop, { once: true });
-      tell({ type: 'ask', id, method, request, alone: isAlone });
+      tell(ask);
     });
   const transport: Transport = {
     stream: (...a) => server.stream(...a),
@@ -205,7 +206,8 @@ function withLocal(
         message: fromBinary(method.output, message),
       });
       /** The browser has no live data, but can answer by the timetable. */
-      let isSpare = false;
+      let isSpare = false,
+        isServers = false;
       const local = async (isAlone: boolean, ms: number, stop = signal) => {
         const a = await askHere(method.name, request!, isAlone, stop, ms);
         if (signal?.aborted) throw new ConnectError('stopped', Code.Canceled);
@@ -218,6 +220,7 @@ function withLocal(
         }
         if (a.code) throw new ConnectError(a.message ?? '', Code[a.code as keyof typeof Code]);
         isSpare = !isAlone && !a.done && !!a.noLive;
+        isServers ||= !!a.elsewhere;
         return a.done ? answer(a.done) : null;
       };
       /** `asked`: what the browser was asked meanwhile; null: it has no answer. */
@@ -247,7 +250,7 @@ function withLocal(
           if (stop?.aborted || !ready || !(late.signal.aborted || gone(e))) throw e;
           // (formations are fetched elsewhere by the server: that they are not to be had says nothing of itself)
           if (thereMs) downAt = performance.now();
-          const a = here ? ((await asked) ?? (await local(true, 60e3))) : null;
+          const a = here ? ((await asked) ?? (isServers ? null : await local(true, 60e3))) : null;
           if (a) return a;
           if (method.name === 'GetMeta' && meta)
             return ((metaKept = true), answer(toBinary(MetaSchema, without(meta))));

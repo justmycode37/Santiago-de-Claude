@@ -9,8 +9,10 @@ actor LocalEngine {
     enum Answer: Equatable, Sendable {
         /// `isLive`: with the server's live data, not by the timetable alone.
         case done(Data, isLive: Bool), refused(Int, String)
-        /// Only the server can answer this, or something is missing that cannot be had now.
+        /// Something is missing that cannot be had now.
         case none
+        /// Only the server can answer this.
+        case servers
         /// There is no live data: only by the timetable (`alone`).
         case noLive
     }
@@ -141,7 +143,7 @@ actor LocalEngine {
             return await inTurn { self.close() }
         }
         if next == release, core != nil { return }
-        guard parts.hasRoom() || core != nil else { return }
+        guard core != nil || parts.hasRoom() else { return }
         // What it unpacked another time is enough; if that is no good after all, once more with the file.
         var isDone = false
         for isKept in [true, false] where !isDone {
@@ -152,6 +154,8 @@ actor LocalEngine {
                 guard self.isWanted else { return isDone = true }
                 // (never two of them in memory)
                 self.close()
+                // (it may have become less while the file came)
+                guard self.parts.hasRoom() else { return isDone = true }
                 do {
                     self.core = try self.parts.open(self.folder(next), next.release, base)
                     guard self.core != nil else { return }
@@ -187,7 +191,6 @@ actor LocalEngine {
     /// - Parameter alone: the server does not answer, so by the timetable alone where there is no live data
     func ask(_ method: String, _ request: Data, alone: Bool) async -> Answer {
         preparing?.cancel()
-        resting?.cancel()
         if parts.clock() - checkedAt > Self.checkS { open() }
         guard isReady else { return .none }
         guard await freshLive() || alone else { return .noLive }
@@ -205,6 +208,7 @@ actor LocalEngine {
     }
 
     private func answer(_ method: String, _ request: Data) async -> Answer {
+        resting?.cancel()
         let work = Task { await workOut(method, request) }
         working = work
         defer {
@@ -227,6 +231,7 @@ actor LocalEngine {
                     return .none
                 }
             case .broken: broke(); return .none
+            case .wants: core.giveUp(); return .servers
             default: core.giveUp(); return .none
             }
         }

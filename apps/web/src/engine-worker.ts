@@ -239,17 +239,21 @@ async function answer({ id, method, request, alone }: EngineAsk & { type: 'ask' 
     t0 = performance.now();
   asked.set(id, stop);
   preparing?.abort();
-  const tell = (m: { done?: Uint8Array; code?: string; message?: string; noLive?: boolean }) =>
+  const tell = (m: { done?: Uint8Array; code?: string; message?: string; noLive?: boolean; elsewhere?: boolean }) =>
     say(
       { type: 'answer', id, live: live.ok, ms: performance.now() - t0, ...m },
       m.done ? [m.done.buffer as ArrayBuffer] : [],
     );
   try {
+    // (after another worker: asked before this one is open)
+    if (!now) await opening;
     if (Date.now() - checkedAt > CHECK_MS) reopen();
     if (now && !(await freshLive()) && !alone) return tell({ noLive: true });
     if (!now) return tell({});
     const a = await now.engine.ask(method, request, stop.signal);
-    tell('elsewhere' in a ? {} : 'done' in a ? { done: a.done } : { code: a.code, message: a.message });
+    tell(
+      'elsewhere' in a ? { elsewhere: true } : 'done' in a ? { done: a.done } : { code: a.code, message: a.message },
+    );
   } catch (e) {
     if (!crashed(e)) tell({});
   } finally {
@@ -259,7 +263,8 @@ async function answer({ id, method, request, alone }: EngineAsk & { type: 'ask' 
 async function prepare(request: Uint8Array): Promise<void> {
   preparing?.abort();
   const stop = (preparing = new AbortController());
-  if (!now) return;
+  if (!now) await opening;
+  if (!now || stop.signal.aborted) return;
   void freshLive();
   await now.engine.prepare(request, stop.signal).catch(crashed);
 }

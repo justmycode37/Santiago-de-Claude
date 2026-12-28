@@ -331,9 +331,12 @@ impl Engine {
             self.app.router.remember(true);
         }
         let answer = loop {
+            // (also what was there already)
+            self.note_used();
             if self.is_too_much() {
                 self.tiles.retain(|t| t.asked != self.question);
                 self.stale = true;
+                self.join()?;
                 return Ok(Answer::Wants(vec![kante_search::near::ELSEWHERE.into()]));
             }
             self.join()?;
@@ -384,7 +387,7 @@ impl Engine {
         kante_core::pool::trim(std::time::Duration::ZERO);
         self.places.rest();
         self.trim_shapes(SHAPES_AT_REST);
-        if self.tiles.iter().map(|t| t.tile.ways()).sum::<usize>() > WAYS_KEPT {
+        if self.ways > WAYS_KEPT || self.tiles.iter().map(|t| t.tile.ways()).sum::<usize>() > WAYS_KEPT {
             self.note_used();
             self.question += 1;
             self.stale = true;

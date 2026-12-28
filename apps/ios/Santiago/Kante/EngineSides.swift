@@ -85,7 +85,7 @@ nonisolated final class EngineSides: Sendable {
             tasks.append(Task { if (try? await Within.sleep(s)) != nil { tell.yield(what) } })
         }
         // (`isSpare`: the app has no live data, but can answer by the timetable)
-        var isAsked = false, isAtWork = false, isSpare = false, failure: (any Error)?
+        var isAsked = false, isAtWork = false, isSpare = false, isOnlyServers = false, failure: (any Error)?
         func askServer() {
             isAsked = true
             tasks
@@ -121,6 +121,7 @@ nonisolated final class EngineSides: Sendable {
             case .here(.success(let other)):
                 isAtWork = false
                 if case .noLive = other { isSpare = true }
+                if case .servers = other { isOnlyServers = true }
                 if !isAsked { askServer() }
             case .late:
                 if isAsked { if isServers, failure == nil { askHere() } } else { askServer() }
@@ -148,6 +149,8 @@ nonisolated final class EngineSides: Sendable {
             guard (e as? KanteError)?.reason == .down else { throw e }
             state.withLock { $0.downAt = clock() }
             tasks.forEach { $0.cancel() }
+            // (asked again it would say the same)
+            if isOnlyServers { throw e }
             if case .answer(let a, let isTimetable) = try await here(method, request, read, isAlone: true, within: 60) {
                 return (
                     a,
@@ -159,7 +162,7 @@ nonisolated final class EngineSides: Sendable {
         throw CancellationError()
     }
     /// What the app says to a question.
-    private enum Here<T: Sendable>: Sendable { case answer(T, isTimetable: Bool), none, noLive }
+    private enum Here<T: Sendable>: Sendable { case answer(T, isTimetable: Bool), none, noLive, servers }
     private enum Said<T: Sendable>: Sendable { case here(Result<Here<T>, any Error>), there(Result<T, any Error>), late,
                                                     tooLate
     }
@@ -182,6 +185,7 @@ nonisolated final class EngineSides: Sendable {
         switch answer {
         case nil, .some(.none): return .none
         case .noLive: return .noLive
+        case .servers: return .servers
         // (a ride or a stop that came with the server's newest live data, perhaps)
         case .refused(KanteError.notFound, _) where !isAlone: return .none
         case .refused(let code, let said): throw KanteError.status(code, message: said)

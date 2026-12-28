@@ -78,7 +78,7 @@
             let again = ContinuousClock.now
             await engine.isInFront(true)
             while !engine.isReady, ms(since: again) < 30000 { try? await Task.sleep(for: .milliseconds(5)) }
-            print("BENCH opened again in \(ms(since: again)) ms: \(memory)")
+            print("BENCH opened again (\(engine.isReady)) in \(ms(since: again)) ms: \(memory)")
             print("BENCH over")
         }
 

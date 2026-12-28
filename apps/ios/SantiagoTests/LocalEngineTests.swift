@@ -159,7 +159,7 @@ struct LocalEngineTests {
     @Test func leavesTheServerWhatIsTheServers() async {
         let w = World(), e = await w.opened()
         w.change { $0.replies = ["Search": .wants(["server"]), "Reach": .refused(3, "no"), "GetTrip": .failed("?")] }
-        #expect(await e.ask("Search", Data(), alone: false) == .none)
+        #expect(await e.ask("Search", Data(), alone: false) == .servers)
         #expect(await e.ask("Reach", Data(), alone: false) == .refused(3, "no"))
         #expect(await e.ask("GetTrip", Data(), alone: false) == .none)
         #expect(e.isReady && w.now.opened == 1 && w.now.givenUp == 2)
@@ -214,6 +214,18 @@ struct LocalEngineTests {
         await e.isInFront(true)
         await Self.until { e.isReady }
         #expect(e.isReady)
+    }
+
+    @Test func restsAlsoAfterAQuestionWithoutLiveData() async {
+        let w = World()
+        w.change { $0.restS = 0.05 }
+        let e = await w.opened()
+        await e.prepare(Data())
+        await Self.until { w.now.asked.contains("Prepare") }
+        w.change { ($0.hasLive, $0.t) = (false, $0.t + 100) }
+        #expect(await e.ask("Plan", Data(), alone: false) == .noLive)
+        await Self.until { w.now.rested == 1 }
+        #expect(w.now.rested == 1)
     }
 
     @Test func waitsUntilThereIsRoom() async {
