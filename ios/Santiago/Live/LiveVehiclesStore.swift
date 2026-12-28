@@ -61,6 +61,8 @@ final class LiveVehiclesStore {
     @ObservationIgnored private var lastAnswer: Date?
     /// The last time the stream itself said something (the polls meanwhile do not count: they would hide a silent stream).
     @ObservationIgnored private var lastStreamAnswer: Date?
+    /// What the last answer was for.
+    @ObservationIgnored private var heard: LiveBox?
     @ObservationIgnored private var watched: Set<String>?
     @ObservationIgnored private var watchedView: LiveBox?
     @ObservationIgnored private var box: LiveBox?
@@ -226,7 +228,7 @@ final class LiveVehiclesStore {
                 while !Task.isCancelled {
                     try? await Task.sleep(for: .seconds(StreamWatch.firstAfter))
                     guard let self, !Task.isCancelled else { return }
-                    if StreamWatch.isLate(lastStream: lastStreamAnswer, started: started, now: AppClock.now) { startPolling(box, id) }
+                    if StreamWatch.isLate(lastStream: lastStreamAnswer, lastAnswer: heard == box ? lastAnswer : nil, started: started, now: AppClock.now) { startPolling(box, id) }
                     if StreamWatch.stalled(lastStream: lastStreamAnswer, started: started, now: AppClock.now) { consumer.cancel(); return }
                 }
             }
@@ -266,7 +268,7 @@ final class LiveVehiclesStore {
 
     private func apply(_ answer: Kante_V1_VehiclesResponse, _ id: Int) async {
         let now = AppClock.now
-        lastAnswer = now
+        (lastAnswer, heard) = (now, box)
         let t = answer.t > 0 ? Double(answer.t) : now.timeIntervalSince1970
         clock.note(engine: t, device: now.timeIntervalSince1970)
         var list = answer.vehicles.filter { v in
@@ -284,7 +286,7 @@ final class LiveVehiclesStore {
             }
             list = list.sorted { near($0) < near($1) }.prefix(Self.cap).map { $0 }
         }
-        let hops = list.map { VehicleHop($0, t: t).likely($0) }
+        let hops = list.map { VehicleHop($0, t: t).likely($0, isRidden: $0.tripKey == mineKey || watched?.contains($0.tripKey) == true) }
         guard hops.contains(where: { $0.mode == .rail }) else { return show(list, hops) }
         // A train goes over the points to its platform from the first moment it is seen. The others do not wait for that when the map has none yet.
         if vehicles.isEmpty, case let others = zip(list, hops).filter({ $1.mode != .rail }), !others.isEmpty { show(others.map(\.0), others.map(\.1)) }

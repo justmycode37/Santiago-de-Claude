@@ -2294,6 +2294,26 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertEqual(other, ["tram|2026-12-08"])
     }
 
+    /// The trains of the journey under way have the times that its progress and "Get off" go by; the others those they most likely run at.
+    func testTheTrainsOfTheJourneyHaveItsTimes() async throws {
+        let now = Date.now.timeIntervalSince1970, line = Fx.line("1", category: "IC", mode: .rail)
+        defer { Wire.vehicles = nil }
+        Wire.vehicles = .with { $0.vehicles = ["mine", "other"].map { id in .with {
+            ($0.tripID, $0.serviceDate, $0.line, $0.from, $0.to) = (id, "2026-12-08", line, Kante_V1_Coord(Town.at(0, 0)), Kante_V1_Coord(Town.at(9000, 0)))
+            ($0.dep, $0.arr, $0.nextSeq) = (UInt32(now - 100), UInt32(now + 500), 2)
+        } } }
+        wire()
+        let vehicles = LiveVehiclesStore(app: app, kante: wired, ways: TrackWays { nil }), p = Town.at(0, 0)
+        vehicles.mineKey = "mine|2026-12-08"
+        vehicles.show(line: .init(id: LineSearch.key(line), line: line, vehicles: [], box: .init(west: p.longitude - 0.02, south: p.latitude - 0.02, east: p.longitude + 0.02, north: p.latitude + 0.02)))
+        await until("both are there") { vehicles.vehicles.count == 2 }
+        let dep = Dictionary(uniqueKeysWithValues: vehicles.vehicles.map { ($0.id, $0.hop.dep) })
+        XCTAssertEqual(dep["mine|2026-12-08"], (now - 100).rounded(.down))
+        XCTAssertEqual(dep["other|2026-12-08"], (now - 100).rounded(.down) + 18)
+        vehicles.show(line: nil)
+        vehicles.stop()
+    }
+
     /// The survey of the tracks is read before the first train comes, but only for a map that shows vehicles, and not in the way of its first frame.
     func testTheTracksAreReadOnceTheMapIsDrawn() async {
         actor Reads { private(set) var count = 0; func add() { count += 1 } }

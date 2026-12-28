@@ -8,8 +8,10 @@ nonisolated extension VehicleHop {
     /// How much shorter a hop may get by it.
     private static let shorter = 0.9
 
-    func likely(_ v: Kante_V1_Vehicle) -> VehicleHop {
-        guard mode == .rail else { return self }
+    /// - Parameter isRidden: it belongs to the journey under way. Its times are those that the ride's progress, "Get off" and the Live Activity go by, as the engine told them: one truth for all of
+    ///   them, where no position says better (a tunnel).
+    func likely(_ v: Kante_V1_Vehicle, isRidden: Bool = false) -> VehicleHop {
+        guard mode == .rail, !isRidden else { return self }
         let by = VehicleMake.longDistance.contains(v.line.category) ? Self.long : Self.regional, seen = v.liveInfo.hasObservedSeq ? Int(v.liveInfo.observedSeq) : -1, kind = v.liveInfo.observedKind
         // (an engine that lets it leave some time after its timetabled one tells the forecast: that is what it is reckoned from, and what the engine has moved is not moved again)
         func left(_ dep: Double, _ forecast: Double?) -> Double { max(dep, (forecast ?? dep) + by.dep) }

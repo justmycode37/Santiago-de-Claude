@@ -3,20 +3,20 @@
 
 The boarding points of `platforms.bin` (atlas.app.sbb.ch) lie up to some ten metres from their track, sometimes nearer to the next one: platform 4 of Bern lies 1.6 m beside track 3. OpenStreetMap
 (© OpenStreetMap contributors, ODbL, through the Overpass API) knows the tracks by their numbers (`railway:track_ref`, and the stop positions on them). Listed are
-only the places where the nearest track is another one or not clearly the right one. Run it again after `make-rails.py`.
+only the places where the nearest track is another one or not clearly the right one. Run it again after `make-rails.py` and whenever `platforms.bin` is another one.
 
-The file: "SNPT", a version, how many points `rails.bin` has, how many places there are; then packed with raw deflate four columns of numbers of four bytes: of the boarding points
+The file: "SNPT", a version, how many points `rails.bin` has, how many places there are, the first four bytes of `platforms.bin`'s SHA-256; then packed with raw deflate four columns of numbers of four bytes: of the boarding points
 longitude and latitude in hundred-thousandths of a degree, each as the difference to the one before, the numbers of their lines in `rails.bin`, and those of a second one (a point for two tracks:
 "41/42"; −1: none).
 
 Usage: python3 ios/scripts/make-platform-tracks.py [tracks.json stops.json]       (some 10 s, and as long as the server takes)
 """
-import collections, gzip, json, math, re, struct, sys, time, urllib.error, urllib.parse, urllib.request, zlib
+import collections, gzip, hashlib, json, math, re, struct, sys, time, urllib.error, urllib.parse, urllib.request, zlib
 from itertools import accumulate
 from pathlib import Path
 
 DATA = Path(__file__).resolve().parents[1] / 'Santiago/Resources/Data'
-FAR, ON, STEP, VERSION = 16, 4, 60, 1
+FAR, ON, STEP, VERSION = 16, 4, 60, 2
 UNDER, TRAM, FUNICULAR, INSIDE = 2, 8, 32, 4
 # One boarding point for two tracks, one on each side: all there are in the timetable of 2027 (longitude and latitude in hundred-thousandths of a degree).
 PAIRS = [(853876, 4737882, '41/42'), (853890, 4737905, '43/44'), (657757, 4653773, '61/62'), (854780, 4704868, '11/12'), (904047, 4746291, '11/12'), (750551, 4693432, '4/34')]
@@ -93,7 +93,7 @@ for l, n in enumerate(numbers(columns[0])):
         for k in range(i, i + n - 1): rails.add((x[k], y[k]), (x[k + 1], y[k + 1]), l)
     i += n
 
-pack = gzip.decompress((DATA / 'Stops/platforms.bin').read_bytes()); size = int.from_bytes(pack[4:8], 'little'); head, at, col = json.loads(pack[8:8 + size]), 8 + size, []
+stops_file = (DATA / 'Stops/platforms.bin').read_bytes(); pack = gzip.decompress(stops_file); size = int.from_bytes(pack[4:8], 'little'); head, at, col = json.loads(pack[8:8 + size]), 8 + size, []
 for n in head['sizes']: col.append(pack[at:at + n]); at += n
 
 
@@ -140,5 +140,5 @@ for px, py, name in PAIRS: out.pop((px, py), None); add(px, py, refs(name))
 columns = [list(c) for c in zip(*((*k, *v) for k, v in sorted(out.items())))]
 for c in columns[:2]: c[1:] = [b - a for a, b in zip(c, c[1:])]
 deflate = zlib.compressobj(9, zlib.DEFLATED, -15); packed = deflate.compress(b''.join(struct.pack(f'<{len(c)}i', *c) for c in columns)) + deflate.flush()
-(DATA / 'Map/platform-tracks.bin').write_bytes(b'SNPT' + struct.pack('<III', VERSION, len(x), len(out)) + packed)
+(DATA / 'Map/platform-tracks.bin').write_bytes(b'SNPT' + struct.pack('<III', VERSION, len(x), len(out)) + hashlib.sha256(stops_file).digest()[:4] + packed)
 print(f'{known} of {trains} numbered platforms have a known track; {len(out)} places where the nearest one is another or not clearly it')

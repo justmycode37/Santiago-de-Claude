@@ -1,5 +1,6 @@
 // LOGIC_TEST
 import CoreLocation
+import CryptoKit
 import Foundation
 import Testing
 @testable import Santiago
@@ -104,6 +105,12 @@ struct TrainRunTests {
         #expect(RailSpeeds(Data(), for: tracks) == nil && PlatformTracks(Data(), for: tracks) == nil)
     }
 
+    /// The boarding points of the platforms are the table's keys: a new `platforms.bin` needs a new table (`scripts/make-platform-tracks.py`).
+    @Test func theTableIsOfThePlatformsInTheApp() throws {
+        let table = try RepoFiles.data("ios/Santiago/Resources/Data/Map/platform-tracks.bin"), platforms = try RepoFiles.data("ios/Santiago/Resources/Data/Stops/platforms.bin")
+        #expect(Array(table[16..<20]) == Array(SHA256.hash(data: platforms).prefix(4)))
+    }
+
     // MARK: Platforms
 
     /// The boarding point of platform 4 in Bern lies 1.6 m beside platform 4's track, the one of platform 3 right on it: an IC stood in the S 3 there.
@@ -166,6 +173,21 @@ struct TrainRunTests {
             (o.onward.nextSeq, o.onward.dep, o.onward.arr, o.onward.forecastDep) = (6, 12_000 + UInt32(held), 13_000, 12_000)
             let h = VehicleHop(o, t: 9_990).likely(o)
             #expect(h.standing && h.dep == 10_000 + held && h.onward?.dep == 12_000 + held)
+        }
+    }
+
+    /// The train of the ride under way is where the ride's progress has it, also where no position says so: both go by the times that "Get off" goes by.
+    @Test func theTrainOfTheRideIsWhereItsProgressIs() throws {
+        for (dep, arr) in [(10_000, 10_090), (10_000, 11_000)] as [(UInt32, UInt32)] {
+            var v = vehicle("IC", seen: nil)
+            (v.dep, v.arr) = (dep, arr)
+            v.way.motion = .with { ($0.accel, $0.brake, $0.cruise, $0.lenM) = (0.5, 0.6, 40, 2500) }
+            let position = Kante_V1_Position.with { ($0.state, $0.seq, $0.nextSeq, $0.dep, $0.arr, $0.t) = (.between, 4, 5, dep, arr, dep) }
+            var runs = TrainRuns()
+            let ridden = runs.run(VehicleHop(v, t: Double(dep)).likely(v, isRidden: true)), other = runs.run(VehicleHop(v, t: Double(dep)).likely(v))
+            let progress = try #require(TripVehicle.advance(position, calls: [], tNow: Double(dep) + 60))
+            #expect(ridden.dep == progress.dep && ridden.arr == progress.arr)
+            #expect(other.dep != progress.dep)
         }
     }
 

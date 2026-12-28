@@ -1,6 +1,7 @@
 import CoreLocation
 import Foundation
 import simd
+import Synchronization
 
 /// The surveyed tracks as a net: which line goes on into which at the points, and the way a train can take over them from one place to another.
 ///
@@ -16,7 +17,7 @@ nonisolated struct TrackNet: Sendable {
 
     init(_ tracks: RailTracks) { self.init(tracks, RailFacts()) }
     init(_ tracks: RailTracks, _ facts: RailFacts) {
-        (self.tracks, self.facts) = (tracks, facts)
+        (self.tracks, self.facts, sides) = (tracks, facts, Sides(tracks.count))
         ends.reserveCapacity(tracks.count)
         for l in 0..<Int32(tracks.count) where !tracks.kind(of: l).contains(.funicular) {
             let p = tracks.points(of: l)
@@ -93,17 +94,30 @@ nonisolated struct TrackNet: Sendable {
 
     /// Of two tracks beside each other trains take the left one, all over Switzerland: the right one counts for so much more of its length.
     private static let wrong = 0.4
-    /// Whether another track lies to the left of this piece, going its way, and none to its right.
-    private func isRight(_ p: [SIMD2<Double>], _ line: Int32, _ plane: Plane) -> Bool {
-        let k = p.count / 2, u = p[k] - p[k - 1], long = simd_length(u)
-        guard long > 0 else { return false }
-        let m = (p[k] + p[k - 1]) / 2, to = u / long, own = tracks.points(of: line), high = Double(own[own.startIndex + own.count / 2].z) / 20
+    /// On which side of each line another one lies beside it, looked up once and kept: 0 not looked yet, 1 none or both, 2 to its left, 3 to its right.
+    private final class Sides: Sendable {
+        let of: Mutex<[UInt8]>
+        init(_ count: Int) { of = Mutex([UInt8](repeating: 0, count: count)) }
+    }
+    private let sides: Sides
+    /// Whether another track lies to the left of this line, going this way, and none to its right.
+    private func isRight(_ s: Step) -> Bool {
+        let k = Int(s.line)
+        var side = sides.of.withLock { $0[k] }
+        if side == 0 { side = beside(s.line); sides.of.withLock { [side] in $0[k] = side } }
+        return side == (s.isBack ? 3 : 2)
+    }
+    private func beside(_ line: Int32) -> UInt8 {
+        let own = tracks.points(of: line), k = own.startIndex + own.count / 2, plane = Plane(CLLocationCoordinate2D(latitude: Double(own[k].y) / 1e6, longitude: Double(own[k].x) / 1e6))
+        let a = plane(own[k - 1]), b = plane(own[k]), long = simd_distance(a, b)
+        guard long > 0 else { return 1 }
+        let m = (a + b) / 2, to = (b - a) / long, high = Double(own[k].z) / 20
         var left = false, right = false
         for q in tracks.places(near: plane.back(m), room: 6) where q.line != line && q.away > 2.5 && abs(simd_dot(q.toward, to)) > 0.98 && abs(sea(q) - high) < 4 {
             let v = plane(place(q)) - m
             if to.x * v.y - to.y * v.x > 0 { left = true } else { right = true }
         }
-        return left && !right
+        return left == right ? 1 : left ? 2 : 3
     }
 
     /// The way from a place on one track, setting off in the direction `off`, to a place on another one, reached in the direction `into`: over the points, never back, no longer than `most`, and by the tracks
@@ -146,7 +160,7 @@ nonisolated struct TrackNet: Sendable {
                 guard x.metres + l < most else { continue }
                 // (beside the engine's way it counts as longer, on a tram's tracks as well)
                 let far = min(1, way.away((p[(p.count - 1) / 2] + p[p.count / 2]) / 2) / 8) * 0.5 + (tracks.kind(of: next.line).contains(.tram) ? 0.5 : 0)
-                put(next, Seen(cost: x.cost + l * (1 + far + (isRight(p, next.line, plane) ? Self.wrong : 0)) + turn + 2, metres: x.metres + l, from: s, shape: p))
+                put(next, Seen(cost: x.cost + l * (1 + far + (isRight(next) ? Self.wrong : 0)) + turn + 2, metres: x.metres + l, from: s, shape: p))
             }
         }
         return nil

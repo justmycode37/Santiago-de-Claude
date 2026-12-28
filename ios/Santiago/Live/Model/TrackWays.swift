@@ -1,11 +1,20 @@
 import CoreLocation
 import Foundation
 
+/// It is there as long as a train has it.
+nonisolated struct KnownSurvey { weak var survey: WaySurvey? }
+
 nonisolated extension TrackNet {
     /// A train with what the survey knows of the tracks along its ways.
-    func survey(_ v: VehicleHop) -> VehicleHop {
+    /// - Parameter known: what has been looked up: the way a train came is the one it was on, and that of those of its line
+    func survey(_ v: VehicleHop, _ known: inout [EncodedPath: KnownSurvey]) -> VehicleHop {
         guard v.mode == .rail else { return v }
-        func look(_ p: EncodedPath?) -> EncodedPath? { p.map { p in p.surveyed(WaySurvey(p.line, tracks, facts.speeds)) } }
+        func look(_ p: EncodedPath?) -> EncodedPath? {
+            guard let p else { return nil }
+            let s = known[p]?.survey ?? WaySurvey(p.line, tracks, facts.speeds)
+            known[p] = KnownSurvey(survey: s)
+            return p.surveyed(s)
+        }
         func look(_ w: HopWayData?) -> HopWayData? {
             guard var w else { return nil }
             w.path = look(w.path)
@@ -98,7 +107,7 @@ actor TrackWays {
     private var laid: [Name: Laid] = [:], turn = 0
     private var net: Task<TrackNet?, Never>?, idle: Task<Void, Never>?
     private let read: @Sendable () async -> RailTracks?, facts: @Sendable (RailTracks) -> RailFacts
-    private var runs = TrainRuns()
+    private var runs = TrainRuns(), surveys: [EncodedPath: KnownSurvey] = [:]
     /// nil: not asked for yet.
     private var platforms: PlatformTracks??
     /// Seconds without a new way until the survey, some 12 MB, and its net are let go; and how many trains are kept.
@@ -147,7 +156,7 @@ actor TrackWays {
             for (v, name) in zip(hops, names) {
                 guard let name, laid[name] == nil else { continue }
                 if Task.isCancelled { return hops }
-                let l = net.survey(net.lay(v))
+                let l = net.survey(net.lay(v), &surveys)
                 laid[name] = Laid(behind: l.behind?.path, now: l.way?.path, next: l.onward?.way.path, point: l.point.flatMap { p in v.point.map { $0.latitude == p.latitude && $0.longitude == p.longitude } ?? false ? nil : p },
                                     beyond: [l.behind?.beyond, l.way?.beyond, l.onward?.way.beyond], used: turn)
             }
@@ -166,6 +175,7 @@ actor TrackWays {
             return runs.run(v)
         }
         if laid.count > Self.most { laid = laid.filter { $0.value.used >= turn - 2 } }
+        if surveys.count > Self.most * 4 { surveys = surveys.filter { $0.value.survey != nil } }
         return out
     }
 

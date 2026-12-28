@@ -173,6 +173,41 @@ struct VehicleBusyTests {
         } }
     }
 
+    /// For measuring: the times the app makes of single vehicles, `<name>.rows` in a folder (seconds of the answer, the length and the message of each), written beside them as `<name>.out`: when each
+    /// leaves and arrives, and does on the hop after it.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["SANTIAGO_TIMES"] != nil)) func tellsTimes() async throws {
+        for folder in ProcessInfo.processInfo.environment["SANTIAGO_TIMES"]!.split(separator: ",").map({ URL(fileURLWithPath: String($0)) }) {
+            for f in try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) where f.pathExtension == "rows" {
+                let raw = try Data(contentsOf: f), tracks = try #require(BusyStation.tracks), ways = TrackWays(facts: { _ in BusyStation.facts }) { tracks }
+                var hops: [VehicleHop] = [], i = 0, out = Data()
+                while i + 12 <= raw.count {
+                    let t = raw.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: i, as: Double.self) }, n = Int(raw.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: i + 8, as: UInt32.self) }), v = try Kante_V1_Vehicle(serializedBytes: raw.subdata(in: i + 12..<i + 12 + n))
+                    hops.append(VehicleHop(v, t: t).likely(v))
+                    i += 12 + n
+                }
+                for k in stride(from: 0, to: hops.count, by: 200) { for h in await ways.lay(Array(hops[k..<min(hops.count, k + 200)])) { for x in [h.dep, h.arr, h.onward?.dep ?? 0, h.onward?.arr ?? 0] { withUnsafeBytes(of: x) { out.append(contentsOf: $0) } } } }
+                try out.write(to: f.deletingPathExtension().appendingPathExtension("out"))
+            }
+        }
+    }
+
+    /// For measuring: how long the first trains of an answer wait for their tracks, and those of the next answer.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["SANTIAGO_FIRST"] != nil)) func tellsHowLongTheFirstTake() async throws {
+        let all = try BusyStation.read(Data(contentsOf: URL(fileURLWithPath: ProcessInfo.processInfo.environment["SANTIAGO_FIRST"]!))), tracks = try #require(BusyStation.tracks), facts = BusyStation.facts
+        for _ in 0..<5 {
+            let ways = TrackWays(facts: { _ in facts }) { tracks }
+            var said: [String] = []
+            // (the net is there: it is read before the first answer comes, `getReady`)
+            await ways.getReady()
+            for (_, a) in all.prefix(3) {
+                let hops = a.vehicles.map { VehicleHop($0, t: Double(a.t)).likely($0) }, from = ContinuousClock.now
+                _ = await ways.lay(hops)
+                said.append("\(hops.count) in \((ContinuousClock.now - from) / .milliseconds(1)) ms")
+            }
+            print("BUSY first", said.joined(separator: ", "))
+        }
+    }
+
     /// For measuring: a folder of longer recordings.
     @Test(.enabled(if: ProcessInfo.processInfo.environment["SANTIAGO_BUSY"] != nil)) func measures() async throws {
         let folder = URL(fileURLWithPath: ProcessInfo.processInfo.environment["SANTIAGO_BUSY"]!)

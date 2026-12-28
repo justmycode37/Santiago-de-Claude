@@ -26,10 +26,10 @@ nonisolated struct PlatformTracks: Sendable {
 
     /// nil: not such a file, a damaged one, or one made for other tracks.
     init?(_ file: Data, for tracks: RailTracks) {
-        guard file.count > 16, file.starts(with: Array("SNPT".utf8)) else { return nil }
+        guard file.count > 20, file.starts(with: Array("SNPT".utf8)) else { return nil }
         func word(_ d: Data, _ at: Int) -> Int32 { Int32(littleEndian: d.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: at, as: Int32.self) }) }
-        guard word(file, 4) == 1, word(file, 8) == tracks.pointCount, case let n = Int(word(file, 12)), n > 0, n < 1 << 20,
-              let raw = try? (file.subdata(in: file.startIndex + 16..<file.endIndex) as NSData).decompressed(using: .zlib) as Data, raw.count == n * 16 else { return nil }
+        guard word(file, 4) == 2, word(file, 8) == tracks.pointCount, case let n = Int(word(file, 12)), n > 0, n < 1 << 20,
+              let raw = try? (file.subdata(in: file.startIndex + 20..<file.endIndex) as NSData).decompressed(using: .zlib) as Data, raw.count == n * 16 else { return nil }
         var x: Int32 = 0, y: Int32 = 0
         for i in 0..<n {
             (x, y) = (x &+ word(raw, i * 4), y &+ word(raw, (n + i) * 4))
