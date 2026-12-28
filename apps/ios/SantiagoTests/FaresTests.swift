@@ -192,12 +192,17 @@ final class FaresTests: XCTestCase {
 
     /// An app that was built without the engine's library (docs/engine.md) has no prices, and goes on.
     func testWithoutTheRulesNothingIsSuggested() throws {
-        try XCTSkipIf(Rules.isThere)
-        let s = store()
-        s.setDummy(true, now: now)
-        XCTAssertEqual(s.recommendation(now: now), FareRecommendation())
-        XCTAssertEqual(FareRecommender.spending(s.trips, profile: s.profile, now: now), [])
-        XCTAssertNil(s.routeFare(from: "Bern", to: "Zürich HB", now: now))
-        XCTAssertNil(FareQuote.shown(FareQuote(full: 56, halfFare: 28), last: nil, card: .halfFare))
+        #if os(iOS)
+            throw XCTSkip("they are always there in the app")
+        #else
+            Rules.$isShut.withValue(true) {
+                let s = store()
+                s.setDummy(true, now: now)
+                XCTAssertEqual(s.recommendation(now: now), FareRecommendation())
+                XCTAssertEqual(FareRecommender.spending(s.trips, profile: s.profile, now: now), [])
+                XCTAssertNil(s.routeFare(from: "Bern", to: "Zürich HB", now: now))
+                XCTAssertNil(FareQuote.shown(FareQuote(full: 56, halfFare: 28), last: nil, card: .halfFare))
+            }
+        #endif
     }
 }

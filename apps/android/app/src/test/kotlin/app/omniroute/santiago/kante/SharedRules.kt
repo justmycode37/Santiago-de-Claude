@@ -1,12 +1,14 @@
 package app.omniroute.santiago.kante
 
 import java.io.File
+import org.junit.rules.ExternalResource
 
 /**
  * The rules all apps share, answered in tests by the same Rust code through a pipe (engine/rust/crates/rules): a
- * computer has no engine's library. It is built when it is missing or old, which needs Rust (rustup.rs).
+ * computer has no engine's library. It is built when it is missing or old, which needs Rust (rustup.rs). As a rule of
+ * the test, so that the next one is without them again.
  */
-internal object SharedRules {
+object SharedRules : ExternalResource() {
     private val pipe by lazy {
         val rust =
             generateSequence(File(".").canonicalFile) { it.parentFile }
@@ -30,8 +32,13 @@ internal object SharedRules {
     }
 
     /** From here on [Rules] has answers in this test. One process for all of them. */
-    fun use() {
-        Rules.door = ::answer
+    fun use(): SharedRules {
+        Rules.forTests = ::answer
+        return this
+    }
+
+    override fun after() {
+        Rules.forTests = null
     }
 
     @Synchronized

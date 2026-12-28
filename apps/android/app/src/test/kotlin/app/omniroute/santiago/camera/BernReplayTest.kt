@@ -7,6 +7,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 
 /**
@@ -14,9 +15,7 @@ import org.junit.Test
  * OCR results, so this exercises decisions, not camera or model performance.
  */
 class BernReplayTest {
-    init {
-        SharedRules.use()
-    }
+    @get:Rule val rules = SharedRules.use()
 
     private val root =
         generateSequence(File(".").canonicalFile) { it.parentFile }

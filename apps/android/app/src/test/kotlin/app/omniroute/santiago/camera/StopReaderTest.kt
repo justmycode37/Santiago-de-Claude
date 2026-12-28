@@ -13,12 +13,11 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 
 class StopReaderTest {
-    init {
-        SharedRules.use()
-    }
+    @get:Rule val rules = SharedRules.use()
 
     private val fix = CameraFix(coord(46.95, 7.44), 6f)
     private val name = Reading("Zytglogge", .96f, ViewBox(.25f, .2f, .75f, .3f))
@@ -94,8 +93,8 @@ class StopReaderTest {
     @Test
     fun theStopsAroundAreToldOnceAndNotForEachPicture() {
         val asked = mutableListOf<String>()
-        val door = Rules.door
-        Rules.door = { question ->
+        val door = checkNotNull(Rules.forTests)
+        Rules.forTests = { question ->
             asked += JSONObject(question).getJSONObject("sight").getString("ask")
             door(question)
         }
@@ -109,7 +108,7 @@ class StopReaderTest {
             reader.close()
             assertEquals(listOf("forget"), asked)
         } finally {
-            Rules.door = door
+            Rules.forTests = door
         }
     }
 
@@ -124,7 +123,7 @@ class StopReaderTest {
 
     @Test
     fun withoutTheSharedRulesOnlyThePositionCounts() {
-        Rules.door = { null }
+        Rules.forTests = { null }
         try {
             val here = StopReader(Platforms.decode(pack())).scan(listOf(name), 1f, fix, null, null)!!
             assertEquals(StopEvidence.NEARBY, here.evidence)

@@ -17,6 +17,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 
 internal fun published(line: String, destination: String, id: String) =
@@ -42,9 +43,7 @@ internal fun planned(run: Due) =
 internal fun DepartureBoard.canBoard() = Sight().use { Displays(this, it).canBoard }
 
 class VehicleTrackerTest {
-    init {
-        SharedRules.use()
-    }
+    @get:Rule val rules = SharedRules.use()
 
     private val own = published("10", "Ostermundigen, Rüti", "a")
     private val other = published("9", "Wabern, Tram-Endstation", "b")
@@ -87,7 +86,7 @@ class VehicleTrackerTest {
 
     @Test
     fun withoutTheSharedRulesNothingIsNamed() {
-        Rules.door = { null }
+        Rules.forTests = { null }
         try {
             val tracker = VehicleTracker()
             repeat(3) { assertNull(tracker.frame(100L + it * 500, board())) }

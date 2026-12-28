@@ -16,12 +16,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 
 class CameraGuidanceTest {
-    init {
-        SharedRules.use()
-    }
+    @get:Rule val rules = SharedRules.use()
 
     private val start = coord(46.951, 7.44)
     private val end = coord(46.961, 7.45)

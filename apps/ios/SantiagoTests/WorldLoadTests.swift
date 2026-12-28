@@ -1651,7 +1651,13 @@ import Testing
         {
             try? FileManager.default.removeItem(at: sub)
         }
-        let deckFeed = TileFeed(folder: folder, fetch: { _ in throw URLError(.notConnectedToInternet) })
+        // (in a folder that holds the page and nothing else: a tile is written in the background, and could come after what was deleted above)
+        let pageOnly = folder.deletingLastPathComponent().appending(path: "page-only-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: pageOnly) }
+        try FileManager.default.createDirectory(at: pageOnly, withIntermediateDirectories: true)
+        let shelf = cachedFile.deletingLastPathComponent()
+        try FileManager.default.copyItem(at: shelf, to: pageOnly.appending(path: shelf.lastPathComponent))
+        let deckFeed = TileFeed(folder: pageOnly, fetch: { _ in throw URLError(.notConnectedToInternet) })
         let deckCtx = WorldContext(gpu: gpu, feed: deckFeed)
         let deckMaker = GroundMaker()
         deckMaker.styleHashes = precomputed

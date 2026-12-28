@@ -25,7 +25,7 @@ nonisolated enum RulesDoor {
                     + "scripts/test-logic.sh builds it with cargo (https://rustup.rs)")
             }
             let pipe = try Pipe(path)
-            Rules.door = pipe.ask
+            Rules.opened = pipe.ask
         }
 
         /// (the program ends when its input does: with the tests)

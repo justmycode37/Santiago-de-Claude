@@ -194,15 +194,13 @@ final class ScanSessionTests: XCTestCase {
         #if os(iOS)
             throw XCTSkip("they are always there in the app")
         #else
-            let s = try Self.session(at: aspholz), door = Rules.door
-            s.findCandidates()
-            Rules.door = { _ in nil }
-            defer { Rules.door = door }
-            let own = ScanSession()
+            let s = try Self.session(at: aspholz),
+                own = ScanSession() // (with a matcher of its own: the others' keeps what it has told)
             own.pack = s.pack
             own.position = s.position
             own.findCandidates()
-            await show(own, [line("Aspholz", 0.2, 0.08)], now: 1)
+            XCTAssertFalse(own.candidates.isEmpty)
+            await Rules.$isShut.withValue(true) { await show(own, [line("Aspholz", 0.2, 0.08)], now: 1) }
             own.score(1)
             XCTAssertTrue(own.candidates.allSatisfy { own.recognised($0, 1) == nil })
             XCTAssertNil(own.highlight)

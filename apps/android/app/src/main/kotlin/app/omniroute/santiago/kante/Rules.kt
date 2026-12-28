@@ -8,16 +8,19 @@ import org.json.JSONObject
  * phone, at once and on any thread, by the engine's library: without its files, and also while the engine is closed.
  */
 internal object Rules {
-    /** JSON in, JSON out: what tests on the computer put in the library's place. */
-    @Volatile var forTests: ((String) -> String)? = null
+    /** JSON in, JSON out: what tests on the computer put in the library's place (null: as without it). */
+    @Volatile var forTests: ((String) -> String?)? = null
 
     /** Not where the app was built without the library, or for this phone (32 bits). */
     val isThere: Boolean
         get() = forTests != null || EngineLibrary.isThere
 
-    private fun door(question: String): String? =
-        forTests?.invoke(question)
-            ?: if (EngineLibrary.isThere) String(KanteNative.rules(question.toByteArray())) else null
+    private fun door(question: String): String? {
+        forTests?.let {
+            return it(question)
+        }
+        return if (EngineLibrary.isThere) String(KanteNative.rules(question.toByteArray())) else null
+    }
 
     /**
      * What the rules of [crate] answer: a JSONObject, a JSONArray, a text or a number; null for "nothing", and where

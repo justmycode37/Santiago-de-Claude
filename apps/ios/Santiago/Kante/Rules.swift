@@ -32,7 +32,11 @@ nonisolated enum Rules {
         }
     #else // (the logic's tests on the Mac go without)
         static let isThere = false
-        /// (the tests put the same rules here: SantiagoTests/RulesDoor.swift)
-        nonisolated(unsafe) static var door: (Data) -> Data? = { _ in nil }
+        /// (the tests put the same rules here: SantiagoTests/RulesDoor.swift; `isShut`: as without them, for one test alone while others run beside it)
+        nonisolated(unsafe) static var opened: (Data) -> Data? = { _ in nil }
+        @TaskLocal static var isShut = false
+        private static func door(_ question: Data) -> Data? {
+            isShut ? nil : opened(question)
+        }
     #endif
 }

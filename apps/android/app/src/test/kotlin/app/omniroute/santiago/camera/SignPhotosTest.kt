@@ -11,6 +11,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
+import org.junit.Rule
 import org.junit.Test
 
 /**
@@ -19,9 +20,10 @@ import org.junit.Test
  * (engine/rust/crates/sight/tests/signs.rs); here it is that this app asks them right.
  */
 class SignPhotosTest {
+    @get:Rule val rules = SharedRules.use()
+
     @Test
     fun theRecordedSignsNameTheirStops() {
-        SharedRules.use()
         val assets =
             listOf("build/santiagoAssets", "app/build/santiagoAssets").map(::File).firstOrNull(File::isDirectory)
         assumeTrue("npm run assets makes the app's files", assets != null)
