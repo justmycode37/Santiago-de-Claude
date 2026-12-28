@@ -221,6 +221,19 @@ impl Board {
         Self { shown, has_wanted, alone, places: places.collect(), before: before.iter().map(|s| forms(s)).collect() }
     }
 
+    /// For each of the `len` departures given a name for its display: the same for all that look alike on it, and as good for
+    /// another board. None where the line or the destination is not known.
+    pub fn displays(&self, len: usize) -> Vec<Option<String>> {
+        let mut out = vec![None; len];
+        for (i, s) in self.shown.iter().enumerate() {
+            let first = self.shown[..i].iter().find(|o| same_display(o, s)).unwrap_or(s);
+            for &d in &s.departures {
+                out[d] = Some(format!("{}|{}", first.line, first.forms[0].text));
+            }
+        }
+        out
+    }
+
     fn wanted(&self) -> Option<&Shown> {
         self.shown.first().filter(|_| self.has_wanted)
     }

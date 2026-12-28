@@ -52,3 +52,14 @@ void kante_session_room(KanteSession *, bool memory, bool storage);
 void kante_session_got(KanteSession *, uint64_t id, uint32_t status, const uint8_t *data, size_t len, const char *etag, int64_t date, int64_t came, int64_t now);
 KanteTask kante_session_next(KanteSession *, int64_t now);
 void kante_task_free(KanteTask);
+
+// What the AR camera reads, matched with the stops and departures around (engine/rust/crates/sight). It has nothing to do with the engine above: it needs no
+// session and no files, and asks nobody. By one thread at a time.
+typedef struct KanteSight KanteSight;
+/// Freed with kante_text_free().
+typedef struct { uint8_t *data; size_t len; } KanteText;
+KanteSight *kante_sight_new(void);
+void kante_sight_free(KanteSight *);
+/// `what` is asked, with `json`; the answer is JSON too: docs/ar-matching.md.
+KanteText kante_sight_ask(KanteSight *, const char *what, const uint8_t *json, size_t len);
+void kante_text_free(KanteText);

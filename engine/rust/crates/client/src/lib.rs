@@ -16,6 +16,8 @@ pub mod ground;
 pub mod pack;
 mod places;
 pub mod session;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod sight;
 use ground::{Square, Tile};
 use places::Local;
 

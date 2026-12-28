@@ -698,6 +698,7 @@ dependencies = [
  "kante-raptor",
  "kante-search",
  "kante-shapes",
+ "kante-sight",
  "kante-walk",
  "prost",
  "rayon",

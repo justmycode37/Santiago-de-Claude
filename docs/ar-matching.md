@@ -4,7 +4,7 @@
 show** (`display`). The app gives the text with its place in the picture, and the stops or departures nearby; it gets the match and how sure it is. Nothing in it asks
 a network, a clock or a file, and it needs none of the engine's data, so it also works where the engine does not.
 
-No app uses it yet: the website, the iPhone and Android still have their own rules. Following a vehicle from picture to picture, and what is said to the person, are not in it.
+The website, the iPhone and Android all use it and have no matching of their own. Following a vehicle from picture to picture, and what is said to the person, are not in it.
 
 ## How good it is
 
@@ -82,11 +82,30 @@ Two displays read as one never gave the number of one with the name of the other
 
 The next step, following a vehicle, will take these over.
 
-## How the apps will call it
+## How the apps call it
 
-- `sign::Nearby::new(stops)` once when the stops around change, `sign::Country::new(names)` once; then `sign::read(texts, width / height, here, country)` for each picture.
-- `display::Board::new(departures, wanted, before)` when the departures change; then for each vehicle in each picture `display::observe(...)`, which can be kept, and
-  `display::compare(observation, board)`. So what was seen a second ago can be compared with newer departures.
-- Everything is counted by its place in the lists the app gave, and places in the picture are shares of its width and height from the top left.
-- How long something read stays valid, the compass, and which stop is likely without a sign stay with the app until the next step.
-- The parser for signs inside stations (`signloc.ts`: sectors, exits, arrows) belongs to indoor positioning and is not in here.
+One way in for all (`src/door.rs`): a word that says what is asked, with JSON in and out. The phones come through the engine's library (`kante_sight_new`,
+`kante_sight_ask`, `kante_sight_free` in `kante_engine.h`), the website through WebAssembly. It keeps what is made ready once, so a picture brings only its text.
+A text is `[text, how sure, x, y, width, height]`, a box `[x, y, width, height]`: shares of the picture from the top left. Positions are longitude, latitude.
+What is counted ("stop", "edge", a departure) is its place in the list the app gave, from 0. A question that is no good is answered with `{"error": …}`.
+
+| Asked | With | Answer |
+| --- | --- | --- |
+| `reach` | `accuracy` of the position in metres | `metres`: how far away a stop can be |
+| `stops`, when those around change | `stops`: `{name, distance, edges: [label], services: [{edge, lines, destinations}]}`, at most 40, the nearest first. `edge` null: not known. What leaves by the live departures is a service too | `{}` |
+| `country`, once | `names`, `at`: longitude and latitude of each, one after the other | `{}` |
+| `sign`, for each picture | `texts`, `aspect` (width / height), `position` (null: not known), `likely`: the stop the app takes for the one here while no name is read | `stop`: `{stop, score, distinctive, at, name}` (its place in the country without a position), `sure`, `others`, `plate`, `edge`: `{edge, destination, maybe}` (`destination` null: its label was read), `lines`, `elsewhere`: `{hit, distance}` (its place in the country) |
+| `departures`, when they change | `departures`: `{line, destination, vias}`, `wanted`, `before`: the wanted ride's stops before one gets off | `displays`: for each a name of what its display shows. The same name: the same display, also on another board. null: line or destination missing |
+| `display`, for each vehicle in each picture | `texts`, `vehicle` (a box), `score`, `others`: the boxes of the other vehicles | `texts` on its display, `quality`. To be kept, and compared again when the departures change |
+| `compare` | the answer of `display` | `shows`, `sure`, `departures`: for each display it can be, all departures that have it; `endsBefore`: the stop where the wanted line ends too early |
+
+`shows` is `nothing` (too little text), `outOfService`, `wanted`, `other` (surely not the wanted one: one or up to three displays, or `endsBefore` alone),
+`unlisted` (nothing that leaves here) or `unclear`.
+
+A call costs next to nothing beside reading the text, which takes 50 ms and more (`cargo run --release -p kante-sight --example speed`).
+
+**In the apps' tests**, which run on a computer without the engine's library, the same code answers through a pipe: `cargo build -p kante-sight --example door` makes a program that
+takes a line like `reach {"accuracy":40}` and gives a line back. An app that is built without the library, or runs on a phone with 32 bits, has no matching: its camera then names nothing.
+
+How long something read stays valid, the compass, and which stop is likely without a sign stay with the app until the next step. So does what follows from several pictures.
+The parser for signs inside stations (`signloc.ts`: sectors, exits, arrows) belongs to indoor positioning and is not in here.
