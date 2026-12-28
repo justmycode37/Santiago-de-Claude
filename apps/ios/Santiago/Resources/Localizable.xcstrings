@@ -1638,6 +1638,29 @@
         }
       }
     },
+    "%@, annual payment": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@, Jahreszahlung"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@, paiement annuel"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@, pagamento annuale"
+          }
+        }
+      }
+    },
     "%@, bay %@": {
       "localizations": {
         "de": {
@@ -1678,6 +1701,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$@, modificato da %2$@"
+          }
+        }
+      }
+    },
+    "%@, monthly payment": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@, monatliche Zahlung"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@, paiement mensuel"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@, pagamento mensile"
           }
         }
       }
@@ -18592,6 +18638,28 @@
       }
     },
     "GA": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GA"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AG"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AG"
+          }
+        }
+      }
+    },
+    "GA Travelcard": {
       "localizations": {
         "de": {
           "stringUnit": {

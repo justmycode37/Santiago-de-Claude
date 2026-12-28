@@ -2,23 +2,21 @@ import Foundation
 
 /// The offers in the words of the app's language (apps/web/src/extensions/fares/index.ts `compareTickets`, `recommendFares`).
 extension FareOffer {
-    var title: String { AppText.string(label) }
-
-    private var label: String {
-        let ga = senior == true ? "GA Travelcard for Seniors" : "GA Travelcard"
+    var title: String {
+        let ga = senior == true ? String(localized: "GA Travelcard for Seniors") : String(localized: "GA Travelcard")
         switch kind {
-        case .buyHalfFare: return "Half Fare Travelcard + tickets"
-        case .oneMonthGA: return "1-month GA Travelcard"
-        case .annualGA: return "\(ga), annual payment"
-        case .monthlyGA: return "\(ga), monthly payment"
+        case .buyHalfFare: return String(localized: "Half Fare Travelcard + tickets")
+        case .oneMonthGA: return String(localized: "1-month GA Travelcard")
+        case .annualGA: return String(localized: "\(ga), annual payment")
+        case .monthlyGA: return String(localized: "\(ga), monthly payment")
         case .tickets: break
         }
         switch counts?.count == 1 ? counts?.first?.offer : nil {
-        case .route: return "Point-to-point tickets"
-        case .halfFareDay: return "Half Fare Day Pass"
-        case .saverDay: return "Saver Day Pass"
-        case .friends: return "Friends Day Pass for Youth"
-        case nil: return "A mix of tickets and day passes"
+        case .route: return String(localized: "Point-to-point tickets")
+        case .halfFareDay: return String(localized: "Half Fare Day Pass")
+        case .saverDay: return String(localized: "Saver Day Pass")
+        case .friends: return String(localized: "Friends Day Pass for Youth")
+        case nil: return String(localized: "A mix of tickets and day passes")
         }
     }
 
@@ -27,7 +25,7 @@ extension FareOffer {
         switch kind {
         case .tickets, .buyHalfFare:
             let counts = counts ?? []
-            return [counts.map { "\($0.count) × \(AppText.string($0.offer.words))" }.joined(separator: ", ") + ".",
+            return [counts.map { "\($0.count) × \($0.offer.words)" }.joined(separator: ", ") + ".",
                     card.map { String(localized: "Includes CHF \($0) for the annual Half Fare Travelcard.") },
                     counts.contains { $0.offer == .saverDay } ?
                         String(localized: "Saver Day Pass prices assume the quoted fare is available each time.") : nil,
@@ -51,10 +49,10 @@ extension FareOffer {
 extension FareOffer.Ticket {
     fileprivate var words: String {
         switch self {
-        case .route: "route tickets"
-        case .halfFareDay: "Half Fare Day Pass"
-        case .saverDay: "Saver Day Pass"
-        case .friends: "Friends Day Pass for Youth (CHF 80 per group, shared equally)"
+        case .route: String(localized: "route tickets")
+        case .halfFareDay: String(localized: "Half Fare Day Pass")
+        case .saverDay: String(localized: "Saver Day Pass")
+        case .friends: String(localized: "Friends Day Pass for Youth (CHF 80 per group, shared equally)")
         }
     }
 }
