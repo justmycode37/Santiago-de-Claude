@@ -5,6 +5,7 @@ import android.content.ContextWrapper
 import androidx.compose.ui.graphics.vector.PathParser
 import app.omniroute.santiago.community.PlaceCatalog
 import app.omniroute.santiago.kante.KanteClient
+import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.places.localizedPlaceTitle
 import app.omniroute.santiago.storage.SavedPlace
@@ -30,10 +31,12 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import sun.misc.Unsafe
 
 class SearchParityTest {
+    @get:Rule val rules = SharedRules.use()
 
     @Test
     fun foldFastMatchesStorageFoldedAcrossMultilingualInputs() {
@@ -361,7 +364,7 @@ class SearchParityTest {
         val center = coord(47.3769, 8.5417)
         val toilets = Category("Toilets", listOf("toilet", "wc"), listOf("amenity:toilets"))
 
-        val catResult = lookup(client, dummyContext, "", center, category = toilets)
+        val catResult = lookup(client, dummyContext, "", center, category = toilets, publicMap = center)
         assertNotEquals("lookup must not block caller thread", callerThread, workerThread)
         assertEquals(24, catResult.items.size)
         assertEquals("ZüriWC Bahnhofplatz", catResult.items.first().name)
@@ -374,6 +377,8 @@ class SearchParityTest {
         // Synthetic "See N places on the map" category (empty tags) queries by name and keeps only POI destinations.
         val synthetic = Category("“Migros”", listOf("Migros"), emptyList())
         val mapListResult = lookup(client, dummyContext, "", center, category = synthetic)
+        assertFalse(capturedRequests.last().hasNear())
+        assertFalse(capturedRequests.last().hasWithin())
         assertEquals("Migros", capturedRequests.last().q)
         assertEquals(listOf("Migros", "Migros City"), mapListResult.items.map { it.name })
     }
@@ -626,9 +631,9 @@ class SearchParityTest {
             distinctPlaces(listOf(kanteStop, offlineStop, kanteAddr, swisstopoAddr)),
         )
 
-        // Saved place from bundled source suppresses matching Kante result.
+        // Matching engine row keeps its details and star.
         val savedWc = listOf(SavedPlace("s1", bundledWcSameSpot, "fav", "Near HB", 1_000L))
-        assertEquals(listOf(kanteWc2), withoutSaved(listOf(kanteWc1, kanteWc2), savedWc))
+        assertTrue(suggestions("Near HB", listOf(kanteWc1, kanteWc2), savedWc, emptyList(), 2_000).first.isEmpty())
     }
 
     private fun allocateUninitializedContext(): Context {

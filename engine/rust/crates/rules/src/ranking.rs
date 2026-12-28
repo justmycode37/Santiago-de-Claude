@@ -79,20 +79,31 @@ impl Row {
 
     fn same(&self, other: &Self) -> bool {
         if let (Some(a), Some(b)) = (&self.id, &other.id) {
-            if !a.is_empty()
-                && !b.is_empty()
-                && ![a, b].iter().any(|id| id.starts_with("pl:") || id.starts_with("swisstopo:"))
-            {
-                return a == b;
+            // A bundled place and its public record have different namespaces. IDs within one source win.
+            if !a.is_empty() && !b.is_empty() {
+                if a == b {
+                    return true;
+                }
+                if a.starts_with("st:") && b.starts_with("st:") && self.kind == "station" && other.kind == "station" {
+                    // Device stops and engine stations can have different IDs for the same station.
+                } else if a.split(':').next() == b.split(':').next()
+                    || ![a, b].iter().any(|id| id.starts_with("pl:") || id.starts_with("swisstopo:"))
+                {
+                    return false;
+                }
             }
         }
         let (Some([x, y]), Some([u, v])) = (self.ll, other.ll) else { return false };
         let radius = if self.kind == "address" || other.kind == "address" { 30. } else { 150. };
         let dx = (x - u) * ((y + v) * 0.5).to_radians().cos();
-        dx.hypot(y - v) * 111195. < radius
+        let distance = dx.hypot(y - v) * 111195.;
+        if self.kind == "toilet" || other.kind == "toilet" {
+            return self.kind == other.kind && distance < 5.;
+        }
+        distance < radius
             && (self.title == other.title
-                || (!self.alias.is_empty() && fold(&self.alias) == other.title)
-                || (!other.alias.is_empty() && fold(&other.alias) == self.title))
+                || (!self.alias.is_empty() && self.alias == other.title)
+                || (!other.alias.is_empty() && other.alias == self.title))
     }
 
     fn near(&self) -> f64 {
@@ -111,6 +122,7 @@ impl Question {
         let query: Vec<_> = words(&typed).collect();
         for row in self.hits.iter_mut().chain(&mut self.saved).chain(&mut self.recent) {
             row.title = fold(&row.title);
+            row.alias = fold(&row.alias);
         }
         let mut order = Order { hits: self.public(&typed, &query), ..Order::default() };
         if query.is_empty() {
@@ -259,6 +271,14 @@ mod tests {
             "recent":[street,bern,{"title":"Bernstrasse","ll":[7.44,46.9505],"kind":"address"},
                       {"title":"Bérn","ll":[7.44,46.951]}]}));
         assert_eq!(answer, json!({"hits":[0],"saved":[1,2],"recent":[2]}));
+    }
+
+    #[test]
+    fn facilities_and_different_sources() {
+        let hit = json!({"id":"poi:1","title":"Toilets","kind":"toilet","ll":[8.,47.]});
+        let saved = json!([{"id":"pl:1","title":"Public toilet","kind":"toilet","ll":[8.,47.00001]},
+            {"id":"pl:2","title":"Public toilet","kind":"toilet","ll":[8.,47.0001]}]);
+        assert_eq!(rank(json!({"text":"public","hits":[hit],"saved":saved}))["saved"], json!([1]));
     }
 
     #[test]
