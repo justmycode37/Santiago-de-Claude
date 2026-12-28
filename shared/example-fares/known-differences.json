@@ -38,5 +38,13 @@
   "other-rate-not-shown": {
     "what": "Today's fare is known only at the other rate, and no trip before: the website and Android show no price.",
     "right": "The iPhone app: it shows the other one with its name. A choice."
+  },
+  "pass-until-five": {
+    "what": "All three let a day pass end at midnight: who comes home after midnight pays the way home on top, or is advised a GA that costs more.",
+    "right": "None. SBB, of all three passes: \"Valid on the date selected until 5am the following day\" (sbb.ch/en/offers/day-pass-for-the-half-fare-travelcard, 28 December 2026)."
+  },
+  "no-name": {
+    "what": "The website and the iPhone app find the price of an earlier trip also for a stop whose name is empty.",
+    "right": "Android: it can be any stop. None of the apps writes such trips."
   }
 }

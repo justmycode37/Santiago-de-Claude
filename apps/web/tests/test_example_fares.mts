@@ -36,15 +36,15 @@ interface Example {
   trips: SavedPricingTrip[];
   from: string;
   to: string;
-  is: Record<string, unknown> & { ranked: Way[] };
+  is: Record<string, unknown> & { ranked: Way[]; repeatedRoute: { url: string } | null };
   differs?: { apps: string[]; known: string; is: object }[];
 }
 const FOLDER = path.join(ROOT, 'shared/example-fares'),
   json = (file: string) => JSON.parse(fs.readFileSync(path.join(FOLDER, file), 'utf8')),
   examples: Record<'advice' | 'lastPaid' | 'shown', Example[]> = json('examples.json');
-/** What the website has to answer: what everybody must, but for its known differences. */
-const mustBe = (x: Example): Example['is'] =>
-  Object.assign({}, x.is, ...(x.differs ?? []).filter((d) => d.apps.includes('web')).map((d) => d.is));
+/** What the website has to answer: what everybody must, but for its known differences. Of an advice only those are written down. */
+const differs = (x: Example) => (x.differs ?? []).filter((d) => d.apps.includes('web')).map((d) => d.is),
+  mustBe = (x: Example): Example['is'] => Object.assign({}, x.is, ...differs(x));
 
 const kept = new Map<string, string>();
 Object.assign(globalThis, {
@@ -119,12 +119,14 @@ test('the known differences are all told of, and all there', () => {
 group('What to buy');
 for (const x of examples.advice)
   test(`${x.name}: ${x.about}`, () => {
-    const { ranked, savings: _, spending: __, ...must } = mustBe(x);
+    const { ranked, repeatedRoute, savings: _, spending: __, ...must } = mustBe(x);
     kept.clear();
     PRICING_HISTORY.setProfile(x.profile);
     deepEq(recommendFromHistory(x.trips, PRICING_HISTORY.profile(), new Date(x.now)), {
       ...must,
       ranked: ranked.map(inWords),
+      // (the address of SBB's page about it stands in the screen)
+      repeatedRoute: repeatedRoute && (({ url: _, ...route }) => route)(repeatedRoute),
     });
   });
 
@@ -135,7 +137,7 @@ for (const x of examples.lastPaid)
     kept.set('pricing-trip-history-v1', JSON.stringify(x.trips));
     mock.timers.enable({ apis: ['Date'], now: Date.parse(x.now) });
     try {
-      deepEq(PRICING_HISTORY.routeFare(x.from, x.to), x.is);
+      deepEq(PRICING_HISTORY.routeFare(x.from, x.to), [x.is, ...differs(x)].at(-1));
     } finally {
       mock.timers.reset();
     }

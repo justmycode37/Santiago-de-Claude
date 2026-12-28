@@ -87,8 +87,10 @@ class ExampleFaresTest {
                 for (d in x.optJSONArray("differs")?.objects().orEmpty()) {
                     if ("android" !in d.getJSONArray("apps").toString()) continue
                     val its = d.optJSONObject("is")
-                    must = if (its == null) null else JSONObject((must ?: JSONObject()).toString())
-                    for (key in its?.keys() ?: continue) must!!.put(key, its.get(key))
+                    // (of an advice only what is different is written down)
+                    val whole = if (of == "advice") JSONObject(must.toString()) else JSONObject()
+                    for (key in its?.keys() ?: emptyList<String>().iterator()) whole.put(key, its!!.get(key))
+                    must = whole.takeIf { its != null }
                 }
                 runCatching { check(x, must) }.exceptionOrNull()?.let { "${x.getString("name")}: ${it.message}" }
             }

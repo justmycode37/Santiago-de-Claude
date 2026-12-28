@@ -1,6 +1,6 @@
 # Example fares
 
-What travelling costs in 62 cases: trips somebody made, who they are, and what has to come out. The shared calculation (`engine/rust/crates/fares`, [docs/fares.md](../../docs/fares.md))
+What travelling costs in 72 cases: trips somebody made, who they are, and what has to come out. The shared calculation (`engine/rust/crates/fares`, [docs/fares.md](../../docs/fares.md))
 must answer every one of them exactly. Until the apps use it, each app's own calculation answers them too, so that a change made in only one place is noticed.
 
 | Who | Test |

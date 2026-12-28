@@ -4,9 +4,8 @@ use crate::{day, Money, Quote};
 use serde::Deserialize;
 use serde_json::Value;
 
-/// A train of the journey from getting on to getting off, by the timetable.
-#[derive(Clone, Debug, Default, Deserialize)]
-#[serde(default)]
+/// A train of the journey from getting on to getting off, by the timetable. Every field has to be there: the fare of another train would be a wrong one.
+#[derive(Clone, Debug, Deserialize)]
 pub struct Ride {
     /// The stops' UIC numbers: "8507000".
     pub from: String,
@@ -33,9 +32,16 @@ pub fn connection(answer: &str, rides: &[Ride]) -> Option<String> {
 
 fn same(section: &Value, ride: &Ride) -> bool {
     let at = |end: &Value, key: &str, stop: &str, time: i64| {
-        let id = &end["station"]["id"];
-        let id = id.as_str().map_or_else(|| id.to_string(), str::to_owned);
-        !stop.is_empty() && bare(&id) == bare(stop) && end[key].as_str().and_then(day::instant) == Some(time * 1000)
+        let id = match &end["station"]["id"] {
+            Value::String(id) => id.clone(),
+            Value::Number(id) => id.to_string(),
+            _ => return false,
+        };
+        let time = time.checked_mul(1000);
+        !bare(stop).is_empty()
+            && bare(&id) == bare(stop)
+            && time.is_some()
+            && end[key].as_str().and_then(day::instant) == time
     };
     at(&section["departure"], "departure", &ride.from, ride.dep)
         && at(&section["arrival"], "arrival", &ride.to, ride.arr)
@@ -110,6 +116,13 @@ mod tests {
         );
         assert_eq!(connection(&answer(&[&[one.replace("IC", "IR"), two]]), &rides), None, "another train");
         assert_eq!(connection(&answer(&[&[]]), &[]), None, "nothing asked");
+        let far = [Ride { dep: i64::MAX, ..rides[0].clone() }];
+        assert_eq!(connection(&answer(&[std::slice::from_ref(&one)]), &far), None, "no such time");
+        for (id, stop) in [("\"\"", " "), ("\"0\"", "0"), ("null", "null")] {
+            let unnamed = one.replace("\"8507000\"", id);
+            let ride = [Ride { from: stop.into(), ..rides[0].clone() }];
+            assert_eq!(connection(&answer(&[&[unnamed]]), &ride), None, "a stop without a number: {id}");
+        }
         assert_eq!(connection("<html>", &rides), None);
         assert_eq!(connection("{}", &rides), None);
     }

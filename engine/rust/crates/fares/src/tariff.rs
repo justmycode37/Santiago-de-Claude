@@ -79,6 +79,7 @@ impl Tariff {
     }
 }
 
+pub const ROUTE_PAGE: &str = "https://www.sbb.ch/en/offers/point-to-point-modular-regional-travelcards";
 pub fn page(offer: Offer) -> &'static str {
     match offer {
         Offer::Tickets => "https://www.sbb.ch/en/tickets-offers/tickets.html",

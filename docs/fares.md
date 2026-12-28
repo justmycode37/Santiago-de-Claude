@@ -19,13 +19,16 @@ The apps keep the storage, the requests to transport.opendata.ch, the switch "Tr
 ## The rules
 
 - **Prices** are SBB's, second class, in `tariff.rs`, by the day from which they hold. Checked on sbb.ch on 28 December 2026. A new tariff is a new entry there and new examples.
-- **The last 30 days** are Swiss days, today among them. Trips that have not left yet do not count; a trip kept twice counts once. A day on which a fare is missing is left out and counted as missing.
+- **The last 30 days** are Swiss days, today among them. Trips that have not left yet or are marked as not `confirmed` do not count; a trip kept twice counts once. A day on which a fare is missing is left out and counted as missing.
 - **A reduced fare nobody knows** is half the full one, and the answer says so.
 - **Passes and the GA** only where all routes are within the GA's area. Each day takes the cheapest of tickets, Day Pass for the Half Fare Travelcard, Saver Day Pass (at the price the traveller expects)
   and Friends Day Pass for Youth (CHF 80 for one to four, all under 25).
-- **Age** decides: under 25, exactly 25, adults, seniors. At 64 the GA for seniors is for women, so it is asked. Without an age only tickets are compared.
+- **A day pass holds until 05:00 of the next day**: the way home after midnight is in it. It counts when the train leaves, as the apps do not keep when it arrives.
+- **Age** decides: under 25, exactly 25, adults, seniors. At 64 the GA for seniors is for women, so it is asked. Without an age no travelcard and no pass for young people is
+  suggested.
 - **A GA paid monthly** runs at least six months.
-- **At the same price** the one that binds less: tickets, Half Fare Travelcard, GA for a month, GA for a year, GA paid monthly.
+- **At the same price** the first of tickets, Half Fare Travelcard, GA for a month, GA for a year, GA paid monthly.
+- **A value that cannot be read** (an age of -1, a fare that is a word) counts as not said; the rest stays.
 - **Amounts** are whole numbers inside, rounded to the Rappen once, half a one up.
 
 ## Choices

@@ -21,7 +21,9 @@ final class ExampleFaresTests: XCTestCase {
                 }
             ]
             got["repeatedRoute"] = Self
-                .orNull(r.repeatedRoute.map { ["from": $0.from, "to": $0.to, "dayCount": $0.dayCount] as Object })
+                .orNull(r.repeatedRoute.map { [
+                    "from": $0.from, "to": $0.to, "dayCount": $0.dayCount, "url": FareRecommender.regionalURL
+                ] as Object })
             var must = try XCTUnwrap(must as? Object)
             must["savings"] = nil // (the screen works it out)
             return (got, must)
@@ -81,8 +83,9 @@ final class ExampleFaresTests: XCTestCase {
         for x in examples {
             var must = x["is"] ?? NSNull()
             for d in x["differs"] as? [Object] ?? [] where (d["apps"] as? [String])?.contains("ios") == true {
-                guard let its = d["is"] as? Object else { must = NSNull(); continue }
-                must = (must as? Object ?? [:]).merging(its) { $1 }
+                // (of an advice only what is different is written down)
+                let its = d["is"] ?? NSNull()
+                must = kind == "advice" ? try XCTUnwrap(must as? Object).merging(XCTUnwrap(its as? Object)) { $1 } : its
             }
             let (got, wanted) = try answer(x, must)
             XCTAssertEqual(try Self.text(got), try Self.text(wanted), "\(x["name"] ?? "")")

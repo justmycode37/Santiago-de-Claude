@@ -1,5 +1,5 @@
 //! The price a journey shows beside its ticket.
-use crate::{day, has_left, stop_key, Card, Money, Trip};
+use crate::{day, stop_key, was_made, Card, Money, Trip};
 use serde::{Deserialize, Serialize};
 
 /// The standard second-class fare of a journey, as transport.opendata.ch says it, in CHF.
@@ -39,13 +39,17 @@ pub struct LastPaid {
     pub date: String,
 }
 
-/// Of the trips from here to there that have left, the latest of which a fare is known. The way back is another way.
+/// Of the trips made from here to there, the latest of which a fare is known. The way back is another way.
 pub fn last_paid(trips: &[Trip], from: &str, to: &str, now: i64) -> Option<LastPaid> {
     let today = day::written(day::swiss(now)?);
     let ends = (stop_key(from), stop_key(to));
+    if ends.0.is_empty() || ends.1.is_empty() {
+        return None;
+    }
     let known = |t: &&Trip| {
         t.date <= today
-            && has_left(t, now)
+            && day::read(&t.date).is_some()
+            && was_made(t, now)
             && (Money::price(t.fare).is_some() || Money::price(t.half_fare).is_some())
             && (stop_key(&t.from), stop_key(&t.to)) == ends
     };
