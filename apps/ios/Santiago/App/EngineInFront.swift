@@ -34,9 +34,12 @@ struct EngineInFront: ViewModifier {
                 }
                 .onChange(of: scene) { mark($1 == .active && engine.state == .open) }
                 .task {
+                    var isAsleep = false
                     for await state in engine.states {
                         mark(scene == .active && state == .open)
-                        guard state == .open else { continue }
+                        defer { isAsleep = state == .asleep }
+                        // (what wakes it is what it is to get ready for)
+                        guard state == .open, !isAsleep else { continue }
                         app.kante.localOpened()
                         last = nil
                         if let here = app.location.location { isNear(here) }

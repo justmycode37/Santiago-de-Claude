@@ -56,7 +56,7 @@ actor LocalEngine {
 
     init(_ parts: Parts) {
         self.parts = parts
-        (states, tellState) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(1))
+        (states, tellState) = AsyncStream.makeStream()
     }
 
     /// The app is in front: it is got ready. In the background it is given up, with its memory: iOS ends the apps with much of it first.
@@ -137,8 +137,10 @@ actor LocalEngine {
             case .said(let id, let answer): give(id, answer)
             case .state(let state): now(state)
             case .tidy(let release):
-                let folder = parts.folder
-                Task.detached(priority: .utility) { Self.tidy(folder, release) }
+                // (looked up now: a newer release may be on its way)
+                let folder = parts.folder,
+                    there = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+                Task.detached(priority: .utility) { Self.tidy(folder, release, there ?? []) }
             case .log(let what): parts.log(what)
             case .ended:
                 self.session = nil
@@ -248,9 +250,9 @@ actor LocalEngine {
     }
 
     /// Other releases go, and of very many pieces of the map those not used for the longest time.
-    private nonisolated static func tidy(_ folder: URL, _ release: String) {
+    private nonisolated static func tidy(_ folder: URL, _ release: String, _ there: [URL]) {
         let files = FileManager.default
-        for f in (try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        for f in there
             where ![release, "release.json", "meta"].contains(f.lastPathComponent) { try? files.removeItem(at: f) }
         var all: [(URL, Date)] = []
         let walk = files.enumerator(
