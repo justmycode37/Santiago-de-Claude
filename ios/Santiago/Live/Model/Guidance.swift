@@ -313,6 +313,12 @@ nonisolated extension TripFollower {
         return beforeLastDeparture(t.i, km: km, now: now) || (isMeasured(t, now: now) && isClose(t.i, km: km) == false)
     }
 
+    /// A fix of this moment has it near.
+    func isNear(_ t: TrackState, now: Double) -> Bool {
+        let km = ridingPlace(t, now: now).kmIn
+        return isMeasured(t, now: now) && isClose(t.i, km: km) == true && !beforeLastDeparture(t.i, km: km, now: now)
+    }
+
     /// The vehicle of step `i` has still to leave the stop before theirs. (Where that is the one they got on at, it is on its way by now.) Who sits at the front of a long
     /// train is far past the stop's point while it stands: it has left once they are further than that, or are seen to have set off. Without a fix the clock says it.
     private func beforeLastDeparture(_ i: Int, km: Double, now: Double) -> Bool {

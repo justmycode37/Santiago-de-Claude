@@ -70,7 +70,7 @@ final class LiveTripFeelTests: XCTestCase {
     func testTheirStopWithoutAPosition() {
         func soon(_ kind: Guidance.Kind) -> Guidance { var g = Guidance(kind: kind, action: .alight, key: "alight|1", step: 1); g.arrivesAt = now + 80; return g }
         XCTAssertNil(feel.look(soon(.estimated), buzz: true, now: now).haptic, "the alarm says it")
-        feel.heard(soon(.estimated))
+        feel.heard(soon(.estimated), now: now)
         XCTAssertNil(feel.look(soon(.gps), buzz: true, now: now).haptic, "not twice")
         // no alarm may come: felt on screen, kept for it out of sight
         feel = TripFeel()

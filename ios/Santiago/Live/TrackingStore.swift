@@ -541,7 +541,7 @@ final class TrackingStore {
     /// The alarm for their stop has sounded with the app on screen: no buzz for it as well once the position is back. (With a stop before
     /// theirs the buzz still comes, at that.)
     private func heard() {
-        if let g = guidance, g.action == .alight { feel.heard(g) }
+        if let g = guidance, g.action == .alight { feel.heard(g, now: now) }
     }
 
     /// The app's language was changed: what is booked, and the buttons, in the new one.
