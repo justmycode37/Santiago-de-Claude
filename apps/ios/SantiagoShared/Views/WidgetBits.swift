@@ -186,13 +186,13 @@ struct ClockAndSign<Clock: View>: View {
     @ViewBuilder let clock: Clock
 
     var body: some View {
-        if let sign {
-            let size = sign.count > 2 ? 18.0 : 24
+        if let sign, sign.count > 2 {
             ViewThatFits(in: .horizontal) {
-                row(sign, size)
-                row(sign, size * 0.78)
-                row(sign, size * 0.64)
+                row(sign, 18)
+                row(sign, 14)
+                row(sign, 11.5)
             }
+        } else if let sign { row(sign, 24) // (it keeps its size; the clock gives way, as it can)
         } else {
             HStack(spacing: 6) { clock; Spacer(minLength: 0) }
         }

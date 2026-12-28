@@ -46,7 +46,7 @@ struct JourneyNoticeBar: View {
                 .multilineTextAlignment(.leading)
                 .wholeText()
                 .foregroundStyle(Palette.onAccent)
-                .padding(.horizontal, 16)
+                .padding(.horizontal, isWide || size.isAccessibilitySize ? 16 : 18)
                 .padding(.vertical, 13)
                 .frame(maxWidth: isWide || size.isAccessibilitySize ? .infinity : nil, alignment: .leading)
                 .background(Palette.accent, in: RoundedRectangle(cornerRadius: 22, style: .continuous))

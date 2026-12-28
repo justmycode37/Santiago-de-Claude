@@ -163,6 +163,70 @@ final class RowTests: XCTestCase {
         }
     }
 
+    /// Its shape does not change its height: else it could go to and fro between the two for ever.
+    func testAMainButtonIsAsHighInEitherShape() {
+        for type in [DynamicTypeSize.large, .xxxLarge, .accessibility3, .accessibility5] {
+            for text in ["A", "A\nB", "A\nB\nC"] {
+                let height = { (shape: ButtonBorderShape) in
+                    self.size(
+                        Button {} label: { Text(verbatim: text) }.buttonStyle(.feltProminent).buttonBorderShape(shape)
+                            .controlSize(.large),
+                        type
+                    ).height
+                }
+                XCTAssertEqual(
+                    height(.capsule),
+                    height(.roundedRectangle(radius: MainButton.radius)),
+                    accuracy: 0.1,
+                    "\(type) \(text)"
+                )
+            }
+        }
+    }
+
+    /// As it is drawn: near its corner there is the button around three lines, and the ground around the end of a capsule.
+    func testAButtonOfThreeLinesIsDrawnAsABlock() async throws {
+        let window =
+            UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+                    .first))
+        window.overrideUserInterfaceStyle = .light
+        window.isHidden = false
+        defer { window.isHidden = true }
+        /// How far the picture is from white there.
+        func ink(_ x: CGFloat, _ y: CGFloat) -> Double {
+            let format = UIGraphicsImageRendererFormat()
+            (format.scale, format.preferredRange) = (1, .standard)
+            let image = UIGraphicsImageRenderer(size: CGSize(width: 1, height: 1), format: format).image { _ in
+                window.drawHierarchy(
+                    in: window.bounds.offsetBy(dx: -x, dy: -y),
+                    afterScreenUpdates: true
+                )
+            }
+            guard let cg = image.cgImage else { return 0 }
+            var p = [UInt8](repeating: 0, count: 4)
+            CGContext(
+                data: &p, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            )?.draw(cg, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+            return 1 - Double(p[0]) / 255
+        }
+        for (text, isBlock) in [("A\nB\nC\nD", true), ("A\nB", false)] {
+            let button = Button {} label: { Text(verbatim: text).frame(width: 220) }.mainButton()
+                .environment(\.dynamicTypeSize, .accessibility3)
+            let wide = size(button)
+            window.rootViewController = UIHostingController(rootView: ZStack(alignment: .topLeading) {
+                Color.white
+                button.fixedSize().offset(x: 40, y: 200)
+            }.ignoresSafeArea())
+            // (13 pt from either side: within a corner of 28, outside of the end of a capsule so high)
+            let isIn = isBlock ? 13.0 : 7
+            await eventually("\(text): drawn, with the right corner") {
+                ink(40 + wide.width / 2, 212) > 0.4 && (ink(40 + isIn, 200 + isIn) > 0.4) == isBlock
+            }
+        }
+    }
+
     /// What the journeys say is as wide as what the search says, one over the other.
     func testBothNoticesAreOfOneWidth() {
         let bar = { (isWide: Bool) in JourneyNoticeBar(text: "Gespeichert", isWide: isWide) {} }
@@ -199,6 +263,34 @@ final class RowTests: XCTestCase {
         }
     }
 
+    /// The same with real letters, which are further apart the smaller they are: each has room in its column, at the least size it may take.
+    func testNoLabelOfTheFiguresIsCut() {
+        let labels = [
+            "Distance",
+            "Temps de marche",
+            "Tempo di marcia",
+            "Gehzeit",
+            "Höchster Punkt",
+            "Dislivello",
+            "Montée"
+        ]
+        for type in [DynamicTypeSize.small, .large, .xLarge, .xxxLarge] {
+            for text in labels {
+                for all in [303.0, 335, 362, 400] as [CGFloat] {
+                    let longest = size(Text(verbatim: text).font(.caption), type).width,
+                        least = max(74, longest * OutdoorFacts.smallestLabel),
+                        columns = ((all + 12) / (least + 12)).rounded(.down),
+                        share = OutdoorFacts.labels(longest: longest, all: all, least: least)
+                    let drawn = size(
+                        Text(verbatim: text).font(Font.caption.scaled(by: share * OutdoorFacts.labelGives)),
+                        type
+                    ).width
+                    XCTAssertLessThanOrEqual(drawn, (all + 12) / columns - 12, "\(text), \(type), \(all)")
+                }
+            }
+        }
+    }
+
     /// Lines on two rows: the delay stands under them, not between the arrow and the line after it.
     func testTheDelayStandsUnderLinesOnTwoRows() {
         let text = "Bus 107 → Bus 108", alone = size(Text(verbatim: text)).width, delay = size(DelayText(minutes: 3))
@@ -219,6 +311,11 @@ final class RowTests: XCTestCase {
                 Text(verbatim: "24 min").font(.system(size: 28)).lineLimit(1).minimumScaleFactor(0.75)
             }
             XCTAssertLessThanOrEqual(size(row, width: 134).width, 134.5, sign)
+        }
+        // (a usual one keeps its size, and the clock gives way: they are as high together as the sign alone)
+        for sign in ["7", "12"] {
+            let row = ClockAndSign(sign: sign) { Color.clear.frame(minWidth: 40, idealWidth: 120).frame(height: 1) }
+            XCTAssertEqual(size(row, width: 110).height, size(TripSign(sign: sign, size: 24)).height, accuracy: 0.5)
         }
     }
 

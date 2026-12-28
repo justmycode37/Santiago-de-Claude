@@ -101,6 +101,7 @@ struct OutdoorFacts: View {
                     // (all in one size, as small as the longest has to be; not each as large as it can)
                     Text(f.label).font(Font.caption.scaled(by: share)).foregroundStyle(.secondary)
                         .lineLimit(isLarge ? nil : 1)
+                        .minimumScaleFactor(isLarge ? 1 : Self.labelGives)
                     Text(verbatim: f.value).font(.headline).monospacedDigit()
                         .lineLimit(1).minimumScaleFactor(Self.smallest)
                         .redacted(reason: f.isLoading ? .placeholder : [])
@@ -120,6 +121,8 @@ struct OutdoorFacts: View {
     }
 
     static let gap: CGFloat = 12, smallestLabel: CGFloat = 0.75
+    /// And a little smaller than that, where it must: small letters stand further apart, so that a label at 0.8 of its size is wider than 0.8 of it.
+    static let labelGives: CGFloat = 0.9
     /// How large the labels are, all of them (1: as they are): as the longest has room in its column.
     static func labels(longest: CGFloat, all: CGFloat, least: CGFloat) -> CGFloat {
         guard longest > 0, all > 0 else { return 1 }
