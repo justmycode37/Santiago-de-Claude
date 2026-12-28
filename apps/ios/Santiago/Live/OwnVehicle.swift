@@ -31,7 +31,7 @@ final class OwnVehicle {
         // (what is recorded begins with a tracker that knows nothing: gone through again, it comes to the same)
         rides.begins = { [weak self] in
             guard let self else { return }
-            reset()
+            beginAnew()
             rides.note(.plan(tracker.plan), at: now())
         }
     }
@@ -43,15 +43,25 @@ final class OwnVehicle {
         // (its time as the engine's clock has it)
         let now = now()
         fix.time += (now - AppClock.now.timeIntervalSince1970) * 1000
-        rides.note(.fix(fix), at: now)
         sense.take(fix)
+        // (what the map answers is written down with it: gone through again there is none)
+        var asked = RideLog.Asked()
+        let isOn = rides.isOn
         tracker.take(
             fix,
-            stands: { [bodies = layout.bodies] in $0.stands(at: $2, length: $1, bodies: bodies) },
+            stands: { [bodies = layout.bodies] id, way, length, stop in
+                let at = way.stands(at: stop, length: length, bodies: bodies)
+                if isOn { asked.stands.append((id, stop, at)) }
+                return at
+            },
             shown: { [layout] id in
-                layout.shown[id].map { s in s.hop.standing ? (s.hop.nextSeq, 1) : (s.hop.nextSeq, s.f) }
+                guard let s = layout.shown[id] else { return nil }
+                let at = (seq: s.hop.nextSeq, share: s.hop.standing ? 1 : s.f)
+                if isOn { asked.shown.append((id, at.seq, at.share)) }
+                return at
             }
         )
+        rides.note(.fix(fix, asked), at: now)
         look()
     }
     /// - Parameter others: those that are not on the map, as while a journey is followed: they may be in one of them, and not in the one of their journey
@@ -74,6 +84,8 @@ final class OwnVehicle {
     }
     /// It is not clear which vehicle they are in: the ones around are to be told of, too.
     var isLooking: Bool { tracker.isLooking }
+    /// They go somewhere in a vehicle, known or not (`OwnTracker.isGoing`).
+    var isGoing: Bool { tracker.isGoing(at: now()) }
     /// The phone has it now, and not its times.
     var isSeen: Bool { tracker.ride?.isSeen(now()) == true }
 
@@ -88,6 +100,10 @@ final class OwnVehicle {
 
     /// The time was set to another one, or the app may not know where they are any more.
     func reset() {
+        sense = RideSense()
+        beginAnew()
+    }
+    private func beginAnew() {
         let plan = tracker.plan
         (tracker, said, steady) = (OwnTracker(), OwnTimes(), OwnClock())
         tracker.plan(plan)
@@ -103,8 +119,9 @@ final class OwnVehicle {
             layout.own = ride.map { r in (r.id, { [weak self] in self?.show($0, $1) }) }
         }
         carry()
-        goes(sense.wants(isRiding: tracker.isGoing, at: now()))
-        if rides.isOn { let t = now(); rides.note(tracker.said(at: t), at: t, hasPlan: tracker.plan != nil) }
+        let t = now()
+        goes(sense.wants(isRiding: tracker.isGoing(at: t), at: t))
+        if rides.isOn { rides.note(tracker.said(at: t), at: t, hasPlan: tracker.plan != nil) }
     }
     private func carry() {
         // (it changes by little, and seldom: half a metre is not seen)

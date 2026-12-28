@@ -38,6 +38,8 @@ nonisolated struct OwnTracker: Sendable {
     /// The vehicles of the last answer while they sit still: their ways are made once they move, and most answers come to somebody who does not.
     private var waiting: (all: [Near], t: Double)?
     private var lookedAt = -Double.infinity
+    /// Where the last fix was, however rough.
+    private var here: (at: CLLocationCoordinate2D, accuracy: Double)?
     /// Since when it is likelier that they are in none at all.
     private var unlikely: Double?
     /// Another one that they are rather in, and since when: one that goes beside theirs for a while is not taken for it.
@@ -62,12 +64,17 @@ nonisolated struct OwnTracker: Sendable {
     init() {}
 
     /// They are in one, or move as if they were in one that may be far from where the engine has it.
-    var isGoing: Bool { ride != nil || detect.isFast }
+    func isGoing(at now: Double) -> Bool {
+        ride != nil || detect.isFast(at: now)
+    }
 
     /// Its times are to be said: they are in it as far as anybody can tell, and it has been seen of late.
     private func isSure(at now: Double) -> Bool {
         guard let ride else { return false }
-        return !isDoubtful && ride.isCertain(now) && unlikely == nil && rival == nil && now - ride.fixedAt < Self.sureS
+        // (the train of their journey may be held at a stop, and nobody has said so yet: before they are where they get off they wait in it)
+        let mayWait = ride.id == plan?.id && ride.waits.map { w in exit.map { w.seq < $0 } ?? true } == true
+        return !isDoubtful && ride.isCertain(now, mayWait: mayWait) && unlikely == nil && rival == nil && now - ride
+            .fixedAt < Self.sureS
     }
 
     /// When it is at its next stops, as far as that is sure: what is not stays as the engine has it. Where they want to get off is the last one, as nobody knows out of sight whether they did.
@@ -110,7 +117,10 @@ nonisolated struct OwnTracker: Sendable {
             guard v.id != plan?.id else { continue }
             // (without a place nobody is near)
             guard let here, Self.near(v.hop, here) else { continue }
-            if let was = told[v.id], ways[v.id] != nil, was.tellsTheSame(v.hop) { ways[v.id]!.t = now; continue }
+            if let was = told[v.id], ways[v.id] != nil, was.tellsTheSame(v.hop) {
+                (ways[v.id]!.length, ways[v.id]!.isLive, ways[v.id]!.t) = (v.length, v.isLive, now)
+                continue
+            }
             told[v.id] = v.hop
             var way = ways[v.id]?.way ?? OwnWay(mode: v.hop.mode)
             way.take(v.hop)
@@ -120,14 +130,14 @@ nonisolated struct OwnTracker: Sendable {
         ways = ways.filter { now - $0.value.t < 300 }
         told = told.filter { ways[$0.key] != nil }
     }
-    /// It is one of those that `know` does something with.
+    /// It is one of those that `know` does something with, or may once they move (`waiting`).
     func looksAt(_ v: Near) -> Bool {
-        v.id == ride?.id || detect.fixes.last.map { Self.near(v.hop, $0.coordinate) } ?? false
+        v.id == ride?.id || here.map { Self.near(v.hop, $0.at, within: Self.nearM * 1.5 + $0.accuracy) } ?? true
     }
-    private static func near(_ v: VehicleHop, _ p: CLLocationCoordinate2D) -> Bool {
+    private static func near(_ v: VehicleHop, _ p: CLLocationCoordinate2D, within m: Double = nearM) -> Bool {
         // (a hop may be long: near is who drives past, too)
         let a = LiveGeo.project(p, onSegment: v.from, v.to)
-        return a.d < nearM + LiveGeo.distM(v.from, v.to) / 4
+        return a.d < m + LiveGeo.distM(v.from, v.to) / 4
     }
 
     /// The ride of a followed journey, or nil. It is told again whenever its times or its way are others.
@@ -164,19 +174,20 @@ nonisolated struct OwnTracker: Sendable {
     }
 
     /// A fix. - Parameters:
-    ///   - stands: where the middle of a vehicle so long is when it stands at a stop of its way
+    ///   - stands: where the middle of a vehicle, so long and on this way, is when it stands at a stop of it
     ///   - shown: how far along its hop the map has a vehicle now
     mutating func take(
         _ fix: LiveFix,
-        stands: (OwnWay, Double, Double) -> Double = { $2 },
+        stands: (String, OwnWay, Double, Double) -> Double = { $3 },
         shown: (String) -> (seq: Int, share: Double)? = { _ in nil }
     ) {
         detect.take(fix)
+        here = (fix.coordinate, fix.accuracy)
         let t = fix.time / 1000
         if let w = waiting, detect.isMoving { waiting = nil; learn(w.all, at: max(w.t, min(t, w.t + 60))) }
         if var r = ride {
-            let (way, length) = (r.way, r.length)
-            r.take(fix) { stands(way, length, $0) }
+            let (id, way, length) = (r.id, r.way, r.length)
+            r.take(fix) { stands(id, way, length, $0) }
             // (where they want to get off they do; on the ride of their journey, before they are there, they rather are in it all the same)
             let isExit = r.waits.map { $0.seq == exit } == true, isTheirs = r.id == plan?.id
             let stays = isExit ? Self.staysS.other : isTheirs ? Self.staysS.planned : r.waitsLong ? Self.staysS
@@ -227,7 +238,7 @@ nonisolated struct OwnTracker: Sendable {
         // (what it did since it was at its last stop tells where in it they sit)
         var r: OwnRide?
         for f in detect.fixes {
-            if r != nil { r!.take(f) { stands(c.way, c.length, $0) }; continue }
+            if r != nil { r!.take(f) { stands(c.id, c.way, c.length, $0) }; continue }
             guard let hit = c.way.project(f.coordinate, run: found.run, in: (found.place - 6000) ... found.place),
                   abs(hit.right) < max(OwnRide.wide(c.way.mode), 1.5 * f.accuracy),
                   t - f.time / 1000 < 90 else { continue }

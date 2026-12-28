@@ -224,6 +224,47 @@ struct OwnRideTests {
         #expect(share(off, 0.5) < 12)
     }
 
+    /// A bus drives into a road and back out of it, and the fixes lie to one side of it, nearer to where it goes the other way: they stay in it.
+    @Test(arguments: [(600.0, 5.0), (250, 8), (600, -5), (250, -8)])
+    func aRoadDrivenInAndBackOut(metres: Double, aside: Double) throws {
+        func road(_ from: CLLocationCoordinate2D, _ course: Double, _ m: Double) -> [CLLocationCoordinate2D] {
+            stride(from: 0, through: m, by: 25).map {
+                LiveGeo.offset(from, east: sin(course * .pi / 180) * $0, north: cos(course * .pi / 180) * $0)
+            }
+        }
+        let a = road(.init(latitude: 46.9, longitude: 7.5), 90, 1500), side = road(a.last!, 0, metres),
+            b = road(a.last!, 90, 2000),
+            line = RideLine(a + side.dropFirst() + side.reversed().dropFirst() + b.dropFirst())
+        let way = HopWayData(
+            path: Polyline.encode(line.line.points, precision: Polyline.hopPrecision),
+            side: .of(.bus)
+        ), mps = 9.0, end = line.length / mps
+        var on = OwnWay(mode: .bus), ride: OwnRide?
+        on.take([VehicleHop(from: a[0], to: b.last!, dep: 1000, arr: 1000 + end, nextSeq: 1, way: way, mode: .bus)])
+        for k in 20 ..< Int(end) - 20 {
+            let s = mps * Double(k)
+            let fix = LiveFix(
+                coordinate: LiveGeo.offset(line.at(s), east: aside, north: 0),
+                accuracy: 8,
+                time: (1000 + Double(k)) * 1000,
+                speed: mps,
+                course: line.course(s)
+            )
+            if ride == nil { ride = OwnRide(
+                id: "a",
+                way: on,
+                length: 12,
+                at: fix,
+                place: try #require(on.project(fix.coordinate, run: 0, in: 0 ... 400)).s
+            ) } else { ride!.take(fix) }
+            guard ride?.isLeft == false else { break }
+        }
+        #expect(
+            ride?.isLeft == false,
+            "out at \(Int(((ride?.fixedAt ?? 0) - 1000) * mps)) m: \(ride?.out.map { "\($0)" } ?? "")"
+        )
+    }
+
     /// A train that turns round goes back over the points it came by, and who sat in front sits at the back.
     @Test func turnsRoundAtATerminus() throws {
         let line = RideLine.bends(9000), out = RealRide(line, stops: [200, 4000, 8800], from: 100_000),

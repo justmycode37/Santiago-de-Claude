@@ -9,7 +9,8 @@ nonisolated enum RideLog {
     /// What the tracker was told, in the order it was told it.
     enum Event: Sendable {
         case head(Head)
-        case fix(LiveFix)
+        /// (with what the map answered to it)
+        case fix(LiveFix, Asked = .init())
         /// (with every vehicle that was near then, also those that were as before)
         case know([OwnTracker.Near])
         case plan(OwnTracker.Plan?)
@@ -19,6 +20,36 @@ nonisolated enum RideLog {
         /// The app came into sight, or went out of it.
         case isInFront(Bool)
         case said(Said)
+    }
+
+    /// What the tracker asked the map while it took a fix.
+    struct Asked: Sendable {
+        /// Where the middle of a vehicle is that stands at the stop at a metre of its way.
+        var stands: [(id: String, stop: Double, at: Double)] = []
+        /// How far along its hop the map had the one they were found in.
+        var shown: [(id: String, seq: Int, share: Double)] = []
+    }
+
+    /// Where the vehicles stand at their stops, as far as that has been said: metres ahead of the stop.
+    struct Stands: Sendable {
+        private var all: [String: [(stop: Double, by: Double)]] = [:]
+        /// (gone through again, a way is longer or shorter by a little)
+        private static let sameM = 5.0
+        private func which(_ id: String, _ stop: Double) -> Int? {
+            all[id]?.indices.filter { abs(all[id]![$0].stop - stop) < Self.sameM }
+                .min { abs(all[id]![$0].stop - stop) < abs(all[id]![$1].stop - stop) }
+        }
+
+        func at(_ id: String, _ stop: Double) -> Double {
+            which(id, stop).map { stop + all[id]![$0].by } ?? stop
+        }
+        /// - Returns: false: that was known
+        @discardableResult mutating func take(_ id: String, _ stop: Double, _ at: Double) -> Bool {
+            guard abs(self.at(id, stop) - at) > 0.1 else { return false }
+            if let k = which(id, stop) { all[id]![k] = (stop, at - stop) }
+            else { all[id, default: []].append((stop, at - stop)) }
+            return true
+        }
     }
 
     /// Which app wrote it, and when it began (Unix seconds of the device).
@@ -56,6 +87,7 @@ nonisolated enum RideLog {
         /// Of each vehicle that was near: its number, and the line that told of it last.
         private var known: [String: (n: Int, last: Vehicle)] = [:]
         private var last: (said: Said, t: Double)?
+        private var stands = Stands()
         /// What stays the same is written again after so many seconds.
         static let everyS = 10.0
 
@@ -65,7 +97,11 @@ nonisolated enum RideLog {
             var out = Data(), line = Line(t: t)
             switch what {
             case .head(let h): line.head = h
-            case .fix(let f): line.fix = Fix(f)
+            case .fix(let f, let map):
+                line.fix = Fix(f)
+                let new = map.stands.filter { stands.take($0.id, $0.stop, $0.at) }
+                if !new.isEmpty { line.stands = new.map { .init(id: $0.id, stop: $0.stop, at: $0.at) } }
+                if !map.shown.isEmpty { line.shown = map.shown.map { .init(id: $0.id, seq: $0.seq, share: $0.share) } }
             case .know(let all):
                 var near: [Vehicle] = [], still: [Int] = []
                 for v in all {
@@ -131,7 +167,8 @@ nonisolated enum RideLog {
                 motion: w.motion.map { [$0.accel, $0.brake, $0.cruise, $0.lenM] },
                 run: w.motion?.run?.table,
                 before: number(w.beyond?.start, &out, t),
-                after: number(w.beyond?.end, &out, t)
+                after: number(w.beyond?.end, &out, t),
+                free: w.beyond.flatMap { $0.before == nil && $0.after == nil ? nil : [$0.before, $0.after] }
             )
         }
         private mutating func hop(_ h: VehicleHop, _ out: inout Data, _ t: Double) -> Hop {
@@ -162,7 +199,12 @@ nonisolated enum RideLog {
             guard let l = try? d.decode(Line.self, from: l) else { continue }
             if let p = l.path { paths.append(p.path) }
             if let h = l.head { out.append((l.t, .head(h))) }
-            if let f = l.fix { out.append((l.t, .fix(f.fix))) }
+            if let f = l.fix {
+                out.append((l.t, .fix(f.fix, .init(
+                    stands: (l.stands ?? []).map { ($0.id, $0.stop, $0.at) },
+                    shown: (l.shown ?? []).map { ($0.id, $0.seq, $0.share) }
+                ))))
+            }
             if let near = l.near {
                 for v in near { known[v.n] = v.near(paths) }
                 out.append((l.t, .know((near.map(\.n) + (l.still ?? [])).compactMap { known[$0] })))
@@ -182,11 +224,14 @@ nonisolated enum RideLog {
     private struct Line: Codable {
         var t: Double
         var head: Head?, fix: Fix?, path: Path?, near: [Vehicle]?, still: [Int]?, plan: Planned?, walks: Bool?,
-            reset: Bool?, front: Bool?, said: Said?
+            reset: Bool?, front: Bool?, said: Said?, stands: [Stand]?, shown: [Shown]?
         init(t: Double) {
             self.t = t
         }
     }
+
+    private struct Stand: Codable { var id: String, stop: Double, at: Double }
+    private struct Shown: Codable { var id: String, seq: Int, share: Double }
 
     private struct Spot: Codable, Equatable {
         var lat: Double, lon: Double
@@ -259,6 +304,8 @@ nonisolated enum RideLog {
 
     private struct Way: Codable, Equatable {
         var path: Int?, start: Double, end: Double, motion: [Double]?, run: [[Double]]?, before: Int?, after: Int?
+        /// Metres of track there are before and after it, where that is known.
+        var free: [Double?]?
 
         func way(_ paths: [EncodedPath]) -> HopWayData {
             func at(_ n: Int?) -> EncodedPath? {
@@ -275,7 +322,12 @@ nonisolated enum RideLog {
                     run: run.flatMap(TrainRun.init(table:))
                 )
             }
-            if let a = at(before), let b = at(after) { w.beyond = .init(start: a, end: b) }
+            if let a = at(before), let b = at(after) { w.beyond = .init(
+                start: a,
+                end: b,
+                before: free?.first ?? nil,
+                after: free?.last ?? nil
+            ) }
             return w
         }
     }

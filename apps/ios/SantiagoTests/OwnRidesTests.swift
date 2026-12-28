@@ -5,7 +5,7 @@ import Testing
 @testable import Santiago
 
 /// Rides drawn at random (`OwnRides`), and how well the tracker does on them. A few are replayed each time; several hundred by hand, with the numbers from … to … (docs/live.md):
-/// `OWN_RIDES=1-400 apps/ios/scripts/test-logic.sh --filter OwnRidesTests`. What is tuned is tuned on 1 to 1000; the table in the docs is of others.
+/// `OWN_RIDES=1-400 apps/ios/scripts/test-logic.sh --filter OwnRidesTests`. What is tuned is tuned on 1 to 6000; the table in the docs is of others.
 /// With `OWN_NONE=1` all of them are on the road beside it.
 struct OwnRidesTests {
     /// What became of a ride.
@@ -25,8 +25,8 @@ struct OwnRidesTests {
         var off: [Double] = [], times: [Double] = [], blindTimes: [Double] = []
         /// The same by what the engine says; and seconds in which times went into the journey though they are not in its vehicle.
         var engine: [Double] = [], written = 0.0
-        /// Seconds in which times went into the journey while they were in its vehicle.
-        var said = 0.0
+        /// Seconds in which they were shown in the vehicle they were in, and in which its times were given then.
+        var known = 0.0, said = 0.0
         var isBad: Bool { drops > 0 || written > 20 || wrong > 5 || letGo.contains { $0 > 90 } }
     }
 
@@ -119,7 +119,7 @@ struct OwnRidesTests {
             guard let real else { continue }
             if same(id, real) { before = real }
             let isIn = same(id, real)
-            if isIn, writes(now) { out.said += 0.25 }
+            if isIn { out.known += 0.25; if writes(now) { out.said += 0.25 } }
             if real.id == "own" {
                 if t - heard < 20 { out.aboard += 0.25; out.metres += real.place(t, seat: 0).speed / 4 }
                 if isIn { out.right += 0.25; if out.after == nil { out.after = max(0, t - max(w.opens, real.dep[0])) }
@@ -190,7 +190,7 @@ struct OwnRidesTests {
             )
         }
         print(
-            "OWN | \(name) | \(all.count) | \(rides.filter { $0.after == nil }.count) | \(whole(OwnRidesTests.share(took, 0.5))) / \(whole(OwnRidesTests.share(took, 0.9))) s | \(rides.filter { $0.drops > 0 }.count) | \(all.filter { $0.wrong > 5 }.count) | \(go.filter { $0 > 90 }.count) of \(go.count), \(whole(OwnRidesTests.share(go, 0.5))) / \(whole(OwnRidesTests.share(go, 0.95))) s | \(whole(OwnRidesTests.share(off, 0.5))) / \(whole(OwnRidesTests.share(off, 0.95))) m | \(most(times, 30)), \(most(blind, 30)), engine \(most(all.flatMap(\.engine), 30)) | \(all.filter { $0.written > 0 }.count), \(Int(all.map(\.written).max() ?? 0)) s; and in it \(whole(100 * all.map(\.said).reduce(0, +) / max(1, all.map(\.right).reduce(0, +)))) % of the time |"
+            "OWN | \(name) | \(all.count) | \(rides.filter { $0.after == nil }.count) | \(whole(OwnRidesTests.share(took, 0.5))) / \(whole(OwnRidesTests.share(took, 0.9))) s | \(rides.filter { $0.drops > 0 }.count) | \(all.filter { $0.wrong > 5 }.count) | \(go.filter { $0 > 90 }.count) of \(go.count), \(whole(OwnRidesTests.share(go, 0.5))) / \(whole(OwnRidesTests.share(go, 0.95))) s | \(whole(OwnRidesTests.share(off, 0.5))) / \(whole(OwnRidesTests.share(off, 0.95))) m | \(most(times, 30)), \(most(blind, 30)), engine \(most(all.flatMap(\.engine), 30)) | \(all.filter { $0.written > 0 }.count), \(Int(all.map(\.written).max() ?? 0)) s; and in it \(whole(100 * all.map(\.said).reduce(0, +) / max(1, all.map(\.known).reduce(0, +)))) % of the time |"
         )
     }
     private static func share(_ x: [Double], _ p: Double) -> Double {

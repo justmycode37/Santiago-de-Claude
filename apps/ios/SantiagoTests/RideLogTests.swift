@@ -11,13 +11,19 @@ struct RideLogTests {
     static func replay(_ all: [(t: Double, what: RideLog.Event)],
                        _ each: (Double, _ then: RideLog.Said, _ now: RideLog.Said) -> Void)
     {
-        var tracker = OwnTracker(), shown = -Double.infinity
+        var tracker = OwnTracker(), shown = -Double.infinity, map = RideLog.Stands()
         for (t, what) in all {
             // (the map asks for it in every frame)
             if t - shown < 120 { while shown < t - 1 { shown += 1; _ = tracker.show(at: shown) } }
             shown = t
             switch what {
-            case .fix(let f): tracker.take(f)
+            case .fix(let f, let asked):
+                for s in asked.stands { map.take(s.id, s.stop, s.at) }
+                tracker.take(
+                    f,
+                    stands: { id, _, _, stop in map.at(id, stop) },
+                    shown: { id in asked.shown.last { $0.id == id }.map { ($0.seq, $0.share) } }
+                )
             case .know(let near): tracker.know(near, at: t)
             case .plan(let p): tracker.plan(p)
             case .walks: _ = tracker.walks(at: t)
@@ -56,8 +62,24 @@ struct RideLogTests {
                 out += writer.write(.know(near.filter(tracker.looksAt)), at: t)
                 tracker.know(near, at: t)
             }
-            tracker.take(f.fix)
-            out += writer.write(.fix(f.fix), at: t)
+            // (trains halt some metres before the middle or after it, and the map has them where the engine does)
+            var asked = RideLog.Asked()
+            tracker.take(
+                f.fix,
+                stands: { id, _, length, stop in
+                    let at = stop + 0.3 * length * sin(stop + Double(id.count))
+                    asked.stands.append((id, stop, at))
+                    return at
+                },
+                shown: { id in
+                    guard let hop = w.told.first(where: { $0.id == id })?.hops(t).last(where: { $0.dep <= t })
+                    else { return nil }
+                    let share = min(1, (t - hop.dep) / max(1, hop.arr - hop.dep))
+                    asked.shown.append((id, hop.nextSeq, share))
+                    return (hop.nextSeq, share)
+                }
+            )
+            out += writer.write(.fix(f.fix, asked), at: t)
             let said = tracker.said(at: t), line = writer.write(.said(said), at: t)
             if !line.isEmpty { all.append(said) }
             out += line
@@ -119,7 +141,7 @@ struct RideLogTests {
         way.motion?.run = TrainRun(motion, seconds: 260, known: nil)
         let p = EncodedPath("abc", side: TrackSide(from: .init(line.points[0]), right: 2), laid: line)
         way.path = p
-        way.beyond = .init(start: p, end: p)
+        way.beyond = .init(start: p, end: p, before: nil, after: 35.5)
         let hop = VehicleHop(
             from: line.points[0],
             to: line.points[1],
@@ -136,8 +158,29 @@ struct RideLogTests {
         let back = try #require(all.first?.hop.way)
         #expect(way.motion?.run != nil && back.motion == way.motion && back.path == way.path && back.path?.side == p
             .side)
-        #expect(back.beyond?.start == p && back.start == 0.1 && back.end == 0.9)
+        #expect(back.beyond == way.beyond && back.start == 0.1 && back.end == 0.9)
         #expect(abs((back.path?.line.lengthKm ?? 0) - line.lengthKm) < 1e-5)
+    }
+
+    /// Just after the start, or after they got out, there is no good fix yet: what is told then may count as soon as they go.
+    @Test func whatMayCountLaterIsWrittenToo() throws {
+        let zero = CLLocationCoordinate2D(latitude: 47, longitude: 8)
+        func near(_ m: Double) -> OwnTracker.Near {
+            let at = LiveGeo.offset(zero, east: m, north: 0)
+            return .init(id: "\(m)", hop: VehicleHop(from: at, to: at, dep: 0, arr: 9, nextSeq: 1), length: 100)
+        }
+        var tracker = OwnTracker()
+        #expect(tracker.looksAt(near(90000)))
+        tracker.take(LiveFix(coordinate: zero, accuracy: 300, time: 1000))
+        #expect(tracker.looksAt(near(5000)) && !tracker.looksAt(near(9000)))
+    }
+
+    @Test func whetherItIsInSightIsWritten() {
+        var w = RideLog.Writer()
+        let all = RideLog.read(w.write(.isInFront(false), at: 1) + w.write(.isInFront(true), at: 2)).compactMap { e in
+            if case .isInFront(let on) = e.what { on } else { nil }
+        }
+        #expect(all == [false, true])
     }
 
     // MARK: Who may record, and what is kept

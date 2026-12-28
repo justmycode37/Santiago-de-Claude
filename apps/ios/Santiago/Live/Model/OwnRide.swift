@@ -23,6 +23,8 @@ nonisolated struct OwnRide: Sendable {
     private var stoodSince: Double?
     /// It has not gone on from that stop yet; since when it should have, with somebody there.
     private var isAtHalt = false, overdue: Double?
+    /// When a good fix said last that the phone itself stands still.
+    private var stillAt = -Double.infinity
     /// What is shown.
     private var place: Double?, speed = 0.0, at: Double?
     /// Without a signal: where it is by the last speed and its times.
@@ -73,6 +75,8 @@ nonisolated struct OwnRide: Sendable {
         static let haltsOff = 25.0, walksOff = 6.0
         /// So much doubt (`weigh`), and they are out of it.
         static let doubts = 5.0
+        /// So long after a good fix has said that the phone stands still (s) it still does.
+        static let stillS = 30.0
         /// For so long (s) they have to say that it is elsewhere on its way.
         static let movesS = 4.0
     }
@@ -303,8 +307,16 @@ nonisolated struct OwnRide: Sendable {
     private mutating func weigh(_ fix: LiveFix, _ t: Double, _ v: Double, _ course: Double?) {
         let guess = filter?.ahead(to: t).s ?? 0, since = t - weighedAt
         weighedAt = t
-        let near = way.project(fix.coordinate, run: run, in: (guess - 1500) ... (guess + 1500)),
-            beside = max(0, abs(near?.right ?? 500) - Self.wide(way.mode) / 2) / (0.55 * fix.accuracy + 3)
+        var near = way.project(fix.coordinate, run: run, in: (guess - 1500) ... (guess + 1500))
+        // (a road that it drives in and back out lies there twice: the pass on which they are thought to be counts while it fits, though the other one is nearer)
+        if v > 3, let c = course, let n = near, LiveGeo.turn(c, n.course) > 55,
+           case let r = 30 + 2 * fix.accuracy, let here = way.project(
+               fix.coordinate,
+               run: run,
+               in: (guess - r) ... (guess + r)
+           ), abs(here.right) < max(Self.wide(way.mode) + 10, 2.5 * fix.accuracy),
+           LiveGeo.turn(c, here.course) <= 55 { near = here }
+        let beside = max(0, abs(near?.right ?? 500) - Self.wide(way.mode) / 2) / (0.55 * fix.accuracy + 3)
         var says = min(2, beside * beside / 2 - 1)
         if v > 3, let c = course, let near, case let turn = LiveGeo.turn(c, near.course) {
             // (errors that stay for a while do not change where it goes)
@@ -380,6 +392,7 @@ nonisolated struct OwnRide: Sendable {
     ) {
         guard let f = filter else { return }
         let u = fix.speed ?? f.v
+        if let v = fix.speed, v < 0.5, fix.accuracy <= Tuning.sharp { stillAt = t }
         // (it has gone on without a signal)
         if let h = halt, abs(f.s - seat - h.stop) > length + 150 { isAtHalt = false }
         let stop = way.stops.map { ($0, abs(stands($0) + seat - f.s)) }.min { $0.1 < $1.1 },
@@ -547,8 +560,10 @@ nonisolated struct OwnRide: Sendable {
     /// The last fixes are beside its way, or somebody walks about.
     var isAside: Bool { !off.isEmpty || foot.map { fixedAt - $0.since > 15 } == true }
     /// Nothing speaks for their being out of it: nobody goes on foot, the last fixes are on its way, and it has not stood longer at a stop than it should. Only then its times are theirs.
-    func isCertain(_ t: Double) -> Bool {
-        doubt < 1 && !isAside && walked.map { t - $0.since < 8 } != false && overdue.map { t - $0 < 15 } != false
+    /// - Parameter mayWait: it stands where they do not get off: that it has not gone yet is no more than that, as long as the phone is seen to stand still
+    func isCertain(_ t: Double, mayWait: Bool = false) -> Bool {
+        doubt < 1 && !isAside && walked.map { t - $0.since < 8 } != false &&
+            (mayWait && t - stillAt < Tuning.stillS || overdue.map { t - $0 < 15 } != false)
     }
     /// The metre of the stop it stands at.
     private var standsAt: Double? { stoodSince.flatMap { since in halt.flatMap { $0.since == since ? $0.stop : nil } } }

@@ -45,8 +45,8 @@ nonisolated struct OwnDetect: Sendable {
         /// When it went for certain, and not only they on foot.
         fileprivate(set) var goes = -Double.infinity
         fileprivate var recent: [(t: Double, s: Double)] = []
-        /// The speeds the phone said of late, and how much harder than such a vehicle does it sped up or braked (m/s² for some seconds).
-        fileprivate var speeds: [(t: Double, v: Double)] = [], hard = 0.0
+        /// The last speeds the phone said, those of late, and how much harder than such a vehicle does it sped up or braked (m/s² for some seconds).
+        fileprivate var said: [(t: Double, v: Double)] = [], speeds: [(t: Double, v: Double)] = [], hard = 0.0
         /// Metres it is behind the farthest place it has been at: none goes back.
         fileprivate var back = 0.0
         /// Beside it: the mean, how sure that is, how much the fixes go to and fro more than they should, and for how many metres it has been so.
@@ -88,6 +88,8 @@ nonisolated struct OwnDetect: Sendable {
     enum Tuning {
         /// Seconds of fixes that are kept, and how accurate they have to be (m).
         static let backS = 240.0, good = 50.0
+        /// So long after the last good fix they may still go as fast as they did (s).
+        static let freshS = 60.0
         /// How far and how long they have to have gone with one, and how fast at some time: with the ride of their journey or the one they were in, and with any other.
         static let known = (metres: 60.0, seconds: 8.0, speed: 3.0), other = (metres: 200.0, seconds: 18.0, speed: 5.0)
         /// So much has to speak for one, more than for the next one, and for so long (s).
@@ -133,7 +135,11 @@ nonisolated struct OwnDetect: Sendable {
     /// They have gone clearly faster than on foot of late: only then the vehicles around are looked at.
     var isMoving: Bool { hasGone(metres: 60, faster: 3, within: 60) }
     /// …and faster than a bicycle: such a vehicle may be far from where the engine has it.
-    var isFast: Bool { hasGone(metres: 100, faster: 8, within: 90) }
+    /// Not for long after the last good fix: who came into a house with it does not go on.
+    func isFast(at now: Double) -> Bool {
+        hasGone(metres: 100, faster: 8, within: 90) && fixes.last
+            .map { abs(now - $0.time / 1000) < Tuning.freshS } == true
+    }
     private func hasGone(metres: Double, faster: Double, within s: Double) -> Bool {
         guard let z = fixes.last else { return false }
         return fixes.reversed().dropFirst().prefix { $0.time > z.time - s * 1000 }.contains { f in
@@ -321,10 +327,14 @@ nonisolated struct OwnDetect: Sendable {
         r.back = max(0, r.back - (h.s - s0))
         r.fastest = max(r.fastest, v)
         if v > 3 { r.goes = t }
-        if let v = f.speed, f.accuracy < 25 {
-            r.speeds = r.speeds.filter { t - $0.t < 7 } + [(t, v)]
-            if let a = r.speeds.first(where: { t - $0.t <= 6 }), t - a.t >= 4 {
-                r.hard = max(r.hard, abs(v - a.v) / (t - a.t) - OwnMotion.of(c.way.mode).hardest)
+        // (a speed that may be wrong by more than a train changes it in some seconds says nothing of that)
+        if let v = f.speed, f.accuracy < 25, f.speedAccuracy ?? 0 < 2 {
+            // (one that is wrong all alone is none: of three that follow each other the middle one counts. In the street each counts: a car behind the tram is told from it by little else)
+            r.said = (r.said + [(t, v)]).suffix(c.isInTraffic ? 1 : 3)
+            let mid = r.said.map(\.v).sorted()[r.said.count / 2], at = r.said[r.said.count / 2].t
+            r.speeds = r.speeds.filter { at - $0.t < 7 } + [(at, mid)]
+            if let a = r.speeds.first(where: { at - $0.t <= 6 }), at - a.t >= 4 {
+                r.hard = max(r.hard, abs(mid - a.v) / (at - a.t) - OwnMotion.of(c.way.mode).hardest)
             }
         }
         r.t = t
