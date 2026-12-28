@@ -277,7 +277,7 @@ below it). It is fed with the fixes the app gets anyway (`GpsMode`) and the vehi
 - **On the map**, flat and in 3D, the dot and the camera are carried by it (`MapModel.Carried`: which vehicle, at which metre of it), at the height it runs at, so on a bridge and in a tunnel too. On a trip `FollowCamera.vehicle` is that very place,
   frame by frame (`LiveVehiclesStore.carried`), and the camera rests while the vehicle stands. Its badge is above the dot, which hid it, wherever in the train they sit; the ring under the dot goes with it.
 - **Of a long way** between two stops the engine tells only the part around the vehicle, another one each time: `OwnWay` puts them together.
-- **The times of the ride** follow it: every 5 s its stops to come are reckoned from where it is (what it is behind in the middle of a long way counts the less the further the next stop is, but for what it was held for; it leaves none too early, and makes up at stops where it would stand longer; while it stands at a stop it is as late as that stop's times say), and where one is 15 s other than said the journey has it: sheet, strip, alarms and Live Activity. A time that was said changes its minute only when it is 20 s beyond the edge, and "+1" comes from the same rounding as the clock. They are written only while it is sure that they are in it, and never beyond the stop where they get off: else the engine's stay (`OwnTracker.times`). The times of the stops it has left stay as they
+- **The times of the ride** follow it: every 5 s its stops to come are reckoned from where it is (what it is behind in the middle of a long way counts the less the further the next stop is, but for what it was held for; it leaves none too early, and makes up at stops where it would stand longer; while it stands at a stop it is as late as that stop's times say), and where one is 15 s other than said the journey has it: sheet, strip, alarms and Live Activity. A time that was said changes its minute only when it is 20 s beyond the edge, and "+1" comes from the same rounding as the clock. They are written only while it is sure that they are in it, and never beyond the stop where they get off: else the engine's stay (`OwnTracker.times`). A train of their journey that is held at a stop before that keeps them, and goes no earlier than now, as long as good fixes say that the phone stands still; else they are given up 15 s after it should have gone. The times of the stops it has left stay as they
   were seen (`OwnTimes`): "Get off" goes by how long it takes from the last one.
 - **Only what is new is worked out**: a vehicle's way is put together while they go and not while they sit still, and one that an answer tells of as before costs nothing (300 vehicles in the optimised tests on a Mac: 0.00 ms sitting still, 7.6 ms the first time they go, 0.16 ms from then on).
 - **The ride of the journey is always drawn**, from its own trip where no answer has it (`OwnPlan`). The box the vehicles are asked for goes round the ride under way and is widened only as far as the engine answers (`LiveBox.watched`, `VehicleMotion.askable`): with a long second
@@ -335,21 +335,25 @@ The train is less exact than the dot: how far from the middle of the platform it
 | A car 9 to 25 m beside the railway, along with a train | 0 of 36 |
 | …with bad fixes | 0 of 36 |
 
-**Rides drawn at random** (`OwnRides`, `OwnRidesTests`): line, stops, lateness, halts, the train's length, others beside it and behind it, a journey or none, changes, getting off early, the errors of the phone, gaps, all by the number of the ride. The rules were tuned on 1 to 6000; these are 30001 to 33000, which nobody had looked at, with the rules of version 17 and now (28 December 2026).
+**Rides drawn at random** (`OwnRides`, `OwnRidesTests`): line, stops, lateness, halts, the train's length, others beside it and behind it, a journey or none, changes, getting off early, the errors of the phone, gaps, all by the number of the ride. The rules were tuned on 1 to 6000; these are 30001 to 33000, on which nothing was tuned, with the rules of version 17 and now (29 December 2026).
 The first 60 are a test each time; more by hand: `OWN_RIDES=30001-33000 apps/ios/scripts/test-logic.sh --filter manyOfThem`, one with all that was thought of it: `OWN_RIDE=399`; with `OWN_NONE=1` everybody is in a car beside the line. `nothingBreaksIt` feeds nonsense (`OWN_BREAKS=600`). Who changes the rules takes other numbers for the table.
 
 | 3000 rides, 1364 with a journey, 1342 without, 294 in none | Version 17 | Now |
 |---|---|---|
 | Times written though they were not in it: rides, the longest | 63, 380 s | 19, 117 s |
-| Time at the next stop within 30 s, seen · without a signal (the engine's alone: 62 %) | 90 · 88 % | 95 · 93 % |
+| Of the time they are shown in the vehicle they sit in, its times are given for (else the engine's stay) | 95 % | 94 % |
+| …with a journey · without | 95 · 96 % | 94 · 94 % |
+| Where one is given: at the next stop within 30 s, seen · without a signal (the engine's alone: 62 %) | 90 · 88 % | 95 · 93 % |
 | …with a journey | 89 · 88 % | 95 · 95 % |
 | In a wrong one for more than 5 s: with a journey · without · in none | 8 · 33 · 5 | 3 · 35 · 3 |
 | The same rides, all on the road beside it: in a wrong one | 32 | 21 |
 | Let go later than 90 s after they were 50 m clear of it | 140 of 1244 | 43 of 1266 |
 | …half of them / 95 % | 22 / 138 s | 0 / 71 s |
-| Taken out of theirs though they sat in it | 32 | 33 |
+| Taken out of theirs though they sat in it | 32 | 32 |
 | Never found: with a journey · without | 81 · 374 | 57 · 364 |
 | Found after, half / 90 % | 36 / 421 s | 39 / 423 s |
+
+The times at the next stop are counted where nothing is still to come that nobody can know of, as a halt on the open line.
 
 What is left: without a journey, two trains that go the same way side by side, a minute apart and one of them late, are not to be told from each other before the next stop, and short rides in a bus or a tram are over before anything is clear.
 
@@ -360,8 +364,8 @@ Five minutes late, with 6.5 km of tunnel before their stop, "Get off" never came
 What the recognition does on a real ride nobody can see afterwards, so who tests the app can write one down (Settings › Ride recording: `RideRecorder`, `RideKeeping`; the row is there in debug builds and in TestFlight, as Apple's signed `AppTransaction` says, and nowhere else, also not where that cannot be told).
 
 - **Off until it is turned on**, for one ride: it ends 10 min after they left the vehicle, after 4 h, at 40 MB, or with the app. While it runs a chip over every page says so.
-- **What is in it** (`RideLog`, one JSON line each): the fixes, the vehicles near them as the map has them, the plan of the journey, and what was made of it. Ways are written once. In the middle of Bern that is about 0.2 MB a minute. Without a journey it goes on only while the app is in sight, as the fixes do.
-- **It stays on the iPhone**: `Application Support/Rides`, in no backup, closed to everybody while the phone is locked but for the file that is being written (`completeUnlessOpen`). What is 7 days old goes when the app starts next or the page is opened, and so do the oldest beyond 100 MB. One tap deletes all. It leaves only by the share sheet, and is in no report and no log.
+- **What is in it** (`RideLog`, one JSON line each): the fixes, the vehicles near them as the map has them, the plan of the journey, what the map answered (where a vehicle halts at a stop, where it was shown), when the app came into sight and went, and what was made of it. Ways are written once. In the middle of Bern that is about 0.2 MB a minute. Without a journey it goes on only while the app is in sight, as the fixes do.
+- **It stays on the iPhone**: `Application Support/Rides`, in no backup, closed to everybody while the phone is locked but for the file that is being written (`completeUnlessOpen`). What is 7 days old goes when the app starts or comes into sight the next time, or the page is opened, and so do the oldest beyond 100 MB: while the app sleeps nothing can go. In the App Store's app all of them go as it starts. One tap deletes all. It leaves only by the share sheet, and is in no report and no log.
 - **Gone through again**: `RIDE_LOG=/path/ride-….jsonl apps/ios/scripts/test-logic.sh --filter RideLogTests` says where the rules of now decide otherwise than the app did. A recording holds where somebody was: it never goes into the repository, whose tests have made-up ones.
 - The scene `own-train` writes one with `-santiago.records YES`.
 
