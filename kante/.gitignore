@@ -3,3 +3,5 @@ data/
 
 # Build output
 engine/target*/
+client/program/
+client/.program.*/

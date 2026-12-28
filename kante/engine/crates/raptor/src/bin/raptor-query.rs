@@ -320,12 +320,12 @@ fn cmd_stats(cx: &Ctx) -> Result<()> {
     }
     println!("warm_up: {:.1?}", timed(|| cx.rt.warm_up(time::parse_date("2026-12-01").unwrap())).1);
     let mid = tt.trips.len() as TripIdx / 2;
-    let (ok, dt) = timed(|| cx.rt.find_trip(tt.trip_gtfs_id(mid)) == Some(mid));
+    let (ok, dt) = timed(|| cx.rt.find_trip(&tt.trip_gtfs_id(mid)) == Some(mid));
     println!("id maps in {:.1?}; find_trip ok: {ok}", dt);
     let (n, dt) = timed(|| (0..tt.trips.len() as TripIdx).step_by(97).filter(|&t| {
         let sj = tt.str(tt.trips[t as usize].sjyid);
         assert!(sj.is_empty() || cx.rt.find_sjyid(sj).contains(&t));
-        cx.rt.find_trip(tt.trip_gtfs_id(t)) == Some(t)
+        cx.rt.find_trip(&tt.trip_gtfs_id(t)) == Some(t)
     }).count());
     let k = tt.trips.len().div_ceil(97);
     println!("find_trip + find_sjyid: {n}/{k} ok, {:.0?}/pair", dt / k as u32);

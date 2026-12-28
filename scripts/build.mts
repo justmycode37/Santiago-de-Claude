@@ -37,9 +37,11 @@ const CORE_STANDIN = '__SANTIAGO_CORE_BUNDLE_PLACEHOLDER__';
 const SCRIPTS = ['src/translate.ts'], SERVICE_WORKER = 'src/sw/sw.ts';
 const WORKERS = {
   lines: 'src/app/lines-worker.ts', buildings: 'src/app/buildings-worker.ts',
-  platforms: 'src/app/platforms-worker.ts', models: 'src/app/models-worker.ts', ppocr: 'src/ppocr-worker.ts', yolox: 'src/yolox-worker.ts',
+  engine: 'src/engine-worker.ts', platforms: 'src/app/platforms-worker.ts', models: 'src/app/models-worker.ts', ppocr: 'src/ppocr-worker.ts', yolox: 'src/yolox-worker.ts',
 } as const;
 const at = (rel: string) => path.join(ROOT, rel), outPath = (rel: string) => path.join(DIST, rel);
+/** The engine's program for the browser (kante/client/build.sh). Without it the app only asks the server. */
+const PROGRAM = 'kante/client/program/kante_client', hasProgram = fs.existsSync(at(`${PROGRAM}_bg.wasm`));
 const readText = (rel: string) => fs.readFileSync(at(rel), 'utf8'), readBin = (rel: string) => fs.readFileSync(at(rel));
 const asText = (c: string | Uint8Array) => (typeof c === 'string' ? c : Buffer.from(c).toString('utf8'));
 const ensureDir = (p: string) => fs.mkdirSync(p, { recursive: true });
@@ -70,6 +72,7 @@ const NAMED_DATA: [string, string, string[], ((release: boolean) => Buffer)?, st
   ['shelter.js', '__SHELTER__', ['shelter.js']],
   ['draco-decoder.js', '__DRACO_JS__', ['node_modules/draco3d/draco_decoder_nodejs.js']],
   ['draco-decoder.wasm', '__DRACO_WASM__', ['node_modules/draco3d/draco_decoder.wasm']],
+  ...(hasProgram ? [['kante.wasm', '__KANTE_WASM__', [`${PROGRAM}_bg.wasm`]] as [string, string, string[]]] : []),
   ['station-buildings.bin', '__STATION_BUILDINGS__', ['data/station-buildings.json'], stationBuildingsBin],
   ['station-index.js', '__STATION_INDEX__', ['stations3d/index.js'], undefined, 'stations3d/index.js'],
   ['station-layout-index.js', '__STATION_LAYOUT_INDEX__', ['stations3d/layouts/index.js'], undefined, 'stations3d/layouts/index.js'],
@@ -323,7 +326,7 @@ const classicScript = (release: boolean, source: string, name?: string, define: 
   ...output(release), absWorkingDir: ROOT, entryPoints: [source], bundle: true, format: 'iife',
   // (what tells an old browser that it is too old has to be read by it)
   ...(source === START_GUARD && { target: 'es2015' }),
-  external: EXTERNAL, alias: ALIAS, write: false, define, tsconfigRaw: { compilerOptions: { alwaysStrict: false } },
+  external: EXTERNAL, alias: { ...ALIAS, 'kante-program': at(hasProgram ? `${PROGRAM}.js` : 'src/types/no-program.js') }, write: false, define, tsconfigRaw: { compilerOptions: { alwaysStrict: false } },
   ...(name ? { outdir: DIST, entryNames: name, sourcemap: true, metafile: true } : {}),
 });
 function scriptFile(release: boolean, source: string, name = '[name]-[hash]', define: Record<string, string> = {}): BuiltScript {
