@@ -147,6 +147,40 @@ final class RowTests: XCTestCase {
         XCTAssertEqual(size(bar(false), width: 343, .accessibility1).width, 343, accuracy: 1)
     }
 
+    /// "Done" has room beside "…" with the largest letters too; a long name still has its own line over it.
+    func testAShortMainButtonStaysBesideTheRoundOnes() {
+        let bar = { (title: LocalizedStringKey) in FootBar(title: title, stacks: true) { RoundGlassButton(
+            "ellipsis",
+            label: "More"
+        ) {} } }
+        for type in [DynamicTypeSize.xxxLarge, .accessibility2] {
+            let alone = size(FootBar(title: "Fertig") { EmptyView() }, width: 375, type).height
+            XCTAssertEqual(size(bar("Fertig"), width: 375, type).height, alone, accuracy: 6, "\(type)")
+            XCTAssertGreaterThan(
+                size(bar("Das nächste Fahrzeug in Ihre Richtung verfolgen"), width: 375, type).height,
+                alone + 40,
+                "\(type)"
+            )
+        }
+    }
+
+    /// Round a name on three lines and more the ends of a capsule would run into the words.
+    func testAButtonOfManyLinesIsNoCapsule() {
+        for type in [DynamicTypeSize.large, .xxxLarge, .accessibility3, .accessibility5] {
+            let line = size(Text(verbatim: "X").font(.body), type).height
+            func isBlock(_ text: String) -> Bool {
+                MainButton.isBlock(
+                    height: size(Button {} label: { Text(verbatim: text) }.mainButton(), type).height,
+                    line: line
+                )
+            }
+            XCTAssertFalse(isBlock("A"), "\(type)")
+            XCTAssertFalse(isBlock("A\nB"), "\(type)")
+            XCTAssertTrue(isBlock("A\nB\nC"), "\(type)")
+            XCTAssertTrue(isBlock("A\nB\nC\nD"), "\(type)")
+        }
+    }
+
     /// What is chosen is read in full with very large text, under the title.
     func testAChoiceIsReadInFull() {
         let row = { (chosen: String) in
