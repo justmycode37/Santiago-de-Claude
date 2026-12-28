@@ -229,7 +229,7 @@ steep starts (8 % and more over 30 m).
 - The screen may go off on a long ride and until five minutes before the start; on the web it stays on, from half an hour before, as nothing goes on there without it.
 - Without a position "get off" comes two minutes before the arrival; on the web five.
 - After the app was ended on the way the journey is offered again; on the web the tab has to stay open.
-- The blue dot stays where GPS has it (`Map/WhereYouAre`); the web puts it on the way.
+- The blue dot stays where GPS has it (`Map/WhereYouAre`), but for the few metres it is beside the ride's line or the bridge it stands on ([The traveller's dot](map-3d.md#the-travellers-dot)); the web puts it on the way.
 - "Walk uphill", "Walk downhill" (below) is said in the app only, not on the lock screen, and not where the map started in 2D: there is no land then.
 - The floor in a station ([docs/indoor-positioning.md](../../docs/indoor-positioning.md)) is not followed; the web does not show it either.
 
