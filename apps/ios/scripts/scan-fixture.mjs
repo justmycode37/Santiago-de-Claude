@@ -35,7 +35,7 @@ const swap = (s, a, b) => {
 };
 let src = fs.readFileSync(path.join(root, 'tools/scan-ocr-bench/bench.mts'), 'utf8');
 src = swap(src, "path.join(CACHE, 'images', `${id}.jpg`)", `path.join(${JSON.stringify(photos)}, \`\${id}.jpg\`)`);
-src = swap(src, '  return [{ ...layoutOf(lines', '  globalThis.scanLines = lines;\n  return [{ ...layoutOf(lines');
+src = swap(src, '  return [{ ...readingOf(lines', '  globalThis.scanLines = lines;\n  return [{ ...readingOf(lines');
 src = swap(
   src,
   'results[v].push({ id: p.id,',

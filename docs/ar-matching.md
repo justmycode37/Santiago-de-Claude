@@ -100,7 +100,7 @@ What is counted ("stop", "edge", a departure) is its place in the list the app g
 | `compare` | the answer of `display` | `shows`, `sure`, `departures`: for each display it can be, all departures that have it; `endsBefore`: the stop where the wanted line ends too early |
 
 `shows` is `nothing` (too little text), `outOfService`, `wanted`, `other` (surely not the wanted one: one or up to three displays, or `endsBefore` alone),
-`unlisted` (nothing that leaves here) or `unclear`.
+`unlisted` (a number and a name that do not leave here) or `unclear`.
 
 A call costs next to nothing beside reading the text, which takes 50 ms and more (`cargo run --release -p kante-sight --example speed`).
 
