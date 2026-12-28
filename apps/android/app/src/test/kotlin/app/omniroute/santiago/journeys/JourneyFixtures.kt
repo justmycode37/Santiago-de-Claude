@@ -82,11 +82,18 @@ internal fun trip(id: String, vararg legs: Leg, alert: AlertKind? = null): Journ
         .apply { if (alert != null) addAlerts(JourneyAlert.newBuilder().setKind(alert)) }
         .build()
         .let { if (alert == AlertKind.ALERT_KIND_MISSED_CONNECTION) it.changesSaid(stand = false) else it }
+        .delaySaid()
+}
+
+/** The engine says how late its first ride leaves, from two minutes on. */
+internal fun Journey.delaySaid(): Journey {
+    val late = legsList.firstOrNull { it.hasRide() }?.ride?.from?.delay(true)?.takeIf { it !in 0..1 } ?: return this
+    return toBuilder().setSaid(said.toBuilder().setLateMin(late)).build()
 }
 
 /** The engine says of its changes that they can be made as planned, or that they are missed. */
 internal fun Journey.changesSaid(stand: Boolean): Journey {
-    val said = JourneySaid.newBuilder()
+    val said = said.toBuilder().clearChanges()
     repeat(legsList.count { it.hasRide() && !it.ride.stayOnBoard } - 1) {
         said.addChanges(SaidChange.newBuilder().setSpareS(0).apply { if (!stand) setMissedOverS(0) })
     }
