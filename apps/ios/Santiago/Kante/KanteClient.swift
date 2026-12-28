@@ -192,6 +192,12 @@ nonisolated final class KanteClient: @unchecked Sendable {
         guard !isTimetable else { throw KanteError(reason: .down, message: "Only the timetable is there") }
         return EngineLevels.put(right: t) { EngineLevels.put(&$0) }
     }
+    /// These journeys as they run now: their trains, and what each of them says by those (`Journey.asked`).
+    func refresh(_ journeys: [Kante_V1_HeldJourney]) async throws -> Kante_V1_RefreshResponse {
+        EngineLevels.put(right: try await unary("Refresh", Kante_V1_RefreshRequest.with { $0.journeys = journeys })) {
+            EngineLevels.put(&$0)
+        }
+    }
     func formation(_ r: Kante_V1_FormationRequest) async throws -> Kante_V1_Formation {
         try await unary(
             "GetFormation",

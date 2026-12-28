@@ -209,6 +209,7 @@ final class LiveRideWatchTests: XCTestCase {
 
     func testAnEarlierOneOfThePlannedLineGivesItsOwnTimes() throws {
         var m = townOfThe12(), w = RideWatch()
+        let asked = m.f.trip.journey.asked()
         let planned = try XCTUnwrap(m.f.trip.rides[0].to.live(arrival: true)), end = m.f.trip.end
         XCTAssertEqual(planned, dep + 960)
         let run = ride(&m, &w, to: 50, found: [other(id: "trip-12b")], journey: nil), r = m.f.trip.rides[0]
@@ -237,8 +238,14 @@ final class LiveRideWatchTests: XCTestCase {
         // what comes for the planned one is not this ride's any more
         var late = other(id: "trip-12")
         for k in late.calls.indices { late.calls[k].arr += 3000 }
-        _ = m.f.took([(.init(ride: 0, leg: 0, trip: "trip-12", date: "2026-12-08"), late)], now: dep + 98)
+        late.cancelled = true
+        _ = m.f.took(
+            SaidStandIn.refresh([asked], [late]),
+            to: .init(journey: asked, asks: [.init(ride: 0, leg: 0, trip: "trip-12", date: "2026-12-08")]),
+            now: dep + 98
+        )
         XCTAssertEqual(m.f.trip.rides[0].to.live(arrival: true), dep + 360)
+        XCTAssertNil(m.f.trip.rides[0].trouble())
     }
 
     func testALaterOneOfThePlannedLineGivesItsOwnTimes() {

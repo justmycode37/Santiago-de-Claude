@@ -3,12 +3,18 @@
   "now": "2027-01-12 08:07",
   "from": {
     "name": "Bern",
-    "at": [46.9488311, 7.4391285],
+    "at": [
+      46.9488311,
+      7.4391285
+    ],
     "id": "st:Parentch:1:sloid:7000"
   },
   "to": {
     "name": "Thun",
-    "at": [46.7548515, 7.6296073],
+    "at": [
+      46.7548515,
+      7.6296073
+    ],
     "id": "st:Parentch:1:sloid:7100"
   },
   "leave": "2027-01-12 08:00",
@@ -119,18 +125,6 @@
       "at": "opened.says",
       "shows": "Left 6 min ago",
       "known": "android-train-has-left"
-    },
-    {
-      "app": "ios",
-      "at": "opened.says",
-      "shows": "Left 6 min ago",
-      "known": "ios-train-has-left"
-    },
-    {
-      "app": "ios",
-      "at": "opened.platform",
-      "shows": "Platform 8",
-      "known": "ios-train-has-left"
     }
   ]
 }

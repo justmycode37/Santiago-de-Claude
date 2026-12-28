@@ -66,6 +66,10 @@ nonisolated enum EngineLevels {
         for i in t.calls.indices { put(&t.calls[i]) }
     }
 
+    static func put(_ r: inout Kante_V1_RefreshResponse) {
+        for i in r.trips.indices { put(&r.trips[i]) }
+    }
+
     static func put<T>(right answer: T, _ put: (inout T) -> Void) -> T {
         var a = answer; put(&a); return a
     }

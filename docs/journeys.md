@@ -282,12 +282,12 @@ therefore "Tight connection" while it still fits the engine's, and missed as soo
 
 This rule is the engine's (`at_change()` in `said.rs`), which also leaves out a trip with a missed change while there is another. An app reads it: `isAsPlanned()` in
 `apps/web/src/app/journey-notes.ts` asks what is said of the change. Only the third is the app's, since only the phone knows it (`spareOf()` in `journey-steps.ts`): so much
-later than said, the engine's own walk has to fit still. The row, the step, the sheet, Now, the other journeys offered, and the trip under way with its "Not enough time to
+later than said, the engine's own walk has to fit still; the iPhone app: `JourneyTimeline.spare(at:)`. The row, the step, the sheet, Now, the other journeys offered, and the trip under way with its "Not enough time to
 change" and "Replan" all ask there (`apps/web/tests/test_planned_change.mts`). The walk on from a via keeps its own rule: too late for its ride, it is missed.
 
 **The engine says it.** With each journey it sends `said` (`JourneySaid` in the schema, worked out by `engine/rust/crates/answer/src/said.rs`; feature "said"): when to
 leave and arrive as shown, and for each ride whether it is cancelled, leaves out your stop, is late or leaves from another platform, and for each change how
-tight it is. By the rules here; `engine/rust/crates/answer/tests/example_trips.rs` compares it with what the [example trips](../shared/example-trips/README.md) must show. Facts and times only: the words are the apps'. The website (`apps/web/src/said.ts`) and Android (`journeys/JourneySaid.kt`) read it, the iPhone app not yet ([the plan](shared-logic.md)). Two things stay with whoever reads it:
+tight it is. By the rules here; `engine/rust/crates/answer/tests/example_trips.rs` compares it with what the [example trips](../shared/example-trips/README.md) must show. Facts and times only: the words are the apps'. The website (`apps/web/src/said.ts`), the iPhone app (`Journey/Model/JourneySaid.swift`) and Android (`journeys/JourneySaid.kt`) read it ([what they still work out](shared-logic.md)). Two things stay with whoever reads it:
 
 - Its times are by the engine's own walks. An app that measures a walk anew has `beThere` and `freeAt` to add it to, and for each change how long a walk may be before
   it is tight (`tightOverS`) and too long (`missedOverS`; not set where the change stands as planned).

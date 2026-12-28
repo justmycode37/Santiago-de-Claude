@@ -190,7 +190,7 @@ final class OutdoorsTripTests: XCTestCase {
         func ride(_ id: String, dep: Int, mins: Int, cancelled: Bool = false) -> Journey {
             var j = Fx.direct(id, dep: dep, mins: mins)
             if cancelled { j.legs[1].ride.cancelled = true }
-            return Journey(j)
+            return Journey(SaidStandIn.said(j))
         }
         let early = ride("early", dep: 10, mins: 20), later = ride("later", dep: 10, mins: 40), off = ride(
             "off",

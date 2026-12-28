@@ -61,6 +61,7 @@ nonisolated struct JoinPlanner: Sendable {
     var plan: @Sendable (Kante_V1_PlanRequest) async throws -> Kante_V1_PlanResponse
     var walk: @Sendable (Kante_V1_WalkRequest) async throws -> Kante_V1_Walk
     var trip: @Sendable (Kante_V1_TripRequest) async throws -> Kante_V1_Trip
+    var refresh: @Sendable ([Kante_V1_HeldJourney]) async throws -> Kante_V1_RefreshResponse
 
     struct Found: Sendable {
         var api: Kante_V1_Journey; var dep: Double; var togetherS: Double; var meet: Kante_V1_StopCall; var tripID: String
@@ -83,14 +84,54 @@ nonisolated struct JoinPlanner: Sendable {
     }
 
     /// The ways worth it, last departure first. Offered: the latest, then each that gains at least as much time together as it costs.
-    static func rank(_ all: [Found]) -> [(way: Found, offered: Bool)] {
+    static func rank<J>(_ found: [(way: Found, journey: J)]) -> [(way: Found, journey: J, offered: Bool)] {
+        let all = found.map(\.way)
         let kept = all.indices.filter { a in !all.indices.contains { $0 != a && better(all[$0], than: all[a]) } }
-            .map { all[$0] }.sorted { $0.dep > $1.dep }
+            .map { found[$0] }.sorted { $0.way.dep > $1.way.dep }
         var last: Found?
-        return kept.map { way in
+        return kept.map { way, journey in
             let offered = last.map { way.togetherS - $0.togetherS >= $0.dep - way.dep } ?? true
             if offered { last = way }
-            return (way, offered)
+            return (way, journey, offered)
+        }
+    }
+
+    // MARK: As they run now
+
+    /// One question may be of so many legs.
+    private static let mostLegs = 100
+    /// The ways that can be made, as the engine says now, with their times by the trains as they run: only then is it known which are worth it.
+    private func running(_ asker: JoinAsker, _ found: [Found], at now: Date) async -> [(way: Found, journey: Journey)] {
+        var asks: [[(way: Found, trip: JourneyTimeline)]] = []
+        for way in found {
+            let one = (way, JourneyTimeline(Journey(way.api), destination: ""))
+            let legs = asks.last?.reduce(way.api.legs.count) { $0 + $1.way.api.legs.count } ?? .max
+            if legs > Self.mostLegs { asks.append([one]) } else { asks[asks.count - 1].append(one) }
+        }
+        return await withTaskGroup(of: (Int, [(way: Found, journey: Journey)]).self) { group in
+            for (n, some) in asks.enumerated() {
+                group.addTask {
+                    let all = some.map(\.trip.wholeQuestion)
+                    let answer = await asker.get { try await refresh(all.map(\.journey)) }
+                    return (n, some.indices.compactMap { i in
+                        var (way, t) = some[i]
+                        t.write(answer, to: all[i], i, at: now)
+                        guard t.journey.canBeMade else { return nil }
+                        for r in t.rides {
+                            if let n = r.legs.firstIndex(where: { $0.tripID == way.tripID }),
+                               let k = r.seqIndex[n][way.meet.seq] { way.meet = r.stops[k] }
+                        }
+                        if t.journey.api.hasSaid { way.dep = Double(t.journey.api.said.leave) }
+                        if let end = t.rides.last?.to {
+                            way.togetherS = Double(end.expectedArr ?? end.expectedDep ?? 0) - Self.secs(way.meet)
+                        }
+                        return (way, t.journey)
+                    })
+                }
+            }
+            var out: [(Int, [(way: Found, journey: Journey)])] = []
+            for await x in group { out.append(x) }
+            return out.sorted { $0.0 < $1.0 }.flatMap(\.1)
         }
     }
 
@@ -233,6 +274,7 @@ nonisolated struct JoinPlanner: Sendable {
                     (ride.stayOnBoard, ride.onboard, ride.otherWays) = (false, false, [])
                     let rest = Array(friend.legs[(x.leg + 1)...]), meet = x.own ? x.call : r.from
                     var j = friend
+                    j.clearSaid()
                     j.id = "join:\(r.tripID):\(x.call.seq)"
                     j.dep = UInt32(dep)
                     j.durationS = Int32(clamping: Int(friend.arr) - Int(dep))
@@ -294,8 +336,8 @@ nonisolated struct JoinPlanner: Sendable {
                 Double(j.dep) >= now && j.legs.contains { $0.rideLeg != nil }
             }) { Int($0.dep) }
         var list: [Journey] = [], meetings: [String: Meeting] = [:]
-        for (way, offered) in Self.rank(found) {
-            let j = Journey(way.api), at = Self.secs(way.meet)
+        for (way, j, offered) in Self.rank(await running(asker, found, at: Date(timeIntervalSince1970: now))) {
+            let at = Self.secs(way.meet)
             meetings[j.id] = Meeting(
                 stop: way.meet.stopName,
                 at: at,
