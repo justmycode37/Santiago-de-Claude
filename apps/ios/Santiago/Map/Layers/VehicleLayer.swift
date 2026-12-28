@@ -453,8 +453,12 @@ final class VehicleLayer: MapLayer {
     fileprivate static let seatM = 1.5
     /// The traveller's dot sits in the vehicle they are in: at its place in it, on its track, as high as it.
     private func carry(_ scene: Scene) {
-        guard let host = surface?.host, let c = host.model.carried,
-              let v = source.vehicles.first(where: { $0.id == c.vehicle }) else { return }
+        guard let host = surface?.host, let c = host.model.carried else { return }
+        // (the map does not have it any more, as after the ride of a journey: the dot is where the fixes are, not where that was last)
+        guard let v = source.vehicles.first(where: { $0.id == c.vehicle }) else {
+            if host.carried != nil { host.carry(nil) }
+            return
+        }
         if source.layout.isGoing(c.vehicle) {
             if let at = host.model.carriedPlace(0) { host.carry((at, nil)) }
         } else if let p = placed.first(where: { $0.vehicle.id == c.vehicle }),

@@ -442,6 +442,17 @@ struct VehicleLayerTests {
         }
     }
 
+    /// The ride is over and the map does not have the train any more, while they still stand in its door: the dot is where the fixes are, and not where the train was last.
+    @Test func theDotDoesNotStayWithATrainThatIsGone() async throws {
+        await start(["own": Self.hb, "other": Self.at(0, 60)], mode: .rail, zoom: 17, pitch: 50)
+        (model.showsUser, model.carried) = (true, .init(vehicle: "own", metres: 0))
+        layer.themeChanged(host.theme)
+        #expect(await until { host.carried != nil })
+        source.vehicles.removeAll { $0.id == "own" }
+        layer.themeChanged(host.theme)
+        #expect(await until { host.carried == nil })
+    }
+
     /// A train at a stop whose platform is another one now goes there unseen: it fades out, and in again over there.
     @Test(arguments: [17, 14.5]) func aTrainFadesToItsOtherPlatform(zoom: Double) async {
         await start(["train": Self.hb], mode: .rail, zoom: zoom)
