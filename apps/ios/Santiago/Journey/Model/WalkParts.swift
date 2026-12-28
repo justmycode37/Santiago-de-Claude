@@ -67,7 +67,7 @@ nonisolated struct WalkParts: Sendable {
 
     private static func metres(_ c: some Sequence<CLLocationCoordinate2D>) -> Double {
         var last: CLLocationCoordinate2D?, m = 0.0
-        for p in c { if let last { m += OutsideModel.distanceM(last, p) }; last = p }
+        for p in c { if let last { m += GuidanceMath.distance(last, p) }; last = p }
         return m
     }
 
@@ -129,7 +129,7 @@ nonisolated struct WalkParts: Sendable {
                 let flight = cut(a, b), total = Self.metres(flight)
                 var walked = 0.0
                 for k in flight.indices {
-                    if k > 0 { walked += OutsideModel.distanceM(flight[k - 1], flight[k]) }
+                    if k > 0 { walked += GuidanceMath.distance(flight[k - 1], flight[k]) }
                     if levels.indices
                         .contains(a + k)
                     {

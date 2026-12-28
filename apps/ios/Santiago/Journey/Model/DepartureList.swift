@@ -31,7 +31,7 @@ nonisolated struct DepartureList: Sendable {
         init(_ ref: String, of all: [PlatformEdge], near: CLLocationCoordinate2D? = nil) {
             let key = QuayText.key(ref), same = all.indices.filter { all[$0].key == key }
             let one = near
-                .flatMap { c in same.min { OutsideModel.distanceM(all[$0].coordinate, c) < OutsideModel.distanceM(
+                .flatMap { c in same.min { GuidanceMath.distance(all[$0].coordinate, c) < GuidanceMath.distance(
                     all[$1].coordinate,
                     c
                 ) } }

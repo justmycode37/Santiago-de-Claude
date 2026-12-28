@@ -72,8 +72,8 @@ const COPIES: Copy[] = [
       ),
   },
   {
-    from: `apps/web/src/line-color-data.ts, ${SHELTER}, data/stations3d/index.js`,
-    to: ['line-colors', 'shelter', 'station3d'].map((n) => `${DATA}/Journey/journey-${n}.json`),
+    from: 'apps/web/src/line-color-data.ts, data/stations3d/index.js',
+    to: ['line-colors', 'station3d'].map((n) => `${DATA}/Journey/journey-${n}.json`),
     make: () => node('apps/ios/scripts/build-journey-data.mjs'),
   },
   {

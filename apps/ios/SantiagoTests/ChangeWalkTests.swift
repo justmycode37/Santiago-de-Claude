@@ -60,17 +60,17 @@ final class ChangeWalkTests: XCTestCase {
                 st = t.steps[i], engine = try XCTUnwrap(st.walks.last)
             // (a platform's edge is a few metres from where the timetable has it)
             XCTAssertLessThan(
-                OutsideModel.distanceM(try XCTUnwrap(line.first), try XCTUnwrap(st.off)),
+                GuidanceMath.distance(try XCTUnwrap(line.first), try XCTUnwrap(st.off)),
                 4,
                 "\(c.name): where the first train stands"
             )
             XCTAssertLessThan(
-                OutsideModel.distanceM(try XCTUnwrap(line.last), try XCTUnwrap(st.on)),
+                GuidanceMath.distance(try XCTUnwrap(line.last), try XCTUnwrap(st.on)),
                 4,
                 "\(c.name): where the next train stands"
             )
             // the metres are those of the line, and the time fits what the journey was planned with
-            let metres = zip(line, line.dropFirst()).reduce(0) { $0 + OutsideModel.distanceM($1.0, $1.1) }
+            let metres = zip(line, line.dropFirst()).reduce(0) { $0 + GuidanceMath.distance($1.0, $1.1) }
             XCTAssertEqual(Double(way.walk(for: engine).distanceM), metres, accuracy: metres * 0.15 + 8, c.name)
             XCTAssertEqual(Double(way.inside.seconds), Double(engine.durationS), accuracy: 45, c.name)
         }
@@ -109,10 +109,10 @@ final class ChangeWalkTests: XCTestCase {
             var at = try XCTUnwrap(lines.first { $0.step == p - 1 }?.coordinates.last)
             let goal = try XCTUnwrap(lines.first { $0.step == p + 1 }?.coordinates.first)
             while let k = ends
-                .firstIndex(where: { OutsideModel.distanceM($0.0, at) < 0.5 }) { at = ends.remove(at: k).1 }
+                .firstIndex(where: { GuidanceMath.distance($0.0, at) < 0.5 }) { at = ends.remove(at: k).1 }
             XCTAssertTrue(ends.isEmpty, "\(c.name), later: \(isLater): \(ends.count) pieces lie somewhere else")
             XCTAssertLessThan(
-                OutsideModel.distanceM(at, goal),
+                GuidanceMath.distance(at, goal),
                 0.5,
                 "\(c.name), later: \(isLater): there is a gap before the next train"
             )

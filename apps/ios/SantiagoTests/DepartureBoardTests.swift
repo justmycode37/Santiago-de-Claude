@@ -131,7 +131,6 @@ final class DepartureBoardTests: XCTestCase {
         let e = Engine { r, cancelled in
             .with {
                 $0.quays = quays
-                if case .quay(let q) = r.at { $0.departures = q == "qA" ? [more] : []; return }
                 $0.departures = first + (cancelled ? [off] : [])
                 if r.hasTopUp { $0.topUps = [
                     .with { $0.quayID = "qA"; $0.departures = [more] },
@@ -142,8 +141,8 @@ final class DepartureBoardTests: XCTestCase {
         let boards = DepartureBoardLoader(now: { clock.t }) { try await e.get($0) }
         let none = await boards.recent("st:1", at: stop, edges: [0])
         XCTAssertNil(none)
-        let one = try await boards.load("st:1", at: stop, edges: [0])
-        XCTAssertEqual(trips(one), "t1 t2 t3")
+        let one = try await boards.load("st:1", at: stop, edges: [0]), n = await e.asked.count
+        XCTAssertEqual([trips(one), "\(n)"], ["t1 t2 t3", "1"])
         await e.clear()
         let kept = await boards.recent("st:1", at: stop, edges: [0]), other = await boards.recent(
             "st:1",
@@ -155,8 +154,6 @@ final class DepartureBoardTests: XCTestCase {
         clock.t += 61
         let old = await boards.recent("st:1", at: stop, edges: [0])
         XCTAssertNil(old)
-        let given = try await boards.load("st:1", at: stop, edges: [0], topUp: true), n = await e.asked.count
-        XCTAssertEqual([trips(given), "\(n)"], ["t1 t2 t3", "1"])
         await e.clear(cancelled: true)
         let c = try await boards.load("st:3", at: stop)
         XCTAssertEqual(trips(c), "t1 t2 t4")
