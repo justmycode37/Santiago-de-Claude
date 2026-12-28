@@ -100,6 +100,8 @@ internal class LocalEngine(private val parts: Parts) {
         val clockMs: () -> Long = EngineClock::elapsedMs,
         /** There is memory for it now. */
         val hasRoom: () -> Boolean = { true },
+        /** There is storage for what it unpacks. (Without, it would keep all of that in memory.) */
+        val hasStorage: () -> Boolean = { true },
         /** So long after the last question it gives back what it can. */
         val restMs: Long = 5_000,
         /** Why it is not open, or did not answer. */
@@ -249,13 +251,21 @@ internal class LocalEngine(private val parts: Parts) {
         if (!isWanted) return
         // What it unpacked another time is enough; if that is no good after all, once more with the file.
         if (!(File(folder(next), "base.kept").exists() && opened(next, null))) {
+            // (either way not tried again soon: that is 14 MB each time)
+            if (!parts.hasStorage()) {
+                mayOpen = false
+                return parts.log("Not open: too little storage is free")
+            }
             val base =
                 try {
                     file("base", next, BASE_MS)
                 } catch (e: IOException) {
                     return parts.log("Not open: the timetable did not come, ${e.message}")
                 }
-            if (!opened(next, base)) return parts.log("Not open: the timetable is no good")
+            if (!opened(next, base)) {
+                mayOpen = false
+                return parts.log("Not open: the timetable is no good")
+            }
         }
         if (core == null) return
         openings.value++

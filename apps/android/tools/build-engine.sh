@@ -14,7 +14,7 @@ for abi in "$@"; do
       echo "no engine for $abi (phones of 32 bits ask the server)" >&2; exit 1
       ;;
   esac
-  rustup target add "$target" 2>/dev/null
+  rustup target add "$target"
   (cd "$rust" && cargo rustc --release --locked -p kante-client --lib --crate-type staticlib --target "$target" --config 'profile.release.debug=0' --config 'profile.release.strip="debuginfo"')
   mkdir -p "$here/engine/$abi"
   cp "${CARGO_TARGET_DIR:-$rust/target}/$target/release/libkante_client.a" "$here/engine/$abi/new.a"

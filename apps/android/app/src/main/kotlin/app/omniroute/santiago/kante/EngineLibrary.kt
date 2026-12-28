@@ -84,7 +84,12 @@ internal class EngineLibrary private constructor(private val handle: Long) : Eng
 
         private inline fun reply(call: (IntArray) -> ByteArray): EngineReply {
             val said = IntArray(2)
-            val data = call(said)
+            val data =
+                try {
+                    call(said)
+                } catch (_: OutOfMemoryError) {
+                    return EngineReply.Failed("no memory for the answer")
+                }
             return when (said[0]) {
                 0 -> EngineReply.Done(data)
                 1 -> EngineReply.Wants(String(data).split('\n').filter(String::isNotEmpty))

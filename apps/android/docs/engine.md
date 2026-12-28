@@ -35,8 +35,8 @@ links are always the server's.
 
 - When the server does not answer, the app does, by the timetable if there is no live data, and says so once. A ride whose delay is known keeps it
   (`KanteClient.liveTrip`).
-- One request for live data that fails does not take the delays away before they are a minute old.
-- Time that a question waited for others does not count as "this phone is slow".
+- Only on Android so far: one request for live data that fails does not take the delays away before they are a minute old; time that a question waited for
+  others does not count as "this phone is slow"; live data is as old as when it came, also if it had to wait for a long question.
 - While a trip is followed in the background the engine is closed and the server answers.
 
 ## Memory, data, battery
@@ -49,7 +49,7 @@ links are always the server's.
 - When the app ended twice within a week with the engine open on the screen, and not because somebody ended it (Android says why, from version 11 on), it
   stays off for the rest of the week, or until the next build.
 - The timetable is loaded once for each release (14 MB) and unpacked beside it (100 MB, read where it lies, so it takes no memory of the app); a new trip
-  takes 3 to 4 MB of map. All of it is in `cache/Kante/<server>/`, which Android may empty. With Data Saver on a mobile network nothing is loaded.
+  takes 3 to 4 MB of map. With less than 300 MB of storage free it is not loaded, and the server answers. All of it is in `cache/Kante/<server>/`, which Android may empty. With Data Saver on a mobile network nothing is loaded.
 
 ## Checking it
 

@@ -36,8 +36,10 @@ class LocalEngineTest {
         @Volatile var profilesMs = 0L
         @Volatile var workMs = 0L
         @Volatile var hasRoom = true
+        @Volatile var hasStorage = true
         @Volatile var library: Int? = 2
         @Volatile var isIll = false
+        @Volatile var isDamaged = false
         val asked: MutableList<String> = Collections.synchronizedList(mutableListOf())
         val loaded: MutableList<String> = Collections.synchronizedList(mutableListOf())
         val opened = AtomicInteger()
@@ -60,6 +62,7 @@ class LocalEngineTest {
                     get = { path, _, etag -> answer(path, etag) },
                     clockMs = { t },
                     hasRoom = { hasRoom },
+                    hasStorage = { hasStorage },
                     restMs = restMs,
                 ),
             )
@@ -70,7 +73,7 @@ class LocalEngineTest {
                 if (!kept.exists()) return null
                 if (kept.readText() != "kept") throw EngineFailure("not to be read")
                 fromKept.incrementAndGet()
-            } else kept.writeText("kept")
+            } else if (isDamaged) throw EngineFailure("not to be read") else kept.writeText("kept")
             opened.incrementAndGet()
             return Core(this)
         }
@@ -291,6 +294,31 @@ class LocalEngineTest {
         until { w.times("live/now") == 2 }
         delay(30)
         assertEquals("Plan  live", e.said("Plan"))
+    }
+
+    @Test
+    fun theTimetableIsNotLoadedEachMinuteForNothing() = runBlocking {
+        for (isFull in listOf(true, false)) {
+            val w = world()
+            if (isFull) w.hasStorage = false else w.isDamaged = true
+            val e = w.engine()
+            e.isInFront(true)
+            val loads = if (isFull) 0 else 1
+            until { w.times("client/release.json") == 1 && w.times("client/00000000000000aa/base.bin") == loads }
+            delay(50)
+            repeat(3) {
+                w.t += 61_000
+                e.again()
+                delay(20)
+            }
+            assertFalse(e.isReady)
+            assertEquals(loads, w.times("client/00000000000000aa/base.bin"))
+            w.hasStorage = true
+            w.isDamaged = false
+            w.t += 30 * 60_000
+            e.again()
+            until { e.isReady }
+        }
     }
 
     @Test

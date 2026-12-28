@@ -33,6 +33,9 @@ internal object EngineRoom {
     const val FREE_BYTES = 450_000_000L
     const val SPARE_BYTES = 150_000_000L
 
+    /** For the timetable (14 MB) and what is unpacked of it (100 MB), with something left. */
+    const val STORAGE_BYTES = 300_000_000L
+
     fun isIn(isSmall: Boolean, bytes: Long) = !isSmall && bytes >= LEAST_BYTES
 
     /** How much of the map one question may need, beyond which the server answers it; 0: as the engine finds right. */
@@ -96,6 +99,7 @@ internal object OwnEngine {
                 },
                 get = EngineFiles(app, server)::get,
                 hasRoom = { EngineRoom.isFree(app) },
+                hasStorage = { app.cacheDir.usableSpace >= EngineRoom.STORAGE_BYTES },
                 log = { Log.i(TAG, it) },
             ),
         )
