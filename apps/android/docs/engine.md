@@ -68,23 +68,23 @@ of the app: `adb logcat -s Engine` then says who answered what.
 28 December 2026, **only on a simulated phone** (Android 16, x86_64, 4 GB, on a PC), with our own server. How fast a real phone is, and what it does to
 its battery and memory, is not known; the library for `arm64-v8a` has been built but never run.
 
-Three runs of random questions, on that day with its live data and on days after it: **263 of 264 answers are the same**. The other one arrives 13 s
-later, as the app's live data may be 25 s older. 13 trips were left to the server as too large, 9 questions not compared because the live data changed in
+Four runs of random questions, on that day with its live data and on days after it: **334 of 335 answers are the same**. The other one arrives 13 s
+later, as the app's live data may be 25 s older. 16 trips were left to the server as too large, 11 questions not compared because the live data changed in
 between.
 
 | Median (90 % below) | App | Server |
 |---|---|---|
-| Trip | 360 to 560 ms (690 to 1220) | 70 to 110 ms (210 to 640) |
-| Way on foot | 43 to 99 ms (110 to 250) | 46 to 49 ms |
+| Trip | 280 to 560 ms (690 to 1220) | 60 to 110 ms (210 to 640) |
+| Way on foot | 35 to 99 ms (107 to 250) | 46 to 49 ms |
 | Departures | 3 to 13 ms (10 to 23) | 46 to 51 ms |
-| Address of a place | 7 to 69 ms (28 to 160) | 45 to 46 ms |
-| What is within reach | 71 to 79 ms (82 to 205) | 46 to 50 ms |
+| Address of a place | 7 to 69 ms (10 to 160) | 43 to 46 ms |
+| What is within reach | 44 to 79 ms (58 to 205) | 44 to 50 ms |
 
 | Memory of the app (without a map on the screen) | |
 |---|---|
-| Before | 252 to 255 MB |
+| Before | 248 to 255 MB |
 | Open | 42 to 53 MB more |
-| While it works out a question | 480 to 484 MB, 90 % below 528 MB, at most 583 MB |
+| While it works out a question | 469 to 484 MB, 90 % below 528 MB, at most 583 MB |
 | When it has given back what it can | 382 to 425 MB |
 | Closed | 264 to 272 MB |
 
