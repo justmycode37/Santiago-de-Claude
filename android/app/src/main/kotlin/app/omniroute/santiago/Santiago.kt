@@ -69,6 +69,7 @@ import app.omniroute.santiago.hiking.HikingSheet
 import app.omniroute.santiago.kante.*
 import app.omniroute.santiago.live.RefreshVisiblePlan
 import app.omniroute.santiago.map.*
+import app.omniroute.santiago.search.RetrySearchWhenBackOnline
 import app.omniroute.santiago.search.SearchScreen
 import app.omniroute.santiago.search.rememberCategoryPage
 import app.omniroute.santiago.sports.SportsMapTap
@@ -295,10 +296,12 @@ internal fun Santiago(
     val search = if (panel is Panel.Info && model.category != null)
         model.stack.getOrNull(model.stack.size - 2) as? Panel.Search else panel as? Panel.Search
     if (search != null) {
-        LaunchedEffect(search, model.query, model.category, model.searchArea, model.searchAttempt) {
+        LaunchedEffect(search, model.query, model.category, model.searchArea, model.searchAttempt,
+            model.searchAgain) {
             model.performSearch()
         }
     }
+    RetrySearchWhenBackOnline(model, inSight = search != null)
     val settings = model.settings
     val prefs = settings.prefs
     val follow by Follow.state.collectAsStateWithLifecycle()

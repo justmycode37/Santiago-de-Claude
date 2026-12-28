@@ -62,7 +62,11 @@ internal suspend fun runVisiblePlanRefresh(
 @Composable
 internal fun RefreshVisiblePlan(model: Planner, follow: FollowState?) {
     val visible = model.panel
-    RetryWhenBackOnline(visible == Panel.Results && !model.loading && model.planError == NOT_REACHED) { model.route() }
+    RetryWhenBackOnline(
+        asking = model.loading,
+        failed = !model.loading && model.planError == NOT_REACHED,
+        inSight = visible == Panel.Results,
+    ) { model.routeAgain() }
     if (model.loading || model.active == null || visible != Panel.Results && visible != Panel.Details) return
     val context = LocalContext.current.applicationContext
     val lifecycle = LocalLifecycleOwner.current.lifecycle
