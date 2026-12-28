@@ -19,22 +19,10 @@ nonisolated struct SavedRide: Hashable, Sendable {
 }
 
 nonisolated extension SavedRide {
-    /// What to ask the engine for: `SharedJourney.rides` names it.
-    struct Ask: Hashable, Sendable { var trip: String; var date: String; var from: UInt32; var to: UInt32 }
-
-    /// The rides to ask for; none of a journey that came with a short link, which has only their sum.
-    static func asks(_ rides: String) -> [Ask] {
-        rides.split(separator: " ").compactMap { r in
-            let f = r.split(separator: "|", omittingEmptySubsequences: false), n = f.count
-            guard n >= 4, let to = UInt32(f[n - 1]), let from = UInt32(f[n - 2]), !f[n - 3].isEmpty else { return nil }
-            return Ask(trip: f[..<(n - 3)].joined(separator: "|"), date: String(f[n - 3]), from: from, to: to)
-        }
-    }
-
-    /// nil where the trip does not make its two stops.
-    init?(_ trip: Kante_V1_Trip, _ ask: Ask) {
-        guard let a = trip.calls.first(where: { $0.seq == ask.from }),
-              let b = trip.calls.first(where: { $0.seq == ask.to }),
+    /// The trip of one ride (`Kante_V1_RideLeg.key`), where one gets on and off as the engine says; nil where it does not make the two stops.
+    init?(_ trip: Kante_V1_Trip) {
+        guard trip.hasFromSeq, trip.hasToSeq, let a = trip.calls.first(where: { $0.seq == trip.fromSeq }),
+              let b = trip.calls.first(where: { $0.seq == trip.toSeq }),
               let dep = a.expectedDep ?? a.timetabledDep, let arr = b.expectedArr ?? b.timetabledArr else { return nil }
         let line = ShownLine(trip.line, to: trip.headsign)
         self.init(

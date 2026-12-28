@@ -110,7 +110,7 @@ nonisolated struct TripReminders: Sendable, Equatable {
     }
     static func tripID(_ t: JourneyTimeline) -> String {
         let r = t.rides.first
-        return [t.destination, r.map(rideKey) ?? String(Int(t.journey.dep)), r?.from.stopName ?? ""]
+        return [t.destination, r?.legs[0].key ?? String(Int(t.journey.dep)), r?.from.stopName ?? ""]
             .joined(separator: "|")
     }
     /// Whether `id`, a `tripID` of before, is that of `t`. (A destination called by the app's own words has another name in another language, and a pin
@@ -121,9 +121,6 @@ nonisolated struct TripReminders: Sendable, Equatable {
         return id == own ||
             (journey.map { JourneyEnd.shown($0.to.title) } == t.destination && id
                 .hasSuffix(own.dropFirst(t.destination.count)))
-    }
-    private static func rideKey(_ r: JourneyRide) -> String {
-        "\(r.legs[0].tripID)@\(r.legs[0].serviceDate)"
     }
 
     func isLeaveSet(_ t: JourneyTimeline) -> Bool {
@@ -378,7 +375,7 @@ nonisolated struct TripReminders: Sendable, Equatable {
     /// The notifications for getting off that are this trip's.
     var stopIDs: Set<String> { Set(stops.filter { !$0.value.isOff }.keys.map(Self.stopID)) }
     static func stopKey(_ r: JourneyRide) -> String {
-        "\(rideKey(r))>\(r.to.stopName)"
+        "\(r.legs[0].key)>\(r.to.stopName)"
     }
 
     /// Books, moves and takes back the alarms for getting off, for the rides from the one they are on. `wanted`: a setting for it is on;
@@ -507,7 +504,7 @@ nonisolated struct TripReminders: Sendable, Equatable {
     /// The app goes out of sight: what is on its screen is known.
     mutating func hidden(_ f: TripFollower, now: Double) {
         (seen, told, missed) = ([:], [:], nil)
-        for r in f.trip.rides { seen[Self.rideKey(r)] = Seen(platform: r.from.quay.label, trouble: r.trouble()) }
+        for r in f.trip.rides { seen[r.legs[0].key] = Seen(platform: r.from.quay.label, trouble: r.trouble()) }
         missed = Self.lost(f, now: now)?.key
     }
     /// It is on screen again.
@@ -521,7 +518,7 @@ nonisolated struct TripReminders: Sendable, Equatable {
         let from = f.track.map { $0.off ? 0 : $0.i } ?? 0
         var news = false, undone = false, keys = Set<String>()
         for (i, st) in f.trip.steps.enumerated() where st.kind == .ride {
-            let r = f.trip.rides[st.ride!], key = Self.rideKey(r), was = seen[key]
+            let r = f.trip.rides[st.ride!], key = r.legs[0].key, was = seen[key]
             let new = Seen(
                 platform: r.from.quay.label.isEmpty ? was?.platform ?? "" : r.from.quay.label,
                 trouble: r.trouble()

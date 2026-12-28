@@ -117,10 +117,9 @@ final class JourneyPlannerTests: XCTestCase {
     func testWhatTheEngineIsToChooseBy() async throws {
         let js = [Fx.direct("a", dep: 10)], e = Engine { _ in .with { $0.journeys = js } }
         _ = try await e.planner.journeys(request(), lessOutside: true)
-        _ = try await e.planner.journeys(request(), lessOutside: false, asSent: true)
+        _ = try await e.planner.journeys(request(), lessOutside: false)
         let chooses = await e.asked.map(\.choose)
         XCTAssertEqual(chooses.map(\.lessOutside), [true, false])
-        XCTAssertEqual(chooses.map(\.asSent), [false, true], "a sender's options are not changed")
     }
 
     // MARK: The rides of a link
@@ -145,7 +144,7 @@ final class JourneyPlannerTests: XCTestCase {
         let first = try await e.planner.journeys(
             request(),
             lessOutside: false,
-            wanted: .init(rides: Journey.ridesKey(theirs))
+            wanted: Journey(theirs).ridesKey
         )
         let more = try await e.planner.more(XCTUnwrap(first), earlier: true, lessOutside: false)
         XCTAssertEqual(more?.result.shared?.id, "theirs")
@@ -202,7 +201,7 @@ final class JourneyPlannerTests: XCTestCase {
             r.choice.best = "slow"
         }
         let e = Engine { _ in answer }
-        let found = try await e.planner.journeys(request(), lessOutside: true, wanted: .init(rides: "gone", core: "g"))
+        let found = try await e.planner.journeys(request(), lessOutside: true, wanted: "gone")
         let r = try XCTUnwrap(found)
         XCTAssertEqual(r.list.map(\.id), ["slow", "quick"])
         XCTAssertEqual(r.best.id, "slow")
@@ -219,7 +218,6 @@ final class JourneyPlannerTests: XCTestCase {
         XCTAssertEqual(asked.count, 1, "no search of its own on top")
         XCTAssertTrue(asked[0].choose.lessOutside)
         XCTAssertEqual(asked[0].choose.wanted.rides, "gone")
-        XCTAssertEqual(asked[0].choose.wanted.core, "g")
         XCTAssertFalse(r.request.hasChoose)
 
         let nothing = try await Engine { _ in .with { $0.choice = .init() } }.planner.journeys(
@@ -253,7 +251,7 @@ final class JourneyPlannerTests: XCTestCase {
         let found = try await e.planner.journeys(
             request(),
             lessOutside: false,
-            wanted: .init(rides: Journey.ridesKey(late))
+            wanted: Journey(late).ridesKey
         )
         var first = try XCTUnwrap(found)
         first.list = JourneyPlanning.keeping(Journey(left), in: first).list

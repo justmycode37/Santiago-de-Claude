@@ -249,8 +249,9 @@ nonisolated extension JourneyEngine {
         plan: @escaping @Sendable (Kante_V1_PlanRequest) async throws -> Kante_V1_PlanResponse,
         walk: @escaping @Sendable (Kante_V1_WalkRequest) async throws -> Kante_V1_Walk,
         trip: @escaping @Sendable (Kante_V1_TripRequest) async throws -> Kante_V1_Trip,
-        saveShare: @escaping @Sendable (Kante_V1_SharedJourney) async throws -> Kante_V1_SaveShareResponse,
-        share: @escaping @Sendable (Kante_V1_GetShareRequest) async throws -> Kante_V1_SharedJourney
+        reverse: @escaping @Sendable (Kante_V1_ReverseRequest) async throws -> Kante_V1_Place = { _ in
+            throw KanteError(reason: .down)
+        }
     ) {
         self.init(
             known: known,
@@ -263,8 +264,7 @@ nonisolated extension JourneyEngine {
             walk: walk,
             trip: trip,
             refresh: { try await Self.refresh($0, trip) },
-            saveShare: saveShare,
-            share: share
+            reverse: reverse
         )
     }
     /// The engine is down where it has none of the trips for that; one it refuses it does not know.
