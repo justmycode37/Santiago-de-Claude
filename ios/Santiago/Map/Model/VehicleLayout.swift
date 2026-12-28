@@ -183,23 +183,23 @@ nonisolated final class VehicleLayout {
         return isUnder(tunnels, m.at, m.toward, m.ride, m.metres, v.hop.mode)
     }
 
-    /// The place in one that is so many metres ahead of its middle, as its times or the phone have it: where it is a mark, or not in the picture.
-    func place(in v: MapVehicle, ahead metres: Double) -> CLLocationCoordinate2D? {
-        guard let s = shown[v.id] else { return nil }
-        return bodies.middle(s.hop, share: s.f, length: v.make.length, before: s.before, back: -metres).map(\.at) ?? s.coordinate
-    }
+    /// It fades out where it was thought to be, and will be elsewhere: who is in it is there already.
+    func isGoing(_ id: String) -> Bool { shown[id]?.change.map { $0 < VehicleMotion.changeS / 2 } == true }
 
     /// The middle of a vehicle as it is drawn: before the platform's or the track's end, or behind the one ahead, not where its times alone would have it. Of a mark that is where they have it.
-    func middle(of v: MapVehicle) -> CLLocationCoordinate2D? {
+    /// - Parameter ahead: the place in it that is so many metres further to the front
+    func middle(of v: MapVehicle, ahead metres: Double = 0) -> CLLocationCoordinate2D? {
         guard let s = shown[v.id] else { return nil }
         var at = s.coordinate
         if drawsBodies {
             // (one that is not laid yet, as after a while in the background, will be there in the frame to come)
             let h = held[v.id]
-            if let m = bodies.middle(s.hop, share: s.f, length: h?.len ?? v.make.length, before: s.before, back: h?.back ?? 0) {
+            if let m = bodies.middle(s.hop, share: s.f, length: h?.len ?? v.make.length, before: s.before, back: (h?.back ?? 0) - metres) {
                 at = Self.aside(m.at, toward: m.toward, (h?.aside ?? 0) + (h?.pull(m.metres, on: m.ride, time(v.id)) ?? 0))
                 if let h, let r = h.rope(m.metres, on: m.ride) { at = Self.between(at, r.place, h.share) }
             }
+        } else if metres != 0, let m = bodies.middle(s.hop, share: s.f, length: v.make.length, before: s.before, back: -metres) {
+            at = m.at
         }
         guard s.change != nil, case let v = LiveGeo.xy(s.eye, from: s.coordinate) else { return at }
         return LiveGeo.offset(at, east: v.x, north: v.y)

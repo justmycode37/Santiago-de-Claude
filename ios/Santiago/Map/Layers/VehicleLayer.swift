@@ -243,7 +243,7 @@ final class VehicleLayer: MapLayer {
         let camera = surface.camera, zoom = camera.zoom, screen = surface.bounds, list = source.vehicles
         let wide = screen.insetBy(dx: -screen.width, dy: -screen.height)
         // (the camera has moved the one it goes along with: a moment later it would be ahead of the camera)
-        let led = surface.host.leads ? source.focusedVehicle : nil
+        let led = surface.host.leads ? surface.host.isSteered ? surface.host.model.carried?.vehicle : source.focusedVehicle : nil
         MapCost.time("v step") { source.layout.step(list, at: source.engineNow(), clock: start, led: led) { project.point($0).map(wide.contains) ?? false } }
         if !surface.isMoving || abs(zoom - artZoom) > 0.7 { artZoom = (zoom * 4).rounded() / 4 }
         fastest = 0
@@ -296,7 +296,7 @@ final class VehicleLayer: MapLayer {
             if start >= placedUntil || placed.isEmpty {
                 placed = MapCost.time("v place") {
                     let slack = surface.isMoving ? 0 : VehicleLook.step * camera.metresPerPoint / (scene.tilted ? 2 : 1)
-                    return source.layout.place(list, clock: start, slack: slack, exact: source.focusedVehicle, decks: decks) { c, reach in
+                    return source.layout.place(list, clock: start, slack: slack, exact: led ?? source.focusedVehicle, decks: decks) { c, reach in
                         // (tilted, the middle of a long one may lie far below the screen, or behind the camera, and its front be in view)
                         if scene.tilted, LiveGeo.distM(c, camera.center) < reach + screen.height * camera.metresPerPoint { return .yes }
                         // (its own height is known only once it is laid out: under a mountain it is anywhere from the map's plane up to the land)
@@ -372,11 +372,13 @@ final class VehicleLayer: MapLayer {
     /// The traveller's dot sits in the vehicle they are in: at its place in it, on its track, as high as it.
     private func carry(_ scene: Scene) {
         guard let host = surface?.host, let c = host.model.carried, let v = source.vehicles.first(where: { $0.id == c.vehicle }) else { return }
-        if let p = placed.first(where: { $0.vehicle.id == c.vehicle }), let (at, along) = p.place(ahead: c.metres) {
+        if source.layout.isGoing(c.vehicle) {
+            if let at = host.model.carriedPlace(0) { host.carry((at, nil)) }
+        } else if let p = placed.first(where: { $0.vehicle.id == c.vehicle }), let (at, along) = p.place(ahead: c.metres) {
             // (where one sits, not on the rails)
             let sea = scene.world == nil ? nil : scene.heights(p).map { $0.at(along, now: CACurrentMediaTime()).sea + 1.5 }
             host.carry((at, sea))
-        } else if let at = source.layout.place(in: v, ahead: c.metres) { host.carry((at, nil)) }
+        } else if let at = source.layout.middle(of: v, ahead: c.metres) { host.carry((at, nil)) }
     }
 
     /// All that the vehicles are laid out by but themselves: when nothing of it is another, only those are laid out again that have moved.

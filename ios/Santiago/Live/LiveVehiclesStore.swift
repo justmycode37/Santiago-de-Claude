@@ -432,6 +432,13 @@ final class LiveVehiclesStore {
         return layout.middle(of: v)
     }
 
+    /// Where they are in the vehicle they are in, as it is drawn in the frame to come: the camera of their trip is there. nil: none, or the map does not have it.
+    func carried() -> CLLocationCoordinate2D? {
+        guard let id = own.id, let v = vehicles.first(where: { $0.id == id }) else { return nil }
+        layout.step(one: v, at: engineNow(), clock: CACurrentMediaTime())
+        return layout.isGoing(id) ? own.place() : layout.middle(of: v, ahead: app.map.carried?.metres ?? 0)
+    }
+
     /// Where it is shown now.
     func coordinate(of key: String) -> CLLocationCoordinate2D? { layout.shown[key]?.coordinate }
 

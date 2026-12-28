@@ -619,6 +619,8 @@ final class MapHost: NSObject {
     }
     /// The camera is with it now, frame by frame (no finger has the map, no flight).
     var leads: Bool { along?.isVehicle == true && dolly != nil }
+    /// …on a trip: then that is the vehicle the traveller is in.
+    var isSteered: Bool { along?.steer != nil }
     /// Seconds the camera takes over to what it goes along with.
     private static let over = 0.9
 

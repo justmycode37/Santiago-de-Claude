@@ -822,6 +822,32 @@ final class LiveTripRemindersTests: XCTestCase {
         return (after, after.map { 20_000 - 16 * $0 })
     }
 
+    /// Five minutes late without a word of the engine's, but the app knows the train they are in, and has its times by where it is, a few seconds to and fro each time:
+    /// told once, 90 seconds before it is there, by its own time from the stop before.
+    func testByTheTimesOfTheTrainTheyAreInItIsToldOnceAndAtItsTime() throws {
+        var m = Traveller([T.ride("1", T.stop(1, "a", "Bern", at(0, 0), at: t0), T.stop(6, "c", "Zürich HB", at(40_000, 0), at: t0 + 25 * min), via: [T.stop(5, "b", "Olten", at(31_000, 0), at: t0 + 20 * min)], category: "IC", mode: .rail)], to: "Zürich HB")
+        var p = Pocket(), own = OwnTimes(), told: [Double] = []
+        rolls(&m, from: 1000, to: 25_000, at: 21 * min, speed: 25)
+        // (through Olten at minute 25 instead of 20, 30 m/s)
+        let olten = t0 + 25 * min, there = olten + 300
+        for k in 0..<500 {
+            let t = olten - 200 + Double(k), metres = 31_000 + 30 * (t - olten)
+            guard t < there else { break }
+            m.fix(metres, 0, t, speed: 30)
+            if k % 5 == 0 {
+                let off = Double([0, 6, -5, 3, -6][k / 5 % 5])
+                let ahead: [OwnRide.Times] = (t < olten ? [.init(seq: 5, arr: olten - 20 + off, dep: olten + off)] : []) + [.init(seq: 6, arr: there + off, dep: nil)]
+                let times = own.take(ahead, of: "1")
+                m.live { $0 = OwnPlan.corrected($0, by: times) }
+            }
+            p.look(m)
+            told = p.heard.map { there - $0 }
+        }
+        XCTAssertEqual(told.count, 1, "\(told)")
+        XCTAssertEqual(told.first ?? 0, 90, accuracy: 10)
+        XCTAssertEqual(own.take([.init(seq: 6, arr: there, dep: nil)], of: "2").count, 1, "of another train nothing")
+    }
+
     /// Twenty minutes late without a word: told once, 90 seconds before it is really there.
     func testLateWithoutAWordItIsToldOnceAndWhenItIsNear() {
         let told = isHeard { _ in true }

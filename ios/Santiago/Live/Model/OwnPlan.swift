@@ -97,3 +97,18 @@ nonisolated struct OwnPlan: Sendable {
         return out
     }
 }
+
+/// The times of a ride by the place of its vehicle, with those of the stops it has left: "Get off" goes by how long it takes from the last one, and one it left five
+/// minutes late, of which the engine knows nothing, would make that five minutes longer than it is.
+nonisolated struct OwnTimes: Sendable {
+    private var id: String?, all: [Int: OwnRide.Times] = [:]
+
+    /// - Parameter ahead: what is said now, of the stops to come
+    mutating func take(_ ahead: [OwnRide.Times], of id: String) -> [OwnRide.Times] {
+        if id != self.id { (self.id, all) = (id, [:]) }
+        guard let next = ahead.first?.seq else { return [] }
+        all = all.filter { $0.key < next }
+        for t in ahead { all[t.seq] = t }
+        return all.values.sorted { $0.seq < $1.seq }
+    }
+}

@@ -14,6 +14,7 @@ final class OwnVehicle {
     @ObservationIgnored private(set) var tracker = OwnTracker()
     @ObservationIgnored private var last: OwnRide.Now?
     @ObservationIgnored private var era = AppClock.shared.era
+    @ObservationIgnored private var said = OwnTimes()
     /// It was put elsewhere: it fades out where it was and in where it is (`VehicleMotion.Shown.change`).
     @ObservationIgnored private var fade: (since: Double, was: VehicleMotion.Shown)?
 
@@ -45,7 +46,7 @@ final class OwnVehicle {
     /// The time was set to another one, or the app may not know where they are any more.
     func reset() {
         let plan = tracker.plan
-        tracker = OwnTracker()
+        (tracker, said) = (OwnTracker(), OwnTimes())
         tracker.plan(plan)
         look()
     }
@@ -79,7 +80,7 @@ final class OwnVehicle {
         let now = clock.now()
         // (out of sight no frame moves it on)
         if let on = tracker.show(at: now) { last = on }
-        return tracker.ride?.times(at: now) ?? []
+        return said.take(tracker.ride?.times(at: now) ?? [], of: id)
     }
 
     // MARK: On the map

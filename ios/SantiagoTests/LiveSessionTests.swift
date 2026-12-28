@@ -2297,6 +2297,8 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertLessThan(asked.diagonalKm, 15)
         goes(-49 ... 0)
         XCTAssertEqual(vehicles.own.id, "train|2026-12-08")
+        let seat = try XCTUnwrap(vehicles.carried(), "the camera of a trip goes with it")
+        XCTAssertLessThan(LiveGeo.distM(seat, Town.at(20 * 200, 0)), 100, "where the phone is, not 800 m ahead by the times")
         // It is not in the answers any more.
         Wire.vehicles = .with { $0.vehicles = [] }
         for k in 1...4 {
