@@ -100,8 +100,8 @@ nonisolated enum StationRouter {
         let N: Int, E: Int
         var nz: [Double] = []
         var EA: [Int] = [], EB: [Int] = []
-        var kind: [UInt8] = [], L: [Double] = [], dz: [Double] = [], hd: [Double] = [], incl: [Double] = []
-        var outdoor: [Bool] = [], oneway: [Bool] = [], ok: [Bool] = []
+        var kind: [UInt8] = [], L: [Double] = []
+        var outdoor: [Bool] = [], ok: [Bool] = []
         var outs: [[Int]] = [], ins: [[Int]] = []
         var comp: [Int] = []
         var main = -1
@@ -125,13 +125,12 @@ nonisolated enum StationRouter {
             E = model.graph.edges.count
         }
 
-        func zf(_ level: Double) -> Double {
-            model.z(level)
-        }
-
         func closed(on day: String) -> ClosedOn {
             if let c = lock.withLock({ closedCache[day] }) { return c }
-            let mask = ask(self, "closed", prefs: Prefs(day: day))?.mask ?? Array(repeating: false, count: E)
+            let mask = StationRouter.ask(self, "closed", prefs: Prefs(day: day))?.mask ?? Array(
+                repeating: false,
+                count: E
+            )
             let c = ClosedOn(mask: mask)
             lock.withLock {
                 if closedCache.count > 16 { closedCache.removeAll() }
@@ -162,12 +161,8 @@ nonisolated enum StationRouter {
         let nodes = P.nodes, edges = model.graph.edges, N = P.N, E = P.E
         P.nz = nodes.map { model.z($0.level) }
         P.EA = .init(repeating: 0, count: E); P.EB = .init(repeating: 0, count: E)
-        P.kind = .init(repeating: 0, count: E); P.L = .init(repeating: 0, count: E); P.dz = .init(
-            repeating: 0,
-            count: E
-        )
-        P.hd = .init(repeating: .nan, count: E); P.incl = .init(repeating: .nan, count: E)
-        P.outdoor = .init(repeating: false, count: E); P.oneway = .init(repeating: false, count: E); P.ok = .init(
+        P.kind = .init(repeating: 0, count: E); P.L = .init(repeating: 0, count: E)
+        P.outdoor = .init(repeating: false, count: E); P.ok = .init(
             repeating: false,
             count: E
         )
@@ -187,12 +182,9 @@ nonisolated enum StationRouter {
             P.kind[e] = k
             let geo = hypot(nodes[b].x - nodes[a].x, nodes[b].y - nodes[a].y)
             if k == LIFT { P.L[e] = 0 } else if let l = ed.len, l.isFinite, l >= 0 { P.L[e] = l } else { P.L[e] = geo }
-            P.dz[e] = P.nz[b] - P.nz[a]
-            P.hd[e] = geo > 0.3 ? atan2(nodes[b].y - nodes[a].y, nodes[b].x - nodes[a].x) : .nan
             P.outdoor[e] = ed.outdoor
-            P.oneway[e] = ed.oneway
             P.outs[a].append(2 * e); P.ins[b].append(2 * e)
-            if !P.oneway[e] { P.outs[b].append(2 * e + 1); P.ins[a].append(2 * e + 1) }
+            if !ed.oneway { P.outs[b].append(2 * e + 1); P.ins[a].append(2 * e + 1) }
             parent[find(a)] = find(b)
         }
         // the main connected part: the one with the stops, else the biggest

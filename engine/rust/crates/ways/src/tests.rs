@@ -38,6 +38,20 @@ fn one_way_and_partial_edges() {
     assert_eq!((walk.length, walk.seconds), (6, 5));
 }
 #[test]
+fn avoid_escalators_or_report_the_exception() {
+    let prefs = Prefs { no_escalators: true, ..Default::default() };
+    let alternate = station().route(&node(1), &node(5), &prefs).unwrap();
+    assert_eq!(alternate.nodes, [1, 3, 4, 5]);
+    assert!(alternate.relaxed.is_empty());
+    let only = Station::new(&json!({"graph":{"nodes":[[0,0,0],[10,0,1]],
+        "edges":[{"a":0,"b":1,"kind":"escalator"}]}}))
+    .unwrap();
+    let walk = only.route(&node(0), &node(1), &prefs).unwrap();
+    assert_eq!(walk.relaxed, ["noEscalators"]);
+    assert_ne!(walk.used, 0);
+}
+
+#[test]
 fn date_bounds_and_sector_choice() {
     let g = station();
     let mut p = Prefs { day: "2026-01-01".into(), ..Default::default() };
@@ -61,6 +75,19 @@ fn zurich_whole_platform_and_quay_are_different() {
     let r = g.route(&a, &b, &p).unwrap();
     assert_eq!(r.seconds, 78);
     let quay = |name: &str| json!({"stop":{"ref":name,"at":g.stops.iter().find(|s|s["ref"]==name).unwrap()["xy"]}});
-    let q = g.route(&quay("41"), &quay("14"), &p).unwrap();
-    assert!(q.src_cand.at && q.dst_cand.at && q.seconds > r.seconds);
+    let mut from = quay("41");
+    from["stop"]["ref"] = json!("41/42");
+    let q = g.route(&from, &quay("14"), &p).unwrap();
+    assert!(q.src_cand.at && q.dst_cand.at);
+    assert_eq!(q.seconds, 191);
+    let measured = Change {
+        room_s: 180.,
+        walk_s: q.seconds.into(),
+        said: Some(Limits { spare_s: Some(0.), tight_over_s: Some(60.), missed_over_s: None }),
+        ..Default::default()
+    };
+    assert_eq!(measured.timing(), Timing { spare: -11., level: "tight", stands: true });
+    let accessible = g.route(&from, &quay("14"), &Prefs { step_free: true, ..p }).unwrap();
+    assert_eq!(accessible.seconds, 252);
+    assert!(accessible.relaxed.is_empty());
 }
