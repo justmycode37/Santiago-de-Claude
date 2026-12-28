@@ -791,7 +791,4 @@ nonisolated extension JourneyTimeline {
         )) }
         return out
     }
-    static var senderNote: String {
-        String(localized: "Timed with the sender's settings: your walks and changes may take longer.")
-    }
 }

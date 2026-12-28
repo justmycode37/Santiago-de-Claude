@@ -13,10 +13,10 @@ final class JourneyStoreTests: XCTestCase {
         private var _plans: [Kante_V1_PlanRequest] = []
         private var _walks = 0
         private var _trips: [String] = []
-        private var _shares: [Kante_V1_SharedJourney] = []
+        private var _reversed = 0
         var plans: [Kante_V1_PlanRequest] { lock.withLock { _plans } }
-        /// What was given to the engine for a link.
-        var shares: [Kante_V1_SharedJourney] { lock.withLock { _shares } }
+        /// How many places of links were asked for.
+        var reversed: Int { lock.withLock { _reversed } }
         var walks: Int { lock.withLock { _walks } }
         var trips: [String] { lock.withLock { _trips } }
         var meta: Kante_V1_Meta? = .with {
@@ -24,7 +24,7 @@ final class JourneyStoreTests: XCTestCase {
         }
         var plan: (Kante_V1_PlanRequest) throws -> Kante_V1_PlanResponse = { _ in .init() }
         var trip: (Kante_V1_TripRequest) throws -> Kante_V1_Trip = { _ in throw KanteError(reason: .down) }
-        var share: () throws -> Kante_V1_SharedJourney = { throw KanteError(reason: .down) }
+        var place: () throws -> String = { "Kramgasse 12" }
         var now = Date(kante: Fx.noon)
         var walkGeometry = ""
         /// An answer to a walk waits for this where it is set, and the walk is one of these.
@@ -49,12 +49,11 @@ final class JourneyStoreTests: XCTestCase {
                               }
                           },
                           trip: { r in self.lock.withLock { self._trips.append(r.id) }; return try self.trip(r) },
-                          saveShare: { s in
-                              self.lock.withLock { self._shares.append(s) }; return .with { $0.id = "Ab3dE6fG9h" }
-                          },
-                          share: { _ in
+                          reverse: { r in
+                              self.lock.withLock { self._reversed += 1 }
                               await self.gate?.wait()
-                              return try self.share()
+                              let name = try self.place()
+                              return .with { $0.name = name; $0.pos = r.pos }
                           })
         }
     }
@@ -751,13 +750,9 @@ final class JourneyStoreTests: XCTestCase {
             (app.from, app.to) = (nil, nil)
             guard case .found(let j) = isReminder ? await store.reopen(kept) : await store.goOn(k)
             else { return XCTFail("not there") }
-            let count = engine.shares.count, link = await store.share(j)
-            XCTAssertNotNil(link)
-            XCTAssertEqual(engine.shares.count, count + 1)
-            let told = try XCTUnwrap(engine.shares.last).from
-            XCTAssertEqual(told.title, t.rides[0].from.stopName)
-            XCTAssertGreaterThan(abs(told.pos.coordinate.latitude - 46.9461), 1e-4)
-            XCTAssertFalse(try XCTUnwrap(link).text.contains("46.94"))
+            let told = try XCTUnwrap(store.share(j)), trip = LinkTrip(link: try XCTUnwrap(told.link), now: engine.now)
+            XCTAssertEqual(trip?.from.id, t.rides[0].from.quay.stationID, "the stop, not where they stand")
+            XCTAssertTrue(told.text.hasPrefix(t.rides[0].from.stopName))
         }
     }
 
@@ -1668,41 +1663,111 @@ final class JourneyStoreTests: XCTestCase {
             rides: Journey(j).ridesKey
         )
     }
+    private func link(to j: Kante_V1_Journey) throws -> URL {
+        try RulesDoor.open()
+        return try XCTUnwrap(link(j).link)
+    }
 
     func testALinkOpensItsJourneyUntilAnotherTripIsChosen() async throws {
-        let b = Fx.direct("b", dep: 40), s = link(b)
+        let b = Fx.direct("b", dep: 40)
         answer(Fx.direct("a", dep: 10), b)
-        engine.share = { s.record }
-        let opened = await store.open(link: URL(string: "\(OwnServer.address)/s/Ab3dE6fG9h")!)
+        let opened = await store.open(link: try link(to: b))
         await store.settled()
         XCTAssertTrue(opened)
         XCTAssertEqual(store.selected?.id, "b")
         XCTAssertEqual(app.path, [.journeys, .journeyDetail("b")])
-        XCTAssertEqual(store.shared?.rides, s.rides)
+        XCTAssertEqual(store.shared?.rides, Journey(b).ridesKey, "with the line's name, which a link has only a check of")
+        XCTAssertEqual([app.from?.name, app.to?.name], ["Kramgasse 12", "Kramgasse 12"])
+        XCTAssertNil(store.notice)
         store.planIfNeeded()
-        XCTAssertEqual(store.phase, .loaded)
+        XCTAssertEqual([engine.plans.count, engine.reversed], [1, 2])
         app.to = AppPlace(id: "o", name: "Olten", coordinate: .init(latitude: 47.35, longitude: 7.9), kind: .pin)
         await plan()
         XCTAssertNil(store.shared)
-        // the link that holds the journey itself, for a train no longer offered
-        let long = await store.open(link: try XCTUnwrap(link(Fx.direct("gone", dep: 20)).link()))
+        // a train that does not run any more
+        let gone = try link(to: Fx.direct("gone", dep: 20))
+        await store.open(link: gone)
         await store.settled()
-        XCTAssertTrue(long)
         XCTAssertTrue(store.isSharedMissing)
-        let again = await store.shareShared()
-        XCTAssertEqual(again?.url.absoluteString, "\(OwnServer.address)/s/Ab3dE6fG9h")
-        XCTAssertEqual(again?.text.hasPrefix("Home to Work: "), true)
+        XCTAssertEqual(store.shareShared()?.link, gone)
         XCTAssertEqual(app.path, [.journeys])
         let none = await store.open(link: URL(string: "https://example.org/")!)
         XCTAssertFalse(none)
     }
 
-    func testTheScreenDoesNotPlanWhileALinkIsRead() async {
-        let b = Fx.direct("b", dep: 40), s = link(b)
+    /// Rides at another minute, and one that is gone: one plan, and it is said once.
+    func testWhatHasChangedInALinkIsSaid() async throws {
+        let was = Fx.direct("was", dep: 40), moved = Fx.direct("moved", dep: 42), url = try link(to: was)
+        func change(_ now: UInt32?) -> Kante_V1_WantedChange {
+            .with { ($0.stop, $0.dep) = ("Bern", Fx.at(40)); if let now { $0.depNow = now } }
+        }
+        func answer(wanted: String?, _ c: Kante_V1_WantedChange) {
+            engine.plan = { _ in .with {
+                $0.journeys = [moved]
+                $0.choice.offers = [.with { $0.id = "moved" }]
+                ($0.choice.best, $0.choice.changes) = ("moved", [c])
+                if let wanted { $0.choice.wanted = wanted }
+            } }
+        }
+        answer(wanted: "moved", change(Fx.at(42)))
+        await store.open(link: url)
+        await store.settled()
+        XCTAssertEqual(engine.plans.count, 1)
+        XCTAssertEqual(store.notice?.text, "Now leaves Bern at 12:42 instead of 12:40")
+        XCTAssertEqual(store.shared?.rides, Journey(moved).ridesKey)
+        XCTAssertEqual(app.path, [.journeys, .journeyDetail("moved")])
+        store.noticeShown()
+        await store.refresh()
+        XCTAssertNil(store.notice, "once")
+        XCTAssertNotNil(store.shared)
+        answer(wanted: nil, change(nil))
+        await store.open(link: url)
+        await store.settled()
+        XCTAssertEqual(store.notice?.text, "The 12:40 from Bern no longer runs.")
+        XCTAssertTrue(store.isSharedMissing)
+    }
+
+    /// A saved one takes the new minute too, and is the saved one still.
+    func testASavedJourneyTakesTheNewMinute() async throws {
+        answer(Fx.direct("was", dep: 40))
+        await plan()
+        store.toggleSaved()
+        let e = try XCTUnwrap(store.saved.list(now: engine.now).first), moved = Fx.direct("moved", dep: 42)
+        engine.plan = { _ in .with {
+            $0.journeys = [moved]
+            $0.choice.offers = [.with { $0.id = "moved" }]
+            ($0.choice.best, $0.choice.wanted) = ("moved", "moved")
+            $0.choice.changes = [.with { ($0.stop, $0.dep, $0.depNow) = ("Bern", Fx.at(40), Fx.at(42)) }]
+        } }
+        store.open(saved: e)
+        await store.settled()
+        XCTAssertEqual(store.notice?.text, "Now leaves Bern at 12:42 instead of 12:40")
+        XCTAssertTrue(store.isSaved)
+        let kept = store.saved.list(now: engine.now)
+        XCTAssertEqual(kept.map(\.id), [e.id])
+        XCTAssertEqual(kept.map(\.j.rides), [Journey(moved).ridesKey])
+    }
+
+    /// It says no rides: a plain search at its time.
+    func testAnOldLinkIsASearch() async throws {
+        try RulesDoor.open()
+        answer(Fx.direct("a", dep: 10), Fx.direct("b", dep: 40))
+        await store.open(link: URL(string: SharedJourney.webApp + "#r=dtqqrk0~1549ulj~Bern~~Thun~~~7.439~46.949~7.63~46.754")!)
+        await store.settled()
+        XCTAssertEqual([app.from?.name, app.to?.name], ["Bern", "Thun"])
+        XCTAssertEqual([engine.plans.count, engine.reversed], [1, 0])
+        XCTAssertEqual(engine.plans.last?.choose.hasWanted, false)
+        XCTAssertEqual(store.notice?.text, SharedJourney.Message.older)
+        XCTAssertNil(store.shared)
+        XCTAssertFalse(store.isSharedMissing)
+        XCTAssertEqual(app.path, [.journeys])
+    }
+
+    func testTheScreenDoesNotPlanWhileALinkIsRead() async throws {
+        let b = Fx.direct("b", dep: 40)
         answer(Fx.direct("a", dep: 10), b)
         await plan()
-        engine.share = { s.record }
-        let slow = Gate(), url = URL(string: "\(OwnServer.address)/s/Ab3dE6fG9h")!
+        let slow = Gate(), url = try link(to: b)
         engine.gate = slow
         var asked = engine.plans.count
         var opening = Task { await store.open(link: url) }
@@ -1738,47 +1803,485 @@ final class JourneyStoreTests: XCTestCase {
     func testAnotherJourneyThanTheLinksIsTheTravellersOwn() async throws {
         let a = Fx.direct("a", dep: 10), b = Fx.direct("b", dep: 40)
         answer(a, b)
-        await store.open(link: try XCTUnwrap(link(b).link()))
+        await store.open(link: try link(to: b))
         await store.settled()
         store.select(id: "b")
         XCTAssertNotNil(store.shared)
         store.select(id: "a")
         XCTAssertNil(store.shared)
-        XCTAssertNil(store.sharedBySender)
         store.joinTrip()
         store.leaveJoin()
         await store.settled()
         XCTAssertEqual(store.selected?.id, "a", "back to the one that was to be joined, not to the link's")
         XCTAssertNil(store.shared)
         // the link's is gone: its trip's others are offered, until one is taken
-        await store.open(link: try XCTUnwrap(link(Fx.direct("gone", dep: 20)).link()))
+        await store.open(link: try link(to: Fx.direct("gone", dep: 20)))
         await store.settled()
         XCTAssertTrue(store.isSharedMissing)
         store.select(id: "a")
         XCTAssertFalse(store.isSharedMissing)
     }
 
-    func testALinkOfAnyTimeDoesNotStopTheApp() async {
-        await store
-            .open(
-                link: URL(string: "https://justmycode37.github.io/Santiago-de-Claude/#r=a1z141z3~~A~~B~~~7~47~8~47.5")!
-            )
+    func testALinkThatCannotBeRead() async throws {
+        let url = try link(to: Fx.direct("b", dep: 40))
+        // its places are none, or cannot be asked for: then it is opened with "Try again"
+        engine.place = { throw KanteError(reason: .refused) }
+        await store.open(link: url)
         XCTAssertEqual(store.notice?.text, SharedJourney.Message.unreadable)
+        XCTAssertEqual(store.phase, .idle)
+        engine.place = { throw KanteError(reason: .down) }
+        engine.isOnline = false
+        await store.open(link: url)
+        XCTAssertEqual(store.phase, .failed(JourneyTrip.Message.offline))
+        XCTAssertTrue(store.canRetry)
+        XCTAssertTrue(engine.plans.isEmpty)
+        (engine.isOnline, engine.place) = (true, { "Kramgasse 12" })
+        answer(Fx.direct("b", dep: 40))
+        store.plan()
+        await turns()
+        await store.settled()
+        XCTAssertEqual(app.path, [.journeys, .journeyDetail("b")])
+        XCTAssertFalse(store.isReadingLink)
+        for bad in ["r=nonsense", "r=a1z141z3~~A~~B~~~7~47~8~47.5", "abc"] {
+            store.noticeShown()
+            await store.open(link: URL(string: SharedJourney.webApp + "#" + bad)!)
+            XCTAssertEqual(store.notice?.text, SharedJourney.Message.unreadable)
+            XCTAssertEqual(store.phase, .loaded, "what was on show stays")
+        }
     }
 
-    func testALinkThatCannotBeRead() async {
-        for (error, text) in [
-            (KanteError(reason: .refused), SharedJourney.Message.notKept),
-            (KanteError(reason: .down), SharedJourney.Message.offline),
-            (KanteError(reason: .off), SharedJourney.Message.off)
-        ] {
-            engine.share = { throw error }
-            await store.open(link: URL(string: "\(OwnServer.address)/s/Ab3dE6fG9h")!)
-            XCTAssertEqual(store.notice?.text, text)
-            XCTAssertEqual(store.phase, .idle)
+    func testAJourneyIsSavedAndFoundAgain() async throws {
+        answer(Fx.direct("a", dep: 10), Fx.direct("b", dep: 40))
+        await plan()
+        store.select(id: "b")
+        store.toggleSaved()
+        XCTAssertTrue(store.isSaved)
+        XCTAssertEqual(store.notice?.text, SavedJourneyLog.Message.saved)
+        let e = try XCTUnwrap(SavedJourneyStore(defaults: defaults).list(now: engine.now).first)
+        XCTAssertEqual(e.title, "Home → Work")
+        store.clear()
+        store.open(saved: e)
+        await store.settled()
+        XCTAssertEqual(app.path, [.journeys, .journeyDetail("b")])
+        XCTAssertNil(store.shared, "it is the traveller's own")
+        answer(Fx.direct("a", dep: 10))
+        store.clear()
+        store.open(saved: e)
+        await store.settled()
+        XCTAssertEqual(store.notice?.text, SharedJourney.Message.gone)
+        XCTAssertEqual(app.path, [.journeys])
+        // left before the answer came: it does not open again
+        answer(Fx.direct("b", dep: 40))
+        store.open(saved: e)
+        app.path = []
+        await store.settled()
+        XCTAssertTrue(app.paths.everywhere.isEmpty)
+        store.saved.remove(e.id, now: engine.now)
+        XCTAssertTrue(SavedJourneyStore(defaults: defaults).list(now: engine.now).isEmpty)
+    }
+
+    /// Ski day opens the very journey it speaks of over its page, and back from it leads there, on whichever page and under whatever card that is.
+    func testAJourneyOfSkiDayIsOpenedOverIt() async {
+        let bern = JourneyEnd(title: "Bern", latitude: 46.949, longitude: 7.439), lift = JourneyEnd(
+            title: "Weglosen",
+            latitude: 47.02,
+            longitude: 8.79
+        )
+        let under: [SheetRoute] = [.outdoor(.area(.ski, "hoch-ybrig")), .outdoor(.skiDay("hoch-ybrig"))]
+        let b = Journey(Fx.direct("b", dep: 40))
+        answer(Fx.direct("a", dep: 10), Fx.direct("b", dep: 40))
+        app.page = .explore
+        app.path = under
+        store.open(planned: SharedJourney(from: bern, to: lift, arriveBy: true, at: Int(b.arr), rides: b.ridesKey))
+        XCTAssertEqual(app.path, under + [.journeys])
+        await store.settled()
+        XCTAssertEqual(app.path, under + [.journeys, .journeyDetail("b")])
+        XCTAssertEqual(app.to?.name, "Weglosen")
+        // on foot: the trip, without a word that a journey is gone
+        app.path = under
+        store.open(planned: SharedJourney(from: bern, to: lift, arriveBy: true, at: Int(b.arr), rides: ""))
+        await store.settled()
+        XCTAssertEqual(app.path, under + [.journeys])
+        XCTAssertNotEqual(store.notice?.text, SharedJourney.Message.gone)
+        // with journeys open under Ski day, back from this one leads to Ski day all the same; the guide of a trip stays where it was
+        app.path = [.tracking("a"), .journeys, .journeyDetail("a")] + under
+        store.open(planned: SharedJourney(from: bern, to: lift, arriveBy: true, at: Int(b.arr), rides: b.ridesKey))
+        await store.settled()
+        XCTAssertEqual(app.path, [.tracking("a")] + under + [.journeys, .journeyDetail("b")])
+        // a saved one has nothing under it
+        app.showJourneys([.journeys])
+        app.path = [.outdoor(.area(.ski, "hoch-ybrig")), .journeys]
+        app.showJourneys([.journeys, .journeyDetail("b")])
+        XCTAssertEqual(app.path, [.journeys, .journeyDetail("b")])
+    }
+
+    /// What is over leaves the device at the next start; what is under way, or may be by a clock that is wrong, never does.
+    // MARK: Joining a friend
+
+    /// Without a position the app asks for a start.
+    private func join() async {
+        answer(Fx.direct("b", dep: 40))
+        await plan()
+        store.joinTrip()
+        await store.settled()
+    }
+
+    func testAnotherStartKeepsTheFriendsTrip() async {
+        await join()
+        XCTAssertEqual(store.join?.needsStart, true)
+        app.from = bern
+        await plan()
+        XCTAssertEqual(store.join?.needsStart, false)
+        app.from = AppPlace(id: "o", name: "Olten", coordinate: .init(latitude: 47.35, longitude: 7.9), kind: .pin)
+        await plan()
+        XCTAssertNotNil(store.join)
+        // to somewhere else it is a trip of one's own
+        app.to = AppPlace(id: "t", name: "Thun", coordinate: .init(latitude: 46.75, longitude: 7.63), kind: .pin)
+        await plan()
+        XCTAssertNil(store.join)
+    }
+
+    func testYourLocationIsAStartForTheFriendsTrip() async {
+        await join()
+        app.from = nil
+        store.startPicked()
+        XCTAssertEqual(store.join?.needsStart, false)
+    }
+
+    // MARK: Departures
+
+    func testAPlatformsBoardLeadsToTheWholeStop() async {
+        var place = AppPlace(id: "stop:8507000", name: "Bern", coordinate: bern.coordinate, kind: .stop)
+        place.info = ["platform": "7"]
+        let model = DeparturesModel(stop: nil, board: [])
+        await model.open(place, stops: nil)
+        XCTAssertEqual(model.edge?.key, "7")
+        model.choose(nil)
+        await model.open(place, stops: nil)
+        XCTAssertNil(model.edge)
+    }
+
+    /// All three pages are always there: what is open on one that is not in front, or under the search, neither asks nor counts.
+    func testOnlyTheScreenInFrontIsLookedAt() {
+        let search = SearchStore(), board = SheetRoute.departures(AppPlace(
+            id: "8507000",
+            name: "Bern",
+            coordinate: bern.coordinate,
+            kind: .stop
+        ))
+        app.page = .now
+        XCTAssertTrue(app.isLookedAt(.now, nil, search), "the page itself")
+        app.open(board)
+        XCTAssertTrue(app.isLookedAt(.now, board, search), "what was opened on it")
+        XCTAssertFalse(app.isLookedAt(.now, nil, search), "the page is under it")
+        app.open(.journeys)
+        XCTAssertFalse(app.isLookedAt(.now, board, search), "something was opened over it")
+        XCTAssertTrue(app.isLookedAt(.now, .journeys, search))
+        app.path.removeLast()
+        XCTAssertTrue(app.isLookedAt(.now, board, search), "back on top")
+        app.page = .explore
+        XCTAssertFalse(app.isLookedAt(.now, board, search), "behind another page")
+        app.page = .now
+        app.searching = true
+        XCTAssertFalse(app.isLookedAt(.now, board, search))
+        app.searching = false
+        search.page = .saved
+        XCTAssertFalse(app.isLookedAt(.now, board, search), "under whatever covers the app (`hasCover`)")
+        search.page = nil
+        XCTAssertTrue(app.isLookedAt(.now, board, search))
+    }
+
+    /// The store asks for the times of the trip under the same rule.
+    func testATripIsKeptUpToDateOnlyInFront() {
+        let search = SearchStore()
+        store.isCovered = { [app] in app!.hasCover(search) }
+        app.page = .now
+        XCTAssertFalse(store.isOpen)
+        for route in [SheetRoute.journeys, .journeyDetail("a"), .tracking("a")] {
+            app.path = [route]
+            XCTAssertTrue(store.isOpen, "\(route)")
         }
-        await store.open(link: URL(string: "https://justmycode37.github.io/Santiago-de-Claude/#r=nonsense")!)
+        app.path = [.journeys, .journeyDetail("a"), .events]
+        XCTAssertFalse(store.isOpen, "something was opened over it")
+        app.path = [.journeys, .journeyDetail("a")]
+        XCTAssertTrue(store.isOpen)
+        app.page = .explore
+        XCTAssertFalse(store.isOpen, "behind another page")
+        app.page = .now
+        app.searching = true
+        XCTAssertFalse(store.isOpen, "under the search")
+        app.searching = false
+        app.showSettings = true
+        XCTAssertFalse(store.isOpen, "under a cover")
+        app.showSettings = false
+        XCTAssertTrue(store.isOpen)
+    }
+
+    /// In a real view: behind another page the asking stops, and back in front it begins anew.
+    func testABoardOnTheScreenStopsAskingBehindAnotherPage() async throws {
+        struct Board: View {
+            let search: SearchStore, asked: () -> Void
+            @Environment(AppModel.self) private var app
+            var body: some View {
+                Color.clear.boardTurns(
+                    BoardTurn(stop: "b", isLookedAt: app.isLookedAt(.now, nil, search)),
+                    every: 0.02
+                ) {} ask: { asked() }
+            }
+        }
+        var asked = 0
+        app.page = .now
+        let window =
+            UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+                    .first))
+        window
+            .rootViewController = UIHostingController(rootView: Board(search: SearchStore()) { asked += 1 }
+                .environment(app!))
+        window.isHidden = false
+        defer { window.isHidden = true }
+        func asks(_ n: Int) async throws {
+            for _ in 0 ..< 500 where asked < n { try await Task.sleep(for: .milliseconds(20)) }
+        }
+
+        try await asks(3)
+        XCTAssertGreaterThanOrEqual(asked, 3)
+        app.page = .explore
+        try await Task.sleep(for: .milliseconds(500)) // (SwiftUI has seen it)
+        let before = asked
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(asked, before, "nobody looks")
+        app.page = .now
+        try await asks(before + 2)
+        XCTAssertGreaterThanOrEqual(asked, before + 2, "it is looked at again")
+    }
+
+    /// Back in front after a while: the board says from when it is, until the answer is there.
+    func testABoardLeftForAWhileSaysFromWhenItIs() async {
+        let stop = AppPlace(id: "8507000", name: "Bern", coordinate: bern.coordinate, kind: .stop), now = AppClock.now
+        let old = DeparturesModel(stop: nil, board: [], askedAt: now - 300)
+        XCTAssertNil(old.staleNote)
+        await old.open(stop, stops: nil)
+        XCTAssertEqual(old.staleSince, now - 300)
+        XCTAssertNotNil(old.staleNote)
+        let fresh = DeparturesModel(stop: nil, board: [], askedAt: now - 30)
+        await fresh.open(stop, stops: nil)
+        XCTAssertNil(fresh.staleNote, "as old as between two answers")
+        let empty = DeparturesModel(stop: nil, board: [], phase: .loading, askedAt: now - 300)
+        await empty.open(stop, stops: nil)
+        XCTAssertNil(empty.staleNote, "there is nothing yet that could be old")
+    }
+
+    /// Online, and the engine does not answer: the board that stays says so too.
+    func testAnOldBoardSaysThatItIsOld() async {
+        let stop = AppPlace(id: "8507000", name: "Bern", coordinate: bern.coordinate, kind: .stop)
+        let model = DeparturesModel(stop: nil, board: [], kante: KanteClient(baseURL: nil))
+        XCTAssertNil(model.staleNote)
+        await model.load(stop)
+        XCTAssertEqual(model.phase, .loaded)
+        XCTAssertNotNil(model.staleNote)
+        XCTAssertEqual(DeparturesModel.staleNote(since: Date(kante: Fx.noon), isOnline: true), "Departures as of 12:00")
+        XCTAssertEqual(
+            DeparturesModel.staleNote(since: Date(kante: Fx.noon), isOnline: false),
+            "No connection · departures as of 12:00"
+        )
+    }
+
+    // MARK: Links and saved journeys
+
+    private func link(_ j: Kante_V1_Journey) -> SharedJourney {
+        SharedJourney(
+            from: JourneyEnd(bern),
+            to: JourneyEnd(zurich),
+            arriveBy: false,
+            at: Int(Fx.at(0)),
+            rides: Journey(j).ridesKey
+        )
+    }
+    private func link(to j: Kante_V1_Journey) throws -> URL {
+        try RulesDoor.open()
+        return try XCTUnwrap(link(j).link)
+    }
+
+    func testALinkOpensItsJourneyUntilAnotherTripIsChosen() async throws {
+        let b = Fx.direct("b", dep: 40)
+        answer(Fx.direct("a", dep: 10), b)
+        let opened = await store.open(link: try link(to: b))
+        await store.settled()
+        XCTAssertTrue(opened)
+        XCTAssertEqual(store.selected?.id, "b")
+        XCTAssertEqual(app.path, [.journeys, .journeyDetail("b")])
+        XCTAssertEqual(store.shared?.rides, Journey(b).ridesKey, "with the line's name, which a link has only a check of")
+        XCTAssertEqual([app.from?.name, app.to?.name], ["Kramgasse 12", "Kramgasse 12"])
+        XCTAssertNil(store.notice)
+        store.planIfNeeded()
+        XCTAssertEqual([engine.plans.count, engine.reversed], [1, 2])
+        app.to = AppPlace(id: "o", name: "Olten", coordinate: .init(latitude: 47.35, longitude: 7.9), kind: .pin)
+        await plan()
+        XCTAssertNil(store.shared)
+        // a train that does not run any more
+        let gone = try link(to: Fx.direct("gone", dep: 20))
+        await store.open(link: gone)
+        await store.settled()
+        XCTAssertTrue(store.isSharedMissing)
+        XCTAssertEqual(store.shareShared()?.link, gone)
+        XCTAssertEqual(app.path, [.journeys])
+        let none = await store.open(link: URL(string: "https://example.org/")!)
+        XCTAssertFalse(none)
+    }
+
+    /// Rides at another minute, and one that is gone: one plan, and it is said once.
+    func testWhatHasChangedInALinkIsSaid() async throws {
+        let was = Fx.direct("was", dep: 40), moved = Fx.direct("moved", dep: 42), url = try link(to: was)
+        func change(_ now: UInt32?) -> Kante_V1_WantedChange {
+            .with { ($0.stop, $0.dep) = ("Bern", Fx.at(40)); if let now { $0.depNow = now } }
+        }
+        func answer(wanted: String?, _ c: Kante_V1_WantedChange) {
+            engine.plan = { _ in .with {
+                $0.journeys = [moved]
+                $0.choice.offers = [.with { $0.id = "moved" }]
+                ($0.choice.best, $0.choice.changes) = ("moved", [c])
+                if let wanted { $0.choice.wanted = wanted }
+            } }
+        }
+        answer(wanted: "moved", change(Fx.at(42)))
+        await store.open(link: url)
+        await store.settled()
+        XCTAssertEqual(engine.plans.count, 1)
+        XCTAssertEqual(store.notice?.text, "Now leaves Bern at 12:42 instead of 12:40")
+        XCTAssertEqual(store.shared?.rides, Journey(moved).ridesKey)
+        XCTAssertEqual(app.path, [.journeys, .journeyDetail("moved")])
+        store.noticeShown()
+        await store.refresh()
+        XCTAssertNil(store.notice, "once")
+        XCTAssertNotNil(store.shared)
+        answer(wanted: nil, change(nil))
+        await store.open(link: url)
+        await store.settled()
+        XCTAssertEqual(store.notice?.text, "The 12:40 from Bern no longer runs.")
+        XCTAssertTrue(store.isSharedMissing)
+    }
+
+    /// A saved one takes the new minute too, and is the saved one still.
+    func testASavedJourneyTakesTheNewMinute() async throws {
+        answer(Fx.direct("was", dep: 40))
+        await plan()
+        store.toggleSaved()
+        let e = try XCTUnwrap(store.saved.list(now: engine.now).first), moved = Fx.direct("moved", dep: 42)
+        engine.plan = { _ in .with {
+            $0.journeys = [moved]
+            $0.choice.offers = [.with { $0.id = "moved" }]
+            ($0.choice.best, $0.choice.wanted) = ("moved", "moved")
+            $0.choice.changes = [.with { ($0.stop, $0.dep, $0.depNow) = ("Bern", Fx.at(40), Fx.at(42)) }]
+        } }
+        store.open(saved: e)
+        await store.settled()
+        XCTAssertEqual(store.notice?.text, "Now leaves Bern at 12:42 instead of 12:40")
+        XCTAssertTrue(store.isSaved)
+        let kept = store.saved.list(now: engine.now)
+        XCTAssertEqual(kept.map(\.id), [e.id])
+        XCTAssertEqual(kept.map(\.j.rides), [Journey(moved).ridesKey])
+    }
+
+    /// It says no rides: a plain search at its time.
+    func testAnOldLinkIsASearch() async throws {
+        try RulesDoor.open()
+        answer(Fx.direct("a", dep: 10), Fx.direct("b", dep: 40))
+        await store.open(link: URL(string: SharedJourney.webApp + "#r=dtqqrk0~1549ulj~Bern~~Thun~~~7.439~46.949~7.63~46.754")!)
+        await store.settled()
+        XCTAssertEqual([app.from?.name, app.to?.name], ["Bern", "Thun"])
+        XCTAssertEqual([engine.plans.count, engine.reversed], [1, 0])
+        XCTAssertEqual(engine.plans.last?.choose.hasWanted, false)
+        XCTAssertEqual(store.notice?.text, SharedJourney.Message.older)
+        XCTAssertNil(store.shared)
+        XCTAssertFalse(store.isSharedMissing)
+        XCTAssertEqual(app.path, [.journeys])
+    }
+
+    func testTheScreenDoesNotPlanWhileALinkIsRead() async throws {
+        let b = Fx.direct("b", dep: 40)
+        answer(Fx.direct("a", dep: 10), b)
+        await plan()
+        let slow = Gate(), url = try link(to: b)
+        engine.gate = slow
+        var asked = engine.plans.count
+        var opening = Task { await store.open(link: url) }
+        await turns()
+        XCTAssertTrue(store.isReadingLink)
+        store.planIfNeeded()
+        await store.refresh()
+        XCTAssertEqual(store.phase, .loading)
+        XCTAssertEqual(engine.plans.count, asked)
+        await slow.open()
+        _ = await opening.value
+        await store.settled()
+        XCTAssertFalse(store.isReadingLink)
+        XCTAssertEqual(app.path, [.journeys, .journeyDetail("b")])
+        // a trip chosen meanwhile is the one that counts
+        let slower = Gate()
+        engine.gate = slower
+        opening = Task { await store.open(link: url) }
+        await turns()
+        (app.from, app.to) = (bern, zurich)
+        engine.gate = nil
+        asked = engine.plans.count
+        store.planIfNeeded()
+        await store.settled()
+        XCTAssertEqual(engine.plans.count, asked + 1)
+        await slower.open()
+        _ = await opening.value
+        await store.settled()
+        XCTAssertNil(store.shared)
+        XCTAssertEqual(engine.plans.count, asked + 1)
+    }
+
+    func testAnotherJourneyThanTheLinksIsTheTravellersOwn() async throws {
+        let a = Fx.direct("a", dep: 10), b = Fx.direct("b", dep: 40)
+        answer(a, b)
+        await store.open(link: try link(to: b))
+        await store.settled()
+        store.select(id: "b")
+        XCTAssertNotNil(store.shared)
+        store.select(id: "a")
+        XCTAssertNil(store.shared)
+        store.joinTrip()
+        store.leaveJoin()
+        await store.settled()
+        XCTAssertEqual(store.selected?.id, "a", "back to the one that was to be joined, not to the link's")
+        XCTAssertNil(store.shared)
+        // the link's is gone: its trip's others are offered, until one is taken
+        await store.open(link: try link(to: Fx.direct("gone", dep: 20)))
+        await store.settled()
+        XCTAssertTrue(store.isSharedMissing)
+        store.select(id: "a")
+        XCTAssertFalse(store.isSharedMissing)
+    }
+
+    func testALinkThatCannotBeRead() async throws {
+        let url = try link(to: Fx.direct("b", dep: 40))
+        // its places are none, or cannot be asked for: then it is opened with "Try again"
+        engine.place = { throw KanteError(reason: .refused) }
+        await store.open(link: url)
         XCTAssertEqual(store.notice?.text, SharedJourney.Message.unreadable)
+        XCTAssertEqual(store.phase, .idle)
+        engine.place = { throw KanteError(reason: .down) }
+        engine.isOnline = false
+        await store.open(link: url)
+        XCTAssertEqual(store.phase, .failed(JourneyTrip.Message.offline))
+        XCTAssertTrue(store.canRetry)
+        XCTAssertTrue(engine.plans.isEmpty)
+        (engine.isOnline, engine.place) = (true, { "Kramgasse 12" })
+        answer(Fx.direct("b", dep: 40))
+        store.plan()
+        await turns()
+        await store.settled()
+        XCTAssertEqual(app.path, [.journeys, .journeyDetail("b")])
+        XCTAssertFalse(store.isReadingLink)
+        for bad in ["r=nonsense", "r=a1z141z3~~A~~B~~~7~47~8~47.5", "abc"] {
+            store.noticeShown()
+            await store.open(link: URL(string: SharedJourney.webApp + "#" + bad)!)
+            XCTAssertEqual(store.notice?.text, SharedJourney.Message.unreadable)
+            XCTAssertEqual(store.phase, .loaded, "what was on show stays")
+        }
     }
 
     func testAJourneyIsSavedAndFoundAgain() async throws {
@@ -2448,11 +2951,13 @@ final class JourneyStoreTests: XCTestCase {
         XCTAssertNil(defaults.data(forKey: JourneyCopy.key))
     }
 
-    func testAShareIsForAll() async {
+    func testAShareIsForAll() async throws {
+        try RulesDoor.open()
         answer(Fx.direct("a", dep: 10))
         await plan()
-        let link = await store.share(store.selected!)
-        XCTAssertEqual(link?.url.absoluteString, "\(OwnServer.address)/s/Ab3dE6fG9h")
+        engine.isOnline = false
+        let link = store.share(store.selected!)
+        XCTAssertEqual(link?.link?.absoluteString.hasPrefix(SharedJourney.webApp + "#"), true, "no network is needed")
         XCTAssertEqual(link?.text.hasPrefix("Home to Work: 12:07 – 13:06 · IC 8"), true, link?.text ?? "")
     }
 

@@ -237,9 +237,7 @@ final class LiveSessionTests: XCTestCase {
             trip: { r in
                 if isDown { throw KanteError(reason: .down) }; if knowsNone { throw await rides.refuse(r)
                 }; return await rides.trip(r)
-            },
-            saveShare: { _ in throw KanteError(reason: .down) },
-            share: { _ in throw KanteError(reason: .down) }
+            }
         )
         tracking = TrackingStore(
             app: app,
@@ -1590,8 +1588,7 @@ final class LiveSessionTests: XCTestCase {
         let own = try XCTUnwrap(tracking.own), shared = app.journeys.keepable(t, of: own)
         XCTAssertEqual(shared.to, own.to, "the place itself, not only its name")
         XCTAssertEqual(shared.from, own.from)
-        let link = await app.journeys.share(t, of: tracking.own)
-        XCTAssertEqual(link?.text.contains("Zug"), true, "without the engine a long one")
+        XCTAssertTrue(app.journeys.share(t, of: tracking.own).text.contains("Zug"), "without the engine")
     }
 
     /// The next stop of a train is where another way can begin, not the open track they are on.

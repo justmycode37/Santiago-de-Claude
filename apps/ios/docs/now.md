@@ -21,8 +21,8 @@ time, and the day). A tap opens that very journey.
 
 - **Where**: pinned ones on top, then those that leave within three hours or are under way, all above Home and Work; the others below the places, those that have arrived last until they go, two hours later. Three at most, but for pinned ones;
   "Saved journeys · Show all" has the rest.
-- **Before any answer** the card says what was written down with the journey (`SavedWritten`). Live times come by its rides (`SavedRide.asks`, one GetTrip each), without a plan: delay, another platform, "IC 8 is cancelled", a stop left out, a change that
-  is missed. One that cannot be made is not counted down to. One that came with a short link has no rides to ask for.
+- **Before any answer** the card says what was written down with the journey (`SavedWritten`). Live times come by its rides (one GetTrip each, asked for by the ride's name), without a plan: delay, another platform, "IC 8 is cancelled", a stop left out, a change that
+  is missed. One that cannot be made is not counted down to.
 - **Asked** (`SavedCardStore`) only while the page is on show and only for the cards on it: every 90 seconds from an hour before and under way, every ten minutes from six hours before, hourly from a day and a half before, else once. Within the last hour an
   answer of more than three minutes ago says so.
 - **Deleted**, the saved journey itself goes, everywhere, and comes back with "Undo". Pins are kept by the journey (`JourneyPins`, `santiago.now-journey-pins.v1`), apart from those of the places.

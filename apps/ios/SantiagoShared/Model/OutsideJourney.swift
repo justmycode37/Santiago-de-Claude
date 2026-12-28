@@ -6,8 +6,6 @@ nonisolated struct OutsideJourney: Codable, Hashable, Identifiable, Sendable {
     struct Ride: Codable, Hashable, Sendable {
         /// What live data has taken from it: it does not run, or leaves out the stop where they get on or off.
         enum Trouble: String, Codable, Sendable { case cancelled, from, to }
-        /// What to ask the engine for: a trip on its day, and at which of its stops they get on and off.
-        struct Ask: Codable, Hashable, Sendable { var trip: String; var date: String; var from: UInt32; var to: UInt32 }
 
         /// "IC 8", as it was saved.
         var label: String
@@ -24,8 +22,8 @@ nonisolated struct OutsideJourney: Codable, Hashable, Identifiable, Sendable {
         var planned: String?
         var kind = OutsideDeparture.Kind.platform
         var trouble: Trouble?
-        /// nil: it cannot be asked for.
-        var ask: Ask?
+        /// What to ask the engine for: how the ride is named (docs/shared-trips.md). nil: it cannot be asked for.
+        var ask: String?
     }
 
     /// The saved journey's, or `followed`.

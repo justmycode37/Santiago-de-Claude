@@ -99,14 +99,14 @@ leaves from %@, not from this stop.", "Continue", in German "Restaurant", in Ita
 `PrivacyScreen` says what stays on the iPhone, what the engine gets and every other host. **A new host in the code belongs there**
 (`PrivacyNotice`): `SourcesTests` fails until it is.
 
-Who is responsible, a "Contact" row in Settings › About and how to have a shared journey deleted come from `Model/AppContact.swift`. It is empty until the
-people who publish the app fill it in: until then none of the three shows, and `dev.sh archive` warns.
+Who is responsible and a "Contact" row in Settings › About come from `Model/AppContact.swift`. It is empty until the
+people who publish the app fill it in: until then neither shows, and `dev.sh archive` warns.
 
 Every host the app asks by itself (read in the code, December 2026). The App Store's answers ([app-store.md](app-store.md)) rest on this list.
 
 | Host | When | What goes there |
 |---|---|---|
-| our own, the address in `shared/server.json` (reached through Tailscale) | always | searches with the position or the map's middle; exact start and end of journeys and walks, with the settings they are planned with; the exact position off the route and for "Already on board?"; from 17:00 to 04:00 with the app open and Home set, the exact position with Home for the last way home, every ten minutes and every minute when it is near, and where an open journey goes that arrives in the evening ([now.md](now.md)); the view for live vehicles; stops, trips and trains looked at; a tapped point; a journey that is shared, kept for 400 days |
+| our own, the address in `shared/server.json` (reached through Tailscale) | always | searches with the position or the map's middle; exact start and end of journeys and walks, with the settings they are planned with; the exact position off the route and for "Already on board?"; from 17:00 to 04:00 with the app open and Home set, the exact position with Home for the last way home, every ten minutes and every minute when it is near, and where an open journey goes that arrives in the evening ([now.md](now.md)); the view for live vehicles; stops, trips and trains looked at; a tapped point; the places and rides of a shared journey that is opened |
 | justmycode37.github.io | always | which files: places around the map's middle, station models, ski and bike areas, event pictures, the camera's photos to compare with (squares of about 2 km) |
 | vectortiles.geo.admin.ch, wmts.geo.admin.ch | the map; satellite | tiles in view, about 2.5 km around you and along a followed journey, for when there is no network |
 | 3d.geo.admin.ch | the map in 3D (not on every branch yet) | tiles of land, buildings and trees in view |

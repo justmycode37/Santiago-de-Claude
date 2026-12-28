@@ -64,28 +64,6 @@ final class JourneyPlanningTests: XCTestCase {
         XCTAssertEqual(Journey.shownSeconds(w), 8)
     }
 
-    func testRidesKeyAndCore() {
-        let bus = Fx.ride(
-            "b",
-            line: Fx.line("10", category: "B", mode: .bus),
-            headsign: "x",
-            from: Fx.call(3, "A", label: "A", dep: Fx.at(0)),
-            to: Fx.call(4, "B", label: "B", arr: Fx.at(5))
-        )
-        let train = Fx.ride(
-            "t",
-            line: Fx.ic,
-            headsign: "z",
-            from: Fx.call(1, "B", label: "1", dep: Fx.at(8)),
-            to: Fx.call(2, "C", label: "2", arr: Fx.at(40))
-        )
-        let j = Journey(Fx.journey("j", [bus, train]))
-        XCTAssertEqual(j.ridesKey, "b|2026-12-08|3|4 t|2026-12-08|1|2")
-        XCTAssertEqual(j.coreKey, "t|2026-12-08|1|2", "the bus to the train is only the way to it")
-        let direct = Journey(Fx.journey("d", [train]))
-        XCTAssertEqual(direct.coreKey, "", "nothing left out")
-    }
-
     // MARK: What the engine offers
 
     func testAJourneyWithARideWithoutItsStopsIsLeftOut() {

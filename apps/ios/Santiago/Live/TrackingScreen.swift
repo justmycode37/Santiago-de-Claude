@@ -374,8 +374,7 @@ private struct TripButtons: View {
     @Environment(SearchStore.self) private var search
     @Environment(Addons.self) private var addons
     @Environment(\.openURL) private var openURL
-    @State private var shareSheet: ShareItems?
-    @State private var shareFailed = false
+    @State private var share: ShareItems?
     @State private var changing: TrackingStore.ViasAhead?
 
     var body: some View {
@@ -393,7 +392,7 @@ private struct TripButtons: View {
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .animation(.snappy(duration: 0.3), value: tracking.camera.state)
         .animation(.snappy(duration: 0.3), value: tracking.wantsReplan)
-        .sheet(item: $shareSheet) { ActivityView(items: $0.items).presentationDetents([.medium, .large]) }
+        .sharesJourney($share)
         #if DEBUG
             .task { if LiveScenes.opensVias,
                        (try? await Task.sleep(for: .seconds(8))) != nil { changing = tracking.viasAhead() }
@@ -407,9 +406,6 @@ private struct TripButtons: View {
             }
             // (another way was found meanwhile)
             .onChange(of: tracking.viasID) { _, id in if let c = changing, c.id != id { changing = nil } }
-            .alert(Text("Couldn't share the journey"), isPresented: $shareFailed) {
-                Button("OK", role: .cancel) {}
-            } message: { Text("There is no link to the journey right now. Try again in a moment.") }
     }
 
     /// The one filled button, where there is one thing to do.
@@ -442,7 +438,9 @@ private struct TripButtons: View {
                     systemImage: "mappin.and.ellipse"
                 ) { changing = tracking.viasAhead() }.disabled(tracking.isReplanning)
             }
-            Button("Share journey", systemImage: "square.and.arrow.up") { Task { await share() } }
+            Button("Share journey", systemImage: "square.and.arrow.up") {
+                share = app.journeys.share(trip, of: tracking.own)
+            }
             if let url = TicketLink.url(for: trip.journey) { Button("Ticket", systemImage: "ticket") { openURL(url) } }
             if addons.isEnabled(.ar), !tracking.isArrived {
                 Button("AR camera", systemImage: "camera.viewfinder") {
@@ -456,12 +454,5 @@ private struct TripButtons: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("More")
-    }
-
-    private func share() async {
-        if let link = await app.journeys.share(trip, of: tracking.own) { shareSheet = ShareItems(items: [
-            link.text,
-            link.url
-        ]) } else { shareFailed = true }
     }
 }

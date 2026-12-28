@@ -168,13 +168,16 @@ nonisolated enum Fx {
         guard r.hasChoose, !answer.hasChoice else { return answer }
         func offer(_ j: Kante_V1_Journey) -> Kante_V1_Offer {
             .with { o in
-                (o.id, o.rides, o.dep, o.arr, o.transfers) = (j.id, Journey.ridesKey(j), j.dep, j.arr, j.transfers)
+                (o.id, o.rides, o.dep, o.arr, o.transfers) = (j.id, Journey(j).ridesKey, j.dep, j.arr, j.transfers)
                 o.cancelled = j.legs.contains(where: \.ride.cancelled)
             }
         }
         func isWanted(_ o: Kante_V1_Offer) -> Bool {
-            let w = r.choose.wanted
-            return r.choose.hasWanted && (o.rides == w.rides || SharedJourney.ridesKey(o.rides) == w.rides)
+            // (of a line a link has only a check, "~17")
+            func key(_ rides: String) -> String {
+                r.choose.wanted.rides.contains("~") ? rides.replacing(#/\|[^| ]*(?= |$)/#, with: "") : rides
+            }
+            return r.choose.hasWanted && key(o.rides) == key(r.choose.wanted.rides)
         }
         let new = answer.journeys.map(offer), rides = Set(new.map(\.rides))
         let offers = (r.choose.shown.offers.filter { !rides.contains($0.rides) } + new).sorted { $0.dep < $1.dep }

@@ -64,6 +64,12 @@ final class SavedJourneyStore {
         save()
     }
 
+    /// A saved journey was found with a ride at another minute.
+    func renew(_ j: SharedJourney, _ d: SavedJourneyDraft) {
+        log.renew(j, d)
+        save()
+    }
+
     private func save() {
         save(log)
     }

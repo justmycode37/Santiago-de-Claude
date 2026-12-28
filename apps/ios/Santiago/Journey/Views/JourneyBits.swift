@@ -171,13 +171,12 @@ struct DelayText: View {
 /// "Share journey" and "Save journey" in a menu.
 struct JourneyKeepItems: View {
     let journey: Journey
-    @Binding var share: JourneySharing.Share?
+    @Binding var share: ShareItems?
 
     @Environment(JourneyStore.self) private var store
 
     var body: some View {
-        Button("Share journey", systemImage: "square.and.arrow.up") { share = .init { await store.share(journey) } }
-            .disabled(share != nil)
+        Button("Share journey", systemImage: "square.and.arrow.up") { share = store.share(journey) }
         if let saved = store.isSaved(journey) {
             Button(
                 saved ? "Remove from saved journeys" : "Save journey",

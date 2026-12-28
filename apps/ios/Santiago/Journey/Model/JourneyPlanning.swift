@@ -65,9 +65,6 @@ nonisolated enum JourneyPlanning {
 
 /// The journeys to choose from, in order of departure, and the one to show first.
 nonisolated struct PlanResult: Sendable {
-    /// Which rides a link or a saved journey asks for.
-    struct Wanted: Hashable, Sendable { var rides: String; var core: String? }
-
     var list: [Journey]
     /// On foot all the way, when that is near enough.
     var walk: Journey?
@@ -78,7 +75,8 @@ nonisolated struct PlanResult: Sendable {
     var later: String?
     /// The journey a link or a saved one asked for, once it is found.
     var shared: Journey?
-    var wanted: Wanted?
+    /// Its rides.
+    var wanted: String?
     /// What was asked for, the via included even where it was left out: the pages before and after ask for it again.
     var request = Kante_V1_PlanRequest()
     /// The engine's choice this is, for the pages before and after; nil: put together here (onto a friend's trains).
@@ -125,17 +123,12 @@ nonisolated extension JourneyPlanning {
     /// What the engine chooses by; `shown`: its choice so far, for a page.
     static func choose(
         lessOutside: Bool,
-        asSent: Bool = false,
-        wanted: PlanResult.Wanted?,
+        wanted: String?,
         shown: Kante_V1_Choice? = nil
     ) -> Kante_V1_Choose {
         .with { c in
             c.lessOutside = lessOutside
-            c.asSent = asSent
-            if let wanted {
-                c.wanted.rides = wanted.rides
-                if let core = wanted.core { c.wanted.core = core }
-            }
+            if let wanted { c.wanted.rides = wanted }
             if let shown { c.shown = shown }
         }
     }
@@ -153,7 +146,7 @@ nonisolated extension JourneyPlanning {
     static func chosen(
         _ res: Kante_V1_PlanResponse,
         request: Kante_V1_PlanRequest,
-        wanted: PlanResult.Wanted? = nil,
+        wanted: String? = nil,
         leftOut: Bool = false
     ) -> PlanResult? {
         let all = journeys(res, leftOut: leftOut), choice = res.choice
@@ -244,15 +237,13 @@ nonisolated struct JourneyPlanner: Sendable {
     }
 
     /// The journeys for a request; `wanted`: the rides of a link or a saved journey, shown first where they are offered.
-    /// `asSent`: the request has the sender's options, so what it finds is not changed by "Less outside".
     func journeys(
         _ request: Kante_V1_PlanRequest,
         lessOutside: Bool,
-        wanted: PlanResult.Wanted? = nil,
-        asSent: Bool = false
+        wanted: String? = nil
     ) async throws -> PlanResult? {
         var asked = request
-        asked.choose = JourneyPlanning.choose(lessOutside: lessOutside, asSent: asSent, wanted: wanted)
+        asked.choose = JourneyPlanning.choose(lessOutside: lessOutside, wanted: wanted)
         guard let a = try await ask(asked) else { return nil }
         try Task.checkCancellation()
         return JourneyPlanning.chosen(a.answer, request: request, wanted: wanted, leftOut: a.leftOut)

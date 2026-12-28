@@ -55,7 +55,7 @@ no analytics and no advertising.
 
 | Data | Why it is named | Purpose |
 |---|---|---|
-| Precise location | Start, end and position go to our server to plan and follow a trip; a shared journey is kept there for 400 days. Where our server has no answer, Photon gets the middle of the map (to about 100 m) or a tapped point (to about 1 m). swisstopo gets the map's tiles, and with Hiking the view and a hike's path | App functionality |
+| Precise location | Start, end and position go to our server to plan and follow a trip; nothing is kept there. Where our server has no answer, Photon gets the middle of the map (to about 100 m) or a tapped point (to about 1 m). swisstopo gets the map's tiles, and with Hiking the view and a hike's path | App functionality |
 | Search history | What is typed goes to our server, and where that has no answer to Photon and swisstopo; with Hiking the search for hikes goes to swisstopo. The history itself stays on the iPhone | App functionality |
 
 transport.opendata.ch gets the stations and times of a journey that is opened, and which train where ours does not know its coaches or how full it is: a trip, not a position. Every host with what it
@@ -71,8 +71,8 @@ milchjugend.ch 19, bfsug.ch 5, frauentreffkaribu.ch 3, sbv-fsa.ch 3, and one eac
 
 ## Still needs a person
 
-- **Name, e-mail and support page** of who is responsible, in `Santiago/Settings/Model/AppContact.swift`: they then show in Settings › About and Settings › Privacy, and people can ask to have a
-  shared journey deleted. Somebody must read that mail and delete the journey on the server.
+- **Name, e-mail and support page** of who is responsible, in `Santiago/Settings/Model/AppContact.swift`: they then show in Settings › About and Settings › Privacy, and people can write.
+  Somebody must read that mail.
 - The privacy policy URL and a support URL (the same page as in `AppContact`).
 - Trader or not (above), and the permission for the events' pictures if they are to come back.
 - The name "Santiago" may be taken in the App Store: have a second one ready ("Santiago: Swiss transport").

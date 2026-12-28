@@ -228,16 +228,6 @@ nonisolated final class KanteClient: @unchecked Sendable {
     func match(_ r: Kante_V1_MatchRequest) async throws -> Kante_V1_MatchResponse {
         try await unary("Match", r)
     }
-    func saveShare(_ r: Kante_V1_SharedJourney) async throws -> Kante_V1_SaveShareResponse {
-        try await unary(
-            "SaveShare",
-            r,
-            timeout: 2.5
-        )
-    }
-    func share(_ r: Kante_V1_GetShareRequest) async throws -> Kante_V1_SharedJourney {
-        try await unary("GetShare", r)
-    }
 
     /// The live vehicles as a stream: one `VehiclesResponse` per update, until the task is cancelled.
     func streamVehicles(_ r: Kante_V1_StreamVehiclesRequest) -> AsyncThrowingStream<Kante_V1_VehiclesResponse, Error> {
