@@ -1,5 +1,6 @@
 package app.omniroute.santiago.camera
 
+import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
 import kante.v1.Due
 import kante.v1.DueResponse
@@ -15,9 +16,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 
 class CameraGuidanceTest {
+    @get:Rule val rules = SharedRules.use()
+
     private val start = coord(46.951, 7.44)
     private val end = coord(46.961, 7.45)
     private val q =
@@ -189,17 +193,16 @@ class CameraGuidanceTest {
 
     @Test
     fun aLookalikeEndingAtTheServiceBoundaryCannotConfirmTheThroughVehicle() {
-        val name = Display(run.line.name, run.headsign)
         val another = run.toBuilder().setTripId("other").build()
         val matching = DueResponse.newBuilder().setComplete(true).addDue(run)
-        assertTrue(DepartureBoard(matching.build(), 0, ride, through = true).canBoard(name))
+        assertTrue(DepartureBoard(matching.build(), 0, ride, through = true).canBoard())
         val noDropoffQuery = DueResponse.newBuilder().setComplete(true).addDue(run.toBuilder().clearServesTo()).build()
-        assertTrue(DepartureBoard(noDropoffQuery, 0, ride, through = true).canBoard(name))
+        assertTrue(DepartureBoard(noDropoffQuery, 0, ride, through = true).canBoard())
         val both = matching.addDue(another).build()
-        assertTrue(DepartureBoard(both, 0, ride).canBoard(name))
-        assertFalse(DepartureBoard(both, 0, ride, through = true).canBoard(name))
+        assertTrue(DepartureBoard(both, 0, ride).canBoard())
+        assertFalse(DepartureBoard(both, 0, ride, through = true).canBoard())
         val closed = ride.toBuilder().setFrom(from.toBuilder().setSkipped(true)).build()
-        assertFalse(DepartureBoard(both, 0, closed).canBoard(name))
+        assertFalse(DepartureBoard(both, 0, closed).canBoard())
     }
 
     @Test

@@ -93,12 +93,6 @@ nonisolated enum QuayText {
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
-    /// Set where the platform has changed since the timetable ("7"); another sector of the same platform is no change.
-    static func changedFrom(_ stop: Kante_V1_StopCall) -> String? {
-        stop.hasPlannedLabel && !stop.plannedLabel.isEmpty && key(stop.plannedLabel) != key(stop.quay.label) ? stop
-            .plannedLabel : nil
-    }
-
     /// What makes two platform names the same one: "Gleis 7", "7" and "7A" → "7"; "Kante H" → "H" (`platformKey`).
     static func key(_ label: String) -> String {
         let bare = label.uppercased().replacing(#/^(?:GLEIS|GL\.|KANTE|QUAI|VOIE|BINARIO|STEG|PERRON)\s*/#, with: "")
@@ -170,8 +164,8 @@ nonisolated struct QuayInfo: Hashable, Sendable {
         kind = QuayText.Kind(ride.line)
         edge = at.edge
         travel = at.travel
-        let plan = stop.hasPlannedLabel ? QuayText.split(stop.plannedLabel).num : ""
-        planned = !plan.isEmpty && plan != num ? plan : nil
+        let said = arrival ? ride.said?.alight : ride.said?.board
+        planned = said?.hasMovedFrom == true ? QuayText.split(said!.movedFrom).num : nil
         station = stop.stopName
     }
 

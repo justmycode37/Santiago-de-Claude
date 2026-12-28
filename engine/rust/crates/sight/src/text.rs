@@ -1,6 +1,6 @@
 //! How names and what was read are made comparable. What was read is never corrected by a dictionary, only folded.
 
-use kante_core::util::text::normalize;
+use kante_text::normalize;
 
 /// The words of a text in small letters without accents, abbreviations written out: "9Wankdorf Bhf." is "9", "wankdorf", "bahnhof".
 pub fn words(text: &str) -> Vec<String> {

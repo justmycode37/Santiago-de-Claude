@@ -1,0 +1,21 @@
+# Holds the key that hands releases to the server. The key's file is root's: what copies the releases, which others made,
+# cannot read it, so no link among them can make it send it along.
+[Unit]
+Description=Key for sending trip server releases
+
+[Service]
+User=kante-send
+Group=kante-send
+RuntimeDirectory=kante-send
+RuntimeDirectoryMode=0700
+Environment=SSH_AUTH_SOCK=/run/kante-send/agent
+ExecStart=/usr/bin/ssh-agent -D -a /run/kante-send/agent
+ExecStartPost=+/bin/sh -c 'until [ -S "$SSH_AUTH_SOCK" ]; do sleep 0.1; done; exec ssh-add -q /etc/kante-send/key'
+TimeoutStartSec=20
+Restart=on-failure
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any

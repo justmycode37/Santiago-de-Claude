@@ -90,8 +90,7 @@ nonisolated struct NowOption: Hashable, Codable, Sendable {
 nonisolated extension NowOption {
     /// A journey of the engine; nil for one that cannot be made (cancelled, a stop that is left out, a change that is missed).
     init?(_ t: JourneyTimeline) {
-        guard !t.journey.missedConnection, !t.rides.contains(where: { $0.trouble() != nil }),
-              !t.isBroken(now: t.start) else { return nil }
+        guard t.journey.canBeMade, !t.isBroken(now: t.start) else { return nil }
         let first = t.rides.first
         leave = t.steps.first?.kind == .walk ? t.start : first?.from.live(arrival: false) ?? t.start
         arrive = t.end
@@ -105,7 +104,7 @@ nonisolated extension NowOption {
         (stop, dep) = (first.from.stopName, first.from.live(arrival: false))
         let q = QuayInfo(first, arrival: false)
         if !q.label.isEmpty { quay = Quay(kind: q.kind, label: q.label, planned: q.planned) }
-        late = max(0, first.from.lateMinutes(arrival: false))
+        late = max(0, t.journey.saidLate)
         changes = t.rides.count - 1
     }
 }

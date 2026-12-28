@@ -685,71 +685,38 @@ internal fun internalBoardSheet(
                         modifier = Modifier.fillMaxWidth(),
                         contentPadding = PaddingValues(bottom = 16.dp),
                     ) {
-                        if (filtered.showingOtherPlatforms) {
-                            item(key = "other_platforms_header") {
-                                Surface(
-                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = palette.warnContainer,
-                                    contentColor = palette.warnTextOnTint,
-                                ) {
-                                    Row(
-                                        modifier =
-                                            Modifier.padding(start = 12.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Icon(
-                                            imageVector = BoardIcons.Info,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(16.dp),
+                        val firstSection = sections.firstOrNull()
+                        val hasDisruptions = disruptions.cancelledCount > 0 || disruptions.platformChangeCount > 0
+                        val firstHasHeading = firstSection?.hasHeading == true || anyFollowable
+                        // One item with one key for all that can stand above the first row. The list holds its place by
+                        // the key of the first item it shows: a heading or notice added above that item would push the
+                        // row that leaves next out at the top.
+                        if (filtered.showingOtherPlatforms || hasDisruptions || firstHasHeading) {
+                            item(key = "board_top") {
+                                Column {
+                                    if (filtered.showingOtherPlatforms) {
+                                        OtherPlatformsNotice(onShowAll = { controller.selectPlatform(null) })
+                                    } else if (hasDisruptions) {
+                                        BoardDisruptionStrip(summary = disruptions)
+                                    }
+                                    if (firstSection != null && firstHasHeading) {
+                                        BoardSectionHeader(
+                                            section = firstSection,
+                                            fallbackHeading = departuresLabel,
+                                            showFollowColumnLabel = anyFollowable,
                                         )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text(
-                                            text = tr("From other platforms:"),
-                                            fontSize = 13.sp,
-                                            lineHeight = 17.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                        Box(
-                                            modifier =
-                                                Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                                                    .clip(RoundedCornerShape(10.dp))
-                                                    .clickable(role = Role.Button) { controller.selectPlatform(null) }
-                                                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            Text(
-                                                text = tr("Show all"),
-                                                fontSize = 13.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                textDecoration = TextDecoration.Underline,
-                                            )
-                                        }
                                     }
                                 }
-                            }
-                        } else if (disruptions.cancelledCount > 0 || disruptions.platformChangeCount > 0) {
-                            item(key = "disruption_summary") {
-                                BoardDisruptionStrip(summary = disruptions)
                             }
                         }
 
                         sections.forEachIndexed { sectionIndex, section ->
-                            val hasSectionHeading = section.titleKey != null || section.clockHeading != null
-                            val showFollowCue = sectionIndex == 0 && anyFollowable
-                            if (hasSectionHeading || showFollowCue) {
+                            if (sectionIndex > 0 && section.hasHeading) {
                                 item(key = "section_head:${section.key}") {
-                                    val sectionHeading =
-                                        when {
-                                            section.titleKey != null -> tr(section.titleKey)
-                                            section.clockHeading != null -> section.clockHeading
-                                            else -> null
-                                        }
                                     BoardSectionHeader(
-                                        heading = sectionHeading ?: departuresLabel,
-                                        isSemanticHeading = hasSectionHeading,
-                                        showFollowColumnLabel = showFollowCue,
+                                        section = section,
+                                        fallbackHeading = departuresLabel,
+                                        showFollowColumnLabel = false,
                                     )
                                 }
                             }
@@ -831,6 +798,54 @@ internal fun internalBoardSheet(
     }
 }
 
+private val BoardSection.hasHeading: Boolean
+    get() = titleKey != null || clockHeading != null
+
+@Composable
+private fun OtherPlatformsNotice(onShowAll: () -> Unit) {
+    val palette = rememberBoardPalette()
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+        shape = RoundedCornerShape(12.dp),
+        color = palette.warnContainer,
+        contentColor = palette.warnTextOnTint,
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = BoardIcons.Info,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = tr("From other platforms:"),
+                fontSize = 13.sp,
+                lineHeight = 17.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f),
+            )
+            Box(
+                modifier =
+                    Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(role = Role.Button, onClick = onShowAll)
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = tr("Show all"),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    textDecoration = TextDecoration.Underline,
+                )
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun BoardDisruptionStrip(summary: BoardDisruptionSummary) {
@@ -856,11 +871,12 @@ private fun BoardDisruptionStrip(summary: BoardDisruptionSummary) {
 
 @Composable
 private fun BoardSectionHeader(
-    heading: String,
-    isSemanticHeading: Boolean,
+    section: BoardSection,
+    fallbackHeading: String,
     showFollowColumnLabel: Boolean,
 ) {
     val palette = rememberBoardPalette()
+    val heading = section.titleKey?.let { tr(it) } ?: section.clockHeading ?: fallbackHeading
     Row(
         modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -875,7 +891,7 @@ private fun BoardSectionHeader(
             style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f).then(if (isSemanticHeading) Modifier.semantics { heading() } else Modifier),
+            modifier = Modifier.weight(1f).then(if (section.hasHeading) Modifier.semantics { heading() } else Modifier),
         )
         if (showFollowColumnLabel) {
             Text(

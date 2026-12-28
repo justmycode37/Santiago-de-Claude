@@ -75,6 +75,7 @@ nonisolated extension JourneyPlanning {
             if from.from.seq != leg.from.seq {
                 api.dep = min(from.from.expectedDep ?? from.from.expectedArr ?? api.dep, api.dep)
                 api.durationS = Int32(clamping: Int(api.arr) - Int(api.dep))
+                if api.hasSaid { api.said.leave = api.dep }
                 api.legs[0].ride = from
             }
         }

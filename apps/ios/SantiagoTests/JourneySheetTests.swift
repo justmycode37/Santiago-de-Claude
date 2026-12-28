@@ -43,14 +43,20 @@ final class JourneySheetTests: XCTestCase {
             Fx.walk(.egress, dep: Fx.at(70), arr: Fx.at(73), from: north(9000), to: north(9300)),
         ])
         change(&j)
-        return j
+        return SaidStandIn.said(j)
     }
     private func timeline(
         via: JourneyVia? = nil,
         extraMin: Int = 0,
+        stays: [(leg: Int, s: Int)] = [],
         _ change: (inout Kante_V1_Journey) -> Void = { _ in }
     ) -> JourneyTimeline {
-        JourneyTimeline(Journey(api(change)), destination: "Home", via: via, extraMin: extraMin)
+        JourneyTimeline(
+            Journey(SaidStandIn.said(api(change), stays: stays)),
+            destination: "Home",
+            via: via,
+            extraMin: extraMin
+        )
     }
     private func names(_ items: [SheetItem]) -> [String] {
         items.map {
@@ -503,7 +509,12 @@ final class JourneySheetTests: XCTestCase {
         XCTAssertEqual(late.state, .late)
         XCTAssertEqual(late.late, 3)
         XCTAssertEqual(timeline().firstAction(ctx(12) { $0.onboard = true }).stop, "Olten")
-        XCTAssertEqual(timeline().firstAction(ctx(30)).state, .gone)
+        XCTAssertEqual(timeline().firstAction(ctx(6)).state, .gone, "the train is still to come")
+        // the train has left, and they may be on it
+        let on = [15, 30].map { timeline().firstAction(ctx($0)) }
+        XCTAssertEqual(on.map(\.text), ["IC 8 Get off at Olten · 2 stops · 12:40", "IC 8 Next stop: Olten · 12:40"])
+        XCTAssertNil(on[0].platform)
+        XCTAssertEqual(timeline().firstAction(ctx(45)).state, .gone, "between the trains")
         XCTAssertFalse(timeline().hasEnded(now: Double(Fx.at(74))))
         XCTAssertTrue(timeline().hasEnded(now: Double(Fx.at(76))))
     }
@@ -533,7 +544,7 @@ final class JourneySheetTests: XCTestCase {
     func testAJourneyWhoseChangeIsLostSaysSo() {
         let t = timeline { $0.legs[1].ride.to.arr = Fx.at(48); $0.legs[1].ride.to.live = true },
             a = t.firstAction(ctx(0))
-        XCTAssertEqual(a.text, "Not enough time to change at Olten · S3 leaves at 12:50")
+        XCTAssertEqual(a.text, "Not enough time to change at Olten · S3 leaves 12:50")
         XCTAssertEqual(a.state, .lost)
         XCTAssertNil(a.platform)
         XCTAssertFalse(t.canBeMade(ctx(0)))
@@ -544,8 +555,8 @@ final class JourneySheetTests: XCTestCase {
         XCTAssertFalse(row.gone)
         XCTAssertEqual(t.row(ctx(6)).title, "Left 2 min ago")
         XCTAssertEqual(
-            t.firstAction(ctx(51)).state,
-            .gone,
+            t.firstAction(ctx(51)).text,
+            "S3 Next stop: Aarau · 13:10",
             "both trains are behind the traveller, however they went on"
         )
         XCTAssertTrue(t.canBeMade(ctx(12) { $0.onboard = true }), "on board the rest is still the trip")
@@ -577,7 +588,7 @@ final class JourneySheetTests: XCTestCase {
     /// The train that is left at the via is too late for the one after the stay.
     func testARideAfterTheViaThatIsLostSaysSo() {
         let stop = JourneyVia(place: JourneyEnd(title: "Olten", latitude: 0, longitude: 0, kanteID: olten), stayS: 600)
-        let t = timeline(via: stop) { $0.legs[1].ride.to.live = true }
+        let t = timeline(via: stop, stays: [(leg: 3, s: 600)]) { $0.legs[1].ride.to.live = true }
         XCTAssertEqual(t.lostChange(now: ctx(0).now), 1, "10 min there and 5 to walk, with 10 between the trains")
         XCTAssertEqual(t.firstAction(ctx(0)).state, .lost)
         XCTAssertNil(timeline(via: JourneyVia(place: stop.place, stayS: 120)) { $0.legs[1].ride.to.live = true }
@@ -593,9 +604,10 @@ final class JourneySheetTests: XCTestCase {
         second: Int? = nil,
         room: Int = 180,
         engineS: Int? = 180,
+        stay: Int = 0,
         _ more: (inout Kante_V1_Journey) -> Void = { _ in }
     ) throws -> JourneyTimeline {
-        var t = timeline { j in
+        var t = timeline(stays: [(leg: 3, s: stay)]) { j in
             (j.legs[3].ride.from.aimedDep, j.legs[3].ride.from.dep) = (Fx.at(40, room), Fx.at(40, room + (second ?? 0)))
             (j.legs[1].ride.to.live, j.legs[3].ride.from.live) = (first != nil, second != nil)
             j.legs[1].ride.to.arr = Fx.at(40, first ?? 0)
@@ -704,7 +716,7 @@ final class JourneySheetTests: XCTestCase {
             place: JourneyEnd(title: "Olten", latitude: 0, longitude: 0, kanteID: "st:other"),
             stayS: 600
         )
-        var t = try change(room: 780) { $0.legs[3].ride.from.quay.stationID = "st:other" }
+        var t = try change(room: 780, stay: 600) { $0.legs[3].ride.from.quay.stationID = "st:other" }
         t.via = stop
         t.applyLiveTimes(now: 0)
         XCTAssertEqual(t.spare(at: 2, now: 0)?.level, .tight)
@@ -719,7 +731,7 @@ final class JourneySheetTests: XCTestCase {
         t.steps[2].got = .init(at: Double(Fx.at(45)), coordinate: north(5200))
         XCTAssertEqual(t.spare(at: 2, now: 0)?.seconds, -120)
         XCTAssertEqual(t.spare(at: 2, now: 0)?.level, .missed)
-        var short = try change { $0.legs[3].ride.from.quay.stationID = "st:other" }
+        var short = try change(stay: 600) { $0.legs[3].ride.from.quay.stationID = "st:other" }
         short.via = stop
         XCTAssertEqual(short.spare(at: 2, now: 0)?.level, .missed, "the timetable has no time for the stay")
     }
@@ -750,7 +762,7 @@ final class JourneySheetTests: XCTestCase {
         var news = LiveNews(t.rides)
         func hear(_ off: Bool) {
             let leg = t.rides[0].legs[0]
-            t.apply(
+            t.hear(
                 .with { ($0.tripID, $0.serviceDate, $0.line, $0.calls, $0.cancelled) = (
                     leg.tripID,
                     leg.serviceDate,
@@ -790,7 +802,7 @@ final class JourneySheetTests: XCTestCase {
         func j(_ id: String, _ dep: Int, _ change: (inout Kante_V1_Journey) -> Void = { _ in }) -> JourneyTimeline {
             var a = Fx.direct(id, dep: dep)
             change(&a)
-            return JourneyTimeline(Journey(a), destination: "Home", extraMin: 0)
+            return JourneyTimeline(Journey(SaidStandIn.said(a)), destination: "Home", extraMin: 0)
         }
         let off = j("off", 10) { $0.legs[1].ride.cancelled = true }
         let list = [
@@ -835,7 +847,7 @@ final class JourneySheetTests: XCTestCase {
         func j(_ dep: Int, _ change: (inout Kante_V1_Journey) -> Void = { _ in }) -> JourneyTimeline {
             var a = Fx.direct("\(dep)", dep: dep)
             change(&a)
-            return JourneyTimeline(Journey(a), destination: "Home", extraMin: 0)
+            return JourneyTimeline(Journey(SaidStandIn.said(a)), destination: "Home", extraMin: 0)
         }
         func leave(_ t: JourneyTimeline) -> String {
             t.row(ctx(0)).leave
@@ -858,12 +870,11 @@ final class JourneySheetTests: XCTestCase {
         var t = timeline()
         let later = ctx(30) // (an answer counts as today's truth for 100 s)
         func hear(cancelled: Bool, at: UInt32) {
-            t.take(
-                t.toAsk(now: Double(at)).map { a in (
-                    a,
+            t.hear(
+                t.toAsk(now: Double(at)).map { a in
                     .with { ($0.tripID, $0.serviceDate, $0.cancelled) = (a.trip, a.date, cancelled) }
-                ) },
-                at: Date(kante: at)
+                },
+                at: Double(at)
             )
         }
         hear(cancelled: true, at: Fx.at(0))
@@ -874,7 +885,7 @@ final class JourneySheetTests: XCTestCase {
             XCTAssertEqual(t.row(c).title, "Cancelled")
             XCTAssertEqual(ride(t, 0, c).trouble, "Cancelled")
         }
-        t.take(t.toAsk(now: Double(Fx.at(1))).map { ($0, nil) }, at: Date(kante: Fx.at(1)))
+        t.hear(nil, at: Double(Fx.at(1)))
         XCTAssertTrue(t.isCancelled(later), "no answer is none")
         hear(cancelled: false, at: Fx.at(2))
         XCTAssertFalse(t.isCancelled(ctx(2)))

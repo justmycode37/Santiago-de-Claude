@@ -123,7 +123,7 @@ nonisolated enum Fx {
         j.durationS = Int32(Int(j.arr) - Int(j.dep))
         j.transfers = UInt32(max(0, legs.filter { $0.rideLeg != nil }.count - 1))
         j.alerts = alerts
-        return j
+        return SaidStandIn.said(j)
     }
 
     static func alert(

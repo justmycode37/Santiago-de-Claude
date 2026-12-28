@@ -5,7 +5,7 @@ files it imports, and what is used only now and then (the 3D station view, Scan,
 of its own that are fetched the first time they are needed. Source maps come with every file.
 
 ```bash
-npm install     # once; needs Node.js 22.18 or newer
+npm install     # once; needs Node.js 22.18 or newer, and Rust with `rustup target add wasm32-unknown-unknown` (the rules shared with the phones)
 npm run dev     # builds apps/web/dist/, serves http://localhost:8000, rebuilds when you save a file
 npm run check   # check the types, that the copies of the shared data are up to date and that every file is where it belongs
 npm test        # the tests, several at a time (npm test -- walk: only those with "walk" in their name)

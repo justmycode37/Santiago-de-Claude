@@ -1,6 +1,6 @@
 import Foundation
 
-/// The vehicle tracker away from the main actor: matching what one picture says against a full board takes 5 ms and up to 12 on a Mac, too
+/// The vehicle tracker away from the main actor: matching what one picture says against a full board takes too
 /// long between two pictures on the screen. What it knows comes back as a value.
 actor VehicleWatch {
     /// What is to be said right now.

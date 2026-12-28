@@ -84,12 +84,15 @@ nonisolated struct JourneyRide: Sendable {
     private(set) var seqIndex: [[UInt32: Int]] = []
     /// Per leg, its trip as last asked for while the journey is on show.
     var live: [RideLive]
+    /// The place of its first leg among the journey's, and what the engine says of it (`Journey.hear`); nil: nothing yet.
+    var leg = 0
+    var said: Kante_V1_SaidRide?
 
     var from: Kante_V1_StopCall { stops[0] }
     var to: Kante_V1_StopCall { stops[stops.count - 1] }
     var intermediate: ArraySlice<Kante_V1_StopCall> { stops.dropFirst().dropLast() }
     /// By what was heard last, however long ago: a cancellation stays until a newer answer says otherwise, also the one it was planned with.
-    var cancelled: Bool { legs.indices.contains { live[$0].trip?.cancelled ?? legs[$0].cancelled } }
+    var cancelled: Bool { said?.cancelled ?? false }
     var headwayS: UInt32? { legs.compactMap { $0.hasHeadwayS && $0.headwayS > 0 ? $0.headwayS : nil }.first }
     var mode: Kante_V1_Mode { legs[0].line.mode }
 
@@ -174,7 +177,9 @@ nonisolated struct JourneyRide: Sendable {
         (leg.otherWays, leg.changeStops) = ([], [])
         // (no call of the trip has this number: all of the leg is cut out of the trip)
         (leg.from.seq, leg.to.seq) = (.max, calls[a + stations.count - 1].seq)
-        return JourneyRide(legs: [JourneyPlanning.ride(leg, of: trip, from: calls[a].seq)])
+        var new = JourneyRide(legs: [JourneyPlanning.ride(leg, of: trip, from: calls[a].seq)])
+        new.leg = self.leg
+        return new
     }
 
     /// A stop the vehicle makes after all: left out when the trip was planned, or added on the day.
@@ -249,6 +254,10 @@ nonisolated struct JourneyRide: Sendable {
 /// A ride's trip as it was last asked for.
 nonisolated struct RideLive: Sendable {
     var trip: Kante_V1_Trip?
+    /// As the engine told it, where `trip` has the times that the place of the vehicle they are in makes. Those are this phone's alone: what is asked of the
+    /// engine, and what is kept, goes by `told`.
+    var engine: Kante_V1_Trip?
+    var told: Kante_V1_Trip? { engine ?? trip }
     /// When it came.
     var at: Date = .distantPast
     var fails = 0
@@ -293,6 +302,10 @@ nonisolated enum JourneyPart: Sendable {
 nonisolated struct Journey: Identifiable, Sendable {
     /// The engine's journey.
     var api: Kante_V1_Journey
+    /// It as it was planned, for asking what it says now (`asked`): also where they have taken another vehicle since.
+    var held: Kante_V1_HeldJourney
+    /// What the engine said of it last, where `api.said` goes by the place of the vehicle they are in (`RideLive.engine`).
+    var engineSaid: Kante_V1_JourneySaid?
     /// Its legs as the trip is shown, in order.
     var parts: [JourneyPart]
     /// When it arrives as timetabled (a later live arrival is the rides'): the last ride's arrival plus the walk after
@@ -320,19 +333,19 @@ nonisolated struct Journey: Identifiable, Sendable {
     /// On foot all the way.
     var isWalkOnly: Bool { rides.isEmpty }
     var cancelled: Bool { rides.contains { $0.cancelled } }
-    var missedConnection: Bool { api.alerts.contains { $0.kind == .missedConnection } }
 
     init(_ api: Kante_V1_Journey) {
         self.api = api
+        held = Kante_V1_HeldJourney(api.legs)
         var groups: [Group] = []
         var open = false // the last group is a ride legs can be added to
-        for leg in api.legs {
+        for (n, leg) in api.legs.enumerated() {
             if let ride = leg.rideLeg {
-                if ride.stayOnBoard, open, case .ride(var legs)? = groups.last {
+                if ride.stayOnBoard, open, case .ride(let first, var legs)? = groups.last {
                     legs.append(ride)
-                    groups[groups.count - 1] = .ride(legs)
+                    groups[groups.count - 1] = .ride(first, legs)
                 } else {
-                    groups.append(.ride([ride]))
+                    groups.append(.ride(n, [ride]))
                 }
                 open = true
                 continue
@@ -346,7 +359,10 @@ nonisolated struct Journey: Identifiable, Sendable {
         }
         let parts = groups.map { g -> JourneyPart in
             switch g {
-            case .ride(let legs): return .ride(JourneyRide(legs: legs))
+            case .ride(let first, let legs):
+                var ride = JourneyRide(legs: legs)
+                ride.leg = first
+                return .ride(ride)
             case .walk(let w): return .walk(w)
             }
         }
@@ -365,9 +381,10 @@ nonisolated struct Journey: Identifiable, Sendable {
         }
         self.parts = parts
         self.timetabledArrival = UInt32(clamping: arrival)
+        tellRides()
     }
 
-    private enum Group { case ride([Kante_V1_RideLeg]), walk(Kante_V1_Walk) }
+    private enum Group { case ride(Int, [Kante_V1_RideLeg]), walk(Kante_V1_Walk) }
 
     /// A walk's time as the trip shows it: at least half a minute where it has a way to go (10 m or more), so it does
     /// not round to "0 min".

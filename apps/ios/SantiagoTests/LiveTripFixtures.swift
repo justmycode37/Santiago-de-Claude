@@ -209,11 +209,17 @@ struct Traveller {
         t.liveInfo.state = state
         if let observed { (t.liveInfo.observedSeq, t.liveInfo.observedKind) = (observed, .dep) }
         change(&t)
-        if f
-            .took([(ask: .init(ride: n, leg: 0, trip: leg.tripID, date: leg.serviceDate), trip: t)], now: now)
-        {
-            refineWalks()
-        }
+        if hear(t, ride: n) { refineWalks() }
+    }
+    /// The engine has `trip` for ride `n`, and says what the journey is by it.
+    @discardableResult
+    mutating func hear(_ trip: Kante_V1_Trip, ride n: Int) -> Bool {
+        let journey = f.trip.journey.asked()
+        return f.took(
+            SaidStandIn.refresh([journey], [trip]),
+            to: .init(journey: journey, asks: [.init(ride: n, leg: 0, trip: trip.tripID, date: trip.serviceDate)]),
+            now: now
+        )
     }
     /// Asks again for the walks that a moved platform or another time makes different.
     mutating func refineWalks() {

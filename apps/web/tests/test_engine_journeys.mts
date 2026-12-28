@@ -784,7 +784,7 @@ await testAsync('joinPlans: engine failures, requests at a time, other ways, jou
   });
   const { journeyOf } = await loadMod('engine-journey.ts', SRC_URL),
     friend = journeyOf(journey([own]));
-  friend.said = create(PB.JourneySaidSchema, { leave: T, rides: [{}, {}] });
+  friend.said = create(PB.JourneySaidSchema, { leave: T, rides: [{}] });
   const dest = { lngLat: [7.5, 47.2] as LngLat };
   const down = () => Object.assign(new Error('engine: no answer'), { reason: 'down' }),
     refused = () => Object.assign(new Error('engine: no'), { reason: 'refused' });
@@ -849,7 +849,8 @@ await testAsync('joinPlans: engine failures, requests at a time, other ways, jou
     for (const j of met) {
       const r = j.legs.map((l: Leg) => rv(l)).find((x: RideLeg) => x.tripId === 'ic');
       eq(r.otherWays, [], 'their other ways start at their stop');
-      eq(j.said, undefined, 'what the engine said is of the friend’s trip');
+      eq(j.said, undefined, 'nothing was said of the way there: nor of the whole');
+      eq(meetingOf(j).checked, false, 'nobody has checked it');
     }
     // The bus is five minutes late by now: they show it, and what the engine says by it.
     const late = Object.assign(call('Home', 90, undefined, T + 300), { live: true });
@@ -908,6 +909,67 @@ await testAsync('joinPlans: engine failures, requests at a time, other ways, jou
     eq([none.list.filter(meetingOf).length, none.list.length > 0], [0, true], 'none of them runs: the way alone');
     planHandler = answers((c, by) => res(feeder(c, by)));
     assert(most1 > 0 && most1 <= 100, `no more legs than one question may have: ${most1}`);
+    refreshHandler = async () => null;
+
+    // Nobody says how they run now: what was said of the friend's trip counts still, and what is known to run comes first.
+    const said = (j: Journey, init: MessageInitShape<typeof PB.JourneySaidSchema> = {}) =>
+      Object.assign(j, {
+        said: create(PB.JourneySaidSchema, { leave: j.dep, rides: [{ firstLeg: 0, lastLeg: 0 }], ...init }),
+      });
+    const end = calls.at(-1)!.arr!,
+      next = ride(line('S3', 'S'), 'x', call('S39', 1, undefined, end + 1800), call('End', 2, end + 3600), {
+        tripId: 's3',
+      });
+    const theirs = (cancelled: boolean) =>
+      journeyOf(
+        said(journey([own, next]), {
+          rides: [
+            { firstLeg: 0, lastLeg: 0 },
+            { firstLeg: 1, lastLeg: 1, cancelled },
+          ],
+          changes: [{ level: PB.ChangeLevel.OK, stayS: 600 }],
+        }),
+      );
+    const sets = (f: unknown) => joinPlans(HOME, dest, f);
+    planHandler = (req) =>
+      slowly(() => {
+        const c = stopOf(req);
+        return res(said(c ? feeder(c, req.time!) : alone(solo)));
+      });
+    const open = await sets(theirs(false)),
+      kept = open.list.filter(meetingOf);
+    eq(open.list[0].id, `solo${solo}`, 'the way alone is known to run: it comes first');
+    assert(kept.length > 0 && kept.every((j: Journey) => !meetingOf(j).checked));
+    const whole = kept.find((j: Journey) => j.id.startsWith('join:ic:')).said;
+    eq(
+      whole.rides.map((r: { firstLeg: number; lastLeg: number }) => [r.firstLeg, r.lastLeg]),
+      [
+        [0, 0],
+        [1, 1],
+        [2, 2],
+      ],
+      'each with its own ride',
+    );
+    eq(
+      whole.changes.map((c: { level: number; stayS: number }) => [c.level, c.stayS]),
+      [
+        [0, 0],
+        [PB.ChangeLevel.OK, 600],
+      ],
+    );
+    eq(
+      (await sets(theirs(true))).list.map((j: Journey) => j.id),
+      [`solo${solo}`],
+      'their second train is cancelled: no way with it',
+    );
+    refreshHandler = async (held) => ({
+      trips: [],
+      said: held.map((h, i) => (i % 2 ? (h as { said: object }).said : create(PB.JourneySaidSchema))),
+      realtime: true,
+    });
+    const sure = (await sets(theirs(false))).list.flatMap((j: Journey) => meetingOf(j)?.checked ?? []);
+    eq(new Set(sure).size, 2);
+    eq(sure.indexOf(false), sure.lastIndexOf(true) + 1, 'the checked ones first');
     refreshHandler = async () => null;
 
     tripHandler = planHandler = () =>

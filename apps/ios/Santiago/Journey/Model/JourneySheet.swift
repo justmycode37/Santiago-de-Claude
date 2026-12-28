@@ -48,7 +48,7 @@ nonisolated struct StepNote: Hashable, Sendable {
 
 /// The time to spare at a change, as its line says it.
 nonisolated struct SpareLine: Hashable, Sendable {
-    var level: ChangeSpare.Level
+    var level: Spare.Level
     var text: String
     var note: String?
 

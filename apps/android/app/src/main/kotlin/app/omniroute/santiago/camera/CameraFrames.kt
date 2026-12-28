@@ -121,6 +121,7 @@ internal class CameraFrames(
     private var signSize = 1280
     private var failed: Any? = null
     private val tracker = VehicleTracker()
+    private var stops: StopReader? = null
     private var vision: VisionModels? = null
     private var colors = IntArray(0)
 
@@ -279,15 +280,21 @@ internal class CameraFrames(
                     if (state.stationSign) null
                     else
                         state.platforms?.let { db ->
-                            StopReader(db, references)
-                                .scan(
-                                    readings,
-                                    state.fix,
-                                    state.pose?.heading,
-                                    freshBoard,
-                                    state.wanted,
-                                    state.still,
-                                )
+                            val reader =
+                                stops?.takeIf { it.platforms === db }
+                                    ?: StopReader(db, references).also {
+                                        stops?.close()
+                                        stops = it
+                                    }
+                            reader.scan(
+                                readings,
+                                image.width.toFloat() / image.height,
+                                state.fix,
+                                state.pose?.heading,
+                                freshBoard,
+                                state.wanted,
+                                state.still,
+                            )
                         }
                 latestSign = SignFrame(at, state.pose, sign, words, tap != null)
                 if (!searching && sign?.evidence == StopEvidence.NEARBY && allowPhotos && !reduced && tap == null) {
@@ -353,8 +360,8 @@ internal class CameraFrames(
         if (at - lastCompare >= 1_800 || lastCompare == 0L) {
             lastCompare = at
             try {
-                val candidates = pool.associateWith(data::lookup)
-                if (candidates.values.none { it.images.isNotEmpty() } || !active(state)) return reading
+                val candidates = pool.associateWith(data::photos)
+                if (candidates.values.all { it.isEmpty() } || !active(state)) return reading
                 val vector = models.photo(image, data.projection)
                 lastPhoto = photoVotes.select(candidates, vector, state.pose?.heading, state.still)
             } catch (_: Exception) {
@@ -384,7 +391,9 @@ internal class CameraFrames(
     private fun release() {
         vision?.close()
         vision = null
-        tracker.reset()
+        tracker.close()
+        stops?.close()
+        stops = null
         colors = IntArray(0)
     }
 

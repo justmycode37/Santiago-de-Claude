@@ -25,7 +25,10 @@ export const saidWith = (r: object | null | undefined): JourneySaid | undefined 
 export const saidOf = (r: object): SaidRide | undefined => ((o) => o?.of.said?.rides[o.n])(OF.get(r));
 /** The change to this ride from the one before. */
 export const saidChange = (r: object): SaidChange | undefined =>
-  ((o) => (o?.n && OF.has(o.rides[o.n - 1]) ? o.of.said?.changes[o.n - 1] : undefined))(OF.get(r));
+  ((o) => {
+    const c = o?.n && OF.has(o.rides[o.n - 1]) ? o.of.said?.changes[o.n - 1] : undefined;
+    return c?.level ? c : undefined; // (none: nothing is known of it yet)
+  })(OF.get(r));
 /** The first ride's delay where it is worth a word in a list, in minutes (less than 0: early), else 0. */
 export const saidLate = (r: object | null | undefined): number => saidWith(r)?.lateMin ?? 0;
 

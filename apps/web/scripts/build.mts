@@ -9,6 +9,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import * as esbuild from 'esbuild';
 import { cached as cachedModel, models } from './models.mts';
+import { rulesWasm } from './rules.mts';
 import { hfFile } from '../src/util.ts';
 import { buildingKey } from '../src/building-tiles.ts';
 import { stillHtml, stillWords } from '../src/shell/still.ts';
@@ -841,15 +842,19 @@ function namedData(release: boolean): { made: Made[]; define: Record<string, str
     made.push(...res.made);
     define[def] = JSON.stringify(res.key);
   };
-  for (const [name, def, from, make] of NAMED_DATA)
+  const addFile = (name: string, def: string, sources: string, read: () => Buffer) =>
     add(
       def,
-      cachedHashed(`file:${name}`, mtimes(from), () => {
-        const content = make ? make(release) : readBin(from[0]),
+      cachedHashed(`file:${name}`, sources, () => {
+        const content = read(),
           file = name.replace(/(\.[a-z]+)$/, `-${sha10(content)}$1`);
         return { key: file, made: [{ file, content }] };
       }),
     );
+  for (const [name, def, from, make] of NAMED_DATA)
+    addFile(name, def, mtimes(from), () => (make ? make(release) : readBin(from[0])));
+  const rules = rulesWasm();
+  addFile('rules.wasm', '__RULES__', String(fs.statSync(rules).mtimeMs), () => fs.readFileSync(rules));
   for (const [dir, def, from, make] of NAMED_DIRS) {
     const files = from();
     add(

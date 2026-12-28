@@ -296,7 +296,7 @@ final class SkiDayStore {
     ) async throws -> Choice? {
         let to = Self.end(v), longest = Double(services.maxWalkMin()) * 60
         guard let r = try await services.plan(start, to, query) else { return nil }
-        let going = r.list.filter { !$0.cancelled && !$0.missedConnection && !$0.isWalkOnly },
+        let going = r.list.filter { $0.canBeMade && !$0.isWalkOnly },
             walkS = r.walk.map { Double($0.durationS) }
         let trips = going.map { SkiDay.Trip(dep: Double($0.dep), arr: Double($0.arr), changes: $0.transfers) }
         guard let best = SkiDay.pick(

@@ -58,6 +58,10 @@ Classic and the short links of that server go with it. Release builds do not rea
 takes it in: trips are then planned on the phone, with the server beside it. Without it the app asks the server everything.
 [How it works](docs/engine.md).
 
+The same library answers the rules all apps share, such as what the AR camera makes of a sign or a vehicle's display
+([docs/ar-matching.md](../../docs/ar-matching.md)). Without it, or on a phone with 32 bits, the camera names nothing it reads.
+The unit tests ask the same Rust code on the computer (`SharedRules.kt` builds it), so they need Rust too.
+
 ## Code and checks
 
 - `app/src/main/kotlin/app/omniroute/santiago/` contains the native screens, map,

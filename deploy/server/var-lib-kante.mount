@@ -1,0 +1,13 @@
+# Everything of the trip server is in one file of a fixed size, so it can never fill the machine's disk (it takes only what
+# is used of it).
+[Unit]
+Description=Trip server's own disk
+
+[Mount]
+What=/var/lib/kante.img
+Where=/var/lib/kante
+Type=ext4
+Options=loop,discard,nodev,nosuid,noatime
+
+[Install]
+WantedBy=multi-user.target

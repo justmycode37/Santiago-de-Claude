@@ -4,6 +4,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
@@ -22,10 +23,14 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -34,6 +39,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
@@ -889,6 +895,129 @@ class BoardUiAndMotionTest {
             assertTrue("Expected in-flight Trip A load to cancel on switch", tripACancelled)
             assertEquals(listOf("trip-b"), loadedIds)
         }
+    }
+
+    /** A board in a sheet at half height, whose clock and answers the test sets. */
+    private inner class ShortBoard(vararg minutesAway: Long) {
+        val startSec = departureSec
+        var nowMs = startSec * 1_000L
+        private val station = Place.newBuilder().setId("st:short-board").setName("Bern").build()
+        var departures = minutesAway.map { departure("trip-$it", startSec + it * 60L) }
+
+        private val source =
+            object : BoardDataSource {
+                override suspend fun departures(request: DeparturesRequest): DeparturesResponse =
+                    DeparturesResponse.newBuilder()
+                        .setStation(station)
+                        .setRealtime(true)
+                        .addQuays(Quay.newBuilder().setId("q7").setLabel("7"))
+                        .addAllDepartures(departures)
+                        .build()
+
+                override suspend fun getTrip(request: TripRequest): Trip = Trip.getDefaultInstance()
+
+                override suspend fun getFormation(request: FormationRequest): Formation = Formation.getDefaultInstance()
+            }
+
+        fun departure(trip: String, depSec: Long): Departure =
+            Departure.newBuilder()
+                .setTripId(trip)
+                .setServiceDate("2027-01-15")
+                .setSeq(1)
+                .setDep(depSec.toInt())
+                .setAimedDep(depSec.toInt())
+                .setLive(true)
+                .setQuayId("q7")
+                .setHeadsign("To $trip")
+                .setLine(icLine)
+                .build()
+
+        fun open() =
+            show(reducedMotion = true) {
+                Box(Modifier.height(330.dp)) {
+                    internalBoardSheet(
+                        dataSource = source,
+                        station = station,
+                        cache = BoardCache(),
+                        networkOnline = MutableStateFlow(true),
+                        clockMs = { nowMs },
+                        onClose = {},
+                        onTrip = {},
+                        onDirections = {},
+                        onStation = {},
+                        onWidget = {},
+                        onFollowVehicle = { _, _, _, _, _ -> },
+                    )
+                }
+            }
+
+        /** The clock goes on, and with it the page's timers. */
+        fun pass(seconds: Long) {
+            repeat(seconds.toInt()) {
+                nowMs += 1_000L
+                ui.mainClock.advanceTimeBy(1_000L)
+            }
+            ui.waitForIdle()
+        }
+
+        fun followButton(trip: String) =
+            ui.onNode(
+                hasContentDescription("To $trip", substring = true) and
+                    SemanticsMatcher("follow button") {
+                        it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("board-follow-") == true
+                    },
+            )
+
+        fun assertWholeFollowButton(trip: String) {
+            val node = followButton(trip).assertIsDisplayed().fetchSemanticsNode()
+            val shown = node.boundsInRoot
+            assertEquals("$trip is cut off: $shown", node.size.height.toFloat(), shown.height, 0.5f)
+        }
+    }
+
+    /**
+     * At five minutes the first departure gets a heading of its own, "Leaves now", above the heading that was first
+     * until then. The list kept that one at its top and so hid the row that leaves next.
+     */
+    @Test
+    fun boardAtItsTopStaysThereWhenTheFirstDepartureComesUnderFiveMinutes() {
+        val board = ShortBoard(5, 8, 11, 14, 17, 20)
+        board.open()
+        ui.onAllNodesWithText("Leaves now").assertCountEquals(0)
+        board.assertWholeFollowButton("trip-5")
+
+        board.pass(2)
+
+        ui.onNodeWithText("Leaves now").assertIsDisplayed()
+        board.assertWholeFollowButton("trip-5")
+    }
+
+    @Test
+    fun boardAtItsTopShowsANoticeThatComesWithARefresh() {
+        val board = ShortBoard(9, 12, 15, 18, 21, 24)
+        board.open()
+
+        board.departures =
+            board.departures.toMutableList().also { it[1] = it[1].toBuilder().setCancelled(true).build() }
+        ui.onNodeWithContentDescription("Refresh").performClick()
+        ui.waitForIdle()
+
+        ui.onNodeWithText("Cancelled (1)").assertIsDisplayed()
+        board.assertWholeFollowButton("trip-9")
+    }
+
+    @Test
+    fun boardScrolledDownKeepsItsPlaceWhenAHeadingComes() {
+        val board = ShortBoard(5, 8, 11, 14, 17, 20, 23, 26)
+        board.open()
+        ui.onNode(hasScrollToNodeAction() and hasAnyDescendant(hasContentDescription("To trip-", substring = true)))
+            .performScrollToNode(hasContentDescription("To trip-17", substring = true))
+        fun top() = board.followButton("trip-17").fetchSemanticsNode().boundsInRoot.top
+        val before = top()
+
+        board.pass(2)
+
+        assertEquals(before, top(), 0.5f)
     }
 
     @Test
