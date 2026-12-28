@@ -41,7 +41,7 @@ internal fun StationPath.timed(
     before: StopCall?,
     after: StopCall?,
     options: PlanOptions,
-    stands: Boolean = false,
+    stands: Boolean = true,
 ): TimedWalk? {
     val unknown = walk.directionsUnavailable
     val start =

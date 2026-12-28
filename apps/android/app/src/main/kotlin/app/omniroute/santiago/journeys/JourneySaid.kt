@@ -16,9 +16,12 @@ import kante.v1.SaidChange
  */
 internal fun Journey.saidChanges(): List<SaidChange> = if (hasSaid()) said.changesList else emptyList()
 
-/** That it can be made as it was planned: with too little time by our own walk it is tight then, not missed. */
+/**
+ * That it can be made as it was planned: with too little time by our own walk it is tight then, not missed. Nor is it
+ * while nothing is said yet.
+ */
 internal val SaidChange?.stands: Boolean
-    get() = this != null && hasSpareS() && !hasMissedOverS()
+    get() = this == null || hasSpareS() && !hasMissedOverS()
 
 /** [said] of it now. */
 internal fun Journey.saying(said: JourneySaid): Journey =

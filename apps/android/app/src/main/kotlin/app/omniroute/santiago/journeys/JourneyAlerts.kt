@@ -1,5 +1,6 @@
 package app.omniroute.santiago.journeys
 
+import app.omniroute.santiago.board.isPlatformChanged
 import app.omniroute.santiago.transfers.directionsUnavailable
 import app.omniroute.santiago.transfers.stationWarning
 import kante.v1.AlertKind
@@ -127,7 +128,7 @@ internal fun Journey.detailAlerts(parts: List<Part>, changes: List<Transfer>, tr
                 AlertKind.ALERT_KIND_PLATFORM_CHANGE ->
                     ride != null &&
                         listOf(ride.from, ride.to).any {
-                            it.plannedLabel.isNotBlank() && it.quay.label != it.plannedLabel
+                            isPlatformChanged(it.quay.label, it.plannedLabel)
                         }
                 else -> false
             }

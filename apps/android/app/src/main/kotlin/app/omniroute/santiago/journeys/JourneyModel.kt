@@ -287,7 +287,8 @@ internal data class Transfer(
      * our own measure. Where one gets there later than is said of it, the engine's own walk has to fit still.
      */
     fun isMissedWith(room: Int, walkS: Int): Boolean {
-        val asPlanned = after.change.stands && gap - room <= maxOf(0, after.change?.spareS ?: 0)
+        val change = after.change
+        val asPlanned = change.stands && (change == null || gap - room <= maxOf(0, change.spareS))
         return room < 0 || walkS > room && !asPlanned
     }
 

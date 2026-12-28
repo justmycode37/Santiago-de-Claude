@@ -110,7 +110,7 @@ const JS: {
   spareOf(st: Step): { s: number; level: string };
   applyLiveTimes(steps: Step[]): void;
 } = await loadMod('journey-steps.ts');
-const N: { changeSpares(c: Conn): { level: string }[] } = await loadMod('journey-notes.ts');
+const N: { spareSaid(r: object): { s: number; level: string } | null } = await loadMod('journey-notes.ts');
 const SC: { renderSheet(): void; connBroken(c: Conn): boolean } = await loadMod('sheet-content.ts');
 const LL: { liveParts(now: number): { kind: string; parts: unknown[]; replan?: boolean } | null } =
   await loadMod('live-line.ts');
@@ -140,6 +140,8 @@ const ride = (id: string, a: Quay, dep: number, b: Quay, arr: number): Leg =>
     },
   });
 const sayIt = await sayer();
+const SAID: { unsay(r: object): void } = await loadMod('said.ts', SRC_URL);
+const SHEET: { quayOf(r: { s: object }, end: 'dep' | 'arr'): { planned: string | null } } = await loadMod('sheet.ts');
 /** The engine's word for its change. `stands`: it can be made as planned. */
 const change = (spareS: number, stands: boolean, stayS = 0) => {
   const level = spareS < 0 && !stands ? ChangeLevel.MISSED : spareS < 120 ? ChangeLevel.TIGHT : ChangeLevel.OK;
@@ -212,7 +214,7 @@ async function journey(roomS = ROOM_S, engineS = ENGINE_S, stayS = 0) {
     return {
       s: Math.round(JS.spareOf(st).s),
       step: JS.spareOf(st).level,
-      note: N.changeSpares(conn)[0].level,
+      note: N.spareSaid(second)?.level,
       row: row
         .querySelectorAll('.jt-flag')
         .map((e) => e.textContent)
@@ -227,7 +229,7 @@ async function journey(roomS = ROOM_S, engineS = ENGINE_S, stayS = 0) {
       replan: !!line?.replan,
     };
   };
-  return { news, says };
+  return { conn, news, says, unsay: () => SAID.unsay(second) };
 }
 type Said = ReturnType<Awaited<ReturnType<typeof journey>>['says']>;
 /** Everyone says the same; Now and the notes have the engine's walk, not the model's: with that one the change just works, and where the traveller is they do not know. */
@@ -297,6 +299,35 @@ await testAsync(
     eq([got.s, got.step, got.broken, got.replan].join(), '-11,missed,true,true');
   },
 );
+await testAsync(
+  'nothing said yet, as just after taking another train: missed only when it has left before',
+  async () => {
+    const j = await journey();
+    j.unsay();
+    let got = j.says();
+    eq([got.s, got.step, got.broken, got.replan].join(), '-11,tight,false,false');
+    j.news(ROOM_S + 60, 0, true);
+    j.unsay();
+    got = j.says();
+    eq([got.step, got.broken].join(), 'missed,true');
+  },
+);
+await testAsync('by the engine’s own walk it is what the engine says', async () => {
+  const j = await journey(),
+    own = (st: { s: number; step: string }) => [st.s, st.step].join();
+  eq(own(j.says({ walkS: ENGINE_S })), '0,tight');
+  sayIt(j.conn, {}, [], [{ level: ChangeLevel.MISSED, spareS: 45, missedOverS: 100 }]);
+  eq(own(j.says({ walkS: ENGINE_S })), '45,missed', 'and not what the times would make of it');
+});
+await testAsync('another platform is what the engine says is one', async () => {
+  const { conn } = await journey(),
+    [, second] = conn.parts.filter((p) => p.type === 'ride') as unknown as JourneyRide[],
+    planned = () => SHEET.quayOf({ s: second }, 'dep').planned;
+  second.from.plannedLabel = 'Gleis 14';
+  eq(planned(), null, 'only written in another way');
+  sayIt(conn, {}, [{}, { board: { movedFrom: '9' } }]);
+  eq(planned(), '9');
+});
 await testAsync(
   'the traveller on another way, four minutes from the platform a minute before the train leaves: missed, heard or not',
   async () => {

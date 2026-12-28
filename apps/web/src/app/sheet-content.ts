@@ -1028,7 +1028,7 @@ function optionRow(conn: Journey, now: number) {
   const secs = ((wf || !first ? t0 : liveMs(first.from, 'dep')!) - now) / 1000,
     aboard = isOnboard(conn);
   const late = saidLate(first),
-    notes = rowNotes(conn, SETTINGS.prefs().extraChangeMin || 0, rowSpares(steps));
+    notes = rowNotes(conn, rowSpares(steps));
   const cancelled = notes.cancelled && !aboard,
     boarding = first && !aboard && !cancelled ? liveMs(first.from, 'dep') : null;
   const boardEl = boarding

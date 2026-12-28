@@ -131,7 +131,8 @@ class PlanLiveTest {
         assertTrue("gone", stands.isMissedWith(-1, 0))
         assertFalse(change(says(0)).isMissedWith(240, 250))
         assertTrue(change(says(0) { setMissedOverS(240) }).isMissedWith(240, 250))
-        assertTrue("nothing said", change(null).isMissedWith(240, 250))
+        assertFalse("nothing said yet", change(null).isMissedWith(200, 250))
+        assertTrue(change(null).isMissedWith(-1, 0))
     }
 
     @Test

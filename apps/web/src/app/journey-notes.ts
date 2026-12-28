@@ -82,25 +82,22 @@ export const AIMED = { arr: 'aimedArr', dep: 'aimedDep' } as const;
 export const hasForecast = (c: StopCall | null | undefined, which: StopTime) =>
   !!c && c[which] != null && c.live && c[AIMED[which]] != null;
 /** The engine holds the change to `next` for one that can be made as planned: with too little time for the walk as we measure it, it is tight, not missed.
- *  `laterS`: so much later than it is said to one gets there, as the phone has seen; then the engine's own walk has to fit still. */
-export const isAsPlanned = (next: JourneyRide, laterS = 0): boolean => {
+ *  `laterS`: so much later than it is said to one gets there, as the phone has seen; then the engine's own walk has to fit still.
+ *  Nothing said yet: missed is then only one that leaves before the other is there (`waitS`). */
+export const isAsPlanned = (next: JourneyRide, waitS: number, laterS = 0): boolean => {
   const c = saidChange(next);
-  return c?.spareS != null && c.missedOverS == null && (laterS <= 0 || laterS <= c.spareS);
+  return !c ? waitS >= 0 : c.spareS != null && c.missedOverS == null && (laterS <= 0 || laterS <= c.spareS);
 };
 /** With too little time such a change is tight, not missed: it is only our own walk that takes longer (JourneyNotes.swift). */
 export const spareLevel = (s: number, asPlanned: boolean): ChangeSpare['level'] =>
   s < 0 && !asPlanned ? 'missed' : s < 120 ? 'tight' : 'ok';
 const LEVEL = { [ChangeLevel.OK]: 'ok', [ChangeLevel.TIGHT]: 'tight', [ChangeLevel.MISSED]: 'missed' } as const;
-/** Its changes as the engine says them. */
-export const changeSpares = (conn: Pick<Journey, 'parts'>, extraMin = 0): ChangeSpare[] =>
-  conn.parts.flatMap((p) => {
-    const c = p.type === 'ride' ? saidChange(p) : undefined;
-    if (c?.spareS == null) return [];
-    const level = LEVEL[c.level as keyof typeof LEVEL] ?? 'ok';
-    return [{ s: c.spareS, level, short: extraMin > 0 && c.spareS < extraMin * 60 }];
-  });
-export function rowNotes(conn: Journey, extraMin = 0, shown?: readonly Pick<ChangeSpare, 'level' | 'short'>[] | null) {
-  const spares = shown || changeSpares(conn, extraMin);
+/** The change to `next` as the engine says it. */
+export function spareSaid(next: JourneyRide): Pick<ChangeSpare, 's' | 'level'> | null {
+  const c = saidChange(next);
+  return c?.spareS == null ? null : { s: c.spareS, level: LEVEL[c.level as keyof typeof LEVEL] ?? 'ok' };
+}
+export function rowNotes(conn: Journey, spares: readonly Pick<ChangeSpare, 'level' | 'short'>[] = []) {
   const flag: 'tight' | 'missed' | null = spares.some((s) => s.level === 'missed')
     ? 'missed'
     : spares.some((s) => s.level === 'tight' || s.short)
