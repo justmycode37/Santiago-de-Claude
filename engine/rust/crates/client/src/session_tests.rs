@@ -284,6 +284,31 @@ fn release(name: &str) -> Vec<u8> {
 }
 
 #[test]
+fn a_cached_plan_never_requests_a_file_or_wakes_the_engine() {
+    let mut closed = App::new(true);
+    assert_eq!(closed.answer("CachedPlan", true).0, "None");
+    assert!(closed.asked.is_empty());
+    let mut a = App::open();
+    a.asked.clear();
+    assert_eq!(a.answer("CachedPlan", true).0, "Plan ");
+    a.w().wants = vec![kante_search::near::ELSEWHERE];
+    assert_eq!(a.answer("CachedPlan", true).0, "None");
+    a.w().wants = vec!["ground/1"];
+    assert_eq!(a.answer("CachedPlan", true).0, "None");
+    let id = a.ask("CachedPlan", true);
+    a.s.cancel(id, a.t);
+    a.run(SLEEP + CHECK);
+    assert_eq!(a.is(), State::Asleep);
+    assert_eq!(a.answer("CachedPlan", true).0, "None");
+    assert!(a.asked.is_empty(), "{:?}", a.asked);
+    assert_eq!(a.is(), State::Asleep);
+    assert_eq!(a.answer("Plan", false).0, "Plan ground/1 live");
+    a.asked.clear();
+    assert_eq!(a.answer("CachedPlan", true).0, "Plan ground/1 live");
+    assert!(a.asked.is_empty());
+}
+
+#[test]
 fn loads_what_a_question_wants() {
     let mut a = App::open();
     assert_eq!(a.asked, ["client/release.json", "client/00000000000000aa/base.bin"]);

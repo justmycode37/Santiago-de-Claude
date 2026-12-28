@@ -33,6 +33,8 @@ const SHORT: i64 = 60_000;
 /// It broke twice within this: closed for `CHECK`.
 const BREAKS: i64 = 10 * 60_000;
 const TRIP: &str = "Plan";
+// Automatic trips to personal places must never fetch even a piece of the map.
+const CACHED_PLAN: &str = "CachedPlan";
 const NEVER: i64 = i64::MIN / 2;
 
 pub enum Fault {
@@ -341,23 +343,29 @@ impl<S: Source> Session<S> {
     /// `id`: of the app, for `Do::Answer` and `cancel`.
     pub fn ask(&mut self, id: u64, method: &str, request: Vec<u8>, alone: bool, now: i64) {
         self.now = now;
-        if self.state == State::Closed {
+        let cached = method == CACHED_PLAN;
+        if cached {
+            if self.state != State::Open {
+                return self.out.push_back(Do::Answer(id, Said::None));
+            }
+        } else if self.state == State::Closed {
             self.again(false, now);
             return self.out.push_back(Do::Answer(id, Said::None));
-        }
-        self.nothing_ahead();
-        if now - self.checked > CHECK {
-            self.check();
-        }
-        self.want_live();
-        if method == TRIP && self.left.as_ref() == Some(&request) {
-            self.left = None;
+        } else {
+            self.nothing_ahead();
+            if now - self.checked > CHECK {
+                self.check();
+            }
+            self.want_live();
+            if method == TRIP && self.left.as_ref() == Some(&request) {
+                self.left = None;
+            }
         }
         self.line.push_back(Question {
             id,
             method: method.into(),
             request,
-            alone,
+            alone: alone || cached,
             ahead: false,
             asked: now,
             rounds: 0,
@@ -808,7 +816,9 @@ impl<S: Source> Session<S> {
         let mut n = 0;
         while n < self.line.len() {
             if !self.is_live_fresh() {
-                self.want_live();
+                if self.line[n].method != CACHED_PLAN {
+                    self.want_live();
+                }
                 let q = &self.line[n];
                 if self.is_live_on_its_way() && !(q.alone && self.now - q.asked >= ALONE) {
                     n += 1;
@@ -873,9 +883,11 @@ impl<S: Source> Session<S> {
             }
         }
         let live = self.live.there;
-        let said = match core.ask(&q.method, &q.request) {
+        let cached = q.method == CACHED_PLAN;
+        let said = match core.ask(if cached { TRIP } else { &q.method }, &q.request) {
             Ok(Answer::Done(data)) => Said::Done { data, live },
             Ok(Answer::Refused(s)) => Said::Refused { code: s.code, message: s.message },
+            Ok(Answer::Wants(_)) if cached => Said::None,
             Ok(Answer::Wants(names)) if names.iter().any(|n| n == kante_search::near::ELSEWHERE) => Said::Servers,
             Ok(Answer::Wants(names)) if q.rounds < ROUNDS && names.iter().all(|n| is_name(n)) => {
                 q.rounds += 1;
