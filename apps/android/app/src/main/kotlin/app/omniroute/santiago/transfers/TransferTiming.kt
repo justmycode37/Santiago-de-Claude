@@ -98,9 +98,16 @@ internal fun StationPath.timed(
     if (walk.durationS < 0 || start > Int.MAX_VALUE - walk.durationS) return null
     val end = start + walk.durationS
     val transfer = original.kind == WalkKind.WALK_KIND_TRANSFER
+    val stay = change?.stayS ?: 0
     val timing =
         if (transfer && departure != null && before != null)
-            measuredChange(change, departure - start, walk.durationS, marginS = options.transferMarginS)
+            measuredChange(
+                change,
+                departure - start - stay,
+                walk.durationS,
+                stayS = stay,
+                marginS = options.transferMarginS,
+            )
         else null
     val spare = timing?.spare ?: departure?.minus(end)
     val result =

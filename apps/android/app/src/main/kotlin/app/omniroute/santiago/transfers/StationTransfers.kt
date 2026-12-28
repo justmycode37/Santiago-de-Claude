@@ -211,7 +211,8 @@ internal class StationTransfers(
                 !original.directionsUnavailable &&
                 (original.dep != start ||
                     original.hasSlackS() &&
-                        original.slackS != dep - start - original.durationS - options.transferMarginS)
+                        original.slackS !=
+                            dep - start - (change?.stayS ?: 0) - original.durationS - options.transferMarginS)
         ) {
             return StationPath(original, warning)
                 .timed(original, before, after, options, change)
