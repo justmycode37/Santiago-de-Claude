@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Moves the points of a station's walking graph that lie a little beside the floors the 3D view draws (stations3d/<key>.solid.js) onto them, so that no way is drawn in the
+// Moves the points of a station's walking graph that lie a little beside the floors the 3D view draws (data/stations3d/<key>.solid.js) onto them, so that no way is drawn in the
 // ground beside a passage. The ways are OpenStreetMap's lines, the floors the cadastral survey's: they are up to three metres apart. The street (level 0) is left alone: there the
 // land is all round. A way that cuts a corner of a passage is led round it. Run it after tools/build_station3d.py and station3d_solid.py.
 // Usage: node tools/station3d_on_floors.mts [--dry] zurich …

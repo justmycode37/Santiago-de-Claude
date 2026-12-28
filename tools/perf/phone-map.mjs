@@ -1,6 +1,6 @@
 // How long the map takes on a phone: opening it (map and satellite), changing to satellite, and drawing a planned route,
 // on a first visit and on later ones. See docs/map-performance.md for what is measured and how.
-//   node tools/perf/phone-map.mjs [--dist dist] [--runs 4] [--net 4g,train,fast] [--view map,satellite] [--route zurich|thun|wankdorf]
+//   node tools/perf/phone-map.mjs [--dist apps/web/dist] [--runs 4] [--net 4g,train,fast] [--view map,satellite] [--route zurich|thun|wankdorf]
 //     [--visits first,again,nextday] [--switch] [--cpu 4] [--json out.json] [--requests] [--shots dir] [--trace dir]
 //   node tools/perf/phone-map.mjs compare a.json b.json
 // The first run of a kind records the servers' answers (REPLAY_DIR) and repeats itself until none is missing. DEBUG=1 names those that were.
@@ -330,7 +330,7 @@ async function main(argv) {
   if (!fs.existsSync(CHROME_EXE)) throw new Error('set CHROME to a Chromium or Chrome');
   const { has, opt } = cli(argv), runs = Number(opt('--runs', 4)), nets = list(opt('--net', '4g')), views = list(opt('--view', 'map,satellite'));
   const route = opt('--route', 'zurich'), visits = list(opt('--visits', 'first,again,nextday')), shots = opt('--shots'), rows = [], sessions = [];
-  const cfg = { dist: path.resolve(opt('--dist', 'dist')), cpu: Number(opt('--cpu', 4)), requests: has('--requests'), shots: shots && path.resolve(shots), trace: opt('--trace') && path.resolve(opt('--trace')) };
+  const cfg = { dist: path.resolve(opt('--dist', 'apps/web/dist')), cpu: Number(opt('--cpu', 4)), requests: has('--requests'), shots: shots && path.resolve(shots), trace: opt('--trace') && path.resolve(opt('--trace')) };
   for (const n of nets) if (!NETS[n]) throw new Error(`--net: ${Object.keys(NETS)}`);
   for (const d of [CACHE, cfg.shots, cfg.trace]) if (d) fs.mkdirSync(d, { recursive: true });
   const jobs = [];

@@ -18,7 +18,7 @@ await runCmd({
   amenities: buildAmenities, places: buildPlaces, enrich: enrichAddresses, compare: compareOfficialVsOsm, "official-vs-osm": compareOfficialVsOsm,
 }, "Usage: node tools/build-osm.mts <amenities|places|enrich|compare> [options]");
 async function buildAmenities(args: string[]) {
-  const { ch, OUT } = chOut(args, "data/ch/osm-amenities.json.gz", "data/amenities.json");
+  const { ch, OUT } = chOut(args, "data/places/ch/osm-amenities.json.gz", "data/places/amenities.json");
   const paid = (t: OsmTags, fee = t.fee?.trim().toLowerCase(), n = t.charge?.match(/\d+(?:[.,]\d+)?/)?.[0]): "free" | "paid" | null =>
     (fee === "no" || fee === "0" ? "free" : fee === "yes" ? "paid" : n == null ? null : +n.replace(",", ".") > 0 ? "paid" : "free");
   for (const [t, want] of [[{ fee: "no", charge: "1 CHF" }, "free"], [{ charge: "0.50 CHF" }, "paid"],
@@ -102,7 +102,7 @@ async function buildAmenities(args: string[]) {
 }
 async function buildPlaces(rawArgs: string[]) {
   const args = [...rawArgs], cacheAt = args.indexOf("--cache"), CACHE = cacheAt >= 0 ? args.splice(cacheAt, 2)[1] : null;
-  const { ch, OUT } = chOut(args, "data/ch/osm-places.json.gz", "data/places.json");
+  const { ch, OUT } = chOut(args, "data/places/ch/osm-places.json.gz", "data/places/places.json");
   const QUERIES = placeStatements(ch), started = Date.now(), box = ch ? CH : BERN, keepAmenity = amenityDeduper();
   const jobs = (ch ? CANTONS : [null]).flatMap((c) => Object.entries(QUERIES).map(([k, statements]) => ({ id: `${c ?? "bern"}-${k}`, canton: c, statements })));
   const els = await osmFetch(jobs, CACHE, true);
@@ -165,7 +165,7 @@ async function buildPlaces(rawArgs: string[]) {
   const chk = (list: { category: string }[], s: string) => { for (const [c, m] of Object.entries(kv(s, " "))) assert(cnt(list, c) >= +m, `only ${cnt(list, c)} ${c}`); };
   chk(kept, "restaurant:8000 cafe:2000 hotel:2000 bakery:1000 hairdresser:2000 school:2000 place_of_worship:3000");
   chk(amenities, "bench:50000 bicycle_parking:8000 recycling:4000 post_box:3000 ev_charging:1000");
-  const bern = readJson<{ items: { category: string }[] }>("data/places.json");
+  const bern = readJson<{ items: { category: string }[] }>("data/places/places.json");
   for (const c of ["restaurant", "cafe", "hairdresser"]) assert(kept.filter((p) => p.category === c && inBox(p, BERN)).length >= cnt(bern.items, c) * 0.8, `${c} count drop`);
   const entries: [string, { category: string }[]][] = [["amenities", amenities], ...groups.map((g): [string, { category: string }[]] => [g, kept.filter((p) => p.group === g)])];
   const sorted = sortObj(entries.map(([g, l]) => [g, { counts: countCat(l), items: l }]));
@@ -174,7 +174,7 @@ async function buildPlaces(rawArgs: string[]) {
 }
 async function enrichAddresses(rawArgs: string[]) {
   const ch = rawArgs.includes("--ch"), rest = rawArgs.filter((a) => a !== "--ch"), FILL_M = 25, CHECK_M = 50, CELL = 50;
-  const FILES = rest.length ? rest : ch ? ["data/ch/osm-amenities.json.gz", "data/ch/official-ch.json", "data/ch/toilets-ch.json"] : ["data/places.json", "data/amenities.json"];
+  const FILES = rest.length ? rest : ch ? ["data/places/ch/osm-amenities.json.gz", "data/places/ch/official-ch.json", "data/places/ch/toilets-ch.json"] : ["data/places/places.json", "data/places/amenities.json"];
   type Doc = { items?: R[]; categories?: Record<string, R[]> };
   const itemsOf = (d: Doc) => d.items ?? Object.values(d.categories!).flat();
   const normStreet = (s: string) => s.normalize("NFC").replace(/\s+\d+\s*[a-z]?$/i, "").toLowerCase()
@@ -239,7 +239,7 @@ async function enrichAddresses(rawArgs: string[]) {
 }
 async function compareOfficialVsOsm(args: string[]) {
   const CACHE = "data/raw/official-vs-osm", REPORT = opt("--report", "", args), UNIQUES = opt("--uniques", "", args);
-  const OFFICIAL_CH = opt("--official", "data/ch/official-ch.json", args), CH_BOX = "45.8,5.95,47.81,10.5";
+  const OFFICIAL_CH = opt("--official", "data/places/ch/official-ch.json", args), CH_BOX = "45.8,5.95,47.81,10.5";
   type Clause = { k: string; op: string; vals: string[]; re: RegExp | null };
   type KindDef = { box: "ch" | "bern"; statements: string[]; test: (t: OsmTags) => boolean; from?: string };
   const clauses = (box: "ch" | "bern", expr: string, from?: string): KindDef => {
@@ -354,7 +354,7 @@ async function compareOfficialVsOsm(args: string[]) {
     row.kinds = [...cats, ...hiddenCats].join("+");
     return cats.size || row.hidden ? [row] : [];
   });
-  const chDoc = readJson<{ generated: string; items: R[] }>(OFFICIAL_CH), bernDoc = readJson<{ generated: string; items: R[] }>("data/official-places.json");
+  const chDoc = readJson<{ generated: string; items: R[] }>(OFFICIAL_CH), bernDoc = readJson<{ generated: string; items: R[] }>("data/places/official-places.json");
   const chRows = measure(chDoc.items, KIND_OF, SHOWN), bernRows = args.includes("--ch-only") ? [] : measure(bernDoc.items, BERN_KIND_OF, null);
   const bySource = groupBy(chDoc.items.filter((o) => KIND_OF[o.category]), (o) => o.source);
   const srcIdx = new Map([...bySource].map(([s, l]) => [s, makeIdx(l as (R & LatLon)[])]));
@@ -367,7 +367,7 @@ async function compareOfficialVsOsm(args: string[]) {
     .split(" ").map((p) => {
       const [a, b = a] = p.split(":"), la = bernDoc.items.filter((o) => o.source === a);
       const idx = makeIdx(chDoc.items.filter((o) => o.source === b) as (R & LatLon)[]), n = la.filter((o) => idx(o as LatLon, 30).length).length;
-      return `- data/official-places.json ${a} (${la.length}) in data/ch/official-ch.json ${b}: ${n} within 30 m`;
+      return `- data/places/official-places.json ${a} (${la.length}) in data/places/ch/official-ch.json ${b}: ${n} within 30 m`;
     });
   const lines = [`official-ch.json of ${chDoc.generated}, official-places.json of ${bernDoc.generated}`];
   const table = (title: string, rows: Row[]) => lines.push(
