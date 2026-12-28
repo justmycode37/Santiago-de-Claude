@@ -82,10 +82,9 @@ final class RowTests: XCTestCase {
 
     /// No row has a symbol column of its own, as wide as at the normal text size whatever the letters are: `rowSymbol()` is there for it.
     func testNoRowHasAFixedSymbolColumn() throws {
-        // (the card on Now, which has its symbol over the words with very large text)
+        // (the cards on Now, which have their symbol over the words with very large text)
         let allowed = [
-            "NowPage.swift: Image(symbol: symbol).font(.system(size: 21)).frame(width: 30).accessibilityHidden(true)",
-            "SavedJourneyCard.swift: Image(systemName: \"bookmark\").font(.system(size: 21)).frame(width: 30).accessibilityHidden(true)"
+            "NowPage.swift: Image(symbol: symbol).font(.system(size: 21)).frame(width: 30).accessibilityHidden(true)"
         ]
         let folder = RepoFiles.root.appendingPathComponent("apps/ios/Santiago"),
             files = try XCTUnwrap(FileManager.default.enumerator(
@@ -130,23 +129,6 @@ final class RowTests: XCTestCase {
         }
     }
 
-    /// An empty search field asks in one word where the whole question would be cut.
-    func testWhatASearchFieldAsksIsNeverCut() throws {
-        let whole: LocalizedStringKey = "Stop, place or address"
-        let long = size(Text(whole)).width, short = size(Text("Search")).width
-        XCTAssertGreaterThan(long, short + 40)
-        XCTAssertEqual(size(FieldPrompt(whole), width: long + 2).width, long, accuracy: 1)
-        XCTAssertEqual(size(FieldPrompt(whole), width: long - 10).width, short, accuracy: 1)
-    }
-
-    /// What the journeys say is as wide as what the search says, one over the other.
-    func testBothNoticesAreOfOneWidth() {
-        let bar = { (isWide: Bool) in JourneyNoticeBar(text: "Gespeichert", isWide: isWide) {} }
-        XCTAssertLessThan(size(bar(false), width: 343).width, 200)
-        XCTAssertEqual(size(bar(true), width: 343).width, 343, accuracy: 1)
-        XCTAssertEqual(size(bar(false), width: 343, .accessibility1).width, 343, accuracy: 1)
-    }
-
     /// "Done" has room beside "…" with the largest letters too; a long name still has its own line over it.
     func testAShortMainButtonStaysBesideTheRoundOnes() {
         let bar = { (title: LocalizedStringKey) in FootBar(title: title, stacks: true) { RoundGlassButton(
@@ -179,6 +161,23 @@ final class RowTests: XCTestCase {
             XCTAssertTrue(isBlock("A\nB\nC"), "\(type)")
             XCTAssertTrue(isBlock("A\nB\nC\nD"), "\(type)")
         }
+    }
+
+    /// What the journeys say is as wide as what the search says, one over the other.
+    func testBothNoticesAreOfOneWidth() {
+        let bar = { (isWide: Bool) in JourneyNoticeBar(text: "Gespeichert", isWide: isWide) {} }
+        XCTAssertLessThan(size(bar(false), width: 343).width, 200)
+        XCTAssertEqual(size(bar(true), width: 343).width, 343, accuracy: 1)
+        XCTAssertEqual(size(bar(false), width: 343, .accessibility1).width, 343, accuracy: 1)
+    }
+
+    /// An empty search field asks in one word where the whole question would be cut.
+    func testWhatASearchFieldAsksIsNeverCut() throws {
+        let whole: LocalizedStringKey = "Stop, place or address"
+        let long = size(Text(whole)).width, short = size(Text("Search")).width
+        XCTAssertGreaterThan(long, short + 40)
+        XCTAssertEqual(size(FieldPrompt(whole), width: long + 2).width, long, accuracy: 1)
+        XCTAssertEqual(size(FieldPrompt(whole), width: long - 10).width, short, accuracy: 1)
     }
 
     /// The labels over a hike's figures are all of one size, as small as the longest of them has to be, and none is cut.
