@@ -11,14 +11,21 @@ nonisolated struct TrackNet: Sendable {
     /// Which lines begin or end at a place.
     private struct End: Sendable { var line: Int32, isLast: Bool }
     private var ends: [UInt64: [End]] = [:]
+    /// The same of the funiculars' lines: no train goes over to them.
+    private var ropes: [UInt64: [End]] = [:]
 
     private static func key(_ p: SIMD3<Int32>) -> UInt64 { UInt64(UInt32(bitPattern: p.x)) << 32 | UInt64(UInt32(bitPattern: p.y)) }
 
     init(_ tracks: RailTracks) {
         self.tracks = tracks
         ends.reserveCapacity(tracks.count)
-        for l in 0..<Int32(tracks.count) where !tracks.kind(of: l).contains(.funicular) {
+        for l in 0..<Int32(tracks.count) {
             let p = tracks.points(of: l)
+            if tracks.kind(of: l).contains(.funicular) {
+                ropes[Self.key(p[p.startIndex]), default: []].append(End(line: l, isLast: false))
+                ropes[Self.key(p[p.endIndex - 1]), default: []].append(End(line: l, isLast: true))
+                continue
+            }
             ends[Self.key(p[p.startIndex]), default: []].append(End(line: l, isLast: false))
             ends[Self.key(p[p.endIndex - 1]), default: []].append(End(line: l, isLast: true))
         }
@@ -138,7 +145,7 @@ nonisolated struct TrackNet: Sendable {
 
     /// The same for a way that is only followed (`match`): without shapes, and what a slip counts for there.
     func after(_ c: Course) -> [(next: Course, cost: Double)] {
-        let own = tracks.points(of: c.line), (end, last) = c.isBack ? (own[own.startIndex], own[own.startIndex + 1]) : (own[own.endIndex - 1], own[own.endIndex - 2]), all = ends[Self.key(end)] ?? []
+        let own = tracks.points(of: c.line), (end, last) = c.isBack ? (own[own.startIndex], own[own.startIndex + 1]) : (own[own.endIndex - 1], own[own.endIndex - 2]), all = (tracks.kind(of: c.line).contains(.funicular) ? ropes : ends)[Self.key(end)] ?? []
         let m = SIMD2(LiveGeo.kx(at: Double(end.y) / 1e6), LiveGeo.mPerDeg) / 1e6
         func way(_ a: SIMD3<Int32>, _ b: SIMD3<Int32>) -> SIMD2<Double> { simd_normalize(SIMD2(Double(b.x &- a.x), Double(b.y &- a.y)) * m) }
         let out = way(last, end), on = all.compactMap { e -> (Course, Double)? in

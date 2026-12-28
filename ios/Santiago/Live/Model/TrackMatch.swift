@@ -12,6 +12,8 @@ nonisolated extension TrackNet {
     private static let none = 5.0, leap = 120.0, leapUnder = 250.0
     /// Metres of a way over which it comes from one line over to another that does not lead on from it; and how far from it at most the lines go that it is led over where it is on none itself.
     private static let soft = 60.0, astray = 60.0
+    /// How much faster or slower than the engine has it a train may be seen to go.
+    private static let hurry = 0.25
 
     /// A line gone through one way.
     struct Course: Hashable, Sendable { var line: Int32, isBack: Bool }
@@ -89,7 +91,7 @@ nonisolated extension TrackNet {
     /// The way on the tracks, measured as it was: each place is as far along as before. nil: none of it is on a track.
     /// - Parameter from: where the way before it ended: it goes on from there, if a track there leads on
     func match(_ way: LiveLine, _ mode: Kante_V1_Mode, from start: CLLocationCoordinate2D? = nil) -> LiveLine? {
-        let isTram = mode == .tram
+        let isTram = mode == .tram, isFunicular = mode == .funicular
         let length = way.lengthKm * 1000
         guard way.points.count > 1, length > 1, length < 500_000 else { return nil }
         let n = max(1, Int((length / (isTram ? Self.look.tram : Self.look.rail)).rounded(.up))), step = length / Double(n)
@@ -112,7 +114,8 @@ nonisolated extension TrackNet {
             let cheapest = last.min { states[$0].cost < states[$1].cost }
             for p in near {
                 let along = simd_dot(p.toward, toward), kind = tracks.kind(of: p.line), isUnder = kind.contains(.under)
-                guard abs(along) > 0.85, !kind.contains(.funicular) else { continue }
+                // (some that the timetable calls funiculars are rack railways, as the Dolderbahn)
+                guard abs(along) > 0.85, isFunicular ? !kind.isDisjoint(with: [.funicular, .rack]) : !kind.contains(.funicular) else { continue }
                 let c = Course(line: p.line, isBack: along < 0), l = measured.line(p.line), from = measured.cum[l.from + p.point], at = from + (measured.cum[l.from + p.point + 1] - from) * p.t, own = c.isBack ? l.length - at : at
                 // (beyond an end of it the way is on the next one)
                 if at <= 0 || at >= l.length, case let e = LiveGeo.xy(places[i], from: place(p)), abs(simd_dot(SIMD2(e.x, e.y), p.toward)) > max(3, p.away * 0.3) { continue }
@@ -176,6 +179,34 @@ nonisolated extension TrackNet {
         return out
     }
 
+    /// Where the survey goes round a corner that the engine cuts off, a few metres of the one stand for many of the other, and a train would go through it in a hurry (1.6 times as fast in the tunnel before Klosters): there it goes
+    /// evenly over 150 m before and after it. Everywhere else each place is as far along as it was.
+    private func even(_ km: inout [Double], _ points: [CLLocationCoordinate2D], _ step: Double) {
+        guard points.count > 2, let first = km.first, let last = km.last, last > first else { return }
+        let own = LiveGeo.cumKm(points), n = max(1, Int(((last - first) * 1000 / step).rounded())), far = max(1, Int((150 / step).rounded()))
+        var k = 1, at: [Double] = []
+        for i in 0...n {
+            let x = first + (last - first) * Double(i) / Double(n)
+            while k < km.count - 1, km[k] < x { k += 1 }
+            at.append(own[k - 1] + (own[k] - own[k - 1]) * min(1, max(0, (x - km[k - 1]) / max(1e-9, km[k] - km[k - 1]))))
+        }
+        var parts: [ClosedRange<Double>] = []
+        for i in 0..<n where abs((at[i + 1] - at[i]) * 1000 / step - 1) > Self.hurry {
+            let a = at[max(0, i - far)], b = at[min(n, i + 1 + far)]
+            if let l = parts.last, l.upperBound >= a { parts[parts.count - 1] = l.lowerBound...b } else { parts.append(a...b) }
+        }
+        for part in parts {
+            // (its ends stay as far along as they are, all between them goes by its length)
+            let ends = [part.lowerBound, part.upperBound].map { s -> Double in
+                let k = max(1, own.firstIndex { $0 >= s } ?? own.count - 1), l = own[k] - own[k - 1]
+                return km[k - 1] + (km[k] - km[k - 1]) * (l > 0 ? min(1, max(0, (s - own[k - 1]) / l)) : 0)
+            }
+            for k in km.indices where own[k] > part.lowerBound && own[k] < part.upperBound {
+                km[k] = ends[0] + (ends[1] - ends[0]) * (own[k] - part.lowerBound) / (part.upperBound - part.lowerBound)
+            }
+        }
+    }
+
     /// What was chosen as one line.
     private func draw(_ way: LiveLine, _ all: [(look: Int, state: State)], _ places: [CLLocationCoordinate2D], _ step: Double, _ measured: Measured) -> LiveLine {
         /// A part of it on one line of tracks, or on none.
@@ -216,6 +247,7 @@ nonisolated extension TrackNet {
             // (its last place, and now and then one: a long straight line has no points of its own)
             if n == all.count - 1 || all[n + 1].state.on == nil || all[n + 1].state.via == nil || i % 10 == 0 { add(measured.place(c, s.at), b) }
         }
+        for r in runs.indices where runs[r].isTrack { even(&runs[r].km, runs[r].points, step) }
         // From one part to the next softly: what is on no track comes over, of two tracks both do.
         for r in runs.indices.dropLast() {
             guard let p = runs[r].points.last, let q = runs[r + 1].points.first else { continue }

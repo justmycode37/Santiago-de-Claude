@@ -19,12 +19,12 @@ nonisolated struct TrackMatchTests {
     }()
 
     /// How far a line is from the nearest track that goes its way, every few metres; where there is none near the engine's own way (abroad) it does not count.
-    private static func off(_ l: LiveLine, _ own: LiveLine, _ tracks: RailTracks, step: Double = 5) -> [(km: Double, off: Double)] {
+    private static func off(_ l: LiveLine, _ own: LiveLine, _ tracks: RailTracks, _ mode: Kante_V1_Mode, step: Double = 5) -> [(km: Double, off: Double)] {
         stride(from: step, to: l.lengthKm * 1000 - step, by: step).compactMap { d in
             let km = d / 1000
             guard let a = l.point(atKm: km - 0.002), let p = l.point(atKm: km), let b = l.point(atKm: km + 0.002), let q = own.point(atKm: km), case let v = LiveGeo.xy(b, from: a), hypot(v.x, v.y) > 0.1 else { return nil }
             let to = SIMD2(v.x, v.y) / hypot(v.x, v.y)
-            func away(_ c: CLLocationCoordinate2D) -> Double? { tracks.places(near: c, room: 45).first { abs(simd_dot($0.toward, to)) > 0.9 && !tracks.kind(of: $0.line).contains(.funicular) }?.away }
+            func away(_ c: CLLocationCoordinate2D) -> Double? { tracks.places(near: c, room: 45).first { abs(simd_dot($0.toward, to)) > 0.9 && (mode == .funicular || !tracks.kind(of: $0.line).contains(.funicular)) }?.away }
             return away(q) == nil ? nil : (km, away(p) ?? 45)
         }
     }
@@ -34,14 +34,38 @@ nonisolated struct TrackMatchTests {
         var before: [Double] = [], after: [Double] = []
         #expect(w.ways.count > 30)
         for (name, mode, own, at) in w.ways {
-            let l = try #require(w.net.match(own, mode), "\(name)"), now = Self.off(l, own, w.tracks), was = Self.off(own, own, w.tracks)
+            let l = try #require(w.net.match(own, mode), "\(name)"), now = Self.off(l, own, w.tracks, mode), was = Self.off(own, own, w.tracks, mode)
             let worst = try #require(now.max { $0.off < $1.off })
             #expect(worst.off < 0.3, "\(name): \(worst.off) m beside the rails, \(worst.km) km on, at \(String(describing: l.point(atKm: worst.km)))")
-            if let at { #expect(was.contains { x in own.point(atKm: x.km).map { LiveGeo.distM($0, at) < 300 } == true && x.off > 1.5 }, "\(name): it was beside them there") }
+            // (beside the track it is on now: another one may be nearer)
+            if let at { #expect(own.points.indices.dropFirst().contains { k in
+                let p = LiveGeo.pointAt(own.points, own.cum, km: (own.cum[k - 1] + own.cum[k]) / 2)
+                return [p, own.points[k]].contains { q in LiveGeo.distM(q, at) < 300 && l.project(q).map { $0.d > 1.5 } == true }
+            }, "\(name): it was beside them there") }
             before += was.map(\.off)
             after += now.map(\.off)
         }
         #expect(before.filter { $0 > 1 }.count > before.count / 50 && after.filter { $0 > 0.05 }.count < after.count / 500, "\(before.filter { $0 > 1 }.count) of \(before.count) looks were over a metre off, \(after.filter { $0 > 0.05 }.count) are over 5 cm")
+    }
+
+    /// A funicular without a loop lies on the survey's track (the Sunnegga's was 5.6 m beside it, that at Neuchâtel's station 8); one with a loop keeps its own side of it.
+    @Test func aFunicularLiesOnItsTrackToo() throws {
+        let w = try #require(Self.world), way = try #require(w.ways.first { $0.name == "FUN Neuchâtel-gare" }).own
+        func laid(_ text: String) throws -> EncodedPath {
+            let p = Polyline.decode(text, precision: Polyline.hopPrecision)
+            var v = VehicleHop(from: p[0], to: p[p.count - 1], dep: 0, arr: 90, nextSeq: 2, mode: .funicular)
+            v.way = HopWayData()
+            v.way?.path = EncodedPath(text, side: .of(.funicular))
+            return try #require(w.net.lay(v).way?.path)
+        }
+        let l = try laid(Polyline.encode(way.points, precision: Polyline.hopPrecision)).line
+        #expect(way.points.contains { l.project($0).map { $0.d > 6 } == true })
+        for (_, off) in Self.off(l, way, w.tracks, .funicular) { #expect(off < 0.3) }
+        let loop = try laid(FunicularTracksTests.up).line, own = TrackSide(passes: true).line(Polyline.decode(FunicularTracksTests.up, precision: Polyline.hopPrecision))
+        #expect(loop.loop != nil && zip(loop.points, own.points).allSatisfy { LiveGeo.distM($0, $1) < 0.001 })
+        // (the line of a journey goes the same way, measured as it was)
+        let points = Polyline.decode(FunicularTracksTests.up, precision: Polyline.hopPrecision), journey = try #require(w.net.lay(points, stops: [(0, points[0]), (points.count - 1, points[points.count - 1])], .funicular))
+        #expect(abs(journey.lengthKm - LiveGeo.lengthKm(points)) < 0.00001 && own.points.count == journey.points.count)
     }
 
     /// No step to the side, no way back, no hurry: each metre of it is a metre of the engine's way, near where that is.
@@ -52,7 +76,7 @@ nonisolated struct TrackMatchTests {
             #expect(abs(l.lengthKm - own.lengthKm) < 0.00001 && zip(l.cum, l.cum.dropFirst()).allSatisfy { $0 < $1 }, "\(name)")
             for d in stride(from: 0.0, to: l.lengthKm - 0.06, by: 0.02) {
                 let a = try #require(l.point(atKm: d)), b = try #require(l.point(atKm: d + 0.02)), c = try #require(l.point(atKm: d + 0.04)), q = try #require(own.point(atKm: d))
-                #expect(abs(LiveGeo.distM(a, b) / 20 - 1) < 0.5 && LiveGeo.distM(a, q) < 60, "\(name) at \(d): \(LiveGeo.distM(a, b)) m, \(LiveGeo.distM(a, q)) m from the engine's")
+                #expect(abs(LiveGeo.distM(a, b) / 20 - 1) < 0.3 && LiveGeo.distM(a, q) < 60, "\(name) at \(d): \(LiveGeo.distM(a, b)) m, \(LiveGeo.distM(a, q)) m from the engine's")
                 if mode == .rail { #expect(LiveGeo.turn(LiveGeo.bearing(a, b), LiveGeo.bearing(b, c)) < 40, "\(name) at \(d)") }
             }
         }
@@ -68,9 +92,30 @@ nonisolated struct TrackMatchTests {
         let l = w.net.lay(v), a = try #require(l.behind?.path?.line.points.last), b = try #require(l.onward?.way.path?.line.points.first), p = try #require(l.point)
         #expect(LiveGeo.distM(a, b) < 0.5 && LiveGeo.distM(a, p) < 0.01)
         #expect(try #require(w.tracks.places(near: p, room: 5).first).away < 0.1)
-        #expect(l.behind == v.behind && l.onward?.way == v.onward?.way, "the same ways for all that tells one from another")
+        #expect(l.behind?.path == v.behind?.path && l.onward?.way.path == v.onward?.way.path, "the same ways for all that tells one from another")
         v.mode = .bus
         #expect(w.net.lay(v).point.map { LiveGeo.distM($0, stop) < 0.001 } == true)
+    }
+
+    /// At the end of its line half of a tram is beyond its way: on the tracks there, round the loop or straight on, not out over the street in the curve it came in.
+    @Test func aTramAtItsLinesEndIsOnTheTracks() throws {
+        let w = try #require(Self.world), bodies = VehicleBodies(paths: HopPaths())
+        var was = 0.0, looks = 0
+        for (name, _, own, _) in w.ways where name.hasPrefix("T ") {
+            for points in [own.points, own.points.reversed()] {
+                var v = VehicleHop(from: points[0], to: points[points.count - 1], dep: 0, arr: 90, nextSeq: 2, way: HopWayData(path: Polyline.encode(points, precision: Polyline.hopPrecision)), mode: .tram)
+                func off(_ v: VehicleHop) throws -> Double {
+                    let body = LiveLine(try #require(bodies.body(v, share: 1, length: 43, before: nil)))
+                    return stride(from: 1.0, to: body.lengthKm * 1000 - 1, by: 2).compactMap { d in body.point(atKm: d / 1000).flatMap { w.tracks.places(near: $0, room: 45).first?.away } }.max() ?? 45
+                }
+                v = w.net.lay(v)
+                #expect(try off(v) < 0.1, "\(name)")
+                looks += 1
+                v.way?.beyond = nil
+                was = max(was, try off(v))
+            }
+        }
+        #expect(looks >= 6 && was > 0.3, "\(was) m beside them without")
     }
 
     // MARK: Made-up tracks

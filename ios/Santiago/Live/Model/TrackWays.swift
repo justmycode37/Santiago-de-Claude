@@ -2,8 +2,8 @@ import CoreLocation
 import Foundation
 
 nonisolated extension TrackNet {
-    /// The modes whose ways are laid on the survey's tracks (a funicular's: `FunicularTracks`).
-    static func lays(_ m: Kante_V1_Mode) -> Bool { switch m { case .rail, .tram, .metro, .rack: true; default: false } }
+    /// The modes whose ways are laid on the survey's tracks (a funicular's where it has no loop; the others have theirs, `FunicularTracks`).
+    static func lays(_ m: Kante_V1_Mode) -> Bool { switch m { case .rail, .tram, .metro, .rack, .funicular: true; default: false } }
 
     /// What runs on rails with its ways on the tracks the map draws (`match`), and a train's also led to those of its platforms: the one it came on, the one it is on and the next, which all go through
     /// the same place of a stop.
@@ -23,8 +23,22 @@ nonisolated extension TrackNet {
         v.behind = on(v.behind, after: nil)
         if !v.standing { v.way = on(v.way, after: v.behind) }
         if let o = v.onward, let w = on(o.way, after: v.standing ? v.behind : v.way) { v.onward!.way = w }
+        // (what stands at an end lies with half its length beyond it: on the tracks there)
+        func reaching(_ w: HopWayData?) -> HopWayData? {
+            guard var w, let own = w.path, case let line = own.line.points, line.count > 1 else { return w }
+            // (a way's name and which of its ends say which track it is)
+            func path(_ end: String, _ line: [CLLocationCoordinate2D]) -> EncodedPath { EncodedPath(end + own.text, side: own.side, laid: LiveLine(line)) }
+            let start = beyond(line.reversed()), end = beyond(line)
+            w.beyond = HopWayData.Beyond(start: path("<", start.line.reversed()), end: path(">", end.line), before: start.ends, after: end.ends)
+            return w
+        }
         if v.mode != .rail {
             if v.standing, v.point != nil, let p = v.behind.flatMap({ $0.end >= 1 ? $0.path?.line.points.last : nil }) ?? v.onward.flatMap({ $0.way.start <= 0 ? $0.way.path?.line.points.first : nil }), LiveGeo.distM(p, v.from) < 60 { v.point = p }
+            if v.mode != .funicular {
+                v.behind = reaching(v.behind)
+                v.way = reaching(v.way)
+                if let w = reaching(v.onward?.way) { v.onward?.way = w }
+            }
             return v
         }
         struct Read { var way: HopWayData, text: String, line: LiveLine, before: Double, after: Double }
@@ -50,14 +64,6 @@ nonisolated extension TrackNet {
         if let w = laid(now, from, to) { out.way = w }
         if let w = laid(next, to, nil) { out.onward?.way = w }
         if v.standing, let from { out.point = place(from.place) }
-        func reaching(_ w: HopWayData?) -> HopWayData? {
-            guard var w, let own = w.path, case let line = own.line.points, line.count > 1 else { return w }
-            // (a way's name and which of its ends say which track it is)
-            func path(_ end: String, _ line: [CLLocationCoordinate2D]) -> EncodedPath { EncodedPath(end + own.text, side: own.side, laid: LiveLine(line)) }
-            let start = beyond(line.reversed()), end = beyond(line)
-            w.beyond = HopWayData.Beyond(start: path("<", start.line.reversed()), end: path(">", end.line), before: start.ends, after: end.ends)
-            return w
-        }
         out.behind = reaching(out.behind)
         out.way = reaching(out.way)
         if let w = reaching(out.onward?.way) { out.onward?.way = w }
@@ -67,7 +73,9 @@ nonisolated extension TrackNet {
     /// The way of a ride through several stops, which are points of it: the same tracks as its train takes, and measured as the way that was given. nil: it stays as it is.
     func lay(_ line: [CLLocationCoordinate2D], stops: [(index: Int, place: CLLocationCoordinate2D)], _ mode: Kante_V1_Mode = .rail) -> LiveLine? {
         guard stops.count > 1, zip(stops, stops.dropFirst()).allSatisfy({ $0.index < $1.index }), stops[0].index >= 0, stops[stops.count - 1].index < line.count else { return nil }
-        let own = LiveLine(line), on = match(own, mode), way = on ?? own
+        let own = LiveLine(line)
+        if mode == .funicular, case let l = FunicularTracks.app.line(line), l.loop != nil, l.lengthKm > 0 { return LiveLine(l.points, cum: l.cum.map { $0 / l.lengthKm * own.lengthKm }) }
+        let on = match(own, mode), way = on ?? own
         guard mode == .rail else { return on }
         // (between two stops, from one place on it to the other)
         let at = stops.map { own.cum[$0.index] }, hops = zip(at, at.dropFirst()).map { way.part($0, $1) }
@@ -75,7 +83,8 @@ nonisolated extension TrackNet {
         guard tracks.contains(where: { $0 != nil }) else { return on }
         var out = LiveLine([], cum: [])
         func add(_ l: LiveLine, _ from: Double) { for (p, km) in zip(l.points, l.cum) where from + km > (out.cum.last ?? -1) { out.points.append(p); out.cum.append(from + km) } }
-        add(way.part(0, at[0]), 0)
+        // (the first stop's own place is the led one's: with the way's there it would begin with a step from track to track)
+        for (p, km) in zip(way.points, way.cum) where km < at[0] { out.points.append(p); out.cum.append(km) }
         for k in hops.indices { add(lay(hops[k], from: tracks[k], to: tracks[k + 1]) ?? hops[k], at[k]) }
         add(way.part(at[at.count - 1], way.lengthKm), at[at.count - 1])
         return out
@@ -91,7 +100,8 @@ nonisolated extension TrackNet {
         fileprivate func path(_ p: EncodedPath, _ mode: Kante_V1_Mode, _ net: TrackNet) -> EncodedPath {
             let key = Key(path: p, mode: mode)
             if let hit = paths[key] { paths[key]!.used = turn; return hit.path }
-            let path = net.match(p.line, mode).map { EncodedPath(p.text, side: p.side, laid: $0) } ?? p
+            // (a funicular with a loop has its own side of it)
+            let line = p.line, path = line.loop != nil ? p : net.match(line, mode).map { EncodedPath(p.text, side: p.side, laid: $0) } ?? p
             paths[key] = (path, turn)
             return path
         }
