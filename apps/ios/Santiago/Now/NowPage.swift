@@ -210,15 +210,11 @@ struct LeaveCard: View {
             let layout = isLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) :
                 AnyLayout(HStackLayout(spacing: 14))
             layout {
-                Image(symbol: symbol).font(.system(size: 21)).frame(width: 30).accessibilityHidden(true)
+                CardSymbol(symbol, isPinned: isLarge && card.target.isPinned)
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         name.font(.title3.weight(.semibold)).lineLimit(isLarge ? 4 : 2)
-                        if card.target
-                            .isPinned
-                        {
-                            Image(systemName: "pin").font(.footnote.weight(.medium)).foregroundStyle(.secondary)
-                        }
+                        if card.target.isPinned, !isLarge { CardPin() }
                     }
                     detail
                 }
@@ -547,5 +543,32 @@ extension ShownLine {
             operator: l.operator,
             to: l.to
         )
+    }
+}
+
+/// What a card on Now is for. With very large text it stands over the words, and the pin beside it: beside the name that one would take a third of its line.
+struct CardSymbol: View {
+    let symbol: String, isPinned: Bool
+
+    init(_ symbol: String, isPinned: Bool) {
+        (self.symbol, self.isPinned) = (symbol, isPinned)
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(symbol: symbol).font(.system(size: 21)).frame(width: 30).accessibilityHidden(true)
+            if isPinned { CardPin().accessibilityHidden(true) }
+        }
+    }
+}
+
+/// The sign of a pinned card. (VoiceOver has the word, in the card's own.)
+struct CardPin: View {
+    @Environment(\.dynamicTypeSize) private var size
+
+    var body: some View {
+        Image(systemName: "pin")
+            .font(size.isAccessibilitySize ? .system(size: 19, weight: .medium) : .footnote.weight(.medium))
+            .foregroundStyle(.secondary)
     }
 }

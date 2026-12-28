@@ -35,7 +35,7 @@ struct FarePrice: View {
                     vertical: true
                 ).padding(.horizontal, 4).padding(.vertical, 2)
             }
-            .buttonStyle(.feltGlass)
+            .floating(isLarge: false)
             .foregroundStyle(shown.isSaved ? AnyShapeStyle(Palette.small) : AnyShapeStyle(.primary))
             .accessibilityHint("Fare options")
             .transition(.opacity)

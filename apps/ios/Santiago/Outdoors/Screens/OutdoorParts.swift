@@ -76,25 +76,32 @@ struct OutdoorFacts: View {
     }
     let facts: [Fact]
     @ScaledMetric(relativeTo: .title3) private var width = 74.0
+    /// How wide all of it is, and the longest label in its full size.
+    @State private var all: CGFloat = 0
+    @State private var longest: CGFloat = 0
     @Environment(\.dynamicTypeSize) private var size
     @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
         // (the figures of a row stay level where one of its labels takes two lines, in the largest text)
+        let isLarge = size.isAccessibilitySize
+        let least = max(
+            width,
+            Self.least(for: facts.map(\.value), at: size),
+            isLarge ? 0 : longest * Self.smallestLabel
+        )
+        let share = isLarge ? 1 : Self.labels(longest: longest, all: all, least: least)
         LazyVGrid(
-            columns: [GridItem(
-                .adaptive(minimum: max(width, Self.least(for: facts.map(\.value), at: size))),
-                spacing: 12,
-                alignment: .bottomLeading
-            )],
+            columns: [GridItem(.adaptive(minimum: least), spacing: Self.gap, alignment: .bottomLeading)],
             alignment: .leading,
             spacing: 12
         ) {
             ForEach(facts) { f in
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(f.label).font(.caption).foregroundStyle(.secondary)
-                        .lineLimit(size.isAccessibilitySize ? nil : 1)
-                        .minimumScaleFactor(size.isAccessibilitySize ? 1 : 0.75)
+                    // (all in one size, as small as the longest has to be; not each as large as it can)
+                    Text(f.label).font(Font.caption.scaled(by: share)).foregroundStyle(.secondary)
+                        .lineLimit(isLarge ? nil : 1)
+                        .minimumScaleFactor(isLarge ? 1 : Self.labelGives)
                     Text(verbatim: f.value).font(.headline).monospacedDigit()
                         .lineLimit(1).minimumScaleFactor(Self.smallest)
                         .redacted(reason: f.isLoading ? .placeholder : [])
@@ -104,6 +111,23 @@ struct OutdoorFacts: View {
             }
         }
         .animation(still ? nil : .default, value: facts.map(\.value))
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { all = $0 }
+        .background {
+            ZStack { ForEach(facts) { Text($0.label).font(.caption).lineLimit(1).fixedSize() } }
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { longest = $0 }
+                .hidden()
+                .accessibilityHidden(true)
+        }
+    }
+
+    static let gap: CGFloat = 12, smallestLabel: CGFloat = 0.75
+    /// And a little smaller than that, where it must: small letters stand further apart, so that a label at 0.8 of its size is wider than 0.8 of it.
+    static let labelGives: CGFloat = 0.9
+    /// How large the labels are, all of them (1: as they are): as the longest has room in its column.
+    static func labels(longest: CGFloat, all: CGFloat, least: CGFloat) -> CGFloat {
+        guard longest > 0, all > 0 else { return 1 }
+        let columns = max(1, ((all + gap) / (least + gap)).rounded(.down))
+        return min(1, max(smallestLabel, ((all + gap) / columns - gap) / longest * 0.99))
     }
 
     /// A figure may get so much smaller, and no more. Its column is made for a little less than that: one that has to be as small as it may is cut.

@@ -386,7 +386,8 @@ struct PlaceRectangle: View {
                         Text(verbatim: r.line.label).fontWeight(.bold).fixedSize()
                         Text(verbatim: OutsideClock.hm(Date(timeIntervalSince1970: r.dep))).monospacedDigit()
                             .fixedSize()
-                        FittedLine(text: place.asOf ?? r.stop, size: 13).foregroundStyle(ink.quiet).privacySensitive()
+                        FittedLine(text: place.asOf ?? r.stop, size: 13, grows: false).foregroundStyle(ink.quiet)
+                            .privacySensitive()
                     }
                     .font(.system(size: 13))
                 }

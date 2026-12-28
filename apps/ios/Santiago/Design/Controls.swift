@@ -44,7 +44,27 @@ struct RoundGlassLabel: View {
             .contentTransition(still ? .opacity : .symbolEffect(.replace))
             .frame(width: RoundGlassButton.size, height: RoundGlassButton.size)
             .contentShape(Circle())
+            .contrastEdge(Circle())
             .glassEffect(.regular.interactive(), in: .circle)
+    }
+}
+
+extension View {
+    /// The outline of a glass button with Increase Contrast on: on a ground of its own colour the glass has no edge anybody could see.
+    /// Before `glassEffect`: a `GlassEffectContainer` draws its glass over what comes after.
+    func contrastEdge(_ shape: some InsettableShape) -> some View {
+        modifier(ContrastEdge(shape: shape))
+    }
+}
+
+private struct ContrastEdge<S: InsettableShape>: ViewModifier {
+    let shape: S
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    func body(content: Content) -> some View {
+        content.overlay {
+            if contrast == .increased { shape.strokeBorder(Palette.line, lineWidth: 1).allowsHitTesting(false) }
+        }
     }
 }
 
@@ -94,8 +114,30 @@ extension PrimitiveButtonStyle where Self == ChipStyle {
 extension View {
     /// The one filled button of a screen (Start, Directions, Continue): a large glass capsule in the accent.
     func mainButton() -> some View {
-        buttonStyle(.feltProminent).buttonBorderShape(.capsule).controlSize(.large).tint(Palette.accent)
-            .foregroundStyle(Palette.onAccent)
+        modifier(MainButton())
+    }
+}
+
+/// A capsule for one or two lines. Around three and more its ends would run into the words: a rounded rectangle.
+struct MainButton: ViewModifier {
+    @ScaledMetric(relativeTo: .body) private var line = 22.0
+    @State private var isBlock = false
+
+    func body(content: Content) -> some View {
+        content
+            .buttonStyle(.feltProminent).buttonBorderShape(isBlock ? .roundedRectangle(radius: Self.radius) : .capsule)
+            .controlSize(.large)
+            .tint(Palette.accent).foregroundStyle(Palette.onAccent)
+            .onGeometryChange(for: Bool.self) { [line] in
+                Self.isBlock(height: $0.size.height, line: line)
+            } action: { isBlock = $0 }
+    }
+
+    static let radius: CGFloat = 28
+    /// Over and under the words of a large button, together.
+    private static let room: CGFloat = 28
+    static func isBlock(height: CGFloat, line: CGFloat) -> Bool {
+        height > room + line * 2.6
     }
 }
 
@@ -104,7 +146,7 @@ struct FootBar<Others: View>: View {
     var title: LocalizedStringKey?
     /// For VoiceOver, where the title alone does not say what the button does.
     var spoken: LocalizedStringKey?
-    /// With very large text the filled button has a line of its own, over the round ones.
+    /// With very large text the filled button has a line of its own, over the round ones, where its words need more than one beside them.
     var stacks = false
     var isBusy = false
     var action: () -> Void = {}
@@ -112,26 +154,39 @@ struct FootBar<Others: View>: View {
     @Environment(\.dynamicTypeSize) private var size
 
     var body: some View {
-        let isTall = stacks && title != nil && size >= .xxxLarge
-        let layout = isTall ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
         GlassEffectContainer(spacing: 10) {
-            layout {
-                if let title {
-                    Button(action: action) {
-                        Text(title).fontWeight(.semibold).multilineTextAlignment(.center)
-                            .lineLimit(size.isAccessibilitySize ? 4 : 2).minimumScaleFactor(0.6)
-                            .frame(maxWidth: .infinity)
+            if stacks, title != nil, size >= .xxxLarge {
+                ViewThatFits(in: .horizontal) {
+                    beside
+                    VStack(spacing: 10) {
+                        main
+                        HStack(spacing: 10) { others }
                     }
-                    .mainButton()
-                    .disabled(isBusy)
-                    .accessibilityLabel(Text(spoken ?? title))
                 }
-                if isTall { HStack(spacing: 10) { others } } else { others }
-            }
+            } else { beside }
         }
         .frame(maxWidth: .infinity)
         .padding(.horizontal, 20)
         .padding(.vertical, 8)
+    }
+
+    private var beside: some View {
+        HStack(spacing: 10) {
+            main
+            others
+        }
+    }
+
+    @ViewBuilder private var main: some View {
+        if let title {
+            Button(action: action) {
+                Text(title).fontWeight(.semibold).multilineTextAlignment(.center)
+                    .lineLimit(size.isAccessibilitySize ? 4 : 2).minimumScaleFactor(0.6).frame(maxWidth: .infinity)
+            }
+            .mainButton()
+            .disabled(isBusy)
+            .accessibilityLabel(Text(spoken ?? title))
+        }
     }
 }
 

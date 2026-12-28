@@ -73,24 +73,30 @@ private struct SearchStrip: View {
     }
 
     private var field: some View {
-        TextField(
-            text: Binding(get: { search.query }, set: { search.setQuery($0) }),
-            prompt: Text(search.assigning?.searchPrompt ?? "Stop, place or address")
-        ) { EmptyView() }
-            // (said here: the field does not pass its label on)
-            .accessibilityLabel(search.assigning
-                .map { Text($0.searchPrompt) } ?? Text("Destination: search places, food, shops and addresses"))
-            .font(.title3)
-            .tint(Palette.accent)
-            .focused($isTyping)
-            .submitLabel(.search)
-            .textInputAutocapitalization(.never)
-            .autocorrectionDisabled()
-            .onSubmit { search.submitTyped() }
-            .frame(minHeight: 54)
-            .dynamicTypeSize(...DynamicTypeSize
-                .accessibility2) // (larger, half a word would fill it; the results over it grow on)
-            .onAppear { isTyping = true }
+        TextField(text: Binding(get: { search.query }, set: { search.setQuery($0) }), prompt: Text(verbatim: "")) {
+            EmptyView()
+        }
+        .writesFromItsStart()
+        .background(alignment: .leading) {
+            if search.query.isEmpty {
+                FieldPrompt(search.assigning?.searchPrompt ?? "Stop, place or address")
+                    .foregroundStyle(Color(uiColor: .placeholderText))
+            }
+        }
+        // (said here: the field does not pass its label on)
+        .accessibilityLabel(search.assigning
+            .map { Text($0.searchPrompt) } ?? Text("Destination: search places, food, shops and addresses"))
+        .font(.title3)
+        .tint(Palette.accent)
+        .focused($isTyping)
+        .submitLabel(.search)
+        .textInputAutocapitalization(.never)
+        .autocorrectionDisabled()
+        .onSubmit { search.submitTyped() }
+        .frame(minHeight: 54)
+        .dynamicTypeSize(...DynamicTypeSize
+            .accessibility2) // (larger, half a word would fill it; the results over it grow on)
+        .onAppear { isTyping = true }
     }
 
     private func end(_ symbol: String, _ label: LocalizedStringKey, action: @escaping () -> Void) -> some View {
