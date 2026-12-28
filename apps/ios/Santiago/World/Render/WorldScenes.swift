@@ -180,8 +180,8 @@
                 if let bus = SlipRide(nearest: place, before: before) { app.map.add(VehicleLayer(source: bus)) }
                 await show(app, at)
             },
-            // Many places in one start of the app, for pictures from outside: `world-tour:20;46.45258,6.89738,19,58,130,75;47.5566,7.6147,18.2,52,0,,dark`. After so many seconds at a place its number is in the
-            // file `tour` in the app's temporary folder, and once that is taken away it goes on to the next one. A sixth number as in `world-bus`, `dark` as the last word.
+            // Many places in one start of the app, for pictures from outside: `world-tour:20;46.45258,6.89738,19,58,130,75;47.5566,7.6147,18.2,52,0,,dark`. Once all of a place is there, or after so many seconds, its number is in the
+            // file `tour` in the app's temporary folder, and once that is taken away it goes on to the next one. A sixth number as in `world-bus`, `live` for the vehicles, `dark` as the last word.
             "world-tour": { app, at in await tour(app, at) },
             "world-traffic-meter": { app, at in await trafficMeter(app, at) },
             // Every cableway within 5 km of there has two cabins on its way, one up and one down, which stand still 35 % along it: `world-cabins:46.77,8.42,15,65,180,Titlis` (last: who runs them, for the right cabins, `_` for a space).
@@ -462,8 +462,15 @@
                     app.map.add(VehicleLayer(source: bus))
                     hasBus = true
                 }
-                await show(app, place)
-                try? await Task.sleep(for: .seconds(seconds))
+                await show(app, place, isLive: words.contains("live"))
+                try? await Task.sleep(for: .seconds(4))
+                // (whole for two seconds on end)
+                let began = CACurrentMediaTime()
+                var calm = 0
+                while calm < 10, CACurrentMediaTime() - began < seconds - 4 {
+                    calm = renderer(app)?.isWhole == true ? calm + 1 : 0
+                    try? await Task.sleep(for: .milliseconds(200))
+                }
                 try? Data("\(n)".utf8).write(to: file)
                 while FileManager.default
                     .fileExists(atPath: file.path) { try? await Task.sleep(for: .milliseconds(200)) }
