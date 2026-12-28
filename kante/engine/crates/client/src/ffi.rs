@@ -106,9 +106,38 @@ pub unsafe extern "C" fn kante_live(h: *mut Handle, data: *const u8, len: usize,
 /// # Safety
 /// See `kante_free`.
 #[no_mangle]
-pub unsafe extern "C" fn kante_give_up(h: *mut Handle) { unsafe { &mut *h }.engine.give_up(); }
+pub unsafe extern "C" fn kante_give_up(h: *mut Handle) { let _ = catch_unwind(AssertUnwindSafe(|| unsafe { &mut *h }.engine.give_up())); }
 
 /// # Safety
 /// `r` is what one of these returned, freed once.
 #[no_mangle]
 pub unsafe extern "C" fn kante_reply_free(r: Reply) { drop(unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(r.data, r.len)) }); }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn said(r: Reply) -> (i32, String) {
+        let text = String::from_utf8(unsafe { bytes(r.data, r.len) }.to_vec()).unwrap();
+        let kind = r.kind;
+        unsafe { kante_reply_free(r) };
+        (kind, text)
+    }
+
+    #[test]
+    fn a_damaged_file_gives_no_engine() {
+        let mut out = std::ptr::dangling_mut::<Handle>();
+        let (kind, why) = said(unsafe { kante_new(b"nothing".as_ptr(), 7, 1, &mut out) });
+        assert!(kind == Kind::Failed as i32 && !why.is_empty() && out.is_null());
+        let (kind, _) = said(unsafe { kante_new(std::ptr::null(), 0, 1, &mut out) });
+        assert!(kind == Kind::Failed as i32 && out.is_null());
+        unsafe { kante_free(out) };
+    }
+
+    #[test]
+    fn a_panic_does_not_leave_the_library() {
+        assert_eq!(said(whole(|| panic!("a test's own"))), (Kind::Broken as i32, String::new()));
+        assert_eq!(said(whole(|| failed(anyhow::anyhow!("why")))), (Kind::Failed as i32, "why".into()));
+        assert_eq!(said(reply(Kind::Wants, 0, b"a\nb".to_vec())), (Kind::Wants as i32, "a\nb".into()));
+    }
+}

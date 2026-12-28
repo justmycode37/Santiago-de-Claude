@@ -595,21 +595,10 @@ internal fun internalTripSheet(
                                         color = palette.card,
                                         border = BorderStroke(1.dp, palette.line),
                                     ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                        ) {
-                                            Text(
-                                                text = tr("Expected crowding"),
-                                                fontSize = 12.sp,
-                                                lineHeight = 16.sp,
-                                                color = palette.ink2,
-                                                // the meter's own description starts with this heading
-                                                modifier = Modifier.clearAndSetSemantics {},
-                                            )
-                                            OccupancyMeter(occupancy = selectedOccupancy)
-                                        }
+                                        CrowdingForecast(
+                                            selectedOccupancy,
+                                            Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                        )
                                     }
                                 }
                             }

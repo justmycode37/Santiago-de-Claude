@@ -183,6 +183,13 @@ await testAsync('the server has its full time once the browser has no answer', (
   await pass(1);
   eq(out[0], 'Canceled');
 }));
+await testAsync('a server that hangs is not waited for long where the browser only lacks live data', () => stillTime(async (pass) => {
+  const { st, client, took } = both((m) => (m.alone ? { ...done(m), live: false } : { noLive: true, live: false })), out: string[] = [];
+  st.server = 'hangs';
+  void code(client.departures({ at: { case: 'station', value: 'st:1' } })).then((c) => out.push(c));
+  await pass(3600);
+  deepEq([out, took(), st.alone], [['answered'], ['Departures', 'Departures,Departures alone'], 1]);
+}));
 await testAsync('only being slower while it works counts against the browser', () => stillTime(async (pass) => {
   const { client, took } = both(() => ({})), ask = () => client.departures({ at: { case: 'station', value: 'st:1' } });
   for (let i = 0; i < 4; i++) await ask();
@@ -206,11 +213,14 @@ await testAsync('when the browser gives up, what it was asked goes to the server
   assert(!local.ready());
 });
 await testAsync('GetMeta without the server: the last one, less what only the server does', async () => {
-  const { st, client } = both(done);
+  const { st, client, local } = both(done);
   eq(await code(client.getMeta({})), 'answered');
   st.server = 'gone';
   const m = await client.getMeta({});
-  deepEq([m.features, m.validFrom], [['via', 'choose'], '2026-12-13']);
+  deepEq([m.features, m.validFrom, local.metaKept()], [['via', 'choose'], '2026-12-13', true]);
+  st.server = 'up';
+  await client.getMeta({});
+  assert(!local.metaKept());
 });
 await testAsync('what only the server knows fails without it', async () => {
   const { st, client } = both(done);

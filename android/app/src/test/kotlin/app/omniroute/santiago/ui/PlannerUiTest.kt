@@ -764,7 +764,7 @@ class PlannerUiTest {
     @Test fun departureBoardToTripAndBackKeepsTheBoard() {
         ui.runOnIdle { model.show(bern) }
         awaitText("Wabern")
-        ui.onNodeWithText("Wankdorf Bahnhof", useUnmergedTree = true).assertExists()
+        awaitText("Wankdorf Bahnhof")
         ui.onNodeWithText("Live times").assertExists()
         ui.onNodeWithText("Timetable only").assertDoesNotExist()
         screenshot("board")

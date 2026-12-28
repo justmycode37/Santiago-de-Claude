@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.single
 import kotlinx.coroutines.withTimeoutOrNull
+import app.omniroute.santiago.BuildConfig
 import app.omniroute.santiago.network.SharedHttp
 import okhttp3.Call
 import okhttp3.Callback
@@ -24,10 +25,11 @@ import okhttp3.Request
 import okhttp3.Response
 import kotlin.math.abs
 
-private const val PRODUCTION_ENGINE = "https://kante.omniroute.app"
+/** The hosted engine; in "Santiago Test" the one its build was given (build.gradle, the build type `own`). */
+internal const val ENGINE = BuildConfig.ENGINE
 
 internal fun usesEngineClock(baseUrl: String, customHttp: Boolean): Boolean =
-    !customHttp && baseUrl.trimEnd('/') == PRODUCTION_ENGINE
+    !customHttp && baseUrl.trimEnd('/') == ENGINE
 
 /**
  * Native client for kante/proto/kante/v1/engine.proto. The public endpoint speaks binary
@@ -35,7 +37,7 @@ internal fun usesEngineClock(baseUrl: String, customHttp: Boolean): Boolean =
  * cache responses. The engine address is app configuration, never a value from a shared link.
  */
 class KanteClient(
-    baseUrl: String = PRODUCTION_ENGINE,
+    baseUrl: String = ENGINE,
     http: OkHttpClient? = null,
 ) {
     // A custom URL, trust configuration or interceptor must never set the shared transit clock.

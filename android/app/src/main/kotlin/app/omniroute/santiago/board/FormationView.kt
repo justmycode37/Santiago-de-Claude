@@ -290,21 +290,7 @@ internal fun TrainFormationCard(
 
             // Occupancy forecast row (whole-train per class from this stop, mirrors .kj .crowd-forecast)
             if (hasOccupancy && occupancy != null) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        text = tr("Expected crowding"),
-                        fontSize = 12.sp,
-                        lineHeight = 16.sp,
-                        color = palette.ink2,
-                        // the meter's own description starts with this heading
-                        modifier = Modifier.clearAndSetSemantics {},
-                    )
-                    OccupancyMeter(occupancy = occupancy, compact = false)
-                }
+                CrowdingForecast(occupancy)
             } else if (crowdFailed || (crowdLoading && !isLoading)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
