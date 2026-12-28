@@ -263,6 +263,24 @@ await testAsync('the server has its full time once the browser has no answer', (
     eq(out[0], 'Canceled');
   }),
 );
+await testAsync('nor is it cut short when the browser was at work all that time, for nothing', () =>
+  stillTime(async (pass) => {
+    let id = 0;
+    const { st, client, say } = both((m) => ((id = m.id), null)),
+      out: string[] = [];
+    st.server = 'hangs';
+    const ctl = new AbortController();
+    void code(client.reverse({}, { signal: ctl.signal })).then((c) => out.push(c));
+    await pass(300);
+    await pass(1300);
+    say({ type: 'answer', id, live: true, elsewhere: true });
+    await pass(500);
+    deepEq(out, []);
+    ctl.abort();
+    await pass(1);
+    eq(out[0], 'Canceled');
+  }),
+);
 await testAsync('a server that hangs is not waited for long where the browser only lacks live data', () =>
   stillTime(async (pass) => {
     const { st, client, took } = both((m) => (m.alone ? { ...done(m), live: false } : { noLive: true, live: false })),

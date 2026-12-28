@@ -249,14 +249,14 @@ function withLocal(
         // While the browser could answer instead, the server is not waited for as long.
         const late = new AbortController(),
           giveUp = () => late.abort(stop?.reason),
+          // (what the browser is still at may be no answer)
+          tooLate = async () => {
+            if (!asked || (!(await asked.catch(() => null)) && isSpare)) giveUp();
+          },
           timer =
             ready && asked !== null && (here || (thereMs && meta))
-              ? setTimeout(giveUp, serverMs(method.name, full))
+              ? setTimeout(tooLate, serverMs(method.name, full))
               : undefined;
-        asked?.then(
-          (a) => a || isSpare || clearTimeout(timer),
-          () => {},
-        );
         if (stop?.aborted) giveUp();
         stop?.addEventListener('abort', giveUp, { once: true });
         try {
