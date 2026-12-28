@@ -44,4 +44,14 @@ makes `KanteEngine/KanteEngine.xcframework` (not in git; needs [Rust](https://ru
 - The timetable is loaded once for each release (14 MB), a new trip takes 3 to 4 MB of map. In Low Data Mode nothing is loaded, unless it is there already.
 - It gets ready for a trip from where you are (not on a ride) and to the first place a search finds.
 
+The whole app, measured with the scene `engine-bench` (ten trips across the country) as a debug build in the simulator, which does not count what
+the map takes for its graphics; not yet on a phone:
+
+| | Before | Now |
+| --- | --- | --- |
+| without the engine | 235 MB | 235 MB |
+| engine opened | 346 MB | 310 MB |
+| at most | 578 MB | 473 MB |
+| in a pause | 507 MB | 415 MB |
+
 `-santiago.engine server` as a launch argument switches it off. The tests of the app run without it; `LocalEngineTests` has a library and a server of its own.
