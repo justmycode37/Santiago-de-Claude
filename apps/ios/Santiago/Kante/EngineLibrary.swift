@@ -182,9 +182,15 @@ extension LocalEngine {
                 },
                 hasRoom: { EngineRoom.isFree },
                 hasStorage: {
-                    let free = try? URL.cachesDirectory.resourceValues(forKeys: [.volumeAvailableCapacityKey])
-                        .volumeAvailableCapacity
-                    return Int64(free ?? .max) >= EngineRoom.storageBytes
+                    // (with what iOS would clear for it; where it does not say that, what is free at once)
+                    let there = try? URL.cachesDirectory.resourceValues(forKeys: [
+                        .volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey,
+                    ])
+                    guard let there else { return true }
+                    return max(
+                        there.volumeAvailableCapacityForImportantUsage ?? 0,
+                        Int64(there.volumeAvailableCapacity ?? 0)
+                    ) >= EngineRoom.storageBytes
                 },
                 log: { log.info("\($0)") }
             ))
