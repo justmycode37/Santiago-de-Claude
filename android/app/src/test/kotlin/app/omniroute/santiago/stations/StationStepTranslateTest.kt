@@ -1,5 +1,7 @@
 package app.omniroute.santiago.stations
 
+import app.omniroute.santiago.i18n.instructionTranslation
+import app.omniroute.santiago.transfers.PLATFORM_CHANGED
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -26,6 +28,14 @@ class StationStepTranslateTest {
         assertEquals("Proseguire dritto per 20 m lungo il binario 41/42", t("Keep straight on for 20 m along platform 41/42", "it"))
         assertEquals("70 m durch Ebene −3 gehen", t("Walk 70 m through level −3", "de-CH"))
         assertEquals("Marcher 40 m à travers la terrasse de l'université", t("Walk 40 m across the University terrace", "fr"))
+    }
+
+    /** "Gleis changed. Check the station signs …": the whole sentence is in the dictionary. */
+    @Test fun aSentenceThatStartsWithPlatformIsNoPlatform() {
+        for (lang in listOf("de", "fr", "it")) {
+            assertNull(t(PLATFORM_CHANGED, lang))
+            assertNull(instructionTranslation(PLATFORM_CHANGED, lang))
+        }
     }
 
     @Test fun unknownGenericPlaceFallsBack() {
