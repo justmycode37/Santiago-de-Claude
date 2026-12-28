@@ -6,7 +6,7 @@
 
 use crate::{Query, Router, Via, MAX_RIDES, MAX_VIA};
 use kante_core::time::Secs;
-use kante_core::{Footpaths, LiveView, StopIdx, Timetable, TripIdx};
+use kante_core::{Footpaths, LiveView, PatternIdx, StopIdx, Timetable, TripIdx};
 use rayon::prelude::*;
 use std::borrow::Cow;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -118,6 +118,37 @@ impl Graph {
     fn nodes(&self) -> usize {
         self.csr.off.len() - 1
     }
+
+    /// Modes only restrict boarding. Trace incoming continuations through any number
+    /// of patterns, ignoring calendars and times to err on the safe side.
+    pub(crate) fn can_arrive(&self, tt: &Timetable, egress: &[(StopIdx, Secs)], modes: u16) -> bool {
+        let allowed = |p: PatternIdx| tt.lines[tt.patterns[p as usize].line as usize].mode.bit() & modes != 0;
+        let mut incoming = Vec::new();
+        for &(s, _) in egress {
+            let Some(stop) = tt.stops.get(s as usize) else { continue };
+            // A quick positive answer. Check the patterns themselves before ruling a stop out.
+            if stop.modes & modes != 0 {
+                return true;
+            }
+            for &(p, _) in tt.stop_patterns(s) {
+                if allowed(p) {
+                    return true;
+                }
+                self.conts.for_each(p, |a, ()| incoming.push(a));
+            }
+        }
+        let mut seen = rustc_hash::FxHashSet::default();
+        while let Some(p) = incoming.pop() {
+            if allowed(p) {
+                return true;
+            }
+            if seen.insert(p) {
+                self.conts.for_each(p, |a, ()| incoming.push(a));
+            }
+        }
+        false
+    }
+
     pub(crate) fn prepare(&self, fp: &Footpaths) {
         if fp.off.len() == self.st.len() + 1 {
             Walks::get(self, fp);

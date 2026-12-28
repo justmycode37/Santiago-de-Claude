@@ -48,7 +48,7 @@ own() {
 
 # step <minutes> <name> command …: false when it failed, 9 when it was stopped (why: in $why)
 step() {
-  local most=$(($1 * 60)) name=$2 start=$SECONDS pid new seen="" since=$SECONDS big all ok
+  local most=$(($1 * 60)) name=$2 start=$SECONDS pid new seen="" since=$SECONDS report=$SECONDS big all ok latest
   shift 2
   why=
   say "$name begins"
@@ -58,8 +58,13 @@ step() {
   set +m
   while kill -0 $pid 2>/dev/null; do
     sleep 10
-    new=$(stat -f '%m %z' "$logs/$name.log" "$logic/test.log" "$dd"/parts/*.log 2>/dev/null)
+    new=$(stat -f '%m %z' "$logs/$name.log" "$logic/test.log" "$logic/test.log.others" "$dd"/parts/*.log 2>/dev/null)
     if [ "$new" != "$seen" ]; then seen=$new since=$SECONDS; fi
+    if ((SECONDS - report >= 60)); then
+      report=$SECONDS
+      latest=$(ls -t "$logs/$name.log" "$logic/test.log" "$logic/test.log.others" "$dd"/parts/*.log 2>/dev/null | head -1)
+      say "$name $((SECONDS - start)) s: ${latest##*/}, no change for $((SECONDS - since)) s, $(room) GB free"
+    fi
     big=$(top -l 1 -o mem -n 8 -stats pid,mem,command | own=" $(own $pid) " awk '
       ($2 ~ /G/ ? $2 * 1024 : $2 ~ /M/ ? $2 + 0 : 0) >= 6144 && index(ENVIRON["own"], " " $1 " ") { print $2, $3, "(" $1 ")"; exit }')
     if [ $((SECONDS - since)) -ge 600 ]; then
@@ -90,7 +95,7 @@ step() {
     return 9
   }
   grep -aE '^(FAILED|SHAKY|PART .* STOPPED|NOT TESTED|error:|✘|THE BUILD FAILED)|error:|Test Case .*failed|Test run with|Executed [0-9]+ test|^[A-Za-z]+: [0-9]+ passed' "$logs/$name.log" | sed 's/^/  /' | head -80 >>"$result"
-  say "$name $([ $ok = 0 ] && echo passed || echo failed) after $(((SECONDS - start) / 60)) min"
+  say "$name $([ $ok = 0 ] && echo passed || echo failed) after $((SECONDS - start)) s"
   return $ok
 }
 say() { echo "$(date +%H:%M) $*" >>"$result"; }
@@ -98,14 +103,15 @@ room() { df -g "$home" | tail -1 | awk '{ print $4 }'; }
 
 # Before a merge: the logic on the Mac itself while the app is built, then the app in the simulator. (The logic's build goes first: one at a time.)
 quick() {
-  local logic ok
+  local logic_pid ok
   "$code/apps/ios/scripts/test-logic.sh" >"$logs/logic.log" 2>&1 &
-  logic=$!
-  sleep 15
+  logic_pid=$!
+  # The first Swift build writes here after taking the build lock. Rust setup can take longer than the build itself.
+  while [ ! -s "$logic/test.log" ] && kill -0 "$logic_pid" 2>/dev/null; do sleep 1; done
   # (a test that taps through the app and was changed is run too)
-  SANTIAGO_AFTER=$logic "$code/apps/ios/scripts/dev.sh" test-all quick $(git -C "$code" diff --name-only "origin/main...$sha" -- apps/ios/SantiagoUITests | xargs -n1 basename)
+  SANTIAGO_AFTER=$logic_pid "$code/apps/ios/scripts/dev.sh" test-all quick $(git -C "$code" diff --name-only "origin/main...$sha" -- apps/ios/SantiagoUITests | xargs -n1 basename)
   ok=$?
-  wait $logic || ok=1
+  wait "$logic_pid" || ok=1
   cat "$logs/logic.log"
   return $ok
 }
@@ -119,7 +125,7 @@ test_one() { # the commit $sha of $branch: writes $result, whose last line is th
   behind=$(git -C "$code" rev-list --count "$sha..origin/main")
   [ "$behind" = 0 ] || say "NOTE: main has $behind commits that this one does not: what is tested is not what a merge would give"
   # (what the runs before left makes the next one quicker, but goes first when there is little room)
-  [ "$(room)" -ge 10 ] || rm -rf "$dd" "$logic"
+  [ "$(room)" -ge 8 ] || rm -rf "$dd" "$logic"
   [ "$(room)" -ge 8 ] || {
     echo "STOPPED: only $(room) GB of the disk are free, 8 are needed" >>"$result"; return
   }
@@ -128,7 +134,7 @@ test_one() { # the commit $sha of $branch: writes $result, whose last line is th
   for s in engine $([ "$branch" = main ] && echo logic memory app || echo quick); do
     ! grep -qx $s "$passed" 2>/dev/null || continue
     case $s in
-      engine) CARGO_TARGET_DIR="$home/engine.noindex" step 40 $s "$code/apps/ios/scripts/build-engine.sh" aarch64-apple-ios-sim ;;
+      engine) step 40 $s "$code/apps/ios/scripts/build-engine.sh" aarch64-apple-ios-sim ;;
       logic) step 40 $s "$code/apps/ios/scripts/test-logic.sh" ;;
       memory) step 20 $s "$code/apps/ios/scripts/test-logic.sh" --asan --filter DecodeSafetyTests ;;
       app) SANTIAGO_PASSED=$passed step 180 $s "$code/apps/ios/scripts/dev.sh" test-all ;;
@@ -195,6 +201,10 @@ case "${1:-}" in
     exit
     ;;
   --work)
+    # Both the simulator library and the rules used by Swift tests survive the next clean checkout.
+    export CARGO_TARGET_DIR="$home/engine.noindex"
+    # Leave memory for the logic tests and simulators on the 8 GB runner.
+    export SANTIAGO_BUILD_JOBS=4
     export PATH="$HOME/.local/bin:/opt/homebrew/bin:$PATH" SANTIAGO_DERIVED="$home/derived.noindex" # (named so, Spotlight leaves it alone: it took a whole core beside the tests)
     code=$home/code dd=$SANTIAGO_DERIVED
     logic="${TMPDIR:-/tmp}/santiago-logic-$(echo "$code/apps/ios" | shasum | cut -c1-8)"

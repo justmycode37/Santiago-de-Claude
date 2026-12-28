@@ -6,7 +6,11 @@ use rustc_hash::FxHashMap;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
+mod egress;
+mod overtaking;
+
 const D0: Date = 20_000;
+const EARLY_SLACK: Secs = 300;
 const N_DAYS: u32 = 16;
 const QD: Date = D0 + 3;
 const INF: Secs = Secs::MAX;
@@ -1006,15 +1010,182 @@ fn flags_modes_and_in_seat_continuation() {
     );
     assert_eq!(w.q(hm(7, 0), a, z).max_tr(0).run().len(), 1);
     let js = w.go(hm(8, 10), a, z);
-    assert!(
-        js.iter().all(|j| j.legs.iter().all(|l| !matches!(l, Leg::Ride { stay_seated: true, .. })))
-            && (js.is_empty() || js[0].arr > hm(10, 0))
-    );
+    // The 08:50 continuation is inactive today. Tomorrow's 08:00 is the next through ride.
+    assert_eq!(dat(&js), [(DAY + hm(8, 0), DAY + hm(9, 0), 0)]);
+    assert_eq!(rides0(&js), [(w.t(t1), 0, 1), (w.t(t2), 0, 2)]);
     assert_eq!(w.pq(hm(7, 0), &[(a, 0)], &[(y, 30)]).win(hm(2, 0)).run()[0].arr, hm(8, 45) + 30);
     assert_eq!(
         rides0(&w.go_live(hm(7, 0), a, z, &TestLive::cancelled(QD, w.t(t2)))),
         vec![(w.t(t1), 0, 1), (w.t(later), 0, 2)]
     );
+}
+
+#[test]
+fn faster_transfer_when_the_first_bus_loses_time_after_boarding() {
+    let mut b = Builder::new();
+    let [o, a, m, z] = b.stops(["Origin", "Change", "Middle", "End"]);
+    let train = b.line("S", Mode::Rail);
+    let bus = b.line("1", Mode::Bus);
+    let feeder = b.pattern(train, &[o, a]);
+    let run = b.trip(feeder, &[hm(7, 50), hm(7, 59)]);
+    let p = b.pattern(bus, &[a, m, z]);
+    let ids = b.every(p, hm(8, 0), 180, 6, &[0, 300, 600]);
+    let w = World::new(b);
+    let mut live = TestLive::default();
+    // Even the fifth later departure must be considered when the others lose time downstream.
+    for id in &ids[..5] {
+        live.delay(QD, w.t(*id), 3, 1, 20 * 60);
+    }
+    live.index(w.tt());
+    // The 07:59 arrival plus one minute leaves all six buses boardable.
+    let ob = Onboard { trip: w.t(run), date: QD, next_pos: 1 };
+    for q in [w.q(hm(7, 49), o, z), w.q(hm(7, 55), o, z).ob(Some(ob)), w.q(hm(8, 0), a, z)] {
+        let js = q.margin(60).live(&live).run();
+        assert_eq!(js[0].arr, hm(8, 25));
+        assert_eq!(rides(&js[0]).last(), Some(&(w.t(ids[5]), 0, 2)));
+    }
+}
+
+#[test]
+fn overtaking_in_both_directions_in_the_timetable() {
+    let w = net(
+        2,
+        &[
+            (Mode::Bus, &[0, 1], &[hm(8, 0), hm(8, 10)]),
+            (Mode::Bus, &[0, 1], &[hm(8, 2), hm(8, 12)]),
+            (Mode::Bus, &[0, 1], &[hm(8, 4), hm(8, 14)]),
+        ],
+    );
+    let best = |live: &mut TestLive| {
+        live.index(w.tt());
+        rides0(&w.go_live(hm(8, 1), 0, 1, live))[0].0
+    };
+    // The 08:02 leaves first, but the 08:00 leaves at 08:03 and recovers.
+    let mut late = TripLive::with_stops(2);
+    late.set_dep_delay(0, 180);
+    let mut live = TestLive::one(QD, w.t(0), late);
+    assert_eq!(best(&mut live), w.t(0));
+    // The 08:04 can win by running early downstream, unless it skips the exit.
+    live.delay(QD, w.t(2), 2, 1, -EARLY_SLACK);
+    assert_eq!(best(&mut live), w.t(2));
+    live.skip(QD, w.t(2), 2, 1);
+    assert_eq!(best(&mut live), w.t(0));
+    live.cancel(QD, w.t(0));
+    assert_eq!(best(&mut live), w.t(1));
+}
+
+// With the same snapshot and preferences, compare both planners to getting
+// off at every remaining stop and exhaustively trying all onward rides.
+// Sample the feeder independently of the router so missing trips count too.
+#[test]
+fn faster_transfer_random_intermediate_stops() {
+    let (mut checked, mut changes, mut walked, mut improved) = (0, 0, 0, 0);
+    let mut newly_catchable = 0;
+    for seed in 1..=32 {
+        let (world, fps) = gen_world(seed + 1500, false, false);
+        let fp = &fps[0];
+        let tt = world.tt();
+        let mut rng = Rng(seed * 89 + 11);
+        let mut live = gen_live(&mut rng, tt, &(D0 + 1..D0 + 8).collect::<Vec<_>>(), false);
+        live.index(tt);
+        let feeders: Vec<_> = (0..tt.trips.len() as TripIdx)
+            .filter(|&t| {
+                let pat = tt.trips[t as usize].pattern;
+                tt.trip_active(t, QD)
+                    && tt.pattern_stops(pat).len() >= 3
+                    && tt.pattern_flags(pat)[0] & FLAG_NO_PICKUP == 0
+                    && (hm(5, 0)..hm(18, 0)).contains(&tt.dep(t, 0))
+                    && !live.trip(QD, t).is_some_and(|l| l.is_skipped(0))
+            })
+            .collect();
+        if feeders.is_empty() {
+            continue;
+        }
+        for case_id in 0..16 {
+            let trip = feeders[rng.below(feeders.len() as u64) as usize];
+            let pat = tt.trips[trip as usize].pattern;
+            let stops = tt.pattern_stops(pat);
+            let mut case = random_case(&mut rng, tt.stops.len());
+            case.date = QD;
+            case.modes |= tt.trip_line(trip).mode.bit();
+            case.max_transfers = rng.range(1, 3) as u8;
+            let access = [(stops[0], rng.range(0, 600))];
+            let mut scheduled = INF;
+            for snapshot in [None, Some(&live as &dyn LiveView)] {
+                let mut q = Query { live: snapshot, ..case.q(fp) };
+                let dep = live_times(tt, &q, trip, QD, 0, 0).1;
+                let by = dep + hm(4, 0);
+                q.from = dep;
+                q.max_arr = Some(by);
+                q.onboard = Some(Onboard { trip, date: QD, next_pos: 1 });
+                // The first boarding after getting off counts as one change.
+                // Each reachable boarding point gets its earliest ready time.
+                let mut ready = Vec::new();
+                let mut direct = INF;
+                for (i, &s) in stops.iter().enumerate().skip(1) {
+                    let (arr, _, skip) = live_times(tt, &q, trip, QD, 0, i);
+                    if skip || tt.pattern_flags(pat)[i] & FLAG_NO_DROPOFF != 0 {
+                        continue;
+                    }
+                    for &(_, secs) in q.egress.iter().filter(|e| e.0 == s) {
+                        direct = direct.min(arr + secs);
+                    }
+                    let offset = arr - dep + q.transfer_margin;
+                    ready.push((s, offset));
+                    for (to, v, f) in fp.from(s) {
+                        let walk = walk_secs(v as f32, f as f32, q.walk_speed).ceil() as Secs;
+                        if walk <= q.max_walk {
+                            ready.push((to, offset + walk));
+                        }
+                    }
+                }
+                let onward = Query { onboard: None, access: &ready, max_transfers: q.max_transfers - 1, ..q };
+                let split = oracle(tt, &onward, dep, INF - 100_000);
+                let best = direct.min(split.last().map_or(INF, |x| x.1));
+                let expected = if best <= by { best } else { INF };
+                let js = world.plan(&q);
+                let got = js.iter().map(|j| j.arr).min().unwrap_or(INF);
+                let context = format!("seed={seed} case={case_id} trip={trip} live={}", snapshot.is_some());
+                assert_eq!(got, expected, "on board {context}");
+                // A fresh search starting at the change must never beat the on-board search.
+                for &(stop, offset) in &ready {
+                    let from_stop = Query { from: dep + offset, access: &[(stop, 0)], ..onward };
+                    let fresh = world.plan(&from_stop).iter().map(|j| j.arr).min().unwrap_or(INF);
+                    assert!(got <= fresh, "on board {got} missed fresh search {fresh} at stop {stop} for {context}");
+                }
+                if snapshot.is_none() {
+                    scheduled = expected;
+                }
+                if expected == INF {
+                    continue;
+                }
+                let origin = Query { onboard: None, access: &access, from: dep - access[0].1, window: 3600, ..q };
+                let full = world.plan(&origin).iter().map(|j| j.arr).min().unwrap_or(INF);
+                assert!(full <= got, "origin {full} missed on-board arrival {got} for {context}");
+                checked += 1;
+                if expected < direct {
+                    changes += 1;
+                    let j = js.iter().find(|j| j.arr == expected).unwrap();
+                    let [Leg::Ride { to_pos, .. }, Leg::Transfer { from, to, dep, arr, .. }, Leg::Ride { trip: next, date, from_pos, .. }, ..] =
+                        j.legs.as_slice()
+                    else {
+                        panic!("missing transfer for {context}: {j:?}");
+                    };
+                    walked += usize::from(from != to);
+                    if snapshot.is_some() {
+                        // A faster arrival alone doesn't imply a newly possible transfer.
+                        let ready_at = tt.arr(trip, *to_pos as usize) + (arr - dep) + q.transfer_margin;
+                        let leaves = tt.dep(*next, *from_pos as usize) + day_shift(&q, *date);
+                        newly_catchable += usize::from(ready_at > leaves);
+                        improved += usize::from(expected < scheduled);
+                    }
+                }
+            }
+        }
+    }
+    println!("{checked} reachable searches, {changes} faster changes, {walked} with a walk, {improved} earlier with live times");
+    println!("{newly_catchable} winning changes made possible by live updates");
+    assert!(checked > 300 && changes > 100 && walked > 10 && improved > 0 && newly_catchable > 0);
 }
 
 #[test]
@@ -1480,6 +1651,7 @@ fn delay_index_and_very_late_train() {
     let (tt, sparse) = (w.tt(), (1..=10).map(|i| QD + i).collect::<Vec<_>>());
     let pat = |id: usize| tt.trips[w.t(id) as usize].pattern;
     let mut live = TestLive::delayed(QD, w.t(ts[0]), 5, 3, 700);
+    live.map.get_mut(&(QD, w.t(ts[0]))).unwrap().set_dep_delay(1, -540);
     live.delay(QD, w.t(ts[1]), 5, 0, 60);
     for &date in &sparse {
         live.delay(date, w.t(ts[2]), 5, 0, 30);
@@ -1487,6 +1659,7 @@ fn delay_index_and_very_late_train() {
     live.index(tt);
     let bd = live.delay_bounds(QD);
     assert_eq!((bd.stop(a), bd.stop(x), bd.stop(c), bd.stop(d)), (Some(60), Some(700), Some(60), Some(700)));
+    assert_eq!((bd.early_departure(a), bd.early_departure(x), bd.early_departure(c)), (0, 540, 0));
     assert_eq!((bd.pattern(pat(ts[0])), bd.pattern(pat(bs[0]))), (Some(700), None));
     assert_eq!(
         sparse.iter().filter(|&&date| !live.delay_bounds(date).pattern.is_empty()).count(),
@@ -2072,7 +2245,7 @@ fn random_brute_force_live_and_bounds() {
     }
     assert!(found_ea > 1000 && found_rng > 2000, "ea={found_ea} rng={found_rng}");
 
-    let (mut exact, mut total, mut cut, dates) = (0, 0, 0, (D0 + 1..D0 + 8).collect::<Vec<_>>());
+    let (mut cut, dates) = (0, (D0 + 1..D0 + 8).collect::<Vec<_>>());
     for seed in 1..=40 {
         let (w, fps) = gen_world(seed + 500, false, false);
         let (tt, mut rng) = (w.tt(), Rng(seed * 131 + 9));
@@ -2083,11 +2256,7 @@ fn random_brute_force_live_and_bounds() {
             q.live = Some(&live);
             let (js, want) = (w.plan(&q), oracle(tt, &q, q.from, INF - 100_000));
             let got = sorted(js.iter().map(|j| (j.transfers as usize + 1, j.arr)).collect());
-            for &(k, arr) in &got {
-                assert!(want.iter().filter(|o| o.0 <= k).map(|o| o.1).min().is_some_and(|b| b <= arr), "seed {seed}");
-            }
-            total += 1;
-            exact += (got == want) as usize;
+            assert_eq!(got, want, "live search, seed {seed} at {}", q.from);
             q.window = 3600;
             w.plan(&q);
         }
@@ -2115,7 +2284,7 @@ fn random_brute_force_live_and_bounds() {
             }
         }
     }
-    assert!(exact * 100 >= total * 90 && cut > 300, "exact={exact}/{total} cut={cut}");
+    assert!(cut > 300, "cut={cut}");
 }
 
 #[test]
@@ -2494,10 +2663,10 @@ fn ride_bounds_via_where_a_trip_runs_on() {
     assert_eq!(check_bounds_same(&w.rt, &w.q(hm(7, 20), o, d).via(&via).1, "via Z"), 1);
 }
 
-/// A trip of the day before is in the way of a better one of today: the search says it got on one.
+/// The search boards yesterday's trip but can still take today's through service.
 #[test]
 fn eve_is_told() {
-    for (late_bus, want) in [(true, (hm(25, 10), true)), (false, (hm(1, 10), false))] {
+    for late_bus in [true, false] {
         let mut b = Builder::new();
         let ([o, x, v, d], l) = (b.stops(["O", "X", "V", "D"]), b.line("N1", Mode::Bus));
         let (ox, xv, vd) = (b.pattern(l, &[o, x]), b.pattern(l, &[x, v]), b.pattern(l, &[v, d]));
@@ -2510,7 +2679,7 @@ fn eve_is_told() {
         let (w, vs, eve) = (World::new(b), [v], std::sync::atomic::AtomicBool::new(false));
         let via = [stop_via(&vs, 0)];
         let q = Query { window: 3600, transfer_margin: 120, eve: Some(&eve), ..w.q(hm(0, 5), o, d).via(&via).1 };
-        assert_eq!((w.rt.plan(&q)[0].arr, eve.load(Ordering::Relaxed)), want);
+        assert_eq!((w.rt.plan(&q)[0].arr, eve.load(Ordering::Relaxed)), (hm(1, 10), late_bus));
     }
 }
 
