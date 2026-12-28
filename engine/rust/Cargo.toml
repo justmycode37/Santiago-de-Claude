@@ -20,6 +20,7 @@ kante-link = { path = "crates/link" }
 kante-search = { path = "crates/search" }
 kante-elevation = { path = "crates/elevation" }
 kante-rt = { path = "crates/rt" }
+kante-share = { path = "crates/share" }
 kante-shapes = { path = "crates/shapes" }
 kante-sight = { path = "crates/sight" }
 kante-text = { path = "crates/text" }

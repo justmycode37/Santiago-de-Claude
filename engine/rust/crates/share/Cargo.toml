@@ -1,0 +1,8 @@
+[package]
+name = "kante-share"
+edition.workspace = true
+version.workspace = true
+
+# Few and small, and nothing of the engine: the website loads it with the other rules (crates/rules).
+[dependencies]
+serde.workspace = true

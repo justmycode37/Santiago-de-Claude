@@ -1,7 +1,8 @@
 # Rules for every app
 
 Small rules that are written once for the website, the iPhone and Android, and are answered on the device: no server, none of the engine's data. This crate is only the door to them;
-the rules are in crates of their own (`fares`: [docs/fares.md](../../../../docs/fares.md), `sight`, what the AR camera reads: [docs/ar-matching.md](../../../../docs/ar-matching.md)).
+the rules are in crates of their own (`fares`: [docs/fares.md](../../../../docs/fares.md), `sight`, what the AR camera reads: [docs/ar-matching.md](../../../../docs/ar-matching.md); `share`, the link of a trip:
+[docs/shared-trips.md](../../../../docs/shared-trips.md)).
 
 A question goes in as JSON and names its crate, `{"fares":{"advise":{…}}}`. The answer comes out as JSON: `{"is":…}`, or `{"wrong":"why"}` for a question nobody can read.
 

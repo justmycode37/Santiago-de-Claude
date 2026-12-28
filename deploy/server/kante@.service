@@ -27,9 +27,9 @@ LimitNOFILE=65536
 # When memory runs out, this goes before anything else that runs here.
 OOMScoreAdjust=700
 
-# It reads its release and its keys, and writes the shared journeys and its counts. (Where it may connect to: net.nft.)
+# It reads its release and its keys, and writes its counts. (Where it may connect to: net.nft.)
 ProtectSystem=strict
-ReadWritePaths=/var/lib/kante/shares /var/lib/kante/state
+ReadWritePaths=/var/lib/kante/state
 ProtectHome=yes
 TemporaryFileSystem=/tmp:size=64M,mode=1777 /var/tmp:size=64M,mode=1777
 PrivateDevices=yes

@@ -28,10 +28,10 @@ build_release() {
   local commit=$1 rel=$2 d
   (cd engine/rust && KANTE_COMMIT=$commit CARGO_TARGET_DIR="$ROOT/target" \
     RUSTFLAGS="${RUSTFLAGS:--C target-cpu=native}" cargo build --release --locked -p kante-server)
-  mkdir -p "$rel/data" "$ROOT"/{profiles,shares,occupancy,engine-state}
+  mkdir -p "$rel/data" "$ROOT"/{profiles,occupancy,engine-state}
   cp "$ROOT/target/release/kante" "$rel/kante"
   echo "$commit" >"$rel/COMMIT"
-  for d in raw secrets profiles occupancy shares; do
+  for d in raw secrets profiles occupancy; do
     ln -s "$ROOT/$d" "$rel/data/$d"
   done
   ln -s "$ROOT/engine-state" "$rel/data/state"
@@ -179,24 +179,6 @@ healthy() {
     sleep 2
   done
   return 1
-}
-link_shares() {
-  local d=$ROOT/current/data/shares o old
-  for o in "$ROOT"/current/data/.shares.*/shares; do
-    [[ -d $o ]] && mkdir -p "$ROOT/shares" && cp -a "$o/." "$ROOT/shares/" && rm -rf "${o%/shares}"
-  done
-  [[ -d $ROOT/current/data && ! -L $d ]] || return 0
-  mkdir -p "$ROOT/shares"
-  if [[ -d $d ]]; then
-    cp -a "$d/." "$ROOT/shares/" || true
-    old=$(mktemp -d "$ROOT/current/data/.shares.XXXXXX")
-    mv "$d" "$old/"
-    ln -sT "$ROOT/shares" "$d" || log "warning: the engine made $d again; linking it on the next run"
-    cp -a "$old/shares/." "$ROOT/shares/" && rm -rf "$old"
-    log "moved the shared journeys out of the release"
-  else
-    ln -sT "$ROOT/shares" "$d" || log "warning: the engine made $d meanwhile; moving its shared journeys on the next run"
-  fi
 }
 sync_units() {
   local d=$HOME/.config/systemd/user f changed=0
@@ -420,7 +402,7 @@ cmd_install() {
       echo "missing: $c"; exit 1
     }
   done
-  mkdir -p "$ROOT"/{raw,secrets,releases,state,bin,profiles,shares} "$HOME/.config/systemd/user"
+  mkdir -p "$ROOT"/{raw,secrets,releases,state,bin,profiles} "$HOME/.config/systemd/user"
   chmod 700 "$ROOT/secrets"
   [[ $branch == main ]] || config+="KANTE_BRANCH=$branch"$'\n'
   [[ -z ${KANTE_PORT:-} ]] || config+="KANTE_PORT=$KANTE_PORT"$'\n'
@@ -461,7 +443,6 @@ main() {
     [[ -d $ROOT/current/data && ! -e $ROOT/current/data/${pair#*:} ]] &&
       mkdir -p "$ROOT/${pair%:*}" && ln -s "$ROOT/${pair%:*}" "$ROOT/current/data/${pair#*:}"
   done
-  link_shares
   [[ -d $ROOT/current/data/built ]] && { unpack_release "$ROOT/current" || true; }
   # (without the net a deploy cut short is still put right, by what is known of the branch)
   git fetch --quiet origin "+refs/heads/$BRANCH:refs/remotes/origin/$BRANCH" || log "warning: cannot fetch $BRANCH"

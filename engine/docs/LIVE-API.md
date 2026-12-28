@@ -29,8 +29,11 @@ router has them (no other change stops), and there is no `walk_only`. With `via_
 (`Via.place`, a `PlaceRef` like `to`; `station` is then ignored): the journey walks to it from a stop near it (or
 from the origin) and on from it to a stop (or the destination), as `WALK_KIND_TO_VIA`/`WALK_KIND_FROM_VIA` walks
 whose ends are the place itself (no quay); its stay is the gap between them. A place within 10 m of an end, or one
-that resolves to nothing, is INVALID_ARGUMENT. `SharedJourney.via`/`via_stay_s` keep the place a shared journey was
-planned through (any place with a position).
+that resolves to nothing, is INVALID_ARGUMENT.
+
+`Plan` with `choose.wanted.rides` (each ride `station|planned departure|station|line`) puts exactly that journey together, whatever it would offer itself, and `choice.changes` says which
+of its rides run at another time by now or no more. `GetTrip` takes such a ride as its `id` too, without a date, and `Reverse` a `station` in place of a point
+([shared-trips.md](../../docs/shared-trips.md)).
 
 ## Where the data comes from
 
