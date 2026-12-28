@@ -253,7 +253,7 @@ function withLocal(
           if (signal?.aborted || !(late.signal.aborted || gone(e))) throw e;
           if (!isBusy(e)) downAt = performance.now();
           if (!ready || !meta) throw e;
-          metaKept = true;
+          metaKept = alone = true;
           return answer(toBinary(MetaSchema, without(meta)));
         } finally {
           late.over();

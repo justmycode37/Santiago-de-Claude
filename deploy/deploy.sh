@@ -305,6 +305,8 @@ roll_back() {
     unpack_release "$prev" || true
     cur=$(readlink "$ROOT/current" 2>/dev/null || true)
     [[ $cur == "$prev" ]] || ln -sfn "$prev" "$ROOT/current"
+    # (with the units of then: a new one may be why it did not start)
+    [[ ! -s $prev/COMMIT ]] || { git checkout --quiet --force --detach "$(<"$prev/COMMIT")" && sync_units; } || true
     systemctl --user restart kante-engine.service || true
     healthy && log "went back to $(basename "$prev")" || log "went back to $(basename "$prev"), but it does not answer either"
     [[ -n $rel ]] && rm -rf "$rel"

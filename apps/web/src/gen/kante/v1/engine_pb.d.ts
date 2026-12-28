@@ -2539,7 +2539,7 @@ export declare type Choose = Message<"kante.v1.Choose"> & {
   shown?: Choice | undefined;
 
   /**
-   * On board: the call you are at or were at last. Journeys that get off no later than there are left out.
+   * On board: the call you are at or were at last. Only the best way on is wanted, and none that gets off no later than there.
    *
    * @generated from field: optional uint32 after_seq = 5;
    */

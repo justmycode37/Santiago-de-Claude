@@ -20,8 +20,8 @@ use std::{
 
 /// What an asker has saved up at most, and gets back every second. A question costs 1, one that has to search for ways 5, a file 0.1
 /// and 1 more for every MB.
-const MOST: f64 = 300.0;
-const A_SECOND: f64 = 10.0;
+const MOST: f64 = 900.0;
+const A_SECOND: f64 = 20.0;
 /// The same for what is asked of somebody else in turn (the formations): there are 18 000 a day for everybody.
 const MOST_OUT: f64 = 30.0;
 const A_SECOND_OUT: f64 = 1.0 / 6.0;
@@ -29,7 +29,7 @@ const A_SECOND_OUT: f64 = 1.0 / 6.0;
 /// a time, and several people may be behind one address) and of all.
 const AT_ONCE: [usize; 3] = [24, 64, 16];
 const ALL_AT_ONCE: [usize; 3] = [256, 512, 200];
-/// So many askers are remembered; then those who have everything back are forgotten.
+/// So many askers are remembered; then those who have everything back are forgotten, and if that is not enough, all who wait for nothing.
 const ASKERS: usize = 10_000;
 /// Until an answer begins, its question having come in: a question that comes in drop by drop is not waited for.
 const ANSWER: Duration = Duration::from_secs(60);
@@ -139,7 +139,7 @@ impl Limits {
         if b.askers.len() >= ASKERS && !b.askers.contains_key(&who) {
             b.askers.retain(|_, a| !a.is_back(at));
             if b.askers.len() >= ASKERS {
-                return None;
+                b.askers.retain(|_, a| a.now != [0; 3]);
             }
         }
         let all = b.now[kind as usize];
@@ -233,13 +233,13 @@ mod tests {
     fn what_is_spent_comes_back_and_nobody_else_pays_for_it() {
         let (l, t0) = (Limits::default(), Instant::now());
         let ask = |who: &str, t: Instant| l.turn(who.into(), PLAN, t).is_some();
-        assert!((0..60).all(|_| ask("a", t0)));
+        assert!((0..180).all(|_| ask("a", t0)));
         assert!(!ask("a", t0) && ask("b", t0));
-        assert!(ask("a", t0 + Duration::from_millis(500)) && !ask("a", t0 + Duration::from_millis(500)));
-        assert!((0..2900).all(|_| l.turn("c".into(), FILE, t0).is_some()));
+        assert!(ask("a", t0 + Duration::from_millis(250)) && !ask("a", t0 + Duration::from_millis(250)));
+        assert!((0..8900).all(|_| l.turn("c".into(), FILE, t0).is_some()));
         // A long answer is paid for afterwards: what comes next waits.
-        l.sent("b", 400_000_000);
-        assert!(!ask("b", t0 + Duration::from_secs(10)) && ask("b", t0 + Duration::from_secs(12)));
+        l.sent("b", 1_100_000_000);
+        assert!(!ask("b", t0 + Duration::from_secs(10)) && ask("b", t0 + Duration::from_secs(11)));
     }
 
     #[tokio::test]
@@ -259,15 +259,24 @@ mod tests {
             }
             app.clone().oneshot(req.body(Body::empty()).unwrap())
         };
-        for _ in 0..60 {
+        for _ in 0..180 {
             let res = ask("/kante.v1.Engine/Plan", Some("1.2.3.4")).await.unwrap();
             assert!(res.headers().get("grpc-status").is_none());
         }
-        let res = ask("/kante.v1.Engine/Plan", Some("1.2.3.4")).await.unwrap();
-        assert_eq!((res.status(), &res.headers()["grpc-status"]), (StatusCode::OK, &"8".parse().unwrap()));
-        assert_eq!(ask("/s/x", Some("1.2.3.4")).await.unwrap().status(), StatusCode::TOO_MANY_REQUESTS);
+        // (a little comes back while the test runs)
+        let mut last = (StatusCode::OK, None);
+        for _ in 0..50 {
+            let res = ask("/kante.v1.Engine/Plan", Some("1.2.3.4")).await.unwrap();
+            last = (res.status(), res.headers().get("grpc-status").map(|s| s.to_str().unwrap().to_string()));
+        }
+        assert_eq!(last, (StatusCode::OK, Some("8".into())));
+        let mut page = StatusCode::OK;
+        for _ in 0..50 {
+            page = ask("/s/x", Some("1.2.3.4")).await.unwrap().status();
+        }
+        assert_eq!(page, StatusCode::TOO_MANY_REQUESTS);
         assert_eq!(ask("/s/x", Some("1.2.3.5")).await.unwrap().status(), StatusCode::OK);
-        for _ in 0..100 {
+        for _ in 0..200 {
             let res = ask("/kante.v1.Engine/Plan", None).await.unwrap();
             assert!(res.headers().get("grpc-status").is_none());
         }
@@ -293,9 +302,13 @@ mod tests {
     fn askers_are_forgotten_once_they_have_everything_back() {
         let (l, t0) = (Limits::default(), Instant::now());
         (0..ASKERS).for_each(|i| drop(l.turn(i.to_string(), PLAN, t0)));
-        assert!(l.turn("new".into(), SEARCH, t0).is_none());
         assert!(l.turn("new".into(), SEARCH, t0 + Duration::from_secs(1)).is_some());
         assert_eq!(l.0.lock().askers.len(), 1);
+        // So many addresses at once shut nobody out: those who wait for nothing are forgotten all the same.
+        let held = l.turn("held".into(), PLAN, t0);
+        (0..ASKERS).for_each(|i| drop(l.turn(i.to_string(), PLAN, t0)));
+        assert!(l.turn("newer".into(), SEARCH, t0).is_some() && l.0.lock().askers.contains_key("held"));
+        drop(held);
     }
 
     #[test]

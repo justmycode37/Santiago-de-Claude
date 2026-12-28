@@ -86,7 +86,7 @@ export async function launchChrome({ extraArgs = [], replay = null, fallbackExe 
       : ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist']);
   const rep = replay
     ? [
-        `--host-resolver-rules=MAP *:443 127.0.0.1:${replay[0]}, EXCLUDE 127.0.0.1`,
+        `--host-resolver-rules=MAP *:443 127.0.0.1:${replay[0]}, MAP ${ENGINE.host} 127.0.0.1:${replay[0]}, EXCLUDE 127.0.0.1`,
         `--ignore-certificate-errors-spki-list=${spki(replay[1])}`,
       ]
     : [];
@@ -267,7 +267,7 @@ export async function startGzReplay(cacheDir, dir = cacheDir.replace(/\/?$/, '/'
                 value: String(value),
               })),
             });
-          else if (blockKante && /kante/.test(url))
+          else if (blockKante && url.startsWith(ENGINE.origin))
             await cdp.send('Fetch.failRequest', { requestId, errorReason: 'ConnectionRefused' });
           else await cdp.send('Fetch.continueRequest', { requestId });
         } catch {}

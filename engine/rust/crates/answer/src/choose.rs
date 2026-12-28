@@ -227,8 +227,8 @@ pub fn choose(req: &pb::PlanRequest, mut res: pb::PlanResponse, besides: Vec<pb:
 
     let longest_walk_s = wire::options(req.options.as_ref()).max_walk_min * 60.0;
     let id = |f: Option<&Found>| f.map(|f| f.offer.id.clone());
-    let mut choice = if let Some(pb::plan_request::Start::Onboard(ob)) = &req.start {
-        on_board(&mut found, ob, ask.after_seq);
+    let mut choice = if let (Some(pb::plan_request::Start::Onboard(ob)), Some(at)) = (&req.start, ask.after_seq) {
+        on_board(&mut found, ob, at);
         let best = id(cheapest(found.iter(), req.arrive_by));
         found.retain(|f| Some(&f.offer.id) == best.as_ref());
         pb::Choice { offers: Vec::new(), best, wanted: None }
@@ -274,14 +274,14 @@ pub fn choose(req: &pb::PlanRequest, mut res: pb::PlanResponse, besides: Vec<pb:
 }
 
 /// Only those that go on in the vehicle you are in, past the call you are at.
-fn on_board(found: &mut Vec<Found>, ob: &pb::OnboardRef, after_seq: Option<u32>) {
+fn on_board(found: &mut Vec<Found>, ob: &pb::OnboardRef, after_seq: u32) {
     let date = |d: &str| d.replace('-', "");
     found.retain(|f| {
         let stays = match f.journey.legs.first().and_then(|l| l.kind.as_ref()) {
             Some(pb::leg::Kind::Ride(r)) => {
                 r.trip_id == ob.trip_id
                     && date(&r.service_date) == date(&ob.service_date)
-                    && r.to.as_ref().is_some_and(|c| after_seq.is_none_or(|s| c.seq > s))
+                    && r.to.as_ref().is_some_and(|c| c.seq > after_seq)
             }
             _ => false,
         };
@@ -605,6 +605,7 @@ mod tests {
         };
         check(&req(Some(8)), all(), None, &["a"], "a");
         check(&req(Some(9)), all(), None, &[], "");
-        check(&req(None), all(), None, &["a"], "a");
+        // Without the call one is at: all of them, as from anywhere else.
+        check(&req(None), all().split_off(2), None, &["a d!", "a e", "a"], "a");
     }
 }

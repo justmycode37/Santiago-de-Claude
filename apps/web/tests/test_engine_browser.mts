@@ -474,10 +474,10 @@ await testAsync('GetMeta without the server: the last one, less its live data', 
   eq(await code(client.getMeta({})), 'answered');
   st.server = 'gone';
   const m = await client.getMeta({});
-  deepEq([m.realtime, m.validFrom, local.metaKept()], [undefined, '2026-12-13', true]);
+  deepEq([m.realtime, m.validFrom, local.metaKept(), local.alone()], [undefined, '2026-12-13', true, true]);
   st.server = 'up';
   await client.getMeta({});
-  assert(!local.metaKept());
+  assert(!local.metaKept() && !local.alone());
 });
 await testAsync('what only the server knows fails without it', async () => {
   const { st, client } = both(done);

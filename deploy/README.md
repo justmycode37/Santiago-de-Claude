@@ -23,7 +23,7 @@ by the timetable and with the map they have loaded.
 - **What runs there is what is on `main`**, so the user `kante` is shut in: it sees neither the PC's files nor the
   other users', cannot become root, and reaches no private address of the home network or the tailnet (below). It does
   reach what listens on `127.0.0.1` inside WSL, and it has the keys to the live data: a program on `main` could read them.
-- **Too many questions** of one asker are refused (`limits.rs`): about 60 trips at once, then two a second; 24 questions,
+- **Too many questions** of one asker are refused (`limits.rs`): about 180 trips at once, then four a second; 24 questions,
   64 files and 16 streams at the same time, each until its last byte is through; 30 train formations not asked for
   before, then ten a minute; no question over 64 kB. Who asks is the last address in `X-Forwarded-For`, which the proxy
   in front writes. A question without it comes from this machine and is not counted: nothing else may lead to the port.

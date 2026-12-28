@@ -663,7 +663,7 @@ message Choose {
   Wanted wanted = 3;
   // With page: the choice of the answer before, as it came. The new one is of both together.
   Choice shown = 4;
-  // On board: the call you are at or were at last. Journeys that get off no later than there are left out.
+  // On board: the call you are at or were at last. Only the best way on is wanted, and none that gets off no later than there.
   optional uint32 after_seq = 5;
 }
 message Wanted {
