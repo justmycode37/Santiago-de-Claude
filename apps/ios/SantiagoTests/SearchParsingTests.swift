@@ -275,11 +275,11 @@ final class SearchParsingTests: XCTestCase {
 
     func testWikidataClaimsDecode() throws {
         let json = """
-        {"entities":{"Q42":{"claims":{"P18":[{"mainsnak":{"datavalue":{"value":"Douglas Adams.jpg"}}}],"P154":[{"mainsnak":{"datavalue":{"value":{"id":"x"}}}}]}}}}
+        {"entities":{"Q42":{"claims":{"P18":[{"mainsnak":{"datavalue":{"value":"Douglas Adams.jpg"}}}]}},"Q43":{"claims":{"P18":[{"mainsnak":{"datavalue":{"value":{"id":"x"}}}}]}}}}
         """
         let c = try JSONDecoder().decode(PlaceEnrichment.Claims.self, from: Data(json.utf8))
         XCTAssertEqual(c.entities?["Q42"]?.claims?.P18?.first?.mainsnak?.datavalue?.value, "Douglas Adams.jpg")
-        XCTAssertNil(c.entities?["Q42"]?.claims?.P154?.first?.mainsnak?.datavalue?.value)
+        XCTAssertNil(c.entities?["Q43"]?.claims?.P18?.first?.mainsnak?.datavalue?.value)
         XCTAssertTrue(PlaceEnrichment.commonsFile("File:Douglas Adams.jpg").hasSuffix("Douglas%20Adams.jpg?width=400"))
     }
 }

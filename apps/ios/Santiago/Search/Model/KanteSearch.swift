@@ -62,10 +62,7 @@ nonisolated enum KanteSearch {
                 PlaceInfo.website,
                 i.website
             ),
-            (PlaceInfo.phone, i.phone), (PlaceInfo.image, i.image), (PlaceInfo.wikidata, i.wikidata), (
-                PlaceInfo.brandWikidata,
-                i.brandWikidata
-            ),
+            (PlaceInfo.phone, i.phone), (PlaceInfo.image, i.image), (PlaceInfo.wikidata, i.wikidata),
             (PlaceInfo.stars, i.stars), (PlaceInfo.wheelchair, i.wheelchair), (PlaceInfo.logo, i.logo),
         ]
         return Dictionary(uniqueKeysWithValues: pairs.filter { !$0.1.isEmpty })
