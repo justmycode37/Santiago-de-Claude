@@ -30,6 +30,7 @@ import app.omniroute.santiago.storage.TaskStore
 import app.omniroute.santiago.storage.WebStorage
 import app.omniroute.santiago.storage.savePage
 import app.omniroute.santiago.storage.sharedKeys
+import app.omniroute.santiago.tracking.Follow
 import app.omniroute.santiago.ui.PlannerBar
 import app.omniroute.santiago.ui.SHEET_SURFACE_TAG
 import app.omniroute.santiago.ui.SantiagoTheme
@@ -41,6 +42,7 @@ import kante.v1.Via
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -93,6 +95,25 @@ class RestoredProcessTest {
         assertEquals("st:8505000", shared.via.kanteId)
         assertEquals("Café am See", shared.via.title)
         assertEquals(1800, shared.viaStayS)
+    }
+
+    /** Android ended the app during a ride: opened again, the map moves along as before, and does not stay where one was. */
+    @Test fun theMapMovesAlongAgainAfterARideWasBroughtBack() {
+        Follow.start(app, trip("ride", ride("a", 0, 600)), "Bern", "Zürich")
+        try {
+            val saved = SessionSnapshot.newBuilder().addPages(requireNotNull(Panel.FollowRide.savePage(.5f))).build()
+            val model = Planner(app)
+            model.restoreTask(saved)
+            assertEquals(Panel.FollowRide, model.panel)
+            assertTrue(model.lockPosition && model.faceForward)
+            model.mapGesture()
+            assertFalse("until one moves the map", model.lockPosition)
+            model.openGuidance()
+            assertTrue("a tap on the notification", model.lockPosition && model.faceForward)
+            assertEquals(1, model.stack.size)
+        } finally {
+            Follow.stop(app)
+        }
     }
 
     private fun newHost(): ActivityController<ComponentActivity> {

@@ -538,6 +538,8 @@ internal class Planner @JvmOverloads constructor(
             if (saved.sheetFraction in .1f..1f) sheetFraction = saved.sheetFraction
         }
         sheetFraction = state.sheetFraction.takeIf { it in .1f..1f } ?: .5f
+        // (Android ended the app during a ride: the map would stay where one was then)
+        if (panel == Panel.FollowRide) moveAlong()
         if (stack.none { isRouteFitPanel(it) } && plan == null && active == null && !loading) {
             inRouteSession = false
         }
@@ -568,6 +570,17 @@ internal class Planner @JvmOverloads constructor(
             }
             stack.add(next)
         }
+    }
+
+    /** The live guidance, with the map moving along. */
+    fun openGuidance() {
+        push(Panel.FollowRide)
+        moveAlong()
+    }
+
+    private fun moveAlong() {
+        lockPosition = true
+        faceForward = true
     }
 
     fun back(): Boolean = pop()
@@ -623,10 +636,7 @@ internal class Planner @JvmOverloads constructor(
             if (panel == Panel.Results || panel == Panel.Details) moveRouteFit()
             else if (panel is Panel.Board) move((panel as Panel.Board).station.pos, maxOf(zoom, 15.5))
         }
-        if (panel == Panel.FollowRide && old == Panel.Results) {
-            lockPosition = true
-            faceForward = true
-        }
+        if (panel == Panel.FollowRide && old == Panel.Results) moveAlong()
         if ((old == Panel.Results || old is Panel.TripInfo) &&
             panel == null &&
             active == null &&

@@ -1232,7 +1232,7 @@ private fun MapWorkspace(model: Planner, panel: Panel?, follow: FollowState?, da
                 },
                 onLegClick = { model.focusLeg(it) }, modifier = bar)
             if (home && !exploring && follow != null && !previewing) {
-                FilledTonalButton(onClick = { model.lockPosition = true; model.push(Panel.FollowRide) },
+                FilledTonalButton(onClick = { model.openGuidance() },
                     modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = dockHeight + 32.dp)) {
                     Icon(Icons.Rounded.Navigation, null)
                     Spacer(Modifier.width(8.dp))

@@ -171,7 +171,7 @@ class MainActivity : ComponentActivity() {
             if (incoming != null && incoming.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
                 handleLink(incoming)
             }
-            if (first && model.panel == null && Follow.state.value != null) model.push(Panel.FollowRide)
+            if (first && model.panel == null && Follow.state.value != null) model.openGuidance()
             if (first && model.settings.onboarded && model.panel == null) {
                 val styleKey = activeStyleKey()
                 val app = applicationContext
@@ -323,7 +323,7 @@ class MainActivity : ComponentActivity() {
     private fun handleLink(source: Intent) {
         model.cancelPendingLink()
         if (source.action == "app.omniroute.santiago.FOLLOW") {
-            if (Follow.state.value != null) model.push(Panel.FollowRide)
+            if (Follow.state.value != null) model.openGuidance()
             return
         }
         if (JourneyAlarm.handles(source)) {
@@ -431,9 +431,7 @@ class MainActivity : ComponentActivity() {
                 if (forgetDeparture()) model.reminderRevision++
                 Follow.start(this, effect.journey, effect.from.name, effect.to.name,
                     model.travelOptions ?: model.settings.prefs.options())
-                model.lockPosition = true
-                model.faceForward = true
-                model.push(Panel.FollowRide)
+                model.openGuidance()
             }
             is Effect.Reminder -> {
                 // A permission dialog may have outlived the journey it was opened on.
