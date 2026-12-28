@@ -45,11 +45,6 @@ nonisolated struct PlaceSearch: Sendable {
 
     // MARK: Order
 
-    /// Its distance, a place without a name of its own a little further.
-    static func nearKey(_ r: SearchResult) -> Double {
-        (r.distance ?? .infinity) + (r.unnamed ? unnamedM : 0)
-    }
-
     static func nearestFirst(_ list: [SearchResult], from: LatLon) -> [SearchResult] {
         list.map { ($0, from.metres(to: $0.position) + ($0.unnamed ? unnamedM : 0)) }.stableSorted { $0.1 < $1.1 }
             .map(\.0)
@@ -125,11 +120,13 @@ nonisolated struct PlaceSearch: Sendable {
         center: LatLon,
         origin: LatLon?,
         radiusKm: Double = 1.5,
-        area: SearchArea? = nil
+        area: SearchArea? = nil,
+        publicMap: Bool = false
     ) async throws -> PlaceAnswer {
         let (q, openNow) = Self.splitOpenNow(text.trimmingCharacters(in: .whitespacesAndNewlines))
         if q.utf16.count < 2 { return PlaceAnswer(category: nil, openNow: openNow, results: []) }
         let cat = PlaceCategory.match(q)
+        if let cat, !publicMap { return PlaceAnswer(category: cat.label, openNow: openNow, results: []) }
         var list: [SearchResult]?
         if engine.isAvailable, !engine.isAlone {
             list = await Within.seconds(Self.engineWaitS) {
@@ -140,7 +137,7 @@ nonisolated struct PlaceSearch: Sendable {
                     radiusKm: radiusKm,
                     area: area
                 ) }
-                return try? await engineByName(q, center: center, origin: origin, area: area)
+                return try? await engineByName(q, origin: origin)
             }
         }
         try Task.checkCancellation() // (another text by now: nothing more is asked for this one)
@@ -152,7 +149,8 @@ nonisolated struct PlaceSearch: Sendable {
             origin: origin,
             radiusKm: radiusKm,
             area: area
-        ) } else { found = try await photonByName(q, center: center, origin: origin, area: area) }
+        ) } else { found = try await photonByName(q, center: center, origin: origin) }
+        if let area { found.removeAll { !area.contains($0.position) } }
         for i in found.indices { found[i].subtitle = Self.subtitle(found[i]) }
         return PlaceAnswer(category: cat?.label, openNow: openNow, results: found)
     }
@@ -193,15 +191,6 @@ nonisolated struct PlaceSearch: Sendable {
         return req
     }
 
-    static func nameRequest(_ text: String, center: LatLon, area: SearchArea?) -> Kante_V1_SearchRequest {
-        var req = Kante_V1_SearchRequest()
-        req.q = text
-        req.near = near(center)
-        req.limit = 30
-        if let area { req.within = area.box.bbox }
-        return req
-    }
-
     private func engineNearby(
         _ cat: PlaceCategory,
         center: LatLon,
@@ -222,10 +211,11 @@ nonisolated struct PlaceSearch: Sendable {
         return Self.nearestFirst(found, from: origin ?? center)
     }
 
-    func engineByName(_ text: String, center: LatLon, origin: LatLon?,
-                      area: SearchArea?) async throws -> [SearchResult]
-    {
-        let places = try await ask(Self.nameRequest(text, center: center, area: area))
+    private func engineByName(_ text: String, origin: LatLon?) async throws -> [SearchResult] {
+        var req = Kante_V1_SearchRequest()
+        req.q = text
+        req.limit = 30
+        let places = try await ask(req)
         return Self.dedupe(places.filter { p in
             !PhotonSearch.skipKeys.contains(p.tag.components(separatedBy: ":")[0]) && p.category != "Postcode"
         }.compactMap { Self.place($0, origin: origin) })
@@ -295,10 +285,9 @@ nonisolated struct PlaceSearch: Sendable {
         return found.stableSorted { from.metres(to: $0.position) < from.metres(to: $1.position) }
     }
 
-    private func photonByName(_ text: String, center: LatLon, origin: LatLon?,
-                              area: SearchArea?) async throws -> [SearchResult]
+    private func photonByName(_ text: String, center: LatLon, origin: LatLon?) async throws -> [SearchResult]
     {
-        let url = PhotonSearch.nameURL(text, center: center, area: area, language: PhotonSearch.language)
+        let url = PhotonSearch.nameURL(text, language: PhotonSearch.language)
         return PhotonSearch.rank(try await photon(url, origin: origin), from: origin ?? center)
     }
 

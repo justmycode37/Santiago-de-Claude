@@ -146,22 +146,11 @@ nonisolated enum PhotonSearch {
         return c.url!
     }
 
-    static func nameURL(_ text: String, center: LatLon, area: SearchArea? = nil, language: String) -> URL {
+    static func nameURL(_ text: String, language: String) -> URL {
         var c = URLComponents(string: "https://photon.komoot.io/api/")!
         c.queryItems = [
-            .init(name: "q", value: text), .init(name: "lat", value: round3(center.lat)), .init(
-                name: "lon",
-                value: round3(center.lon)
-            ),
-            .init(name: "zoom", value: "16"), .init(name: "location_bias_scale", value: "0.1"), .init(
-                name: "limit",
-                value: "40"
-            ),
-            .init(name: "lang", value: language),
-        ] + (area.map { [URLQueryItem(
-            name: "bbox",
-            value: [$0.west, $0.south, $0.east, $0.north].map(round3).joined(separator: ",")
-        )] } ?? [])
+            .init(name: "q", value: text), .init(name: "limit", value: "40"), .init(name: "lang", value: language)
+        ]
         return c.url!
     }
 

@@ -251,25 +251,30 @@ final class SearchStore {
         setQuery(session.fill(r))
     }
 
-    /// The saved places the typed text names, shown above the results.
-    var savedMatches: [SavedPlace] {
-        if assigning != nil || typed.isEmpty { return [] }
-        let found = Set(session.results.compactMap { saved.find($0.historyPlace)?.id })
-        return Array(saved.matching(typed, .max).filter { !found.contains($0.id) }.prefix(2))
-    }
+    var savedMatches: [SavedPlace] { suggestions.saved }
+    var historyMatches: [HistoryEntry] { suggestions.recent }
 
-    /// The history rows the typed text names, shown above the results (places only while Home or Work is being set).
-    var historyMatches: [HistoryEntry] {
-        if typed.isEmpty { return [] }
-        let filter = historyFilter
-        return Array(history.matching(typed, .max) { e in
-            guard filter(e) else { return false }
+    private var suggestions: (saved: [SavedPlace], recent: [HistoryEntry]) {
+        guard !typed.isEmpty else { return ([], []) }
+        let allowed = historyFilter
+        let recent = history.recent(.max) { e in
+            guard allowed(e) else { return false }
             switch e.item {
-            case .place(let p): return !self.session.results.contains { HistoryRules.samePlace(p, $0.historyPlace) }
+            case .place: return true
             case .category(let c): return self.typedCategory?.key != c.key
             case .trip: return !self.startIsPicked
             }
-        }.prefix(2))
+        }
+        let hits = session.results
+        if let rows = SearchRank.suggestions(typed, results: hits, saved: assigning == nil ? saved.list : [],
+                                             recent: recent, now: SearchHistory.now()) { return rows }
+        let found = Set(hits.compactMap { saved.find($0.historyPlace)?.id })
+        let matches = saved.matching(typed, .max).filter { !found.contains($0.id) }
+        return (assigning == nil ? Array(matches.prefix(2)) : [], history.matching(typed, 2) { e in
+            guard recent.contains(e) else { return false }
+            if case .place(let p) = e.item { return !hits.contains { HistoryRules.samePlace(p, $0.historyPlace) } }
+            return true
+        })
     }
 
     /// What of the history is offered: nothing that is saved, and only places while Home or Work is being set.

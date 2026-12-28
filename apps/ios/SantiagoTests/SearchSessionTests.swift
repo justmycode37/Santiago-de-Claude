@@ -28,6 +28,10 @@ final class SearchSessionTests: XCTestCase {
         s.type(q); await s.searchNow { false }
     }
 
+    override func setUpWithError() throws {
+        try RulesDoor.open()
+    }
+
     override func setUp() {
         clock.stop(for: self)
         engine.answers { r in r.q.lowercased().hasPrefix("kram") ? [
@@ -260,6 +264,7 @@ final class SearchSessionTests: XCTestCase {
     func testSwisstopoIsAskedOnlyWhenTheEngineDoesNotAnswer() async {
         let s = session()
         await search(s, "kramgasse")
+        XCTAssertTrue(engine.asked.allSatisfy { !$0.hasNear && !$0.hasWithin })
         XCTAssertFalse(web.has("geo.admin"))
         engine.isDown = true
         await search(s, "kramgasse 1")

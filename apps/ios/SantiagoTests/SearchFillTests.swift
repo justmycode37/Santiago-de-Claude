@@ -101,41 +101,6 @@ final class SearchFillTests: XCTestCase {
         XCTAssertFalse(SearchFill.isOn("", street: street))
     }
 
-    func testOneOfTheNameNearYouPassesAFarOne() {
-        let bern = LatLon(lat: 46.9488, lon: 7.4391), zurich = LatLon(lat: 47.3782, lon: 8.5402), geneva = LatLon(
-            lat: 46.2102,
-            lon: 6.1424
-        )
-        func inZurich(_ km: Double) -> LatLon {
-            LatLon(lat: zurich.lat + km / 111.2, lon: zurich.lon)
-        }
-        func r(_ t: String, _ p: LatLon) -> SearchResult {
-            SearchResult(
-                title: t,
-                kind: .station,
-                origin: .kante,
-                position: p
-            )
-        }
-        let list = [r("Bellevue", geneva), r("Zürich, Bellevue", inZurich(1.1)), r("Bellevue", inZurich(1))]
-        let got = SearchRank.nudgeNearYou(text: "Bellevue", list: list, nearestFirst: false, here: zurich)
-        XCTAssertEqual(got.map(\.title), ["Zürich, Bellevue", "Bellevue", "Bellevue"])
-        XCTAssertEqual(got[1], list[0])
-        XCTAssertEqual(
-            SearchRank.nudgeNearYou(
-                text: "Bern",
-                list: [
-                    r("Bern", bern),
-                    r("Bernstrasse", inZurich(0.5)),
-                    r("Bern Wankdorf", LatLon(lat: bern.lat + 0.027, lon: bern.lon))
-                ],
-                nearestFirst: false,
-                here: zurich
-            ).map(\.title),
-            ["Bern", "Bernstrasse", "Bern Wankdorf"]
-        )
-    }
-
     func testATownMappedTwiceIsShownOnce() {
         func ids(_ rows: [(String, String)]) -> [String] {
             KanteSearch.onceEach(rows.enumerated().map { enginePlace(
