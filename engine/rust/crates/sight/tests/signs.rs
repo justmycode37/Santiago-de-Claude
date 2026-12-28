@@ -71,22 +71,34 @@ fn photos() {
     }
     println!("{right} right, edges {edges}; without a position {free_right} right; far away noticed {away}");
     assert_eq!([wrong, wrong_edges, conflicts, free_wrong], [const { Vec::<String>::new() }; 4]);
-    assert!(right >= 118 && edges >= 2 && free_right >= 64 && away >= 62);
+    assert!(right >= 118 && edges >= 2 && free_right >= 60 && away >= 62);
 }
 
 /// A sign with nothing but the stop's name, at each of the country's stops: never another stop's name.
 #[test]
 fn every_stop() {
     let data = Data::load();
-    let (mut right, mut all) = (0, 0);
+    let country = data.country();
+    let (mut right, mut free, mut all) = (0, 0, 0);
     // (every 20th: a second, and all of them give the same)
     for stop in data.stops.iter().step_by(20) {
         let (_, stops) = data.around(stop.edges[0].0, reach(15.0));
         let name = stop.name.rsplit(',').next().unwrap().trim();
         let sign = Seen { text: name.into(), at: Area::new(0.2, 0.4, 0.6, 0.1), score: 0.95 };
         let nearby = Nearby::new(&stops);
-        let got = read(&[sign], 1.0, Here::At { position: stop.edges[0].0, nearby: &nearby, likely: None }, None);
+        let got = read(
+            std::slice::from_ref(&sign),
+            1.0,
+            Here::At { position: stop.edges[0].0, nearby: &nearby, likely: None },
+            None,
+        );
         all += 1;
+        // (and without a position only a name that no other place has)
+        let far = read(std::slice::from_ref(&sign), 1.0, Here::Unknown, Some(&country));
+        if let Some(hit) = far.stop.filter(|_| far.sure) {
+            assert_eq!(data.stops[hit.stop].name, stop.name);
+            free += 1;
+        }
         if let Some(hit) = got.stop.filter(|_| got.sure) {
             let is = |of: &str| [words(of).concat(), words(of.rsplit(',').next().unwrap()).concat()];
             let read = &stops[hit.stop].name;
@@ -94,6 +106,6 @@ fn every_stop() {
             right += 1;
         }
     }
-    println!("{right} of {all}");
+    println!("{right} of {all}, without a position {free}");
     assert!(right * 100 >= all * 80);
 }

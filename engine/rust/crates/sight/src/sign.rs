@@ -58,11 +58,17 @@ fn says_much(word: &str) -> bool {
     word.len() >= 4 && !GENERIC.contains(&word)
 }
 
+fn numbers(words: &[String]) -> String {
+    words.iter().filter(|w| w.bytes().all(|b| b.is_ascii_digit())).map(String::as_str).collect::<Vec<_>>().join(" ")
+}
+
 /// One way a sign may write a stop's name.
 struct Name {
     words: usize,
     text: String,
     distinctive: bool,
+    /// The numbers in it: "Centro Studi 1" is not "Centro Studi 2".
+    numbers: String,
     /// The place in front of the comma, where this way leaves it out.
     town: Vec<String>,
 }
@@ -75,7 +81,7 @@ fn names(name: &str, here: bool) -> Vec<Name> {
         let text = ws.concat();
         if text.len() >= 4 && !out.iter().any(|n| n.text == text) {
             let distinctive = ws.iter().any(|w| says_much(w));
-            out.push(Name { words: ws.len(), text, distinctive, town: words(town) });
+            out.push(Name { words: ws.len(), text, distinctive, numbers: numbers(&ws), town: words(town) });
         }
     };
     add(name, "");
@@ -211,7 +217,7 @@ pub enum By {
 pub struct Edge {
     pub edge: usize,
     pub by: By,
-    /// No name was read, so it holds only if the `likely` stop is the right one.
+    /// The stop itself is not sure, or no name was read and it is the `likely` one's edge.
     pub maybe: bool,
 }
 
@@ -279,7 +285,8 @@ impl Page {
         let wide = |a: &Area| Area { x: a.x * aspect, w: a.w * aspect, ..*a };
         let texts: Vec<Seen> = texts
             .iter()
-            .filter(|t| t.score >= 0.5 && t.at.is_real())
+            .filter(|t| t.score >= 0.5 && t.is_usable())
+            .take(200)
             .map(|t| Seen { at: wide(&t.at), ..t.clone() })
             .collect();
         let mut out: Vec<Vec<Word>> = Vec::new();
@@ -374,6 +381,8 @@ struct Found {
     hit: Hit,
     /// How well the letters fit, whatever else is known of the name.
     letters: f64,
+    /// The name's numbers were read, and no other.
+    same_numbers: bool,
 }
 
 /// The way of writing its name that fits best. Without a position, the town on the sign counts too.
@@ -395,7 +404,8 @@ fn find(stop: usize, names: &[Name], page: &Page, located: bool) -> Option<Found
             let h = run.iter().map(|w| w.at.h).sum::<f64>() / run.len() as f64;
             let at = Area { y: box_.y + (box_.h - h) / 2.0, h, ..box_ };
             let hit = Hit { stop, score, distinctive: name.distinctive, at, name: name.text.clone() };
-            best = Some(Found { hit, letters });
+            let read: Vec<String> = run.iter().map(|w| w.text.clone()).collect();
+            best = Some(Found { hit, letters, same_numbers: numbers(&read) == name.numbers });
         }
     }
     best
@@ -417,7 +427,8 @@ fn plate(name: &Area, page: &Page) -> Area {
 
 /// What one picture says about which stop this is. `aspect`: the picture's width by its height.
 pub fn read(texts: &[Seen], aspect: f64, here: Here, country: Option<&Country>) -> SignRead {
-    let page = Page::new(texts, if aspect.is_finite() && aspect > 0.0 { aspect } else { 1.0 });
+    let aspect = if (0.01..=100.0).contains(&aspect) { aspect } else { 1.0 };
+    let page = Page::new(texts, aspect);
     let mut out = match here {
         Here::At { position, nearby, likely } => read_here(&page, position, nearby, likely, country),
         Here::Unknown => country.map_or(SignRead::default(), |c| read_anywhere(&page, c)),
@@ -444,11 +455,12 @@ fn read_here(
     country: Option<&Country>,
 ) -> SignRead {
     let mut hits: Vec<Found> = nearby.0.iter().enumerate().filter_map(|(i, s)| find(i, &s.names, page, true)).collect();
-    // "Wankdorf" in "Wankdorf Center" is not the stop Wankdorf
-    let part = |a: &Hit, b: &Hit| {
-        a.name.len() < b.name.len() && b.score >= 0.9 && b.at.w > a.at.w * 1.05 && b.at.contains(&a.at)
-    };
-    let parts: Vec<bool> = hits.iter().map(|a| hits.iter().any(|b| part(&a.hit, &b.hit))).collect();
+    let same_text =
+        |a: &Hit, b: &Hit| a.name != b.name && a.at.overlap(&b.at) >= 0.5 * (a.at.w * a.at.h).min(b.at.w * b.at.h);
+    // One text is one name. "Wankdorf" in "Wankdorf Center" is not the stop Wankdorf, and else the one that fits better counts.
+    let longer = |b: &Hit, a: &Hit| b.name.len() > a.name.len() && b.score >= 0.9 && b.at.w > a.at.w * 1.05;
+    let beats = |b: &Hit, a: &Hit| same_text(a, b) && (longer(b, a) || !longer(a, b) && b.score > a.score);
+    let parts: Vec<bool> = hits.iter().map(|a| hits.iter().any(|b| beats(&b.hit, &a.hit))).collect();
     let by_size = largest(&hits);
     let good = |i: &usize| hits[*i].hit.score >= NAMED && !parts[*i];
     let some_good = (0..hits.len()).any(|i| good(&i));
@@ -466,11 +478,12 @@ fn read_here(
         }
         return out;
     };
-    let Found { hit, letters } = hits.swap_remove(first);
+    let Found { hit, letters, same_numbers } = hits.swap_remove(first);
+    let is_doubtful = letters < 1.0 && hits.iter().any(|h| same_text(&h.hit, &hit) && h.hit.score >= hit.score - 0.05);
     // (small print between larger text: a destination, or the next poster)
     let is_title =
         by_size.is_some() || page.clear < 4 || hit.at.h >= 1.15 * page.median || hit.at.h >= 0.85 * page.largest;
-    let strong = hit.distinctive && hit.score >= NAMED && (letters >= 1.0 || hit.name.len() > 5);
+    let strong = hit.distinctive && hit.score >= NAMED && (letters >= 1.0 || hit.name.len() > 5) && same_numbers;
     out.elsewhere = country.and_then(|c| elsewhere(page, Some((&hit, strong)), position, c));
     out.others = hits.into_iter().map(|f| f.hit).collect();
     if out.elsewhere.is_some() {
@@ -479,15 +492,19 @@ fn read_here(
     }
     let stop = &nearby.0[hit.stop];
     let sign = plate(&hit.at, page);
-    let on_sign: Vec<&Word> = page.words().filter(|w| sign.contains(&w.at)).collect();
+    let sure = strong && is_title && !is_doubtful;
+    // (a train that ends here has the stop's own name for a destination)
+    let is_name = |w: &Word| w.at.overlap(&hit.at) > 0.5 * w.at.w * w.at.h;
+    let on_sign: Vec<&Word> = page.words().filter(|w| sign.contains(&w.at) && !is_name(w)).collect();
     out.edge = match label(page, &sign, &hit.at) {
         Label::None => by_destination(stop, &on_sign, false),
         Label::One(key) => only(stop.edges.iter().enumerate().filter(|(_, e)| **e == key).map(|(i, _)| i))
             .map(|edge| Edge { edge, by: By::Label, maybe: false }),
         Label::Several => None,
     };
+    out.edge.iter_mut().for_each(|e| e.maybe = !sure);
     out.lines = lines(stop, &on_sign);
-    (out.sure, out.plate, out.stop) = (strong && is_title, Some(sign), Some(hit));
+    (out.sure, out.plate, out.stop) = (sure, Some(sign), Some(hit));
     out
 }
 
@@ -505,8 +522,10 @@ fn read_anywhere(page: &Page, country: &Country) -> SignRead {
     let chosen = largest(&hits).filter(single).or((lead >= Some(0.1)).then_some(0));
     let mut out = SignRead::default();
     if let Some(i) = chosen {
-        let Found { hit, letters } = hits.remove(i);
-        out.sure = hit.distinctive && letters >= 0.94 && page.is_title(&hit);
+        let Found { hit, letters, same_numbers } = hits.remove(i);
+        // ("Kehlhof" is a stop, and "Stäfa, Kehlhof" another: signs leave the town out)
+        let is_single = !hits.iter().any(|h| h.hit.name == hit.name);
+        out.sure = hit.distinctive && letters >= 0.94 && same_numbers && is_single && page.is_title(&hit);
         (out.plate, out.stop) = (Some(plate(&hit.at, page)), Some(hit));
     }
     out.others = hits.into_iter().take(8).map(|f| f.hit).collect();
@@ -614,8 +633,13 @@ fn label(page: &Page, sign: &Area, name: &Area) -> Label {
             let is_number = (1..=3).contains(&digits) && raw[digits..].len() <= 1 && raw.is_ascii();
             // ("Quai d'Ouchy", "QUAI D OUCHY" is a street)
             let is_letter = matches!(raw.as_bytes(), [b'A'..=b'Z']) && !(matches!(raw, "D" | "L") && after.is_some());
+            // ("Kante A / B" and "Kante A, B" too)
             let more = |w: &&&Word| {
-                w.text.bytes().all(|b| b.is_ascii_digit()) || ["und", "et", "e", "and"].contains(&w.text.as_str())
+                let raw = w.raw.trim_matches(|c: char| !c.is_alphanumeric());
+                let is_letter = matches!(raw.as_bytes(), [b'A'..=b'Z']);
+                is_letter
+                    || w.text.bytes().all(|b| b.is_ascii_digit())
+                    || ["und", "et", "e", "and"].contains(&w.text.as_str())
             };
             let is_list = raw.contains(['/', '-', '–', '+', '&']) || after.filter(more).is_some();
             if is_list && raw.starts_with(|c: char| c.is_ascii_digit() || c.is_ascii_uppercase()) {

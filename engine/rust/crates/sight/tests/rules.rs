@@ -4,7 +4,7 @@ mod common;
 use common::*;
 use kante_sight::display::{compare, observe, Board, Departure, Shows, Vehicle};
 use kante_sight::sign::{read, By, Country, Here, Nearby, Service, Stop};
-use kante_sight::Area;
+use kante_sight::{Area, Seen};
 use serde_json::{json, Value};
 
 fn area(v: &Value) -> Area {
@@ -87,7 +87,13 @@ fn signs() {
         ..stop("Bern, Zytglogge", 6.0)
     };
     let around = |which: &str| match which {
-        "station" => vec![stop("Bern, Bahnhof", 10.0)],
+        "station" => vec![Stop { edges: vec!["A".into(), "B".into()], ..stop("Bern, Bahnhof", 10.0) }],
+        "numbered" => vec![stop("Mendrisio, Centro Studi 2", 80.0), stop("Mendrisio, Centro Studi 1", 95.0)],
+        "terminus" => vec![Stop {
+            edges: vec!["1".into(), "2".into()],
+            services: vec![service(0, &["S7"], &["Wolhusen"]), service(1, &["S7"], &["Luzern"])],
+            ..stop("Wolhusen", 10.0)
+        }],
         "short" => vec![stop("Bern, Rubin", 10.0)],
         "canton" => vec![stop("Roche VD", 10.0)],
         "wankdorf" => vec![stop("Bern, Wankdorf", 10.0), stop("Bern, Wankdorf Center", 40.0)],
@@ -99,6 +105,8 @@ fn signs() {
         ("Köniz", (7.41, 46.92)),
         ("Bern, Rubin", (7.45, 46.95)),
         ("Muri, Rubin", (7.49, 46.93)),
+        ("Stäfa, Kehlhof", (8.73, 47.24)),
+        ("Kehlhof", (8.9, 47.6)),
     ];
     let known = Country::new(country);
     let mut wrong = Vec::new();
@@ -123,4 +131,37 @@ fn signs() {
         }
     }
     all_pass(wrong);
+}
+
+/// Whatever a reader gives, there is an answer, and soon.
+#[test]
+fn odd_input() {
+    let text = |text: &str, at| Seen { text: text.into(), at, score: 0.9 };
+    let usual = Area::new(0.1, 0.1, 0.5, 0.1);
+    let odd = [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 0.0, -1.0, 1e300];
+    let mut all = vec![text(&"a-".repeat(50_000), usual), text("Κηφισιά Київ 東京 é\u{301}", usual), text("", usual)];
+    for v in odd {
+        for at in [Area { h: v, ..usual }, Area { w: v, ..usual }, Area { x: v, ..usual }, Area { y: v, ..usual }] {
+            all.push(text("Belp", at));
+        }
+        all.push(Seen { score: v, ..text("Belp", usual) });
+    }
+    all.extend((0..5_000).map(|i| text(&format!("Belp Köniz {i}"), usual)));
+    let known =
+        Country::new([("Belp", (7.498, 46.89)), ("", (0.0, 0.0)), ("東京", (f64::NAN, 0.0)), ("é", (0.0, 0.0))]);
+    let nearby = Nearby::new(&[Stop { name: "Belp".into(), distance: f64::NAN, ..Stop::default() }, Stop::default()]);
+    let board =
+        Board::new(&[Departure { line: "9".into(), destination: "東京".into(), vias: vec![] }], Some(7), &["".into()]);
+    let start = std::time::Instant::now();
+    for texts in [&all[..], &all[1..], &all[3..], &all[..1], &[]] {
+        for aspect in odd {
+            for here in [Here::Unknown, Here::At { position: (f64::NAN, 1.0), nearby: &nearby, likely: Some(9) }] {
+                let got = read(texts, aspect, here, Some(&known));
+                assert!(got.plate.is_none_or(|p| p.x.is_finite() && p.w.is_finite() && p.h.is_finite()), "{got:?}");
+            }
+            let vehicle = Vehicle { at: Area { h: aspect, ..usual }, score: aspect };
+            compare(&observe(texts, vehicle, &[]), &board);
+        }
+    }
+    assert!(start.elapsed().as_secs() < 5, "{:?}", start.elapsed());
 }

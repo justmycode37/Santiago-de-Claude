@@ -57,6 +57,11 @@ fn count(set: &str) -> Count {
             match got.shows {
                 Shows::OutOfService => out.closed += 1,
                 Shows::One(one) if got.sure >= 0.35 && one.wanted && !is_none => out.right += 1,
+                // (it is the wanted one)
+                Shows::NotWanted(kinds) if !is_none => {
+                    out.wrong += 1;
+                    println!("{set} {} {}: not wanted {kinds:?}", real.line, real.destination);
+                }
                 Shows::One(one) if got.sure >= 0.35 => {
                     out.wrong += 1;
                     println!("{set} {} {}: {one:?}", real.line, real.destination);
@@ -69,10 +74,11 @@ fn count(set: &str) -> Count {
     out
 }
 
-/// The website's rules read 316 right and 2 wrong, and 204 right and 8 wrong; those wrong are of a second vehicle in the picture.
+/// The website's rules read 316 right and 2 wrong, and 204 right and 8 wrong. Those wrong are nearly all of a second vehicle in the
+/// picture; the ninth is a "not the wanted one" about such a one, which was not counted for the website.
 #[test]
 fn as_good_as_the_website() {
-    for (set, right, wrong) in [("data", 316, 2), ("data-holdout", 204, 8)] {
+    for (set, right, wrong) in [("data", 318, 2), ("data-holdout", 205, 9)] {
         let got = count(set);
         assert!(got.right >= right && got.wrong <= wrong && got.closed == 0, "{set}: {got:?}");
     }

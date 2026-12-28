@@ -30,9 +30,9 @@ impl Area {
     fn mid(&self) -> (f64, f64) {
         (self.x + self.w / 2.0, self.y + self.h / 2.0)
     }
-    /// (not so when a side is not a number)
+    /// (a picture's box, and not one of sides that are no numbers)
     fn is_real(&self) -> bool {
-        self.w > 0.0 && self.h > 0.0 && self.x.is_finite() && self.y.is_finite()
+        self.w > 0.0 && self.h > 0.0 && [self.x, self.y, self.w, self.h].iter().all(|v| v.abs() < 100.0)
     }
     fn holds(&self, (x, y): (f64, f64)) -> bool {
         x >= self.x && x < self.right() && y >= self.y && y < self.bottom()
@@ -62,6 +62,13 @@ pub struct Seen {
     pub text: String,
     pub at: Area,
     pub score: f64,
+}
+
+impl Seen {
+    /// (no reader gives one that long)
+    fn is_usable(&self) -> bool {
+        self.at.is_real() && self.text.len() <= 400
+    }
 }
 
 /// Pieces of text that stand beside each other, left to right: one row of a sign or a display. A row's first piece decides what

@@ -26,5 +26,12 @@
 {"why": "The name in two pieces side by side (Android)", "texts": [["Wankdorf", 0.96, 0.1, 0.2, 0.3, 0.1], ["Center", 0.96, 0.45, 0.2, 0.2, 0.1]], "stops": "wankdorf", "stop": "Bern, Wankdorf Center", "sure": true},
 {"why": "Two signs side by side are not one name", "texts": [["Wankdorf", 0.96, 0.1, 0.2, 0.2, 0.05], ["Center", 0.96, 0.75, 0.2, 0.15, 0.05]], "stops": "wankdorf", "stop": "Bern, Wankdorf", "sure": true},
 {"why": "Without a position: a name only one stop has", "here": null, "texts": [["Belp", 0.99, 0.4, 0.31, 0.22, 0.04]], "stop": "Belp", "sure": true},
-{"why": "Without a position: a name two places have", "here": null, "texts": [["Post", 0.99, 0.4, 0.31, 0.22, 0.04], ["Rubin", 0.99, 0.4, 0.21, 0.22, 0.04]], "stop": null}
+{"why": "Without a position: a name two places have", "here": null, "texts": [["Post", 0.99, 0.4, 0.31, 0.22, 0.04], ["Rubin", 0.99, 0.4, 0.21, 0.22, 0.04]], "stop": null},
+{"why": "The name that fits exactly, not a nearer one that nearly does", "texts": [["Centro Studi 1", 0.96, 0.25, 0.2, 0.5, 0.1]], "stops": "numbered", "stop": "Mendrisio, Centro Studi 1", "sure": true},
+{"why": "Another number is another stop", "texts": [["Centro Studi 3", 0.96, 0.25, 0.2, 0.5, 0.1]], "stops": "numbered", "stop": "Mendrisio, Centro Studi 2", "sure": false},
+{"why": "The name of the stop is not the destination of a train that ends there", "texts": [["Wolhusen", 0.96, 0.25, 0.2, 0.5, 0.1]], "stops": "terminus", "stop": "Wolhusen", "sure": true, "edge": null},
+{"why": "A list of bays with a stroke", "texts": [["Zytglogge", 0.96, 0.25, 0.2, 0.5, 0.1], ["Kante A / B", 0.98, 0.26, 0.32, 0.2, 0.05]], "stop": "Bern, Zytglogge", "sure": true, "edge": null},
+{"why": "A list of bays with a comma", "texts": [["Zytglogge", 0.96, 0.25, 0.2, 0.5, 0.1], ["Kante A, B", 0.98, 0.26, 0.32, 0.2, 0.05]], "stop": "Bern, Zytglogge", "sure": true, "edge": null},
+{"why": "A bay at a stop that is not sure is not sure either", "texts": [["Bahnhof", 0.96, 0.25, 0.2, 0.5, 0.1], ["Kante B", 0.98, 0.26, 0.32, 0.2, 0.05]], "stops": "station", "stop": "Bern, Bahnhof", "sure": false, "edge": 1, "maybe": true},
+{"why": "Without a position: a name that is a stop of its own here and a stop of a town there", "here": null, "texts": [["Kehlhof", 0.99, 0.4, 0.31, 0.22, 0.04]], "stop": "Kehlhof", "sure": false}
 ]

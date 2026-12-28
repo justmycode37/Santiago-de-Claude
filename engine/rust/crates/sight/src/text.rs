@@ -24,6 +24,7 @@ pub fn words(text: &str) -> Vec<String> {
                 out.push(w[..w.len() - 3].to_owned());
                 out.push("bahnhof".into());
             }
+            w if w.len() > 5 && w.ends_with("str") => out.push(format!("{w}asse")),
             w => out.push(w.to_owned()),
         }
     }
@@ -164,6 +165,7 @@ mod tests {
     fn words_and_lines() {
         assert_eq!(words("9Wankdorf Bhf"), ["9", "wankdorf", "bahnhof"]);
         assert_eq!(words("BernBhf"), ["bern", "bahnhof"]);
+        assert_eq!(words("Bahnhofstr. Ost"), ["bahnhofstrasse", "ost"]);
         assert_eq!(words("Zürich,  Hauptbahnhof! "), ["zurich", "hauptbahnhof"]);
         assert_eq!(words("Weißenbachstraße"), ["weissenbachstrasse"]);
         assert_eq!(words("σtpg Genève"), ["tpg", "geneve"]);

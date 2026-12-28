@@ -27,6 +27,7 @@ struct Form {
 struct Shown {
     line: String,
     forms: Vec<Form>,
+    /// They only count where the display says "via": the 10 that shows a stop on the way ends there.
     vias: Vec<Form>,
     departures: Vec<usize>,
 }
@@ -180,7 +181,7 @@ impl Board {
     pub fn new(departures: &[Departure], wanted: Option<usize>, before: &[String]) -> Self {
         let ready = |i: usize| {
             let d = &departures[i];
-            let vias = d.vias.iter().take(4).flat_map(|v| forms(v)).map(|f| Form { weight: f.weight * 0.9, ..f });
+            let vias = d.vias.iter().take(4).flat_map(|v| forms(v));
             let (line, forms) = (line_key(&d.line), forms(&d.destination));
             let usable = !line.is_empty() && !forms.is_empty();
             usable.then(|| Shown { line, forms, vias: vias.collect(), departures: vec![i] })
@@ -241,7 +242,7 @@ pub struct Observation {
 pub fn observe(texts: &[Seen], vehicle: Vehicle, others: &[Area]) -> Observation {
     let at = vehicle.at;
     let mut own: Vec<Seen> = Vec::new();
-    for t in texts.iter().filter(|t| t.score >= 0.3 && t.at.is_real()) {
+    for t in texts.iter().filter(|t| t.score >= 0.3 && t.is_usable()) {
         let mid = t.at.mid();
         if !at.holds(mid) || mid.1 >= at.y + at.h * 0.65 || others.iter().any(|o| o.holds(mid)) {
             continue;
@@ -277,9 +278,6 @@ const CLOSED: [&str; 8] = [
 /// These say so only when nothing else stands beside them: "Garage Wenger AG" is an advert.
 const ALONE: [&str; 4] = ["dienstfahrt", "extrafahrt", "depot", "garage"];
 
-/// What "via Bern" counts for: too little to be the 9 to Bern on its own.
-const ON_THE_WAY: f64 = 0.65;
-
 fn is_closed(texts: &[Seen], board: &Board) -> bool {
     rows(texts.iter().filter(|t| t.score >= 0.7), 0.35).iter().any(|row| {
         let all: Vec<String> = row.iter().flat_map(|t| words(&t.text)).collect();
@@ -291,54 +289,73 @@ fn is_closed(texts: &[Seen], board: &Board) -> bool {
 /// One row of a display, or one piece of it.
 struct Row {
     words: Vec<String>,
-    routes: Vec<String>,
-    /// Smaller text and "via …" say less.
+    /// The numbers in the whole row, by their place in `Text::routes`.
+    group: usize,
+    /// It stands behind "via".
+    via: bool,
+    /// Smaller text says less.
     weight: f64,
     score: f64,
 }
 
-fn display_rows(texts: &[&Seen]) -> Vec<Row> {
+/// What stands before the number of some lines: "S 7" is the S7.
+const KINDS: [&str; 16] = ["s", "sn", "sl", "ir", "ic", "ec", "ice", "re", "r", "rb", "te", "pe", "n", "m", "b", "t"];
+
+/// A display's rows. The numbers of each row are kept together: with two displays in one box each number has its own destination.
+fn display_rows(texts: &[&Seen]) -> (Vec<Row>, Vec<Vec<String>>) {
     let named = texts.iter().filter(|t| t.text.chars().any(char::is_alphabetic));
     let tallest = named.map(|t| t.at.h).fold(0.0, f64::max);
-    let mut out: Vec<Row> = Vec::new();
+    let (mut out, mut routes) = (Vec::<Row>::new(), Vec::new());
     let mut known: HashSet<String> = HashSet::new();
-    for group in rows(texts.iter().copied(), 0.35) {
-        let whole = (group.len() > 1).then_some(&group[..]);
-        // (a piece of a "via" row is one too)
-        let mut via = false;
-        for part in whole.into_iter().chain(group.chunks(1)) {
-            let all = part.iter().flat_map(|t| words(&t.text)).filter(|w| !IGNORED.contains(&w.as_str()));
-            let (routes, mut names): (Vec<_>, Vec<_>) = all.partition(|w| is_route(w));
-            if names.first().is_some_and(|w| VIA.contains(&w.as_str())) {
-                names.remove(0);
-                via = true;
-            }
+    for (group, texts) in rows(texts.iter().copied(), 0.35).into_iter().enumerate() {
+        let mut numbers: Vec<String> = Vec::new();
+        let mut before = String::new();
+        for w in texts.iter().flat_map(|t| words(&t.text)) {
             // (no line has a number that starts with 0)
-            let is_line = |r: &&String| r.bytes().find(u8::is_ascii_digit) != Some(b'0');
-            let routes: Vec<String> = routes.iter().filter(is_line).map(|r| line_key(r)).collect();
-            if !known.insert([&routes[..], &names[..]].concat().join(" ")) || (routes.is_empty() && names.is_empty()) {
-                continue;
+            if is_route(&w) && w.bytes().find(u8::is_ascii_digit) != Some(b'0') {
+                let kind = if w.starts_with(|c: char| c.is_ascii_digit()) { before.as_str() } else { "" };
+                numbers.push(line_key(&format!("{kind}{w}")));
             }
+            before = if KINDS.contains(&w.as_str()) { w } else { String::new() };
+        }
+        routes.push(numbers);
+        let whole = (texts.len() > 1).then_some(&texts[..]);
+        // (what follows "via" in a row, in the same piece or the next, is on the way)
+        let mut via = false;
+        for part in whole.into_iter().chain(texts.chunks(1)) {
+            let all =
+                part.iter().flat_map(|t| words(&t.text)).filter(|w| !IGNORED.contains(&w.as_str()) && !is_route(w));
+            let all: Vec<String> = all.collect();
+            let starts = all.first().is_some_and(|w| VIA.contains(&w.as_str()));
+            let at = if starts { Some(0) } else { all.iter().position(|w| w == "via" || w == "uber") };
+            let (here, on_the_way) = all.split_at(at.unwrap_or(all.len()));
             let height = part.iter().map(|t| t.at.h).fold(0.0, f64::max);
-            let small = if height < tallest * 0.75 { 0.8 } else { 1.0 };
+            let weight = if height < tallest * 0.75 { 0.8 } else { 1.0 };
             let score = part.iter().map(|t| t.score).fold(1.0, f64::min);
-            out.push(Row { words: names, routes, weight: small * if via { ON_THE_WAY } else { 1.0 }, score });
+            for (words, via) in [(here, via), (on_the_way.get(1..).unwrap_or(&[]), true)] {
+                if !words.is_empty() && known.insert(format!("{group} {via} {}", words.join(" "))) {
+                    out.push(Row { words: words.to_vec(), group, via, weight, score });
+                }
+            }
+            via |= starts || (part.len() == 1 && at.is_some());
         }
     }
-    out
+    (out, routes)
 }
 
 /// Up to six words in a row, written together.
 struct Run {
     text: String,
     words: String,
+    group: usize,
+    via: bool,
     weight: f64,
     score: f64,
 }
 
 fn runs(rows: &[Row]) -> Vec<Run> {
     let mut out: Vec<Run> = Vec::new();
-    let mut known: HashMap<String, usize> = HashMap::new();
+    let mut known: HashMap<(String, usize, bool), usize> = HashMap::new();
     for row in rows {
         for from in 0..row.words.len() {
             for to in from + 1..=row.words.len().min(from + 6) {
@@ -347,11 +364,12 @@ fn runs(rows: &[Row]) -> Vec<Run> {
                 if text.len() > 48 {
                     break;
                 }
-                let run = Run { text: text.clone(), words: part.join(" "), weight: row.weight, score: row.score };
-                match known.entry(text) {
+                let Row { group, via, weight, score, .. } = *row;
+                let run = Run { text: text.clone(), words: part.join(" "), group, via, weight, score };
+                match known.entry((text, group, via)) {
                     Entry::Occupied(at) => {
                         let old = &mut out[*at.get()];
-                        if (old.weight, old.score) < (run.weight, run.score) {
+                        if (old.weight, old.score) < (weight, score) {
                             *old = run;
                         }
                     }
@@ -366,6 +384,23 @@ fn runs(rows: &[Row]) -> Vec<Run> {
     out
 }
 
+fn number(line: &str, routes: &[&str]) -> Number {
+    if routes.contains(&line) {
+        Number::Same
+    } else if routes.iter().any(|r| shape(r) == shape(line)) {
+        Number::LooksSame
+    } else if routes.is_empty() || routes.iter().any(|r| line.starts_with(r) || line.ends_with(r)) {
+        Number::NotRead
+    } else {
+        Number::Other
+    }
+}
+
+/// What "via Bern" counts for against a destination: too little to be the 9 to Bern on its own.
+const ON_THE_WAY: f64 = 0.65;
+/// And against a stop on the way.
+const VIA_FITS: f64 = 0.9;
+
 /// How well one display goes with what was read.
 struct Fit<'a> {
     shown: &'a Shown,
@@ -375,32 +410,28 @@ struct Fit<'a> {
 }
 
 impl<'a> Fit<'a> {
-    fn new(shown: &'a Shown, runs: &'a [Run], routes: &[&str]) -> Self {
-        let (mut destination, mut by) = (0.0, None);
-        for form in shown.forms.iter().chain(&shown.vias) {
-            for run in runs {
-                let (a, b, weight) = (form.text.len() as f64, run.text.len() as f64, form.weight * run.weight);
+    /// `routes`: the numbers that go with the text of each group.
+    fn new(shown: &'a Shown, runs: &'a [Run], all: &[&str], routes: &[Vec<&str>]) -> Self {
+        let numbers: Vec<Number> = routes.iter().map(|r| number(&shown.line, r)).collect();
+        let mut best = Self { shown, destination: 0.0, number: number(&shown.line, all), run: None };
+        for run in runs {
+            let number = numbers[run.group];
+            let ways = shown.forms.iter().map(|f| (f, if run.via { ON_THE_WAY } else { 1.0 }));
+            let vias = shown.vias.iter().filter(|_| run.via).map(|f| (f, VIA_FITS));
+            for (form, share) in ways.chain(vias) {
+                let (a, b, weight) = (form.text.len() as f64, run.text.len() as f64, form.weight * run.weight * share);
                 // (two texts are never more alike than they are long)
-                if a.min(b) / a.max(b) * weight <= destination {
+                let needed = if best.run.is_some() { best.total() - number.adds() } else { 0.0 };
+                if a.min(b) / a.max(b) * weight <= needed {
                     continue;
                 }
-                let fits = alike_above(&form.text, &run.text, Print::Lamps, destination / weight) * weight;
-                if fits > destination {
-                    (destination, by) = (fits, Some(run));
+                let fits = alike_above(&form.text, &run.text, Print::Lamps, (needed / weight).max(0.0)) * weight;
+                if fits > needed.max(0.0) {
+                    best = Self { shown, destination: fits, number, run: Some(run) };
                 }
             }
         }
-        let line = shown.line.as_str();
-        let number = if routes.contains(&line) {
-            Number::Same
-        } else if routes.iter().any(|r| shape(r) == shape(line)) {
-            Number::LooksSame
-        } else if routes.is_empty() || routes.iter().any(|r| line.starts_with(r) || line.ends_with(r)) {
-            Number::NotRead
-        } else {
-            Number::Other
-        };
-        Self { shown, destination, number, run: by }
+        best
     }
     fn total(&self) -> f64 {
         self.destination + self.number.adds()
@@ -426,8 +457,20 @@ pub fn compare(seen: &Observation, board: &Board) -> Reading {
     // (with one display to choose from, nothing else could prove a misreading wrong)
     let alone = board.shown.len() == 1;
     let clear: Vec<&Seen> = seen.texts.iter().filter(|t| !alone || t.score >= 0.7).collect();
-    let all = display_rows(&clear);
-    let routes: Vec<&str> = all.iter().flat_map(|r| r.routes.iter().map(String::as_str)).collect();
+    let (all, numbers) = display_rows(&clear);
+    let routes: Vec<&str> = numbers.iter().flatten().map(String::as_str).collect();
+    // (three digits that are no line here are the vehicle's own number)
+    let is_line =
+        |r: &&str| r.len() != 3 || !r.bytes().all(|b| b.is_ascii_digit()) || board.shown.iter().any(|s| s.line == *r);
+    let by_group = numbers.iter().map(|g| {
+        let own: Vec<&str> = g.iter().map(String::as_str).filter(is_line).collect();
+        if own.is_empty() {
+            routes.clone()
+        } else {
+            own
+        }
+    });
+    let by_group: Vec<Vec<&str>> = by_group.collect();
     let letters = |r: &Row| r.words.iter().flat_map(|w| w.bytes()).filter(u8::is_ascii_lowercase).count();
     let letters = all.iter().map(letters).max().unwrap_or(0);
     if letters < 3 && routes.is_empty() {
@@ -435,7 +478,7 @@ pub fn compare(seen: &Observation, board: &Board) -> Reading {
     }
 
     let runs = runs(&all);
-    let mut fits: Vec<Fit> = board.shown.iter().map(|s| Fit::new(s, &runs, &routes)).collect();
+    let mut fits: Vec<Fit> = board.shown.iter().map(|s| Fit::new(s, &runs, &routes, &by_group)).collect();
     fits.sort_by(|a, b| b.total().total_cmp(&a.total()));
     let Some(best) = fits.first() else { return Reading::new(Shows::Unlisted, 0.0) };
     let is_best = |f: &&Fit| same_display(f.shown, best.shown);
@@ -443,6 +486,9 @@ pub fn compare(seen: &Observation, board: &Board) -> Reading {
 
     if best.is_enough() && margin >= CLEARLY {
         if alone && (best.number != Number::Same || best.destination < 0.85) {
+            return Reading::new(Shows::Unclear, 0.0);
+        }
+        if board.is_wanted(best.shown) && best.destination < 1.0 && fits_before(best, &runs, board) {
             return Reading::new(Shows::Unclear, 0.0);
         }
         let one = One {
@@ -470,6 +516,13 @@ pub fn compare(seen: &Observation, board: &Board) -> Reading {
         _ => Shows::Unclear,
     };
     Reading::new(shows, 0.0)
+}
+
+/// Whether a stop before one gets off fits as well as the wanted destination: then the vehicle may end there.
+fn fits_before(best: &Fit, runs: &[Run], board: &Board) -> bool {
+    let stops = board.before.iter().filter(|s| !same_place(s, &best.shown.forms));
+    let mut ways = stops.flatten().flat_map(|f| runs.iter().filter(|r| !r.via).map(move |r| (f, r)));
+    ways.any(|(f, r)| alike(&f.text, &r.text, Print::Lamps) * f.weight * r.weight >= best.destination)
 }
 
 /// Up to three displays that fit the text about as well as the best, when the wanted one is clearly none of them.
@@ -506,8 +559,9 @@ fn ends_unlisted(runs: &[Run], routes: &[&str], board: &Board) -> Option<usize> 
     if routes.is_empty() || routes.iter().any(|r| *r != wanted.line) {
         return None;
     }
-    let is_read =
-        |f: &Form| f.weight >= 1.0 && runs.iter().any(|r| r.weight >= 1.0 && r.score >= 0.8 && r.text == f.text);
+    let is_read = |f: &Form| {
+        f.weight >= 1.0 && runs.iter().any(|r| !r.via && r.weight >= 1.0 && r.score >= 0.8 && r.text == f.text)
+    };
     let mut stops = board.before.iter().enumerate();
     let mut next = || stops.find(|(_, s)| s.iter().any(is_read) && !same_place(s, &wanted.forms));
     let (at, _) = next()?;
