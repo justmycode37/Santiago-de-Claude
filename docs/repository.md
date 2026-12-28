@@ -13,6 +13,7 @@ One shared engine, and an app of its own for each platform around it.
 | `shared/i18n/` | The translations: German, French, Italian |
 | `shared/fixtures/` | Files that tests of more than one app read |
 | `shared/example-trips/` | The same trips for all three apps: what the engine answered, and what each app has to show of it. [More](../shared/example-trips/README.md) |
+| `shared/example-fares/` | The same for what travelling costs: trips, and which ticket or travelcard is cheapest. [More](../shared/example-fares/README.md) |
 | `data/` | The files the apps show, made from open data. [More](../data/README.md) |
 | `tools/` | Programs that make the data, and what runs the checks (`npm test`, `npm run check`); the website's tests are in `apps/web/tests/` |
 | `deploy/` | How our server gets the engine. [More](../deploy/README.md) |
@@ -36,8 +37,8 @@ In `data/`:
 
 ## The rules
 
-1. **`next` is the only truth.** Every branch starts from it and goes back into it by a pull request. Nothing is kept only on a branch.
-2. **Branches are short.** A few days, one thing each. Bring `next` in often.
+1. **`main` is the only truth.** Every branch starts from it and goes back into it by a pull request. Nothing is kept only on a branch. `main` is also what people use: the website is published from it, and the hosted engine follows it by itself. So a pull request is merged only when all its checks are green. (`next`, where December's work was gathered, is merged and no longer used.)
+2. **Branches are short.** A few days, one thing each. Bring `main` in often.
 3. **One engine.** How a journey is found or a delay is counted is written once, in `engine/`. An app asks; it does not work it out itself.
 4. **Native screens.** Each app is built with what its platform gives. They share data and words, not screens.
 5. **Written once.** What two apps need goes to `shared/` or `data/`. Where an app needs a copy in a form of its own, `npm run shared` writes it.
@@ -54,10 +55,10 @@ Until December 2026 the engine was in `kante/`, the apps in `ios/`, `android/` a
 
 ```sh
 git fetch origin && git worktree add --detach ../layout-script 491dfc228
-node ../layout-script/layout/carry.mjs .     # on your branch, with everything committed
+node ../layout-script/layout/carry.mjs . --next origin/main     # on your branch, with everything committed
 ```
 
-It brings the last `next` before the move into your branch, moves your files too, and records the move as merged. After that `git merge origin/next` works as always.
+It brings the last state before the move into your branch, moves your files too, and records the move as merged. After that `git merge origin/main` works as always. (The script is from when `next` was in use and calls it that; `--next origin/main` tells it where to look now.)
 
 Files that git does not know (built programs, the engine's data, keys) stay in the old folders, where git goes on ignoring them. `node ../layout-script/layout/local.mjs .` moves them to the new ones, in any checkout from before. On Windows, stop Gradle first (`./gradlew --stop`): it holds its files.
 

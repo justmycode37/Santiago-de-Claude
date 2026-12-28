@@ -685,7 +685,6 @@ mod web {
             Do::Drop(text) => Task { text, ..of("drop") },
             Do::Note(text) => Task { text, ..of("note") },
             Do::Room => of("room"),
-            Do::Began(id) => Task { id: id as f64, ..of("began") },
             Do::Answer(id, said) => {
                 let id = id as f64;
                 match said {
@@ -695,7 +694,6 @@ mod web {
                     }
                     Said::None => Task { id, ..of("none") },
                     Said::Servers => Task { id, ..of("servers") },
-                    Said::NoLive => Task { id, ..of("noLive") },
                 }
             }
             Do::State(s) => of(match s {
