@@ -24,13 +24,11 @@ internal val SaidChange?.stands: Boolean
     get() = this == null || hasSpareS() && !hasMissedOverS()
 
 /**
- * How late its first ride leaves (below 0: early), where it is worth a word in a list or at the top: less than two
- * minutes are not, and are 0. Null: no live time is known.
+ * How late its first ride leaves (below 0: early), where the engine holds it worth a word in a list or at the top, else
+ * 0. Null: no live time is known.
  */
-internal fun Journey.startDelay(): Int? {
-    val late = legsList.firstOrNull { it.hasRide() }?.ride?.from?.delay(true) ?: return null
-    return (if (hasSaid()) said.lateMin else late).takeIf { it !in 0..1 } ?: 0
-}
+internal fun Journey.startDelay(): Int? =
+    legsList.firstOrNull { it.hasRide() }?.ride?.from?.delay(true)?.let { said.lateMin }
 
 /** [said] of it now. */
 internal fun Journey.saying(said: JourneySaid): Journey =
