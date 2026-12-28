@@ -282,10 +282,7 @@
         "savings": 890,
         "repeatedRoute": {"dayCount":6,"from":"Genève","to":"St. Moritz","url":"https://www.sbb.ch/en/offers/point-to-point-modular-regional-travelcards"},
         "spending": [{"amount":200,"date":"2026-12-01","trips":1},{"amount":200,"date":"2026-12-03","trips":1},{"amount":200,"date":"2026-12-08","trips":1},{"amount":200,"date":"2026-12-15","trips":1},{"amount":200,"date":"2026-12-17","trips":1},{"amount":200,"date":"2026-12-22","trips":1}]
-      },
-      "differs": [
-        {"apps":["web","android","ios"],"known":"friends-pass-alone","is":{"ranked":[{"kind":"one-month-ga","cost":310,"price":310,"url":"https://www.sbb.ch/en/offers/ga-1-month"},{"kind":"buy-half-fare","cost":606,"card":120,"counts":[{"count":6,"offer":"day-pass"}],"estimated":false,"url":"https://www.sbb.ch/en/offers/half-fare-travelcard"},{"kind":"tickets","cost":1200,"counts":[{"count":6,"offer":"tickets"}],"estimated":false,"url":"https://www.sbb.ch/en/tickets-offers/tickets.html"},{"kind":"monthly-ga","cost":1590,"months":6,"price":265,"senior":false,"url":"https://www.sbb.ch/en/offers/ga-travelcard"},{"kind":"annual-ga","cost":2875,"months":1,"senior":false,"url":"https://www.sbb.ch/en/offers/ga-travelcard"}]}}
-      ]
+      }
     },
     {
       "name": "age-25",
@@ -514,10 +511,7 @@
         "savings": 120,
         "repeatedRoute": null,
         "spending": [{"amount":200,"date":"2026-12-21","trips":1}]
-      },
-      "differs": [
-        {"apps":["web","android","ios"],"known":"friends-pass-alone","is":{"ranked":[{"kind":"tickets","cost":200,"counts":[{"count":1,"offer":"tickets"}],"estimated":false,"url":"https://www.sbb.ch/en/tickets-offers/tickets.html"},{"kind":"buy-half-fare","cost":201,"card":120,"counts":[{"count":1,"offer":"day-pass"}],"estimated":false,"url":"https://www.sbb.ch/en/offers/half-fare-travelcard"},{"kind":"one-month-ga","cost":310,"price":310,"url":"https://www.sbb.ch/en/offers/ga-1-month"},{"kind":"monthly-ga","cost":1590,"months":6,"price":265,"senior":false,"url":"https://www.sbb.ch/en/offers/ga-travelcard"},{"kind":"annual-ga","cost":2875,"months":1,"senior":false,"url":"https://www.sbb.ch/en/offers/ga-travelcard"}]}}
-      ]
+      }
     },
     {
       "name": "friends-not-all-under-25",
@@ -542,10 +536,7 @@
         "savings": 120,
         "repeatedRoute": null,
         "spending": [{"amount":200,"date":"2026-12-21","trips":1}]
-      },
-      "differs": [
-        {"apps":["web","android","ios"],"known":"friends-pass-alone","is":{"ranked":[{"kind":"tickets","cost":200,"counts":[{"count":1,"offer":"tickets"}],"estimated":false,"url":"https://www.sbb.ch/en/tickets-offers/tickets.html"},{"kind":"buy-half-fare","cost":201,"card":120,"counts":[{"count":1,"offer":"day-pass"}],"estimated":false,"url":"https://www.sbb.ch/en/offers/half-fare-travelcard"},{"kind":"one-month-ga","cost":310,"price":310,"url":"https://www.sbb.ch/en/offers/ga-1-month"},{"kind":"monthly-ga","cost":1590,"months":6,"price":265,"senior":false,"url":"https://www.sbb.ch/en/offers/ga-travelcard"},{"kind":"annual-ga","cost":2875,"months":1,"senior":false,"url":"https://www.sbb.ch/en/offers/ga-travelcard"}]}}
-      ]
+      }
     },
     {
       "name": "friends-too-old",
@@ -708,10 +699,7 @@
         "savings": 0,
         "repeatedRoute": null,
         "spending": [{"amount":6.13,"date":"2026-12-21","trips":1}]
-      },
-      "differs": [
-        {"apps":["android"],"known":"half-a-rappen","is":{"ranked":[{"kind":"tickets","cost":6.12,"counts":[{"count":1,"offer":"tickets"}],"estimated":true,"url":"https://www.sbb.ch/en/tickets-offers/tickets.html"}],"monthlySpend":6.12}}
-      ]
+      }
     },
     {
       "name": "half-a-rappen-again",
@@ -732,11 +720,7 @@
         "savings": 0,
         "repeatedRoute": null,
         "spending": [{"amount":0.58,"date":"2026-12-21","trips":1}]
-      },
-      "differs": [
-        {"apps":["web","android","ios"],"known":"numbers-not-whole","is":{"ranked":[{"kind":"tickets","cost":0.57,"counts":[{"count":1,"offer":"tickets"}],"estimated":true,"url":"https://www.sbb.ch/en/tickets-offers/tickets.html"}],"monthlySpend":0.57}},
-        {"apps":["ios"],"known":"numbers-not-whole","is":{"spending":[{"amount":0.57,"date":"2026-12-21","trips":1}]}}
-      ]
+      }
     },
     {
       "name": "no-savings-by-rounding",
@@ -757,10 +741,7 @@
         "savings": 0,
         "repeatedRoute": null,
         "spending": [{"amount":6.13,"date":"2026-12-21","trips":1}]
-      },
-      "differs": [
-        {"apps":["android"],"known":"half-a-rappen","is":{"monthlySpend":6.12}}
-      ]
+      }
     },
     {
       "name": "same-price-as-the-day-pass",
@@ -783,10 +764,7 @@
         "savings": 0,
         "repeatedRoute": null,
         "spending": [{"amount":81,"date":"2026-12-21","trips":3}]
-      },
-      "differs": [
-        {"apps":["web","android","ios"],"known":"numbers-not-whole","is":{"ranked":[{"kind":"tickets","cost":81,"counts":[{"count":1,"offer":"day-pass"}],"estimated":false,"url":"https://www.sbb.ch/en/offers/day-pass-for-the-half-fare-travelcard"}]}}
-      ]
+      }
     },
     {
       "name": "one-fare-missing",
@@ -874,11 +852,7 @@
         "savings": 0,
         "repeatedRoute": null,
         "spending": [{"amount":112,"date":"2026-12-21","trips":2},{"amount":112,"date":"2026-12-22","trips":2}]
-      },
-      "differs": [
-        {"apps":["web","android"],"known":"ga-holder","is":{"ranked":[{"kind":"tickets","cost":224,"counts":[{"count":2,"offer":"tickets"}],"estimated":false,"url":"https://www.sbb.ch/en/tickets-offers/tickets.html"},{"kind":"buy-half-fare","cost":307,"card":195,"counts":[{"count":2,"offer":"tickets"}],"estimated":false,"url":"https://www.sbb.ch/en/offers/half-fare-travelcard"},{"kind":"one-month-ga","cost":465,"price":465,"url":"https://www.sbb.ch/en/offers/ga-1-month"},{"kind":"monthly-ga","cost":2190,"months":6,"price":365,"senior":false,"url":"https://www.sbb.ch/en/offers/ga-travelcard"},{"kind":"annual-ga","cost":4095,"months":1,"senior":false,"url":"https://www.sbb.ch/en/offers/ga-travelcard"}],"repeatedRoute":{"dayCount":2,"from":"Bern","to":"Zürich HB","url":"https://www.sbb.ch/en/offers/point-to-point-modular-regional-travelcards"}}},
-        {"apps":["ios"],"known":"ga-usual-way","is":{"repeatedRoute":{"dayCount":2,"from":"Bern","to":"Zürich HB","url":"https://www.sbb.ch/en/offers/point-to-point-modular-regional-travelcards"}}}
-      ]
+      }
     },
     {
       "name": "not-left-yet",
@@ -944,10 +918,7 @@
         "savings": 0,
         "repeatedRoute": null,
         "spending": [{"amount":56,"date":"2026-12-21","trips":1}]
-      },
-      "differs": [
-        {"apps":["ios"],"known":"chart-counts-twice","is":{"spending":[{"amount":112,"date":"2026-12-21","trips":2}]}}
-      ]
+      }
     },
     {
       "name": "no-id",
@@ -969,10 +940,7 @@
         "savings": 0,
         "repeatedRoute": {"dayCount":2,"from":"Bern","to":"Zürich HB","url":"https://www.sbb.ch/en/offers/point-to-point-modular-regional-travelcards"},
         "spending": [{"amount":56,"date":"2026-12-21","trips":1},{"amount":56,"date":"2026-12-22","trips":1}]
-      },
-      "differs": [
-        {"apps":["web","ios"],"known":"no-id","is":{"ranked":[{"kind":"tickets","cost":56,"counts":[{"count":1,"offer":"tickets"}],"estimated":false,"url":"https://www.sbb.ch/en/tickets-offers/tickets.html"}],"tripCount":1,"dayCount":1,"monthlySpend":56,"repeatedRoute":null}}
-      ]
+      }
     },
     {
       "name": "departure-not-known",
@@ -1174,10 +1142,7 @@
         "savings": 120,
         "repeatedRoute": {"dayCount":10,"from":"Zürich HB","to":"Bern","url":"https://www.sbb.ch/en/offers/point-to-point-modular-regional-travelcards"},
         "spending": [{"amount":90,"date":"2026-12-14","trips":1},{"amount":15,"date":"2026-12-15","trips":1},{"amount":90,"date":"2026-12-16","trips":1},{"amount":15,"date":"2026-12-17","trips":1},{"amount":90,"date":"2026-12-18","trips":1},{"amount":15,"date":"2026-12-19","trips":1},{"amount":90,"date":"2026-12-20","trips":1},{"amount":15,"date":"2026-12-21","trips":1},{"amount":90,"date":"2026-12-22","trips":1},{"amount":15,"date":"2026-12-23","trips":1}]
-      },
-      "differs": [
-        {"apps":["web","android","ios"],"known":"pass-until-five","is":{"ranked":[{"kind":"one-month-ga","cost":465,"price":465,"url":"https://www.sbb.ch/en/offers/ga-1-month"},{"kind":"tickets","cost":480,"counts":[{"count":5,"offer":"day-pass"},{"count":5,"offer":"tickets"}],"estimated":false,"url":"https://www.sbb.ch/en/tickets-offers/tickets.html"},{"kind":"monthly-ga","cost":2190,"months":6,"price":365,"senior":false,"url":"https://www.sbb.ch/en/offers/ga-travelcard"},{"kind":"annual-ga","cost":4095,"months":1,"senior":false,"url":"https://www.sbb.ch/en/offers/ga-travelcard"}]}}
-      ]
+      }
     },
     {
       "name": "pass-until-five",
@@ -1204,10 +1169,7 @@
         "savings": 38,
         "repeatedRoute": {"dayCount":4,"from":"Zürich HB","to":"Bern","url":"https://www.sbb.ch/en/offers/point-to-point-modular-regional-travelcards"},
         "spending": [{"amount":90,"date":"2026-12-17","trips":1},{"amount":20,"date":"2026-12-18","trips":1},{"amount":90,"date":"2026-12-21","trips":1},{"amount":20,"date":"2026-12-22","trips":1}]
-      },
-      "differs": [
-        {"apps":["web","android","ios"],"known":"pass-until-five","is":{"ranked":[{"kind":"tickets","cost":202,"counts":[{"count":2,"offer":"day-pass"},{"count":2,"offer":"tickets"}],"estimated":false,"url":"https://www.sbb.ch/en/tickets-offers/tickets.html"},{"kind":"one-month-ga","cost":465,"price":465,"url":"https://www.sbb.ch/en/offers/ga-1-month"},{"kind":"monthly-ga","cost":2190,"months":6,"price":365,"senior":false,"url":"https://www.sbb.ch/en/offers/ga-travelcard"},{"kind":"annual-ga","cost":4095,"months":1,"senior":false,"url":"https://www.sbb.ch/en/offers/ga-travelcard"}]}}
-      ]
+      }
     },
     {
       "name": "pass-pays-with-the-night",
@@ -1233,10 +1195,7 @@
         "savings": 19,
         "repeatedRoute": {"dayCount":2,"from":"Zürich HB","to":"Bern","url":"https://www.sbb.ch/en/offers/point-to-point-modular-regional-travelcards"},
         "spending": [{"amount":60,"date":"2026-12-18","trips":1},{"amount":50,"date":"2026-12-19","trips":2}]
-      },
-      "differs": [
-        {"apps":["web","android","ios"],"known":"pass-until-five","is":{"ranked":[{"kind":"tickets","cost":110,"counts":[{"count":2,"offer":"tickets"}],"estimated":false,"url":"https://www.sbb.ch/en/tickets-offers/tickets.html"},{"kind":"one-month-ga","cost":465,"price":465,"url":"https://www.sbb.ch/en/offers/ga-1-month"},{"kind":"monthly-ga","cost":2190,"months":6,"price":365,"senior":false,"url":"https://www.sbb.ch/en/offers/ga-travelcard"},{"kind":"annual-ga","cost":4095,"months":1,"senior":false,"url":"https://www.sbb.ch/en/offers/ga-travelcard"}]}}
-      ]
+      }
     },
     {
       "name": "pass-of-the-next-day",
@@ -1415,10 +1374,7 @@
       ],
       "from": "",
       "to": "Zürich HB",
-      "is": null,
-      "differs": [
-        {"apps":["web","ios"],"known":"no-name","is":{"fare":56,"halfFare":28,"date":"2026-12-20"}}
-      ]
+      "is": null
     }
   ],
   "shown": [
@@ -1444,10 +1400,7 @@
       "quote": {"fare":74,"halfFare":37},
       "last": null,
       "travelcard": null,
-      "is": {"as":"both","full":74,"half":37},
-      "differs": [
-        {"apps":["web","android"],"known":"travelcard-not-said","is":{"as":"live","amount":74,"rate":"full"}}
-      ]
+      "is": {"as":"both","full":74,"half":37}
     },
     {
       "name": "ga",
@@ -1455,10 +1408,7 @@
       "quote": {"fare":74,"halfFare":37},
       "last": null,
       "travelcard": "ga",
-      "is": {"as":"ga"},
-      "differs": [
-        {"apps":["web","android"],"known":"ga-holder","is":{"as":"live","amount":74,"rate":"full"}}
-      ]
+      "is": {"as":"ga"}
     },
     {
       "name": "ga-nothing-known",
@@ -1490,10 +1440,7 @@
       "quote": {"fare":74},
       "last": {"fare":70,"halfFare":35,"date":"2026-12-20"},
       "travelcard": "half-fare",
-      "is": {"amount":35,"as":"saved","date":"2026-12-20","rate":"half-fare"},
-      "differs": [
-        {"apps":["ios"],"known":"other-rate-before-saved","is":{"as":"live","amount":74,"rate":"full"}}
-      ]
+      "is": {"amount":35,"as":"saved","date":"2026-12-20","rate":"half-fare"}
     },
     {
       "name": "own-fare-missing",
@@ -1501,10 +1448,7 @@
       "quote": {"fare":74},
       "last": null,
       "travelcard": "half-fare",
-      "is": {"amount":74,"as":"live","rate":"full"},
-      "differs": [
-        {"apps":["web","android"],"known":"other-rate-not-shown","is":null}
-      ]
+      "is": {"amount":74,"as":"live","rate":"full"}
     },
     {
       "name": "nothing",
@@ -1520,10 +1464,7 @@
       "quote": {},
       "last": {"fare":70,"halfFare":35,"date":"2026-12-20"},
       "travelcard": "ga",
-      "is": {"as":"ga"},
-      "differs": [
-        {"apps":["web","android"],"known":"ga-holder","is":{"as":"saved","amount":70,"rate":"full","date":"2026-12-20"}}
-      ]
+      "is": {"as":"ga"}
     },
     {
       "name": "free",

@@ -24,7 +24,7 @@ Needs [Node.js](https://nodejs.org) 22.18 or newer.
 ```bash
 git clone https://github.com/justmycode37/Santiago-de-Claude.git
 cd Santiago-de-Claude
-npm install
+npm install   # and Rust: rustup target add wasm32-unknown-unknown
 npm run dev
 ```
 

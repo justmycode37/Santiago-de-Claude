@@ -6,6 +6,7 @@ import { mock } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { create, type MessageInitShape } from '@bufbuild/protobuf';
+import { rulesWasm } from '../scripts/rules.mts';
 import {
   CoverKind,
   DoorKind,
@@ -126,6 +127,11 @@ const mockOpts = (exports: Record<string, unknown>) =>
 export const fakeModule = (file: string, exports: Record<string, unknown>, base: URL = APP_URL) =>
   mock.module(new URL(file, base).href, mockOpts(exports));
 export const fakePkg = (name: string, exports: Record<string, unknown>) => mock.module(name, mockOpts(exports));
+/** The next time src/rules.ts loads the shared rules, it gets those made from engine/rust. */
+export const withRules = () =>
+  void Object.assign(globalThis, {
+    __RULES__: `data:application/wasm;base64,${fs.readFileSync(rulesWasm()).toString('base64')}`,
+  });
 export const loadMod = (file: string, base: URL = APP_URL) => import(new URL(file, base).href);
 type Of<S extends Parameters<typeof create>[0]> = Exclude<MessageInitShape<S>, { $typeName: string }>;
 /** What the engine says of a journey, given by hand: it runs, with time enough at every change, but for `more` and what is given of its rides and its changes. */

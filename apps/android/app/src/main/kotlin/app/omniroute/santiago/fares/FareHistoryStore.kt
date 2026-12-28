@@ -74,13 +74,8 @@ internal class FareHistoryStore(
     }
 
     fun saveProfile(next: PricingProfile): Boolean {
-        val cleaned = cleanProfile(next)
-        val ok =
-            if (cleaned.isEmpty) {
-                store.putString(PROFILE_STORAGE_KEY, null)
-            } else {
-                store.putString(PROFILE_STORAGE_KEY, encodeProfile(cleaned).toString())
-            }
+        val said = encodeProfile(next).takeIf { it.length() > 0 }
+        val ok = store.putString(PROFILE_STORAGE_KEY, said?.toString())
         if (ok) FareHistoryRevision.bump()
         return ok
     }
@@ -229,43 +224,12 @@ internal class FareHistoryStore(
 
     fun clear(): Boolean = writeTrips(emptyList())
 
-    /**
-     * Most recent past saved fare for the exact directed station pair (`from` -> `to`), matching `routeFare` in
-     * `apps/web/src/pricing-history.ts`. Used only as an informational hint, never assumed as a confirmed fare for a
-     * new trip.
-     */
+    /** What the last trip from here to there cost: a hint, never taken as the fare of a new trip. */
     fun routeFare(
         from: String,
         to: String,
         nowEpochMillis: Long = System.currentTimeMillis(),
-    ): RouteSavedFare? {
-        val origin = normalizeRouteKey(from)
-        val destination = normalizeRouteKey(to)
-        if (origin.isEmpty() || destination.isEmpty()) return null
-        val today = swissDateKey(nowEpochMillis)
-
-        var best: RouteSavedFare? = null
-        var bestDepMillis = Long.MIN_VALUE
-
-        for (trip in list()) {
-            if (trip.date > today) continue
-            val depMillis = trip.departure?.let(::parseIsoInstantMillis)
-            if (depMillis != null && depMillis > nowEpochMillis) continue
-            if (normalizeRouteKey(trip.from) != origin || normalizeRouteKey(trip.to) != destination) continue
-
-            val candidateDep = depMillis ?: Long.MIN_VALUE
-            if (best != null && (best.date > trip.date || (best.date == trip.date && bestDepMillis >= candidateDep))) {
-                continue
-            }
-            val fare = cleanFare(trip.fare)
-            val halfFare = cleanFare(trip.halfFare)
-            if (fare != null || halfFare != null) {
-                best = RouteSavedFare(fare = fare, halfFare = halfFare, date = trip.date)
-                bestDepMillis = candidateDep
-            }
-        }
-        return best
-    }
+    ): RouteSavedFare? = lastPaid(list(), from, to, nowEpochMillis)
 
     private fun writeTrips(trips: List<SavedPricingTrip>): Boolean {
         val ok =
@@ -290,71 +254,34 @@ internal class FareHistoryStore(
         }
 
         internal fun encodeProfile(profile: PricingProfile): JSONObject =
-            JSONObject().apply {
-                val c = cleanProfile(profile)
-                if (c.age != null) put("age", c.age)
-                if (c.months != null) put("months", c.months)
-                if (c.groupSize != null) put("groupSize", c.groupSize)
-                if (c.hasHalfFare != null) put("hasHalfFare", c.hasHalfFare)
-                if (c.covered != null) put("covered", c.covered)
-                if (c.allUnder25 != null) put("allUnder25", c.allUnder25)
-                if (c.seniorEligibility != null) put("seniorEligibility", c.seniorEligibility)
-                if (c.saver != null) {
-                    put(
-                        "saver",
-                        JSONObject()
-                            .put("full", c.saver.full ?: JSONObject.NULL)
-                            .put("half", c.saver.half ?: JSONObject.NULL),
-                    )
-                }
-            }
+            JSONObject()
+                .put("age", profile.age)
+                .put("months", profile.months)
+                .put("groupSize", profile.groupSize)
+                .put("hasHalfFare", profile.hasHalfFare)
+                .put("hasGA", profile.hasGA)
+                .put("covered", profile.covered)
+                .put("allUnder25", profile.allUnder25)
+                .put("seniorEligibility", profile.seniorEligibility)
+                .put("saver", profile.saver?.let { JSONObject().put("full", it.full).put("half", it.half) })
 
+        /** (the ranges are the rules': they take what is out of them as not said) */
         internal fun decodeProfile(json: JSONObject): PricingProfile {
-            val age =
-                if (json.has("age") && !json.isNull("age")) {
-                    val d = json.optDouble("age", Double.NaN)
-                    if (d.isFinite() && d == d.toInt().toDouble()) d.toInt() else null
-                } else null
-            val months =
-                if (json.has("months") && !json.isNull("months")) {
-                    val d = json.optDouble("months", Double.NaN)
-                    if (d.isFinite() && d == d.toInt().toDouble()) d.toInt() else null
-                } else null
-            val groupSize =
-                if (json.has("groupSize") && !json.isNull("groupSize")) {
-                    val d = json.optDouble("groupSize", Double.NaN)
-                    if (d.isFinite() && d == d.toInt().toDouble()) d.toInt() else null
-                } else null
-
-            fun optBool(key: String): Boolean? =
-                if (json.has(key) && json.get(key) is Boolean) json.getBoolean(key) else null
-
-            val saverObj = json.optJSONObject("saver")
-            val saverFull =
-                saverObj
-                    ?.takeIf { it.has("full") && !it.isNull("full") }
-                    ?.optDouble("full", Double.NaN)
-                    ?.takeIf { it.isFinite() }
-            val saverHalf =
-                saverObj
-                    ?.takeIf { it.has("half") && !it.isNull("half") }
-                    ?.optDouble("half", Double.NaN)
-                    ?.takeIf { it.isFinite() }
-
-            return cleanProfile(
-                PricingProfile(
-                    age = age,
-                    months = months,
-                    groupSize = groupSize,
-                    hasHalfFare = optBool("hasHalfFare"),
-                    covered = optBool("covered"),
-                    allUnder25 = optBool("allUnder25"),
-                    seniorEligibility = optBool("seniorEligibility"),
-                    saver =
-                        if (saverFull != null || saverHalf != null) {
-                            SaverQuotes(full = saverFull, half = saverHalf)
-                        } else null,
-                ),
+            fun whole(key: String) =
+                (json.opt(key) as? Number)?.toDouble()?.let { d -> d.toInt().takeIf { it.toDouble() == d } }
+            fun yes(key: String) = json.opt(key) as? Boolean
+            fun price(key: String) =
+                (json.optJSONObject("saver")?.opt(key) as? Number)?.toDouble()?.takeIf { it.isFinite() }
+            return PricingProfile(
+                age = whole("age"),
+                months = whole("months"),
+                groupSize = whole("groupSize"),
+                hasHalfFare = yes("hasHalfFare"),
+                hasGA = yes("hasGA"),
+                covered = yes("covered"),
+                allUnder25 = yes("allUnder25"),
+                seniorEligibility = yes("seniorEligibility"),
+                saver = SaverQuotes(price("full"), price("half")).takeIf { it != SaverQuotes() },
             )
         }
 

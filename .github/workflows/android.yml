@@ -75,9 +75,10 @@ jobs:
           java-version: 21
           cache: gradle
       - run: npm ci && npm ci --prefix apps/android
+      - run: rustup target add wasm32-unknown-unknown # (the website's rules, engine/rust/crates/rules)
       - name: The website's files for the app
         run: npm run assets --prefix apps/android
-      # (the tests' app goes without: that it builds without Rust is checked there)
+      # (the tests' app goes without: that it builds without the engine is checked there)
       - name: The engine for the phone
         if: matrix.name == 'Android APK'
         run: apps/android/tools/build-engine.sh

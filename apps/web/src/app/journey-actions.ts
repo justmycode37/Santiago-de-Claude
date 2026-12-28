@@ -40,7 +40,10 @@ import {
   type SharedJourney,
 } from '../shared-journey.ts';
 import { KANTE } from '../engine.ts';
-import { PRICING_HISTORY, type TicketFare } from '../pricing-history.ts';
+import type { TicketFare } from '../pricing-history.ts';
+import { connectionIn, fareShown, quoteIn, type FareRide } from '../fare-rules.ts';
+import { fareWords } from './fare-words.ts';
+import { loadRules } from '../rules.ts';
 import { SLOTS, type FareRow, type FareTrip } from '../extensions/slots.ts';
 import { KanteJourney, ridesOf, type Journey } from '../engine-journey.ts';
 import { followOpened, stepLayer } from './journey-nav.ts';
@@ -318,75 +321,44 @@ async function shareUrl(shared: SharedJourney) {
   }
   return sharedJourneyUrl(p, shared);
 }
-interface FareCheckpoint {
-  station: { id?: string | null; name?: string | null };
-  departure?: string | null;
-  arrival?: string | null;
-}
-interface FareSection {
-  departure: FareCheckpoint;
-  arrival: FareCheckpoint;
-  journey: { category?: string | null } | null;
-}
 const ticketQuotes = new WeakMap<Journey, Promise<TicketFare | null>>();
 export const ticketAmount = (amount: unknown): amount is number =>
   typeof amount === 'number' && Number.isFinite(amount) && amount >= 0;
-export const ticketMoney = (amount: number) => `CHF ${Number.isInteger(amount) ? amount : amount.toFixed(2)}`;
+/** Today's fare of exactly this journey, where transport.opendata.ch has it. */
 function quoteTicket(conn: Journey) {
   if (ticketQuotes.has(conn)) return ticketQuotes.get(conn)!;
-  const sections: FareSection[] = conn.parts.filter(isRide).flatMap((ride) =>
+  const time = (c: StopCall, arr?: boolean) => Date.parse(callIso(c, arr) ?? '') / 1000;
+  const rides: FareRide[] = conn.parts.filter(isRide).flatMap((ride) =>
     ride.legs.map((leg) => ({
-      departure: { station: { id: stopUic(leg.from!) }, departure: callIso(leg.from!) },
-      arrival: { station: { id: stopUic(leg.to!) }, arrival: callIso(leg.to!, true) },
-      journey: { category: leg.line?.category || '' },
+      from: stopUic(leg.from!) ?? '',
+      to: stopUic(leg.to!) ?? '',
+      dep: time(leg.from!),
+      arr: time(leg.to!, true),
+      category: leg.line?.category || '',
     })),
   );
-  const same = (a: FareCheckpoint, b: FareCheckpoint, f: 'departure' | 'arrival') =>
-    String(a.station.id) === String(b.station.id) && Date.parse(a[f]!) === Date.parse(b[f]!);
-  const valid = ({ departure: d, arrival: a }: FareSection) =>
-    d.station.id &&
-    a.station.id &&
-    Number.isFinite(Date.parse(d.departure!)) &&
-    Number.isFinite(Date.parse(a.arrival!));
   const req = (async () => {
-    if (!sections.length || !sections.every(valid)) return null;
+    if (!rides.length || !rides.every((r) => r.from && r.to && Number.isFinite(r.dep) && Number.isFinite(r.arr)))
+      return null;
     const signal = AbortSignal.timeout?.(10000),
-      p = swissTicketTime(sections[0].departure.departure!);
+      p = swissTicketTime(rides[0].dep * 1000);
     const params = new URLSearchParams({
-      from: sections[0].departure.station.id!,
-      to: sections.at(-1)!.arrival.station.id!,
+      from: rides[0].from,
+      to: rides.at(-1)!.to,
       date: `${p.year}-${p.month}-${p.day}`,
       time: `${p.hour}:${p.minute}`,
       limit: '5',
     });
-    const listRes = await fetch(`${FARE_API}connections?${params}`, { signal });
-    const { connections }: { connections?: { sections: FareSection[] }[] } = listRes.ok ? await listRes.json() : {};
-    const matches = (connections || []).filter((c) => {
-      const rides = c.sections.filter((s) => s.journey);
-      return (
-        rides.length === sections.length &&
-        rides.every(
-          (r, i) =>
-            same(r.departure, sections[i].departure, 'departure') &&
-            same(r.arrival, sections[i].arrival, 'arrival') &&
-            (!sections[i].journey!.category || r.journey!.category === sections[i].journey!.category),
-        )
-      );
+    const [list] = await Promise.all([fetch(`${FARE_API}connections?${params}`, { signal }), loadRules()]),
+      body = list.ok ? await connectionIn(await list.text(), rides) : null;
+    if (!body) return null;
+    const fare = await fetch(`${FARE_API}fare`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body,
+      signal,
     });
-    const res =
-      matches.length === 1
-        ? await fetch(`${FARE_API}fare`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(matches[0]),
-            signal,
-          })
-        : null;
-    const data = res?.ok ? await res.json() : null,
-      second = data?.currency === 'CHF' && data.fares?.['2nd'];
-    return second && (ticketAmount(second.full) || ticketAmount(second.halfFare))
-      ? { fare: second.full, halfFare: second.halfFare }
-      : null;
+    return fare.ok ? quoteIn(await fare.text()) : null;
   })().catch(() => null);
   return ticketQuotes.set(conn, req).get(conn)!;
 }
@@ -406,24 +378,9 @@ export function fareRow(hasTicket: boolean): FareRow | null {
   const summary = Object.assign(h('span', 'ticket-fare-summary'), { id: 'journeyFareSummary' });
   let fare: TicketFare | null = null;
   const show = () => {
-    const reduced = PRICING_HISTORY.profile().hasHalfFare === true,
-      amount = fare?.[reduced ? 'halfFare' : 'fare'],
-      ok = ticketAmount(amount);
-    summary.replaceChildren(
-      ...(ok
-        ? [
-            h('span', 'ticket-fare-price', ticketMoney(amount)),
-            h('span', 'sr-only', ', '),
-            h(
-              'span',
-              'ticket-fare-rate',
-              reduced ? 'Half Fare' : 'Full fare',
-              h('span', 'ticket-fare-class', ' · 2nd class'),
-            ),
-          ]
-        : []),
-    );
-    summary.title = ok ? 'Standard second-class fare' : '';
+    const shown = fare && fareShown(fare, trip.from, trip.to);
+    summary.replaceChildren(...(shown ? fareWords(shown) : []));
+    summary.title = shown ? 'Standard second-class fare' : '';
   };
   show();
   quote.then((result) => (fare = result) && summary.isConnected && show());

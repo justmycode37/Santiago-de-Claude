@@ -24,7 +24,7 @@ struct FarePrice: View {
 
     var body: some View {
         let card = fares.profile.travelcard
-        if let shown = FareQuote.shown(quote, saved: saved(half: card == .halfFare), card: card) {
+        if let shown = FareQuote.shown(quote, last: last, card: card) {
             Button { isOpen = true } label: {
                 Text(
                     "\(Text(verbatim: shown.price).fontWeight(shown.isSaved ? .regular : .semibold).monospacedDigit())\(Text(verbatim: shown.rate.isEmpty ? "" : "  " + shown.rate).foregroundStyle(shown.isSaved ? AnyShapeStyle(Palette.small) : AnyShapeStyle(.secondary)))"
@@ -42,12 +42,9 @@ struct FarePrice: View {
         }
     }
 
-    private func saved(half: Bool) -> Double? {
-        guard fares.keeping(), let trip = FareSubject(journey), let before = fares.routeFare(
-            from: trip.from,
-            to: trip.to
-        )?.0 else { return nil }
-        return half ? before.halfFare : before.fare
+    private var last: LastFare? {
+        guard fares.keeping(), let trip = FareSubject(journey) else { return nil }
+        return fares.routeFare(from: trip.from, to: trip.to)
     }
 }
 
@@ -66,7 +63,7 @@ struct FareMenu: View {
                 to: trip.to,
                 departure: trip.departure,
                 signature: trip.signature
-            ), before = fares.routeFare(from: trip.from, to: trip.to)?.0
+            ), before = fares.routeFare(from: trip.from, to: trip.to)
             Button { isOpen = true } label: {
                 Label("Trip fares", systemImage: fares.findConfirmed(id: id) == nil ? "francsign" : "checkmark")
                 if let kept = fares.profile.hasHalfFare == true ? before?.halfFare : before?
