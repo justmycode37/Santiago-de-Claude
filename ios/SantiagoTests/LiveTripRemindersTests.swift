@@ -836,6 +836,22 @@ final class LiveTripRemindersTests: XCTestCase {
             }
         }
     }
+    /// The app was ended five minutes before the train should have been there, and is opened again without a fix yet: what was booked by the last one does not ring at once.
+    func testOpenedAgainWithoutAFixTheAlarmStaysAsItWasBooked() throws {
+        func late() -> Traveller { Traveller([T.ride("1", T.stop(1, "a", "Bern", at(0, 0), at: t0), T.stop(2, "b", "Zürich HB", at(40_000, 0), at: t0 + 40 * min), category: "IC", mode: .rail)], to: "Zürich HB") }
+        var m = late(), r = TripReminders()
+        rolls(&m, from: 1000, to: 20_000, at: 35 * min, speed: 16)
+        _ = r.syncStops(m.f, wanted: true, now: m.now)
+        let fire = try XCTUnwrap(r.stops.values.first).fire
+        XCTAssertGreaterThan(fire, t0 + 50 * min)
+        var again = late()
+        for s in [36.0, 39, 39.9, 41] {
+            again.wait(until: t0 + s * min)
+            XCTAssertEqual(r.syncStops(again.f, wanted: true, now: again.now), [], "\(s)")
+        }
+        XCTAssertEqual(r.stops.values.first?.fire, fire)
+    }
+
     /// They have got off at an earlier train's stop before the alarm, and have no fix in the station: it is taken back, and not booked again.
     func testWhoeverHasGotOffIsNotToldWithoutAFix() throws {
         var m = trip(), p = Pocket()

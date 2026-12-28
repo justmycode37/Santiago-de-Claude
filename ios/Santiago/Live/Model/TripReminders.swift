@@ -20,7 +20,7 @@ nonisolated struct TripNotice: Sendable, Equatable {
 nonisolated enum NoticeOrder: Sendable, Equatable { case book(TripNotice), cancel(String) }
 
 nonisolated struct TripReminders: Sendable, Equatable {
-    /// Seconds: the time to leave comes this long before it, ("Get off": `Guidance.soonS`); a leave reminder is offered this long ahead;
+    /// Seconds: the time to leave comes this long before it ("Get off": `Guidance.soonS`); a leave reminder is offered this long ahead;
     /// a time that moves by less leaves its alarm; what changes on a ride that left this long ago is no news.
     static let leaveLead = 60.0, offerS = 180.0, moveS = 30.0, aheadS = 120.0
     /// "Get off" has come, and the arrival is this much later (s) than it said: it comes again.
@@ -277,13 +277,14 @@ nonisolated struct TripReminders: Sendable, Equatable {
             let on = f.activeTrack(now: now).flatMap { $0.i == i ? $0 : nil }
             // (late without a word of it, the vehicle has yet to leave the stop before at that time, or is a long way off still: it is put off for as long as the fixes say so.
             // It is booked for when it can be there by the last of them: that is right also where no other one follows, or iOS ends the app)
-            let waiting = on.map { f.isFar($0, now: now) } == true, comes = max(t1, f.comesAt(i) ?? t1)
+            let waiting = on.map { f.isFar($0, now: now) } == true, byFix = f.comesAt(i), comes = max(t1, byFix ?? t1)
             // (it came in a tunnel, say, and out of it the stop is far off still: that was too early)
             let cameEarly = waiting && had.map { !$0.isOff && $0.fire <= now && $0.isRight != true } == true
             if let had, had.fire <= now, now - had.fire < Self.againS, let on, f.isNear(on, now: now) { stops[key]!.isRight = true }
             let early = cameEarly ? had?.fire : had.flatMap { $0.fire > now ? $0.early : nil }
             let fire = max(waiting ? now + 25 : now, comes - Guidance.soonS, min(departure, t1), early.map { $0 + Self.againS } ?? 0)
-            let isMoved = had.map { $0.departure != departure || abs(fire - $0.fire) > Self.moveS || (waiting && $0.fire < now + 10) } == true
+            // (after a start nothing says yet where they are: what is booked by a fix from before stays until one does)
+            let isMoved = had.map { $0.departure != departure || (byFix != nil && abs(fire - $0.fire) > Self.moveS) || (waiting && $0.fire < now + 10) } == true
             // (also after the time it should have been there: as long as the fixes have it far off, it is still to come)
             if want, comes > now || waiting, cameEarly || had?.isDue(at: t1, basis: basis, isAnew: isAnew || isMoved, now: now) ?? true {
                 stops[key] = Stop(at: t1, fire: fire, departure: departure, basis: basis, early: early)
