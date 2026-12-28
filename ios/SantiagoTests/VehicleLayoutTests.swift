@@ -287,6 +287,19 @@ struct VehicleLayoutTests {
         #expect(abs(before["a"] ?? 9) < 0.1, "and go back to their line")
     }
 
+    /// On the open line both directions are drawn on one line, or it has a single track: a fast one that meets a slow one there does not brake for it, nor the other way round.
+    @Test(arguments: [(600.0, 75.0), (75, 600), (240, 60), (90, 150), (75, 75)]) func onTheOpenLineNoneWaitsForOneThatComes(times: (Double, Double)) throws {
+        let list = [train("a", VehicleHop(from: at(-1500), to: at(1500), dep: 0, arr: times.0, nextSeq: 2, way: way(at(-1500), at(1500)))),
+                    train("b", VehicleHop(from: at(1500), to: at(-1500), dep: 0, arr: times.1, nextSeq: 2, way: way(at(1500), at(-1500))))], layout = VehicleLayout()
+        var most = 0.0
+        for k in 0...Int(min(times.0, times.1) * 10) {
+            let t = Double(k) / 10
+            layout.step(list, at: t, clock: t)
+            for p in layout.place(list, clock: t, seen: { _, _ in .yes }) { most = max(most, abs(east(p.middle) - east(p.shown.coordinate))) }
+        }
+        #expect(most < 5, "\(most) m behind its times")
+    }
+
     /// What is far away is left out by the corners round it: with many points on a way the same comes out as when all of it is measured.
     @Test func aWayOfManyPointsMeetsWhereOneOfFewDoes() throws {
         func way(_ from: SIMD2<Double>, _ to: SIMD2<Double>, _ n: Int) throws -> VehicleTrack {

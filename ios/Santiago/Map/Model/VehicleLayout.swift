@@ -132,7 +132,7 @@ nonisolated final class VehicleLayout {
 
     private static let roomM = 3.0, moveUp = 6.0, glideUpS = 3.0, lookM = 400.0, brake = 1.2, accel = 1.2
     /// How often is looked who is in whose way (s), and how fast one gives way to the side (m/s).
-    private static let lookS = 0.1, giveWay = 0.8, asideM = 1.8, passM = 0.3, cutS = 3.0, levelM = 3.5
+    private static let lookS = 0.1, giveWay = 0.8, asideM = 1.8, passM = 0.3, cutS = 3.0, levelM = 3.5, crossM = 120.0
     /// One that would wait further behind its times than so many metres does not: what stands in its way is not really there. It fades out and in again where its times have it.
     private static let mostBack = 500.0
     /// Seconds in which a bus goes over to its deck when the map is tilted, and back when it is laid flat.
@@ -419,6 +419,9 @@ nonisolated final class VehicleLayout {
     /// Looks at the vehicles near each other, along the ways they really take: round curves, over switches and crossings. Of two
     /// in the same place the later one waits; two that come towards each other on one line each keep to their left (rails) or
     /// right (roads).
+    /// Whether one goes over the other's track from one side to the other, as over points, and does not lie along it: a short piece, on which the other one is first to its one side and then to its other.
+    private static func crosses(_ c: VehicleTrack.Contact) -> Bool { c.to - c.from < crossM && c.right.upperBound - c.right.lowerBound > 2 }
+
     private func meet(_ items: [Item]) {
         waits = [:]
         asides = [:]
@@ -473,8 +476,8 @@ nonisolated final class VehicleLayout {
             let toRight = apart + side.upperBound, toLeft = apart - side.lowerBound
             let goesRight = abs(toRight - toLeft) < 0.8 ? A.v.make.road : toRight < toLeft, by = (goesRight ? toRight : -toLeft) / 2
             // Two trains whose ways cross where they come towards each other, in front of a station: the one that is there first goes, the other one waits before that place, as at a signal. (Where they do
-            // not part again none of them could go on.)
-            if c.deep, c.turn < -0.85, tracks[i].kind == 2 {
+            // not part again none of them could go on.) On the open line both directions are often drawn on one line, or it has a single track: there none waits.
+            if c.deep, c.turn < -0.85, tracks[i].kind == 2, [m.a, m.b].allSatisfy({ $0.map(Self.crosses) ?? true }) {
                 let key = a < b ? "\(a)\n\(b)" : "\(b)\n\(a)", x = m.a.map { $0.from - A.len }, y = m.b.map { $0.from - B.len }
                 var front: String?
                 if m.ahead, let p = m.a, let q = m.b, let x, let y {
