@@ -127,6 +127,8 @@ export function rewriter(files, start) {
       const isData = isDir ? DATA_TOPS.has(seg) || seg === 'data' : !/^(package(-lock)?|tsconfig)\.json$/.test(h);
       if (isDir && !CODE_TOPS.has(seg) && !DATA_TOPS.has(seg) && seg !== 'data') return whole;
       if (!isDir && (h === 'tsconfig.json' || (/^(index|demo)\.html$/.test(h) && !(m.test && READS.test(before))))) return whole;
+      // (an app's own src/, with a name that is only known when it runs: File("src/$build/res/…") in an Android test; and the engine's src/ffi.rs)
+      if (seg === 'src' && ((/^(android|android-web|ios|kante)\//.test(file) && h === 'src/' && /^[$\\{<]/.test(body.slice(at + whole.length))) || /\.rs$/.test(h))) return whole;
       // Something of the file's own surroundings has that path: that one is meant (scripts/dev.sh in ios/, src/main in an Android module)
       if (!isThere(h) || seg === 'docs' || seg === 'tools' || seg === 'scripts') for (let d = dir; d; d = d.replace(/[^/]*\/$/, '')) {
         if (isThere(d + h)) return whole;
