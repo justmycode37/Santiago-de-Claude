@@ -23,13 +23,20 @@ final class LinePart: WorldPart {
     static let soft = 60.0
 
     /// The lines, the lowest first.
-    var lines: [Line] = [] { didSet { if lines.map(\.way) != oldValue.map(\.way) { version += 1 } } }
+    var lines: [Line] = [] {
+        didSet {
+            guard lines.map(\.way) != oldValue.map(\.way) else { return }
+            // (what is drawn until the new corners are there goes on looking as it did)
+            if drawn?.version == version { drawn!.lines = oldValue }
+            version += 1
+        }
+    }
 
     private var program: (any MTLRenderPipelineState)?
     private var version = 0
 
     /// What is drawn.
-    private struct Drawn { var slice: WorldArena.Slice, count: Int, middle: LocalFrame, version: Int, lengths: [Double] }
+    private struct Drawn { var slice: WorldArena.Slice, count: Int, middle: LocalFrame, version: Int, lengths: [Double], lines: [Line] }
     private var drawn: Drawn?
     /// What the drawn or the coming corners were chosen for.
     private var made: (version: Int, land: Int, ways: Int, eye: SIMD3<Double>, frame: LocalFrame, at: Double)?
@@ -41,10 +48,10 @@ final class LinePart: WorldPart {
         func isOf(_ l: WorldLine) -> Bool { l.ride == mode && l.ways.count == 1 && LinePart.isSame(way, l.way) }
     }
     private var rides: [Ride] = [], files: WorldRides.Files?
-    private var coming: (lines: WorldLines, on: [WorldWay], found: [(height: Double, before: Float)?], middle: LocalFrame, version: Int)?
+    private var coming: (lines: WorldLines, on: [WorldWay], found: [(height: Double, before: Float)?], middle: LocalFrame, version: Int, list: [Line])?
     private var draws: (looks: Int, ring: any MTLBuffer)?
 
-    /// Seconds between two choices, and of the main thread for heights in a frame: more as long as there is no line at all.
+    /// Seconds between two choices, and of the main thread for heights in a frame: more as long as there is no line at all, or that of another list.
     private static let often = 0.25, budget = 0.0001, first = 0.0015
     /// When there was no room for the coming corners.
     private var full = -Double.infinity
@@ -76,10 +83,10 @@ final class LinePart: WorldPart {
         if let c = coming, c.version != version, full > -.infinity { (coming, full) = (nil, -.infinity) }
         look(up: world, frame.time)
         choose(frame, world)
-        // (another list of lines has other looks: the corners drawn still point at the old ones for a frame or two)
-        if let d = drawn, d.lengths.count == lines.count, let room = world.gpu.ring.room(d.lengths.count, of: LineLook.self) {
+        // (the corners point at the lines they were made of: another list, as when a level opens, has other looks, also when it is as long)
+        if let d = drawn, case let list = d.version == version ? lines : d.lines, d.lengths.count == list.count, let room = world.gpu.ring.room(d.lengths.count, of: LineLook.self) {
             let metre = 1 / MapCamera.pointsPerMetre(frame.middle.latitude, frame.zoom), pixels = Float(frame.scale * world.quality.resolution)
-            for (i, l) in lines.enumerated() { room.values[i] = LineLook(l.look(frame.zoom), scale: pixels, metre: metre, length: d.lengths[i]) }
+            for (i, l) in list.enumerated() { room.values[i] = LineLook(l.look(frame.zoom), scale: pixels, metre: metre, length: d.lengths[i]) }
             draws = (room.offset, world.gpu.ring.buffer)
             world.triangles += 4 * (d.count - 1)
             world.calls += 2
@@ -100,7 +107,7 @@ final class LinePart: WorldPart {
         }
         // (a map that stands still has no other frame for it)
         if let m = made, m.version == version, frame.time - m.at <= Self.often { world.soon(Self.often - (frame.time - m.at)); return }
-        let eye = frame.anchor.place(SIMD2(frame.eye.x, frame.eye.y)), middle = LocalFrame(eye), ways = lines.map(\.way), version = version
+        let eye = frame.anchor.place(SIMD2(frame.eye.x, frame.eye.y)), middle = LocalFrame(eye), list = lines, ways = list.map(\.way), version = version
         made = (version, land, over, SIMD3(0, 0, frame.eye.z), middle, frame.time)
         isChoosing = true
         Task { [weak self, up = frame.eye.z, weak world] in
@@ -119,7 +126,7 @@ final class LinePart: WorldPart {
             guard let self else { return }
             self.rides = made
             isChoosing = false
-            coming = (l, ways.map(\.on), [], middle, version)
+            coming = (l, ways.map(\.on), [], middle, version, list)
             coming?.found.reserveCapacity(l.corners.count)
             world?.feed.arrived()
         }
@@ -174,7 +181,7 @@ final class LinePart: WorldPart {
     private func look(up world: WorldContext, _ now: Double) {
         guard var c = coming, waits(now, world.gpu.arena) <= 0 else { return }
         coming = nil
-        let all = c.lines.corners, until = CACurrentMediaTime() + (drawn == nil ? Self.first : Self.budget)
+        let all = c.lines.corners, until = CACurrentMediaTime() + (drawn?.version == c.version ? Self.budget : Self.first)
         while c.found.count < all.count {
             for i in c.found.count..<min(all.count, c.found.count + 16) {
                 let k = all[i], p = WorldLines.place(k.at)
@@ -200,7 +207,7 @@ final class LinePart: WorldPart {
                 to[i] = LineShader.Corner(x: Float((k.at.x - m.x) / m.metre), y: Float((m.y - k.at.y) / m.metre), z: Float(z[i] ?? 0), along: Float(k.along), before: c.found[i]?.before ?? 1, deep: k.deep,
                                           look: UInt32(k.line) | (starts ? LineShader.Corner.starts : 0))
             }
-            drawn = Drawn(slice: slice, count: all.count, middle: m, version: c.version, lengths: c.lines.lengths)
+            drawn = Drawn(slice: slice, count: all.count, middle: m, version: c.version, lengths: c.lines.lengths, lines: c.list)
         }
         if let before { gpu.arena.give(before.slice, after: gpu.ring.frame) }
     }

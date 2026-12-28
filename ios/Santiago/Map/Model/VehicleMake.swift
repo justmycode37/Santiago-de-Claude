@@ -100,7 +100,7 @@ nonisolated struct VehicleMake: Hashable, Sendable {
               doors: [2.3, 8.8, 11.9, 19.8, 23.1, 30.9, 34.1, 40.6]),
         Fleet(op: "^(verkehrsbetriebe (zürich( info\\+)?|glattal)|VBZ|VBG)$", spans: [8.85, 6.0, 6.35, 5.95, 8.85], width: 2.4, cabs: 1),
     ]
-    private static let longDistance: Set<String> = ["IC", "ICE", "ICN", "IR", "IRE", "EC", "EN", "NJ", "TGV", "RJ", "RJX", "PE", "EXT"]
+    static let longDistance: Set<String> = ["IC", "ICE", "ICN", "IR", "IRE", "EC", "EN", "NJ", "TGV", "RJ", "RJX", "PE", "EXT"]
 
     private static func matches(_ s: String, _ pattern: String) -> Bool { s.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil }
 

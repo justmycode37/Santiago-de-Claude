@@ -125,9 +125,10 @@ nonisolated struct OwnTimes: Sendable {
     mutating func take(_ ahead: [OwnRide.Times], of id: String) -> [OwnRide.Times] {
         if id != self.id { (self.id, all) = (id, [:]) }
         guard let next = ahead.first?.seq else { return [] }
+        let before = all
         all = all.filter { $0.key < next }
         for var t in ahead {
-            if let was = all[t.seq] {
+            if let was = before[t.seq] {
                 t.arr = Self.steady(t.arr, was: was.arr)
                 if let dep = t.dep { t.dep = max(t.arr, was.dep.map { Self.steady(dep, was: $0) } ?? dep) }
             }

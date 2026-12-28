@@ -1,13 +1,14 @@
 import CoreLocation
 import Foundation
 import simd
+import Synchronization
 
 /// The surveyed tracks as a net: which line goes on into which at the points, and the way a train can take over them from one place to another.
 ///
 /// The engine has one way for each line, over its usual tracks. On a day when the platform is another one the train is led from that platform's own track, over the points that are there, to the way the
 /// engine has (`lay`). Where the net has no such way the engine's stays as it is: on another platform's track, but on a track.
 nonisolated struct TrackNet: Sendable {
-    let tracks: RailTracks
+    let tracks: RailTracks, facts: RailFacts
     /// Which lines begin or end at a place.
     private struct End: Sendable { var line: Int32, isLast: Bool }
     private var ends: [UInt64: [End]] = [:]
@@ -16,8 +17,9 @@ nonisolated struct TrackNet: Sendable {
 
     private static func key(_ p: SIMD3<Int32>) -> UInt64 { UInt64(UInt32(bitPattern: p.x)) << 32 | UInt64(UInt32(bitPattern: p.y)) }
 
-    init(_ tracks: RailTracks) {
-        self.tracks = tracks
+    init(_ tracks: RailTracks) { self.init(tracks, RailFacts()) }
+    init(_ tracks: RailTracks, _ facts: RailFacts) {
+        (self.tracks, self.facts, sides) = (tracks, facts, Sides(tracks.count))
         ends.reserveCapacity(tracks.count)
         for l in 0..<Int32(tracks.count) {
             let p = tracks.points(of: l)
@@ -99,6 +101,34 @@ nonisolated struct TrackNet: Sendable {
         return on.map { ($0.step, $0.shape, $0.turn < straight ? Self.slip : 0) }
     }
 
+    /// Of two tracks beside each other trains take the left one, all over Switzerland: the right one counts for so much more of its length.
+    private static let wrong = 0.4
+    /// On which side of each line another one lies beside it, looked up once and kept: 0 not looked yet, 1 none or both, 2 to its left, 3 to its right.
+    private final class Sides: Sendable {
+        let of: Mutex<[UInt8]>
+        init(_ count: Int) { of = Mutex([UInt8](repeating: 0, count: count)) }
+    }
+    private let sides: Sides
+    /// Whether another track lies to the left of this line, going this way, and none to its right.
+    private func isRight(_ s: Step) -> Bool {
+        let k = Int(s.line)
+        var side = sides.of.withLock { $0[k] }
+        if side == 0 { side = beside(s.line); sides.of.withLock { [side] in $0[k] = side } }
+        return side == (s.isBack ? 3 : 2)
+    }
+    private func beside(_ line: Int32) -> UInt8 {
+        let own = tracks.points(of: line), k = own.startIndex + own.count / 2, plane = Plane(CLLocationCoordinate2D(latitude: Double(own[k].y) / 1e6, longitude: Double(own[k].x) / 1e6))
+        let a = plane(own[k - 1]), b = plane(own[k]), long = simd_distance(a, b)
+        guard long > 0 else { return 1 }
+        let m = (a + b) / 2, to = (b - a) / long, high = Double(own[k].z) / 20
+        var left = false, right = false
+        for q in tracks.places(near: plane.back(m), room: 6) where q.line != line && q.away > 2.5 && abs(simd_dot(q.toward, to)) > 0.98 && abs(sea(q) - high) < 4 {
+            let v = plane(place(q)) - m
+            if to.x * v.y - to.y * v.x > 0 { left = true } else { right = true }
+        }
+        return left == right ? 1 : left ? 2 : 3
+    }
+
     /// The way from a place on one track, setting off in the direction `off`, to a place on another one, reached in the direction `into`: over the points, never back, no longer than `most`, and by the tracks
     /// nearest to the way the engine has.
     private func route(_ a: RailTracks.Place, _ off: SIMD2<Double>, _ b: RailTracks.Place, _ into: SIMD2<Double>, along way: Way, most: Double, _ plane: Plane) -> [SIMD2<Double>]? {
@@ -139,7 +169,7 @@ nonisolated struct TrackNet: Sendable {
                 guard x.metres + l < most else { continue }
                 // (beside the engine's way it counts as longer, on a tram's tracks as well)
                 let far = min(1, way.away((p[(p.count - 1) / 2] + p[p.count / 2]) / 2) / 8) * 0.5 + (tracks.kind(of: next.line).contains(.tram) ? 0.5 : 0)
-                put(next, Seen(cost: x.cost + l * (1 + far) + turn + 2, metres: x.metres + l, from: s, shape: p))
+                put(next, Seen(cost: x.cost + l * (1 + far + (isRight(next) ? Self.wrong : 0)) + turn + 2, metres: x.metres + l, from: s, shape: p))
             }
         }
         return nil
@@ -270,7 +300,8 @@ nonisolated struct TrackNet: Sendable {
 
     /// The track a train stands on at a stop: the one beside its boarding point, over which it can come and go on (`ways`: the way it came and the one it goes on, as far as they are known). nil: that is the one
     /// the engine's way is on, or it is not clear which it is, or no points lead to it. Then both ways stay as they are, so that it leaves from the track it came on.
-    func track(at stop: CLLocationCoordinate2D, _ parts: [Part]) -> Track? {
+    /// - Parameter side: of a boarding point between two tracks, which of them
+    func track(at stop: CLLocationCoordinate2D, _ parts: [Part], side: Int = 0) -> Track? {
         typealias Known = (way: Way, part: Part, room: Double)
         let plane = Plane(stop)
         let ways = parts.compactMap { p -> Known? in
@@ -284,10 +315,12 @@ nonisolated struct TrackNet: Sendable {
         guard !ways.isEmpty else { return nil }
         func isAlong(_ p: RailTracks.Place) -> Bool { ways.contains { abs(simd_dot(p.toward, $0.way.toward(0))) > 0.7 } }
         let near = tracks.places(near: stop, room: Self.edge).filter { !tracks.kind(of: $0.line).contains(.funicular) && isAlong($0) }
-        guard let first = near.first else { return nil }
+        // (what is known of the platform goes before what lies nearest)
+        let told = facts.platforms?[stop] ?? [], own = told.isEmpty ? nil : tracks.places(near: stop, room: 30).first { $0.line == told[min(side, told.count - 1)] && isAlong($0) }
+        guard let first = own ?? near.first else { return nil }
         // (where one line ends the next one begins: that is one track)
-        var all: [RailTracks.Place] = []
-        for p in near where p.away < first.away + Self.clear && !all.contains(where: { LiveGeo.distM(place($0), place(p)) < 1 && abs(sea($0) - sea(p)) < 3 }) { all.append(p) }
+        var all: [RailTracks.Place] = own.map { [$0] } ?? []
+        for p in near where own == nil && p.away < first.away + Self.clear && !all.contains(where: { LiveGeo.distM(place($0), place(p)) < 1 && abs(sea($0) - sea(p)) < 3 }) { all.append(p) }
         func isOn(_ p: RailTracks.Place, _ w: Known) -> Bool { w.part.before <= 0 && w.way.away(plane(place(p))) < Self.same }
         // At some stations tracks lie under others: it is one as high as the line's usual one.
         let usual = ways.filter { $0.part.before <= 0 }.flatMap { w in tracks.places(near: plane.back(w.way.at(0)), room: Self.same).map(sea) }

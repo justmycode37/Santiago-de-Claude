@@ -25,6 +25,10 @@ nonisolated struct OwnTracker: Sendable {
     /// Why they are not in the last one any more.
     private(set) var out: OwnRide.Out?
     private(set) var plan: Plan?
+    /// Where they get off the one their journey was with until now: once they are there, the next one is the journey's.
+    private var before: (id: String, to: Int)?
+    /// The stop where they want to get off the one they are in.
+    private var exit: Int? { ride.flatMap { r in r.id == plan?.id ? plan?.to : r.id == before?.id ? before?.to : nil } }
     private var detect = OwnDetect()
     private var ways: [String: (way: OwnWay, length: Double, isLive: Bool, t: Double)] = [:]
     private var lookedAt = -Double.infinity
@@ -63,7 +67,20 @@ nonisolated struct OwnTracker: Sendable {
         _ = show(at: now)
         guard let ride else { return [] }
         let all = ride.times(at: now)
-        return ride.id == plan?.id ? all.filter { $0.seq <= plan?.to ?? .max } : all
+        return exit.map { to in all.filter { $0.seq <= to } } ?? all
+    }
+
+    /// The vehicle leads, and not the ways of a station: it goes. Where it stands at a stop, or has come out of sight to the one where they get off, they may walk about there.
+    func isUnderWay(at now: Double) -> Bool {
+        guard let ride, ride.waits == nil, !ride.isAside else { return false }
+        guard !ride.isSeen(now), let exit, let to = ride.way.halts.first(where: { $0.seq == exit }) else { return true }
+        return ride.middle < to.at - 60
+    }
+    /// They walk on the ways of a station: then they are out of it. - Returns: false: they cannot be, it goes with them
+    mutating func walks(at now: Double) -> Bool {
+        guard !isUnderWay(at: now) else { return false }
+        leave(now, .onFoot)
+        return true
     }
 
     /// The vehicles around are to be told of: it is not clear which one they are in, or it is none that their journey tells of.
@@ -95,6 +112,7 @@ nonisolated struct OwnTracker: Sendable {
     mutating func plan(_ p: Plan?) {
         // (one that was planned is one like the others from now on)
         if let old = plan?.id, old != p?.id, ways[old] != nil { ways[old]!.t = detect.fixes.last.map { $0.time / 1000 } ?? 0 }
+        if let old = plan, let to = old.to, old.id != p?.id { before = (old.id, to) }
         plan = p
         guard let p else { return }
         if ride?.id == p.id { ride?.take(p.hops); return }

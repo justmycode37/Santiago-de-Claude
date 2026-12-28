@@ -216,4 +216,33 @@ struct OwnTrackerTests {
             #expect((since ?? .infinity) < other.dep[0] + 90, "\(seed): \(since.map { $0 - other.dep[0] } ?? -1), \(tracker.ride?.id ?? "none")")
         }
     }
+
+    /// Off the train and through a station whose ways say where they are, three times a second, and on with another train: one of the two leads all the time, and never both. `isBelow`: the station is below ground, the last fix two kilometres before it.
+    @Test(arguments: [false, true]) func theStationTakesOverAndGivesBack(isBelow: Bool) throws {
+        var dice = Dice(2500), tracker = OwnTracker(), next = 0, told = -Double.infinity
+        let one = RealRide(line, stops: stops, from: 100_000), there = one.arr[3], other = RealRide(line.beside(9), stops: [10800, 15600], from: there, waits: 240)
+        var fixes = RidePhone(seat: 30, tunnels: isBelow ? [8800...10900] : []).fixes(of: one, &dice).filter { $0.fix.time < (there + 20) * 1000 }
+        if !isBelow { fixes += RidePhone().fixes(of: RealRide(line.beside(4), stops: [10800, 10801], from: there, cruise: 0.3, waits: 230), &dice).filter { $0.fix.time > (there + 20) * 1000 && $0.fix.time < (there + 230) * 1000 } }
+        fixes += RidePhone(seat: 10).fixes(of: other, &dice).filter { $0.fix.time > (there + 235) * 1000 }
+        let all = [Other(id: "one", hops: one.hops(&dice, off: 5, beside: 5)), Other(id: "other", hops: other.hops(&dice, off: 5))]
+        tracker.plan(.init(id: "one", hops: all[0].hops, length: 200, isSure: true, to: 3))
+        var t = one.from, inside: Double?, back: Double?, changes = 0, was = false, isNext = false
+        while t < other.dep[0] + 120 {
+            t += 0.33
+            if t - told > 15 { told = t; tracker.know(all.compactMap { answer($0, t) }, at: t) }
+            while next < fixes.count, fixes[next].comes <= t { tracker.take(fixes[next].fix); next += 1 }
+            _ = tracker.show(at: t)
+            if !isNext, t > there + 5 { isNext = true; tracker.plan(.init(id: "other", hops: all[1].hops, length: 200, isSure: true, to: 1)) }
+            // (the walk of the journey begins when they are there, and the station says where they are as long as it may)
+            let isInside = t > there + 15 && t < other.dep[0] + 60 && tracker.walks(at: t)
+            if isInside { inside = inside ?? t; #expect(tracker.ride == nil) }
+            if t < there - 5, t > one.dep[0] + 60, !isBelow { #expect(tracker.isUnderWay(at: t) || tracker.ride?.waits != nil) }
+            if isInside != was { (was, changes) = (isInside, changes + 1) }
+            if tracker.ride?.id == "other" { back = back ?? t; #expect(!isInside) }
+        }
+        #expect(try #require(inside) < there + 40)
+        #expect(try #require(back) < other.dep[0] + 110)
+        #expect(changes == 2)
+        #expect(tracker.isUnderWay(at: t))
+    }
 }

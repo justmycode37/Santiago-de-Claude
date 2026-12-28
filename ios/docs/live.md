@@ -26,6 +26,32 @@ station's from then on; where it has none the engine's walk stands. With a moved
 the model, which may still have to be downloaded, then it has the engine's until the station's way comes; the live times wait for neither.
 A walk rerouted from where they are stays that one, and so does any that has changed since it was asked for.
 
+### Inside a station
+
+While they walk at a station with a model and the app is in front, `TrackingStore.lookInside` looks three times a second where they are on the station's walking graph
+(`StationProgress`; no network, about 1 ms a look). It asks the indoor filter for all its guesses, not for their mean:
+
+- **On the way**: as long as a quarter of the guesses lie by the way that is shown, they are on it; they move along it by at most 4 m/s, so nothing jumps. The way is not worked out again.
+- **On stairs, ramps and in lifts** the height the phone has gone (`CMAltimeter`) says which and how far up, better than steps do. The filter is told (`IndoorSession.climbs`), or it goes on beside somebody else's stairs.
+- **The level** changes at two fifths of the height to the next floor the stairs lead to (one they only pass is none), and back only for who turns round and is seven tenths of the way up again. Heights in the models are not exact to the metre: after four level seconds of walking the floor's own height is taken, on a ramp only next to that floor (a gentle one rises hardly faster than the air pressure wavers).
+- **Standing** nobody goes up or down but in a lift or on an escalator: whatever the air pressure does while no step is taken (a train runs in, a door opens) counts only where one is within 14 m and the height then stays
+  at a floor it goes to. A change no walker makes (1.4 m/s; near a lift 2.5 m/s) is none. After a gap in the pressure they are on the level they were on, not on the plan's.
+- **Off the way** (1.2 s, up to 5 s where the filter is unsure by more than 6 m; by GPS alone 3 s, on stairs the way does not take at once) the way is worked out anew from where they are. Behind them stays where they went: the old way as far as they were on it, and from there on
+  the graph to where they are, each point with its floor (`TripFollower.stationWay`). The way on gives the steps, the metres and the time; the street after the exit stays.
+- **The blue dot** stands where they are on the graph, and the camera with it, not at the fix (`MapModel.stands(inside:)`); 3 s after the station last knew, the fixes count again. What it stands
+  on ([The traveller's dot](map-3d.md#the-travellers-dot)) goes by that place and its level too. A place in the station counts as seen: whoever has got off a train has, also below ground without a fix (`TripFollower.lastSeen`).
+- **Near the end** (12 m) nothing is worked out again, and on the platform the way ends at nothing at all: who is there waits, walks up and down and gets on somewhere else. They are taken to stay on it until they take
+  stairs. The station does not hold a ride back there: a fix along the train's line counts (`TripFollower.stationMatch`, `isThere`).
+- **Out in the street** the station lets go where the walk goes on outside or is not the station's own: GPS and the engine know better there.
+- Widgets and the kept trip hear of a new way at most every 10 s.
+
+Whoever walks past stairs is seen to have done so only some ten metres later, in the wide halls of Zürich up to 20 s: no better is their place known, and a way that is late is better than one that changes for nothing. Without the barometer the filter's steps say when they are on another level. Without the steps a fix has to do, on the street only and at 12 m or better; below ground the height
+still takes them down and up the way's own stairs. A GPS that is steadily tens of metres off can have the way begin on the next platform, until the first stairs put it right.
+
+`StationProgressTests` walks through Thun, Bern, Olten and Zürich so, on made-up readings of the sensors: by other stairs, by lift, too far and back, ten minutes up and down the platform, out by another exit, with the
+pressure swinging while they stand, a barometer that falls silent, GPS 20 to 60 m off, no barometer, no steps (`WALK_SEEDS=4` walks each four times, `WALK_ONLY="thun lift|GPS"` some of them). `LiveStationWalkTests`: the
+train that takes them from the platform is seen. In a real station it is still to be tried.
+
 Whoever gets off a long train further along the platform than its line ends is on the way (`TripFollower.onArrivalPlatform`), as on the web
 (`src/app/arrival-platform.ts`): up to 200 m straight on from the line's end, beside it as far as a position may be off a walk (45 m with good GPS), for five minutes or until they have gone down their walk. The engine is
 asked for the way from where they stand; until it answers, or without an answer, the metres along the platform are added to the walk. Where the next train leaves from the same platform (the walk stays on it,
@@ -234,6 +260,7 @@ below it). It is fed with the fixes the app gets anyway (`GpsMode`) and the vehi
   every other, for 4 s, is taken. Rather none than a wrong one: without a journey, until it has stood at a stop with them on their way, it is not taken where they are more than 6 m beside it or where another one that is late could be theirs. In the street the place says next to nothing, and it takes a second stop.
 - **Out of it** they are (`OwnRide.Out`) when they are clearly beside its way (farther than four times what the fix may be wrong, so rough fixes count too), when they go on foot beyond the ends of the standing vehicle, when it should have left the stop where they still are 75 s ago (10 min before the stop where their journey gets off), or when for
   40 s it is likelier that they are in none. Another one has to be clearly better for 16 s. What they were in before a stop where they could change says nothing against the one they got into there.
+- **In a station with ways of its own** one of the two says where they are, never both: the vehicle while it goes, the station's ways once it stands at a stop or, out of sight, has come to the one where they get off. Then they are out of it (`OwnTracker.walks`), and a vehicle is only looked for again when they go faster than on foot.
 - **Its length** is only a guess for a train: who sits far in front is not thrown out for it.
 - **Two parts of one train** that go the same way at the same time are one until they part.
 - **The train of their journey, or the next one of the line?** Who follows a journey and comes a quarter of an hour behind its train sits in the next one, if somebody has seen that train at a stop within the last 5 minutes (`OwnPlan.isSure`: then at most 5 min late, else 30). While they are in none, the tracker is told of all the vehicles
@@ -334,9 +361,10 @@ steep starts (8 % and more over 30 m).
 - The screen may go off on a long ride and until five minutes before the start; on the web it stays on, from half an hour before, as nothing goes on there without it.
 - Without a position "get off" comes 90 seconds before the arrival too; on the web five minutes.
 - After the app was ended on the way the journey is offered again; on the web the tab has to stay open.
-- The blue dot stays where GPS has it (`Map/WhereYouAre`), but for the few metres it is beside the ride's line or the bridge it stands on ([The traveller's dot](map-3d.md#the-travellers-dot)), and for who is in a vehicle: then it is in that ("The vehicle they are in"). The web puts it on the way.
+- The blue dot stays where GPS has it (`Map/WhereYouAre`), but for the few metres it is beside the ride's line or the bridge it stands on ([The traveller's dot](map-3d.md#the-travellers-dot)), inside a station with a model, where it stands on the station's ways, and for who is in a vehicle: then it is in that ("The vehicle they are in"). The web puts it on the way.
 - "Walk uphill", "Walk downhill" (below) is said in the app only, not on the lock screen, and not where the map started in 2D: there is no land then.
-- The floor in a station ([docs/indoor-positioning.md](../../docs/indoor-positioning.md)) is not followed; the web does not show it either.
+- Without motion permission a walk has the level its way has there: GPS alone does not tell a passage from the platform over it.
+- Without the steps (no motion permission, or a map that is not in sight) who has come to the end of the way keeps it as long as they are within 100 m on that level, for a fix drifts to the next platform and stays there for seconds: that they really leave the platform again is noticed late.
 
 ## Looking at it
 

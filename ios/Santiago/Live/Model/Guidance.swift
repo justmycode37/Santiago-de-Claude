@@ -294,10 +294,17 @@ nonisolated extension TripFollower {
         if left >= 30 {
             g.cue = cue
             let stay = trip.via == nil ? 0 : viaStayLeft(t, now: now), s = (trip.rides[n].from.live(arrival: false) ?? now) - now - stay
-            if s > -30, s <= Self.hurryLeadS { g.hurry = LiveText.runOrWait(leftS: s, walkS: st.reroute.map { left * $0.sPerM } ?? left / (options.walkKmh / 3.6)) }
+            if s > -30, s <= Self.hurryLeadS { g.hurry = LiveText.runOrWait(leftS: s, walkS: walkS(i, left: left)) }
             if g.hurry?.level == .ok { g.hurry = nil }
         }
         return g
+    }
+
+    /// Seconds for the metres of walk `i` that are left. (Through a station the stairs, escalators and lifts have their time.)
+    private func walkS(_ i: Int, left: Double) -> Double {
+        let st = trip.steps[i], m = layout.lens[i] * 1000
+        if let r = st.reroute { return left * r.sPerM }
+        return st.isStations && m > 1 ? left * st.footS / m : left / (options.walkKmh / 3.6)
     }
 
     /// The walk whose first steps they take, if it may be said that it goes uphill (`walkingGrade` of src/app/tracking.ts). - Parameter g: what is said now: no other hint is

@@ -55,6 +55,14 @@ final class OwnVehicle {
     /// The phone has it now, and not its times.
     var isSeen: Bool { tracker.ride?.isSeen(now()) == true }
 
+    /// Who leads where a station has ways of its own: the vehicle while it goes, else the station, and then they are out of it (`OwnTracker.walks`).
+    var isUnderWay: Bool { tracker.isUnderWay(at: now()) }
+    func walks() -> Bool {
+        let isOut = tracker.walks(at: now())
+        look()
+        return isOut
+    }
+
     /// The time was set to another one, or the app may not know where they are any more.
     func reset() {
         let plan = tracker.plan
