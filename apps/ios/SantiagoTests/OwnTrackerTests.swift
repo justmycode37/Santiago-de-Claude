@@ -112,6 +112,41 @@ struct OwnTrackerTests {
         #expect(share(all.compactMap { s, r in s.found.map { $0 - r.dep[0] } }, 0.5) < (isPlanned ? 30 : 60))
     }
 
+    /// Three hundred vehicles around, an answer each few seconds: who sits still costs next to nothing, and who goes little.
+    @Test func manyAroundCostLittle() {
+        let far = RideLine.bends(9000)
+        let all = (0 ..< 300).map { n in
+            var dice = Dice(n)
+            let real = RealRide(far.beside(Double(n % 40) * 8), stops: [300, 8600], from: 100_000),
+                hop = real.hops(&dice)[0]
+            return OwnTracker.Near(id: "\(n)", hop: hop, length: 40)
+        }
+        func seconds(_ tracker: inout OwnTracker, _ t: Double, _ all: [OwnTracker.Near]) -> Double {
+            let c = ContinuousClock().measure { tracker.know(all, at: t) }
+            return Double(c.components.seconds) + Double(c.components.attoseconds) / 1e18
+        }
+        func goes(_ tracker: inout OwnTracker, _ mps: Double) {
+            for k in 0 ..< 60 {
+                tracker.take(LiveFix(
+                    coordinate: far.at(2000 + mps * Double(k)),
+                    accuracy: 6,
+                    time: (100_100 + Double(k)) * 1000,
+                    speed: mps
+                ))
+            }
+        }
+        var still = OwnTracker(), going = OwnTracker()
+        goes(&still, 0)
+        goes(&going, 12)
+        let a = seconds(&still, 100_161, all), b = seconds(&going, 100_161, all), c = seconds(&going, 100_166, all)
+        print("OWN know 300: still \(ms(a)), going \(ms(b)), again \(ms(c)) ms")
+        // (by how much is what counts: a slow machine is slow at all of it)
+        #expect(a < b / 10 && c < b / 3)
+    }
+    private func ms(_ s: Double) -> String {
+        String(format: "%.2f", s * 1000)
+    }
+
     /// A car on the road beside the railway, while a train goes the same way.
     @Test func aCarOnTheRoadBesideIsNoTrain() {
         var all: [(Seen, RealRide)] = []
@@ -293,7 +328,83 @@ struct OwnTrackerTests {
             speed: speed,
             course: line.course(speed * Double(k))
         )) }
-        #expect(tracker.isGoing == isGoing)
+        #expect(tracker.isGoing(at: 1090) == isGoing)
+    }
+
+    /// They came home by a train that was not found, and the phone knows its place only roughly there: nobody goes any more, and better fixes are not asked for all evening.
+    @Test func itIsOverIndoorsToo() {
+        var tracker = OwnTracker(), sense = RideSense(), dice = Dice(1), last = 0.0
+        func take(_ s: Double, _ accuracy: Double, _ t: Double, _ mps: Double?) {
+            let f = LiveFix(
+                coordinate: LiveGeo.offset(line.at(s), east: dice.bell(accuracy / 4), north: dice.bell(accuracy / 4)),
+                accuracy: accuracy,
+                time: t * 1000,
+                speed: mps
+            )
+            sense.take(f)
+            tracker.take(f)
+            if sense.wants(isRiding: tracker.isGoing(at: t), at: t) { last = t }
+        }
+        for k in 0 ..< 120 { take(20 * Double(k), 6, 1000 + Double(k), 20) }
+        #expect(last == 1119)
+        for k in 0 ..< 720 { take(2400, 65, 1120 + 5 * Double(k), nil) }
+        #expect(last < 1120 + 360)
+    }
+
+    /// One wrong speed, which the phone itself does not trust, or does: no train brakes like that, but it is found as soon as ever.
+    @Test(arguments: [12.0, 0.5]) func aWrongSpeedIsNoHardBrake(accuracy: Double) {
+        var all: [(Seen, RealRide)] = []
+        for seed in 1 ... 8 {
+            var dice = Dice(700 + seed)
+            let real = RealRide(line, stops: [300, 15600], from: 100_000, cruise: 30)
+            all.append((
+                replay(real, RidePhone(seat: 20, speedOff: (55, 1, 10, accuracy)), own: "own",
+                       among: [Other(id: "own", hops: real.hops(&dice, off: 5))], seed: seed),
+                real
+            ))
+        }
+        sum("a wrong speed", all)
+        #expect(all.allSatisfy { ($0.0.found ?? .infinity) - $0.1.dep[0] < 90 })
+    }
+
+    /// The train of their journey is held at a stop and the engine does not know it yet: they sit in it, and it goes no earlier than now. Where they get off nobody can tell.
+    @Test(arguments: [3, 1, nil]) func aTrainThatIsHeldKeepsItsTimes(exit: Int?) throws {
+        var dice = Dice(3), tracker = OwnTracker(), says = 0, waits = 0
+        let real = RealRide(line, stops: stops, from: 100_000, dwells: [1: 400])
+        var hops = real.hops(&dice, off: 0, beside: 0)
+        // (it should go on after 40 s)
+        for k in 1 ..< hops.count { hops[k].dep -= 360; hops[k].arr -= 360 }
+        tracker.plan(.init(id: "own", hops: hops, length: 200, to: exit))
+        for f in RidePhone(seat: 20).fixes(of: real, &dice) {
+            let t = f.fix.time / 1000
+            tracker.take(f.fix)
+            _ = tracker.show(at: t)
+            guard t > real.arr[1] + 100, t < real.dep[1] - 5 else { continue }
+            waits += 1
+            let times = tracker.times(at: t)
+            guard let first = times.first else { continue }
+            says += 1
+            #expect(tracker.ride?.id == "own" && first.seq == 1 && (first.dep ?? 0) >= t)
+        }
+        #expect(waits > 200)
+        #expect(exit == 1 ? says == 0 : says > waits * 9 / 10, "\(says) of \(waits)")
+    }
+
+    /// An answer with the same times may know better how long it is.
+    @Test func howLongItIsMayComeLater() {
+        var dice = Dice(4), tracker = OwnTracker()
+        let real = RealRide(line, stops: [300, 15600], from: 100_000), own = Other(
+            id: "own",
+            hops: real.hops(&dice, off: 0)
+        )
+        for (n, f) in RidePhone().fixes(of: real, &dice).prefix(300).enumerated() {
+            tracker.take(f.fix)
+            if n % 3 == 0, var v = answer(own, f.fix.time / 1000) {
+                v.length = tracker.isGoing(at: f.fix.time / 1000) ? 300 : 100
+                tracker.know([v], at: f.fix.time / 1000)
+            }
+        }
+        #expect(tracker.ride?.length == 300)
     }
 
     /// The ride of a journey that was given up is one like the others: nobody tells of it any more, and it is forgotten.

@@ -30,6 +30,8 @@
             app.settings.settings.map3d = pitch > 0
             app.map.show(place, zoom: 14.2, animated: false)
             guard let live = await vehicles() else { return }
+            // (recorded as Settings › Ride recording does: what the scene shows can be gone through again)
+            if UserDefaults.standard.bool(forKey: "santiago.records") { RideRecorder.shared.start() }
             // (one that has a while to go to its next stop)
             var picked: MapVehicle?
             for _ in 0 ..< 240 where picked == nil {
@@ -134,7 +136,7 @@
                         } ?? "-"
                     }
                     say(
-                        "\(n) s: v \(Int(v)) m/s, own \(own.id == id ? "yes" : own.id ?? "no"), train off \(off(drawn, real)), dot off \(off(dot, sits)), seat \(Int(own.tracker.ride?.seatDrawn ?? 0)) of \(Int(seat)), late \(Int(own.tracker.ride?.late ?? 0)) s\(own.id == nil ? "; " + own.tracker.debugSaid : "")"
+                        "\(n) s: v \(Int(v)) m/s, own \(own.id == id ? "yes" : own.id ?? "no"), train off \(off(drawn, real)), dot off \(off(dot, sits)), seat \(Int(own.tracker.ride?.seatDrawn ?? 0)) of \(Int(seat)), late \(Int(own.tracker.ride?.late ?? 0)) s, the map's dot off \(off(app.map.here?.at, p)), camera \(off(LiveScenes.tracking?.camera.here()?.position, p))\(own.id == nil ? "; " + own.tracker.debugSaid : "")"
                     )
                 }
                 n += 1

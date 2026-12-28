@@ -45,6 +45,8 @@ nonisolated struct OwnDetect: Sendable {
         /// When it went for certain, and not only they on foot.
         fileprivate(set) var goes = -Double.infinity
         fileprivate var recent: [(t: Double, s: Double)] = []
+        /// The last speeds the phone said, those of late, and how much harder than such a vehicle does it sped up or braked (m/s² for some seconds).
+        fileprivate var said: [(t: Double, v: Double)] = [], speeds: [(t: Double, v: Double)] = [], hard = 0.0
         /// Metres it is behind the farthest place it has been at: none goes back.
         fileprivate var back = 0.0
         /// Beside it: the mean, how sure that is, how much the fixes go to and fro more than they should, and for how many metres it has been so.
@@ -86,10 +88,22 @@ nonisolated struct OwnDetect: Sendable {
     enum Tuning {
         /// Seconds of fixes that are kept, and how accurate they have to be (m).
         static let backS = 240.0, good = 50.0
+        /// So long after the last good fix they may still go as fast as they did (s).
+        static let freshS = 60.0
         /// How far and how long they have to have gone with one, and how fast at some time: with the ride of their journey or the one they were in, and with any other.
         static let known = (metres: 60.0, seconds: 8.0, speed: 3.0), other = (metres: 200.0, seconds: 18.0, speed: 5.0)
         /// So much has to speak for one, more than for the next one, and for so long (s).
         static let least = 4.0, margin = 2.0, holdsS = 4.0
+        /// By so much another one has to be better before they are taken out of the ride of their journey for it, unless it left the stop where that one stood last.
+        static let marginPlanned = 5.0
+        /// …and one that has not stood at a stop with them on their way yet, if it is not one of the street's.
+        static let leastBefore = 5.0
+        /// By so much more than any other that may be late without anybody knowing it has to explain it before they are put into it: from the second stop on, and until then.
+        static let clear = (stood: 3.5, before: 5.0)
+        /// Until it has stood at two stops with them it may be drawn so far beside them (m).
+        static let aside = 12.0
+        /// Seconds after which half and more of what was seen of the place is forgotten.
+        static let keepsS = 250.0
         /// What it counts that it is the ride of their journey, and that they are in it already.
         static let planned = 3.0, stays = 2.0
         /// How late one may be (s) to be looked at.
@@ -121,7 +135,11 @@ nonisolated struct OwnDetect: Sendable {
     /// They have gone clearly faster than on foot of late: only then the vehicles around are looked at.
     var isMoving: Bool { hasGone(metres: 60, faster: 3, within: 60) }
     /// …and faster than a bicycle: such a vehicle may be far from where the engine has it.
-    var isFast: Bool { hasGone(metres: 100, faster: 8, within: 90) }
+    /// Not for long after the last good fix: who came into a house with it does not go on.
+    func isFast(at now: Double) -> Bool {
+        hasGone(metres: 100, faster: 8, within: 90) && fixes.last
+            .map { abs(now - $0.time / 1000) < Tuning.freshS } == true
+    }
     private func hasGone(metres: Double, faster: Double, within s: Double) -> Bool {
         guard let z = fixes.last else { return false }
         return fixes.reversed().dropFirst().prefix { $0.time > z.time - s * 1000 }.contains { f in
@@ -150,6 +168,14 @@ nonisolated struct OwnDetect: Sendable {
         // (two coupled ones are one until they part)
         some.sort { a, b in abs(a.f.score - b.f.score) > 0.01 ? a.f.score > b.f.score : a.c.id < b.c.id }
         guard var (c, best) = some.first else { first = nil; return nil }
+        // (another one that began at the stop where theirs stood last: they may have changed there. That they were in theirs until then says nothing)
+        if c.id == own, let from = best.stoodFrom,
+           let k = some.first(where: { $0.c.id != own && $0.f.began > from - 60 && $0.f.isGoing && !Self.isSame(
+               $0.c,
+               c,
+               now
+           ) }),
+           k.f.score - best.score + best.past >= Tuning.margin { (c, best) = k }
         let same = some.filter { $0.c.id != c.id && Self.isSame($0.c, c, now) }
         if let k = same.first(where: { $0.c.id == own }) ?? same.first(where: \.c.isPlanned),
            c.id != own { (c, best) = k }
@@ -163,15 +189,33 @@ nonisolated struct OwnDetect: Sendable {
             best.score - f
                 .score + (f.id == own && f.stoodFrom.map { best.began > $0 - 60 } == true ? f.past : 0)
         }
-        guard c.id == own || best.isGoing, best.score >= Tuning.least,
-              others.allSatisfy({ ahead($0.f) >= Tuning.margin }),
+        // (one that has not stood at a stop with them on their way yet has to go along with them all the better)
+        let least = c.id == own || c.isPlanned || hasStood(c.id) || c.isInTraffic ? Tuning.least : Tuning.leastBefore
+        guard c.id == own || best.isGoing, best.score >= least,
+              // (out of the ride of their journey, which they chose, into the one on the next track only where that is far clearer)
+              others
+                  .allSatisfy({
+                      ahead($0.f) >=
+                          ($0.c.id == own && $0.c
+                              .isPlanned && !($0.f.stoodFrom.map { best.began > $0 - 60 } ?? false) ? Tuning
+                              .marginPlanned : Tuning.margin) }),
               // (rather in none than in the wrong one: while it has not stood at a stop with them on their way yet, they may be on the road beside it, or in another one that is late)
               c.id == own || c
-                  .isPlanned || (stops[c.id]?.stood.count ?? 0) > 1 || (c.way.mode == .boat || abs(best.beside) < 6) &&
-                  !others.contains(where: { $0.c.id != own && best.score - $0.f.ifLate < Tuning.margin + 1.5 })
+                  .isPlanned ||
+                  ((stops[c.id]?.stood.count ?? 0) > 1 || c.way.mode == .boat || abs(best.beside) < Tuning.aside) &&
+                  !others
+                  .contains(where: {
+                      $0.c.id != own && best.score - $0.f
+                          .ifLate < ((stops[c.id]?.stood.count ?? 0) > 1 ? Tuning.clear.stood : Tuning.clear.before)
+                  })
         else { first = nil; return nil }
         if first?.id != c.id { first = (c.id, now) }
         return now - first!.t >= (c.isPlanned ? Tuning.holdsS / 2 : Tuning.holdsS) ? best : nil
+    }
+
+    /// It has stood at a stop with them, after the one where they got on.
+    func hasStood(_ id: String) -> Bool {
+        stops[id].map { x in x.stood.keys.contains { $0 != x.on } } ?? false
     }
 
     /// Two that go the same way at the same time: parts of one train with a number each.
@@ -285,12 +329,22 @@ nonisolated struct OwnDetect: Sendable {
         r.back = max(0, r.back - (h.s - s0))
         r.fastest = max(r.fastest, v)
         if v > 3 { r.goes = t }
+        // (a speed that may be wrong by more than a train changes it in some seconds says nothing of that)
+        if let v = f.speed, f.accuracy < 25, f.speedAccuracy ?? 0 < 2 {
+            // (one that is wrong all alone is none: of three that follow each other the middle one counts. In the street each counts: a car behind the tram is told from it by little else)
+            r.said = (r.said + [(t, v)]).suffix(c.isInTraffic ? 1 : 3)
+            let mid = r.said.map(\.v).sorted()[r.said.count / 2], at = r.said[r.said.count / 2].t
+            r.speeds = r.speeds.filter { at - $0.t < 7 } + [(at, mid)]
+            if let a = r.speeds.first(where: { at - $0.t <= 6 }), at - a.t >= 4 {
+                r.hard = max(r.hard, abs(mid - a.v) / (at - a.t) - OwnMotion.of(c.way.mode).hardest)
+            }
+        }
         r.t = t
         r.mark = c.way.mark(at: h.s) ?? r.mark
         r.heard(c.way)
 
         // Beside it. (fixes that follow each other are off by the same: a minute of them says about as much as three)
-        let sigma = 0.55 * f.accuracy + 1, keeps = exp(-dt / 100), w = dt / (sigma * sigma)
+        let sigma = 0.55 * f.accuracy + 1, keeps = exp(-dt / Tuning.keepsS), w = dt / (sigma * sigma)
         r.weight = r.weight * keeps + w
         r.seconds = r.seconds * keeps + dt
         r.error = r.error * keeps + dt * sigma
@@ -364,7 +418,10 @@ nonisolated struct OwnDetect: Sendable {
               r.count >= 5 || r.count >= 3 && r.t - r.began >= 40 else { return nil }
         let isKnown = c.isPlanned && r.late < Tuning.doubtful || last.map { $0.id == c.id && now - $0.t < 600 } == true,
             need = isKnown ? Tuning.known : Tuning.other
-        guard r.metres >= need.metres, r.t - r.began >= need.seconds, r.fastest >= need.speed,
+        guard r.metres >= need.metres, r.t - r.began >= need.seconds,
+              // (it was seen elsewhere of late: somebody so far behind it is in another one)
+              !c.isSure || c.id == last?.id || r.late < Tuning.doubtful * 2,
+              r.fastest >= (!isKnown && c.way.mode == .rail ? 9 : need.speed),
               r.fastest < OwnMotion.of(c.way.mode).fastest * (c.way.mode == .rail ? 1.3 : 1.2) + 2,
               r.turn < 45 else { return nil }
         return Found(
@@ -375,7 +432,7 @@ nonisolated struct OwnDetect: Sendable {
             late: r.late,
             beside: r.right,
             isGoing: now - r.goes < 8,
-            ifLate: score(c, r, isLate: true),
+            ifLate: r.late > Tuning.doubtful * 2 ? -.infinity : score(c, r, isLate: true),
             past: min(2.5, stops[c.id].map { 1.5 * Double(max(0, $0.stood.count - 1)) } ?? 0),
             stoodFrom: r.stoodFrom,
             began: r.began
@@ -416,6 +473,13 @@ nonisolated struct OwnDetect: Sendable {
                 -9
         )
         out -= c.isInTraffic ? min(2, r.uneven) : r.uneven
+        // (it goes as evenly as a train does by its times: on the road nobody does for long)
+        if !c.isInTraffic, let x = r.since {
+            out += 2 * max(0, log((4 + 0.3 * x.moving) / (10 + 0.12 * x.moving))) * exp(-r.uneven)
+        }
+
+        // (on the road they start and brake harder than a train can)
+        out -= min(3, 10 * max(0, r.hard))
 
         // Its stops.
         if let x = stops[c.id] {
@@ -433,7 +497,7 @@ nonisolated struct OwnDetect: Sendable {
                         .isInTraffic ? 1.5 + log(
                             erfc((beyond - 1) / (x.rough / many.squareRoot() + 1.5) / 1.41421) / 2 + 0.02
                         ) :
-                        beyond < 50 ? 1.5 : 0.7)
+                        beyond < 50 ? 2 : 1)
             )
             said -= Double(x.through.count) *
                 (c.way.mode == .bus || c.way.mode == .onDemand ? 0.8 : c.way.mode == .tram ? 1.7 : 2.5)

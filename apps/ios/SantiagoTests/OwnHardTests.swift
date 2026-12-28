@@ -392,6 +392,79 @@ struct OwnHardTests {
         }
     }
 
+    // MARK: A long way from stop to stop
+
+    /// They sit in a train that goes 45 km without a stop, nobody follows a journey, and others are about: one ten minutes later, and one the other way.
+    private func longWay(
+        _ name: String,
+        stops: [Double] = [300, 3400, 44000],
+        halts: @escaping (inout Dice) -> [(at: Double, for: Double)] = { _ in [] },
+        slower: @escaping (inout Dice) -> [(from: Double, to: Double, cruise: Double)] = { _ in [] },
+        phone: (inout RidePhone) -> Void = { _ in }
+    ) -> Sum {
+        let line = RideLine.bends(45000)
+        let s = Sum(name: "\(name), none", all: (1 ... Self.rides).map { seed in
+            var dice = Dice(6100 + seed)
+            let real = RealRide(
+                line, stops: stops, from: 100_000, cruise: 28 + 8 * dice.share(), halts: halts(&dice),
+                slower: slower(&dice)
+            )
+            let asPlanned = RealRide(line, stops: stops, from: 100_000, cruise: 30), next = RealRide(
+                line,
+                stops: stops,
+                from: 100_600
+            )
+            let against = RealRide(line.beside(-4.5).back, stops: [1000, 44700], from: 99_500 + 300 * dice.share())
+            // (the line is drawn some metres beside its track, as many are)
+            let aside = (dice.share() < 0.5 ? -1 : 1) * (5 + 4 * dice.share())
+            var p = RidePhone(seat: 100 * (dice.share() - 0.5))
+            phone(&p)
+            return replay(
+                real,
+                p,
+                own: "own",
+                among: [
+                    Other(id: "own", hops: asPlanned.hops(&dice, on: line.beside(aside))),
+                    Other(id: "next", hops: next.hops(&dice, on: line.beside(aside))),
+                    Other(id: "against", hops: against.hops(&dice, on: against.line.beside(-aside)))
+                ],
+                seed: seed
+            )
+        })
+        s.say()
+        return s
+    }
+    /// The way they go is told ever more surely the longer they go on it: good fixes do not lose it.
+    @Test func aLongWayWithoutAStop() {
+        for (name, off) in [("45 km without a stop, very good fixes", 3.0 ... 4.0), (
+            "45 km without a stop",
+            5 ... 12
+        )] {
+            let s = longWay(name, phone: { $0.accuracy = off })
+            #expect(s.found == Self.rides && s.lost == 0 && s.wrong == 0)
+        }
+    }
+    /// Held for two to six minutes where there is no stop: they are still in it.
+    @Test func heldOnTheOpenLine() {
+        let s = longWay(
+            "Held 2 to 6 min on the open line",
+            stops: [300, 44000],
+            halts: { d in [(at: 15000 + 9000 * d.share(), for: 120 + 240 * d.share())] }
+        )
+        #expect(s.found == Self.rides && s.lost == 0 && s.wrong == 0)
+    }
+    /// It goes slowly for a third of a long way: that is no reason to look for it for ten minutes.
+    @Test func aLongWayRiddenUnevenly() {
+        let s = longWay(
+            "A long way, slowly at first",
+            stops: [300, 44000],
+            slower: { d in [(from: 4500, to: 12000 + 6000 * d.share(), cruise: 12 + 5 * d.share())] }
+        )
+        // (where the line is drawn beside its track and it goes like nothing the times know, a few stay unknown until the next stop)
+        #expect(s.found >= Self.rides - 3 && s.lost == 0 && s.wrong == 0)
+        #expect(share(s.all.compactMap(\.after), 0.5) < 240)
+    }
+
     // MARK: Another train of the same line
 
     /// They took the next one, a quarter of an hour after the train of their journey; `isSure`: the engine has seen that one go, in time.
