@@ -14,7 +14,8 @@ const LATE_MIN: i32 = 2;
 
 fn late_min(live: bool, at: Option<u32>, aimed: Option<u32>) -> Option<i32> {
     let (at, aimed) = at.zip(aimed).filter(|_| live)?;
-    i32::try_from((i64::from(at) - i64::from(aimed) + 30).div_euclid(60)).ok()
+    // The delay must add up to the two displayed clock times, even across a minute boundary.
+    i32::try_from(i64::from(at / 60) - i64::from(aimed / 60)).ok()
 }
 
 /// The platform without its sectors and without a word before it: "Gleis 7AB" is "7".
@@ -706,7 +707,7 @@ mod tests {
         let late = |r: &pb::SaidRide| r.board.as_ref().unwrap().late_min;
         assert_eq!((late(&now.rides[0]), late(&now.rides[1]), now.changes[0].spare_s), (Some(5), Some(5), Some(480)));
 
-        // Rounded as everywhere: half a minute early is on time.
+        // Half a minute early, in the previous clock minute.
         let known = |j: &pb::HeldJourney| {
             let mut j = j.clone();
             j.said = None;
@@ -718,7 +719,7 @@ mod tests {
         assert_eq!(known(&j), (None, None));
         let h = held_ride(&mut j, 0);
         (h.dep, h.arr) = (Some(T - 30), Some(T + 600 + 300));
-        assert_eq!(known(&j), (Some(0), Some(5)));
+        assert_eq!(known(&j), (Some(-1), Some(5)));
         // On board at the last stop already, which has no departure: its arrival is late.
         let h = held_ride(&mut j, 0);
         (h.dep, h.from_seq) = (None, h.to_seq);
@@ -815,8 +816,10 @@ mod tests {
 
     #[test]
     fn times_and_delay() {
+        assert_eq!(late_min(true, Some(T + 30), Some(T + 60)), Some(-1));
+        assert_eq!(late_min(true, Some(T), Some(T + 30)), Some(0));
         let mut r = ride(T + 200, T + 900);
-        r.from.as_mut().unwrap().aimed_dep = Some(T + 111); // 89 s late: 1 min
+        r.from.as_mut().unwrap().aimed_dep = Some(T + 120); // 03:20 instead of 02:00
         let legs = |r: &pb::RideLeg| {
             [foot(pb::WalkKind::Access, T, 150), on(r.clone()), foot(pb::WalkKind::Egress, T + 900, 100)]
         };
@@ -824,7 +827,7 @@ mod tests {
         assert_eq!((s.leave, s.be_there, s.free_at), (T, Some(T + 150), Some(T + 900)));
         assert_eq!(s.arrive, T + 1020, "to the full minute after a walk");
         assert_eq!((s.late_min, s.rides[0].board.as_ref().unwrap().late_min), (None, Some(1)));
-        r.from.as_mut().unwrap().aimed_dep = Some(T + 110);
+        r.from.as_mut().unwrap().aimed_dep = Some(T + 119); // 03:20 instead of 01:59
         assert_eq!(say(&legs(&r), T, T + 1000, &[]).late_min, Some(2));
         let mut off = legs(&r).to_vec();
         off.push(on(pb::RideLeg { cancelled: true, ..ride(T + 2000, T + 3000) }));

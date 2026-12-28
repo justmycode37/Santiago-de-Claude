@@ -282,7 +282,7 @@ export const stopName = (c: StopCall) => c.quay?.stationName || '',
 export const planMs = (c: StopCall | null | undefined, which: StopTime) => ms(c ? (c[AIMED[which]] ?? c[which]) : null);
 export const liveMs = (c: StopCall | null | undefined, which: StopTime) => ms(c?.[which]);
 export const lateMin = (c: StopCall | null | undefined, which: StopTime) =>
-  c && hasForecast(c, which) ? Math.round((c[which]! - (c[AIMED[which]] ?? c[which]!)) / 60) : 0;
+  c && hasForecast(c, which) ? Math.floor(c[which]! / 60) - Math.floor(c[AIMED[which]]! / 60) : 0;
 export const isRide = (p: JourneyPart | null | undefined): p is JourneyRide => p?.type === 'ride';
 /** Planned from on board: it starts on the vehicle you are on. */
 export const isOnboard = (conn: Journey | null | undefined) => !!conn?.parts.find(isRide)?.legs[0].onboard;

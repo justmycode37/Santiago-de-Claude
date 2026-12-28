@@ -46,12 +46,9 @@ nonisolated extension Journey {
         let change = api.said.changes[n - 1]
         return change.level == .unspecified ? nil : change
     }
-    /// Its first departure is so many minutes late (less than 0: early), where the engine holds that for worth a word; else 0. Counted as the two times are shown
-    /// (`lateMinutes`), as everywhere in the app.
+    /// The first departure's delay when the engine flags it for the list.
     var saidLate: Int {
-        guard let first = rides.first, first.said != nil, api.said.lateMin != 0 else { return 0 }
-        let shown = first.from.lateMinutes(arrival: false)
-        return shown != 0 ? shown : Int(api.said.lateMin)
+        rides.first?.said == nil ? 0 : Int(api.said.lateMin)
     }
 
     /// A change of it cannot be made.
