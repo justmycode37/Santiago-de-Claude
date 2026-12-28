@@ -76,7 +76,10 @@ extension LocalEngine {
     /// The engine in the app, with the files of `server`; nil where it is not to run: in the tests, and with `-santiago.engine server`.
     nonisolated static func own(of server: URL) -> LocalEngine? {
         #if canImport(KanteEngine)
-        guard NSClassFromString("XCTestCase") == nil, UserDefaults.standard.string(forKey: "santiago.engine") != "server" else { return nil }
+        #if DEBUG
+        guard NSClassFromString("XCTestCase") == nil else { return nil }
+        #endif
+        guard UserDefaults.standard.string(forKey: "santiago.engine") != "server" else { return nil }
         let config = URLSessionConfiguration.ephemeral
         config.urlCache = nil // (it keeps its files itself)
         config.httpShouldSetCookies = false
