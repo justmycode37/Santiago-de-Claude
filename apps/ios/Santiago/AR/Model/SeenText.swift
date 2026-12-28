@@ -21,12 +21,6 @@ nonisolated struct TextBox: Hashable, Sendable {
         return inter / max(0.000001, area + b.area - inter)
     }
 
-    /// How much of this box lies inside `b`, 0–1.
-    func share(inside b: TextBox) -> Double {
-        let ix = max(0, min(maxX, b.maxX) - max(x, b.x)), iy = max(0, min(maxY, b.maxY) - max(y, b.y))
-        return ix * iy / max(1e-9, area)
-    }
-
     func offset(dx: Double, dy: Double) -> TextBox {
         TextBox(x + dx, y + dy, w, h)
     }
@@ -43,9 +37,6 @@ nonisolated struct SeenText: Hashable, Sendable {
     var box: TextBox
     var score: Double
 
-    /// "9", "S7", "10E": nothing but what can be a line's number.
-    var isLineNumber: Bool { text.wholeMatch(of: #/\s*[A-Za-z]{0,2}\s?[0-9]{1,3}[A-Za-z]?\s*/#) != nil }
-
     /// All that was read, line by line from the top left.
     static func inReadingOrder(_ found: [SeenText]) -> String {
         stableSorted(found) { a, b in
@@ -55,7 +46,7 @@ nonisolated struct SeenText: Hashable, Sendable {
 }
 
 /// Where a vehicle is in the picture; score: the detector's.
-nonisolated struct VehicleDetection: Hashable, Sendable {
+nonisolated struct VehicleDetection: Hashable, Encodable, Sendable {
     var box: TextBox
     var score: Double
 }
