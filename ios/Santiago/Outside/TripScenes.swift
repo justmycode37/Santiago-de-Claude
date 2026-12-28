@@ -42,7 +42,7 @@ struct TripSample {
             TripSample(name: "tight", now: trip(7.2, .walk, foot, walk, "250 m", platform, sign: "2", s3, warning: TripNow.afterColon(String(localized: "Hurry: less than 1 min to spare")), level: .tight, until: 11, .departure, haste: .tight)),
             TripSample(name: "wait", now: trip(9.3, .ride, "tram.fill", on, nil, platform, sign: "2", s3, to("Belp"), until: 14, .departure, late: 3)),
             TripSample(name: "ride", now: ride),
-            TripSample(name: "soon", now: trip(120, .getOff, exit, off, next, hb, s15, "\(pl("11 → 41/42")) · \(changes) · \(level)", isThen: true, until: 124, .arrival)),
+            TripSample(name: "soon", now: trip(120, .ride, "tram.fill", off, next, hb, s15, then, isThen: true, until: 124, .arrival)),
             TripSample(name: "now", now: trip(123.2, .getOff, exit, String(localized: "Get off now"), nil, hb, s15, "\(pl("11 → 41/42")) · \(changes) · \(level)", isThen: true, until: 124, .arrival, isNow: true, short: off)),
             TripSample(name: "change", now: trip(126.6, .walk, foot, change, "\(level) · 240 m", platform, sign: "41/42", s15, to("Rapperswil"), until: 140, .departure)),
             TripSample(name: "moved", now: trip(127.6, .walk, foot, change, "\(level) · 180 m", platform, sign: "43/44", s15, warning: String(localized: "Changed, was \("41/42")"), until: 140, .departure)),
