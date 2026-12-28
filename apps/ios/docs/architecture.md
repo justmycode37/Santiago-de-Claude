@@ -113,7 +113,15 @@ scripts/dev.sh build                 # errors and warnings only; the build must 
 scripts/dev.sh test                  # all unit tests in the simulator
 scripts/test-logic.sh                # the pure logic on the Mac, seconds
 scripts/dev.sh shot home /tmp/home.png --dark
+scripts/mac-tests.sh                 # all of it, before a merge: the pushed commit, tested on the Mac, from any computer
 ```
+
+`mac-tests.sh` is the only way to run all the tests on a Mac: no scripts of one's own beside it, and no files copied there. It takes one commit at
+a time, main first, fetched from GitHub, and ends with `PASSED`, `FAILED` or `STOPPED` and the reason. `mac-tests.sh status` shows the line. While
+writing, `dev.sh test -only-testing:…` and `test-logic.sh --filter …` run the few tests that a change is about.
+
+Why nothing is copied: `git archive` on Windows gives every line CR LF, which Swift reads as one character. A list read line by line was then one
+endless line, and the tests took 12.6 GB instead of 0.4 and never ended.
 
 `dev.sh` queues builds and simulators between checkouts, so several can work on one Mac. A new file in a source folder is in
 the target by itself; `scripts/dev.sh gen` after a change to `project.yml`.
