@@ -8,7 +8,7 @@ same colour is on its badge, on its ride on the map and in the timeline, and on 
 
 No official open data set has them: the national GTFS timetable has no `route_color`, ATLAS's line directory has
 none, and the HRDF export has them for Lausanne's tl only. So they come from two places, joined by
-`tools/build-line-colors.mts` into `src/line-color-data.ts`:
+`tools/build-line-colors.mts` into `apps/web/src/line-color-data.ts`:
 
 1. **The operators' own material** (`tools/line-colors-official.json`): what each operator or tariff network
    publishes itself. It counts first.
@@ -121,20 +121,20 @@ edition may begin) and commit the result. The table is part of the app's script:
 ### The Geofabrik extracts
 
 The relations are read from Geofabrik's extracts by `tools/osm_pbf.py --around`: Switzerland, Liechtenstein and the
-whole regions around the border (the list of `kante/scripts/fetch-data.sh`; not the engine's own copies, which are cut
+whole regions around the border (the list of `engine/scripts/fetch-data.sh`; not the engine's own copies, which are cut
 to the land round its stops and keep no route whole). They are downloaded once to `~/.cache/osm-extracts/` (about
 5 GB, again when a month old) and read in about two minutes. No server, no rate limit, the same answer every time.
 
 Before December 2026 the build asked Overpass. Compared on the extracts' date (8 December 2026, Overpass asked for that
 moment with `[date:…]`): the same 11,318 relations with the same tags, the same centre for all but 30 (trains to
 Berlin or Hamburg and long cycle routes, which reach beyond the regions read; they change no line), and
-`src/line-color-data.ts` byte for byte the same, 1,842 lines of 126 operators. The Swiss extract alone gives 8 lines
+`apps/web/src/line-color-data.ts` byte for byte the same, 1,842 lines of 126 operators. The Swiss extract alone gives 8 lines
 fewer: Südbadenbus 7302, 7307, 7309 (Rheinfelden to Schopfheim), Sibra 4, 5, 11 (Annecy) and LIECHTENSTEINmobil
 N1, N4, networks wholly beyond the border that the timetable lists nevertheless.
 
 ## Lines without a colour
 
-`lineColor()` (`src/app/journey-steps.ts`) asks the table by the operator and the line's name ("S7", then "7"), and
+`lineColor()` (`apps/web/src/app/journey-steps.ts`) asks the table by the operator and the line's name ("S7", then "7"), and
 by where the ride goes where the operator has several lines of that name.
 A line it does not have is shown as its kind is in Switzerland:
 
@@ -145,7 +145,7 @@ A line it does not have is shown as its kind is in Switzerland:
 
 ## On the page
 
-`src/line-colors.ts` turns a colour into what is drawn (`colorsOf()`):
+`apps/web/src/line-colors.ts` turns a colour into what is drawn (`colorsOf()`):
 
 - **Badges** keep the line colour on both themes. The label uses the supplied text colour when it meets 4.5:1
   contrast. Otherwise it uses white, dark ink or black to reach that minimum.
@@ -154,4 +154,4 @@ A line it does not have is shown as its kind is in Switzerland:
 - **Zürich trams** use the INFO+ tram palette for the current VBZ and Glattal operator names.
   Line 6 uses the orange-gold from the [ZVV city plan](https://www.zvv.ch/content/dam/fahrgastinfo/netzpl%C3%A4ne/stadt-zuerich.pdf).
 
-`tools/test_live_transit.mts` checks badge contrast across the colour table.
+`apps/web/tests/test_live_transit.mts` checks badge contrast across the colour table.

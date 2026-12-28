@@ -1,0 +1,52 @@
+import SwiftUI
+
+/// The search field on a card, as the one of the home screen.
+struct SheetSearchField: View {
+    let prompt: LocalizedStringKey
+    @Binding var text: String
+    var isTyping: FocusState<Bool>.Binding
+    /// What is looked for: the lens, or home and work.
+    var symbol = "magnifyingglass"
+    /// The one thing on its card: as large as the field over the map.
+    var isLarge = false
+
+    init(
+        _ prompt: LocalizedStringKey,
+        text: Binding<String>,
+        isTyping: FocusState<Bool>.Binding,
+        symbol: String = "magnifyingglass",
+        isLarge: Bool = false
+    ) {
+        (self.prompt, _text, self.isTyping, self.symbol, self.isLarge) = (prompt, text, isTyping, symbol, isLarge)
+    }
+
+    var body: some View {
+        HStack(spacing: isLarge ? 12 : 8) {
+            Image(symbol: symbol).font(isLarge ? .title3 : .body).foregroundStyle(.secondary).accessibilityHidden(true)
+            TextField("", text: $text, prompt: Text(prompt).foregroundStyle(Color.primary.opacity(0.6)))
+                .font(isLarge ? .title3 : .body)
+                .tint(Palette.accent)
+                .accessibilityLabel(Text(prompt))
+                .focused(isTyping)
+                .submitLabel(.search)
+                .autocorrectionDisabled()
+            if !text.isEmpty {
+                Button { text = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary).frame(
+                    width: 44,
+                    height: 44
+                ).contentShape(Rectangle()) }
+                    .buttonStyle(.feltPlain)
+                    .padding(.trailing, -13)
+                    .accessibilityLabel("Clear")
+            }
+        }
+        .padding(.horizontal, isLarge ? 18 : 14)
+        .padding(.vertical, 4)
+        .frame(minHeight: isLarge ? 54 : 44)
+        .dynamicTypeSize(...DynamicTypeSize
+            .accessibility2) // (as the field of the search: larger, half a word would fill it)
+        .background(Palette.quiet, in: Capsule())
+        .contentShape(Capsule())
+        .onTapGesture { isTyping.wrappedValue = true }
+    }
+}

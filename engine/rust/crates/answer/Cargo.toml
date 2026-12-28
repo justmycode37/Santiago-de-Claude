@@ -1,0 +1,34 @@
+[package]
+name = "kante-answer"
+edition.workspace = true
+version.workspace = true
+
+# No sockets, threads of its own or files: this runs on the server and, as WebAssembly, in the browser.
+[dependencies]
+kante-core.workspace = true
+kante-raptor.workspace = true
+kante-walk.workspace = true
+kante-link.workspace = true
+kante-search.workspace = true
+kante-shapes.workspace = true
+rayon.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+rustc-hash.workspace = true
+parking_lot.workspace = true
+prost = "0.14"
+anyhow.workspace = true
+bincode.workspace = true
+flate2.workspace = true
+
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
+web-time = "1"
+
+[build-dependencies]
+prost-build = { version = "0.14", default-features = false }
+protox = "0.10"
+
+[dev-dependencies]
+# the tests read the schema's descriptors (every float a request can carry)
+protox = "0.10"
+prost-types = "0.14"

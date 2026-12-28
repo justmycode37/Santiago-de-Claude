@@ -1,0 +1,138 @@
+{
+  "about": "City buses: bays instead of platforms, a walk at both ends.",
+  "now": "2027-01-12 07:58",
+  "from": {
+    "name": "Bern",
+    "at": [46.9488311, 7.4391285],
+    "id": "st:Parentch:1:sloid:7000"
+  },
+  "to": {
+    "name": "Köniz",
+    "at": [46.9246089, 7.41491],
+    "id": "st:Parentch:1:sloid:7083"
+  },
+  "leave": "2027-01-12 08:00",
+  "open": 2,
+  "shows": {
+    "trips": [
+      {
+        "says": "Leave in 4 min",
+        "leaves": "08:02",
+        "arrives": "08:14",
+        "lasts": "12 min",
+        "changes": "Direct",
+        "chain": [
+          "S6"
+        ],
+        "boards": "08:06",
+        "platform": "Platform 13"
+      },
+      {
+        "says": "Leave in 5 min",
+        "leaves": "08:03",
+        "arrives": "08:22",
+        "lasts": "19 min",
+        "changes": "Direct",
+        "chain": [
+          "walk 4",
+          "10",
+          "walk 4"
+        ],
+        "boards": "08:08",
+        "platform": "Bay L"
+      },
+      {
+        "says": "Leave in 7 min",
+        "leaves": "08:05",
+        "arrives": "08:26",
+        "lasts": "21 min",
+        "changes": "1 change",
+        "chain": [
+          "walk 4",
+          "17",
+          "29"
+        ],
+        "boards": "08:10",
+        "platform": "Bay M",
+        "flag": "Tight connection"
+      },
+      {
+        "says": "Leave in 13 min",
+        "leaves": "08:11",
+        "arrives": "08:30",
+        "lasts": "19 min",
+        "changes": "Direct",
+        "chain": [
+          "walk 4",
+          "10",
+          "walk 4"
+        ],
+        "boards": "08:16",
+        "platform": "Bay L"
+      }
+    ],
+    "onFoot": {
+      "leaves": "08:00",
+      "arrives": "08:48",
+      "lasts": "48 min",
+      "far": "3.6 km"
+    },
+    "first": 1,
+    "opened": {
+      "trip": 2,
+      "leaves": "08:03",
+      "arrives": "08:22",
+      "lasts": "19 min",
+      "changes": "Direct",
+      "says": "Leave in 5 min",
+      "platform": "Bay L",
+      "steps": [
+        {
+          "place": "Bern",
+          "time": "08:03"
+        },
+        {
+          "walk": "to Bay L",
+          "lasts": "4 min",
+          "far": "250 m",
+          "way": [
+            "34 steps up"
+          ]
+        },
+        {
+          "ride": "10",
+          "to": "Schliern, Bus-Endstation",
+          "board": {
+            "time": "08:08",
+            "stop": "Bern, Bahnhof",
+            "platform": "Bay L"
+          },
+          "stops": "7 stops · 10 min",
+          "leave": {
+            "time": "08:18",
+            "stop": "Köniz, Brühlplatz",
+            "platform": "Bay B"
+          },
+          "timetableOnly": true
+        },
+        {
+          "walk": "to Köniz",
+          "lasts": "4 min",
+          "far": "320 m"
+        },
+        {
+          "place": "Köniz",
+          "time": "08:22"
+        }
+      ]
+    }
+  },
+  "own": {
+    "ios": {
+      "trips.0.sectors": "D–F"
+    },
+    "android": {
+      "trips.2.gap": "1 min"
+    }
+  }
+}

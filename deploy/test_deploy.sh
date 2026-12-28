@@ -23,9 +23,13 @@ source <(sed -n \
    /^recover_attempt()/,/^}/p; /^roll_back()/,/^}/p; /^link_shares()/,/^}/p; /^pack_release()/,/^}/p; /^unpack_release()/,/^}/p' \
   deploy/deploy.sh)
 # shellcheck disable=SC1090
-source <(sed -n '/^cannot_cut()/,/^}/p; /^border()/,/^}/p' kante/scripts/fetch-data.sh)
+source <(sed -n '/^cannot_cut()/,/^}/p; /^border()/,/^}/p' engine/scripts/fetch-data.sh)
 declare -F lost_features features_kept attempt_write end_attempt recover_attempt \
   roll_back link_shares pack_release unpack_release cannot_cut border >/dev/null
+
+# --- has_fetch, which decides what is fetched before a build, looks at the repository's own script
+source <(sed -n '/^has_fetch()/p' deploy/deploy.sh)
+check "deploy.sh finds engine/scripts/fetch-data.sh" has_fetch '^border()'
 
 # --- lost_features
 while IFS='|' read -r desc a b allow want; do
@@ -158,7 +162,7 @@ if ln -s "$tmp" "$tmp/symlink" 2>/dev/null && [[ -L $tmp/symlink ]]; then
   run_rec aaaaaaa1 1 switch "$new_rel"
   check "killed after switch, healthy: stays, tree recorded, marker gone" \
     [ "$(cur_rel)" == "$new_rel" -a -d "$new_rel" -a "$(cat "$ROOT/state/tree")" == tree-of-aaaaaaa1 \
-      -a "$retry" == 0 -a ! -e "$ROOT/state/attempt" ]
+    -a "$retry" == 0 -a ! -e "$ROOT/state/attempt" ]
   chk_log "  restarted engine" "systemctl --user restart kante-engine.service"
 
   healthy_now=0
@@ -181,7 +185,7 @@ if ln -s "$tmp" "$tmp/symlink" 2>/dev/null && [[ -L $tmp/symlink ]]; then
   recover aaaaaaa1
   check "killed after switch of first release, unhealthy: stays, COMMIT & tree dropped" \
     [ "$(cur_rel)" == "$new_rel" -a -d "$new_rel" -a ! -e "$ROOT/state/attempt" \
-      -a ! -e "$new_rel/COMMIT" -a ! -e "$ROOT/state/tree" ]
+    -a ! -e "$new_rel/COMMIT" -a ! -e "$ROOT/state/tree" ]
 
   # --- roll_back
   : >"$tmp/log"
@@ -218,8 +222,8 @@ if ln -s "$tmp" "$tmp/symlink" 2>/dev/null && [[ -L $tmp/symlink ]]; then
   unset -f cp
   check "link_shares: moved, linked, old+late kept, no temp dirs" \
     [ -L "$new_rel/data/shares" -a "$(readlink "$new_rel/data/shares")" == "$ROOT/shares" \
-      -a "$(cat "$ROOT/shares/ab/old.json")" == old -a "$(cat "$ROOT/shares/ab/late.json" 2>/dev/null)" == late \
-      -a -z "$(find "$new_rel/data" -mindepth 1 -maxdepth 1 -name '.shares.*')" ]
+    -a "$(cat "$ROOT/shares/ab/old.json")" == old -a "$(cat "$ROOT/shares/ab/late.json" 2>/dev/null)" == late \
+    -a -z "$(find "$new_rel/data" -mindepth 1 -maxdepth 1 -name '.shares.*')" ]
   mkdir -p "$new_rel/data/.shares.cut/shares/cd"
   echo stranded >"$new_rel/data/.shares.cut/shares/cd/stranded.json"
   link_shares
@@ -251,7 +255,7 @@ if command -v xz >/dev/null && ln -s "$tmp" "$tmp/symlink2" 2>/dev/null && [[ -L
   pack_release "$prel"
   check "prior release packed, smaller, keeps mtime" \
     [ -f "$built/a.bin.xz" -a -f "$built/b.bin.xz" -a ! -e "$built/a.bin" -a ! -e "$built/b.bin" \
-      -a "$(stat -c %s "$built/b.bin.xz")" -lt 5000 -a "$(stamp "$built/a.bin.xz")" == "$stamp_a" ]
+    -a "$(stat -c %s "$built/b.bin.xz")" -lt 5000 -a "$(stamp "$built/a.bin.xz")" == "$stamp_a" ]
   cp "$built/b.bin.xz" "$tmp/b.xz"
   unpack_release "$prel"
   check "unpacked identically with ns mtime and clean dir" eval \
@@ -284,11 +288,11 @@ fi
 # --- config.env & dataset
 mkdir -p "$tmp/cfg"
 echo KANTE_GTFS_AHEAD_DAYS=7 >"$tmp/cfg/config.env"
-line=$(grep -m1 '\. "$ROOT/config.env"' deploy/deploy.sh)
+line=$(awk '/-f \$ROOT\/config.env/ { on = 1 } on { print } on && /(^|[ ;])fi$/ { exit }' deploy/deploy.sh)
 check "deploy/deploy.sh exports what config.env sets" \
   [ "$(ROOT=$tmp/cfg bash -c "$line"'; bash -c "echo \${KANTE_GTFS_AHEAD_DAYS:-}"')" == 7 ]
 echo KANTE_GTFS_DATASET=timetable-2030-gtfs2020 >"$tmp/cfg/config.env"
-line=$(grep -m1 '^want=' deploy/deploy.sh)
+line=$(awk '/^ *want=.*KANTE_GTFS_DATASET/ { on = 1 } on { print } on && /}$/ { exit }' deploy/deploy.sh)
 check "deploy.sh --refresh-data wants the dataset config.env names" \
   [ "$(KANTE_GTFS_DATASET=timetable-2030-gtfs2020 bash -c "repo=.; $line"'; echo "$want"')" == timetable-2030-gtfs2020 ]
 

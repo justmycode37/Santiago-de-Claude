@@ -1,9 +1,9 @@
 # Open-data layers for the station models
 
-`tools/build_station3d.py` reads these files when it builds `stations3d/<key>.js` (one folder per station key).
+`tools/build_station3d.py` reads these files when it builds `data/stations3d/<key>.js` (one folder per station key).
 A model is built without a layer that is missing; the builder prints which. `--data DIR` points it at another folder.
 
-All files are in the frame of the model (`stations3d/SCHEMA.md`): local metres around the station's origin, x east,
+All files are in the frame of the model (`data/stations3d/SCHEMA.md`): local metres around the station's origin, x east,
 y north. Heights are metres relative to level 0.
 
 | File | What | Used for | Source | Attribution in the model |

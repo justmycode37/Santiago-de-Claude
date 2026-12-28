@@ -1,0 +1,12 @@
+.gradle/
+.kotlin/
+local.properties
+*.iml
+.cxx/
+*.apk
+*.aab
+*.jks
+*.keystore
+captures/
+# The engine as a library (tools/build-engine.sh)
+/engine/

@@ -14,8 +14,8 @@ npm run search-eval -- --suite kinds                  # also: --suite reverse, -
 ## How the cases are made
 
 1. **`prepare.mts --targets`** picks 424 targets from data the search does not ask, so where the right answer lies is
-   known: stops of every kind, stations and platforms from ATLAS (`platforms.js`), addresses, named places and kinds
-   of place from OpenStreetMap's amenities across Switzerland (`data/ch/osm-amenities.json.gz`, `toilets-ch.json`), towns and postcodes. → `targets.json`
+   known: stops of every kind, stations and platforms from ATLAS (`data/stops/platforms.js`), addresses, named places and kinds
+   of place from OpenStreetMap's amenities across Switzerland (`data/places/ch/osm-amenities.json.gz`, `toilets-ch.json`), towns and postcodes. → `targets.json`
 2. **Subagents** (GPT-6.2 Sol, reasoning high, ten batches) write five queries per target as people would type them:
    `exact`, `casual`, `partial` (stopped mid-word), `typo`, `alias` (Genf, HB, Gare de …), `descriptive`
    ("Thun train station", "nächste Apotheke"), and say whether a query only makes sense on the spot. They see the
@@ -25,8 +25,8 @@ npm run search-eval -- --suite kinds                  # also: --suite reverse, -
 
 ## How they are scored
 
-- **`eval.mts`** runs every case through the page's own `search()` (`src/app/search-places.ts`, the parts of the
-  page it imports stubbed, as in `tools/test_walk_nav.mts`) and through the Kante engine's `Search` alone.
+- **`eval.mts`** runs every case through the page's own `search()` (`apps/web/src/app/search-places.ts`, the parts of the
+  page it imports stubbed, as in `apps/web/tests/test_walk_nav.mts`) and through the Kante engine's `Search` alone.
   The rank of a case is where the first right answer is in the list (within the first ten): **top1**, **top3** (the
   rows shown before "Show more"), **top10**, **MRR**, **empty**; per kind of target and per way of typing.
 - **`answers.json.gz`** holds the sources' answers (swisstopo, Photon, the live engine), with only the fields the
@@ -60,16 +60,16 @@ npm run search-eval -- --suite kinds                  # also: --suite reverse, -
 `osm-points.py` reads out of Geofabrik's Switzerland, the engine's, and Liechtenstein), its answers and its
 baseline (`baseline-<suite>.json`).
 They measure moving the app's place lists, pin labels and Liechtenstein's search onto the engine, against what the
-app does today; the engine side needs the features of `kante/proto` at commit 85b26bfe, and an engine without them is
+app does today; the engine side needs the features of `engine/proto` at commit 85b26bfe, and an engine without them is
 reported as not able to answer (`--check` then fails).
 
 - **`li`**: Liechtenstein's stops, addresses, named places, postcodes 9485–9498 and villages, scored like the main
   cases. Its queries are made by rule (the name; lower case without commas; cut short), not by subagents.
-- **`kinds`**: about 300 pairs of a kind of place (`CATEGORIES` of `src/places.ts`, the ones a newcomer or driver
+- **`kinds`**: about 300 pairs of a kind of place (`CATEGORIES` of `apps/web/src/places.ts`, the ones a newcomer or driver
   looks for three times as often) and a city, town or village of Switzerland or Liechtenstein (`--group city`, …, or
   a kind's label). The reference is the category's list as the app makes it today: Photon's reverse search by the
   kind's OpenStreetMap tags (1.5 km, 6 km when that finds fewer than six; the town halls' names filter), the 30
-  nearest, their details from OpenStreetMap's API and Wikidata (`enrich()`), ranked as `src/app/categories.ts` ranks
+  nearest, their details from OpenStreetMap's API and Wikidata (`enrich()`), ranked as `apps/web/src/app/categories.ts` ranks
   them (`PlaceSearch.search(…, { via: 'photon' })`). The candidate is the same call with `via: 'engine'`: the
   engine's `Search` with `tags`, `named`, `near` and `radius_m`, its places listed by `nearestFirst` (one without a
   name as if 250 m further away), the 30 nearest and the 30 nearest with a name (`nearestPool`) ranked alike (by
