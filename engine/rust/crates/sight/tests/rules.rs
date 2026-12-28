@@ -96,6 +96,19 @@ fn signs() {
         }],
         "short" => vec![stop("Bern, Rubin", 10.0)],
         "platforms" => vec![Stop { edges: vec!["1A".into(), "3".into(), "2A-D".into()], ..stop("Bern, Rubin", 10.0) }],
+        "villars" => vec![Stop {
+            edges: vec!["A".into(), "B".into(), "Y".into()],
+            services: vec![
+                service(0, &["5"], &["Villars-sur-Ollon"]),
+                service(1, &["5"], &["Villars-sur-Ollon"]),
+                service(2, &["6"], &["Villars"]),
+            ],
+            ..stop("Bern, Zytglogge", 6.0)
+        }],
+        "twins" => vec![
+            Stop { edges: vec!["1".into()], ..stop("Binzenhof", 10.0) },
+            Stop { edges: vec!["A".into(), "B".into(), "1".into()], ..stop("Aarau, Binzenhof", 17.0) },
+        ],
         "canton" => vec![stop("Roche VD", 10.0)],
         "wankdorf" => vec![stop("Bern, Wankdorf", 10.0), stop("Bern, Wankdorf Center", 40.0)],
         _ => vec![zytglogge.clone()],

@@ -1,7 +1,7 @@
 //! Which stop a sign names, and which of its edges (bays, platforms) it stands at. The stops nearby come first; a stop
 //! elsewhere is only looked for where the position is unknown, or where the sign says something bigger than a nearby name.
 
-use crate::text::{alike, alike_above, is_route, line_key, words, Print};
+use crate::text::{alike, alike_above, is_route, line_key, says_much, words, Print};
 use crate::{rows, Area, Seen};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -33,34 +33,7 @@ pub fn reach(accuracy: f64) -> f64 {
     }
 }
 
-/// Words that many stops share: on their own they name none.
-const GENERIC: [&str; 20] = [
-    "bahnhof",
-    "hauptbahnhof",
-    "station",
-    "gare",
-    "stazione",
-    "post",
-    "dorf",
-    "zentrum",
-    "centre",
-    "centro",
-    "nord",
-    "sud",
-    "ost",
-    "west",
-    "bhf",
-    "sbb",
-    "cff",
-    "ffs",
-    "bus",
-    "tram",
-];
 const CANTONS: &str = "AG AI AR BE BL BS FR GE GL GR JU LU NE NW OW SG SH SO SZ TG TI UR VD VS ZG ZH";
-
-fn says_much(word: &str) -> bool {
-    word.len() >= 4 && !GENERIC.contains(&word)
-}
 
 fn numbers(words: &[String]) -> String {
     words.iter().filter(|w| w.bytes().all(|b| b.is_ascii_digit())).map(String::as_str).collect::<Vec<_>>().join(" ")
@@ -105,8 +78,8 @@ struct Known {
     distance: f64,
     edges: Vec<Post>,
     lines: HashSet<String>,
-    /// The words of each destination that leaves from one edge only.
-    destinations: Vec<(Vec<String>, usize)>,
+    /// The words of each destination, and its edge where it leaves from one only.
+    destinations: Vec<(Vec<String>, Option<usize>)>,
 }
 
 /// The stops around, made ready once for many pictures.
@@ -130,9 +103,9 @@ impl Known {
                 edges.entry(d.into_iter().filter(|w| says_much(w)).collect()).or_default().insert(s.edge);
             }
         }
-        let one = |(d, e): (Vec<String>, HashSet<Option<usize>>)| match e.into_iter().collect::<Vec<_>>()[..] {
-            [Some(edge)] if !d.is_empty() && edge < stop.edges.len() => Some((d, edge)),
-            _ => None,
+        let one = |(d, e): (Vec<String>, HashSet<Option<usize>>)| {
+            let edge = only(e.into_iter()).flatten().filter(|&e| e < stop.edges.len());
+            (!d.is_empty()).then_some((d, edge))
         };
         Self {
             names: names(&stop.name, stop.distance <= 80.0),
@@ -489,7 +462,7 @@ fn read_here(
         }
         return out;
     };
-    let Found { hit, letters, same_numbers } = hits.swap_remove(first);
+    let Found { mut hit, letters, same_numbers } = hits.swap_remove(first);
     let is_doubtful = letters < 1.0 && hits.iter().any(|h| same_text(&h.hit, &hit) && h.hit.score >= hit.score - 0.05);
     // (small print between larger text: a destination, or the next poster)
     let is_title =
@@ -502,21 +475,31 @@ fn read_here(
         out.plate = out.elsewhere.as_ref().map(|e| plate(&e.hit.at, page));
         return out;
     }
-    let stop = &nearby.0[hit.stop];
     let sign = plate(&hit.at, page);
     let sure = strong && is_title && !is_doubtful;
     // (a train that ends here has the stop's own name for a destination)
     let is_name = |w: &Word| w.at.overlap(&hit.at) > 0.5 * w.at.w * w.at.h;
     let on_sign: Vec<&Word> = page.words().filter(|w| sign.contains(&w.at) && !is_name(w)).collect();
-    out.edge = match label(page, &sign, &hit.at) {
+    let label = label(page, &sign, &hit.at);
+    let edge = |stop: &Known| match &label {
         Label::None => by_destination(stop, &on_sign, false),
-        Label::One(read) => only((0..stop.edges.len()).filter(|&i| stop.edges[i] == read))
-            .or_else(|| only((0..stop.edges.len()).filter(|&i| stop.edges[i].can_be(&read))))
+        Label::One(read) => only((0..stop.edges.len()).filter(|&i| stop.edges[i] == *read))
+            .or_else(|| only((0..stop.edges.len()).filter(|&i| stop.edges[i].can_be(read))))
             .map(|edge| Edge { edge, by: By::Label, maybe: false }),
         Label::Several => None,
     };
-    out.edge.iter_mut().for_each(|e| e.maybe = !sure);
-    out.lines = lines(stop, &on_sign);
+    out.edge = edge(&nearby.0[hit.stop]);
+    // (a station and the bus stop in front of it have one name: the bay tells which of them it is)
+    let twins = (0..out.others.len()).filter(|&i| out.others[i].name == hit.name);
+    let twins: Vec<(usize, Edge)> = twins.filter_map(|i| Some((i, edge(&nearby.0[out.others[i].stop])?))).collect();
+    if let (None, [(other, own)]) = (&out.edge, &twins[..]) {
+        std::mem::swap(&mut hit, &mut out.others[*other]);
+        out.edge = Some(own.clone());
+    } else if let Some(e) = &mut out.edge {
+        e.maybe = !twins.is_empty();
+    }
+    out.edge.iter_mut().for_each(|e| e.maybe |= !sure);
+    out.lines = lines(&nearby.0[hit.stop], &on_sign);
     (out.sure, out.plate, out.stop) = (sure, Some(sign), Some(hit));
     out
 }
@@ -608,6 +591,17 @@ const POST: [&str; 20] = [
     "bahnsteig",
 ];
 
+/// "A-D" is A, B, C and D.
+fn sectors(letters: &str) -> String {
+    let mut ends = letters.split(['-', '–']).map(str::trim);
+    match (ends.next().map(str::as_bytes), ends.next().map(str::as_bytes), ends.next()) {
+        (Some(&[a]), Some(&[b]), None) if a.is_ascii_uppercase() && a < b && b.is_ascii_uppercase() => {
+            (a..=b).map(char::from).collect()
+        }
+        _ => letters.chars().filter(char::is_ascii_alphanumeric).collect(),
+    }
+}
+
 /// What stands on a post: "Gleis 3" is number 3, "a" only a letter, "7A-D" number 7 with its sectors.
 #[derive(Clone, Debug, PartialEq)]
 struct Post {
@@ -621,13 +615,12 @@ impl Post {
         let named = words.len() > 1 && POST.contains(&words[0].to_ascii_lowercase().as_str());
         let own = words[usize::from(named)..].concat().to_ascii_uppercase();
         let (number, letters) = own.split_at(own.bytes().take_while(u8::is_ascii_digit).count());
-        Self { number: number.into(), letters: letters.chars().filter(char::is_ascii_alphanumeric).collect() }
+        Self { number: number.into(), letters: sectors(letters) }
     }
-    /// Whether the sign can mean this one: "7" and "7B" can be 7A-D, but 7B is not 7A.
+    /// Whether the sign can mean this one: "7" and "7B" can be 7A-D, but 7B is not 7A, nor 7E.
     fn can_be(&self, read: &Self) -> bool {
-        let several = self.letters.len() != 1;
-        let any_letter = !self.number.is_empty() && (read.letters.is_empty() || several);
-        self.number == read.number && (self.letters == read.letters || any_letter)
+        let fits = self.letters.is_empty() || read.letters.chars().all(|c| self.letters.contains(c));
+        self.number == read.number && (self.letters == read.letters || !self.number.is_empty() && fits)
     }
 }
 
@@ -679,18 +672,19 @@ fn label(page: &Page, sign: &Area, name: &Area) -> Label {
 
 /// The one edge all destinations on the sign leave from.
 fn by_destination(stop: &Known, words: &[&Word], maybe: bool) -> Option<Edge> {
-    let is_read = |d: &Vec<String>| d.iter().all(|a| words.iter().any(|w| alike(&w.text, a, Print::Paper) >= 0.85));
-    let mut read = stop.destinations.iter().filter(|(d, _)| is_read(d));
-    let (first, edge) = read.next()?;
-    let mut count = 1;
-    for (_, other) in read {
-        if other != edge {
-            return None;
-        }
-        count += 1;
-    }
-    let by = By::Destination(first.join(" "));
-    (!maybe || count >= 2).then_some(Edge { edge: *edge, by, maybe })
+    let has = |word: &String, share: f64| words.iter().any(|w| alike(&w.text, word, Print::Paper) >= share);
+    // ("Villars" is not read where "Villars-sur-Ollon" stands)
+    let is_part = |d: &[String]| {
+        let longer = stop.destinations.iter().filter(|(l, _)| l.len() > d.len() && d.iter().all(|w| l.contains(w)));
+        longer.flat_map(|(l, _)| l).any(|w| !d.contains(w) && has(w, 0.6))
+    };
+    let read = |(d, edge): &'_ (Vec<String>, Option<usize>)| {
+        (*edge).filter(|_| d.iter().all(|w| has(w, 0.85)) && !is_part(d)).map(|e| (e, d.join(" ")))
+    };
+    let read: Vec<(usize, String)> = stop.destinations.iter().filter_map(read).collect();
+    let (edge, first) = read.first()?;
+    let is_clear = read.iter().all(|(e, _)| e == edge) && (!maybe || read.len() >= 2);
+    is_clear.then(|| Edge { edge: *edge, by: By::Destination(first.clone()), maybe })
 }
 
 fn lines(stop: &Known, words: &[&Word]) -> usize {

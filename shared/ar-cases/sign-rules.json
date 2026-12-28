@@ -44,5 +44,11 @@
 {"why": "A range that is cut off", "texts": [["Rubin", 0.96, 0.25, 0.2, 0.5, 0.1], ["Gleis 2-", 0.98, 0.26, 0.32, 0.2, 0.05]], "stops": "platforms", "stop": "Bern, Rubin", "sure": true, "edge": null},
 {"why": "A train's number twice as large as the name is a vehicle's too", "texts": [["Belp", 0.99, 0.4, 0.31, 0.22, 0.04], ["S3", 0.99, 0.2, 0.28, 0.1, 0.12]], "stop": null, "elsewhere": null},
 {"why": "And without a position it makes the name a destination", "here": null, "texts": [["Belp", 0.99, 0.4, 0.31, 0.22, 0.04], ["S3", 0.99, 0.2, 0.28, 0.1, 0.12]], "stop": "Belp", "sure": false},
-{"why": "A short name larger than it, too", "here": null, "texts": [["Belp", 0.99, 0.4, 0.31, 0.22, 0.04], ["Zug", 0.99, 0.4, 0.1, 0.22, 0.12]], "stop": "Belp", "sure": false}
+{"why": "A short name larger than it, too", "here": null, "texts": [["Belp", 0.99, 0.4, 0.31, 0.22, 0.04], ["Zug", 0.99, 0.4, 0.1, 0.22, 0.12]], "stop": "Belp", "sure": false},
+{"why": "A destination of two bays does not prove the bay of a shorter name in it (seen in Gryon)", "texts": [["Zytglogge", 0.96, 0.25, 0.2, 0.5, 0.1], ["Villars-sur-Ollon", 0.98, 0.26, 0.32, 0.3, 0.05]], "stops": "villars", "stop": "Bern, Zytglogge", "sure": true, "edge": null},
+{"why": "The shorter one does", "texts": [["Zytglogge", 0.96, 0.25, 0.2, 0.5, 0.1], ["Villars", 0.98, 0.26, 0.32, 0.3, 0.05]], "stops": "villars", "stop": "Bern, Zytglogge", "sure": true, "edge": 2},
+{"why": "Two stops with one name side by side: the one that has the bay (seen in Aarau)", "texts": [["Binzenhof", 0.96, 0.25, 0.2, 0.5, 0.1], ["Kante B", 0.98, 0.26, 0.32, 0.3, 0.05]], "stops": "twins", "stop": "Aarau, Binzenhof", "sure": true, "edge": 1},
+{"why": "Without a bay the nearer one", "texts": [["Binzenhof", 0.96, 0.25, 0.2, 0.5, 0.1]], "stops": "twins", "stop": "Binzenhof", "sure": true, "edge": null},
+{"why": "A bay that both have may be the other one's", "texts": [["Binzenhof", 0.96, 0.25, 0.2, 0.5, 0.1], ["Gleis 1", 0.98, 0.26, 0.32, 0.3, 0.05]], "stops": "twins", "stop": "Binzenhof", "sure": true, "edge": 0, "maybe": true},
+{"why": "2E is not in 2A-D", "texts": [["Rubin", 0.96, 0.25, 0.2, 0.5, 0.1], ["Gleis 2E", 0.98, 0.26, 0.32, 0.3, 0.05]], "stops": "platforms", "stop": "Bern, Rubin", "sure": true, "edge": null}
 ]

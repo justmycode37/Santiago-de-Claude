@@ -97,6 +97,9 @@ impl Data {
         };
         (near.iter().map(|n| n.1).collect(), near.iter().map(stop).collect())
     }
+    pub fn services(&self, id: &str) -> &[Service] {
+        self.services.get(id).map_or(&[], |s| s)
+    }
     pub fn country(&self) -> kante_sight::sign::Country {
         kante_sight::sign::Country::new(self.stops.iter().map(|s| (s.name.as_str(), s.edges[0].0)))
     }

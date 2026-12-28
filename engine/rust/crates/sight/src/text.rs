@@ -31,6 +31,34 @@ pub fn words(text: &str) -> Vec<String> {
     out
 }
 
+/// Words that many stops share: on their own they name none.
+const GENERIC: [&str; 20] = [
+    "bahnhof",
+    "hauptbahnhof",
+    "station",
+    "gare",
+    "stazione",
+    "post",
+    "dorf",
+    "zentrum",
+    "centre",
+    "centro",
+    "nord",
+    "sud",
+    "ost",
+    "west",
+    "bhf",
+    "sbb",
+    "cff",
+    "ffs",
+    "bus",
+    "tram",
+];
+/// Whether a word can name a stop on its own.
+pub fn says_much(word: &str) -> bool {
+    word.len() >= 4 && !GENERIC.contains(&word)
+}
+
 /// A line's number as displays write them: one to three digits, up to two letters before and one after ("s7", "10", "10e").
 pub fn is_route(word: &str) -> bool {
     let b = word.as_bytes();
