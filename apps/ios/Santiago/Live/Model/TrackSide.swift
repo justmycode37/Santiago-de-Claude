@@ -19,6 +19,7 @@ nonisolated struct TrackSide: Hashable, Sendable {
         init(_ c: CLLocationCoordinate2D) {
             (latitude, longitude) = (c.latitude, c.longitude)
         }
+        var coordinate: CLLocationCoordinate2D { .init(latitude: latitude, longitude: longitude) }
     }
 
     /// Half the way from a road's middle to its edge.

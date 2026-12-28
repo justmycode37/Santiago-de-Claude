@@ -124,7 +124,11 @@ nonisolated struct OwnWay: Sendable {
             var old = pieces[k]
             guard LiveGeo.distM(old.hop.to, p.hop.to) < near else { return false }
             if p.hop.onRequest { old.hop.onRequest = true }
-            if p.isTimed { (old.hop.dep, old.hop.arr, old.isTimed) = (p.hop.dep, p.hop.arr, true) }
+            if p.isTimed {
+                (old.hop.dep, old.hop.arr, old.isTimed) = (p.hop.dep, p.hop.arr, true)
+                // (how fast it goes hangs on them: else one that has more time now would be there early and wait before the stop)
+                old.hop.way!.motion = p.hop.way!.motion
+            }
             // (all of it is kept as it was: of one known in part more may have come, or a train goes to another platform now)
             let a = old.hop.way!, b = p.hop.way!, isOther = !(b.path == a.path)
             // (of a long one the engine tells only the part around the vehicle, another one each time)
@@ -467,6 +471,8 @@ nonisolated struct OwnWay: Sendable {
 /// How the vehicles of a kind speed up, brake (m/s²) and run (m/s), and how long they stand at a stop at least (s): what the engine reckons with (docs/live.md).
 nonisolated struct OwnMotion: Sendable {
     var accel: Double, brake: Double, fastest: Double, dwell: Double
+    /// Harder than this none of them speeds up or brakes for some seconds (m/s²): cars do at every light.
+    var hardest: Double { max(accel, brake) + 0.6 }
 
     static func of(_ mode: Kante_V1_Mode) -> OwnMotion {
         switch mode {
