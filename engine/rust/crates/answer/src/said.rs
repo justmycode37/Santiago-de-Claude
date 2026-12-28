@@ -311,8 +311,9 @@ fn as_run(h: &pb::HeldRide, trip: &pb::Trip, before: &mut u32) -> pb::RideLeg {
     ride
 }
 
-/// What was known of a journey nothing was said of yet, because an app has put it together: a delay is in the times it holds already. No stay is known.
-pub fn unsaid(j: &pb::HeldJourney, trips: &[pb::Trip]) -> pb::JourneySaid {
+/// `j` with something said of each of its rides. Of one an app has put in itself, in the whole journey or as another vehicle than planned, nothing was said yet:
+/// a delay is in the times it holds already. No stay is known where nothing was said at all.
+pub fn fill(j: &mut pb::HeldJourney, trips: &[pb::Trip]) {
     use pb::held_leg::Kind as Held;
     let stop = |h: &pb::HeldRide, on: bool| {
         let (seq, at) = if on { (h.from_seq, h.last_dep.or(h.dep)) } else { (h.to_seq, h.last_arr.or(h.arr)) };
@@ -321,25 +322,22 @@ pub fn unsaid(j: &pb::HeldJourney, trips: &[pb::Trip]) -> pb::JourneySaid {
         let aimed = call.and_then(|c| if on { c.aimed_dep.or(c.dep) } else { c.aimed_arr.or(c.arr) });
         Some(pb::SaidStop { late_min: late_min(at != aimed, at, aimed), ..Default::default() })
     };
-    let ride = |(i, l): (usize, &pb::HeldLeg)| match &l.kind {
-        Some(Held::Ride(h)) => Some(pb::SaidRide {
-            first_leg: i as u32,
-            last_leg: i as u32,
-            cancelled: h.cancelled,
-            board: stop(h, true),
-            alight: stop(h, false),
-        }),
-        _ => None,
-    };
     let leave = match j.legs.first().and_then(|l| l.kind.as_ref()) {
         Some(Held::Walk(w)) => w.dep,
         Some(Held::Ride(h)) => h.dep.or(h.arr).unwrap_or(0),
         None => 0,
     };
-    pb::JourneySaid { leave, rides: j.legs.iter().enumerate().filter_map(ride).collect(), ..Default::default() }
+    let said = j.said.get_or_insert_with(|| pb::JourneySaid { leave, ..Default::default() });
+    for (i, l) in (0..).zip(&j.legs) {
+        let Some(Held::Ride(h)) = &l.kind else { continue };
+        if !said.rides.iter().any(|r| (r.first_leg..=r.last_leg).contains(&i)) {
+            let (board, alight) = (stop(h, true), stop(h, false));
+            said.rides.push(pb::SaidRide { first_leg: i, last_leg: i, cancelled: h.cancelled, board, alight });
+        }
+    }
 }
 
-/// What a journey one holds says now that its trips run as in `trips`. None: it is no journey, or not known what it said (`unsaid`).
+/// What a journey one holds says now that its trips run as in `trips`. None: it is no journey, or not known what it said (`fill`).
 pub fn held(j: &pb::HeldJourney, trips: &[pb::Trip]) -> Option<pb::JourneySaid> {
     use pb::held_leg::Kind as Held;
     let was = j.said.as_ref()?;
@@ -644,9 +642,7 @@ mod tests {
         let mut j = holding(&legs, &[]);
         let s = j.said.take().unwrap();
         let ask = |j: &mut pb::HeldJourney, now: &[pb::Trip]| {
-            if j.said.is_none() {
-                j.said = Some(unsaid(j, now));
-            }
+            fill(j, now);
             held(j, now)
         };
         assert_eq!((s.late_min, s.changes[0].spare_s), (Some(5), Some(180)));
@@ -663,9 +659,21 @@ mod tests {
         assert_eq!(ask(&mut j, &trips(Some(300))).unwrap().leave, T + 900);
         assert_eq!(ask(&mut pb::HeldJourney::default(), &[]), None);
 
+        // On another second train, known to be 5 min late: only the timetable is left of it. The first says what it said.
+        let mut j = holding(&legs, &[]);
+        j.said.as_mut().unwrap().rides.pop();
+        let h = held_ride(&mut j, 2);
+        (h.trip_id, h.last_dep, h.last_arr) = ("c".into(), Some(b.0 + 300), Some(b.1 + 300));
+        let now = ask(&mut j, &[trip("a", a, None), trip("c", b, None)]).unwrap();
+        let late = |r: &pb::SaidRide| r.board.as_ref().unwrap().late_min;
+        assert_eq!((late(&now.rides[0]), late(&now.rides[1]), now.changes[0].spare_s), (Some(5), Some(5), Some(480)));
+
         // Rounded as everywhere: half a minute early is on time.
         let known = |j: &pb::HeldJourney| {
-            let r = unsaid(j, &trips(None)).rides[0].clone();
+            let mut j = j.clone();
+            j.said = None;
+            fill(&mut j, &trips(None));
+            let r = j.said.unwrap().rides[0].clone();
             (r.board.unwrap().late_min, r.alight.unwrap().late_min)
         };
         let mut j = holding(&[ride_of(&trip("a", a, None))], &[]);
