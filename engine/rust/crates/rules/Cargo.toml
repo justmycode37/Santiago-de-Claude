@@ -3,9 +3,6 @@ name = "kante-rules"
 edition.workspace = true
 version.workspace = true
 
-[lib]
-crate-type = ["cdylib", "rlib"]
-
 # Only small rules that need nothing of the engine or its data: the website loads all of them as one file (README.md).
 [dependencies]
 kante-fares.workspace = true
