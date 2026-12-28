@@ -51,6 +51,9 @@ void kante_session_room(KanteSession *, bool memory, bool storage);
 /// What came of KANTE_GET: the HTTP status (0: no answer), what is in it, the server's clock (unix s, 0: not said) and when it began to come.
 void kante_session_got(KanteSession *, uint64_t id, uint32_t status, const uint8_t *data, size_t len, const char *etag, int64_t date, int64_t came, int64_t now);
 KanteTask kante_session_next(KanteSession *, int64_t now);
+/// The small rules shared by the apps, answered at once and on any thread: no session, no files (engine/rust/crates/rules/README.md). JSON in, JSON out:
+/// KANTE_SAID with `data`, or KANTE_ENDED after a mistake in it.
+KanteTask kante_rules(const uint8_t *question, size_t len);
 void kante_task_free(KanteTask);
 
 // What the AR camera reads, matched with the stops and departures around (engine/rust/crates/sight). It has nothing to do with the engine above: it needs no

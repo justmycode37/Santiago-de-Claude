@@ -696,6 +696,7 @@ dependencies = [
  "kante-core",
  "kante-link",
  "kante-raptor",
+ "kante-rules",
  "kante-search",
  "kante-shapes",
  "kante-sight",
@@ -809,6 +810,15 @@ dependencies = [
  "kante-core",
  "quick-xml",
  "ureq",
+]
+
+[[package]]
+name = "kante-rules"
+version = "0.1.0"
+dependencies = [
+ "kante-fares",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
