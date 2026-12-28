@@ -15,6 +15,7 @@ import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.*
+import org.junit.Rule
 import org.junit.Test
 
 /**
@@ -23,6 +24,8 @@ import org.junit.Test
  * engine/rust/crates/client/src/session_tests.rs.
  */
 class LocalEngineTest {
+    @get:Rule val rules = SharedRules.use()
+
     /** The server, what was asked of it and of the library, and the clock. */
     private class World {
         @Volatile var isOff = false
@@ -356,12 +359,10 @@ class LocalEngineTest {
         suspend fun asked(
             sides: EngineSides,
             method: String,
-            isServers: Boolean = false,
             isLiveOnly: Boolean = false,
-        ) = sides.answer(method, NONE, isServers, isLiveOnly = isLiveOnly, read = ::read, there = ::there)
+        ) = sides.answer(method, NONE, isLiveOnly = isLiveOnly, read = ::read, there = ::there)
 
-        suspend fun answered(sides: EngineSides, method: String, isServers: Boolean = false) =
-            asked(sides, method, isServers).value
+        suspend fun answered(sides: EngineSides, method: String) = asked(sides, method).value
     }
 
     private suspend fun refusal(body: suspend () -> Unit): KanteException {
@@ -374,7 +375,7 @@ class LocalEngineTest {
     }
 
     @Test
-    fun bothAreAskedAtOnceAndTheFirstAnswerCounts() = runBlocking {
+    fun theServerGetsAHeadStartAndTheFirstAnswerCounts() = runBlocking {
         val w = world()
         val sides = EngineSides(w.opened()) { w.t }
         val server = Server()
@@ -382,16 +383,22 @@ class LocalEngineTest {
         assertEquals("Plan  live", server.answered(sides, "Plan"))
         assertEquals(1, server.asked.get())
         assertFalse(sides.isAlone)
-        // The server: the app stops.
+        // A quick server spares the app the work.
+        w.asked.clear()
+        server.ms = 50
+        assertEquals("server", server.answered(sides, "Plan"))
+        assertTrue(w.asked.isEmpty())
+        // Once the app has started, the server's answer stops it.
         w.wants = listOf("ground/1")
         w.slowMs = 60_000
-        server.ms = 50
+        server.ms = 700
         assertEquals("server", server.answered(sides, "Plan"))
         until { w.calledOff.get() == 1 }
         // What is the server's.
         w.wants = emptyList()
         w.asked.clear()
-        assertEquals("server", server.answered(sides, "Search", isServers = true))
+        server.ms = 0
+        assertEquals("server", server.answered(sides, "Search"))
         assertEquals("server", server.answered(sides, "Vehicles"))
         assertTrue(w.asked.isEmpty())
     }
@@ -442,10 +449,10 @@ class LocalEngineTest {
         val sides = EngineSides(w.opened()) { w.t }
         val server = Server()
         server.ms = 60_000
-        assertEquals("Search  live", server.answered(sides, "Search", isServers = true))
+        assertEquals("Search  live", server.answered(sides, "Search"))
         // A search has no delays to lack.
         w.hasLive = false
-        assertEquals("Search ", server.answered(sides, "Search", isServers = true))
+        assertEquals("Search ", server.answered(sides, "Search"))
         assertFalse(sides.isAlone)
     }
 
@@ -456,7 +463,7 @@ class LocalEngineTest {
         w.replies = mapOf("Search" to Answer.Servers)
         val server = Server()
         server.ms = 2_500
-        assertEquals("server", server.answered(sides, "Search", isServers = true))
+        assertEquals("server", server.answered(sides, "Search"))
     }
 
     @Test
@@ -468,7 +475,7 @@ class LocalEngineTest {
         val server = Server()
         server.ms = 2_500
         assertEquals("server", server.answered(sides, "Reverse"))
-        assertEquals("server", server.answered(sides, "Search", isServers = true))
+        assertEquals("server", server.answered(sides, "Search"))
         assertFalse(sides.isAlone)
     }
 
@@ -478,8 +485,9 @@ class LocalEngineTest {
         val sides = EngineSides(w.opened()) { w.t }
         w.replies = mapOf("Plan" to Answer.Done("bad".toByteArray(), true))
         val server = Server()
-        server.ms = 200
+        server.ms = 700
         assertEquals("server", server.answered(sides, "Plan"))
+        assertEquals(listOf("Plan"), w.asked)
     }
 
     @Test
@@ -560,13 +568,13 @@ class LocalEngineTest {
         assertEquals(1, server.asked.get())
         sides.aloneBegan.first()
         // It is not asked for a while, but as soon as the phone is online again.
-        assertEquals("Search ", server.answered(sides, "Search", isServers = true))
+        assertEquals("Search ", server.answered(sides, "Search"))
         assertEquals(1, server.asked.get())
         w.isOff = false
         w.t += 20_000
         server.isOff = false
         sides.wake()
-        assertEquals("server", server.answered(sides, "Search", isServers = true))
+        assertEquals("server", server.answered(sides, "Search"))
         assertFalse(sides.isAlone)
         // Nobody can: what the server's silence was is told.
         w.replies = mapOf("Plan" to Answer.Servers)
@@ -590,7 +598,7 @@ class LocalEngineTest {
             assertEquals(times, server.asked.get())
         }
         server.isOff = false
-        assertEquals("server", server.answered(sides, "Search", isServers = true))
+        assertEquals("server", server.answered(sides, "Search"))
         assertFalse(sides.isAlone)
     }
 
