@@ -285,10 +285,11 @@ final class ScanSession {
         }
         let pos = here, mine = generation, pack = pack
         let near = pos == nil ? [] : stableSorted(candidates) { $0.distance < $1.distance }
+        let likely = candidates.first // (while it is read, another one may come to the top)
         let read = await matcher.read(
             .init(texts: texts, aspect: size.width / size.height,
                   position: pos.map { [$0.coordinate.longitude, $0.coordinate.latitude] },
-                  likely: near.firstIndex { $0 === candidates.first }),
+                  likely: near.firstIndex { $0 === likely }),
             stops: pos == nil ? nil : around(near),
             pack: pack
         )
@@ -343,7 +344,7 @@ final class ScanSession {
             return
         }
         if r.sure { conflict = nil }
-        if let c = name?.candidate ?? (pos != nil && others.isEmpty ? candidates.first : nil) {
+        if let c = name?.candidate ?? (pos != nil && others.isEmpty ? likely : nil) {
             update(c.uic) { ($0.lines, $0.linesAt) = (r.lines, now) }
             if let e = r.edge, c.stop.edges.indices.contains(e.edge) {
                 update(c.uic) {

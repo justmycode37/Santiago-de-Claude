@@ -186,15 +186,21 @@ nonisolated final class KanteClient: @unchecked Sendable {
             r
         )) { EngineLevels.put(&$0) }
     }
-    /// `trip` for a ride whose times are known already: the timetable alone is no answer, the delay known last says more.
-    func liveTrip(_ r: Kante_V1_TripRequest) async throws -> Kante_V1_Trip {
-        let (t, isTimetable): (Kante_V1_Trip, Bool) = try await said("GetTrip", r, 8, isLiveOnly: true)
+    /// For what is known already with its times: the timetable alone is no answer, the delay known last says more.
+    private func live<Req: SwiftProtobuf.Message, Res: SwiftProtobuf.Message>(_ method: String,
+                                                                              _ r: Req) async throws -> Res
+    {
+        let (answer, isTimetable): (Res, Bool) = try await said(method, r, 8, isLiveOnly: true)
         guard !isTimetable else { throw KanteError(reason: .down, message: "Only the timetable is there") }
-        return EngineLevels.put(right: t) { EngineLevels.put(&$0) }
+        return answer
+    }
+    /// `trip` for a ride whose times are known already.
+    func liveTrip(_ r: Kante_V1_TripRequest) async throws -> Kante_V1_Trip {
+        EngineLevels.put(right: try await live("GetTrip", r)) { EngineLevels.put(&$0) }
     }
     /// These journeys as they run now: their trains, and what each of them says by those (`Journey.asked`).
     func refresh(_ journeys: [Kante_V1_HeldJourney]) async throws -> Kante_V1_RefreshResponse {
-        EngineLevels.put(right: try await unary("Refresh", Kante_V1_RefreshRequest.with { $0.journeys = journeys })) {
+        EngineLevels.put(right: try await live("Refresh", Kante_V1_RefreshRequest.with { $0.journeys = journeys })) {
             EngineLevels.put(&$0)
         }
     }

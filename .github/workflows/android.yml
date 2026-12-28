@@ -11,6 +11,7 @@ on:
       - "apps/ios/KanteEngine/include/**"
       - "apps/web/scripts/build.mts"
       - "apps/web/scripts/models.mts"
+      - "apps/web/scripts/rules.mts"
       - "shared/i18n/**"
       - "apps/web/src/app-boot.ts"
       - "apps/web/src/app/platforms.ts"
