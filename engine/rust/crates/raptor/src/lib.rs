@@ -26,8 +26,11 @@ use std::sync::{Arc, OnceLock};
 
 /// Upper limit on rides per journey (`max_transfers` is clamped to `MAX_RIDES - 1`).
 pub const MAX_RIDES: usize = 15;
-/// With live data a trip is assumed to leave at most this many seconds before schedule.
+/// Typical early running on the national feed, in seconds.
 pub const EARLY_SLACK: Secs = 300;
+/// MatchOptions::max_early against the timetable. The tighter ten-minute
+/// limit is relative to the feed's aimed time, which can differ from ours.
+const MAX_EARLY: Secs = 1800;
 /// Most stations a journey is planned through (`Query::via`); those after are left out.
 pub const MAX_VIA: usize = 3;
 /// Bitmask with every [`Mode`] allowed.
@@ -803,7 +806,7 @@ fn departures(
         return Vec::new();
     }
     let (tt, days) = (&*rt.tt, rt.days.set(&rt.tt, &rt.pat_span, date));
-    let (max_delay, early) = (live.map_or(0, |l| l.max_delay().max(0)), if live.is_some() { EARLY_SLACK } else { 0 });
+    let (max_delay, early) = (live.map_or(0, |l| l.max_delay().max(0)), if live.is_some() { MAX_EARLY } else { 0 });
     let bounds = [0, 1, 2].map(|d| {
         live.map_or(DelayBounds::NONE, |l| l.delay_bounds(date + d - 1).fit(tt.patterns.len(), tt.stops.len()))
     });
@@ -949,7 +952,7 @@ fn segment_hits(a: &LatLon, b: &LatLon, bbox: &BBox) -> bool {
 fn vehicles(rt: &Router, bbox: &BBox, date: Date, now: Secs, live: Option<&dyn LiveView>) -> Vec<VehicleSeg> {
     let (tt, days, boxes, hop_boxes) =
         (&*rt.tt, rt.days.set(&rt.tt, &rt.pat_span, date), rt.pattern_boxes(), rt.hop_bbox.get());
-    let early = if live.is_some() { EARLY_SLACK } else { 0 };
+    let early = if live.is_some() { MAX_EARLY } else { 0 };
     let mut out = Vec::new();
     for d in 0..3usize {
         let (shift, day) = (days.shift(d as i32 - 1), &days.days[d]);

@@ -1,7 +1,7 @@
 //! Range RAPTOR journey search with per-round labels and query-anchored paged scratch.
 
 use crate::{
-    Boardable, DaySet, Journey, Leg, Onboard, PatDays, Query, Router, Via, EARLY_SLACK, ENT_BITS, MAX_DAY, MAX_RIDES,
+    Boardable, DaySet, Journey, Leg, Onboard, PatDays, Query, Router, Via, ENT_BITS, MAX_DAY, MAX_EARLY, MAX_RIDES,
     MAX_VIA,
 };
 use kante_core::time::{Date, Secs, DAY};
@@ -770,7 +770,7 @@ impl<'a> Engine<'a> {
                 if pmax + shift < lo {
                     continue;
                 }
-                if pmin + shift >= best_dep.saturating_add(EARLY_SLACK) {
+                if pmin + shift >= best_dep.saturating_add(MAX_EARLY) {
                     break;
                 }
                 let col = self.days.column(self.tt, h, d, i);
@@ -778,7 +778,7 @@ impl<'a> Engine<'a> {
                 let mut first_slot = None;
                 for j in col.first_at(target)..col.trips.len() {
                     let sd = col.at(j) + shift;
-                    if sd >= best_dep.saturating_add(EARLY_SLACK) {
+                    if sd >= best_dep.saturating_add(MAX_EARLY) {
                         break;
                     }
                     let l = lv.trip(date, col.trips[j]);
@@ -861,7 +861,7 @@ impl<'a> Engine<'a> {
         let (pmin, pmax) = (h.min, h.max);
         for d in 0..3usize {
             let shift = self.days.shift(d as i32 - 1);
-            let (back, ahead, live) = self.pat_back(d, p).map_or((0, 0, None), |b| (b, EARLY_SLACK, self.live));
+            let (back, ahead, live) = self.pat_back(d, p).map_or((0, 0, None), |b| (b, MAX_EARLY, self.live));
             let (slo, shi) = (lo.saturating_sub(back), hi.saturating_add(ahead));
             if pmax + shift < slo || pmin + shift > shi {
                 continue;
@@ -1246,17 +1246,39 @@ impl<'a> Engine<'a> {
         ready: std::ops::Range<Secs>,
     ) -> Vec<Cur<'a>> {
         let mut out = Vec::new();
-        let rest = i + 1..self.patterns[p as usize].n_stops as usize;
+        let pat = &self.patterns[p as usize];
+        let rest = i + 1..pat.n_stops as usize;
         let through = self.has_continuations(p);
-        let complete = |c: &Cur<'_>| !c.live.is_some_and(|l| l.any_skipped_after(i));
-        // EARLY_SLACK bounds departures only. A trip cannot arrive before
-        // boarding, so a complete ride bounds departures by its final arrival.
         let last = rest.end - 1;
-        let mut limit = if complete(first) { first.arr(self.times, last) } else { ready.end };
+        // A transfer ride stops at a walkable pickup. In a window search the
+        // departure there may be too late to have been seeded from the origin.
+        let ride_end = |c: &Cur<'_>| {
+            if self.q.window > 0 && first.lay == 0 {
+                for j in i + 1..last {
+                    let pos = pat.stops_off as usize + j;
+                    let s = self.pattern_stops[pos];
+                    let sf = self.s.sflags.get(s);
+                    if sf & F_ACCESS != 0
+                        && self.walkable(self.s.stop_slot.get(s), self.pattern_flags[pos], c, j, rest.end)
+                    {
+                        return j;
+                    }
+                    if sf & F_PASS != 0 && !c.skipped(j) {
+                        break;
+                    }
+                }
+            }
+            last
+        };
+        let first_end = ride_end(first);
+        let complete = |c: &Cur<'_>| !c.live.is_some_and(|l| l.any_skipped_after(i));
+        // A trip cannot arrive before boarding, so only a complete ride
+        // bounds alternative departures by its final arrival.
+        let mut limit = if first_end == last && complete(first) { first.arr(self.times, last) } else { ready.end };
         for d in 0..3 {
             let day = d as i8 - 1;
             let shift = self.days.shift(day as i32);
-            let (back, early) = self.pat_back(d, p).map_or((0, 0), |b| (b, EARLY_SLACK));
+            let (back, early) = self.pat_back(d, p).map_or((0, 0), |b| (b, MAX_EARLY));
             let lo = sub_shift(ready.start.saturating_sub(back), shift);
             let before = if through { ready.end } else { ready.end.min(limit) };
             if h.max < lo || h.min + shift - early >= before {
@@ -1266,6 +1288,7 @@ impl<'a> Engine<'a> {
             let start =
                 if day == first.day && i == first.pos as usize { first.slot as usize } else { col.first_at(lo) };
             let mut reference = *first;
+            let mut end = first_end;
             let mut scheduled = false;
             for j in start..col.trips.len() {
                 let earliest_dep = col.at(j) + shift - early;
@@ -1297,13 +1320,15 @@ impl<'a> Engine<'a> {
                 }
                 let improves = continues
                     || rest.clone().any(|k| {
-                        !c.skipped(k) && (reference.skipped(k) || c.arr(self.times, k) < reference.arr(self.times, k))
+                        !c.skipped(k)
+                            && (k > end || reference.skipped(k) || c.arr(self.times, k) < reference.arr(self.times, k))
                     });
                 scheduled |= c.live.is_none();
                 if improves {
-                    if complete(&c) {
+                    if complete(&c) && ride_end(&c) == last {
                         limit = limit.min(c.arr(self.times, last));
                         reference = c;
+                        end = last;
                     }
                     (c.lay, c.blay) = (first.lay, first.lay);
                     out.push(c);
@@ -1530,7 +1555,7 @@ impl<'a> Engine<'a> {
                             break;
                         };
                         let (lo_t, hi_t) = if has_live {
-                            let (back, ahead) = self.stop_back(d, s).map_or((0, 0), |b| (b, EARLY_SLACK));
+                            let (back, ahead) = self.stop_back(d, s).map_or((0, 0), |b| (b, MAX_EARLY));
                             (ready.saturating_sub(back), bound.saturating_add(ahead))
                         } else {
                             (ready, bound)

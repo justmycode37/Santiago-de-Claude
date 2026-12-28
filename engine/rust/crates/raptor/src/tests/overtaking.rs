@@ -1,6 +1,44 @@
 use super::*;
 
 #[test]
+fn only_the_bus_skipping_the_walkable_stop_reaches_the_destination() {
+    let w = net(
+        5,
+        &[
+            (Mode::Rail, &[0, 1], &[hm(7, 50), hm(7, 59)]),
+            (Mode::Bus, &[1, 2, 3, 4], &[hm(8, 0), hm(8, 10), hm(8, 20), hm(8, 30)]),
+            (Mode::Bus, &[1, 2, 3, 4], &[hm(8, 2), hm(8, 12), hm(8, 22), hm(8, 32)]),
+        ],
+    );
+    let fp = footpaths(5, &[(1, 2, 0, 300)]);
+    let mut live = TestLive::delayed(QD, w.t(1), 4, 3, 300);
+    live.skip(QD, w.t(1), 4, 0).skip(QD, w.t(1), 4, 2).index(w.tt());
+    let q = w.pq(hm(7, 50), &[(0, 0), (3, 600)], &[(4, 0)]).win(60).margin(60).fp(&fp).live(&live).1;
+    for via in [&[][..], &[stop_via(&[4], 0)]] {
+        let q = Query { via, ..q };
+        assert_eq!(oracle_range(w.tt(), &q), [(hm(7, 50), 2, hm(8, 35))]);
+        let js = w.plan(&q);
+        assert_eq!(dat(&js), [(hm(7, 50), hm(8, 35), 1)]);
+        assert_eq!(rides0(&js), [(w.t(0), 0, 1), (w.t(1), 1, 3)]);
+    }
+}
+
+#[test]
+fn early_departures_can_overtake_within_the_matchers_timetable_limit() {
+    for early in [540, 1800] {
+        let w = net(
+            2,
+            &[(Mode::Bus, &[0, 1], &[hm(8, 0), hm(8, 9)]), (Mode::Bus, &[0, 1], &[hm(8, 6) + early, hm(8, 8) + early])],
+        );
+        let mut live = TestLive::delayed(QD, w.t(1), 2, 0, -early);
+        live.index(w.tt());
+        let expected = [(hm(8, 6), hm(8, 8), 0)];
+        assert_eq!(dat(&w.go_live(hm(8, 0), 0, 1, &live)), expected);
+        assert_eq!(dat(&w.q(hm(8, 5), 0, 1).win(60).live(&live).run()), expected);
+    }
+}
+
+#[test]
 fn later_at_the_via_but_first_at_the_destination() {
     let w = net(
         5,
