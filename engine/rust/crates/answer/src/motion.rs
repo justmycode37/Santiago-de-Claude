@@ -86,25 +86,29 @@ pub fn earliest(mode: Option<Mode>, m: &Motion) -> i64 {
 }
 
 /// Departures nobody has measured yet are no earlier than `earliest` after their timetabled time; what comes after them keeps its order.
+/// Gives those that were moved, each with the forecast it had.
 pub fn leave(
     served: &mut [(usize, i64, i64)],
     earliest: i64,
     aimed_dep: impl Fn(usize) -> Option<i64>,
     fixed_dep: impl Fn(usize) -> bool,
-) {
+) -> Vec<(usize, i64)> {
+    let mut moved = Vec::new();
     if earliest <= 0 {
-        return;
+        return moved;
     }
     for k in 0..served.len().saturating_sub(1) {
         if fixed_dep(k) {
             continue;
         }
-        if let Some(a) = aimed_dep(k) {
-            served[k].2 = served[k].2.max(a + earliest);
+        if let Some(at) = aimed_dep(k).map(|a| a + earliest).filter(|&at| at > served[k].2) {
+            moved.push((served[k].0, served[k].2));
+            served[k].2 = at;
         }
         served[k + 1].1 = served[k + 1].1.max(served[k].2);
         served[k + 1].2 = served[k + 1].2.max(served[k + 1].1);
     }
+    moved
 }
 
 pub fn fit(
@@ -186,13 +190,13 @@ mod tests {
         let aimed = |k: usize| [Some(0), Some(300), None][k];
         // on time: moved; the first one is measured: it stays
         let mut s = vec![(0, 0, 10), (3, 240, 300), (4, 600, 600)];
-        leave(&mut s, 30, aimed, |k| k == 0);
+        assert_eq!(leave(&mut s, 30, aimed, |k| k == 0), [(3, 300)]);
         assert_eq!(s, [(0, 0, 10), (3, 240, 330), (4, 600, 600)]);
         // a forecast that is later than that stays, and nothing arrives before it left
         let mut s = vec![(0, 0, 20), (3, 25, 400), (4, 410, 410)];
-        leave(&mut s, 30, aimed, |_| false);
+        assert_eq!(leave(&mut s, 30, aimed, |_| false), [(0, 20)]);
         assert_eq!(s, [(0, 0, 30), (3, 30, 400), (4, 410, 410)]);
-        leave(&mut s, 0, |_| Some(9000), |_| false);
+        assert!(leave(&mut s, 0, |_| Some(9000), |_| false).is_empty());
         assert_eq!(s[1].2, 400);
     }
 
