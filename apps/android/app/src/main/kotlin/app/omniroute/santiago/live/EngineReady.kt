@@ -55,7 +55,10 @@ internal class EngineReady(private val model: Planner, private val sides: Engine
                     .collectLatest { found ->
                         if (found == null || !found.hasPos()) return@collectLatest
                         delay(TYPED_MS)
-                        client.prepare(PlanRequest.newBuilder().setTo(found.asRef()).setOptions(options()).build())
+                        client.prepare(
+                            PlanRequest.newBuilder().setTo(found.asRef()).setOptions(options()).build(),
+                            wakes = true,
+                        )
                     }
             }
         }
@@ -75,7 +78,7 @@ internal class EngineReady(private val model: Planner, private val sides: Engine
         if (last?.let { metres(it, here.point) <= MOVED_M } == true) return
         last = here.point
         val from = PlaceRef.newBuilder().setPos(here.point)
-        client.prepare(PlanRequest.newBuilder().setFrom(from).setOptions(options()).build())
+        client.prepare(PlanRequest.newBuilder().setFrom(from).setOptions(options()).build(), wakes = false)
     }
 
     private companion object {

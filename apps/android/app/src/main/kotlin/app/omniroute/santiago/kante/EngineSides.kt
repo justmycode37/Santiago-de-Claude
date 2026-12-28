@@ -52,8 +52,8 @@ internal class EngineSides(
         local.again(atOnce = true)
     }
 
-    fun prepare(request: ByteArray) {
-        if (local.isReady && !rests) local.prepare(request)
+    fun prepare(request: ByteArray, wakes: Boolean) {
+        if (local.isReady && !rests) local.prepare(request, wakes)
     }
 
     /**

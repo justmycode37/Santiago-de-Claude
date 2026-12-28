@@ -105,9 +105,12 @@ internal constructor(
         } catch (_: IOException) {}
     }
 
-    /** A trip from or to these places is likely to be asked for next: the engine in the app gets ready for it. */
-    internal fun prepare(request: PlanRequest) {
-        sides?.prepare(request.toByteArray())
+    /**
+     * A trip from or to these places is likely to be asked for next: the engine in the app gets ready for it. [wakes]:
+     * also when it sleeps because nobody has asked for a while.
+     */
+    internal fun prepare(request: PlanRequest, wakes: Boolean) {
+        sides?.prepare(request.toByteArray(), wakes)
     }
 
     suspend fun search(request: SearchRequest): SearchResponse =
