@@ -18,7 +18,7 @@ for (const [n, [method, hex]] of asked.entries()) {
   if (method === 'Plan') trips.push(performance.now() - t);
   if (a.servers) elsewhere++;
   else if (!a.done && !a.code) console.log(method, a);
-  if (n % 10 === 9) engine.pause(6000);
+  if (n % 10 === 9) await engine.pause(6000);
   if (n % 20 === 19) console.log(`${n + 1} questions: ${engine.mb()} MB`);
 }
 engine.close();

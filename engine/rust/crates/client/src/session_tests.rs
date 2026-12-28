@@ -530,6 +530,27 @@ fn takes_the_new_release_and_the_old_one_answers_until_then() {
     a.run(5_000);
     assert_eq!((a.answer("Plan", false).0, a.s.release.as_deref()), ("Plan  live".into(), Some(B)));
     assert_eq!((a.w().opened, a.noted.len()), (3, 2)); // (it slept before)
+    assert_eq!(a.state, [State::Open, State::Asleep, State::Open, State::Open], "told of each");
+}
+
+#[test]
+fn the_one_of_last_time_is_gone_everywhere() {
+    let mut a = App::with(false, Some(r#"{"format":2,"release":"00000000000000aa"}"#), false);
+    a.w().release = release(B);
+    a.w().says.insert("client/00000000000000aa/base.bin".into(), (404, ""));
+    a.s.front(true, a.t);
+    // The server's newest is known before the old one is tried.
+    let mut id = 0;
+    loop {
+        match a.s.next(a.t) {
+            Do::Get { id: n, .. } => id = n,
+            Do::Room => break a.s.room(true, true),
+            _ => {}
+        }
+    }
+    a.s.got(id, 200, release(B), "", 0, a.t, a.t);
+    a.run(100);
+    assert_eq!((a.state.as_slice(), a.failed, a.s.release.as_deref()), ([State::Open].as_slice(), 0, Some(B)));
 }
 
 #[test]

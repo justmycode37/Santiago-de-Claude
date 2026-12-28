@@ -76,20 +76,29 @@ async function get(path: string, pauseMs: number, etag: string): Promise<Got> {
   coming.set(path, it);
   return it;
 }
-const coming = new Map<string, Promise<Got>>();
+const coming = new Map<string, Promise<Got>>(),
+  /** What is still being kept. */
+  puts = new Map<string, Promise<unknown>>();
 async function piece(path: string, pauseMs: number): Promise<Got> {
   const url = `${server}/${path}`,
     kept = await keptFor(path),
-    there = await kept?.match(url).catch(none);
+    there = bad.has(url) ? undefined : await kept?.match(url).catch(none);
   if (there) return { status: 200, data: new Uint8Array(await there.arrayBuffer()) };
   const got = await fetched(path, pauseMs, bad.has(url) ? 'reload' : 'default');
   // (a full disk only means that it is loaded again)
-  if (got.status === 200) void (bad.delete(url), kept?.put(url, new Response(got.data!.slice())).catch(none));
+  if (got.status === 200 && kept) {
+    bad.delete(url);
+    const put = kept.put(url, new Response(got.data!.slice())).catch(none);
+    puts.set(url, put);
+    void put.then(() => puts.get(url) === put && puts.delete(url));
+  }
   return got;
 }
 async function drop(path: string): Promise<void> {
-  bad.add(`${server}/${path}`);
-  await (await keptFor(path))?.delete(`${server}/${path}`).catch(none);
+  const url = `${server}/${path}`;
+  bad.add(url);
+  await puts.get(url);
+  await (await keptFor(path))?.delete(url).catch(none);
 }
 async function tidy(release: string): Promise<void> {
   for (const k of await caches.keys().catch(() => []))
@@ -125,6 +134,7 @@ function told({ kind, id, text, code, live, soon, data }: Task): void {
   else if (kind === 'open')
     void read('meta')
       .then((r) => r?.arrayBuffer())
+      .catch(none)
       .then((m) => say({ type: 'ready', meta: m && new Uint8Array(m) }));
   else if (kind === 'closed') off(soon);
   else if (kind === 'note') void note('release', (noted = text));
