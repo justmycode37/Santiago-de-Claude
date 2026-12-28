@@ -329,6 +329,68 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertFalse(tracking.isTracking)
     }
 
+    /// What is opened while the journey is still being brought back is not taken away again, nor covered by it.
+    func testWhatIsOpenedWhileItComesBackStays() async throws {
+        list("old", in: 5)
+        tracking.start(journeyID: "old")
+        await until("it is kept") { KeptTrip(defaults) != nil }
+        openAgain {
+            self.restart { k in
+                let found = await self.app.journeys.goOn(k)
+                self.app.open(.events) // (a tap, or a link that comes a moment later)
+                return found
+            }
+        }
+        XCTAssertEqual(app.path, [])
+        await until("it is followed") { tracking.isTracking }
+        XCTAssertEqual(app.path, [.events])
+        XCTAssertEqual(app.mapPath, [])
+        XCTAssertNil(tracking.leftOff)
+        // and with nothing open its own page is, over its list
+        openAgain()
+        await until("it is opened") { app.mapPath.last == .tracking("old") }
+    }
+
+    /// Opened again at home, two hours after the app was ended on the way: nobody knows at first where they are, so it goes on; the first good fix ends it, and they are asked.
+    func testItIsOfferedAsSoonAsAFixHasThemElsewhere() async throws {
+        func fix(_ p: CLLocationCoordinate2D, accuracy: Double = 10) {
+            app.location.pretend(CLLocation(coordinate: p, altitude: 0, horizontalAccuracy: accuracy, verticalAccuracy: 5, timestamp: AppClock.now))
+        }
+        for isAway in [true, false] {
+            fromHereToZug()
+            list("old", in: 5)
+            tracking.start(journeyID: "old")
+            await until("it is kept") { KeptTrip(defaults) != nil }
+            openAgain()
+            XCTAssertNil(app.location.location)
+            await until("it goes on at once") { app.mapPath.last == .tracking("old") }
+            tracking.start(journeyID: "old") // (as its screen does)
+            XCTAssertTrue(tracking.isTracking)
+            fix(Town.at(0, 20_000), accuracy: 900)
+            await turns()
+            XCTAssertTrue(tracking.isTracking, "a rough one says nothing")
+            fix(isAway ? Town.at(0, 20_000) : Town.at(0, 0))
+            if isAway {
+                await until("it is offered") { tracking.leftOff != nil }
+                XCTAssertFalse(tracking.isTracking)
+                XCTAssertFalse(app.mapPath.contains(.tracking("old")))
+                XCTAssertNotNil(KeptTrip(defaults), "also after another start")
+                // their own wish counts: it is not ended a second time
+                tracking.resume()
+                await until("it goes on") { app.mapPath.last == .tracking("old") }
+                tracking.start(journeyID: "old")
+                fix(Town.at(0, 20_010))
+            }
+            await turns()
+            XCTAssertTrue(tracking.isTracking)
+            // later on it is never ended for that
+            fix(Town.at(0, 20_020))
+            await turns()
+            XCTAssertTrue(tracking.isTracking)
+            tracking.stop()
+        }
+    }
+
     func testAJourneyNotFoundAgainKeepsItsAlarm() async throws {
         await leaveOff { _ in .gone }
         tracking.resume()

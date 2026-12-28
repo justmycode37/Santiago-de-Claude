@@ -75,6 +75,9 @@ final class TrackingStore {
     @ObservationIgnored private(set) var own: FollowedTrip?
     /// The one of the journey left off, for when that starts again: the page has it from a place, not from where they are.
     @ObservationIgnored private var resumed: (id: String, trip: FollowedTrip)?
+    /// One that goes on by itself: whether they are on it at all says the first good fix (`checks`), for at a start nobody knows yet where they are.
+    @ObservationIgnored private var unchecked: (id: String, kept: KeptTrip)?
+    @ObservationIgnored private var checks: KeptTrip?
     /// The journeys followed since "Start": a screen of the first still shows the one planned on from it.
     @ObservationIgnored private var ids: Set<String> = []
     @ObservationIgnored private var loop: Task<Void, Never>?
@@ -193,6 +196,7 @@ final class TrackingStore {
         own = resumed?.id == id ? resumed?.trip : app.journeys.followed(id)
         resumed = nil
         begin(TripFollower(t, options: walking, destination: own?.to.coordinate, startsElsewhere: own?.startsHere == false), id: j.id)
+        (checks, unchecked) = (unchecked?.id == id ? unchecked?.kept : nil, nil)
         ids.insert(id)
         for l in app.location.recentFixes { note(l) } // (where they are is known already)
         app.location.onFix = { [weak self] l in self?.fix(l) }
@@ -227,7 +231,7 @@ final class TrackingStore {
     /// Follows `f`, a journey just started or planned on from where they are.
     private func begin(_ f: TripFollower, id: String) {
         forgetFocus()
-        (follower, planned, watch) = (f, f.trip, WalkWatch(f.trip))
+        (follower, planned, watch, checks) = (f, f.trip, WalkWatch(f.trip), nil)
         ids.insert(id)
         journeyID = id
         (app.journeys.followedID, app.journeys.followedTrip) = (id, own)
@@ -338,16 +342,21 @@ final class TrackingStore {
                 guard isResuming else { return }
                 if away, !wantsAnotherWay { (isResuming, leftOff) = (false, k); return }
             }
-            // A link or a widget has opened the app at something else: that stays in front, and the strip over it says that the journey goes on. Another trip is asked about: there is one at a time.
-            let paths = app.paths, page = app.page, isElsewhere = automatically && !wantsAnotherWay && !(app.path + app.mapPath).isEmpty
-            if isElsewhere, (app.path + app.mapPath).contains(where: \.isTrip) { (isResuming, leftOff) = (false, k); return }
+            // Another trip has been opened, by a link or a widget: they are asked, there is one at a time.
+            if automatically, !wantsAnotherWay, (app.path + app.mapPath).contains(where: \.isTrip) { (isResuming, leftOff) = (false, k); return }
+            app.journeys.staysBehind = automatically
             let found = await reopen(k)
+            app.journeys.staysBehind = false
             guard isResuming else { return } // (ended, or another one started meanwhile)
             isResuming = false
             switch found {
             case .found(let j):
                 resumed = k.trip.map { (j.id, $0) }
-                if isElsewhere { (app.page, app.paths) = (page, paths); start(journeyID: j.id) } else { app.open(.tracking(j.id)) }
+                if automatically, !wantsAnotherWay { unchecked = (j.id, k) }
+                // Whatever is open by now, also what was opened in the meantime, stays in front, and the strip over it says that the journey goes on.
+                if automatically, !wantsAnotherWay, !(app.path + app.mapPath).isEmpty { return start(journeyID: j.id) }
+                if automatically { app.showJourneys([.journeys, .journeyDetail(j.id)]) }
+                app.open(.tracking(j.id))
             case .gone: (leftOff, isGone) = (k, true)
             case .unanswered: leftOff = k // (it can be tried again)
             }
@@ -372,7 +381,7 @@ final class TrackingStore {
         loop?.cancel()
         tasks.cancelAll()
         dropLateWays()
-        (loop, follower, planned, watch, own, near) = (nil, nil, nil, nil, nil, [:])
+        (loop, follower, planned, watch, own, near, checks) = (nil, nil, nil, nil, nil, [:], nil)
         (ids, ride, arrivedAt, feel) = ([], RideWatch(), nil, TripFeel())
         (journeyID, trip, guidance, place, offer, question, stale) = (nil, nil, nil, nil, nil, nil, nil)
         (share, isByPosition, isArrived, isReplanning, wantsReplan) = (0, false, false, false, false)
@@ -394,9 +403,23 @@ final class TrackingStore {
     // MARK: Fixes and time
 
     private func fix(_ l: CLLocation) {
+        check(l)
         note(l)
         update()
         camera.noted()
+    }
+    /// It went on by itself, and they are clearly somewhere else: it ends, and is offered instead. By the first fix that is good enough to say so.
+    private func check(_ l: CLLocation) {
+        guard let k = checks, (0...100).contains(l.horizontalAccuracy), abs(l.timestamp.timeIntervalSince(AppClock.now)) <= 30 else { return }
+        checks = nil
+        let mine = (session, round)
+        Task {
+            guard await Self.elsewhere(k, l, at: AppClock.now), mine == (session, round), let id = journeyID else { return }
+            stop()
+            for page in AppPage.allCases { app.paths[page].removeAll { $0 == .tracking(id) } }
+            k.keep(defaults)
+            leftOff = k
+        }
     }
     private func note(_ l: CLLocation) {
         guard var fix = LiveFix(l) else { return }
