@@ -144,35 +144,37 @@ function settle(walk: Run, id: number, fromKm: number, w?: Walk, err?: unknown) 
     i < 0 ||
     walk.steps !== journey.steps ||
     st.lines !== walk.lines ||
-    !t ||
-    t.i !== i ||
-    t.arrived ||
-    t.missed ||
-    tracking.arrivedAt === journey.steps ||
-    !userLngLat
+    (t && t.i !== i) ||
+    t?.arrived ||
+    t?.missed ||
+    tracking.arrivedAt === journey.steps
   ) {
     run = undefined;
     return scheduleProgress();
   }
-  const reply = { id, at: fixTime(), acc: gpsAcc() };
   if (st.walkRev !== walk.rev) {
     // A newer request for the same line supersedes this answer. Keep fixes measured on that line.
     walk.rev = st.walkRev;
-    decide(walk, i, { reply: { ...reply, result: 'drop' } });
+    decide(walk, i, { reply: { id, result: 'drop' } });
     return scheduleProgress();
   }
   const r = w && KanteJourney.routed(w);
   if (!r || r.approx || r.noPath || (r.approxTo ?? 0) > 0) {
     const result = w || KANTE.failure(err) === 'refused' ? 'refused' : 'down';
-    decide(walk, i, { reply: { ...reply, result } });
+    decide(walk, i, { reply: { id, result } });
     return scheduleProgress();
   }
-  const near = nearestOnLine(r.coords, userLngLat!),
+  if (!t || !userLngLat) {
+    decide(walk, i, { reply: { id, result: 'drop' } });
+    return scheduleProgress();
+  }
+  const near = nearestOnLine(r.coords, userLngLat),
     walked = cutPieces(st, fromKm),
     left = walked.at(-1)?.coords.at(-1) || st.lines[0][0];
   if (distKm(left, r.coords[0]) > 0.001) walked.push({ coords: [left, r.coords[0]], guess: true });
   const kmIn = walked.reduce((km, pc) => km + lengthKm(pc.coords), near.km);
-  if (!decide(walk, i, { reply: { ...reply, result: 'way', d: near.d, km: kmIn } })?.take) return scheduleProgress();
+  const reply = { id, result: 'way', at: fixTime(), acc: gpsAcc(), d: near.d, km: kmIn };
+  if (!decide(walk, i, { reply })?.take) return scheduleProgress();
   Object.assign(st, {
     walked,
     lines: [r.coords],
@@ -186,7 +188,7 @@ function settle(walk: Run, id: number, fromKm: number, w?: Walk, err?: unknown) 
   tracking.geoVersion++;
   walk.lines = st.lines;
   walk.rev = st.walkRev;
-  const { guess: _, walkedKmIn: __, aside: ___, ...base } = tracking.track!;
+  const { guess: _, walkedKmIn: __, aside: ___, ...base } = t;
   tracking.track = {
     ...base,
     i,

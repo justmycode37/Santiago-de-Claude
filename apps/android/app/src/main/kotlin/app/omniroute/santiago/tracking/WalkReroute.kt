@@ -149,8 +149,7 @@ internal class WalkRerouter {
         refused: Boolean = false,
     ): Reroute? {
         if (a.run != run) return null
-        val acc = max(accuracy, fix?.acc ?: 0.0).takeIf { it.isFinite() } ?: 0.0
-        val reply = JSONObject().put("id", a.id).put("at", fix?.t ?: 0L).put("acc", acc)
+        val reply = JSONObject().put("id", a.id)
         fun settle(result: String): Boolean {
             val event = JSONObject().put("reply", reply.put("result", result))
             return decide(a.step, m.version, now, event)?.getBoolean("take") == true
@@ -159,11 +158,7 @@ internal class WalkRerouter {
         if (
             st == null ||
                 st.walk !== a.walk ||
-                track == null ||
-                track.snap.i != a.step ||
-                track.arrived ||
-                track.missed != null ||
-                fix == null
+                (track != null && (track.snap.i != a.step || track.arrived || track.missed != null))
         ) {
             settle("drop")
             return null
@@ -173,10 +168,15 @@ internal class WalkRerouter {
             settle(if (w != null || refused) "refused" else "down")
             return null
         }
+        if (track == null || fix == null) {
+            settle("drop")
+            return null
+        }
         val near = checkNotNull(Geo.projectOnto(line, Geo.cumKm(line), fix.ll))
         val walked = cut(st.line, st.cum, a.fromKm).distinctConsecutive()
         val km = Geo.lengthKm(walked) + Geo.distKm(walked.last(), line.first()) + near.km
-        reply.put("d", near.d).put("km", km)
+        val acc = max(accuracy, fix.acc).takeIf { it.isFinite() } ?: 0.0
+        reply.put("at", fix.t).put("acc", acc).put("d", near.d).put("km", km)
         if (!settle("way")) return null
         val sPerM = if (w.distanceM > 0) w.durationS.toDouble() / w.distanceM else 1 / 1.3
         val eta = fix.t + ((Geo.lengthKm(line) - near.km) * 1000 * sPerM * 1000).roundToLong()

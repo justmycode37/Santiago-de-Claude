@@ -85,6 +85,25 @@ class WalkRerouteTest {
     }
 
     @Test
+    fun aRefusalWhileGpsIsMissingStillDelaysTheNextRequest() {
+        val tr = Tracker()
+        val rr = WalkRerouter()
+        val p = north(LL(46.95, 7.4409), 80.0)
+        follow(tr, rr, fix(LL(46.95, 7.4405), T + 10))
+        follow(tr, rr, fix(p, T + 20))
+        follow(tr, rr, fix(p, T + 22))
+        val ask = checkNotNull(rr.takeAsk())
+        rr.answered(ask, null, m, null, null, ask.at + 1000, refused = true)
+        assertFalse(rr.asking)
+        for (time in listOf(24L, 26L, 40L, 42L)) {
+            follow(tr, rr, fix(p, T + time))
+            assertNull(rr.takeAsk())
+        }
+        follow(tr, rr, fix(p, T + 43))
+        assertNotNull(rr.takeAsk())
+    }
+
+    @Test
     fun aNewVersionDropsTheOldReplyEvenOnTheSameWalk() {
         val tr = Tracker()
         val rr = WalkRerouter()
