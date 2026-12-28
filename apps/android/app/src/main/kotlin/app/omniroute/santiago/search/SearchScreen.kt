@@ -143,8 +143,6 @@ import app.omniroute.santiago.places.OpenState
 import app.omniroute.santiago.places.localizedPlaceTitle
 import app.omniroute.santiago.places.swissNow
 import app.omniroute.santiago.rendering.glass.GlassKind
-import app.omniroute.santiago.sharing.shareFrom
-import app.omniroute.santiago.sharing.shareTo
 import app.omniroute.santiago.storage.Recent
 import app.omniroute.santiago.storage.SavedPlace
 import app.omniroute.santiago.storage.SavedTrip
@@ -966,7 +964,7 @@ internal fun SearchScreen(
                                                 showTopHairline = idx > 0,
                                                 onOpen = {
                                                     keyboard?.hide()
-                                                    model.openShared(trip.share)
+                                                    model.openShared(trip.trip)
                                                 },
                                                 onRemove = { removeTrip = trip },
                                             )
@@ -1461,7 +1459,7 @@ internal fun SearchScreen(
 
     removeTrip?.let { trip ->
         RemoveJourneyDialog(
-            routeLabel = "${shareFrom(trip.share).displayName()} → ${shareTo(trip.share).displayName()}",
+            routeLabel = "${trip.trip.from.displayName()} → ${trip.trip.to.displayName()}",
             onConfirm = {
                 library.removeTrip(trip.id)
                 removeTrip = null
@@ -2753,7 +2751,7 @@ private fun SavedTripRow(
     onOpen: () -> Unit,
     onRemove: () -> Unit,
 ) {
-    val title = "${shareFrom(trip.share).displayName()} → ${shareTo(trip.share).displayName()}"
+    val title = "${trip.trip.from.displayName()} → ${trip.trip.to.displayName()}"
     val sub = "${formatted(trip.dep, "EEE d MMM · HH:mm")} – ${formatted(trip.arr, "HH:mm")}"
     SearchActionRow(
         badge = SearchBadgeSpec(palette.navy, 0xFFFFFFFFL, SearchGlyphs.BOOKMARK),
