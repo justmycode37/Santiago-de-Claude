@@ -132,6 +132,8 @@ final class AuditTests: XCTestCase {
             .picker,
             .menuItem
         ]
+        // (the system's keyboard: the places for its suggestions have no names as long as there are none)
+        if e.identifier == "inputView" { return [] }
         guard kinds.contains(e.elementType) else { return e.children.flatMap(controls) }
         return [Control(type: e.elementType, label: e.label, frame: e.frame)] +
             (e.label.isEmpty ? e.children.flatMap(controls) : [])
