@@ -8,7 +8,7 @@ A question goes in as JSON and names its crate, `{"fares":{"advise":{…}}}`. Th
 | Who | Asks through |
 | --- | --- |
 | Website | `apps/web/src/rules.ts`: `const ask = await loadRules()`, then `ask('fares', { advise: … })` at once. A file of its own (`rules-<hash>.wasm`), loaded when it is first needed; the site's build makes it (`apps/web/scripts/rules.mts`: `rustup target add wasm32-unknown-unknown`) |
-| iPhone, Android | the engine's library they have (`crates/client/src/ffi.rs`, `kante_rules`), at any time, with no session |
+| iPhone, Android | the engine's library they have (`crates/client/src/ffi.rs`, `kante_rules`; `Rules.swift`, `Rules.kt`), at any time, with no session |
 
 To add a crate: a line in `Cargo.toml` and in `Question` (`src/lib.rs`), and a file beside `src/fares.rs` with its questions. Keep it small: no time zones' table, no regular expressions, nothing of the
 engine's data model that the rules don't need. A crate that has to remember something between two questions keeps it here in a `thread_local`, and the app asks from one thread.

@@ -12,6 +12,7 @@ kante-answer = { path = "crates/answer" }
 kante-core = { path = "crates/core" }
 kante-fares = { path = "crates/fares" }
 kante-gtfs = { path = "crates/gtfs" }
+kante-rules = { path = "crates/rules" }
 kante-raptor = { path = "crates/raptor" }
 kante-osm = { path = "crates/osm" }
 kante-walk = { path = "crates/walk" }

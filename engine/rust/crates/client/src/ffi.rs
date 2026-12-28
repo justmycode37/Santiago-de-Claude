@@ -305,8 +305,19 @@ pub unsafe extern "C" fn kante_session_next(s: *mut Whole, now: i64) -> Task {
     let next = unsafe { &mut *s }.with(|s| task(s.next(now)));
     next.unwrap_or_else(|| Task { kind: What::Broken as i32, ..task(Do::More) })
 }
+/// The small rules that need neither a session nor its files (crates/rules).
 /// # Safety
-/// `t` is what `kante_session_next` returned, freed once.
+/// `question` has `len` bytes.
+#[no_mangle]
+pub unsafe extern "C" fn kante_rules(question: *const u8, len: usize) -> Task {
+    let question = String::from_utf8_lossy(unsafe { bytes(question, len) });
+    match catch_unwind(|| kante_rules::answer(&question)) {
+        Ok(answer) => task(Do::Answer(0, Said::Done { data: answer.into_bytes(), live: false })),
+        Err(_) => Task { kind: What::Broken as i32, ..task(Do::More) },
+    }
+}
+/// # Safety
+/// `t` is what `kante_session_next` or `kante_rules` returned, freed once.
 #[no_mangle]
 pub unsafe extern "C" fn kante_task_free(t: Task) {
     drop(unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(t.data, t.len)) });
@@ -315,6 +326,14 @@ pub unsafe extern "C" fn kante_task_free(t: Task) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_rules_answer_without_a_session() {
+        let question = br#"{"fares":{"shown":{"quote":{"fare":74},"last":null,"card":"ga"}}}"#;
+        let t = unsafe { kante_rules(question.as_ptr(), question.len()) };
+        assert_eq!((t.kind, unsafe { bytes(t.data, t.len) }), (What::Done as i32, &br#"{"is":{"as":"ga"}}"#[..]));
+        unsafe { kante_task_free(t) };
+    }
 
     #[test]
     fn what_is_not_unpacked_yet_wants_the_base() {

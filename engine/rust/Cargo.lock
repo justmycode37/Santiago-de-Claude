@@ -696,6 +696,7 @@ dependencies = [
  "kante-core",
  "kante-link",
  "kante-raptor",
+ "kante-rules",
  "kante-search",
  "kante-shapes",
  "kante-walk",
