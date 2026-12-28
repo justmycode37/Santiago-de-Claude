@@ -226,7 +226,8 @@ mod tests {
     fn no_timetable_replaces_a_known_delay_even_after_a_failure() {
         let mut ask = race(json!({"method":"GetTrip","ready":true,"liveOnly":true,"awayForMs":1}));
         assert_eq!(ask("start")["server"], true);
-        assert!(ask("timer")["withinMs"].is_null());
+        let waiting = ask("timer");
+        assert!(waiting["withinMs"].is_null() && waiting["finish"].is_null());
         assert!(ask("timetable")["finish"].is_null());
         assert_eq!(ask("down")["finish"], "failure");
     }
@@ -255,6 +256,14 @@ mod tests {
         assert_eq!(next["timetable"], true);
         assert!(next["online"].is_null());
         assert_eq!(ask("timetable")["alone"], false);
+        for event in ["unavailable", "miss"] {
+            let mut ask = race(json!({"method":"Search","ready":true}));
+            ask("start");
+            ask("timer");
+            let wait = ask(event);
+            assert!(wait["withinMs"].is_null() && wait["finish"].is_null());
+            assert_eq!(ask("server")["finish"], "server");
+        }
     }
 
     #[test]
