@@ -15,6 +15,7 @@ pub mod ground;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod pack;
 mod places;
+pub mod session;
 use ground::{Square, Tile};
 use places::Local;
 
@@ -559,6 +560,7 @@ mod mem {
 
 #[cfg(target_arch = "wasm32")]
 mod web {
+    use super::session::{Core, Do, Fault, Rules, Said, Session, Source, State};
     use super::*;
     use wasm_bindgen::prelude::*;
 
@@ -613,6 +615,130 @@ mod web {
                 Answer::Wants(w) => Reply { wants: Some(w), ..none },
                 Answer::Refused(s) => Reply { code: Some(format!("{:?}", s.code)), message: Some(s.message), ..none },
             })
+        }
+    }
+
+    // With all that goes on round it (session.rs).
+
+    // (what panics here ends the whole worker)
+    fn failed(e: anyhow::Error) -> Fault {
+        Fault::Failed(format!("{e:#}"))
+    }
+    impl Core for Engine {
+        fn ask(&mut self, method: &str, request: &[u8]) -> Result<Answer, Fault> {
+            Engine::ask(self, method, request).map_err(failed)
+        }
+        fn add(&mut self, name: &str, data: Option<&[u8]>) -> Result<(), Fault> {
+            Engine::add(self, name, data).map_err(failed)
+        }
+        fn live(&mut self, data: Option<&[u8]>, now_s: Option<i64>) -> Result<(), Fault> {
+            Engine::live(self, data, now_s).map_err(failed)
+        }
+        fn give_up(&mut self) {
+            Engine::give_up(self);
+        }
+        fn rest(&mut self) -> Result<(), Fault> {
+            Engine::rest(self);
+            Ok(())
+        }
+    }
+    pub struct Files;
+    impl Source for Files {
+        type Core = Engine;
+        fn open(&mut self, release: &str, base: Option<&[u8]>) -> Result<Option<Engine>, Fault> {
+            let Some(base) = base else { return Ok(None) };
+            let e = Engine::new(base).map_err(failed)?;
+            if format!("{:016x}", e.release) != release {
+                return Err(Fault::Failed("a file of another release".into()));
+            }
+            Ok(Some(e))
+        }
+        fn forget(&mut self, _: &str) {}
+    }
+
+    /// Times are in ms, as of `Date.now()`.
+    #[wasm_bindgen(js_name = Session)]
+    pub struct JsSession(Session<Files>);
+
+    /// What the page's worker is to do: `kind` says what the others are.
+    #[wasm_bindgen(getter_with_clone)]
+    #[derive(Default)]
+    pub struct Task {
+        pub kind: String,
+        pub id: f64,
+        pub ms: Option<f64>,
+        pub text: String,
+        pub etag: String,
+        pub live: bool,
+        pub data: Option<Vec<u8>>,
+    }
+    fn task(d: Do) -> Task {
+        let of = |kind: &str| Task { kind: kind.into(), ..Default::default() };
+        match d {
+            Do::Wait(till) => Task { ms: till.map(|t| t as f64), ..of("wait") },
+            Do::More => of("more"),
+            Do::Get { id, path, etag, pause } => {
+                Task { id: id as f64, text: path, etag, ms: Some(pause as f64), ..of("get") }
+            }
+            Do::Drop(text) => Task { text, ..of("drop") },
+            Do::Note(text) => Task { text, ..of("note") },
+            Do::Room => of("room"),
+            Do::Began(id) => Task { id: id as f64, ..of("began") },
+            Do::Answer(id, said) => {
+                let id = id as f64;
+                match said {
+                    Said::Done { data, live } => Task { id, live, data: Some(data), ..of("done") },
+                    Said::Refused { code, message } => {
+                        Task { id, etag: format!("{code:?}"), text: message, ..of("refused") }
+                    }
+                    Said::None => Task { id, ..of("none") },
+                    Said::Servers => Task { id, ..of("servers") },
+                    Said::NoLive => Task { id, ..of("noLive") },
+                }
+            }
+            Do::State(s) => of(match s {
+                State::Closed => "closed",
+                State::Open => "open",
+                State::Asleep => "asleep",
+            }),
+            Do::Tidy(text) => Task { text, ..of("tidy") },
+            Do::Quiet => of("quiet"),
+            Do::Log(text) => Task { text, ..of("log") },
+        }
+    }
+
+    #[wasm_bindgen(js_class = Session)]
+    impl JsSession {
+        #[wasm_bindgen(constructor)]
+        pub fn new(noted: Option<String>, again: bool, now: f64) -> JsSession {
+            // (memory that a program had once stays the browser's)
+            let rules = Rules { format: FORMAT, sleeps: false };
+            JsSession(Session::new(Files, rules, noted.as_deref().map(str::as_bytes), again, now as i64))
+        }
+        pub fn front(&mut self, on: bool, now: f64) {
+            self.0.front(on, now as i64);
+        }
+        pub fn again(&mut self, online: bool, now: f64) {
+            self.0.again(online, now as i64);
+        }
+        pub fn ask(&mut self, id: f64, method: &str, request: Vec<u8>, alone: bool, now: f64) {
+            self.0.ask(id as u64, method, request, alone, now as i64);
+        }
+        pub fn prepare(&mut self, request: Vec<u8>, wakes: bool, now: f64) {
+            self.0.prepare(request, wakes, now as i64);
+        }
+        pub fn cancel(&mut self, id: f64, now: f64) {
+            self.0.cancel(id as u64, now as i64);
+        }
+        pub fn room(&mut self, memory: bool, storage: bool) {
+            self.0.room(memory, storage);
+        }
+        #[allow(clippy::too_many_arguments)]
+        pub fn got(&mut self, id: f64, status: u32, data: Vec<u8>, etag: &str, date: f64, came: f64, now: f64) {
+            self.0.got(id as u32, status, data, etag, date as i64, came as i64, now as i64);
+        }
+        pub fn next(&mut self, now: f64) -> Task {
+            task(self.0.next(now as i64))
         }
     }
 }

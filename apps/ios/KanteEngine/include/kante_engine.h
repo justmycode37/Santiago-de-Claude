@@ -1,6 +1,7 @@
 // The team's engine as a library: the server's own answering code over those parts of the timetable and the map that a
 // question needs (engine/rust/crates/client, src/ffi.rs). One engine is used by one thread at a time.
 #pragma once
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -39,3 +40,50 @@ void kante_give_up(KanteHandle *);
 /// it does nothing.
 KanteReply kante_rest(KanteHandle *);
 void kante_reply_free(KanteReply);
+
+// The engine with all that goes on round it, the same in every app (src/session.rs): when it opens, sleeps and closes, whose question is next, which files
+// are fetched, how old live data may be. The app tells it what happened, then does what kante_session_next() says until that is KANTE_WAIT. By one thread at
+// a time: a call of kante_session_next() may take a second. `now`, `came`: ms on a clock that goes on while the phone sleeps.
+typedef struct KanteSession KanteSession;
+
+enum {
+  KANTE_WAIT = 0,       // nothing to do until something happens, or it is `ms` (-1: no such time)
+  KANTE_MORE = 1,       // to call it again, as soon as it is told what happened meanwhile
+  KANTE_GET = 2,        // to fetch `data` ("path\netag") from the server for `id`, `ms` being the longest pause; then kante_session_got().
+                        // What lies in client/<release>/ never changes: it is kept, and taken from there
+  KANTE_DROP = 3,       // the kept file `data` (a path) is no good
+  KANTE_NOTE = 4,       // `data` is to be kept for kante_session_new() at the next start
+  KANTE_ROOM = 5,       // whether there is memory and storage: kante_session_room()
+  KANTE_BEGAN = 6,      // it comes to question `id` now
+  KANTE_SAID = 7,       // the answer to `id`: `data` its message, `code` 1: with the server's live data
+  KANTE_SAID_NO = 8,    // the answer to `id`: `code` the gRPC status, `data` what is said of it
+  KANTE_NOT_NOW = 9,    // no answer to `id`: something is missing that cannot be had now
+  KANTE_SERVERS = 10,   // no answer to `id`: only the server has it
+  KANTE_NO_LIVE = 11,   // no answer to `id`: there is no live data, only the timetable (`alone`)
+  KANTE_STATE = 12,     // `code` 0: closed, 1: open, 2: asleep (it has no memory, and opens with the next question)
+  KANTE_TIDY = 13,      // what is kept of other releases than `data` may go, and of very many files those not used for long
+  KANTE_LOG = 14,       // `data` for the log
+  KANTE_ENDED = 15,     // after a mistake in it: it does nothing any more, and answers nothing
+};
+/// Freed with kante_task_free().
+typedef struct { int32_t kind, code; uint64_t id; int64_t ms; uint8_t *data; size_t len; } KanteTask;
+
+/// `folder`: for what it unpacks, in `<release>/*.kept` and `*.sum` there. `noted`: what KANTE_NOTE said, or null. `threads`, `ways`: as of kante_open().
+KanteSession *kante_session_new(const char *folder, const uint8_t *noted, size_t len, size_t threads, size_t ways, int64_t now);
+void kante_session_free(KanteSession *);
+/// The app is on the screen; or it is not: then the engine is closed.
+void kante_session_front(KanteSession *, bool on, int64_t now);
+/// Where it could not be opened: it tries again. `online`: the device has a connection again.
+void kante_session_again(KanteSession *, bool online, int64_t now);
+void kante_session_memory_is_short(KanteSession *, int64_t now);
+/// `method`: of the API. `alone`: the server does not answer, the timetable alone will do.
+void kante_session_ask(KanteSession *, uint64_t id, const char *method, const uint8_t *request, size_t len, bool alone, int64_t now);
+/// `request`: a PlanRequest whose places are likely to be asked for. `wakes`: also when it is asleep.
+void kante_session_prepare(KanteSession *, const uint8_t *request, size_t len, bool wakes, int64_t now);
+/// Nobody waits for this answer any more: there is none.
+void kante_session_cancel(KanteSession *, uint64_t id, int64_t now);
+void kante_session_room(KanteSession *, bool memory, bool storage);
+/// What came of KANTE_GET: the HTTP status (0: no answer), what is in it, the server's clock (unix s, 0: not said) and when it began to come.
+void kante_session_got(KanteSession *, uint64_t id, uint32_t status, const uint8_t *data, size_t len, const char *etag, int64_t date, int64_t came, int64_t now);
+KanteTask kante_session_next(KanteSession *, int64_t now);
+void kante_task_free(KanteTask);
