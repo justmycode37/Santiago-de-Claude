@@ -236,6 +236,37 @@ nonisolated struct StationProgressTests {
         #expect(bad.isEmpty, "beside the floors: \(bad.joined(separator: "; "))")
     }
 
+    /// On stairs the level is the next one that they lead to, once: never one they only pass, and never to and fro between the two. The place is theirs all the way.
+    @Test(arguments: ["zurich", "luzern", "lausanne", "basel", "bern"])
+    func aFlightChangesTheLevelOnce(_ key: String) throws {
+        let m = try LevelTests.model(key).0, stops = m.stops.filter { $0.mode == "train" && !$0.ref.isEmpty }, ids = Set(m.levels.map(\.id))
+        var seen: Set<[Double]> = []
+        for a in stops { for b in stops where a.id != b.id && seen.count < 4 {
+            guard let r = StationRouter.route(m, from: .stop(.init(uic: a.uic, ref: a.ref, at: a.xy)), to: .stop(.init(uic: b.uic, ref: b.ref, at: b.xy)), prefs: Self.day), !r.incomplete else { continue }
+            func once(_ v: [Double]) -> [Double] { v.reduce(into: []) { if $0.last != $1 { $0.append($1) } } }
+            let levels = once(r.points.map(\.level).filter(ids.contains))
+            guard levels.count > 1, seen.insert(levels).inserted else { continue }
+            let c = m.toCoordinate(r.points[0].xy), from = Station3DPoint.coordinate(latitude: c.latitude, longitude: c.longitude, level: r.points[0].level), to = Station3DPoint.platform(uic: b.uic, ref: b.ref)
+            var s = StationProgress(), floors: [Double] = [], away = 0.0, now = 0.0
+            for (p, q) in zip(r.points, r.points.dropFirst()) {
+                let n = max(1, Int(hypot(hypot(p.x - q.x, p.y - q.y), m.z(p.level) - m.z(q.level)) / 0.4))
+                for k in 0..<n {
+                    let t = Double(k) / Double(n), at = Station3D.XYL(p.x + t * (q.x - p.x), p.y + t * (q.y - p.y), p.level + t * (q.level - p.level)), z = m.z(p.level) + t * (m.z(q.level) - m.z(p.level)), l = m.levels.floor(of: at.level)
+                    var a = Self.look(m, at, from, to, accuracy: 30, now: now)
+                    a.level = r.points[0].level
+                    a.reading = .init(estimate: .init(x: at.x, y: at.y, li: 0, level: l, levelProb: 0.6, levelProbs: [l: 0.6], sigma: 3, confident: true), height: z, steps: Int(now * 1.9), hasPressure: true, guesses: [SIMD4(at.x, at.y, z, 1)])
+                    _ = s.look(a, in: m)
+                    if let f = s.floor { floors.append(f) }
+                    if let l = s.last { away = max(away, hypot(l.point.x - at.x, l.point.y - at.y)) }
+                    now += 0.33
+                }
+            }
+            #expect(once(floors) == levels, "\(a.ref)-\(b.ref)")
+            #expect(away < 5, "\(a.ref)-\(b.ref): the dot is \(away) m from them")
+        } }
+        #expect(!seen.isEmpty)
+    }
+
     // MARK: Without the sensors, and other cases
 
     private static func look(_ m: Station3D.Model, _ p: Station3D.XYL, _ from: Station3DPoint, _ to: Station3DPoint, accuracy: Double, level: Double = 0, now: Double) -> StationProgress.Look {

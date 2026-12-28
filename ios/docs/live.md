@@ -33,9 +33,10 @@ While they walk at a station with a model and the app is in front, `TrackingStor
 
 - **On the way**: as long as a quarter of the guesses lie by the way that is shown, they are on it; they move along it by at most 4 m/s, so nothing jumps. The way is not worked out again.
 - **On stairs, ramps and in lifts** the height the phone has gone (`CMAltimeter`) says which and how far up, better than steps do. The filter is told (`IndoorSession.climbs`), or it goes on beside somebody else's stairs.
-- **The level** changes at two fifths of the height between two floors, with stairs near. Heights in the models are not exact to the metre: after four level seconds of walking the floor's own height is taken.
+- **The level** changes at two fifths of the height to the next floor the stairs lead to (one they only pass is none), and back only for who turns round and is seven tenths of the way up again. Heights in the models are not exact to the metre: after four level seconds of walking the floor's own height is taken.
 - **Off the way** (1.2 s, by GPS alone 3 s, on stairs the way does not take at once) the way is worked out anew from where they are. Behind them stays where they went: the old way as far as they were on it, and from there on
   the graph to where they are, each point with its floor (`TripFollower.stationWay`). The way on gives the steps, the metres and the time; the street after the exit stays.
+- **The blue dot** stands where they are on the graph, and the camera with it, not at the fix (`MapModel.stands(inside:)`); 3 s after the station last knew, the fixes count again.
 - **Near the end** (12 m) nothing is worked out again.
 
 Whoever walks past stairs is seen to have done so only some ten metres later: no better is their place known. Without motion or the barometer a fix alone does it, on the street only and at 12 m or better.
@@ -244,7 +245,7 @@ steep starts (8 % and more over 30 m).
 - The screen may go off on a long ride and until five minutes before the start; on the web it stays on, from half an hour before, as nothing goes on there without it.
 - Without a position "get off" comes two minutes before the arrival; on the web five.
 - After the app was ended on the way the journey is offered again; on the web the tab has to stay open.
-- The blue dot stays where GPS has it (`Map/WhereYouAre`); the web puts it on the way.
+- The blue dot stays where GPS has it (`Map/WhereYouAre`), but inside a station with a model; the web puts it on the way.
 - "Walk uphill", "Walk downhill" (below) is said in the app only, not on the lock screen, and not where the map started in 2D: there is no land then.
 - Without motion permission a walk has the level its way has there: GPS alone does not tell a passage from the platform over it.
 

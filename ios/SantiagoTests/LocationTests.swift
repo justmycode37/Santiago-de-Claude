@@ -149,6 +149,25 @@ final class LocationTests: XCTestCase {
         XCTAssertNotNil(l.goodFix)
     }
 
+    func testInAStationTheDotStandsOnItsWays() throws {
+        let name = "location-inside-tests", defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let map = MapModel(defaults: defaults), platform = CLLocationCoordinate2D(latitude: bern.latitude + 0.0004, longitude: bern.longitude)
+        map.located(bern, accuracy: 40)
+        map.stands(inside: platform, accuracy: 5)
+        XCTAssertEqual(map.here?.at.latitude, platform.latitude)
+        XCTAssertEqual(map.here?.accuracy, 5)
+        let later = CLLocationCoordinate2D(latitude: bern.latitude - 0.0003, longitude: bern.longitude)
+        map.located(later, accuracy: 50)
+        XCTAssertEqual(map.here?.at.latitude, platform.latitude, "a fix through the roof takes it nowhere")
+        map.stands(inside: nil)
+        XCTAssertEqual(map.here?.at.latitude, later.latitude, "and the last one counts again when the station says nothing any more")
+        XCTAssertEqual(map.here?.accuracy, 50)
+        map.stands(inside: platform)
+        map.forgetPlace()
+        XCTAssertNil(map.here)
+    }
+
     func testTheMapForgetsItToo() throws {
         let name = "location-tests", defaults = try XCTUnwrap(UserDefaults(suiteName: name))
         defer { defaults.removePersistentDomain(forName: name) }

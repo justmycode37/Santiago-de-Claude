@@ -55,8 +55,8 @@ nonisolated struct StationProgress: Sendable {
         static let still = 3.0, speed = 4.0
         /// So near its end (m) a way is not worked out again.
         static let end = 12.0
-        /// So much of the height to the next level is gone when one is on it.
-        static let share = 0.4
+        /// So much of the height to the next level is gone when one is on it; and so much of it to be on the last one again, for who turns round on the stairs.
+        static let share = 0.4, back = 0.7
         /// What the air pressure may drift by itself, m/s; faster than this (m/s) no stairs and no lift go.
         static let drift = 0.03, jump = 2.5
         /// So far (m) from every floor's height they are between two of them; stairs and lifts have to begin this near (m) to where they were.
@@ -153,6 +153,8 @@ nonisolated struct StationProgress: Sendable {
     private var isOn = false, offSince: Double?, lookedAt: Double?, seenAt: Double?
     /// Metres above the model's street of a height of 0, the last height, and the level that is about to be theirs.
     private var zero: Double?, heard: (height: Double, at: Double)?, coming: (level: Double, since: Double)?, other: (level: Double, since: Double)?
+    /// The level they came from, while they are still on the stairs between.
+    private var left: Double?
     /// The steps they had made when they last came further along.
     private var stepsThen: Int?
     private var steps: Int?, steppedAt: Double?, heldAt: (height: Double?, at: Double)?
@@ -211,16 +213,25 @@ nonisolated struct StationProgress: Sendable {
             return
         }
         let ids = m.levels.map(\.id).sorted()
+        if let l = floor, abs(z - m.z(l)) < T.between { left = nil }
         for _ in ids {
-            guard let l = floor, let i = ids.firstIndex(of: l), case let d = z - m.z(l), d != 0, ids.indices.contains(i + (d > 0 ? 1 : -1)), case let n = ids[i + (d > 0 ? 1 : -1)],
-                  abs(d) > max(0.8, T.share * abs(m.z(n) - m.z(l))) else { coming = nil; break }
-            if coming?.level != n { coming = (n, a.now) }
-            let near = (0..<g.E).contains { e in
-                guard g.ok[e], !closed[e], case let p = g.nodes[g.EA[e]], case let q = g.nodes[g.EB[e]], p.level != q.level, max(p.level, q.level) > min(l, n), min(p.level, q.level) < max(l, n) else { return false }
-                return R.segDist(xy.x, xy.y, p.xy, q.xy) < max(8, off + 4)
+            guard let l = floor, let i = ids.firstIndex(of: l), case let d = z - m.z(l), abs(d) > 0.8, ids.indices.contains(i + (d > 0 ? 1 : -1)), case let next = ids[i + (d > 0 ? 1 : -1)] else { coming = nil; break }
+            // What leads there beside them, and to which level: a long flight passes some that nobody gets off at. That they are on it counts before all others.
+            var near = false, n: Double?, isOwn = false
+            for e in 0..<g.E where g.ok[e] && !closed[e] && !isOwn {
+                let p = g.nodes[g.EA[e]], q = g.nodes[g.EB[e]]
+                guard p.level != q.level, max(p.level, q.level) > min(l, next), min(p.level, q.level) < max(l, next), R.segDist(xy.x, xy.y, p.xy, q.xy) < max(8, off + 4) else { continue }
+                near = true
+                let end = d > 0 ? max(p.level, q.level) : min(p.level, q.level)
+                guard ids.contains(end) else { continue }
+                isOwn = last?.edge == e
+                if isOwn || n.map({ abs(end - l) < abs($0 - l) }) ?? true { n = end }
             }
-            guard near || a.now - coming!.since > 4 && a.reading?.estimate.level == n else { break }
-            floor = n
+            let to = n ?? next
+            guard abs(d) > max(0.8, (to == left ? T.back : T.share) * abs(m.z(to) - m.z(l))) else { coming = nil; break }
+            if coming?.level != to { coming = (to, a.now) }
+            guard near || a.now - coming!.since > 4 && a.reading?.estimate.level == to else { break }
+            (left, floor) = (l, to)
         }
         // (the journey had them on another level than they are: the filter finds that out by the way they walk)
         guard let e = a.reading?.estimate, e.level != floor, e.levelProb > 0.9, e.sigma < 10, coming == nil else { other = nil; return }

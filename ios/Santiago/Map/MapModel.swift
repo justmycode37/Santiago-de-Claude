@@ -252,6 +252,9 @@ final class MapModel {
     var facing: Double? { didSet { if facing != oldValue { host?.travellerChanged() } } }
     /// Where the traveller is, and to how many metres (nil: not known).
     private(set) var here: (at: CLLocationCoordinate2D, accuracy: Double?)?
+    /// While a station's own ways say where they are: what the last fix said. (`here` is the place on the ways then.)
+    @ObservationIgnored private var outside: (at: CLLocationCoordinate2D, accuracy: Double?)?
+    @ObservationIgnored private var isInside = false
 
     /// Whether the traveller's dot is on the map (the app may use the location).
     var showsUser = false
@@ -449,7 +452,7 @@ final class MapModel {
     /// A fix: the first one in Switzerland opens the map there, and the last is kept for the next start (to about 10 m).
     /// - Parameter speed: metres a second; nil: not known
     func located(_ c: CLLocationCoordinate2D, accuracy: Double? = nil, speed: Double? = nil) {
-        here = (c, accuracy)
+        if isInside { outside = (c, accuracy) } else { here = (c, accuracy) }
         host?.travellerChanged()
         guard Self.switzerland.contains(c) else { return }
         if !viewChosen {
@@ -466,11 +469,22 @@ final class MapModel {
         }
     }
 
+    /// They walk through a station whose ways are known: they are here on them, whatever the fixes say below its roof. nil: the fixes count again.
+    func stands(inside c: CLLocationCoordinate2D?, accuracy: Double? = nil) {
+        guard c != nil || isInside else { return }
+        if !isInside { outside = here }
+        isInside = c != nil
+        let next = c.map { (at: $0, accuracy: accuracy) } ?? outside
+        guard next?.at.latitude != here?.at.latitude || next?.at.longitude != here?.at.longitude || next?.accuracy != here?.accuracy else { return }
+        here = next
+        host?.travellerChanged()
+    }
+
     /// The app may not know where the traveller is any more: nor does the map, now and at the next start.
     func forgetPlace() {
         keeper.forgetPlace()
         if follow != .none { follow = .none }
-        (here, facing) = (nil, nil)
+        (here, outside, facing, isInside) = (nil, nil, nil, false)
         savedAt = .distantPast
         defaults.removeObject(forKey: Self.placeKey)
         start = Self.bern

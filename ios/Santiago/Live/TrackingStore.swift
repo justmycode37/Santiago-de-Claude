@@ -237,7 +237,7 @@ final class TrackingStore {
         (app.journeys.followedID, app.journeys.followedTrip) = (id, own)
         (drawnVersion, nextPoll, tripAt, askedAt, unknown) = (nil, nil, 0, -.infinity, [])
         round += 1
-        (walkingAt, stationLevel) = (nil, nil)
+        (walkingAt, stationPlace) = (nil, nil)
         for name in ["indoor", "trips", "walk", "walks", "stations", "look", "offer"] { tasks.cancel(name) }
         dropLateWays()
         ride.replanned()
@@ -392,7 +392,7 @@ final class TrackingStore {
         (journeyID, trip, guidance, place, offer, question, stale) = (nil, nil, nil, nil, nil, nil, nil)
         (share, isByPosition, isArrived, isReplanning, wantsReplan) = (0, false, false, false, false)
         (currentStep, mapProgress, mapWays, mapFromTraveller) = (nil, nil, [:], [])
-        (walkingAt, stationLevel) = (nil, nil)
+        (walkingAt, stationPlace) = (nil, nil)
         (riding, firstUnboarded, anotherWayBy, network) = ([], 0, nil, NetworkWatch())
         forgetFocus()
         (app.journeys.followedID, app.journeys.followedTrip) = (nil, nil)
@@ -685,7 +685,7 @@ final class TrackingStore {
     private func followStation(_ f: TripFollower) {
         let step = f.track.flatMap { !isHidden && !$0.arrived && $0.missed == nil && f.trip.steps[$0.i].isFoot ? $0.i : nil }
         guard step != walkingAt else { return }
-        (walkingAt, stationLevel) = (step, nil)
+        (walkingAt, stationPlace) = (step, nil)
         tasks.cancel("indoor")
         guard let i = step, let key = JourneyStations(f.trip, destination: f.destination).ends(ofWalk: i)?.key else { return }
         run("indoor") { [weak self] isMine in
@@ -705,17 +705,17 @@ final class TrackingStore {
     /// One look; nil: it is not for the station to say now.
     private func lookInside(_ progress: StationProgress, _ i: Int, _ model: Station3D.Model, _ isMine: () -> Bool) async -> StationProgress? {
         guard let f = follower, let t = f.activeTrack(now: now), t.i == i, !t.arrived, t.missed == nil, let fix = f.taken, let position = f.position, fix.speed ?? 0 < Self.rides,
-              let ends = JourneyStations(f.trip, destination: f.destination).ends(ofWalk: i), ends.key == model.key else { return nil }
+              let ends = JourneyStations(f.trip, destination: f.destination).ends(ofWalk: i), ends.key == model.key else { stationIsOld(); return nil }
         let st = f.trip.steps[i], inM = (t.kmIn - f.walkedKm(i) - st.stationFromKm) * 1000
         // (on the street to the station, or to a place outside it)
-        guard let parts = st.parts, st.walks.count <= 1, inM > -Self.nearEnd, st.isStations || ends.to.ref != nil else { stationLevel = nil; return nil }
+        guard let parts = st.parts, st.walks.count <= 1, inM > -Self.nearEnd, st.isStations || ends.to.ref != nil else { stationPlace = nil; return nil }
         let cum = LiveGeo.cumKm(parts.coordinates), n = LiveGeo.segAt(cum, max(0, t.kmIn - f.walkedKm(i))), level = (parts.levels.indices.contains(n) ? parts.levels[n] : nil) ?? 0
         var to = ends.to, exitM = Double.infinity
         if let exit = st.stationExit {
             let c = exit.from.pos.coordinate
             to = .coordinate(latitude: c.latitude, longitude: c.longitude, level: 0)
             exitM = (cum.last ?? 0) * 1000 - LiveGeo.lengthKm(Polyline.decode(exit.geometry)) * 1000
-            guard inM + st.stationFromKm * 1000 < exitM - Self.nearEnd else { stationLevel = nil; return nil }
+            guard inM + st.stationFromKm * 1000 < exitM - Self.nearEnd else { stationPlace = nil; return nil }
         }
         var reading = await IndoorNavigator.shared.session?.reading(for: model.key, now: ProcessInfo.processInfo.systemUptime)
         #if DEBUG
@@ -729,27 +729,30 @@ final class TrackingStore {
         if let p = next.stairs { await IndoorNavigator.shared.session?.climbs(at: p, now: ProcessInfo.processInfo.systemUptime) }
         // (another walk, or none, by now)
         guard isMine(), walkingAt == i, follower?.version == f.version, follower?.track?.i == i else { return nil }
+        if news != nil, let floor = next.floor, let p = next.last?.point.xy { stationPlace = .init(level: floor, coordinate: model.toCoordinate(p), accuracy: reading?.estimate.sigma, at: now) }
         switch news {
         case .on(let m):
-            stationLevel = next.floor
             guard next.length - m > Self.nearEnd else { break }
             let was = follower!.track!.kmIn
             follower!.stationAlong(m, step: i, now: now)
             if abs(follower!.track!.kmIn - was) > 0.0005 { update() }
         case .way(let way):
-            stationLevel = next.floor
             follower!.stationWay(way, step: i, now: now)
             watch?.took(i, in: follower!.trip)
             // (who walks against the way has a new one every few steps: that is felt once)
             if now - (ownWayAt ?? -.infinity) > 30 { feel.rerouted() }
             ownWayAt = now
             update(isNews: true)
-        case nil: if !follower!.isStationMatched(i, now: now) { stationLevel = nil }
+        case nil: stationIsOld()
         }
         return next
     }
-    /// The level of the station's model they are on by that; nil: it does not say.
-    @ObservationIgnored private(set) var stationLevel: Double?
+    /// Where they are at the station by that: the level of its model, the place on its ways, and to how many metres (nil: not known).
+    private struct StationPlace { var level: Double, coordinate: CLLocationCoordinate2D, accuracy: Double?, at: Double }
+    /// nil: it does not say. The dot on the map stands where the way begins, not where a fix through the roof has them.
+    @ObservationIgnored private var stationPlace: StationPlace? { didSet { app.map.stands(inside: stationPlace?.coordinate, accuracy: stationPlace?.accuracy) } }
+    var stationLevel: Double? { stationPlace?.level }
+    private func stationIsOld() { if let p = stationPlace, now - p.at >= TripFollower.stationHoldS { stationPlace = nil } }
     /// When they last went another way than the one shown.
     @ObservationIgnored private var ownWayAt: Double?
     /// The walk that is looked at so.
