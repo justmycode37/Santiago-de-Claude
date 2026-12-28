@@ -16,7 +16,7 @@ class JourneyPlanningTest {
     private val request = PlanRequest.getDefaultInstance()
     private val direct = trip("direct", ride("A", 20, 900))
     private val cancelled = trip("cancelled", ride("B", 100, 500) { setCancelled(true) })
-    private val missed = trip("missed", ride("C", 10, 400), walk(400, 120), ride("D", 480, 520),
+    private val missed = trip("missed", ride("C", 10, 400), walk(400, 180), ride("D", 480, 520),
         alert = AlertKind.ALERT_KIND_MISSED_CONNECTION)
     private val shortWalk = trip("shortWalk", walk(0, 840, WalkKind.WALK_KIND_DIRECT))
     private val longWalk = trip("longWalk", walk(0, 1800, WalkKind.WALK_KIND_DIRECT))
