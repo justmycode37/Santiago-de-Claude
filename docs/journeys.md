@@ -303,7 +303,7 @@ tight it is. By the rules here; `engine/rust/crates/answer/tests/example_trips.r
   change is missed when the walk gets there after the ride leaves), and the *Extra change time*.
 
 **A trip that is open** is brought up to date with one question, `Refresh` (feature "refresh"): the app sends the rides and walks as they came with the journey (which
-trips, from which stop to which, the times, no place and nothing the phone has measured) and its `said` (none yet for one the app has put together itself, `unsaid()`: then no stay is known), and gets every trip once, as `GetTrip` answers it, and a new
+trips, from which stop to which, the times, no place and nothing the phone has measured) and its `said` (none yet for one the app has put together itself, `fill()` in `said.rs`: then no stay is known), and gets every trip once, as `GetTrip` answers it, and a new
 `said` for each journey. The walk at the start moves with its ride since the journey was planned, never later for a cancelled one; what follows a ride moves with its arrival.
 `hold()` in `said.rs` shows what is sent, and with it goes what the app knows last (`last…`, `said`): that stands for a ride that is over, a trip nobody knows any more, and one with
 only the timetable left for these stops where a delay was known. Such a trip is not in the answer, and the others get their news all the same. When an answer has nothing of a
