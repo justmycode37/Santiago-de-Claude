@@ -3,11 +3,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { hash, patch } from './patches.mjs';
+import { blank, hash, patch, setStart } from './patches.mjs';
 const ROOT = path.resolve(process.argv[2]), HERE = import.meta.dirname, WHOLE = new Set(['README.md']);
 const git = (...a) => execFileSync('git', ['-c', 'core.safecrlf=false', '-c', 'core.longpaths=true', ...a], { cwd: ROOT, maxBuffer: 1 << 28 }).toString();
 // (docs/repository.md names the commit before the move)
-const START = git('log', '-1', '--format=%h', '--abbrev=9', '--grep=^New folder layout, 1 of 4', '--skip=0').trim() && git('log', '-1', '--format=%P', '--grep=^New folder layout, 1 of 4').trim().slice(0, 9);
+const START = git('log', '-1', '--format=%h', '--abbrev=9', '--grep=^New folder layout, 1 of 4', '--skip=0').trim() && git('log', '-1', '--format=%P', '--grep=^New folder layout, 1 of 4').trim();
+setStart(START);
 const lf = (s) => s.replaceAll('\r\n', '\n'), out = {}, news = [], was0 = {};
 git('add', '-A', '-N');
 const changes = git('diff', '--no-renames', '--name-status', 'refs/layout/rules').split('\n').filter(Boolean).map((l) => l.split('\t'));
@@ -17,7 +18,7 @@ for (const [how, f] of changes) {
   if (how === 'D') throw new Error(`${f} was deleted: not something this knows`);
   const is = lf(fs.readFileSync(path.join(ROOT, f), 'utf8'));
   if (how !== 'A' && WHOLE.has(f)) was0[f] = hash(git('show', `refs/layout/rules:${f}`));
-  if (how === 'A' || WHOLE.has(f)) { fs.mkdirSync(path.join(HERE, 'new', path.dirname(f)), { recursive: true }); fs.writeFileSync(path.join(HERE, 'new', f), START ? is.replaceAll(START, '@BEFORE@') : is); news.push(f); continue; }
+  if (how === 'A' || WHOLE.has(f)) { fs.mkdirSync(path.join(HERE, 'new', path.dirname(f)), { recursive: true }); fs.writeFileSync(path.join(HERE, 'new', f), blank(is)); news.push(f); continue; }
   const was = lf(git('show', `refs/layout/rules:${f}`)), lines = was.split('\n'), now = is.split('\n');
   // hunks of whole lines: [start, end) in the old, [start, end) in the new
   const hunks = [];
@@ -37,7 +38,7 @@ for (const [how, f] of changes) {
     for (let i = 1; i < hunks.length; i++) if (hunks[i][0] < hunks[i - 1][1]) { hunks[i - 1] = [hunks[i - 1][0], Math.max(hunks[i - 1][1], hunks[i][1]), hunks[i - 1][2], Math.max(hunks[i - 1][3], hunks[i][3])]; hunks.splice(i, 1); again = true; break; }
   }
   if (!hunks.length) continue;
-  out[f] = hunks.map(([a, b, c, d]) => [text(a, b, lines), text(c, d, now)]);
+  out[f] = hunks.map(([a, b, c, d]) => [blank(text(a, b, lines)), blank(text(c, d, now))]);
   const [got, wrong] = patch(f, was, out[f]);
   if (wrong.length || got !== is) throw new Error(`${f}: the patches do not give what is there\n${wrong[0] ?? ''}`);
 }

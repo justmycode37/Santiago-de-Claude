@@ -14,7 +14,7 @@ One shared engine, and an app of its own for each platform around it.
 | `shared/fixtures/` | Files that tests of more than one app read |
 | `shared/example-trips/` | The same trips for all three apps: what the engine answered, and what each app has to show of it. [More](../shared/example-trips/README.md) |
 | `data/` | The files the apps show, made from open data. [More](../data/README.md) |
-| `tools/` | Programs that make the data, and the checks `npm test` and `npm run check` run |
+| `tools/` | Programs that make the data, and what runs the checks (`npm test`, `npm run check`); the website's tests are in `apps/web/tests/` |
 | `deploy/` | How our server gets the engine. [More](../deploy/README.md) |
 | `docs/` | Everything written about the apps; what concerns only one of them is in that app's folder |
 | `.github/` | GitHub's checks, and the publishing of the website |
@@ -61,9 +61,9 @@ It brings the last `next` before the move into your branch, moves your files too
 
 Files that git does not know (built programs, the engine's data, keys) stay in the old folders, where git goes on ignoring them. `node ../layout-script/layout/local.mjs .` moves them to the new ones, in any checkout from before.
 
-**The archive** (old experiments, research notes, the pitch film; 193 MB, read by nothing) is no longer in the tree. The last commit with it is `644b3f808`:
+**The archive** (old experiments, research notes, the pitch film; 193 MB, read by nothing) is no longer in the tree. It too is in that commit:
 
 ```sh
-git show 644b3f808:archive/README.md               # what there is
-git archive 644b3f808 archive/docs | tar -x        # takes a part of it out again
+git show @BEFORE@:archive/README.md               # what there is
+git archive @BEFORE@ archive/docs | tar -x        # takes a part of it out again
 ```

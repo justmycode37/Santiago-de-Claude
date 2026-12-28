@@ -15,17 +15,21 @@ export const PATCHES = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'u
 /** Files that are new, or written anew as a whole. */
 export const NEWS = fs.existsSync(NEW) ? fs.readdirSync(NEW, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => path.relative(NEW, path.join(e.parentPath, e.name)).replaceAll('\\', '/')) : [];
 export const newText = (f) => fs.readFileSync(path.join(NEW, f), 'utf8').replaceAll('\r\n', '\n');
+let start = '';
+/** The last commit before the move: written @START@ here (its first nine: @BEFORE@), so that the same changes fit any run. */
+export const setStart = (sha) => { start = sha; };
+export const fill = (s) => s.replaceAll('@START@', start).replaceAll('@BEFORE@', start.slice(0, 9)), blank = (s) => (start ? s.replaceAll(start, '@START@').replaceAll(start.slice(0, 9), '@BEFORE@') : s);
 const count = (s, x) => s.split(x).length - 1;
 /** Whole lines only: "\n" before and after. */
 export function patch(name, text, list = PATCHES[name] ?? []) {
   let s = '\n' + text;
   const wrong = [];
-  for (const [a, b] of list) {
+  for (const [a, b] of list.map((p) => p.map(fill))) {
     if (count(s, '\n' + a) !== 1) { wrong.push(`${name}: found ${count(s, '\n' + a)} times, not once:\n${a.slice(0, 600)}\n   instead: ${b.slice(0, 300)}`); continue; }
     s = s.replace('\n' + a, () => '\n' + b);
   }
   return [s.slice(1), wrong];
 }
-export const hash = (s) => createHash('sha256').update(s.replaceAll('\r\n', '\n')).digest('hex').slice(0, 16);
+export const hash = (s) => createHash('sha256').update(blank(s.replaceAll('\r\n', '\n'))).digest('hex').slice(0, 16);
 /** What the files written anew as a whole were before (after the rules). */
 export const WAS = fs.existsSync(path.join(HERE, 'was.json')) ? JSON.parse(fs.readFileSync(path.join(HERE, 'was.json'), 'utf8')) : {};

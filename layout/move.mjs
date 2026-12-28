@@ -6,8 +6,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { moved } from './map.mjs';
-import { ARCHIVE_AT, rewriter } from './rewrite.mjs';
-import { NEWS, PATCHES, TEXT, WAS, hash, isDoc, isGenerated, newText, patch } from './patches.mjs';
+import { rewriter } from './rewrite.mjs';
+import { NEWS, PATCHES, TEXT, WAS, fill, hash, isDoc, isGenerated, newText, patch, setStart } from './patches.mjs';
 const [target, ...opts] = process.argv.slice(2);
 if (!target) { console.error('node layout/move.mjs <checkout of next> [--no-commit] [--report file]'); process.exit(2); }
 const HERE = path.dirname(import.meta.dirname), ROOT = path.resolve(target), at = (f) => path.join(ROOT, f), noCommit = opts.includes('--no-commit'), practice = opts.includes('--practice'), report = opts.includes('--report') ? opts[opts.indexOf('--report') + 1] : '';
@@ -30,7 +30,7 @@ if (git('status', '--porcelain').trim()) throw new Error('the checkout is not cl
 const moved0 = (f) => !/^(archive|layout)\//.test(f);
 const old = list(), start = git('rev-parse', 'HEAD').trim();
 if (!old.some((f) => f.startsWith('kante/'))) throw new Error('this tree has moved already');
-if (git('diff', '--name-only', ARCHIVE_AT, start, '--', 'archive').trim()) throw new Error(`archive/ has changed since ${ARCHIVE_AT.slice(0, 9)}, the commit the pages name for it: put a newer one in rewrite.mjs and new/docs/repository.md`);
+setStart(start);
 
 // (an open branch is carried over with the script of that commit: it has to be this one)
 if (!practice && execFileSync('git', ['status', '--porcelain', '--', 'layout'], { cwd: HERE }).toString().trim() + git('rev-parse', `${start}:layout`).trim() !== execFileSync('git', ['rev-parse', 'HEAD:layout'], { cwd: HERE }).toString().trim())
@@ -63,7 +63,7 @@ if (lost.length || extra.length) throw new Error(`the moves are not the table's:
 now0 = now;
 say(`${steps.length} moves, ${plan.filter(([f, t]) => t && t !== f).length} files in a new place`);
 // (what git has to do with a file's line ends goes with the file: without it the moved files would count as changed on Windows)
-const rw = rewriter(old), attributes = fs.readFileSync(at('.gitattributes'), 'utf8');
+const rw = rewriter(old, start), attributes = fs.readFileSync(at('.gitattributes'), 'utf8');
 fs.writeFileSync(at('.gitattributes'), rw.text('.gitattributes', attributes));
 commit('New folder layout, 1 of 4: the moves alone', `Every file in its new place, nothing inside any of them changed (but the paths in .gitattributes, which says what git does with their line ends), so that git follows the history across the move (git log --follow, git blame).\nMade by layout/move.mjs from ${start.slice(0, 9)}; this commit alone does not build: the paths follow in the next one.`);
 
@@ -99,7 +99,7 @@ const handWork = (docs) => {
     if (!WAS[t] && fs.existsSync(at(t)) && !handMade.has(t)) { wrong.push(`${t} is there already: bring the two together`); continue; }
     handMade.add(t);
     if (WAS[t] && WAS[t] !== hash(fs.readFileSync(at(t), 'utf8'))) wrong.push(`${t} is written anew as a whole, but what it was has changed: bring that over`);
-    fs.mkdirSync(path.dirname(at(t)), { recursive: true }); fs.writeFileSync(at(t), newText(t).replaceAll('@BEFORE@', start.slice(0, 9))); }
+    fs.mkdirSync(path.dirname(at(t)), { recursive: true }); fs.writeFileSync(at(t), fill(newText(t))); }
   if (wrong.length && !practice) throw new Error(`${wrong.join('\n\n')}\n(look at what changed there, edit it in a practice tree, then keep.mjs)`);
 };
 handWork(false);
@@ -110,7 +110,7 @@ commit('New folder layout, 2 of 4: the paths', 'What names a file or folder of t
 // ---- 3. the archive ----
 if (old.some((f) => !moved0(f))) {
   git('rm', '-r', '-q', '--ignore-unmatch', 'archive', 'layout');
-  commit('New folder layout, 3 of 4: the archive out of the tree', `Nothing reads it. It stays in the history: git show ${ARCHIVE_AT.slice(0, 9)}:archive/README.md. The script that made this move goes with it, for the same reason: an open branch still needs it once. docs/repository.md says how to get both.`);
+  commit('New folder layout, 3 of 4: the archive out of the tree', `Nothing reads it. It stays in the history: git show ${start.slice(0, 9)}:archive/README.md. The script that made this move goes with it, for the same reason: an open branch still needs it once. docs/repository.md says how to get both.`);
 }
 // ---- 4. README and the page about the layout ----
 handWork(true);

@@ -23,7 +23,7 @@ if (spawnSync('git', ['-c', 'core.longpaths=true', 'merge', '--no-edit', before]
 
 // ---- what is to be done, file by file ----
 const list = (ref) => out('ls-tree', '-r', '-z', '--name-only', ref).split('\0').filter(Boolean);
-const rw = rewriter([...new Set([...list(before), ...list('HEAD')])]), there = new Set(list(last));
+const rw = rewriter([...new Set([...list(before), ...list('HEAD')])], before), there = new Set(list(last));
 const read = (ref, f) => { try { return git('show', `${ref}:${f}`); } catch { return null; } };
 const changes = out('diff', '--no-renames', '--name-status', '-z', before, 'HEAD', '--', ':!layout').split('\0').filter(Boolean), unknown = [], archive = [], work = [];
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'carry-'));

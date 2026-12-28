@@ -39,8 +39,12 @@
  ],
  ".gitignore": [
   [
+   "archive/livemap/measure/recordings/\n\n",
+   ""
+  ],
+  [
    "*.apk\n",
-   "*.apk\n\n# The folders from before December 2026: what git never knew there (keys, built programs, the engine's data) may still lie in them and\n# must not be committed. layout/local.mjs moves it (docs/repository.md).\n/kante/\n/ios/\n/android/\n/android-web/\n/livemap/\n"
+   "*.apk\n\n# The folders from before December 2026: what git never knew there (keys, built programs, the engine's data) may still lie in them and\n# must not be committed. layout/local.mjs moves it (docs/repository.md).\n/kante/\n/ios/\n/android/\n/android-web/\n/livemap/\n/archive/\n"
   ]
  ],
  "apps/android-web/README.md": [
@@ -839,8 +843,8 @@
  ],
  "docs/ar.md": [
   [
-   "| Vehicle outline | YOLOX-tiny with 8-bit weights (Megvii, Apache-2.0, `apps/web/src/ppocr.ts`, served from `data/models/yolox/`, 5 MB) in onnxruntime-web finds buses, trams and trains about 3× a second, from a 1080p camera, in a worker of its own (`apps/web/src/yolox-host.ts`, `apps/web/src/yolox-worker.ts`; on the page only where no worker can run it) (`?arres=max`: 4K). If it averages over 220 ms a picture on the phone (detections during which the display reader opened its models are not timed), YOLOX-nano (3.7 MB, half the time) takes over; `?ardet=nano` or `?ardet=tiny` fixes one. Tiny finds more far vehicles than nano and merges fewer side-by-side ones into one box ([ar-labels-bench.md](https://github.com/justmycode37/Santiago-de-Claude/blob/644b3f8085f3e13b8b320d97b07b563b68ccd7b4/archive/docs/ar-labels-bench.md)); both replaced COCO-SSD ([ar-reading-range.md](https://github.com/justmycode37/Santiago-de-Claude/blob/644b3f8085f3e13b8b320d97b07b563b68ccd7b4/archive/docs/ar-reading-range.md)). | Live; speed on phones not measured |\n",
-   "| Vehicle outline | YOLOX-tiny with 8-bit weights (Megvii, Apache-2.0, `apps/web/src/ppocr.ts`, served from `models/yolox/`, 5 MB) in onnxruntime-web finds buses, trams and trains about 3× a second, from a 1080p camera, in a worker of its own (`apps/web/src/yolox-host.ts`, `apps/web/src/yolox-worker.ts`; on the page only where no worker can run it) (`?arres=max`: 4K). If it averages over 220 ms a picture on the phone (detections during which the display reader opened its models are not timed), YOLOX-nano (3.7 MB, half the time) takes over; `?ardet=nano` or `?ardet=tiny` fixes one. Tiny finds more far vehicles than nano and merges fewer side-by-side ones into one box ([ar-labels-bench.md](https://github.com/justmycode37/Santiago-de-Claude/blob/644b3f8085f3e13b8b320d97b07b563b68ccd7b4/archive/docs/ar-labels-bench.md)); both replaced COCO-SSD ([ar-reading-range.md](https://github.com/justmycode37/Santiago-de-Claude/blob/644b3f8085f3e13b8b320d97b07b563b68ccd7b4/archive/docs/ar-reading-range.md)). | Live; speed on phones not measured |\n"
+   "| Vehicle outline | YOLOX-tiny with 8-bit weights (Megvii, Apache-2.0, `apps/web/src/ppocr.ts`, served from `data/models/yolox/`, 5 MB) in onnxruntime-web finds buses, trams and trains about 3× a second, from a 1080p camera, in a worker of its own (`apps/web/src/yolox-host.ts`, `apps/web/src/yolox-worker.ts`; on the page only where no worker can run it) (`?arres=max`: 4K). If it averages over 220 ms a picture on the phone (detections during which the display reader opened its models are not timed), YOLOX-nano (3.7 MB, half the time) takes over; `?ardet=nano` or `?ardet=tiny` fixes one. Tiny finds more far vehicles than nano and merges fewer side-by-side ones into one box ([ar-labels-bench.md](https://github.com/justmycode37/Santiago-de-Claude/blob/@START@/archive/docs/ar-labels-bench.md)); both replaced COCO-SSD ([ar-reading-range.md](https://github.com/justmycode37/Santiago-de-Claude/blob/@START@/archive/docs/ar-reading-range.md)). | Live; speed on phones not measured |\n",
+   "| Vehicle outline | YOLOX-tiny with 8-bit weights (Megvii, Apache-2.0, `apps/web/src/ppocr.ts`, served from `models/yolox/`, 5 MB) in onnxruntime-web finds buses, trams and trains about 3× a second, from a 1080p camera, in a worker of its own (`apps/web/src/yolox-host.ts`, `apps/web/src/yolox-worker.ts`; on the page only where no worker can run it) (`?arres=max`: 4K). If it averages over 220 ms a picture on the phone (detections during which the display reader opened its models are not timed), YOLOX-nano (3.7 MB, half the time) takes over; `?ardet=nano` or `?ardet=tiny` fixes one. Tiny finds more far vehicles than nano and merges fewer side-by-side ones into one box ([ar-labels-bench.md](https://github.com/justmycode37/Santiago-de-Claude/blob/@START@/archive/docs/ar-labels-bench.md)); both replaced COCO-SSD ([ar-reading-range.md](https://github.com/justmycode37/Santiago-de-Claude/blob/@START@/archive/docs/ar-reading-range.md)). | Live; speed on phones not measured |\n"
   ]
  ],
  "docs/development.md": [
@@ -879,6 +883,14 @@
   [
    "(`data/stations3d/layouts-<hash>/<uic>.json`, `i18n-<hash>/<lang>.json`): the modules know these names through esbuild's\n",
    "(`stations3d/layouts-<hash>/<uic>.json`, `i18n-<hash>/<lang>.json`): the modules know these names through esbuild's\n"
+  ],
+  [
+   "- `tools/*.mts` are the data builders and the tests. Node runs them as\n",
+   "- `tools/*.mts` are the data builders, `apps/web/tests/` the tests. Node runs them as\n"
+  ],
+  [
+   "- `npm run check` checks all of it: the app, the other pages, `tools/` and `tools/`, and the copies of the shared data.\n",
+   "- `npm run check` checks all of it: the types of the app, the other pages, their build, the tests and `tools/`, the copies of the shared data, and that every file is in a place\n  [repository.md](repository.md) names.\n"
   ]
  ],
  "docs/stop-positions.md": [
@@ -1069,6 +1081,12 @@
   [
    "    if not os.path.isfile(os.path.join(ROOT, \"apps/web/index.html\")):\n        sys.exit(\"dist/ is not built yet: run `npm install` and `npm run build` first\")\n",
    "    if not os.path.isfile(os.path.join(ROOT, \"index.html\")):\n        sys.exit(\"apps/web/dist/ is not built yet: run `npm install` and `npm run build` first\")\n"
+  ]
+ ],
+ "tools/station3d_data/README.md": [
+  [
+   "`tools/enrich/`). The sector, span, board and furniture files are copies of\n",
+   "`scripts/enrich/`). The sector, span, board and furniture files are copies of\n"
   ]
  ],
  "tools/station3d_solid.py": [

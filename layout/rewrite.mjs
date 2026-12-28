@@ -1,15 +1,16 @@
 // Changes the paths written in files: only those that name something the old tree really had. What a path means depends on
 // where it is written (`means()`): in an app's code "ski/areas.json" is an address on the website, in tools/ it is a folder here.
 import path from 'node:path';
-import { DATA, SPLIT, moved } from './map.mjs';
+import { DATA, SPLIT, moved as goes } from './map.mjs';
 const P = path.posix;
 const DATA_TOPS = new Set([...DATA, 'icons', 'demo', 'preview', 'profile-website']);
 const CODE_TOPS = new Set(['src', 'scripts', 'tools', 'kante', 'ios', 'android', 'android-web', 'livemap', 'deploy', 'docs', 'archive', '.github']);
-/** The commit the pages name for the archive (move.mjs looks whether it still is the right one). */
-export const ARCHIVE_AT = '644b3f8085f3e13b8b320d97b07b563b68ccd7b4';
-const ARCHIVE = `https://github.com/justmycode37/Santiago-de-Claude/blob/${ARCHIVE_AT}/`;
 
-export function rewriter(files, archiveUrl = ARCHIVE) {
+/** `start`: the last commit before the move, in which the archive still is. */
+export function rewriter(files, start) {
+  const archiveUrl = `https://github.com/justmycode37/Santiago-de-Claude/blob/${start}/`;
+  // (a branch may have files the table does not know: they stay where they are)
+  const moved = (f) => { try { return goes(f); } catch { return f; } };
   const all = [...files].sort(), set = new Set(all), dirs = new Set();
   for (const f of all) for (let d = P.dirname(f); d !== '.'; d = P.dirname(d)) dirs.add(d + '/');
   const top = new Set(all.filter((f) => !f.includes('/')));
@@ -89,6 +90,8 @@ export function rewriter(files, archiveUrl = ARCHIVE) {
       }
       return all_;
     });
+    // Windows: android\tools\Build-LocalApk.ps1, Set-Location android
+    if (/\.(ps1|md)$/.test(file)) body = body.replace(/(?<![\w\\\/.])(android-web|android|ios)(\\(?=[A-Za-z]))|(?<=\bSet-Location )(android-web|android|ios)(?=\s)/g, (all_, a, _, b) => { note(all_, `apps\\${a ?? b}`); return `apps\\${all_}`; });
     // npm ci --prefix android, working-directory: android, cd ios
     body = body.replace(/((?:--prefix|working-directory:|\bcd) )(android-web|android|ios|kante\/proto|kante)(?=[\s`;&)]|$)/gm, (all_, head, d) => { const now = where(d + '/').replace(/\/$/, ''); note(d, now); return head + now; });
     return body.replace(TOKEN, (whole, dots, rest, at) => {

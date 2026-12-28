@@ -9,7 +9,9 @@ const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8'), wrong: 
 const isThere = new Set(files.flatMap((f) => f.split('/').map((_, i, all) => all.slice(0, i + 1).join('/'))));
 
 // 1. Nothing at the top, nor right under apps/, data/ and shared/, that the page does not name.
-const told = new Set([...read(PAGE).matchAll(/`([\w./-]+?)\/?`/g)].flatMap((m) => [m[1], m[1].split('/')[0]]));
+// (what the first column of its tables names, and the line about the top; the rest of the page speaks of old places too)
+const page = read(PAGE).split(/\r?\n/), names = [...page.filter((l) => l.startsWith('| `')).map((l) => l.split('|')[1]), ...page.filter((l) => l.startsWith('At the top are only'))].join(' ');
+const told = new Set([...names.matchAll(/`([\w./-]+?)\/?`/g)].flatMap((m) => [m[1], m[1].split('/')[0]]));
 for (const f of isThere) {
   const parts = f.split('/');
   if ((parts.length === 1 || (parts.length === 2 && /^(apps|data|shared)$/.test(parts[0]))) && !told.has(f) && parts.at(-1) !== 'README.md')

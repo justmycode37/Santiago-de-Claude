@@ -17,7 +17,7 @@ Run from the top of the repository. Raw downloads go to `data/raw/`, which git i
   ```bash
   node tools/build-line-colors.mts
   ```
-- **Places & amenities (`data/map-places/`)** from `data/` (see [docs/places-data.md](../docs/places-data.md)):
+- **Places & amenities (`data/map-places/`)** from `data/places/` (see [docs/places-data.md](../docs/places-data.md)):
   ```bash
   node tools/build-map-places.mts
   ```
