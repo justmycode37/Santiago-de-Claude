@@ -170,6 +170,14 @@ final class MapHost: NSObject {
     /// The part of the map nothing covers. (The camera may be on its way there still, or, while nobody sends it anywhere, look at the middle of what
     /// was free before: MapLibre's content inset is that of the camera.)
     var freeRect: CGRect { view.bounds.inset(by: model.insets) }
+    /// What the camera keeps clear of: the sheet, and for one that looks ahead so much at the top that what it follows stands lower than the middle.
+    private var edges: UIEdgeInsets {
+        var i = model.insets
+        i.top += max(0, view.bounds.height - i.top - i.bottom) * max(0, 2 * low - 1)
+        return i
+    }
+    /// How far down the free part that stands which the camera goes along with, 0…1.
+    private var low = 0.5
     /// The camera looks at the middle of the free part.
     private var isInMiddle: Bool { map.contentInset == model.insets }
     /// What lies there.
@@ -224,7 +232,8 @@ final class MapHost: NSObject {
         } else if let move, move.end > now + 0.05 {
             perform(move.make, duration: move.curve == .linear ? move.end - now : Self.withSheet, curve: move.curve, over: move.over)
         } else if along != nil {
-            dolly?.set(insets: model.insets.vector, takes: Self.withSheet)
+            dolly?.set(insets: edges.vector, takes: Self.withSheet)
+            if rests { startDriver() }
         } else if let last = lastFit, last.until > now {
             perform(last.make, duration: Self.withSheet, curve: .smooth)
         } else if model.isFollowing { // (somebody who stands: they stay in the middle)
@@ -346,7 +355,7 @@ final class MapHost: NSObject {
     private func place(_ c: Camera, over: CLLocationCoordinate2D? = nil) {
         if c.pitch > 0 { world?.fly(to: over ?? c.center, takes: 0, evenly: over != nil) }
         stopDolly()
-        if !isInMiddle { map.contentInset = model.insets }
+        if map.contentInset != edges { map.contentInset = edges }
         further = away(c)
         needs = further
         send(Camera(center: c.center, zoom: c.zoom - further, heading: c.heading, pitch: c.pitch))
@@ -410,9 +419,9 @@ final class MapHost: NSObject {
         needs = out
         if flying {
             stopDolly()
-            if !isInMiddle { // (what is seen now stays, looked at from the new middle)
-                let from = Camera(center: middle, zoom: map.zoomLevel, heading: map.direction, pitch: map.camera.pitch)
-                map.contentInset = model.insets
+            if map.contentInset != edges { // (what is seen now stays, looked at from the new middle)
+                let free = view.bounds.inset(by: edges), from = Camera(center: view.coordinate(at: CGPoint(x: free.midX, y: free.midY)), zoom: map.zoomLevel, heading: map.direction, pitch: map.camera.pitch)
+                map.contentInset = edges
                 send(from)
             }
             further = out
@@ -466,8 +475,14 @@ final class MapHost: NSObject {
         driver = nil
     }
 
+    /// Who steers the camera has looked again (four times a second): one that rested goes on, should there be something to show. (Without a window no frame asks where the camera is.)
+    func looksAgain() { if view.window == nil { sitAlong() } else if rests { driven() } }
+    /// It goes along with somebody who stands: no frame is asked for.
+    private var rests: Bool { driver?.isPaused == true && along?.steer != nil && model.isSeen }
+
     private func driven() {
         let now = CACurrentMediaTime()
+        if driver?.isPaused == true { driver?.isPaused = false }
         // The fingers have the map, or a flight has it: it goes on from where they leave it.
         if isHeld || (move?.flies == true && move!.end > now) {
             if isHeld, along != nil, !along!.isTheirs { (along!.isTheirs, along!.before) = (true, sent?.shot.zoom ?? frame.zoom) }
@@ -477,29 +492,39 @@ final class MapHost: NSObject {
             if along == nil { stopDolly() } else { pace() }
             return
         }
+        var isStill = false
         if let a = along {
             if dolly == nil {
                 if a.isTheirs {
                     // (only tilted while it was out of the way of a mountain: it is to be as near as before once that is past)
                     if needs < 0.05 || abs(map.zoomLevel - (a.before ?? .infinity)) > 0.05 { (along!.zoom, further, needs) = (map.zoomLevel, 0, 0) }
                     along!.pitch = map.camera.pitch
+                    a.chosen?(along!.zoom, along!.pitch, true)
                 }
                 along!.isTheirs = false
+                yields = MapYield()
                 var d = MapDolly(seen, insets: map.contentInset.vector, lift: further, at: now)
                 d.isCalm = UIAccessibility.isReduceMotionEnabled || a.waits
                 d.goAlong(zoom: along!.zoom, heading: a.heading, pitch: along!.pitch, takes: Self.over)
-                d.set(insets: model.insets.vector, takes: Self.over)
+                d.set(insets: edges.vector, takes: Self.over)
                 dolly = d
             }
             // (seen again it is there at once, though it may take a moment until somebody knows where that is)
-            let at = a.place()
+            let steer = a.steer?(), at = a.steer == nil ? a.place() : steer?.shot.center
+            if let s = steer {
+                (along!.zoom, along!.heading, along!.pitch, along!.isVehicle) = (s.shot.zoom, s.shot.heading, s.shot.pitch, s.isVehicle)
+                dolly!.lie(zoom: s.shot.zoom, heading: s.shot.heading, pitch: s.shot.pitch)
+                if !s.isVehicle { stands = stand(s, now) }
+                isStill = s.isStill
+            }
             dolly!.isCalm = UIAccessibility.isReduceMotionEnabled || a.waits
             dolly!.move(to: now, place: at)
             world?.goAlong(with: stands)
             // (seen again: not before somebody has said how high it stands now, `stood`; on the land the world knows that with the next frame)
-            if !a.isBack || stands == .land { keepOut(now, at: at ?? dolly!.shot.center, atOnce: a.isBack) }
+            let isKnown = stands == .land || !along!.isVehicle
+            if !a.isBack || isKnown { keepOut(now, at: at ?? dolly!.shot.center, atOnce: a.isBack) }
             if at != nil {
-                if stands == .land, !a.waits { along!.isBack = false }
+                if isKnown, !a.waits { along!.isBack = false }
                 along!.waits = false
             }
         } else {
@@ -509,6 +534,7 @@ final class MapHost: NSObject {
         guard let d = dolly else { return }
         lay(d)
         pace()
+        if isStill, d.isThere, level.isStill, let a = along, !a.waits, !a.isBack { driver?.isPaused = true }
         if along == nil, d.isThere {
             if move?.curve == .smooth { move = nil }
             stopDolly()
@@ -521,6 +547,7 @@ final class MapHost: NSObject {
     private var further = 0.0, liftedAt = 0.0
     /// …and how much it is on its way to: how the map lies goes by this, or a touch in the first second would lay it down.
     private var needs = 0.0
+    private var yields = MapYield()
     /// Seconds it takes to go out of the way, or to come back.
     private static let goesBack = 1.5
     /// As near as was chosen, whatever stands in the way now: what is compared with a zoom somebody chose, or decides how the map lies, asks for this. `frame.zoom` is what is seen, for all that is drawn.
@@ -531,7 +558,7 @@ final class MapHost: NSObject {
     private func keepOut(_ now: Double, at: CLLocationCoordinate2D, atOnce: Bool) {
         guard let world, let a = along, atOnce || now - liftedAt > 0.1 else { return }
         liftedAt = now
-        needs = a.pitch > 0 ? world.away(from: Camera(center: at, zoom: a.zoom, heading: a.heading, pitch: a.pitch), pace: dolly!.pace) : 0
+        needs = yields.needs(a.pitch > 0 ? world.away(from: Camera(center: at, zoom: a.zoom, heading: a.heading, pitch: a.pitch), pace: dolly!.pace) : 0, at: now, atOnce: atOnce)
         dolly!.set(lift: needs, takes: atOnce ? 0 : Self.goesBack)
     }
 
@@ -557,20 +584,41 @@ final class MapHost: NSObject {
         var isBack = false
         /// Fingers zoomed or tilted the map: so it stays. And how near the map was when they came.
         var isTheirs = false, before: Double?
+        /// All of how the map lies, frame by frame, in place of `place`; and who is told what fingers or a button made of it.
+        var steer: (() -> MapSteer?)?, chosen: ((Double, Double, Bool) -> Void)?
+        var isVehicle = true
     }
-    private var along: Along? { didSet { if along == nil, oldValue != nil { world?.goAlong(with: .none) } } }
+    private var along: Along? { didSet { if along == nil, oldValue != nil { low = 0.5; world?.goAlong(with: .none) } } }
+    /// The ground under somebody whom no vehicle on the map carries.
+    private var level = GroundGlide()
+    /// How high they stand: on a ride on rails and bridges, in a station on their level, else on the land.
+    private func stand(_ s: MapSteer, _ now: Double) -> WorldLead {
+        guard s.shot.pitch > 0, let world else { return .land }
+        let at = s.shot.center, way = s.shot.heading * .pi / 180
+        if along?.waits == true { level.leap() }
+        // (in a tunnel the land is the mountain over it, and where a line crosses one the tunnel is far below: they are on what goes on from where they were. At first a line that lies on a tunnel's is in it)
+        func rails(_ m: Kante_V1_Mode, _ isUnder: Bool) -> Double? { world.stand(at: at, toward: SIMD2(sin(way), cos(way)), m, under: isUnder)?.sea }
+        guard let sea = s.mode.flatMap({ level.nearer(rails($0, true), rails($0, false)) }) ?? model.levels.height(at: at) ?? world.land(at: at) else { return .land }
+        return .at(level.height(sea, at: now))
+    }
     /// How high that stands which the camera goes along with.
     private var stands = WorldLead.land
     /// …as the layer that draws it says, in each frame: the world's plane goes with it, in the same one.
-    func stood(_ l: WorldLead) {
+    /// - Parameter isExact: by the heights of its way; else by what stands at that one place, which leaps at each end of a bridge
+    func stood(_ l: WorldLead, isExact: Bool = true) {
         guard leads else { return }
+        var l = l
+        if !isExact, case .at(let sea) = l {
+            if along!.isBack { level.leap() }
+            l = .at(level.height(sea, at: CACurrentMediaTime()))
+        }
         stands = l
         world?.goAlong(with: l)
         // (out of the way of a mountain with the next frame, and not over a second and a half)
         if along!.isBack, !along!.waits, l != .unknown { along!.isBack = false; keepOut(CACurrentMediaTime(), at: dolly!.shot.center, atOnce: true) }
     }
     /// The camera is with it now, frame by frame (no finger has the map, no flight).
-    var leads: Bool { along != nil && dolly != nil }
+    var leads: Bool { along?.isVehicle == true && dolly != nil }
     /// Seconds the camera takes over to what it goes along with.
     private static let over = 0.9
 
@@ -598,6 +646,30 @@ final class MapHost: NSObject {
         settleSoon()
     }
 
+    /// The camera goes with somebody, as `steer` has it in each frame: they stand `at` that much of the free part, from its top.
+    func goAlong(at: Double, chosen: @escaping (Double, Double, Bool) -> Void, _ steer: @escaping () -> MapSteer?) {
+        guard let s = steer() else { return }
+        endFollow(.none)
+        (move, lastFit, stands, standing) = (nil, nil, .land, nil)
+        // (on its way already, as after Recenter: it goes on as it does)
+        along = nil
+        low = at
+        level.leap()
+        let far = LiveGeo.distM(frame.center, s.shot.center) / max(frame.metresPerPoint * view.bounds.height, 1) > 3 || abs(s.shot.zoom - chosenZoom) > 4
+        if model.isSeen, view.window != nil, far { perform({ steer()?.shot ?? s.shot }, duration: 1.2, curve: .smooth, fades: true) }
+        along = Along(place: { nil }, zoom: s.shot.zoom, heading: s.shot.heading, pitch: s.shot.pitch, steer: steer, chosen: chosen, isVehicle: s.isVehicle)
+        map.anchorRotateOrZoomGesturesToCenterCoordinate = true
+        guard view.window != nil else { sitAlong(); return }
+        if var d = dolly {
+            d.isCalm = UIAccessibility.isReduceMotionEnabled
+            d.goAlong(zoom: s.shot.zoom, heading: s.shot.heading, pitch: s.shot.pitch, takes: Self.over)
+            d.set(insets: edges.vector, takes: Self.over)
+            drive(d)
+        } else { startDriver() }
+        sightChanged()
+        settleSoon()
+    }
+
     /// Nobody sees the map, or somebody does again: what goes along with something stands still meanwhile, and is where it belongs at once.
     func sightChanged() {
         updateCreditTimer()
@@ -616,6 +688,8 @@ final class MapHost: NSObject {
     var debugLands: CFTimeInterval? { move.flatMap { $0.flies ? $0.end : nil } }
     #endif
 
+    /// (without a window no frame asks where the camera is: who steers it says when)
+    func sitAlong() { if view.window == nil, let s = along?.steer?() { place(s.shot) } }
     /// (without a window nothing glides)
     private func sit(_ at: CLLocationCoordinate2D) {
         guard let a = along else { return }
@@ -624,6 +698,7 @@ final class MapHost: NSObject {
 
     /// The map lies otherwise now, or is nearer, by the buttons on it.
     private func look(as c: Camera) {
+        if let chosen = along!.chosen { chosen(c.zoom, c.pitch, false); if rests { startDriver() }; return }
         (along!.zoom, along!.heading, along!.pitch) = (c.zoom, c.heading, c.pitch)
         dolly?.goAlong(zoom: c.zoom, heading: c.heading, pitch: c.pitch, takes: Self.over)
     }
@@ -780,7 +855,7 @@ final class MapHost: NSObject {
     /// The map is at rest, but not as it should lie there (it went on zooming after the fingers).
     private func lieDown() {
         if chosenZoom >= MapTilt.full { tilt.from = MapTilt.full }
-        guard model.in3D, !isHeld, move == nil, dolly == nil, let to = tilt.right(from: frame.pitch, at: chosenZoom, most: map.maximumPitch) else { return }
+        guard model.in3D, !isHeld, move == nil, dolly == nil, along?.steer == nil, let to = tilt.right(from: frame.pitch, at: chosenZoom, most: map.maximumPitch) else { return }
         let now = frame, at = middle, zoom = chosenZoom
         perform({ Camera(center: at, zoom: zoom, heading: now.heading, pitch: to) }, duration: 0.45, curve: .smooth, over: standing)
     }
@@ -1029,6 +1104,11 @@ final class MapHost: NSObject {
 
     @objc func shortOfMemory() {
         spare = []
+        // (in the background, kept going by a followed trip, the app is the first that iOS ends: whatever is in front of the map)
+        if model.isBehind, world != nil {
+            leaves3D()
+            if !model.isAway { return }
+        }
         guard isReady, model.isAway else { return }
         wasShort = true
         if !model.wasLookedAt { letGo() }
@@ -1052,9 +1132,35 @@ final class MapHost: NSObject {
             hideOrShow()
             world?.asleep(true)
         }
+        if model.goesOnUnseen(), world != nil {
+            let wait = keeps3D
+            leaving?.cancel()
+            leaving = Task { [weak self] in
+                while true {
+                    let began = CACurrentMediaTime()
+                    guard (try? await Task.sleep(for: .seconds(wait))) != nil, let self, !isClosed, model.isBehind, world != nil else { return }
+                    // (iOS had stopped the app meanwhile, and lets it go on: maybe because somebody opens it, and they are to see the map as it was. If nobody does, once more)
+                    if CACurrentMediaTime() - began < wait + lates { return leaves3D() }
+                }
+            }
+        }
         tellAhead()
     }
+    /// A followed trip keeps the app going in the background, for an hour maybe, and iOS ends the biggest of such apps first. What was last in the picture stays there for a short look at something
+    /// else; after so many seconds all of 3D goes, and is made anew on the way back: until it is there the map is the flat one, tilted as before.
+    var keeps3D = 20.0
+    /// Seconds later than that: the app had been stopped.
+    var lates = 5.0
+    private var leaving: Task<Void, Never>?
+    private func leaves3D() {
+        leaving?.cancel()
+        leaving = nil
+        world?.asleep(true)
+        world = nil
+    }
     @objc func cameBack() {
+        leaving?.cancel()
+        leaving = nil
         let was = model.isBehind
         (model.isBehind, isInFront) = (false, true)
         hideOrShow()
@@ -1066,7 +1172,10 @@ final class MapHost: NSObject {
         if isReady, model.isAway {
             makeWorldAhead()
             if was, !sleeps { world?.behind(true); fallAsleep() }
-        } else if isReady, isActive() { model.looksAtMap() }
+        } else if isReady {
+            if hasStyle, steps == nil { makeWorld() }
+            if isActive() { model.looksAtMap() }
+        }
         tellAhead()
         if !model.isAsleep { picturesSeen() }
     }
@@ -1234,7 +1343,8 @@ final class MapHost: NSObject {
         placeMarkers(of: s)
     }
 
-    private struct Glide { var marker: PlacedMarker, from: CLLocationCoordinate2D, start: CFTimeInterval, end: CFTimeInterval }
+    /// `rolls`: it goes on between the fixes as the camera does that follows the traveller: one of them ahead of the other would be seen as a tremble.
+    private struct Glide { var marker: PlacedMarker, from: CLLocationCoordinate2D, start: CFTimeInterval, end: CFTimeInterval; var rolls: FixGlide? }
     private var glides: [ObjectIdentifier: Glide] = [:]
     /// Those on their way to another height of the ground (`SignGround`).
     private var settles: [ObjectIdentifier: PlacedMarker] = [:]
@@ -1244,9 +1354,14 @@ final class MapHost: NSObject {
 
     private func glide(_ a: PlacedMarker, to c: CLLocationCoordinate2D, _ duration: TimeInterval) {
         a.coordinate = c
-        glides[ObjectIdentifier(a)] = nil
+        let was = glides.removeValue(forKey: ObjectIdentifier(a)), now = CACurrentMediaTime()
         guard duration > 0, !model.isAsleep else { a.seenAt = c; return }
-        let now = CACurrentMediaTime()
+        if a.marker.band == .user, along?.steer != nil {
+            var g = was?.rolls ?? FixGlide(a.seenAt, at: now - duration)
+            g.note(c, at: now)
+            glides[ObjectIdentifier(a)] = Glide(marker: a, from: c, start: now, end: .infinity, rolls: g)
+            return
+        }
         glides[ObjectIdentifier(a)] = Glide(marker: a, from: a.seenAt, start: now, end: now + duration)
     }
 
@@ -1267,13 +1382,20 @@ final class MapHost: NSObject {
             // (while the map moves they are placed with its frame)
             if !isMoving { for g in glides.values { put(g.marker, project, making: .infinity) } }
         }
-        glides = glides.filter { $0.value.end > now }
+        glides = glides.filter { $0.value.rolls.map { !$0.isStill(at: now) } ?? ($0.value.end > now) }
         settles = settles.filter { $0.value.land?.ground.isMoving(at: now) == true }
         if glides.isEmpty, settles.isEmpty { glideLink?.invalidate(); glideLink = nil }
     }
 
     private func advance(_ now: CFTimeInterval) {
-        for g in glides.values {
+        for (id, g) in glides {
+            if var r = g.rolls {
+                // (they stand, and the phone says the same place again: it does not stay ahead of that)
+                if now - r.t > 4 { r.note(g.marker.coordinate, at: now) }
+                g.marker.seenAt = r.place(at: now)
+                glides[id]!.rolls = r
+                continue
+            }
             let t = min(1, max(0, (now - g.start) / max(g.end - g.start, 1e-6))), to = g.marker.coordinate
             g.marker.seenAt = CLLocationCoordinate2D(latitude: g.from.latitude + (to.latitude - g.from.latitude) * t, longitude: g.from.longitude + (to.longitude - g.from.longitude) * t)
         }
@@ -1634,6 +1756,7 @@ final class MapHost: NSObject {
     }
 
     private func moved() {
+        if rests, isHeld { startDriver() }
         guard isReady else { return }
         let before = frame
         isMoving = true

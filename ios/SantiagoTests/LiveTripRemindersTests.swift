@@ -368,11 +368,11 @@ final class LiveTripRemindersTests: XCTestCase {
         let thun = try XCTUnwrap(r.stopIDs.first { $0.hasSuffix(">Thun") })
         m.now = t0 + 10 * min
         m.fix(0, 0, m.now)
-        while m.now < t0 + 37 * min { m.fix(20_000 * (m.now + 15 - t0 - 10 * min) / (30 * min), 0, m.now + 15) }
+        while m.now < t0 + 37 * min { m.fix(20_000 * (m.now + 15 - t0 - 10 * min) / (28 * min), 0, m.now + 15) }
         XCTAssertEqual(minutes(r.alight(m.f, try XCTUnwrap(m.says), isFelt: true, now: m.now)), ["Thun now"])
         XCTAssertFalse(r.isHeardOnScreen(thun))
         live(&m, 0, arrives: 55)
-        XCTAssertEqual(minutes(r.syncStops(m.f, wanted: true, now: m.now)), ["Thun 530"])
+        XCTAssertEqual(minutes(r.syncStops(m.f, wanted: true, now: m.now)), ["Thun 535"], "their position is known: as the buzz comes")
         XCTAssertTrue(r.isHeardOnScreen(thun))
     }
 
@@ -416,7 +416,7 @@ final class LiveTripRemindersTests: XCTestCase {
         var m = trip(), r = TripReminders()
         _ = r.syncStops(m.f, wanted: true, now: m.now)
         func ride(to minute: Double) throws -> [String] {
-            while m.now < t0 + minute * min { m.fix(20_000 * (m.now + 15 - t0 - 10 * min) / (30 * min), 0, m.now + 15) }
+            while m.now < t0 + minute * min { m.fix(20_000 * (m.now + 15 - t0 - 10 * min) / (28 * min), 0, m.now + 15) }
             let g = try XCTUnwrap(m.says)
             XCTAssertTrue(g.alight, "their stop is the next")
             return minutes(r.alight(m.f, g, now: m.now))
@@ -424,8 +424,8 @@ final class LiveTripRemindersTests: XCTestCase {
         m.now = t0 + 10 * min
         m.fix(0, 0, m.now)
         XCTAssertEqual(try ride(to: 12), [], "28 minutes to go")
-        XCTAssertEqual(minutes(r.syncStops(m.f, wanted: true, now: m.now)), [], "booked as before")
-        XCTAssertEqual(r.stops.values.map(\.fire).min(), t0 + 38 * min)
+        XCTAssertEqual(minutes(r.syncStops(m.f, wanted: true, now: m.now)), ["Thun 385"], "one replacement at the buzz time")
+        XCTAssertEqual(r.stops.values.map(\.fire).min(), t0 + 38.5 * min)
         XCTAssertEqual(try ride(to: 30), [])
         XCTAssertEqual(try ride(to: 37), ["Thun now"], "ahead of the alarm")
         XCTAssertEqual(try ride(to: 37.5), [], "once")
@@ -440,12 +440,12 @@ final class LiveTripRemindersTests: XCTestCase {
         // a nonstop ride: their stop is the next from the start, and nothing is said of it yet
         m.now = t0 + 10 * min
         m.fix(0, 0, m.now)
-        func ride(to minute: Double) { while m.now < t0 + minute * min { m.fix(20_000 * (m.now + 15 - t0 - 10 * min) / (30 * min), 0, m.now + 15) } }
+        func ride(to minute: Double) { while m.now < t0 + minute * min { m.fix(20_000 * (m.now + 15 - t0 - 10 * min) / (28 * min), 0, m.now + 15) } }
         ride(to: 30)
         XCTAssertEqual(r.alight(m.f, try XCTUnwrap(m.says), isFelt: true, now: m.now), [])
         // a tunnel until after the alarm: it is the only one to say it
         var dark = r, inside = m
-        inside.now = t0 + 38 * min
+        inside.now = t0 + 38.5 * min
         let g = try XCTUnwrap(inside.says)
         XCTAssertEqual([g.kind, .estimated], [.estimated, .estimated])
         XCTAssertFalse(TripReminders.isNext(g, hasAlarms: true, now: inside.now), "no buzz")
@@ -464,6 +464,9 @@ final class LiveTripRemindersTests: XCTestCase {
         // the buzz has come: the alarm is silent, that of the next ride is not
         XCTAssertEqual(minutes(r.alight(m.f, near, isFelt: true, now: m.now)), ["Thun now"])
         XCTAssertFalse(r.isHeardOnScreen(thun))
+        var restored = TripFeel()
+        restored.remember(m.f.trip, alarms: r, now: m.now)
+        XCTAssertFalse(restored.look(near, buzz: true, now: m.now).isAlight)
         XCTAssertTrue(r.isHeardOnScreen(seen))
         XCTAssertTrue(r.hasStopAhead(now: m.now))
         XCTAssertFalse(r.hasStopAhead(now: t0 + 78 * min))
@@ -679,8 +682,8 @@ final class LiveTripRemindersTests: XCTestCase {
             XCTAssertEqual(m.says?.action, .alight)
             XCTAssertFalse(try XCTUnwrap(m.says).isSoonOff(now: m.now), "six minutes to go")
             XCTAssertEqual(r.alight(m.f, try XCTUnwrap(m.says), now: m.now).count, 0)
-            ride(to: 51.5 * min)
-            XCTAssertTrue(try XCTUnwrap(m.says).isSoonOff(now: m.now), "under five, \(early) minutes ahead")
+            ride(to: 55 * min)
+            XCTAssertTrue(try XCTUnwrap(m.says).isSoonOff(now: m.now), "under 90 seconds, \(early) minutes ahead")
             XCTAssertEqual(r.alight(m.f, try XCTUnwrap(m.says), now: m.now).count, 1, "said now, not at the booked time")
             XCTAssertEqual(r.syncStops(m.f, wanted: true, now: m.now).count, 0)
             XCTAssertEqual(r.alight(m.f, try XCTUnwrap(m.says), now: m.now + 15).count, 0, "once")
@@ -688,10 +691,162 @@ final class LiveTripRemindersTests: XCTestCase {
         // the bus before, 400 s ahead, a stop a minute
         let stops = (0...5).map { T.stop(UInt32($0 + 1), "h\($0)", "Halt \($0)", at(200 * Double($0), 0), at: t0 + 60 * min + 60 * Double($0)) }
         var m = Traveller([T.ride("10", stops[0], stops[5], via: Array(stops[1...4]))], to: "Halt 5")
+        var booked = TripReminders()
+        XCTAssertEqual(minutes(booked.syncStops(m.f, wanted: true, now: t0)), ["Halt 5 640"], "not at the stop before the last hop")
         for k in 0...7 { m.fix(100 * Double(k), 0, t0 + 60 * min - 400 + 30 * Double(k)) }
         XCTAssertEqual(m.says?.isSoonOff(now: m.now), false)
         m.fix(850, 0, m.now + 45)
         XCTAssertEqual(m.says?.isSoonOff(now: m.now), true)
+    }
+
+    /// Without a position the clock says it: not while the vehicle stands at the stop before theirs, however near the next one is.
+    func testWithoutAPositionItIsNotSaidBeforeTheLastStopIsLeft() throws {
+        var stops = (0...2).map { T.stop(UInt32($0 + 1), "h\($0)", "Halt \($0)", at(200 * Double($0), 0), at: t0 + 60 * min + 60 * Double($0)) }
+        (stops[1].dep, stops[1].aimedDep) = (UInt32(t0 + 61 * min + 30), UInt32(t0 + 61 * min + 30))
+        var m = Traveller([T.ride("10", stops[0], stops[2], via: [stops[1]])], to: "Halt 2")
+        for (s, isNext) in [(10.0, false), (29, false), (31, true)] {
+            m.now = t0 + 61 * min + s
+            let g = try XCTUnwrap(m.says)
+            XCTAssertEqual(g.kind, .estimated)
+            XCTAssertEqual(g.action, .alight, "it has arrived at the stop before: theirs is the next")
+            XCTAssertEqual(TripReminders.isNext(g, hasAlarms: false, now: m.now), isNext, "\(s) s")
+        }
+    }
+
+    /// Bern, a stop on the way at 3 km, theirs a minute and `hop` metres after it; planned to leave that stop at minute 65.
+    private func twoStops(hop: Double, mode: Kante_V1_Mode = .rail) -> Traveller {
+        var mid = T.stop(2, "b", "Mitte", at(3000, 0), at: t0 + 64 * min)
+        (mid.dep, mid.aimedDep) = (UInt32(t0 + 65 * min), UInt32(t0 + 65 * min))
+        return Traveller([T.ride("S3", T.stop(1, "a", "Bern", at(0, 0), at: t0 + 60 * min), T.stop(3, "c", "Ziel", at(3000 + hop, 0), at: t0 + 66 * min), via: [mid], category: "S", mode: mode)], to: "Ziel")
+    }
+    /// On it from Bern to `m` metres, there at `end` (s after t0): it rolls until then.
+    private func rolls(_ m: inout Traveller, from: Double = 300, to: Double, at end: Double, speed: Double = 12) {
+        let n = Int((to - from) / speed)
+        for k in 0...n { m.fix(to - speed * Double(n - k), 0, t0 + end - Double(n - k), speed: speed) }
+    }
+
+    /// The front of a long train stands far past the stop's point, and GPS trembles there: nobody gets up for the next stop before it has left this one.
+    func testAtTheFrontOfALongTrainItWaitsUntilTheTrainHasLeft() throws {
+        var m = twoStops(hop: 1100), r = TripReminders()
+        rolls(&m, to: 3140, at: 64 * min)
+        for k in 1...70 {
+            m.fix(3140 + [0, 18, -12, 25, -20][k % 5], [6, -8, 0][k % 3], t0 + 64 * min + Double(k), acc: 20, speed: [0, 0.4, 0.8][k % 3])
+            let g = try XCTUnwrap(m.says)
+            XCTAssertFalse(g.isSoonOff(now: m.now), "it stands, \(k) s")
+            _ = r.syncStops(m.f, wanted: true, now: m.now)
+            XCTAssertEqual(r.alight(m.f, g, now: m.now), [])
+            XCTAssertGreaterThan(try XCTUnwrap(r.stops.values.first).fire, m.now, "nor does the alarm come")
+        }
+        // it sets off: said within seconds, not only once it is 200 m away
+        var said: Double?
+        for k in 1...12 where said == nil {
+            let v = Swift.min(Double(k), 10)
+            m.fix(3140 + 0.5 * v * Double(k), 0, t0 + 65 * min + 10 + Double(k), speed: v)
+            if m.says?.isSoonOff(now: m.now) == true { said = Double(k) }
+        }
+        XCTAssertLessThanOrEqual(try XCTUnwrap(said), 9)
+    }
+
+    /// Rolling in past the stop's point is not setting off, also where the train is later than anybody says.
+    func testRollingInIsNotSettingOff() throws {
+        var m = twoStops(hop: 1100)
+        rolls(&m, to: 2900, at: 67 * min)
+        for k in 1...25 {
+            m.fix(2900 + 9 * Double(k), 0, t0 + 67 * min + Double(k), speed: 9)
+            guard 9 * Double(k) < 290 else { break }
+            XCTAssertEqual(m.says?.isSoonOff(now: m.now), false, "\(k) s")
+        }
+    }
+
+    /// Two stops close to each other: it is said before theirs all the same, also by a phone that knows no speed.
+    func testBetweenCloseStopsItIsStillSaid() throws {
+        for (mode, hop) in [(Kante_V1_Mode.rail, 260.0), (.tram, 70), (.bus, 180)] {
+            var m = twoStops(hop: hop, mode: mode)
+            rolls(&m, to: 3000, at: 64 * min)
+            for k in 1...20 { m.fix(3000, 0, t0 + 64 * min + Double(k)) }
+            XCTAssertEqual(m.says?.isSoonOff(now: m.now), false, "\(mode)")
+            for k in 1...8 { m.fix(3000 + hop * 0.075 * Double(k), 0, t0 + 65 * min + Double(k)) }
+            XCTAssertEqual(m.says?.isSoonOff(now: m.now), true, "\(mode): 60 % of the way")
+        }
+    }
+
+    /// The train is late and nobody says so: a position that has it far away counts, its times do not; as soon as there is none, they do.
+    func testLateWithoutAWordItGoesByThePosition() throws {
+        var m = Traveller([T.ride("1", T.stop(1, "a", "Bern", at(0, 0), at: t0), T.stop(2, "b", "Zürich HB", at(40_000, 0), at: t0 + 40 * min), category: "IC", mode: .rail)], to: "Zürich HB"), r = TripReminders()
+        rolls(&m, from: 1000, to: 20_000, at: 39 * min, speed: 16)
+        _ = r.syncStops(m.f, wanted: true, now: m.now)
+        for k in 1...60 {
+            m.fix(20_000 + 16 * Double(k), 0, t0 + 39 * min + Double(k), speed: 16)
+            let g = try XCTUnwrap(m.says)
+            XCTAssertFalse(g.isSoonOff(now: m.now), "20 km away")
+            _ = r.syncStops(m.f, wanted: true, now: m.now)
+            XCTAssertGreaterThan(try XCTUnwrap(r.stops.values.first).fire, m.now)
+        }
+        let last = m.now
+        m.now = last + 14
+        XCTAssertEqual(m.says?.isSoonOff(now: m.now), false)
+        m.now = last + 16 // (a tunnel)
+        XCTAssertEqual(m.says?.isSoonOff(now: m.now), true, "never silent")
+        XCTAssertLessThanOrEqual(try XCTUnwrap(r.stops.values.first).fire, last + 25, "and the alarm comes, were the app asleep")
+        // a rough position says nothing either
+        m.fix(21_300, 0, last + 20, acc: 120)
+        XCTAssertEqual(m.says?.isSoonOff(now: m.now), true)
+    }
+
+    /// The phone in the pocket, as `TrackingStore.update` goes round: when "Get off" is heard there.
+    private struct Pocket {
+        var r = TripReminders(), feel = TripFeel(), heard: [Double] = [], booked: Double?
+        mutating func run(_ orders: [NoticeOrder], now: Double) {
+            for o in orders {
+                guard case .book(let n) = o else { booked = nil; continue }
+                if let at = n.at, at > now { booked = at } else { heard.append(now); booked = nil }
+            }
+        }
+        mutating func look(_ m: Traveller) {
+            if let at = booked, at <= m.now { heard.append(at); booked = nil }
+            run(r.syncStops(m.f, wanted: true, now: m.now), now: m.now)
+            let g = m.says
+            if feel.look(g, buzz: true, isSeen: false, now: m.now).isAlight, let g { run(r.alight(m.f, g, now: m.now), now: m.now) }
+        }
+    }
+    /// The IC that should be in Zürich, 40 km on, at minute 40 and is 20 km away at minute 39, 16 m/s: there at minute 60. `hasFix`: by the seconds since.
+    private func isHeard(where hasFix: (Double) -> Bool) -> (at: [Double], metres: [Double]) {
+        var m = Traveller([T.ride("1", T.stop(1, "a", "Bern", at(0, 0), at: t0), T.stop(2, "b", "Zürich HB", at(40_000, 0), at: t0 + 40 * min), category: "IC", mode: .rail)], to: "Zürich HB"), p = Pocket()
+        rolls(&m, from: 1000, to: 20_000, at: 39 * min, speed: 16)
+        for k in 1...1240 {
+            let s = Double(k)
+            if hasFix(s) { m.fix(20_000 + 16 * s, 0, t0 + 39 * min + s, speed: 16) } else { m.wait(until: t0 + 39 * min + s) }
+            p.look(m)
+        }
+        let after = p.heard.map { $0 - t0 - 39 * min }
+        return (after, after.map { 20_000 - 16 * $0 })
+    }
+
+    /// Twenty minutes late without a word: told once, 90 seconds before it is really there.
+    func testLateWithoutAWordItIsToldOnceAndWhenItIsNear() {
+        let told = isHeard { _ in true }
+        XCTAssertEqual(told.at.count, 1, "\(told)")
+        XCTAssertEqual(told.metres.last ?? 0, 1500, accuracy: 100)
+    }
+    /// A tunnel after the time it should have been there: the times count, it is told within 25 s and then not again in there. Out of it the train is far off still: told once more, as it is near.
+    func testInATunnelAfterItsTimeItIsToldOnceAndAgainAtTheRightMoment() {
+        let told = isHeard { !(200...440).contains($0) }
+        XCTAssertEqual(told.at.count, 2, "\(told)")
+        XCTAssertEqual(told.at.first ?? 0, 212, accuracy: 15)
+        XCTAssertEqual(told.metres.last ?? 0, 1500, accuracy: 100)
+    }
+    /// One tunnel after the other: no buzz every few seconds, and the right one all the same.
+    func testInManyTunnelsItIsNotToldAgainAndAgain() {
+        let told = isHeard { $0 > 1100 || $0.truncatingRemainder(dividingBy: 80) < 40 }
+        XCTAssertLessThanOrEqual(told.at.count, 5, "\(told)")
+        for (a, b) in zip(told.at, told.at.dropFirst().dropLast()) { XCTAssertGreaterThanOrEqual(b - a, TripReminders.againS - 1, "\(told)") }
+        XCTAssertEqual(told.metres.last ?? 0, 1500, accuracy: 100)
+    }
+    /// The tunnel goes on into the station: not silent there either.
+    func testInATunnelToTheEndItIsTold() {
+        let told = isHeard { $0 < 200 }
+        XCTAssertEqual(told.at.count, 1, "\(told)")
+        XCTAssertEqual(told.at.first ?? 0, 212, accuracy: 15)
     }
 
     func testAChangeAsPlannedIsNotSaidToBeMissed() throws {

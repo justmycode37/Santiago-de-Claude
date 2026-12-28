@@ -75,6 +75,9 @@ final class TrackingStore {
     @ObservationIgnored private(set) var own: FollowedTrip?
     /// The one of the journey left off, for when that starts again: the page has it from a place, not from where they are.
     @ObservationIgnored private var resumed: (id: String, trip: FollowedTrip)?
+    /// One that goes on by itself: whether they are on it at all say the first good fixes (`checks`), for at a start nobody knows yet where they are.
+    @ObservationIgnored private var unchecked: (id: String, kept: KeptTrip)?
+    @ObservationIgnored private var checks: KeptTrip.Check?
     /// The journeys followed since "Start": a screen of the first still shows the one planned on from it.
     @ObservationIgnored private var ids: Set<String> = []
     @ObservationIgnored private var loop: Task<Void, Never>?
@@ -188,10 +191,12 @@ final class TrackingStore {
         session += 1
         anotherWayBy = wantsAnotherWay && leftOff == nil && !isResuming ? now + Self.findS : nil // (not for another one than that)
         (leftOff, isGone, isResuming, isHearing, wantsAnotherWay, feel) = (nil, false, false, false, false, TripFeel())
+        if !reminders.isDenied { feel.remember(t, alarms: reminders.rules, now: now) }
         reminders.run(reminders.rules.dropSnoozed(of: t))
         own = resumed?.id == id ? resumed?.trip : app.journeys.followed(id)
         resumed = nil
         begin(TripFollower(t, options: walking, destination: own?.to.coordinate, startsElsewhere: own?.startsHere == false), id: j.id)
+        (checks, unchecked) = (unchecked?.id == id ? (unchecked?.kept).map { .init($0) } : nil, nil)
         ids.insert(id)
         for l in app.location.recentFixes { note(l) } // (where they are is known already)
         app.location.onFix = { [weak self] l in self?.fix(l) }
@@ -226,7 +231,7 @@ final class TrackingStore {
     /// Follows `f`, a journey just started or planned on from where they are.
     private func begin(_ f: TripFollower, id: String) {
         forgetFocus()
-        (follower, planned, watch) = (f, f.trip, WalkWatch(f.trip))
+        (follower, planned, watch, checks) = (f, f.trip, WalkWatch(f.trip), nil)
         ids.insert(id)
         journeyID = id
         (app.journeys.followedID, app.journeys.followedTrip) = (id, own)
@@ -284,12 +289,14 @@ final class TrackingStore {
         while isMine(), let f = follower, f.strayed != nil || f.startAgain(now: now) != nil, !gpsOff, !f.hasPosition(now: now), .now < from + Self.wake { try? await Task.sleep(for: .milliseconds(100)) }
     }
 
-    /// The app was started, or is back in front: a journey was followed when it ended, and is not over. Its alarms stay until they say whether it goes on.
+    /// The app was started, or is back in front: a journey was followed when it ended. Under way still, it goes on by itself; one that should be over is asked about, once the
+    /// live times have been heard, and so is one kept by an earlier version, which has to be searched for.
     func lookBack() {
         guard !isTracking, !isResuming, !isHearing else { return }
         guard let k = leftOff ?? KeptTrip(defaults) else { return forget() }
         if k.isUnderWay(now: now) {
-            if leftOff == nil { leftOff = k }
+            guard leftOff == nil else { return }
+            if k.plan != nil { resume(automatically: true) } else { leftOff = k }
             return
         }
         guard k.plan != nil else { return forget() }
@@ -318,24 +325,41 @@ final class TrackingStore {
         return k
     }
     @concurrent private nonisolated static func timeline(of k: KeptTrip) async -> JourneyTimeline? { k.plan?.timeline(to: JourneyEnd.shown(k.journey.to.title)) }
+    @concurrent private nonisolated static func elsewhere(_ k: KeptTrip, _ fix: CLLocation, at date: Date) async -> Bool { k.elsewhere(fix, at: date) }
     /// It goes on. Where it is not found, its alarms stay.
     /// - Parameter findsAnotherWay: with another way from where they are
-    func resume(findsAnotherWay: Bool = false) {
+    func resume(findsAnotherWay: Bool = false, automatically: Bool = false) {
         guard !isTracking else { return }
         if findsAnotherWay { wantsAnotherWay = true }
         guard !isResuming else { return }
         guard let k = leftOff ?? KeptTrip(defaults), k.plan != nil || k.isUnderWay(now: now) else { return forget() }
         (leftOff, isGone, isResuming, isHearing) = (nil, false, true, false)
+        let asked = (app.from?.id, app.to?.id, app.journeys.query)
         Task {
             let later = await heardOut(k)
             guard isResuming else { return }
             guard let k = later else { return forget() }
+            if automatically, let fix = app.location.location {
+                let away = await Self.elsewhere(k, fix, at: AppClock.now)
+                guard isResuming else { return }
+                if away, !wantsAnotherWay { (isResuming, leftOff) = (false, k); return }
+            }
+            // Another trip has been opened, by a link or a widget: they are asked, there is one at a time.
+            if automatically, !wantsAnotherWay, (app.path + app.mapPath).contains(where: \.isTrip) { (isResuming, leftOff) = (false, k); return }
+            // (nor is what they have put into the planner meanwhile written over)
+            if automatically, !wantsAnotherWay, asked != (app.from?.id, app.to?.id, app.journeys.query) { (isResuming, leftOff) = (false, k); return }
+            app.journeys.staysBehind = automatically
             let found = await reopen(k)
+            app.journeys.staysBehind = false
             guard isResuming else { return } // (ended, or another one started meanwhile)
             isResuming = false
             switch found {
             case .found(let j):
                 resumed = k.trip.map { (j.id, $0) }
+                if automatically, !wantsAnotherWay { unchecked = (j.id, k) }
+                // Whatever is open by now, also what was opened in the meantime, stays in front, and the strip over it says that the journey goes on.
+                if automatically, !wantsAnotherWay, !(app.path + app.mapPath).isEmpty { return start(journeyID: j.id) }
+                if automatically { app.showJourneys([.journeys, .journeyDetail(j.id)]) }
                 app.open(.tracking(j.id))
             case .gone: (leftOff, isGone) = (k, true)
             case .unanswered: leftOff = k // (it can be tried again)
@@ -353,7 +377,9 @@ final class TrackingStore {
     }
 
     /// The journey is followed no more: background location and the reminders for getting off end, the map is the traveller's again.
-    func stop() {
+    func stop() { stop(keepsAlarms: false) }
+    /// - Parameter keepsAlarms: those for getting off stay booked, for it is offered
+    private func stop(keepsAlarms: Bool) {
         guard journeyID != nil else { return }
         activity.end(hasArrived: arrivedAt != nil, tripEnd: trip?.end ?? 0, now: now)
         tellOutside(nil)
@@ -361,7 +387,7 @@ final class TrackingStore {
         loop?.cancel()
         tasks.cancelAll()
         dropLateWays()
-        (loop, follower, planned, watch, own, near) = (nil, nil, nil, nil, nil, [:])
+        (loop, follower, planned, watch, own, near, checks) = (nil, nil, nil, nil, nil, [:], nil)
         (ids, ride, arrivedAt, feel) = ([], RideWatch(), nil, TripFeel())
         (journeyID, trip, guidance, place, offer, question, stale) = (nil, nil, nil, nil, nil, nil, nil)
         (share, isByPosition, isArrived, isReplanning, wantsReplan) = (0, false, false, false, false)
@@ -375,7 +401,7 @@ final class TrackingStore {
         keepsScreenOn = false
         (kept, keptState) = (nil, nil)
         KeptTrip.forget(defaults)
-        reminders.run(reminders.rules.stop())
+        if !keepsAlarms { reminders.run(reminders.rules.stop()) }
         live.watch(trips: nil)
         live.mineKey = nil
         camera.stop()
@@ -384,8 +410,26 @@ final class TrackingStore {
     // MARK: Fixes and time
 
     private func fix(_ l: CLLocation) {
+        check(l)
         note(l)
         update()
+        camera.noted()
+    }
+    /// It went on by itself, and they are clearly somewhere else: it ends, and is offered instead. By two good fixes that agree (`KeptTrip.Check`): a single one may be wrong.
+    /// Its alarms stay until they have answered, as in `resume`.
+    private func check(_ l: CLLocation) {
+        guard let k = checks?.kept, KeptTrip.isGood(l, at: AppClock.now) else { return }
+        let mine = (session, round)
+        Task {
+            let isAway = await Self.elsewhere(k, l, at: AppClock.now)
+            guard mine == (session, round), let id = journeyID, let answer = checks?.take(l, isAway: isAway), answer != .open else { return }
+            checks = nil
+            guard answer == .elsewhere else { return }
+            stop(keepsAlarms: true)
+            for page in AppPage.allCases { app.paths[page].removeAll { $0 == .tracking(id) } }
+            k.keep(defaults)
+            leftOff = k
+        }
     }
     private func note(_ l: CLLocation) {
         guard var fix = LiveFix(l) else { return }
@@ -484,6 +528,7 @@ final class TrackingStore {
             keep(f)
             KeptTrip.settle()
         } else {
+            if !reminders.isDenied { feel.remember(f.trip, alarms: reminders.rules, now: now) }
             reminders.run(reminders.rules.shown())
             activity.mayAskAgain()
             nextPoll = nil
@@ -507,7 +552,7 @@ final class TrackingStore {
     /// The alarm for their stop has sounded with the app on screen: no buzz for it as well once the position is back. (With a stop before
     /// theirs the buzz still comes, at that.)
     private func heard() {
-        if let g = guidance, g.action == .alight { feel.heard(g) }
+        if let g = guidance, g.action == .alight { feel.heard(g, now: now) }
     }
 
     /// The app's language was changed: what is booked, and the buttons, in the new one.

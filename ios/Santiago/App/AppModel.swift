@@ -164,6 +164,7 @@ final class AppModel {
         // (until there is a `MapPage` to say so)
         map.away = page == .map ? .no : .page
         map.isCovered = page != .map
+        map.goesOnUnseen = { [weak location] in location?.goesOnUnseen == true }
         if !location.isAuthorized { map.forgetPlace(); NowKept.forget(); NearbyKept.forget() } // ("Allow Once" ran out, or it was taken away, while the app was closed)
     }
 
