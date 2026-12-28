@@ -877,6 +877,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "kante-sight"
+version = "0.1.0"
+dependencies = [
+ "kante-core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "kante-walk"
 version = "0.1.0"
 dependencies = [
