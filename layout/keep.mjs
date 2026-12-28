@@ -23,7 +23,7 @@ for (const [how, f] of changes) {
     hunks.push([a, a + n, b, b + k]);
   }
   // more lines around a hunk until it stands in the file only once; hunks that then touch are one
-  const text = (from, to, ls) => ls.slice(from, to).join('\n') + (to < ls.length ? '\n' : '');
+  const text = (from, to, ls) => from === to ? '' : ls.slice(from, to).join('\n') + (to < ls.length ? '\n' : '');
   for (let again = true; again;) {
     again = false;
     for (const h of hunks) for (;;) {

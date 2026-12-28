@@ -1,4 +1,418 @@
 {
+ ".gitattributes": [
+  [
+   "apps/android/gradlew text eol=lf\napps/android/gradlew.bat text eol=crlf\n",
+   "apps/android*/gradlew text eol=lf\napps/android*/gradlew.bat text eol=crlf\n"
+  ]
+ ],
+ ".github/workflows/bridges.yml": [
+  [
+   "          git fetch -q --depth 1 origin \"$FIRST\"; git show \"FETCH_HEAD:$FILE\" > first.bin\n          git fetch -q --depth 1 origin \"$BEFORE\"; git show \"FETCH_HEAD:$FILE\" > before.bin\n          git fetch -q --depth 1 origin \"$LAST\"; git show \"FETCH_HEAD:$FILE\" > last.bin\n",
+   "          old() { git show \"FETCH_HEAD:$FILE\" 2>/dev/null || git show \"FETCH_HEAD:${FILE#apps/}\"; } # (without apps/: before the new folder layout)\n          git fetch -q --depth 1 origin \"$FIRST\"; old > first.bin\n          git fetch -q --depth 1 origin \"$BEFORE\"; old > before.bin\n          git fetch -q --depth 1 origin \"$LAST\"; old > last.bin\n"
+  ]
+ ],
+ ".github/workflows/engine.yml": [
+  [
+   "          if git archive FETCH_HEAD engine/proto 2>/dev/null | tar -x -C \"$RUNNER_TEMP/base\" 2>/dev/null && [ -f \"$RUNNER_TEMP/base/kante/proto/buf.yaml\" ]; then\n            npx buf breaking engine/proto --against \"$RUNNER_TEMP/base/kante/proto\"\n",
+   "          base=\n          for p in kante/proto engine/proto; do # (the first: where it was before the new folder layout)\n            git archive FETCH_HEAD \"$p\" 2>/dev/null | tar -x -C \"$RUNNER_TEMP/base\" 2>/dev/null || true\n            if [ -f \"$RUNNER_TEMP/base/$p/buf.yaml\" ]; then base=$RUNNER_TEMP/base/$p; fi\n          done\n          if [ -n \"$base\" ]; then\n            npx buf breaking engine/proto --against \"$base\"\n"
+  ],
+  [
+   "            echo \"::error::src/gen or engine/tools/pb is not what engine/proto makes: run npm run proto and commit it\"; exit 1; }\n",
+   "            echo \"::error::apps/web/src/gen or engine/tools/pb is not what engine/proto makes: run npm run proto and commit it\"; exit 1; }\n"
+  ]
+ ],
+ ".github/workflows/pages.yml": [
+  [
+   "            \"$GITHUB_SHA\" \"$(git log -1 --format=%cI)\" \"$GITHUB_REPOSITORY\" > dist/version.js\n          cat dist/version.js\n",
+   "            \"$GITHUB_SHA\" \"$(git log -1 --format=%cI)\" \"$GITHUB_REPOSITORY\" > apps/web/dist/version.js\n          cat apps/web/dist/version.js\n"
+  ],
+  [
+   "          path: dist\n",
+   "          path: apps/web/dist\n"
+  ]
+ ],
+ ".github/workflows/tour-film.yml": [
+  [
+   "          export SANTIAGO_RESOURCES=\"$PWD/ios/Santiago/Resources/Data\" TOUR_FILM_OUT=\"$PWD/shots\"\n",
+   "          export SANTIAGO_RESOURCES=\"$PWD/apps/ios/Santiago/Resources/Data\" TOUR_FILM_OUT=\"$PWD/shots\"\n"
+  ]
+ ],
+ "apps/android-web/app/build.gradle": [
+  [
+   "    workingDir rootDir.parentFile\n",
+   "    workingDir rootDir.parentFile.parentFile\n"
+  ]
+ ],
+ "apps/android-web/assets.mjs": [
+  [
+   "import { dirname, join, sep } from 'node:path';\n",
+   "import { dirname, join, relative, sep } from 'node:path';\n"
+  ],
+  [
+   "const output = publish ? 'dist/android-v1' : 'apps/android-web/app/build/webAssets';\n",
+   "const dist = 'apps/web/dist';\nconst output = publish ? `${dist}/android-v1` : 'apps/android-web/app/build/webAssets';\n"
+  ],
+  [
+   "for (const file of readdirSync('dist', { recursive: true, withFileTypes: true })) {\n",
+   "for (const file of readdirSync(dist, { recursive: true, withFileTypes: true })) {\n"
+  ],
+  [
+   "  const name = join(file.parentPath, file.name).split(sep).slice(1).join('/');\n",
+   "  const name = relative(dist, join(file.parentPath, file.name)).split(sep).join('/');\n"
+  ],
+  [
+   "    let data = readFileSync(name === 'android-bridge.js' ? 'apps/android-web/web-extra/android-bridge.js' : join('dist', name));\n",
+   "    let data = readFileSync(name === 'android-bridge.js' ? 'apps/android-web/web-extra/android-bridge.js' : join(dist, name));\n"
+  ]
+ ],
+ "apps/android/app/src/test/kotlin/app/omniroute/santiago/bridges/BridgeTest.kt": [
+  [
+   "        .map { File(it, \"bridges\") }.firstOrNull { File(it, \"index.json\").isFile && File(it.parentFile, \"apps/web/src/bridge-decks.ts\").isFile }\n",
+   "        .map { File(it, \"data/bridges\") }.firstOrNull { File(it, \"index.json\").isFile }\n"
+  ]
+ ],
+ "apps/android/app/src/test/kotlin/app/omniroute/santiago/bridges/DeckIndexTest.kt": [
+  [
+   "        .map { File(it, \"bridges\") }.firstOrNull { File(it, \"index.json\").isFile && File(it.parentFile, \"apps/web/src/bridge-decks.ts\").isFile }\n",
+   "        .map { File(it, \"data/bridges\") }.firstOrNull { File(it, \"index.json\").isFile }\n"
+  ]
+ ],
+ "apps/android/app/src/test/kotlin/app/omniroute/santiago/community/CommunityEngineTest.kt": [
+  [
+   "            val missing = events.mapNotNull { it.image }.filter { !File(real, it).isFile }\n",
+   "            val missing = events.mapNotNull { it.image }.filter { !File(real, \"data/$it\").isFile }\n"
+  ]
+ ],
+ "apps/android/app/src/test/kotlin/app/omniroute/santiago/community/PlaceStoreTest.kt": [
+  [
+   "            File(root, \"map-places/$key.c.json\").isFile\n",
+   "            File(root, \"data/map-places/$key.c.json\").isFile\n"
+  ],
+  [
+   "            val raw = File(root, \"map-places/$tileKey.c.json\").readText(Charsets.UTF_8)\n",
+   "            val raw = File(root, \"data/map-places/$tileKey.c.json\").readText(Charsets.UTF_8)\n"
+  ]
+ ],
+ "apps/android/app/src/test/kotlin/app/omniroute/santiago/community/TestSupport.kt": [
+  [
+   "        if (dir != null && File(dir, \"map-places/index.json\").isFile) return dir\n",
+   "        if (dir != null && File(dir, \"data/map-places/index.json\").isFile) return dir\n"
+  ],
+  [
+   "/** public/… of the checkout: map-places/ is read from where the web app has it. */\n",
+   "/** public/… of the checkout: map-places/ is read from data/, where the website has it from too. */\n"
+  ],
+  [
+   "        val file = File(root, path.removePrefix(\"public/\"))\n",
+   "        val file = File(root, \"data/\" + path.removePrefix(\"public/\"))\n"
+  ]
+ ],
+ "apps/android/app/src/test/kotlin/app/omniroute/santiago/i18n/LocalizationPrivacyAndEngineTest.kt": [
+  [
+   "            File(repoRoot, \"apps/web/src/$path\"),\n",
+   "            File(repoRoot, \"shared/$path\"),\n"
+  ]
+ ],
+ "apps/android/app/src/test/kotlin/app/omniroute/santiago/map/GlassFootprintsTest.kt": [
+  [
+   "        val dir = listOf(\"build/santiagoAssets/public\", \"apps/android/app/build/santiagoAssets/public\", \"../../dist\", \"../dist\", \"dist\")\n",
+   "        val dir = listOf(\"build/santiagoAssets/public\", \"apps/android/app/build/santiagoAssets/public\", \"apps/web/dist\")\n"
+  ],
+  [
+   "            File(root, \"data/stations3d\").list()!!.first { it.startsWith(\"layouts-\") },\n",
+   "            File(root, \"stations3d\").list()!!.first { it.startsWith(\"layouts-\") },\n"
+  ]
+ ],
+ "apps/android/app/src/test/kotlin/app/omniroute/santiago/map/PlatformsTest.kt": [
+  [
+   "        val file = listOf(\"build/santiagoAssets/public\", \"../../dist\", \"../dist\", \"dist\")\n",
+   "        val file = listOf(\"build/santiagoAssets/public\", \"../../web/dist\", \"../web/dist\")\n"
+  ]
+ ],
+ "apps/android/app/src/test/kotlin/app/omniroute/santiago/map/StationMeshTest.kt": [
+  [
+   "        val dir = listOf(\"build/santiagoAssets/public\", \"../../dist\", \"../dist\", \"dist\")\n",
+   "        val dir = listOf(\"build/santiagoAssets/public\", \"../../web/dist\", \"../web/dist\")\n"
+  ]
+ ],
+ "apps/android/app/src/test/kotlin/app/omniroute/santiago/places/MapPlacePopupTest.kt": [
+  [
+   "    @Test fun realBernAndZurichTilesWarmLookupIsSubMillisecond() {\n        var dir: File? = File(\"\").absoluteFile\n        var root: File? = null\n        repeat(5) {\n            if (root == null && dir != null && File(dir, \"map-places/index.json\").isFile) root = dir\n",
+   "    @Test fun realBernAndZurichTilesWarmLookupIsSubMillisecond() {\n        var dir: File? = File(\"\").absoluteFile\n        var root: File? = null\n        repeat(5) {\n            if (root == null && dir != null && File(dir, \"data/map-places/index.json\").isFile) root = dir\n"
+  ],
+  [
+   "        val store = PlaceStore(AssetSource { path -> File(root!!, path.removePrefix(\"public/\")).inputStream() })\n",
+   "        val store = PlaceStore(AssetSource { path -> File(root!!, \"data/\" + path.removePrefix(\"public/\")).inputStream() })\n"
+  ],
+  [
+   "    @Test fun realBernDenseTileResolvesCoLocatedPopupsWithZeroIo() {\n        var dir: File? = File(\"\").absoluteFile\n        var root: File? = null\n        repeat(5) {\n            if (root == null && dir != null && File(dir, \"map-places/index.json\").isFile) root = dir\n",
+   "    @Test fun realBernDenseTileResolvesCoLocatedPopupsWithZeroIo() {\n        var dir: File? = File(\"\").absoluteFile\n        var root: File? = null\n        repeat(5) {\n            if (root == null && dir != null && File(dir, \"data/map-places/index.json\").isFile) root = dir\n"
+  ],
+  [
+   "        val bernFile = File(root!!, \"map-places/6-476-3004.c.json\")\n",
+   "        val bernFile = File(root!!, \"data/map-places/6-476-3004.c.json\")\n"
+  ],
+  [
+   "            File(root!!, path.removePrefix(\"public/\")).inputStream()\n",
+   "            File(root!!, \"data/\" + path.removePrefix(\"public/\")).inputStream()\n"
+  ]
+ ],
+ "apps/android/app/src/test/kotlin/app/omniroute/santiago/sports/SportsParityTest.kt": [
+  [
+   "/** The repository's own data (ski/, mtb/ at its root, as tools/build_ski.py and build_mtb.py write them); null when not there. */\n",
+   "/** The repository's own data (data/ski/, data/mtb/, as tools/build_ski.py and build_mtb.py write them); null when not there. */\n"
+  ],
+  [
+   "        val f = File(dir, path)\n",
+   "        val f = File(dir, \"data/$path\")\n"
+  ]
+ ],
+ "apps/android/app/src/test/kotlin/app/omniroute/santiago/stations/StationArchitectureTest.kt": [
+  [
+   "            for (sub in listOf(\"stations3d\", \"public/stations3d\", \"app/src/main/assets/public/stations3d\")) {\n",
+   "            for (sub in listOf(\"data/stations3d\", \"public/stations3d\", \"app/src/main/assets/public/stations3d\")) {\n"
+  ]
+ ],
+ "apps/android/app/src/test/kotlin/app/omniroute/santiago/stations/StationRouterTest.kt": [
+  [
+   "            for (sub in listOf(\"stations3d\", \"public/stations3d\", \"app/src/main/assets/public/stations3d\")) {\n",
+   "            for (sub in listOf(\"data/stations3d\", \"public/stations3d\", \"app/src/main/assets/public/stations3d\")) {\n"
+  ]
+ ],
+ "apps/android/app/src/test/kotlin/app/omniroute/santiago/terrain/BridgeLayerTest.kt": [
+  [
+   "            .map { File(it, \"bridges\") }.first { it.resolve(\"index.json\").exists() }\n",
+   "            .map { File(it, \"data/bridges\") }.first { it.resolve(\"index.json\").exists() }\n"
+  ]
+ ],
+ "apps/android/app/src/test/kotlin/app/omniroute/santiago/transfers/BernAccessTest.kt": [
+  [
+   "            .map { File(it, \"stations3d/bern.js\") }.first { it.isFile }\n",
+   "            .map { File(it, \"data/stations3d/bern.js\") }.first { it.isFile }\n"
+  ]
+ ],
+ "apps/android/protocol/build.gradle": [
+  [
+   "def source = rootProject.file('../kante/proto/kante/v1/engine.proto')\n",
+   "def source = rootProject.file('../../engine/proto/kante/v1/engine.proto')\n"
+  ]
+ ],
+ "apps/android/tools/ApkTools.ps1": [
+  [
+   "$script:RepoRoot = Split-Path -Parent $script:AndroidDir\n",
+   "$script:RepoRoot = Split-Path -Parent (Split-Path -Parent $script:AndroidDir)\n"
+  ]
+ ],
+ "apps/android/tools/Build-LocalApk.ps1": [
+  [
+   "    foreach ($need in @((Join-Path $repo 'scripts\\build.mts'), (Join-Path $androidDir 'tools\\assets.mjs'), $gradlew)) {\n",
+   "    foreach ($need in @((Join-Path $repo 'apps\\web\\scripts\\build.mts'), (Join-Path $androidDir 'tools\\assets.mjs'), $gradlew)) {\n"
+  ]
+ ],
+ "apps/android/tools/assets.mjs": [
+  [
+   "const root = path.resolve(android, '..');\nconst dist = path.join(root, 'dist');\n",
+   "const root = path.resolve(android, '../..');\nconst dist = path.join(root, 'apps/web/dist');\n"
+  ]
+ ],
+ "apps/android/tools/audit-native-i18n.mjs": [
+  [
+   "const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');\n",
+   "const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');\n"
+  ]
+ ],
+ "apps/android/tools/community-catalog.mjs": [
+  [
+   "const root = path.resolve(fileURLToPath(new URL('../../', import.meta.url)));\n",
+   "const root = path.resolve(fileURLToPath(new URL('../../../', import.meta.url)));\n"
+  ]
+ ],
+ "apps/android/tools/community.mjs": [
+  [
+   "    if (copyIfMissing(path.join(root, event.image), path.join(pub, event.image))) copied++;\n",
+   "    if (copyIfMissing(path.join(root, 'data', event.image), path.join(pub, event.image))) copied++;\n"
+  ]
+ ],
+ "apps/android/tools/perf/common.py": [
+  [
+   "    os.path.join(os.path.dirname(os.path.abspath(__file__)), \"..\", \"..\", \"..\")\n",
+   "    os.path.join(os.path.dirname(os.path.abspath(__file__)), \"..\", \"..\", \"..\", \"..\")\n"
+  ],
+  [
+   "HEAVY_PY = os.path.join(MAIN_CHECKOUT, \"android\", \"build\", \"perf-opt\", \"heavy.py\")\nDEFAULT_RESULTS_DIR = os.path.join(MAIN_CHECKOUT, \"android\", \"build\", \"perf-opt\", \"results\")\n",
+   "HEAVY_PY = os.path.join(MAIN_CHECKOUT, \"apps\", \"android\", \"build\", \"perf-opt\", \"heavy.py\")\nDEFAULT_RESULTS_DIR = os.path.join(MAIN_CHECKOUT, \"apps\", \"android\", \"build\", \"perf-opt\", \"results\")\n"
+  ],
+  [
+   "    MAIN_CHECKOUT,\n",
+   "    MAIN_CHECKOUT,\n    \"apps\",\n"
+  ]
+ ],
+ "apps/android/tools/test-classic-handoff.mjs": [
+  [
+   "const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');\n",
+   "const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');\n"
+  ]
+ ],
+ "apps/ios/SantiagoTests/OutdoorsSkiDayStoreTests.swift": [
+  [
+   "        let repo = URL(filePath: #filePath).resolvingSymlinksInPath().deletingLastPathComponent().appending(path: \"../..\").standardized\n        return try! SportParsing.area(Data(contentsOf: repo.appending(path: \"ski/\\(id).json\")), id: id, sport: .ski)\n",
+   "        let repo = URL(filePath: #filePath).resolvingSymlinksInPath().deletingLastPathComponent().appending(path: \"../../..\").standardized\n        return try! SportParsing.area(Data(contentsOf: repo.appending(path: \"data/ski/\\(id).json\")), id: id, sport: .ski)\n"
+  ]
+ ],
+ "apps/ios/SantiagoTests/OutdoorsSkiDayTests.swift": [
+  [
+   "        let repo = URL(filePath: #filePath).resolvingSymlinksInPath().deletingLastPathComponent().appending(path: \"../..\").standardized\n        return try SportParsing.area(Data(contentsOf: repo.appending(path: \"ski/\\(id).json\")), id: id, sport: .ski)\n",
+   "        let repo = URL(filePath: #filePath).resolvingSymlinksInPath().deletingLastPathComponent().appending(path: \"../../..\").standardized\n        return try SportParsing.area(Data(contentsOf: repo.appending(path: \"data/ski/\\(id).json\")), id: id, sport: .ski)\n"
+  ]
+ ],
+ "apps/ios/SantiagoTests/RepoFiles.swift": [
+  [
+   "        if let r = ProcessInfo.processInfo.environment[\"SANTIAGO_RESOURCES\"] { return URL(fileURLWithPath: r + \"/../../../..\").standardizedFileURL }\n        return URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent(\"../..\").standardizedFileURL\n",
+   "        if let r = ProcessInfo.processInfo.environment[\"SANTIAGO_RESOURCES\"] { return URL(fileURLWithPath: r + \"/../../../../..\").standardizedFileURL }\n        return URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent(\"../../..\").standardizedFileURL\n"
+  ]
+ ],
+ "apps/ios/SantiagoTests/SearchReplayTests.swift": [
+  [
+   "        let all = r.cats == nil ? try Tiles(folder: Self.folder.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent(\"map-places\")) : nil\n",
+   "        let all = r.cats == nil ? try Tiles(folder: Self.folder.appendingPathComponent(\"../../../data/map-places\").standardizedFileURL) : nil\n"
+  ],
+  [
+   "            let js = try String(contentsOf: Self.folder.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent(\"platforms.js\"), encoding: .utf8)\n",
+   "            let js = try String(contentsOf: Self.folder.appendingPathComponent(\"../../../data/stops/platforms.js\").standardizedFileURL, encoding: .utf8)\n"
+  ]
+ ],
+ "apps/ios/SantiagoTests/Station3DParityTests.swift": [
+  [
+   "    nonisolated private static let root = URL(fileURLWithPath: #filePath).resolvingSymlinksInPath().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent(\"stations3d\")\n",
+   "    nonisolated private static let root = URL(fileURLWithPath: #filePath).resolvingSymlinksInPath().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent(\"data/stations3d\")\n"
+  ]
+ ],
+ "apps/ios/SantiagoTests/WalkWordsTests.swift": [
+  [
+   "        let source = try String(contentsOf: Self.ios.appending(path: \"../kante/engine/crates/walk/src/lib.rs\"), encoding: .utf8)\n",
+   "        let source = try String(contentsOf: Self.ios.appending(path: \"../../engine/rust/crates/walk/src/lib.rs\"), encoding: .utf8)\n"
+  ]
+ ],
+ "apps/ios/buf.gen.swift.yaml": [
+  [
+   "    out: ../../ios/Santiago/Kante/Generated\n",
+   "    out: ../../apps/ios/Santiago/Kante/Generated\n"
+  ]
+ ],
+ "apps/ios/scripts/ar-replay-fixture.mjs": [
+  [
+   "const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..'), tmp = path.join(root, 'tools', `_ar-replays-${process.pid}.mts`);\n",
+   "const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..'), tmp = path.join(root, 'tools', `_ar-replays-${process.pid}.mts`);\n"
+  ]
+ ],
+ "apps/ios/scripts/bridge_walls.py": [
+  [
+   "sys.path.append(str(pathlib.Path(__file__).resolve().parents[2] / \"tools\"))\n",
+   "sys.path.append(str(pathlib.Path(__file__).resolve().parents[3] / \"tools\"))\n"
+  ]
+ ],
+ "apps/ios/scripts/build-engine.sh": [
+  [
+   "here=\"$(cd \"$(dirname \"$0\")/..\" && pwd)\" engine=\"$(cd \"$(dirname \"$0\")/../../kante/engine\" && pwd)\" out=\"$here/KanteEngine\" name=KanteEngine.xcframework\n",
+   "here=\"$(cd \"$(dirname \"$0\")/..\" && pwd)\" engine=\"$(cd \"$(dirname \"$0\")/../../../engine/rust\" && pwd)\" out=\"$here/KanteEngine\" name=KanteEngine.xcframework\n"
+  ]
+ ],
+ "apps/ios/scripts/build-events-json.mjs": [
+  [
+   "const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');\n",
+   "const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');\n"
+  ]
+ ],
+ "apps/ios/scripts/build-explore-data.mjs": [
+  [
+   "const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');\n",
+   "const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');\n"
+  ]
+ ],
+ "apps/ios/scripts/build-journey-data.mjs": [
+  [
+   "const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');\n",
+   "const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');\n"
+  ]
+ ],
+ "apps/ios/scripts/build-platforms.sh": [
+  [
+   "cd \"$(dirname \"$0\")/../..\"\n",
+   "cd \"$(dirname \"$0\")/../../..\"\n"
+  ]
+ ],
+ "apps/ios/scripts/build-station-buildings.mjs": [
+  [
+   "const root = new URL('../../', import.meta.url);\n",
+   "const root = new URL('../../../', import.meta.url);\n"
+  ]
+ ],
+ "apps/ios/scripts/build-string-catalog.mjs": [
+  [
+   "const web = Object.fromEntries(LANGS.map((l) => [l, read(join(ios, `../src/i18n/${l}.json`))]));\n",
+   "const web = Object.fromEntries(LANGS.map((l) => [l, read(join(ios, `../../shared/i18n/${l}.json`))]));\n"
+  ]
+ ],
+ "apps/ios/scripts/cableway_sources.py": [
+  [
+   "ROOT = pathlib.Path(__file__).resolve().parents[2]\n",
+   "ROOT = pathlib.Path(__file__).resolve().parents[3]\n"
+  ]
+ ],
+ "apps/ios/scripts/convert-ar-models.py": [
+  [
+   "ROOT = pathlib.Path(__file__).resolve().parents[2]\n",
+   "ROOT = pathlib.Path(__file__).resolve().parents[3]\n"
+  ]
+ ],
+ "apps/ios/scripts/make-bridges.py": [
+  [
+   "ROOT = pathlib.Path(__file__).resolve().parents[2]\n",
+   "ROOT = pathlib.Path(__file__).resolve().parents[3]\n"
+  ]
+ ],
+ "apps/ios/scripts/make-shores.py": [
+  [
+   "ROOT = pathlib.Path(__file__).resolve().parents[2]\n",
+   "ROOT = pathlib.Path(__file__).resolve().parents[3]\n"
+  ]
+ ],
+ "apps/ios/scripts/make-tunnels.py": [
+  [
+   "ROOT = pathlib.Path(__file__).resolve().parents[2]\n",
+   "ROOT = pathlib.Path(__file__).resolve().parents[3]\n"
+  ]
+ ],
+ "apps/ios/scripts/merge-strings.mjs": [
+  [
+   "const root = join(dirname(fileURLToPath(import.meta.url)), \"../..\");\n",
+   "const root = join(dirname(fileURLToPath(import.meta.url)), \"../../..\");\n"
+  ]
+ ],
+ "apps/ios/scripts/prove-bridges.py": [
+  [
+   "ROOT = pathlib.Path(__file__).resolve().parents[2]\n",
+   "ROOT = pathlib.Path(__file__).resolve().parents[3]\n"
+  ]
+ ],
+ "apps/ios/scripts/prove-tunnels.py": [
+  [
+   "ROOT = pathlib.Path(__file__).resolve().parents[2]\n",
+   "ROOT = pathlib.Path(__file__).resolve().parents[3]\n"
+  ]
+ ],
+ "apps/ios/scripts/scan-fixture.mjs": [
+  [
+   "const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..'), photos = path.resolve(process.argv[2] || '');\n",
+   "const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..'), photos = path.resolve(process.argv[2] || '');\n"
+  ]
+ ],
+ "apps/ios/scripts/world-stations/catalogue.py": [
+  [
+   "ROOT = Path(__file__).resolve().parents[3]\n",
+   "ROOT = Path(__file__).resolve().parents[4]\n"
+  ]
+ ],
  "apps/web/scripts/build.mts": [
   [
    "// Builds the site into dist/: node scripts/build.mts [--release [--no-config] | --pack-platforms | --icons]\n",
@@ -273,6 +687,168 @@
    "  const FR: Record<string, string> = JSON.parse(src('../../../shared/i18n/fr.json'));\n"
   ]
  ],
+ "data/stops/shelter.js": [
+  [
+   "// Generated by scripts/shared.mts from kante/engine/crates/answer/src/shelter.json. See docs/less-outside.md.\n",
+   "// Generated by tools/shared.mts from engine/rust/crates/answer/src/shelter.json. See docs/less-outside.md.\n"
+  ]
+ ],
+ "deploy/README.md": [
+  [
+   "`KANTE_RAW=~/kante-host/raw ~/kante-host/repo/kante/scripts/fetch-data.sh --refresh`, then\n",
+   "`KANTE_RAW=~/kante-host/raw ~/kante-host/repo/engine/scripts/fetch-data.sh --refresh`, then\n"
+  ]
+ ],
+ "deploy/deploy.sh": [
+  [
+   "  echo \"watching: ${BRANCH}, last commit looked at $(cut -c1-7 \"$ROOT/state/seen\" 2>/dev/null || echo none)\"\n",
+   "  echo \"watching: ${BRANCH}, last commit looked at $(cut -c1-7 \"$ROOT/state/looked-at\" 2>/dev/null || echo none)\"\n"
+  ],
+  [
+   "  KANTE_RAW=$ROOT/raw \"$ROOT/repo/kante/scripts/fetch-data.sh\"\n",
+   "  KANTE_RAW=$ROOT/raw \"$ROOT/repo/engine/scripts/fetch-data.sh\"\n"
+  ],
+  [
+   "  seen=$(cat \"$ROOT/state/seen\" 2>/dev/null || true)\n",
+   "  seen=$(cat \"$ROOT/state/looked-at\" 2>/dev/null || true)\n"
+  ],
+  [
+   "  tree=$(git rev-parse \"$new:kante/engine\")-$(git rev-parse -q --verify \"$new:kante/proto/kante\" || true)\n",
+   "  tree=$(git rev-parse \"$new:engine/rust\")-$(git rev-parse -q --verify \"$new:engine/proto/kante\" || true)\n"
+  ],
+  [
+   "    echo \"$new\" > \"$ROOT/state/seen\"\n",
+   "    echo \"$new\" > \"$ROOT/state/looked-at\"\n"
+  ],
+  [
+   "  echo \"$new\" > \"$ROOT/state/seen\"\n",
+   "  echo \"$new\" > \"$ROOT/state/looked-at\"\n"
+  ],
+  [
+   "    if has_fetch '--wikidata' \"$repo/kante/scripts/fetch-data.sh\" && [[ -x $ROOT/current/kante ]]; then\n",
+   "    if has_fetch '--wikidata' \"$repo/engine/scripts/fetch-data.sh\" && [[ -x $ROOT/current/kante ]]; then\n"
+  ],
+  [
+   "        timeout 2400 \"$repo/kante/scripts/fetch-data.sh\" --wikidata \\\n",
+   "        timeout 2400 \"$repo/engine/scripts/fetch-data.sh\" --wikidata \\\n"
+  ],
+  [
+   "want=${KANTE_GTFS_DATASET:-$(source <(sed -n '/^timetable_year()/,/^}/p' \"$repo/kante/scripts/fetch-data.sh\"); echo \"timetable-$(timetable_year)-gtfs2020\")}\n",
+   "want=${KANTE_GTFS_DATASET:-$(source <(sed -n '/^timetable_year()/,/^}/p' \"$repo/engine/scripts/fetch-data.sh\"); echo \"timetable-$(timetable_year)-gtfs2020\")}\n"
+  ],
+  [
+   "        \"$repo/kante/scripts/fetch-data.sh\" --refresh; then\n",
+   "        \"$repo/engine/scripts/fetch-data.sh\" --refresh; then\n"
+  ],
+  [
+   "  if has_fetch 'dem/URL' \"$repo/kante/scripts/fetch-data.sh\"; then\n",
+   "  if has_fetch 'dem/URL' \"$repo/engine/scripts/fetch-data.sh\"; then\n"
+  ],
+  [
+   "      KANTE_RAW=$ROOT/raw timeout 300 \"$repo/kante/scripts/fetch-data.sh\" --elevation \\\n",
+   "      KANTE_RAW=$ROOT/raw timeout 300 \"$repo/engine/scripts/fetch-data.sh\" --elevation \\\n"
+  ],
+  [
+   "    if python3 -I \"$repo/livemap/measure/ist_daten_hops.py\" --days 15 --cache \"$ROOT/ist-daten\" --out \"$out\" --write-profile; then\n",
+   "    if python3 -I \"$repo/engine/tools/measure/ist_daten_hops.py\" --days 15 --cache \"$ROOT/ist-daten\" --out \"$out\" --write-profile; then\n"
+  ],
+  [
+   "  elif has_fetch '--occupancy' \"$repo/kante/scripts/fetch-data.sh\"; then\n",
+   "  elif has_fetch '--occupancy' \"$repo/engine/scripts/fetch-data.sh\"; then\n"
+  ],
+  [
+   "    KANTE_OCCUPANCY=$ROOT/occupancy timeout 1200 \"$repo/kante/scripts/fetch-data.sh\" --occupancy \\\n",
+   "    KANTE_OCCUPANCY=$ROOT/occupancy timeout 1200 \"$repo/engine/scripts/fetch-data.sh\" --occupancy \\\n"
+  ]
+ ],
+ "engine/client/build.sh": [
+  [
+   "cd \"$(dirname \"$0\")/../engine\"\n",
+   "cd \"$(dirname \"$0\")/../rust\"\n"
+  ]
+ ],
+ "engine/scripts/fetch-data.sh": [
+  [
+   "  local bin=${KANTE_BIN:-engine/target/release/kante} pbf=$RAW/osm/switzerland-latest.osm.pbf lockfd list why=\n",
+   "  local bin=${KANTE_BIN:-rust/target/release/kante} pbf=$RAW/osm/switzerland-latest.osm.pbf lockfd list why=\n"
+  ]
+ ],
+ "engine/tools/measure/ist_daten_hops.py": [
+  [
+   "    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / \"kante\" / \"tools\"))\n",
+   "    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))\n"
+  ]
+ ],
+ "tools/ar-test.mts": [
+  [
+   "const ROOT = path.resolve(import.meta.dirname, '..'), DIST = path.join(ROOT, 'dist'), REPLAYS = path.join(ROOT, 'tools', 'ar-replays');\n",
+   "const ROOT = path.resolve(import.meta.dirname, '..'), DIST = path.join(ROOT, 'apps/web/dist'), REPLAYS = path.join(ROOT, 'tools', 'ar-replays');\n"
+  ]
+ ],
+ "tools/build-map-places.mts": [
+  [
+   "rmSync(new URL('../map-places.js', import.meta.url), { force: true });\n",
+   ""
+  ]
+ ],
+ "tools/build_station_layouts.py": [
+  [
+   "ROOT, DEST = Path(__file__).resolve().parents[1], Path(__file__).resolve().parents[1] / 'stations3d' / 'layouts'\n",
+   "ROOT, DEST = Path(__file__).resolve().parents[1], Path(__file__).resolve().parents[1] / 'data' / 'stations3d' / 'layouts'\n"
+  ]
+ ],
+ "tools/build_stop_images.py": [
+  [
+   "                    rel = f'data/event-images/{folder}/{hashlib.sha256(url.encode()).hexdigest()[:16]}.webp'\n                    if not exists(file := join(ROOT, rel)):\n",
+   "                    rel = f'event-images/{folder}/{hashlib.sha256(url.encode()).hexdigest()[:16]}.webp'\n                    if not exists(file := join(ROOT, 'data', rel)):\n"
+  ]
+ ],
+ "tools/convert-ios-models.py": [
+  [
+   "  uv run tools/convert-ios-models.py [--ref origin/native-ios-dev] [--out .] [--only sbb-rabe501]\n",
+   "  uv run tools/convert-ios-models.py [--ref origin/native-ios-dev] [--out data] [--only sbb-rabe501]\n"
+  ],
+  [
+   "RESOURCES = 'apps/ios/Santiago/Resources'\n",
+   "RESOURCES = ('apps/ios/Santiago/Resources', 'ios/Santiago/Resources')  # (the second: where they were before the new folder layout, for an older --ref)\n"
+  ],
+  [
+   "    tar = subprocess.run(['git', '-C', str(ROOT), 'archive', f'{args.ref}:{RESOURCES}', 'Vehicles', 'Landmarks'], capture_output=True, check=True).stdout\n",
+   "    for k, folder in enumerate(RESOURCES):\n        made = subprocess.run(['git', '-C', str(ROOT), 'archive', f'{args.ref}:{folder}', 'Vehicles', 'Landmarks'], capture_output=True, check=k == len(RESOURCES) - 1)\n        if made.returncode == 0: break\n    tar = made.stdout\n"
+  ],
+  [
+   "    cli.add_argument('--ref', default='origin/native-ios-dev'); cli.add_argument('--from', dest='folder', type=Path); cli.add_argument('--out', type=Path, default=ROOT)\n",
+   "    cli.add_argument('--ref', default='origin/native-ios-dev'); cli.add_argument('--from', dest='folder', type=Path); cli.add_argument('--out', type=Path, default=ROOT / 'data')\n"
+  ],
+  [
+   "        written[f'data/vehicles3d/{name}.bin'] = shapes\n        for i, page in enumerate(pages): written[f'data/vehicles3d/{name}-{i}.webp'] = page\n",
+   "        written[f'vehicles3d/{name}.bin'] = shapes\n        for i, page in enumerate(pages): written[f'vehicles3d/{name}-{i}.webp'] = page\n"
+  ],
+  [
+   "        shapes = written[f'data/landmarks3d/{entry[\"id\"]}.bin'] = landmark(files[f'Landmarks/{entry[\"id\"]}.slm'], entry['id'])\n",
+   "        shapes = written[f'landmarks3d/{entry[\"id\"]}.bin'] = landmark(files[f'Landmarks/{entry[\"id\"]}.slm'], entry['id'])\n"
+  ],
+  [
+   "        for name in ('vehicles.json', 'fleet.json'): written[f'data/vehicles3d/{name}'] = files[f'Vehicles/{name}']\n        written['data/vehicles3d/index.json'] = compact({'version': 1, 'models': models, 'lists': {n: digest(files[f'Vehicles/{n}']) for n in ('vehicles.json', 'fleet.json')}})\n        written['data/landmarks3d/index.json'] = compact({'version': 1, 'materials': listed['materials'], 'landmarks': entries})\n",
+   "        for name in ('vehicles.json', 'fleet.json'): written[f'vehicles3d/{name}'] = files[f'Vehicles/{name}']\n        written['vehicles3d/index.json'] = compact({'version': 1, 'models': models, 'lists': {n: digest(files[f'Vehicles/{n}']) for n in ('vehicles.json', 'fleet.json')}})\n        written['landmarks3d/index.json'] = compact({'version': 1, 'materials': listed['materials'], 'landmarks': entries})\n"
+  ]
+ ],
+ "tools/look-offline.mjs": [
+  [
+   "//   PLAYWRIGHT_CORE=<…/playwright-core/index.mjs> node tools/look-offline.mjs [--browser webkit|chromium] [--exe program] [--before <an older dist>] [--dist dist] [--sizes phone,desktop] [--shots dir]\n",
+   "//   PLAYWRIGHT_CORE=<…/playwright-core/index.mjs> node tools/look-offline.mjs [--browser webkit|chromium] [--exe program] [--before <an older dist>] [--dist apps/web/dist] [--sizes phone,desktop] [--shots dir]\n"
+  ],
+  [
+   "const name = opt('--browser', 'webkit'), dist = path.resolve(opt('--dist', 'dist')), before = opt('--before'), shots = opt('--shots');\n",
+   "const name = opt('--browser', 'webkit'), dist = path.resolve(opt('--dist', 'apps/web/dist')), before = opt('--before'), shots = opt('--shots');\n"
+  ]
+ ],
+ "tools/models-look/look.mts": [
+  [
+   "const HERE = import.meta.dirname, { values, positionals: [list, out] } = parseArgs({ allowPositionals: true, options: { home: { type: 'string', default: path.join(HERE, '../..') }, browser: { type: 'string', default: 'chromium' }, exe: { type: 'string' } } });\n",
+   "const HERE = import.meta.dirname, { values, positionals: [list, out] } = parseArgs({ allowPositionals: true, options: { home: { type: 'string', default: path.join(HERE, '../../data') }, browser: { type: 'string', default: 'chromium' }, exe: { type: 'string' } } });\n"
+  ]
+ ],
  "tools/parallel.mts": [
   [
    "const TSCONFIGS = ['tsconfig.json', 'apps/web/src/pages', 'apps/web/src/sw', 'scripts', 'tools', 'tools/tsconfig.page.json'];\n",
@@ -285,6 +861,52 @@
   [
    "        const job = { name: `tools/${f}`, args: ['--experimental-test-module-mocks', `tools/${f}`] };\n",
    "        const job = { name: `${TESTS}/${f}`, args: ['--experimental-test-module-mocks', `${TESTS}/${f}`] };\n"
+  ]
+ ],
+ "tools/perf/kante.mts": [
+  [
+   "  const file = fs.readdirSync('dist').find((f) => /^platforms-.*\\.bin$/.test(f));\n  const pack = file && unpackPlatforms(new Uint8Array(gunzipSync(fs.readFileSync(`dist/${file}`))));\n  if (!pack) throw new Error(file ? `cannot read dist/${file}` : 'no dist/platforms-*.bin: run npm run build');\n",
+   "  const file = fs.readdirSync('apps/web/dist').find((f) => /^platforms-.*\\.bin$/.test(f));\n  const pack = file && unpackPlatforms(new Uint8Array(gunzipSync(fs.readFileSync(`apps/web/dist/${file}`))));\n  if (!pack) throw new Error(file ? `cannot read apps/web/dist/${file}` : 'no apps/web/dist/platforms-*.bin: run npm run build');\n"
+  ]
+ ],
+ "tools/perf/look13-start.mjs": [
+  [
+   "//   node tools/perf/look13-start.mjs [--dist dist] [--looks old,13] [--sizes phone,desktop] [--runs 5] [--cold] [--json out.json] [--shots dir] [--requests] [--trace]\n",
+   "//   node tools/perf/look13-start.mjs [--dist apps/web/dist] [--looks old,13] [--sizes phone,desktop] [--runs 5] [--cold] [--json out.json] [--shots dir] [--requests] [--trace]\n"
+  ],
+  [
+   "const { args, has, opt } = cli(), coldOnly = has('--cold'), DIST = path.resolve(opt('--dist', 'dist'));\n",
+   "const { args, has, opt } = cli(), coldOnly = has('--cold'), DIST = path.resolve(opt('--dist', 'apps/web/dist'));\n"
+  ]
+ ],
+ "tools/perf/phone-map.mjs": [
+  [
+   "//   node tools/perf/phone-map.mjs [--dist dist] [--runs 4] [--net 4g,train,fast] [--view map,satellite] [--route zurich|thun|wankdorf]\n",
+   "//   node tools/perf/phone-map.mjs [--dist apps/web/dist] [--runs 4] [--net 4g,train,fast] [--view map,satellite] [--route zurich|thun|wankdorf]\n"
+  ],
+  [
+   "  const cfg = { dist: path.resolve(opt('--dist', 'dist')), cpu: Number(opt('--cpu', 4)), requests: has('--requests'), shots: shots && path.resolve(shots), trace: opt('--trace') && path.resolve(opt('--trace')) };\n",
+   "  const cfg = { dist: path.resolve(opt('--dist', 'apps/web/dist')), cpu: Number(opt('--cpu', 4)), requests: has('--requests'), shots: shots && path.resolve(shots), trace: opt('--trace') && path.resolve(opt('--trace')) };\n"
+  ]
+ ],
+ "tools/scan-ocr-bench/bench.mts": [
+  [
+   "          vm.runInThisContext(fs.readFileSync(path.join(ROOT, s.src), 'utf8'));\n",
+   "          vm.runInThisContext(fs.readFileSync(path.join(ROOT, 'data', s.src), 'utf8'));\n"
+  ]
+ ],
+ "tools/serve.py": [
+  [
+   "\"\"\"Serve the built app (dist/) with gzip compression and ETag revalidation. Usage: python3 tools/serve.py [PORT] [BIND]\"\"\"\n",
+   "\"\"\"Serve the built app (apps/web/dist/) with gzip compression and ETag revalidation. Usage: python3 tools/serve.py [PORT] [BIND]\"\"\"\n"
+  ],
+  [
+   "ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), \"dist\")\n",
+   "ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), \"apps\", \"web\", \"dist\")\n"
+  ],
+  [
+   "    if not os.path.isfile(os.path.join(ROOT, \"apps/web/index.html\")):\n        sys.exit(\"dist/ is not built yet: run `npm install` and `npm run build` first\")\n",
+   "    if not os.path.isfile(os.path.join(ROOT, \"index.html\")):\n        sys.exit(\"apps/web/dist/ is not built yet: run `npm install` and `npm run build` first\")\n"
   ]
  ],
  "tools/tsconfig.json": [
