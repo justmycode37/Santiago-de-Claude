@@ -1080,7 +1080,7 @@ final class LiveSessionTests: XCTestCase {
         }
         // (kept as it is while the walk is still under way)
         var t = try XCTUnwrap(tracking.trip), k = try XCTUnwrap(KeptTrip(defaults))
-        t.take(t.toAsk(now: now).map { ($0, said) }, at: Date(timeIntervalSince1970: now))
+        t.hear([said], at: now)
         k.plan = KeptJourney(t, withLive: true)
         k.keep(defaults)
         await rides.tell(said)
