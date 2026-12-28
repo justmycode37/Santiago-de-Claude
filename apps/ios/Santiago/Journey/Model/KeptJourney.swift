@@ -159,6 +159,15 @@ nonisolated struct AwaitedJourney: Sendable {
                 let by = Int(said.leave) - Int(timeline.journey.api.dep)
                 said.leave = UInt32(clamping: Int(new.journey.api.dep) + by)
                 said.clearFreeAt()
+                // (its rides are counted with the walks between them, of which the new plan may have more or fewer)
+                said.rides = said.rides.compactMap { r in
+                    var r = r
+                    guard let n = timeline.rides.firstIndex(where: { r.firstLeg == $0.leg }) else { return nil }
+                    let last = r.lastLeg - r.firstLeg
+                    r.firstLeg = UInt32(new.rides[n].leg)
+                    r.lastLeg = r.firstLeg + last
+                    return r
+                }
                 new.hear(said)
             }
             _ = new.requay()
