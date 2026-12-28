@@ -87,7 +87,9 @@ class PlanLiveTest {
         assertEquals(shown.arr - shown.dep, shown.durationS)
         assertEquals("a delay can shrink again", T, after(60).dep)
         cancelled = true
-        assertEquals("nobody sets out later for a train that does not run", T, after(400).dep)
+        assertEquals("nobody sets out later for a train that does not run", T - 60, after(400).dep)
+        cancelled = false
+        assertEquals("and it is found again where it was", T - 60 + 400, after(400).dep)
     }
 
     @Test fun errorKeepsLastValidCallsAndCancelledRideCanBeReinstated() = runBlocking {

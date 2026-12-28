@@ -277,16 +277,16 @@ fun JourneyDetails(
     val gone = !aboard && (firstDep - now) < -45
     val delay = firstRide?.from?.delay(true)
     val leftOut = journey.leftOut
-    val disruptedHeader = !aboard && (journey.cancelled || hasMissed || leftOut != null)
+    val disruptedHeader = journey.cancelled || hasMissed || leftOut != null
     val headerActText = when {
         ended -> tr("This journey has ended")
-        aboard && firstRide != null -> phrase("On board · get off at {1}", firstRide.to.quay.stationName)
         journey.cancelled -> tr("Cancelled")
         hasMissed -> changes.firstOrNull { it.missed }?.after?.let { late ->
             phrase("Not enough time to change at {1}", late.from.quay.stationName) + " · " +
                 phrase("{1} leaves {2}", lineLabel(late.first.line), swissTime(late.from.departure))
         } ?: tr("Missed")
-        leftOut != null -> phrase("{1} no longer stops at {2}", lineLabel(leftOut.first.first.line), leftOut.second)
+        leftOut != null -> phrase("{1} no longer stops at {2}", lineLabel(leftOut.first.line), leftOut.second)
+        aboard && firstRide != null -> phrase("On board · get off at {1}", firstRide.to.quay.stationName)
         else -> departureMessage(journey, now)
     }
     val headerActColor = when {

@@ -12,6 +12,7 @@ import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.live.networkAvailability
 import app.omniroute.santiago.kante.KanteClient
 import app.omniroute.santiago.journeys.lineLabel
+import app.omniroute.santiago.live.withFirstWalkMoved
 import app.omniroute.santiago.kante.KanteException
 import app.omniroute.santiago.transfers.directionsUnavailable
 import app.omniroute.santiago.transfers.refineTransfers
@@ -913,7 +914,10 @@ object Follow {
             }
             if (anyOk) { liveAt = at; offline = false }
             val previous = journey
-            val source = applyTrips(previous, trips)
+            // Who has not set out yet is told to leave later for a late train, as in the trip itself.
+            val source = applyTrips(previous, trips).let {
+                if ((prev?.legIndex ?: 0) == 0 && at < secs(previous.dep) && 0 !in walked) it.withFirstWalkMoved(previous) else it
+            }
             if (previous !== source) {
                 val first = prev?.legIndex ?: 0
                 val safe = FollowTransfers.hideMoved(source, first, routing.options)

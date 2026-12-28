@@ -51,6 +51,42 @@ class FollowRefreshTest {
         fail("Timed out waiting for the local response")
     }
 
+    /** Followed before setting out: the walk to a late train starts later here too, as the trip itself says it. */
+    @Test fun whoHasNotSetOutLeavesLaterForALateTrain() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        shadowOf(app).denyPermissions(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+        ShadowAlarmManager.setAutoSchedule(false)
+        val now = System.currentTimeMillis() / 1000
+        val ride = TestTrips.ride(now - TestTrips.T + 600)
+        val walk = TestTrips.access().toBuilder().setDep(ride.from.dep - 300).setArr(ride.from.dep - 300 + TestTrips.access().durationS).build()
+        val start = Journey.newBuilder().setId("follow").setDep(walk.dep).setArr(ride.to.arr)
+            .addLegs(Leg.newBuilder().setWalk(walk)).addLegs(Leg.newBuilder().setRide(ride)).build()
+        val late = Trip.newBuilder().setTripId(ride.tripId).setServiceDate(ride.serviceDate)
+            .addCalls(ride.from.toBuilder().setDep(ride.from.dep + 420).setLive(true))
+            .addAllCalls(ride.intermediateList).addCalls(ride.to.toBuilder().setArr(ride.to.arr + 420).setLive(true)).build()
+        val http = OkHttpClient.Builder().addInterceptor { chain ->
+            if (chain.request().url.pathSegments.last() != "GetTrip") throw java.io.IOException("Unexpected method")
+            val bytes = Buffer().writeByte(0).writeInt(late.serializedSize).write(late.toByteArray())
+            val status = "grpc-status:0\r\n".toByteArray()
+            bytes.writeByte(128).writeInt(status.size).write(status)
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_2).code(200).message("OK")
+                .header("Content-Type", "application/grpc-web+proto").body(bytes.readByteArray().toResponseBody()).build()
+        }.build()
+        val previousClient = Follow.client
+        try {
+            Follow.client = KanteClient("https://example.invalid/", http)
+            Follow.setAppVisible(true)
+            Follow.start(app, start, "Start", "Gamma")
+            pumpUntil { Follow.state.value!!.journey.getLegs(1).ride.from.dep == ride.from.dep + 420 }
+            assertEquals(walk.dep + 420, Follow.state.value!!.journey.getLegs(0).walk.dep)
+            assertEquals(walk.dep + 420, Follow.state.value!!.journey.dep)
+        } finally {
+            Follow.stop(app)
+            Follow.setAppVisible(false)
+            Follow.client = previousClient
+        }
+    }
+
     /** A GetTrip answer changes the platform and arrival time. Hold the first PlanWalk response
      * until new mobility settings cause a replacement request. All requests stay in-process. */
     @Test fun platformMoveWaitsForTheLatestAccessibleRouteAndReschedulesItsAlarm() {

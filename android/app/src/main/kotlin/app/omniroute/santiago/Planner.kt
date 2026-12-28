@@ -16,8 +16,10 @@ import app.omniroute.santiago.incoming.Incoming
 import app.omniroute.santiago.incoming.SharedFields
 import app.omniroute.santiago.incoming.resolveIncoming
 import app.omniroute.santiago.journeys.JourneyData
+import app.omniroute.santiago.journeys.Part
 import app.omniroute.santiago.journeys.lists
 import app.omniroute.santiago.journeys.mergeJourneyPage
+import app.omniroute.santiago.journeys.parts
 import app.omniroute.santiago.journeys.planJourneys
 import app.omniroute.santiago.journeys.preferredJourney
 import app.omniroute.santiago.journeys.sameAs
@@ -223,6 +225,12 @@ internal class Planner @JvmOverloads constructor(
     var plannedTo by mutableStateOf<Place?>(null)
     /** The stop in between of a shared journey, with the destination it was opened with: gone with another one. */
     private var sharedVia: Pair<Place, SharedJourney>? = null
+    private fun viaRecord(via: Via, trip: Journey): SharedJourney {
+        val end = ShareEnd.newBuilder().setPos(via.place.pos)
+            .setTitle(trip.parts().firstNotNullOfOrNull { (it as? Part.Ride)?.via?.name?.ifBlank { null } } ?: via.place.name.ifBlank { "Dropped pin" })
+        if (via.place.id.isNotEmpty()) end.setKanteId(via.place.id)
+        return SharedJourney.newBuilder().setVia(end).setViaStayS(via.stayS).build()
+    }
     private fun viaTo(to: Place) = sharedVia?.takeIf { it.first === to }?.second
     var travelOptions by mutableStateOf<PlanOptions?>(null)
     var highlightedLeg by mutableStateOf<Int?>(null)
@@ -495,6 +503,13 @@ internal class Planner @JvmOverloads constructor(
                 plannedTo = if (state.hasPlannedTo()) state.plannedTo else result.to
                 lastRequest = state.request.takeIf { state.hasRequest() }
                 senderTiming = state.senderTiming
+                // (the trip through a place that someone shared: to share, save or plan it again as it is)
+                val via = lastRequest?.viaList?.firstOrNull()
+                val end = destination?.takeIf { it == plannedTo } ?: plannedTo
+                if (via != null && via.place.hasPos() && end != null) {
+                    plannedTo = end
+                    sharedVia = end to viaRecord(via, selection)
+                }
                 travelOptions = lastRequest?.options ?: settings.prefs.options()
                 plannedPreferences = if (state.hasRoutingPreferences()) state.routingPreferences to state.lessOutside
                     else routingPreferences()

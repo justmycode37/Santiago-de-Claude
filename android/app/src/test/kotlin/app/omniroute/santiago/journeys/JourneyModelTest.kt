@@ -124,6 +124,22 @@ class JourneyModelTest {
         assertTrue(at("st:9", first, second).all { it.via == null })
     }
 
+    /** The engine warns of a change that is a second too short; the trip must not be "Missed" at its top and "Tight" at the change. */
+    @Test fun theEnginesWarningDoesNotOverruleTheTimes() {
+        fun warned(room: Int) = trip("warned", ride("a", 0, 600), walk(600, 180), ride("b", 600 + room, 1200)).toBuilder()
+            .addAlerts(JourneyAlert.newBuilder().setKind(AlertKind.ALERT_KIND_MISSED_CONNECTION).setLeg(1)).build()
+        assertFalse(warned(140).missed)
+        assertTrue(warned(100).missed)
+    }
+
+    @Test fun aWalkThroughAPlaceKeepsItsOwnRule() {
+        fun late(kind: WalkKind) = transfers(trip("via", ride("a", 0, 600), walk(600, 60) { setKind(kind) },
+            walk(660, 60) { setKind(if (kind == WalkKind.WALK_KIND_TO_VIA) WalkKind.WALK_KIND_FROM_VIA else kind) }, ride("b", 700, 1200)).parts()).single()
+        assertEquals(-20, late(WalkKind.WALK_KIND_TRANSFER).spare)
+        assertFalse("only some seconds", late(WalkKind.WALK_KIND_TRANSFER).missed)
+        assertTrue("too late for the ride on from the place", late(WalkKind.WALK_KIND_TO_VIA).missed)
+    }
+
     @Test fun transferSubtractsEachWalkAndUsesTheOfficialTimeWhereAvailable() {
         val parts = trip("one", ride("A", 0, 600),
             walk(600, 100) { setOfficialMinS(180) }, walk(700, 60), ride("B", 750, 1200)).parts()

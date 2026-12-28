@@ -34,7 +34,10 @@ import app.omniroute.santiago.ui.PlannerBar
 import app.omniroute.santiago.ui.SHEET_SURFACE_TAG
 import app.omniroute.santiago.ui.SantiagoTheme
 import kante.v1.Place
+import kante.v1.PlaceRef
 import kante.v1.PlanRequest
+import kante.v1.PlanResponse
+import kante.v1.Via
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -76,6 +79,19 @@ class RestoredProcessTest {
     @After fun tearDown() {
         host?.pause()?.stop()?.destroy()
         host = null
+    }
+
+    /** A shared trip through a place is still one after Android ended the app: shared, saved and planned again with it. */
+    @Test fun aTripThroughAPlaceKeepsItToBeSharedAgain() {
+        val via = Via.newBuilder().setPlace(PlaceRef.newBuilder().setId("st:8505000").setPos(coord(47.05, 8.31))).setStayS(1800).build()
+        val journey = trip("via", ride("a", 0, 600)).toBuilder().addVia(via).build()
+        val model = Planner(app)
+        model.restoreTask(SessionSnapshot.newBuilder().setDestination(zurich).setPlannedFrom(bern).setPlannedTo(zurich)
+            .setPlan(PlanResponse.newBuilder().setFrom(bern).setTo(zurich).addJourneys(journey)).setSelection(0)
+            .setRequest(PlanRequest.newBuilder().addVia(via)).build())
+        val shared = requireNotNull(model.shareRecord())
+        assertEquals("st:8505000", shared.via.kanteId)
+        assertEquals(1800, shared.viaStayS)
     }
 
     private fun newHost(): ActivityController<ComponentActivity> {

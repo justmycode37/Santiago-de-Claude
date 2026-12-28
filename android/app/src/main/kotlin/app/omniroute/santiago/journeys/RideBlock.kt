@@ -250,7 +250,7 @@ private fun stayText(via: Stopover): String = if (via.stayS > 0) " · " + phrase
 /** Beside the stop to get off at that the trip was asked to go through. */
 @Composable
 private fun ViaNotice(part: Part.Ride) {
-    part.via?.takeIf { it.passing == null }?.let { ViaText(tr("Via") + stayText(it)) }
+    part.via?.takeIf { it.passing == null }?.let { ViaText(tr("Via") + (if (it.name == part.to.quay.stationName) "" else " " + it.name) + stayText(it)) }
 }
 
 @OptIn(ExperimentalLayoutApi::class)

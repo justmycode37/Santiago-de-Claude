@@ -287,7 +287,7 @@ internal fun buildModel(
             var t1: Long
             when {
                 prev != null && prev.t1 != null -> { t0 = prev.t1!!; t1 = t0 + durMs }
-                // A delay can shrink again. Wait for the ride at the platform.
+                // Once under way: a delay can shrink again. Wait for the ride at the platform.
                 next != null -> { t0 = plannedDep; t1 = t0 + durMs }
                 else -> { t0 = plannedDep; t1 = secs(w.arr).takeIf { it > 0 } ?: (t0 + durMs) }
             }

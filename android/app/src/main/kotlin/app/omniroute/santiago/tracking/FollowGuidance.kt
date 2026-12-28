@@ -569,7 +569,7 @@ internal fun formatOfferArrivalText(
     tr: (String) -> String,
 ): String? {
     if (offer.journey.arr == 0) return null
-    val offerArrMs = secs(offer.journey.arr)
+    val offerArrMs = secs(offer.journey.shownArr)
     val base = "${tr("Arrival")} ${FollowText.clock(offerArrMs)}"
     val dtMin = currentArrivalMs?.let { ((offerArrMs - it) / 60_000.0).roundToInt() } ?: 0
     val delta = when {

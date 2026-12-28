@@ -67,6 +67,7 @@ import app.omniroute.santiago.community.communityPins
 import app.omniroute.santiago.fares.FaresScreen
 import app.omniroute.santiago.hiking.HikingSheet
 import app.omniroute.santiago.kante.*
+import app.omniroute.santiago.journeys.shownArr
 import app.omniroute.santiago.live.RefreshVisiblePlan
 import app.omniroute.santiago.map.*
 import app.omniroute.santiago.search.RetrySearchWhenBackOnline
@@ -1225,7 +1226,7 @@ private fun MapWorkspace(model: Planner, panel: Panel?, follow: FollowState?, da
             else if (guidance != null) JourneyProgressPill(guidance,
                 onEdit = { model.push(Panel.Details) },
                 onTimeClick = { arrive ->
-                    val seconds = if (arrive) guidance.arrivalMs?.let { (it / 1000).toInt() } ?: guidance.journey.arr
+                    val seconds = if (arrive) guidance.arrivalMs?.let { (it / 1000).toInt() } ?: guidance.journey.shownArr
                         else guidance.journey.dep
                     model.editJourneyTime(seconds, arrive)
                 },

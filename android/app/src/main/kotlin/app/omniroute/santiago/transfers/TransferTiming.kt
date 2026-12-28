@@ -64,6 +64,7 @@ internal fun StationPath.timed(
     val engineS = original.engineSeconds
     // (also of a walk not known now: the platform may move back)
     if (transfer && engineS != walk.durationS) result.setEngineS(engineS ?: -1)
+    if (original.hasOfferedArr()) result.setOfferedArr(original.offeredArr).setOfferedLeadS(original.offeredLeadS)
     val asPlanned = transfer && spare != null && before != null && isAsPlanned(before, after, spare + walk.durationS, engineS)
     return TimedWalk(result.build(), spare, notice, asPlanned = asPlanned)
 }

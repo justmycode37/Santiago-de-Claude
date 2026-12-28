@@ -1,5 +1,6 @@
 package app.omniroute.santiago.sharing
 
+import app.omniroute.santiago.journeys.shownArr
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
@@ -826,6 +827,15 @@ class JourneySharingTest {
                 .setFrom(WalkPoint.newBuilder().setPos(privateStart.pos))))
             .addLegs(train.toBuilder().setRide(train.ride.toBuilder().setFrom(stop)))
             .build()
+    }
+
+    @Test fun aSavedTripArrivesInTheMinuteTheTripSays() {
+        val trip = testJourney()
+        val home = trip.toBuilder().setArr(trip.arr + 45).addLegs(Leg.newBuilder().setWalk(Walk.newBuilder()
+            .setKind(WalkKind.WALK_KIND_EGRESS).setDep(trip.arr).setArr(trip.arr + 45).setDurationS(45))).build()
+        val saved = requireNotNull(bookmarkFor(buildShare(privateStart, target, home, false, PlanOptions.getDefaultInstance()), home, false))
+        assertEquals(home.shownArr, saved.arr)
+        assertEquals(0, saved.arr % 60)
     }
 
     @Test fun bookmarkUsesBoardingStationAndScheduledTimeWithoutPersistingGps() {
