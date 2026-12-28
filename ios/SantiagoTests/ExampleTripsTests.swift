@@ -57,7 +57,7 @@ final class ExampleTripsTests: XCTestCase {
         struct File: Decodable {
             struct Later: Decodable { let now: String }
             struct Difference: Decodable { let app: String, at: String, shows: Plain }
-            let now: String, from: End, to: End, via: [End]?, leave: String?, arrive: String?, settings: Settings?, later: Later?, open: Plain?
+            let now: String, from: End, to: End, via: [End]?, leave: String?, arrive: String?, settings: Settings?, later: Later?, engine: String?, open: Plain?
             let shows: Plain, differs: [Difference]?, own: [String: [String: Plain]]?
         }
         struct Refusal: Decodable { let code: Int, message: String }
@@ -113,7 +113,7 @@ final class ExampleTripsTests: XCTestCase {
             guard let n = asked.firstIndex(of: q) else { throw Wrong("the app asks the engine something else than what is stored: \(q)") }
             if let refused { throw KanteError(reason: .refused, code: refused.code, message: "engine: \(refused.message)") }
             return answers[n]
-        })
+        }, shelter: .bundled, chooses: f.engine != "old")
         guard let found = try await planner.journeys(request, lessOutside: settings.lessOutside) else { return .map(["trips": .text("none")]) }
 
         var now = try Example.time(f.now)
@@ -123,9 +123,8 @@ final class ExampleTripsTests: XCTestCase {
             now = try Example.time(later.now)
             func heard(_ t: JourneyTimeline) -> JourneyTimeline {
                 var t = t
-                let answers = t.rides.enumerated().flatMap { n, r in r.legs.enumerated().compactMap { k, leg in
-                    x.news.first { $0.tripID == leg.tripID && $0.serviceDate == leg.serviceDate }.map { (JourneyTimeline.LiveAsk(ride: n, leg: k, trip: leg.tripID, date: leg.serviceDate), Optional($0)) }
-                } }
+                // (only what the app asks for by itself: `JourneyStore.poll`)
+                let answers = t.toAsk(now: now.timeIntervalSince1970).compactMap { ask in x.news.first { $0.tripID == ask.trip && $0.serviceDate == ask.date }.map { (ask, Optional($0)) } }
                 t.take(answers, at: now)
                 return t
             }
@@ -134,6 +133,7 @@ final class ExampleTripsTests: XCTestCase {
         }
         var c = SheetContext(now: now.timeIntervalSince1970)
         (c.stepFree, c.lessOutside, c.maxWalkMin, c.origin) = (settings.effective.stepFree, settings.lessOutside, settings.maxWalkMin, from.title)
+        c.shelter = .bundled
 
         let isWalk = found.best.id == found.walk?.id, best = found.list.firstIndex { $0.id == found.best.id }.map { $0 + 1 }
         let open = f.open ?? (isWalk ? .text("walk") : .number(best ?? 0))
@@ -147,8 +147,8 @@ final class ExampleTripsTests: XCTestCase {
 
     /// The card of the way on foot (`JourneysScreen.walkCard`).
     private func card(_ t: JourneyTimeline, _ c: SheetContext) -> Plain {
-        let times = t.head(c).times.components(separatedBy: " – ")
-        return .some(["leaves": .text(times[0]), "arrives": .text(times[1]), "lasts": .text(SwissTime.shortDuration(from: t.start, to: t.end)),
+        let head = t.head(c), times = head.times.components(separatedBy: " – ")
+        return .some(["day": .words(head.day), "leaves": .text(times[0]), "arrives": .text(times[1]), "lasts": .text(SwissTime.shortDuration(from: t.start, to: t.end)),
                       "far": .text(JourneyTimeline.distance(Double(t.walkMetres(0) ?? Int(t.journey.api.walkM))))])
     }
 
@@ -163,8 +163,8 @@ final class ExampleTripsTests: XCTestCase {
         }
         return .some([
             "day": .words(r.day), "says": .words(r.cancelled ? r.title : r.state), "leaves": .text(r.leave), "arrives": .text(r.arrive), "lasts": .text(r.duration), "changes": .text(r.changes),
-            "chain": .list(chain.map(Plain.text)), "boards": .words(r.boards), "platform": .words(r.board?.platform.title), "was": .words(r.board?.platform.planned), "late": .late(r.board?.late),
-            "trouble": .words(r.skipped), "flag": .words(r.flagText), "alert": .words(r.alert?.text),
+            "chain": .list(chain.map(Plain.text)), "boards": .words(r.boards), "platform": .words(r.board?.platform.title), "sectors": .words(r.board?.platform.sectors), "was": .words(r.board?.platform.planned), "late": .late(r.board?.late),
+            "trouble": .words(r.skipped), "flag": .words(r.flagText), "alert": .words(r.alert?.text), "translated": r.isAlertTranslated ? .flag(true) : nil,
             // (none of the examples has these: once one does, all apps are to say it)
             "outside": .words(r.outside), "crowd": r.crowd.map { .text(Crowding.text($0)) }, "more": r.chain.more > 0 ? .number(r.chain.more) : nil,
         ])
@@ -172,11 +172,12 @@ final class ExampleTripsTests: XCTestCase {
 
     /// The trip opened (`JourneyHeader`, `JourneyStepsView`).
     private func opened(_ t: JourneyTimeline, _ which: Plain, _ c: SheetContext) -> Plain {
-        let head = t.head(c), times = head.times.components(separatedBy: " – "), summary = head.summary.components(separatedBy: " · "), first = t.firstAction(c)
+        let head = t.head(c), times = head.times.components(separatedBy: " – "), summary = head.summary.components(separatedBy: " · "), ended = t.hasEnded(now: c.now, c.span)
+        let first = ended ? FirstAction(text: "This journey has ended", state: .plain, late: 0) : t.firstAction(c)
         return .some([
-            "trip": which, "leaves": .text(times[0]), "arrives": .text(times[1]), "lasts": .text(summary[0]), "changes": .text(summary.dropFirst().joined(separator: " · ")),
+            "trip": which, "day": .words(head.day), "leaves": .text(times[0]), "arrives": .text(times[1]), "lasts": .text(summary[0]), "changes": .text(summary.dropFirst().joined(separator: " · ")),
             "says": .words([first.text, first.stop, first.late == 0 ? nil : SwissTime.delay(first.late)].compactMap { $0 }.joined(separator: " ")),
-            "platform": .words(first.platform?.title), "was": .words(first.platform?.planned), "alerts": .list(t.notices().map { .text(note($0)) }), "steps": .list(t.items(c).map(step)),
+            "platform": .words(first.platform?.title), "sectors": .words(first.platform?.sectors), "was": .words(first.platform?.planned), "alerts": .list(t.notices().map { .text(note($0)) }), "steps": .list(t.items(c).map(step)),
         ])
     }
     private func note(_ n: StepNote) -> String { [n.text, n.line?.label, n.name, n.time].compactMap { $0 }.joined(separator: " ") }
@@ -198,8 +199,7 @@ final class ExampleTripsTests: XCTestCase {
                 case .fold(_, let text): return text
                 case .passed(let name, let note): return "\(name) · \(note)"
                 case .stop(let s):
-                    let next = [s.walk, s.next + (s.board.map { " from \($0)" } ?? ""), s.spare].compactMap { $0 }.joined(separator: " · ")
-                    return [s.clock, s.name, s.via, next, s.planned && s.spare == nil ? "Planned" : nil].compactMap { $0 }.joined(separator: " · ")
+                    return [s.clock, s.name, s.via, s.walk.map { "\($0) on foot" }, s.next + (s.board.map { " from \($0)" } ?? ""), s.planned ? "Planned" : nil, s.spare].compactMap { $0 }.joined(separator: " · ")
                 }
             }
             return .some(["change": .text("to \(l.to.label)"), "to": .text(l.headsign), "at": .list(rows.map(Plain.text)), "way": .list((l.features + (l.stepFree ? ["Step-free"] : [])).map(Plain.text)),
@@ -208,7 +208,7 @@ final class ExampleTripsTests: XCTestCase {
             var board: Plain?
             switch r.board {
             case .ladder: break
-            case .aboard(let since): board = .text("since \(since)")
+            case .aboard(let since): board = .text(["since \(since)", r.boardVia].compactMap { $0 }.joined(separator: " · "))
             case .stop(let time, let name, let platform): board = stop(time, name, r.boardVia, platform)
             }
             let turns = r.parts.dropFirst().map { p -> Plain in
@@ -255,7 +255,8 @@ nonisolated private enum Plain: Decodable, Equatable, CustomStringConvertible {
     /// Only what there is: nothing empty is written down.
     static func some(_ all: [String: Plain?]) -> Plain { .map(all.compactMapValues { $0 == .list([]) ? nil : $0 }) }
     static func words(_ s: String?) -> Plain? { s.flatMap { $0.isEmpty ? nil : .text($0) } }
-    static func late(_ m: Int?) -> Plain? { m.flatMap { $0 == 0 ? nil : .number($0) } }
+    /// (as it is written: "+3 min", "−1 min")
+    static func late(_ m: Int?) -> Plain? { m.flatMap { m in m == 0 ? nil : SwissTime.delay(m) == "\(m > 0 ? "+" : "−")\(abs(m)) min" ? .number(m) : .text(SwissTime.delay(m)) } }
 
     var description: String {
         switch self {

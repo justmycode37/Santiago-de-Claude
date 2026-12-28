@@ -133,8 +133,24 @@
     "what": "Of a change that cannot be made the iPhone app says \"IR 66 leaves at 08:53\", the website \"IR 66 leaves 08:53\".",
     "right": "Either; one wording for all would be better."
   },
-  "ios-old-way-dropped": {
-    "what": "When a train moves to another platform, the way to the old one is no longer right. The iPhone app leaves out its length and stairs at once, until it has asked for the new way; the website and Android show the old ones until then.",
-    "right": "The iPhone app."
+  "ios-own": {
+    "what": "The iPhone app also says the sectors of a platform in the list (\"Platform 13 D–F\"), and the day above an opened trip that is not today (\"Tomorrow\").",
+    "right": "The iPhone app: worth having in the others.",
+    "always": [
+      {
+        "app": "ios",
+        "at": "trips.*.sectors",
+        "shows": "*"
+      },
+      {
+        "app": "ios",
+        "at": "opened.day",
+        "shows": "*"
+      }
+    ]
+  },
+  "android-no-new-way": {
+    "what": "A train moves to another platform, and the new way is not known (yet, or without a network). All three leave out the old stairs. Android then says only \"Platform changed. Check the station signs\"; the others still say to which platform, how long the change took by the old way and how much time there is.",
+    "right": "The website and the iPhone app: which platform and how much time matter most. Android's sentence is worth having in the others."
   }
 }

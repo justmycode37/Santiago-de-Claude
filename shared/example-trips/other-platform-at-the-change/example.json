@@ -144,11 +144,6 @@
         {
           "change": "to Platform 3",
           "lasts": "2 min",
-          "far": "120 m",
-          "way": [
-            "40 steps up",
-            "40 steps down"
-          ],
           "spare": "8 min to spare"
         },
         {
@@ -172,16 +167,23 @@
   },
   "differs": [
     {
-      "app": "ios",
-      "at": "opened.steps.3.far",
-      "shows": null,
-      "known": "ios-old-way-dropped"
+      "app": "android",
+      "at": "trips.0.notes",
+      "shows": [
+        "Platform changed. Check the station signs for the new walking route."
+      ],
+      "known": "android-no-new-way"
     },
     {
-      "app": "ios",
-      "at": "opened.steps.3.way",
-      "shows": null,
-      "known": "ios-old-way-dropped"
+      "app": "android",
+      "at": "opened.steps.3",
+      "shows": {
+        "walk": "Walking directions unavailable",
+        "notes": [
+          "Platform changed. Check the station signs for the new walking route."
+        ]
+      },
+      "known": "android-no-new-way"
     }
   ],
   "own": {
