@@ -137,7 +137,7 @@
  ],
  "apps/android/app/src/test/kotlin/app/omniroute/santiago/i18n/LocalizationPrivacyAndEngineTest.kt": [
   [
-   "            File(repoRoot, \"apps/web/src/$path\"),\n",
+   "            File(repoRoot, \"src/$path\"),\n",
    "            File(repoRoot, \"shared/$path\"),\n"
   ]
  ],
