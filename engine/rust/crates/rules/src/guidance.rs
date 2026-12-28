@@ -212,7 +212,7 @@ impl State {
             far_at: f.at,
             from_km: self
                 .last_on
-                .filter(|&(at, km)| (0. ..60_000.).contains(&(f.at - at)) && km <= f.km)
+                .filter(|&(at, km)| (0.0..60_000.0).contains(&(f.at - at)) && km <= f.km)
                 .map_or(f.km, |(_, km)| km),
         });
         if c.n > 0 && f.at <= c.last {
@@ -259,6 +259,7 @@ impl State {
         matches!(self.wait, Some(Wait::Taken(_)))
     }
 }
+
 #[cfg(test)]
 mod tests {
     use serde_json::{json, Value};
@@ -406,6 +407,31 @@ mod tests {
                 assert_eq!(a["asking"], t >= if moved { 7000 } else { 22000 });
             }
         }
+    }
+
+    #[test]
+    fn the_last_thirty_metres_need_no_reroute() {
+        let mut w = Walk::default();
+        w.away(0);
+        let mut f = fix(2000, 80);
+        f["fix"]["endM"] = json!(30);
+        let out = w.send(2000, f);
+        assert_eq!(out["asking"], false);
+        assert_eq!(out["hold"], false);
+    }
+
+    #[test]
+    fn a_way_away_from_the_latest_fix_is_dropped_without_backoff() {
+        let mut w = Walk::asking();
+        let mut r = reply(3000, "way");
+        r["reply"]["d"] = json!(33);
+        assert_eq!(w.send(3000, r)["take"], false);
+        w.away(4000);
+        let mut f = fix(6000, 80);
+        f["fix"]["off"] = json!(true);
+        let out = w.send(6000, f);
+        assert_eq!(out["asking"], true);
+        assert_eq!(out["hold"], false);
     }
 
     #[test]
