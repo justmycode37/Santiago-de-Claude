@@ -4618,24 +4618,24 @@
         }
       }
     },
-    "A recording holds the exact way you travelled, and when. It stays on this iPhone, in no backup, unless you share it, and is deleted after 7 days.": {
+    "A recording holds the exact way you travelled, and when. It stays on this iPhone, in no backup, unless you share it. After 7 days it is deleted the next time you open the app.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Eine Aufnahme enthält den genauen Weg, den Sie gefahren sind, und wann. Sie bleibt auf diesem iPhone, in keinem Backup, ausser Sie teilen sie, und wird nach 7 Tagen gelöscht."
+            "value": "Eine Aufnahme enthält den genauen Weg, den Sie gefahren sind, und wann. Sie bleibt auf diesem iPhone, in keinem Backup, ausser Sie teilen sie. Nach 7 Tagen wird sie gelöscht, sobald Sie die App das nächste Mal öffnen."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Un enregistrement contient le trajet exact que vous avez parcouru, et quand. Il reste sur cet iPhone, dans aucune sauvegarde, sauf si vous le partagez, et est supprimé après 7 jours."
+            "value": "Un enregistrement contient le trajet exact que vous avez parcouru, et quand. Il reste sur cet iPhone, dans aucune sauvegarde, sauf si vous le partagez. Après 7 jours, il est supprimé à la prochaine ouverture de l’app."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Una registrazione contiene il percorso esatto che hai fatto, e quando. Resta su questo iPhone, in nessun backup, a meno che tu non la condivida, e viene eliminata dopo 7 giorni."
+            "value": "Una registrazione contiene il percorso esatto che hai fatto, e quando. Resta su questo iPhone, in nessun backup, a meno che tu non la condivida. Dopo 7 giorni viene eliminata alla prossima apertura dell’app."
           }
         }
       }
@@ -21853,24 +21853,24 @@
         }
       }
     },
-    "In test versions of the app, a ride you record yourself under “Ride recording”: the exact way you travelled, for 7 days at most. It leaves this iPhone only if you share it.": {
+    "In test versions of the app, a ride you record yourself under “Ride recording”: the exact way you travelled. After 7 days it is deleted the next time you open the app. It leaves this iPhone only if you share it.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "In Testversionen der App eine Fahrt, die Sie unter «Fahrt aufnehmen» selbst aufnehmen: der genaue Weg, den Sie gefahren sind, höchstens 7 Tage lang. Sie verlässt dieses iPhone nur, wenn Sie sie teilen."
+            "value": "In Testversionen der App eine Fahrt, die Sie unter «Fahrt aufnehmen» selbst aufnehmen: der genaue Weg, den Sie gefahren sind. Nach 7 Tagen wird sie gelöscht, sobald Sie die App das nächste Mal öffnen. Sie verlässt dieses iPhone nur, wenn Sie sie teilen."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dans les versions de test de l’app, un trajet que vous enregistrez vous-même sous « Enregistrer un trajet » : le parcours exact que vous avez suivi, pendant 7 jours au plus. Il ne quitte cet iPhone que si vous le partagez."
+            "value": "Dans les versions de test de l’app, un trajet que vous enregistrez vous-même sous « Enregistrer un trajet » : le parcours exact que vous avez suivi. Après 7 jours, il est supprimé à la prochaine ouverture de l’app. Il ne quitte cet iPhone que si vous le partagez."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nelle versioni di prova dell’app, una corsa che registri tu stesso in «Registra una corsa»: il percorso esatto che hai fatto, per 7 giorni al massimo. Lascia questo iPhone solo se la condividi."
+            "value": "Nelle versioni di prova dell’app, una corsa che registri tu stesso in «Registra una corsa»: il percorso esatto che hai fatto. Dopo 7 giorni viene eliminata alla prossima apertura dell’app. Lascia questo iPhone solo se la condividi."
           }
         }
       }

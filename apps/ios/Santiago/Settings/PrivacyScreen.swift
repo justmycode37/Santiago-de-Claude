@@ -52,7 +52,7 @@ struct PrivacyScreen: View {
                     "How the map in 3D ran the last time, and what iOS notes when the app closes unexpectedly. Both are in Settings, and leave this iPhone only if you copy or share them."
                 )
                 paragraph(
-                    "In test versions of the app, a ride you record yourself under “Ride recording”: the exact way you travelled, for 7 days at most. It leaves this iPhone only if you share it."
+                    "In test versions of the app, a ride you record yourself under “Ride recording”: the exact way you travelled. After 7 days it is deleted the next time you open the app. It leaves this iPhone only if you share it."
                 )
             } header: { Text("Stays on this iPhone") } footer: { Text("Deleting the app removes all of it.") }
             Section {

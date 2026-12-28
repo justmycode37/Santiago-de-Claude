@@ -22,7 +22,7 @@ struct RideRecordingScreen: View {
                 if recorder.files.isEmpty { Text("No recordings").foregroundStyle(.secondary) }
             } header: { Text("Recordings") } footer: {
                 Text(
-                    "A recording holds the exact way you travelled, and when. It stays on this iPhone, in no backup, unless you share it, and is deleted after 7 days."
+                    "A recording holds the exact way you travelled, and when. It stays on this iPhone, in no backup, unless you share it. After 7 days it is deleted the next time you open the app."
                 )
             }
             if !recorder.files.isEmpty {
@@ -57,10 +57,10 @@ struct RideRecordingScreen: View {
 }
 
 extension RideRecorder {
-    /// Whether Settings has its row. (Who tested the app may have the App Store's now: there what was recorded goes.)
+    /// Whether Settings has its row.
     static func isOffered() async -> Bool {
         let origin = await origin()
-        if origin == .appStore { shared.deleteAll() }
+        shared.goes(with: origin)
         return RideKeeping.isOffered(origin)
     }
 }

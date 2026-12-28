@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import StoreKit
+import UIKit
 
 /// Records one ride by hand, for who tests the app (Settings › Ride recording; docs/live.md): what the recognition of the own vehicle got and what it made of it (`RideLog`). The file stays on this iPhone, in no backup, and nothing sends it:
 /// its owner may share it by hand. It is off until somebody turns it on, and turns itself off (`RideKeeping`). When the app ends, the recording does too.
@@ -14,6 +15,8 @@ final class RideRecorder {
 
     /// The tracker begins anew with it, so that what is replayed begins as this one did (`OwnVehicle`).
     @ObservationIgnored var begins: () -> Void = {}
+    /// The app comes into sight, or goes out of it, while it records.
+    @ObservationIgnored var comes: (Bool) -> Void = { _ in }
 
     @ObservationIgnored private let folder: URL
     @ObservationIgnored private var file: RideFile?
@@ -26,7 +29,30 @@ final class RideRecorder {
         self.folder = folder
     }
 
+    /// The app starts: what is too old goes, now and whenever it comes into sight again.
+    func appStarts(_ center: NotificationCenter = .default) {
+        clean()
+        for (n, isInFront) in [
+            (UIApplication.willEnterForegroundNotification, true),
+            (UIApplication.didEnterBackgroundNotification, false)
+        ] {
+            center.addObserver(forName: n, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    if isInFront { self.clean() }
+                    if self.isOn { self.comes(isInFront) }
+                }
+            }
+        }
+        if !files.isEmpty { Task { goes(with: await Self.origin()) } }
+    }
+
     // MARK: Whether there is such a thing
+
+    /// Who tested the app may have the App Store's now: there what was recorded goes.
+    func goes(with origin: RideKeeping.Origin) {
+        if origin == .appStore { deleteAll() }
+    }
 
     /// Where this app came from: a debug build, TestFlight or the App Store, as Apple has signed it. What cannot be told for sure is not known.
     static func origin() async -> RideKeeping.Origin {

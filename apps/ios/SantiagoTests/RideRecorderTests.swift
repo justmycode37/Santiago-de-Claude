@@ -1,6 +1,7 @@
 import CoreLocation
 import Foundation
 import Testing
+import UIKit
 @testable import Santiago
 
 /// The files of recorded rides (`RideRecorder`): they stay on the phone, and go.
@@ -50,6 +51,59 @@ import Testing
         r.endIfOver(now + 700)
         #expect(!r.isOn)
         r.deleteAll()
+    }
+
+    /// An app that sleeps for days does not start anew: it looks when it comes into sight, and a ride that is recorded then knows of it.
+    @Test func anOldOneGoesWhenTheAppComesIntoSight() async throws {
+        let r = RideRecorder(folder: folder), center = NotificationCenter()
+        var comes: [Bool] = []
+        r.comes = { comes.append($0) }
+        r.appStarts(center)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let old = folder.appending(path: "ride-\(Int(Date().timeIntervalSince1970 - 8 * 86400)).jsonl")
+        try Data("{}".utf8).write(to: old)
+        center.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
+        #expect(FileManager.default.fileExists(atPath: old.path) && comes.isEmpty)
+        center.post(name: UIApplication.willEnterForegroundNotification, object: nil)
+        #expect(!FileManager.default.fileExists(atPath: old.path) && comes.isEmpty)
+        r.start()
+        center.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
+        center.post(name: UIApplication.willEnterForegroundNotification, object: nil)
+        #expect(comes == [false, true])
+        r.deleteAll()
+    }
+
+    /// Rough fixes say that they go fast, and better ones are asked for; when the app is to forget where they are, no more.
+    @Test func whatIsForgottenAsksForNoBetterFixes() throws {
+        let defaults = try #require(UserDefaults(suiteName: "own-\(UUID().uuidString)"))
+        let own = OwnVehicle(map: MapModel(defaults: defaults), clock: EngineClock(), layout: VehicleLayout())
+        var goes = false
+        own.goes = { goes = $0 }
+        for k in 0 ... 12 {
+            own.take(CLLocation(
+                coordinate: LiveGeo.offset(fix.coordinate, east: 250 * Double(k), north: 0),
+                altitude: 500,
+                horizontalAccuracy: 80,
+                verticalAccuracy: 80,
+                timestamp: AppClock.now.addingTimeInterval(10 * Double(k - 12))
+            ))
+        }
+        #expect(goes)
+        own.reset()
+        #expect(!goes)
+    }
+
+    /// Who has the App Store's app now has none of what they recorded as a tester; where nobody can tell which app it is it stays until it is too old.
+    @Test func theyGoInTheAppStoresApp() {
+        let r = RideRecorder(folder: folder)
+        for (origin, stays) in [(RideKeeping.Origin.testFlight, true), (.debug, true), (.unknown, true),
+                                (.appStore, false)]
+        {
+            r.start()
+            r.stop()
+            r.goes(with: origin)
+            #expect(r.files.isEmpty != stays)
+        }
     }
 
     @Test func anOldOneGoesWhenTheAppStarts() throws {

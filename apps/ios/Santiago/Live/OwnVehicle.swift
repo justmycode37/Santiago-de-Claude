@@ -34,6 +34,10 @@ final class OwnVehicle {
             beginAnew()
             rides.note(.plan(tracker.plan), at: now())
         }
+        rides.comes = { [weak self] on in
+            guard let self else { return }
+            rides.note(.isInFront(on), at: now())
+        }
     }
 
     func take(_ l: CLLocation) {
