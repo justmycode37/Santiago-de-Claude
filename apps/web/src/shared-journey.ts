@@ -74,9 +74,9 @@ export const linkOf = (s: SharedJourney): string | null =>
       trip: {
         from: linkEnd(s.from),
         to: linkEnd(s.to),
-        via: viasOf(s.via).map((v) => ({ ...linkEnd(v), stay: v.stayS })),
+        via: viasOf(s.via).map((v) => ({ ...linkEnd(v), stay: Math.round(v.stayS) })),
         rides: s.rides,
-        at: s.at,
+        at: Math.floor(s.at),
       },
     },
   }) ?? null;

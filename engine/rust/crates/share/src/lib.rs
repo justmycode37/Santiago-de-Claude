@@ -87,7 +87,7 @@ fn write_station(id: &str, out: &mut Fields) -> Option<()> {
         let (block, rest) = (n.checked_sub(HIGH).map(|n| n / LOW), n % LOW);
         match block {
             Some(b) => (b < BLOCKS && rest < BLOCK).then_some(LOW + b * BLOCK + rest),
-            None => (n < LOW).then_some(n),
+            None => (0 < n && n < LOW).then_some(n),
         }
     });
     if let Some(code) = sloid {
@@ -176,6 +176,9 @@ pub fn write(trip: &Trip) -> Option<String> {
     out.put(rides.first().map_or(trip.at, |r| r.dep) / 60 % MINUTES, MINUTES);
     let mut before: Option<&Ride> = None;
     for r in &rides {
+        if r.from == r.to {
+            return None; // (nobody rides so: most links that are not whole say it)
+        }
         if let Some(b) = before {
             let wait = (r.dep / 60).checked_sub(b.dep / 60).filter(|&w| w < FAR)?;
             out.put(wait.min(NEAR), NEAR + 1);
@@ -200,7 +203,7 @@ pub fn read(link: &str, now: u32) -> Option<Trip> {
         return old::read(old);
     }
     let trip = read_new(&mut Digits::of(link)?, now)?;
-    // (a link that has lost a letter says something no app writes)
+    // (only what an app would write. One that has lost a letter may still say a trip: of stations that mostly do not exist)
     (write(&trip)? == link).then_some(trip)
 }
 fn read_new(from: &mut Digits, now: u32) -> Option<Trip> {
