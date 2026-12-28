@@ -37,7 +37,7 @@ cp <checkout>/deploy/host/shut-in.conf $d/ && systemctl daemon-reload
 loginctl enable-linger kante
 ```
 
-Then as that user (`machinectl shell kante@`, which starts inside of what shuts it in; `su` does not) Rust and the
+Then as that user (`systemd-run --user -M kante@ --pty bash` starts inside of what shuts it in; `su` does not) Rust and the
 engine as under "Setting up a machine", with `KANTE_PORT=8480 … --install --no-tunnel`. In Windows:
 
 - `tailscale funnel --bg --https=10000 http://127.0.0.1:8480` makes it public; `tailscale funnel --https=10000 off`
