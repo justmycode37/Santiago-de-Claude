@@ -223,7 +223,7 @@ final class SearchStore {
             let c = SearchContext(around: LatLon(app.here))
             context = SearchContext(gps: gps, center: c.center, view: c.view, start: start)
         }
-        context.hasDestination = app.to != nil
+        context.hasTripTarget = app.to != nil || app.journeys.via != nil
         return context
     }
 

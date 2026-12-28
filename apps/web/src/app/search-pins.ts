@@ -26,9 +26,15 @@ import { KANTE } from '../engine.ts';
 import { KANTE_LIVE, groupLines, lineQuery, type LineGroup } from '../live.ts';
 import type { Line, VehiclesResponse } from '../kante-api.ts';
 import { showLoadFailed, showToast } from '../toast.ts';
-import { combineResults, searchKante, searchPlaces, searchPlacesOnline, typeAheadOff } from './search-places.ts';
+import {
+  combineResults,
+  searchKante,
+  loadPlaces,
+  searchPlaces,
+  searchPlacesOnline,
+  typeAheadOff,
+} from './search-places.ts';
 import { categoryForText, categoryRow, exitCategory, loadCategory, renderCategories } from './categories.ts';
-import { loadPlaces } from './map-places.ts';
 import { renderHistory, renderTypedHistory } from './search-history-ui.ts';
 import { renderSavedJourneys, renderShortcuts, settingRole, starButton } from './saved-places-ui.ts';
 import { PlaceSearch, fillText, placeOf, splitOpenNow, type PlaceBbox } from '../places.ts';

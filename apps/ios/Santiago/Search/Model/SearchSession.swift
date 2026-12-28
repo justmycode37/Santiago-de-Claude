@@ -18,8 +18,8 @@ nonisolated struct SearchContext: Sendable {
         (self.gps, self.center, self.view, self.start) = (gps, center, view, start)
     }
 
-    var hasDestination = false
-    var publicMap: Bool { gps == nil && start == nil && !hasDestination }
+    var hasTripTarget = false
+    var publicMap: Bool { gps == nil && start == nil && !hasTripTarget }
 
     /// Distances are measured from the trip's start or from you when they are in view, else from the middle of the map.
     func origin(for field: SearchField) -> LatLon {
@@ -287,6 +287,7 @@ final class SearchSession {
     }
     /// The tiles of the map in view (as far as 15 km from its middle, 30 when only the view is searched) and 10 km around it.
     private func loadTiles(_ c: SearchContext, area: Bool) async {
+        guard c.publicMap else { return }
         async let view: Void = loadTiles(c.view.box.clipped(to: GeoBox(around: c.center, km: area ? 30 : 15)))
         async let around: Void = loadTiles(GeoBox(around: c.center, km: 10))
         _ = await (view, around)
@@ -327,14 +328,12 @@ final class SearchSession {
         // (a letter typed at once ends both before they ask; tiles already on their way are kept, the next search wants the same ones)
         let near = Task {
             if Task.isCancelled { return }
-            await env.tiles?.load(GeoBox(around: context.center, km: 2))
+            if context.publicMap { await env.tiles?.load(GeoBox(around: context.center, km: 2)) }
             a.nearDone = true
         }
         let tiles = Task {
             if Task.isCancelled { return }
-            async let around: Void = loadTiles(GeoBox(around: origin, km: 10))
-            async let view: Void = loadTiles(context, area: false)
-            _ = await (around, view)
+            await loadTiles(context, area: false)
             a.tilesDone = true
         }
         parts += [near, tiles]
