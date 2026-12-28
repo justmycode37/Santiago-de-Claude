@@ -1,0 +1,66 @@
+use super::*;
+
+fn station() -> Station {
+    Station::new(&json!({
+        "graph":{"nodes":[[0,0,0],[10,0,1],[0,10,0],[0,10,1],[0,10,2],[10,0,2]],
+            "edges":[{"a":0,"b":1,"kind":"stairs","closed":{"from":"2026-01-01","until":"2026-02-01","note":"Works"}},
+            {"a":0,"b":2},{"a":2,"b":3,"kind":"elevator"},{"a":3,"b":4,"kind":"elevator"},{"a":3,"b":1},
+            {"a":4,"b":5},{"a":1,"b":5,"kind":"escalator","oneway":true}]},
+        "stops":[{"ref":"7","node":0,"nodes":[0,2]},{"ref":"8","node":1}],
+        "sectors":[{"ref":"7","name":"A","node":0},{"ref":"7","name":"B","node":2}],
+        "entrances":[{"name":"North hall","node":0}]
+    }))
+    .unwrap()
+}
+fn node(n: usize) -> Value {
+    json!({"node":n})
+}
+
+#[test]
+fn lifts_charge_one_wait_and_preferences_are_query_local() {
+    let g = station();
+    let p = Prefs { step_free: true, ..Default::default() };
+    let walk = g.route(&node(0), &node(1), &p).unwrap();
+    assert_eq!(walk.used, 0);
+    assert_eq!(walk.nodes, [0, 2, 3, 1]);
+    assert_eq!(g.route(&node(2), &node(4), &p).unwrap().seconds, 43);
+    let stairs = g.route(&node(0), &node(1), &Prefs::default()).unwrap();
+    assert_eq!(stairs.nodes, [0, 1]);
+    assert_eq!(stairs.seconds, 15);
+}
+#[test]
+fn one_way_and_partial_edges() {
+    let g = station();
+    let p = Prefs::default();
+    assert_eq!(g.route(&node(1), &node(5), &p).unwrap().nodes, [1, 5]);
+    assert_eq!(g.route(&node(5), &node(1), &p).unwrap().nodes, [5, 4, 3, 1]);
+    let walk = g.route(&json!({"edge":1,"s":0.2}), &json!({"edge":1,"s":0.8}), &p).unwrap();
+    assert_eq!((walk.length, walk.seconds), (6, 5));
+}
+#[test]
+fn date_bounds_and_sector_choice() {
+    let g = station();
+    let mut p = Prefs { day: "2026-01-01".into(), ..Default::default() };
+    let from = json!({"stop":{"ref":"Gleis 7A"}});
+    let r = g.route(&from, &node(1), &p).unwrap();
+    assert_eq!(r.nodes, [0, 2, 3, 1]);
+    assert_eq!(r.closures[0]["note"], "Works");
+    assert_eq!(g.sector_times(&from, &node(1), &p).unwrap()["best"], "B");
+    p.day = "2026-02-01".into();
+    assert_eq!(g.sector_times(&from, &node(1), &p).unwrap()["best"], "A");
+    assert_eq!(g.route(&json!({"entrance":"north"}), &node(1), &p).unwrap().nodes, [0, 1]);
+}
+#[test]
+fn zurich_whole_platform_and_quay_are_different() {
+    let file = include_str!("../../../../../data/stations3d/zurich.js");
+    let model: Value = serde_json::from_str(file.split_once("] = ").unwrap().1.trim().trim_end_matches(';')).unwrap();
+    let g = Station::new(&model).unwrap();
+    let p = Prefs { day: "2026-12-28".into(), ..Default::default() };
+    let a = json!({"stop":{"ref":"41/42"}});
+    let b = json!({"stop":{"ref":"14"}});
+    let r = g.route(&a, &b, &p).unwrap();
+    assert_eq!(r.seconds, 78);
+    let quay = |name: &str| json!({"stop":{"ref":name,"at":g.stops.iter().find(|s|s["ref"]==name).unwrap()["xy"]}});
+    let q = g.route(&quay("41"), &quay("14"), &p).unwrap();
+    assert!(q.src_cand.at && q.dst_cand.at && q.seconds > r.seconds);
+}
