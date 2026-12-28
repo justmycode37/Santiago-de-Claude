@@ -44,14 +44,18 @@ makes `KanteEngine/KanteEngine.xcframework` (not in git; needs [Rust](https://ru
 - The timetable is loaded once for each release (14 MB), a new trip takes 3 to 4 MB of map. In Low Data Mode nothing is loaded, unless it is there already.
 - It gets ready for a trip from where you are (not on a ride) and to the first place a search finds.
 
-The whole app, measured with the scene `engine-bench` (ten trips across the country) as a debug build in the simulator, which does not count what
-the map takes for its graphics; not yet on a phone:
+The whole app on an iPhone 16 Pro Max, measured with the scene `engine-bench` (ten trips across the country, a debug build, 28 December 2026):
 
-| | Before | Now |
-| --- | --- | --- |
-| without the engine | 235 MB | 235 MB |
-| engine opened | 346 MB | 310 MB |
-| at most | 578 MB | 473 MB |
-| in a pause | 507 MB | 415 MB |
+| | Whole app |
+| --- | --- |
+| without the engine | 452 to 474 MB, of it the map's graphics 260 to 289 MB |
+| after each of the ten trips | 766 to 829 MB (before `kante_open` and `kante_rest`: 768 to 904 MB in three runs) |
+| at most | 833 MB |
+| in a pause | 663 MB |
+| engine closed | 470 MB |
+| opened again, in 0.1 s | 498 MB |
+
+iOS would have given the app another 2.7 GB. Phones with 4 GB have not been measured. In the simulator, which does not count the graphics, the same
+trips took at most 578 MB before and 473 MB now, and 507 and 415 MB in a pause.
 
 `-santiago.engine server` as a launch argument switches it off. The tests of the app run without it; `LocalEngineTests` has a library and a server of its own.
