@@ -440,7 +440,7 @@ final class WorldMap: MapWorld {
             if case .line(let all) = s.geometry {
                 var way = all
                 if s.on == .rope, let ropes, case let path = EncodedPath(Polyline.encode(all, precision: Polyline.hopPrecision)), let hung = hangs.way(path, ropes) { way = hung; journeys.formUnion(hangs.lines(path)) }
-                return [line(WorldLine(ways: [way], trim: s.trim, tunnels: s.tunnels, on: s.on, heights: way.count == s.heights.count ? s.heights : [], ride: s.ride))]
+                return [line(WorldLine(ways: [way], trim: s.trim, tunnels: s.tunnels, on: s.on, heights: way.count == s.heights.count ? s.heights : [], ride: s.ride, plain: s.plain))]
             }
             let ways = p.outline.rings.isEmpty ? p.outline.lines : p.outline.rings
             guard s.on == .rope, ropes != nil else { return [line(WorldLine(ways: ways))] }
