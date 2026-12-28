@@ -658,6 +658,8 @@ class LocalEngineTest {
         val sides = EngineSides(w.opened()) { w.t + System.nanoTime() / 1_000_000 }
         val server = Server()
         w.slowMs = 5_000
+        // (what counts is the time the app had: on a slow computer it begins a little later than the clock)
+        server.ms = 300
         for (n in 1..3) {
             w.wants = listOf("ground/$n")
             assertEquals("server", server.answered(sides, "Reverse"))
