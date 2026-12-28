@@ -74,7 +74,7 @@ fn samples_match_the_timetable() {
     parse_siri_et(&siri[..], |j| {
         if let Some(tid) = by_ref.get(&(j.journey_ref.clone(), j.operating_day.clone())) {
             if let Some(m) = matcher.apply(&tt, &j).filter(|m| m.method == MatchMethod::Fallback) {
-                (compared, same) = (compared + 1, same + usize::from(tt.trip_gtfs_id(m.trip) == tid));
+                (compared, same) = (compared + 1, same + usize::from(tt.trip_gtfs_id(m.trip) == *tid));
             }
         }
     }).unwrap();

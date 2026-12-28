@@ -56,6 +56,7 @@ Object.assign(window, { map, showDestinationJourney: tripEnds.showDestinationJou
 const byId = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const cap = () => (window as unknown as CapGlobal).Capacitor;
 const onHide = (fn: () => void) => document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') fn(); });
+KANTE.onTimetableOnly(() => showToast('No connection to the server: times by the timetable, without delays', 7000));
 function startMapControls() {
   const locateBtn = byId('locateBtn'), devDate = byId<HTMLInputElement>('devClockDate'), devTime = byId<HTMLInputElement>('devClockTime');
   const devState = byId('devClockState'), devStop = byId<HTMLButtonElement>('devClockStop'), fmtClock = (t: number) => `${swissDayLabel(t, Date.now())} ${swissHm(t)}`;

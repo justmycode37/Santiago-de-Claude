@@ -1,0 +1,1136 @@
+{
+ ".gitattributes": [
+  [
+   "apps/android/gradlew text eol=lf\napps/android/gradlew.bat text eol=crlf\n",
+   "apps/android*/gradlew text eol=lf\napps/android*/gradlew.bat text eol=crlf\n"
+  ]
+ ],
+ ".github/workflows/bridges.yml": [
+  [
+   "          git fetch -q --depth 1 origin \"$FIRST\"; git show \"FETCH_HEAD:$FILE\" > first.bin\n          git fetch -q --depth 1 origin \"$BEFORE\"; git show \"FETCH_HEAD:$FILE\" > before.bin\n          git fetch -q --depth 1 origin \"$LAST\"; git show \"FETCH_HEAD:$FILE\" > last.bin\n",
+   "          old() { git show \"FETCH_HEAD:$FILE\" 2>/dev/null || git show \"FETCH_HEAD:${FILE#apps/}\"; } # (without apps/: before the new folder layout)\n          git fetch -q --depth 1 origin \"$FIRST\"; old > first.bin\n          git fetch -q --depth 1 origin \"$BEFORE\"; old > before.bin\n          git fetch -q --depth 1 origin \"$LAST\"; old > last.bin\n"
+  ]
+ ],
+ ".github/workflows/engine.yml": [
+  [
+   "          if git archive FETCH_HEAD engine/proto 2>/dev/null | tar -x -C \"$RUNNER_TEMP/base\" 2>/dev/null && [ -f \"$RUNNER_TEMP/base/kante/proto/buf.yaml\" ]; then\n            npx buf breaking engine/proto --against \"$RUNNER_TEMP/base/kante/proto\"\n",
+   "          base=\n          for p in kante/proto engine/proto; do # (the first: where it was before the new folder layout)\n            git archive FETCH_HEAD \"$p\" 2>/dev/null | tar -x -C \"$RUNNER_TEMP/base\" 2>/dev/null || true\n            if [ -f \"$RUNNER_TEMP/base/$p/buf.yaml\" ]; then base=$RUNNER_TEMP/base/$p; fi\n          done\n          if [ -n \"$base\" ]; then\n            npx buf breaking engine/proto --against \"$base\"\n"
+  ],
+  [
+   "            echo \"::error::src/gen or engine/tools/pb is not what engine/proto makes: run npm run proto and commit it\"; exit 1; }\n",
+   "            echo \"::error::apps/web/src/gen or engine/tools/pb is not what engine/proto makes: run npm run proto and commit it\"; exit 1; }\n"
+  ]
+ ],
+ ".github/workflows/pages.yml": [
+  [
+   "            \"$GITHUB_SHA\" \"$(git log -1 --format=%cI)\" \"$GITHUB_REPOSITORY\" > dist/version.js\n          cat dist/version.js\n",
+   "            \"$GITHUB_SHA\" \"$(git log -1 --format=%cI)\" \"$GITHUB_REPOSITORY\" > apps/web/dist/version.js\n          cat apps/web/dist/version.js\n"
+  ],
+  [
+   "          path: dist\n",
+   "          path: apps/web/dist\n"
+  ]
+ ],
+ ".github/workflows/tour-film.yml": [
+  [
+   "          export SANTIAGO_RESOURCES=\"$PWD/ios/Santiago/Resources/Data\" TOUR_FILM_OUT=\"$PWD/shots\"\n",
+   "          export SANTIAGO_RESOURCES=\"$PWD/apps/ios/Santiago/Resources/Data\" TOUR_FILM_OUT=\"$PWD/shots\"\n"
+  ]
+ ],
+ ".gitignore": [
+  [
+   "archive/livemap/measure/recordings/\n\n",
+   ""
+  ],
+  [
+   "*.apk\n",
+   "*.apk\n\n# The folders from before December 2026: what git never knew there (keys, built programs, the engine's data) may still lie in them and\n# must not be committed. layout/local.mjs moves it (docs/repository.md).\n/kante/\n/ios/\n/android/\n/android-web/\n/livemap/\n/archive/\n"
+  ]
+ ],
+ "apps/android-web/README.md": [
+  [
+   "Gradle rebuilds the site in `dist/` without local configuration and copies the app\n",
+   "Gradle rebuilds the site in `apps/web/dist/` without local configuration and copies the app\n"
+  ]
+ ],
+ "apps/android-web/app/build.gradle": [
+  [
+   "    workingDir rootDir.parentFile\n",
+   "    workingDir rootDir.parentFile.parentFile\n"
+  ]
+ ],
+ "apps/android-web/assets.mjs": [
+  [
+   "import { dirname, join, sep } from 'node:path';\n",
+   "import { dirname, join, relative, sep } from 'node:path';\n"
+  ],
+  [
+   "const output = publish ? 'dist/android-v1' : 'apps/android-web/app/build/webAssets';\n",
+   "const dist = 'apps/web/dist';\nconst output = publish ? `${dist}/android-v1` : 'apps/android-web/app/build/webAssets';\n"
+  ],
+  [
+   "for (const file of readdirSync('dist', { recursive: true, withFileTypes: true })) {\n",
+   "for (const file of readdirSync(dist, { recursive: true, withFileTypes: true })) {\n"
+  ],
+  [
+   "  const name = join(file.parentPath, file.name).split(sep).slice(1).join('/');\n",
+   "  const name = relative(dist, join(file.parentPath, file.name)).split(sep).join('/');\n"
+  ],
+  [
+   "    let data = readFileSync(name === 'android-bridge.js' ? 'apps/android-web/web-extra/android-bridge.js' : join('dist', name));\n",
+   "    let data = readFileSync(name === 'android-bridge.js' ? 'apps/android-web/web-extra/android-bridge.js' : join(dist, name));\n"
+  ]
+ ],
+ "apps/android/app/build.gradle": [
+  [
+   "        inputs.dir(rootProject.file('../shared/example-trips')).withPropertyName('exampleTrips').withPathSensitivity(PathSensitivity.RELATIVE)\n",
+   "        inputs.dir(rootProject.file('../../shared/example-trips')).withPropertyName('exampleTrips').withPathSensitivity(PathSensitivity.RELATIVE)\n"
+  ]
+ ],
+ "apps/android/app/src/main/kotlin/app/omniroute/santiago/i18n/WalkDirections.kt": [
+  [
+   " * (`kante/engine/crates/walk/src/steps.rs`) into Swiss German, French and Italian.\n",
+   " * (`engine/rust/crates/walk`) into Swiss German, French and Italian.\n"
+  ]
+ ],
+ "apps/android/app/src/test/kotlin/app/omniroute/santiago/bridges/BridgeTest.kt": [
+  [
+   "        .map { File(it, \"bridges\") }.firstOrNull { File(it, \"index.json\").isFile && File(it.parentFile, \"apps/web/src/bridge-decks.ts\").isFile }\n",
+   "        .map { File(it, \"data/bridges\") }.firstOrNull { File(it, \"index.json\").isFile }\n"
+  ]
+ ],
+ "apps/android/app/src/test/kotlin/app/omniroute/santiago/bridges/DeckIndexTest.kt": [
+  [
+   "        .map { File(it, \"bridges\") }.firstOrNull { File(it, \"index.json\").isFile && File(it.parentFile, \"apps/web/src/bridge-decks.ts\").isFile }\n",
+   "        .map { File(it, \"data/bridges\") }.firstOrNull { File(it, \"index.json\").isFile }\n"
+  ]
+ ],
+ "apps/android/app/src/test/kotlin/app/omniroute/santiago/community/CommunityEngineTest.kt": [
+  [
+   "            val missing = events.mapNotNull { it.image }.filter { !File(real, it).isFile }\n",
+   "            val missing = events.mapNotNull { it.image }.filter { !File(real, \"data/$it\").isFile }\n"
+  ]
+ ],
+ "apps/android/app/src/test/kotlin/app/omniroute/santiago/community/PlaceStoreTest.kt": [
+  [
+   "            File(root, \"map-places/$key.c.json\").isFile\n",
+   "            File(root, \"data/map-places/$key.c.json\").isFile\n"
+  ],
+  [
+   "            val raw = File(root, \"map-places/$tileKey.c.json\").readText(Charsets.UTF_8)\n",
+   "            val raw = File(root, \"data/map-places/$tileKey.c.json\").readText(Charsets.UTF_8)\n"
+  ]
+ ],
+ "apps/android/app/src/test/kotlin/app/omniroute/santiago/community/TestSupport.kt": [
+  [
+   "        if (dir != null && File(dir, \"map-places/index.json\").isFile) return dir\n",
+   "        if (dir != null && File(dir, \"data/map-places/index.json\").isFile) return dir\n"
+  ],
+  [
+   "/** public/… of the checkout: map-places/ is read from where the web app has it. */\n",
+   "/** public/… of the checkout: map-places/ is read from data/, where the website has it from too. */\n"
+  ],
+  [
+   "        val file = File(root, path.removePrefix(\"public/\"))\n",
+   "        val file = File(root, \"data/\" + path.removePrefix(\"public/\"))\n"
+  ]
+ ],
+ "apps/android/app/src/test/kotlin/app/omniroute/santiago/i18n/LocalizationPrivacyAndEngineTest.kt": [
+  [
+   "            File(repoRoot, \"src/$path\"),\n",
+   "            File(repoRoot, \"shared/$path\"),\n"
+  ]
+ ],
+ "apps/android/app/src/test/kotlin/app/omniroute/santiago/i18n/WalkDirectionsTest.kt": [
+  [
+   "/** Formats are the exact strings `kante/engine/crates/walk/src/steps.rs` produces. */\n",
+   "/** Formats are the exact strings `engine/rust/crates/walk` produces. */\n"
+  ]
+ ],
+ "apps/android/app/src/test/kotlin/app/omniroute/santiago/map/GlassFootprintsTest.kt": [
+  [
+   "        val dir = listOf(\"build/santiagoAssets/public\", \"apps/android/app/build/santiagoAssets/public\", \"../../dist\", \"../dist\", \"dist\")\n",
+   "        val dir = listOf(\"build/santiagoAssets/public\", \"apps/android/app/build/santiagoAssets/public\", \"apps/web/dist\")\n"
+  ],
+  [
+   "            File(root, \"data/stations3d\").list()!!.first { it.startsWith(\"layouts-\") },\n",
+   "            File(root, \"stations3d\").list()!!.first { it.startsWith(\"layouts-\") },\n"
+  ]
+ ],
+ "apps/android/app/src/test/kotlin/app/omniroute/santiago/map/PlatformsTest.kt": [
+  [
+   "        val file = listOf(\"build/santiagoAssets/public\", \"../../dist\", \"../dist\", \"dist\")\n",
+   "        val file = listOf(\"build/santiagoAssets/public\", \"../../web/dist\", \"../web/dist\")\n"
+  ]
+ ],
+ "apps/android/app/src/test/kotlin/app/omniroute/santiago/map/StationMeshTest.kt": [
+  [
+   "        val dir = listOf(\"build/santiagoAssets/public\", \"../../dist\", \"../dist\", \"dist\")\n",
+   "        val dir = listOf(\"build/santiagoAssets/public\", \"../../web/dist\", \"../web/dist\")\n"
+  ]
+ ],
+ "apps/android/app/src/test/kotlin/app/omniroute/santiago/places/MapPlacePopupTest.kt": [
+  [
+   "    @Test fun realBernAndZurichTilesWarmLookupIsSubMillisecond() {\n        var dir: File? = File(\"\").absoluteFile\n        var root: File? = null\n        repeat(5) {\n            if (root == null && dir != null && File(dir, \"map-places/index.json\").isFile) root = dir\n",
+   "    @Test fun realBernAndZurichTilesWarmLookupIsSubMillisecond() {\n        var dir: File? = File(\"\").absoluteFile\n        var root: File? = null\n        repeat(5) {\n            if (root == null && dir != null && File(dir, \"data/map-places/index.json\").isFile) root = dir\n"
+  ],
+  [
+   "        val store = PlaceStore(AssetSource { path -> File(root!!, path.removePrefix(\"public/\")).inputStream() })\n",
+   "        val store = PlaceStore(AssetSource { path -> File(root!!, \"data/\" + path.removePrefix(\"public/\")).inputStream() })\n"
+  ],
+  [
+   "    @Test fun realBernDenseTileResolvesCoLocatedPopupsWithZeroIo() {\n        var dir: File? = File(\"\").absoluteFile\n        var root: File? = null\n        repeat(5) {\n            if (root == null && dir != null && File(dir, \"map-places/index.json\").isFile) root = dir\n",
+   "    @Test fun realBernDenseTileResolvesCoLocatedPopupsWithZeroIo() {\n        var dir: File? = File(\"\").absoluteFile\n        var root: File? = null\n        repeat(5) {\n            if (root == null && dir != null && File(dir, \"data/map-places/index.json\").isFile) root = dir\n"
+  ],
+  [
+   "        val bernFile = File(root!!, \"map-places/6-476-3004.c.json\")\n",
+   "        val bernFile = File(root!!, \"data/map-places/6-476-3004.c.json\")\n"
+  ],
+  [
+   "            File(root!!, path.removePrefix(\"public/\")).inputStream()\n",
+   "            File(root!!, \"data/\" + path.removePrefix(\"public/\")).inputStream()\n"
+  ]
+ ],
+ "apps/android/app/src/test/kotlin/app/omniroute/santiago/sports/SportsParityTest.kt": [
+  [
+   "/** The repository's own data (ski/, mtb/ at its root, as tools/build_ski.py and build_mtb.py write them); null when not there. */\n",
+   "/** The repository's own data (data/ski/, data/mtb/, as tools/build_ski.py and build_mtb.py write them); null when not there. */\n"
+  ],
+  [
+   "        val f = File(dir, path)\n",
+   "        val f = File(dir, \"data/$path\")\n"
+  ]
+ ],
+ "apps/android/app/src/test/kotlin/app/omniroute/santiago/stations/StationArchitectureTest.kt": [
+  [
+   "            for (sub in listOf(\"stations3d\", \"public/stations3d\", \"app/src/main/assets/public/stations3d\")) {\n",
+   "            for (sub in listOf(\"data/stations3d\", \"public/stations3d\", \"app/src/main/assets/public/stations3d\")) {\n"
+  ]
+ ],
+ "apps/android/app/src/test/kotlin/app/omniroute/santiago/stations/StationRouterTest.kt": [
+  [
+   "            for (sub in listOf(\"stations3d\", \"public/stations3d\", \"app/src/main/assets/public/stations3d\")) {\n",
+   "            for (sub in listOf(\"data/stations3d\", \"public/stations3d\", \"app/src/main/assets/public/stations3d\")) {\n"
+  ]
+ ],
+ "apps/android/app/src/test/kotlin/app/omniroute/santiago/terrain/BridgeLayerTest.kt": [
+  [
+   "            .map { File(it, \"bridges\") }.first { it.resolve(\"index.json\").exists() }\n",
+   "            .map { File(it, \"data/bridges\") }.first { it.resolve(\"index.json\").exists() }\n"
+  ]
+ ],
+ "apps/android/app/src/test/kotlin/app/omniroute/santiago/transfers/BernAccessTest.kt": [
+  [
+   "            .map { File(it, \"stations3d/bern.js\") }.first { it.isFile }\n",
+   "            .map { File(it, \"data/stations3d/bern.js\") }.first { it.isFile }\n"
+  ]
+ ],
+ "apps/android/protocol/build.gradle": [
+  [
+   "def source = rootProject.file('../kante/proto/kante/v1/engine.proto')\n",
+   "def source = rootProject.file('../../engine/proto/kante/v1/engine.proto')\n"
+  ]
+ ],
+ "apps/android/tools/ApkTools.ps1": [
+  [
+   "$script:RepoRoot = Split-Path -Parent $script:AndroidDir\n",
+   "$script:RepoRoot = Split-Path -Parent (Split-Path -Parent $script:AndroidDir)\n"
+  ]
+ ],
+ "apps/android/tools/BUILD.md": [
+  [
+   "- The web step regenerates `dist/`. Android assets and Gradle outputs go in the build directories.\n",
+   "- The web step regenerates `apps/web/dist/`. Android assets and Gradle outputs go in the build directories.\n"
+  ]
+ ],
+ "apps/android/tools/Build-LocalApk.ps1": [
+  [
+   "    foreach ($need in @((Join-Path $repo 'scripts\\build.mts'), (Join-Path $androidDir 'tools\\assets.mjs'), $gradlew)) {\n",
+   "    foreach ($need in @((Join-Path $repo 'apps\\web\\scripts\\build.mts'), (Join-Path $androidDir 'tools\\assets.mjs'), $gradlew)) {\n"
+  ]
+ ],
+ "apps/android/tools/assets.mjs": [
+  [
+   "const root = path.resolve(android, '..');\nconst dist = path.join(root, 'dist');\n",
+   "const root = path.resolve(android, '../..');\nconst dist = path.join(root, 'apps/web/dist');\n"
+  ]
+ ],
+ "apps/android/tools/audit-native-i18n.mjs": [
+  [
+   "const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');\n",
+   "const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');\n"
+  ]
+ ],
+ "apps/android/tools/community-catalog.mjs": [
+  [
+   "const root = path.resolve(fileURLToPath(new URL('../../', import.meta.url)));\n",
+   "const root = path.resolve(fileURLToPath(new URL('../../../', import.meta.url)));\n"
+  ]
+ ],
+ "apps/android/tools/community.mjs": [
+  [
+   "    if (copyIfMissing(path.join(root, event.image), path.join(pub, event.image))) copied++;\n",
+   "    if (copyIfMissing(path.join(root, 'data', event.image), path.join(pub, event.image))) copied++;\n"
+  ]
+ ],
+ "apps/android/tools/perf/common.py": [
+  [
+   "    os.path.join(os.path.dirname(os.path.abspath(__file__)), \"..\", \"..\", \"..\")\n",
+   "    os.path.join(os.path.dirname(os.path.abspath(__file__)), \"..\", \"..\", \"..\", \"..\")\n"
+  ],
+  [
+   "HEAVY_PY = os.path.join(MAIN_CHECKOUT, \"android\", \"build\", \"perf-opt\", \"heavy.py\")\nDEFAULT_RESULTS_DIR = os.path.join(MAIN_CHECKOUT, \"android\", \"build\", \"perf-opt\", \"results\")\n",
+   "HEAVY_PY = os.path.join(MAIN_CHECKOUT, \"apps\", \"android\", \"build\", \"perf-opt\", \"heavy.py\")\nDEFAULT_RESULTS_DIR = os.path.join(MAIN_CHECKOUT, \"apps\", \"android\", \"build\", \"perf-opt\", \"results\")\n"
+  ],
+  [
+   "    MAIN_CHECKOUT,\n",
+   "    MAIN_CHECKOUT,\n    \"apps\",\n"
+  ]
+ ],
+ "apps/android/tools/test-classic-handoff.mjs": [
+  [
+   "const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');\n",
+   "const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');\n"
+  ]
+ ],
+ "apps/ios/README.md": [
+  [
+   "cd engine/proto && ../../node_modules/.bin/buf generate --template ../../ios/buf.gen.swift.yaml\n",
+   "cd engine/proto && ../../node_modules/.bin/buf generate --template ../../apps/ios/buf.gen.swift.yaml\n"
+  ]
+ ],
+ "apps/ios/SantiagoTests/OutdoorsSkiDayStoreTests.swift": [
+  [
+   "        let repo = URL(filePath: #filePath).resolvingSymlinksInPath().deletingLastPathComponent().appending(path: \"../..\").standardized\n        return try! SportParsing.area(Data(contentsOf: repo.appending(path: \"ski/\\(id).json\")), id: id, sport: .ski)\n",
+   "        let repo = URL(filePath: #filePath).resolvingSymlinksInPath().deletingLastPathComponent().appending(path: \"../../..\").standardized\n        return try! SportParsing.area(Data(contentsOf: repo.appending(path: \"data/ski/\\(id).json\")), id: id, sport: .ski)\n"
+  ]
+ ],
+ "apps/ios/SantiagoTests/OutdoorsSkiDayTests.swift": [
+  [
+   "        let repo = URL(filePath: #filePath).resolvingSymlinksInPath().deletingLastPathComponent().appending(path: \"../..\").standardized\n        return try SportParsing.area(Data(contentsOf: repo.appending(path: \"ski/\\(id).json\")), id: id, sport: .ski)\n",
+   "        let repo = URL(filePath: #filePath).resolvingSymlinksInPath().deletingLastPathComponent().appending(path: \"../../..\").standardized\n        return try SportParsing.area(Data(contentsOf: repo.appending(path: \"data/ski/\\(id).json\")), id: id, sport: .ski)\n"
+  ]
+ ],
+ "apps/ios/SantiagoTests/RepoFiles.swift": [
+  [
+   "        if let r = ProcessInfo.processInfo.environment[\"SANTIAGO_RESOURCES\"] { return URL(fileURLWithPath: r + \"/../../../..\").standardizedFileURL }\n        return URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent(\"../..\").standardizedFileURL\n",
+   "        if let r = ProcessInfo.processInfo.environment[\"SANTIAGO_RESOURCES\"] { return URL(fileURLWithPath: r + \"/../../../../..\").standardizedFileURL }\n        return URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent(\"../../..\").standardizedFileURL\n"
+  ]
+ ],
+ "apps/ios/SantiagoTests/SearchReplayTests.swift": [
+  [
+   "        let all = r.cats == nil ? try Tiles(folder: Self.folder.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent(\"map-places\")) : nil\n",
+   "        let all = r.cats == nil ? try Tiles(folder: Self.folder.appendingPathComponent(\"../../../data/map-places\").standardizedFileURL) : nil\n"
+  ],
+  [
+   "            let js = try String(contentsOf: Self.folder.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent(\"platforms.js\"), encoding: .utf8)\n",
+   "            let js = try String(contentsOf: Self.folder.appendingPathComponent(\"../../../data/stops/platforms.js\").standardizedFileURL, encoding: .utf8)\n"
+  ]
+ ],
+ "apps/ios/SantiagoTests/Station3DFixture.swift": [
+  [
+   "// Generated by apps/ios/scripts/station3d-fixture.mjs from stations3d/_fixture.js. Do not edit.\n",
+   "// Generated by apps/ios/scripts/station3d-fixture.mjs from data/stations3d/_fixture.js. Do not edit.\n"
+  ]
+ ],
+ "apps/ios/SantiagoTests/Station3DParityTests.swift": [
+  [
+   "    nonisolated private static let root = URL(fileURLWithPath: #filePath).resolvingSymlinksInPath().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent(\"stations3d\")\n",
+   "    nonisolated private static let root = URL(fileURLWithPath: #filePath).resolvingSymlinksInPath().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent(\"data/stations3d\")\n"
+  ]
+ ],
+ "apps/ios/SantiagoTests/WalkWordsTests.swift": [
+  [
+   "        let source = try String(contentsOf: Self.ios.appending(path: \"../kante/engine/crates/walk/src/lib.rs\"), encoding: .utf8)\n",
+   "        let source = try String(contentsOf: Self.ios.appending(path: \"../../engine/rust/crates/walk/src/lib.rs\"), encoding: .utf8)\n"
+  ]
+ ],
+ "apps/ios/buf.gen.swift.yaml": [
+  [
+   "    out: ../../ios/Santiago/Kante/Generated\n",
+   "    out: ../../apps/ios/Santiago/Kante/Generated\n"
+  ]
+ ],
+ "apps/ios/docs/explore.md": [
+  [
+   "`Resources/Data/Explore/photos.json` says which there are (`ExplorePhotos`): of activities, and of places by the file and id of the data (\"data/ski/murren-schilthorn\"), each with author, licence, page, the point every crop keeps in\n",
+   "`Resources/Data/Explore/photos.json` says which there are (`ExplorePhotos`): of activities, and of places by the file and id of the data (\"ski/murren-schilthorn\"), each with author, licence, page, the point every crop keeps in\n"
+  ]
+ ],
+ "apps/ios/docs/landmarks.md": [
+  [
+   "5. **Write `data/models/<id>.py`** with `build(b)`; `data/models/bundeshaus.py` is the example. Look with `picture.py <id> --quick --from 215,30`.\n",
+   "5. **Write `models/<id>.py`** with `build(b)`; `models/bundeshaus.py` is the example. Look with `picture.py <id> --quick --from 215,30`.\n"
+  ],
+  [
+   "The spans and heights published for each bridge, their sources and the photos looked at are named at the top of its script in `data/models/`.\n",
+   "The spans and heights published for each bridge, their sources and the photos looked at are named at the top of its script in `models/`.\n"
+  ]
+ ],
+ "apps/ios/scripts/ar-replay-fixture.mjs": [
+  [
+   "const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..'), tmp = path.join(root, 'tools', `_ar-replays-${process.pid}.mts`);\n",
+   "const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..'), tmp = path.join(root, 'apps/web/tests', `_ar-replays-${process.pid}.mts`);\n"
+  ]
+ ],
+ "apps/ios/scripts/bridge_walls.py": [
+  [
+   "sys.path.append(str(pathlib.Path(__file__).resolve().parents[2] / \"tools\"))\n",
+   "sys.path.append(str(pathlib.Path(__file__).resolve().parents[3] / \"tools\"))\n"
+  ]
+ ],
+ "apps/ios/scripts/build-engine.sh": [
+  [
+   "here=\"$(cd \"$(dirname \"$0\")/..\" && pwd)\" engine=\"$(cd \"$(dirname \"$0\")/../../kante/engine\" && pwd)\" out=\"$here/KanteEngine\" name=KanteEngine.xcframework\n",
+   "here=\"$(cd \"$(dirname \"$0\")/..\" && pwd)\" engine=\"$(cd \"$(dirname \"$0\")/../../../engine/rust\" && pwd)\" out=\"$here/KanteEngine\" name=KanteEngine.xcframework\n"
+  ]
+ ],
+ "apps/ios/scripts/build-events-json.mjs": [
+  [
+   "const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');\n",
+   "const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');\n"
+  ]
+ ],
+ "apps/ios/scripts/build-explore-data.mjs": [
+  [
+   "const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');\n",
+   "const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');\n"
+  ],
+  [
+   "  return json(`${sport}/areas.json`).map(({ id, n, b }) => {\n    const d = json(`${sport}/${id}.json`), lifts = d.lifts.filter((l) => !l.j), ways = d.pistes ?? d.trails;\n",
+   "  return json(`data/${sport}/areas.json`).map(({ id, n, b }) => {\n    const d = json(`data/${sport}/${id}.json`), lifts = d.lifts.filter((l) => !l.j), ways = d.pistes ?? d.trails;\n"
+  ]
+ ],
+ "apps/ios/scripts/build-journey-data.mjs": [
+  [
+   "const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');\n",
+   "const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');\n"
+  ]
+ ],
+ "apps/ios/scripts/build-platforms.sh": [
+  [
+   "cd \"$(dirname \"$0\")/../..\"\n",
+   "cd \"$(dirname \"$0\")/../../..\"\n"
+  ]
+ ],
+ "apps/ios/scripts/build-station-buildings.mjs": [
+  [
+   "const root = new URL('../../', import.meta.url);\n",
+   "const root = new URL('../../../', import.meta.url);\n"
+  ]
+ ],
+ "apps/ios/scripts/build-string-catalog.mjs": [
+  [
+   "const web = Object.fromEntries(LANGS.map((l) => [l, read(join(ios, `../src/i18n/${l}.json`))]));\n",
+   "const web = Object.fromEntries(LANGS.map((l) => [l, read(join(ios, `../../shared/i18n/${l}.json`))]));\n"
+  ]
+ ],
+ "apps/ios/scripts/cableway_sources.py": [
+  [
+   "ROOT = pathlib.Path(__file__).resolve().parents[2]\n",
+   "ROOT = pathlib.Path(__file__).resolve().parents[3]\n"
+  ]
+ ],
+ "apps/ios/scripts/convert-ar-models.py": [
+  [
+   "ROOT = pathlib.Path(__file__).resolve().parents[2]\n",
+   "ROOT = pathlib.Path(__file__).resolve().parents[3]\n"
+  ]
+ ],
+ "apps/ios/scripts/make-bridges.py": [
+  [
+   "ROOT = pathlib.Path(__file__).resolve().parents[2]\n",
+   "ROOT = pathlib.Path(__file__).resolve().parents[3]\n"
+  ]
+ ],
+ "apps/ios/scripts/make-shores.py": [
+  [
+   "ROOT = pathlib.Path(__file__).resolve().parents[2]\n",
+   "ROOT = pathlib.Path(__file__).resolve().parents[3]\n"
+  ]
+ ],
+ "apps/ios/scripts/make-tunnels.py": [
+  [
+   "ROOT = pathlib.Path(__file__).resolve().parents[2]\n",
+   "ROOT = pathlib.Path(__file__).resolve().parents[3]\n"
+  ]
+ ],
+ "apps/ios/scripts/merge-strings.mjs": [
+  [
+   "const root = join(dirname(fileURLToPath(import.meta.url)), \"../..\");\n",
+   "const root = join(dirname(fileURLToPath(import.meta.url)), \"../../..\");\n"
+  ]
+ ],
+ "apps/ios/scripts/prove-bridges.py": [
+  [
+   "ROOT = pathlib.Path(__file__).resolve().parents[2]\n",
+   "ROOT = pathlib.Path(__file__).resolve().parents[3]\n"
+  ]
+ ],
+ "apps/ios/scripts/prove-tunnels.py": [
+  [
+   "ROOT = pathlib.Path(__file__).resolve().parents[2]\n",
+   "ROOT = pathlib.Path(__file__).resolve().parents[3]\n"
+  ]
+ ],
+ "apps/ios/scripts/scan-fixture.mjs": [
+  [
+   "const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..'), photos = path.resolve(process.argv[2] || '');\n",
+   "const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..'), photos = path.resolve(process.argv[2] || '');\n"
+  ]
+ ],
+ "apps/ios/scripts/world-stations/catalogue.py": [
+  [
+   "ROOT = Path(__file__).resolve().parents[3]\n",
+   "ROOT = Path(__file__).resolve().parents[4]\n"
+  ]
+ ],
+ "apps/web/index.html": [
+  [
+   "  <!-- Installable as an app: the manifest and icons are in the repository root (node scripts/build.mts --icons draws the PNGs) -->\n",
+   "  <!-- Installable as an app: the manifest and icons are in this folder (node apps/web/scripts/build.mts --icons draws the PNGs) -->\n"
+  ]
+ ],
+ "apps/web/scripts/build.mts": [
+  [
+   "// Builds the site into dist/: node scripts/build.mts [--release [--no-config] | --pack-platforms | --icons]\n",
+   "// Builds the site into apps/web/dist/: node apps/web/scripts/build.mts [--release [--no-config] | --pack-platforms | --icons]\n"
+  ],
+  [
+   "export const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));\nexport const DIST = path.join(ROOT, 'dist');\nexport const SRC = path.join(ROOT, 'src');\nexport const STATIC_DIRS = [\n  'icons', 'event-images', 'stop-images', 'stations3d', 'models',\n  'map-places', 'bridges', 'ski', 'mtb', 'profile-website', 'preview', 'explore', 'vehicles3d', 'landmarks3d',\n];\n",
+   "export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..'), WEB = path.join(ROOT, 'apps/web');\nexport const DIST = path.join(WEB, 'dist');\nexport const SRC = path.join(WEB, 'src');\n/** The folders that are served as they are: the address they have on the website, which the installed apps use too, and where each is here. */\nexport const STATIC_DIRS: Record<string, string> = {\n  ...Object.fromEntries(['icons', 'profile-website', 'preview'].map((d) => [d, d])),\n  ...Object.fromEntries(['event-images', 'stop-images', 'stations3d', 'models', 'map-places', 'bridges', 'ski', 'mtb', 'explore', 'vehicles3d', 'landmarks3d'].map((d) => [d, `data/${d}`])),\n};\n/** The files that are served from the top, by address, and where each is here. */\nconst topFiles = () => new Map(([['', /\\.(js|webmanifest)$/], ['styles', /\\.css$/], ['data/events', /\\.js$/], ['data/stops', /\\.js$/]] as const)\n  .flatMap(([dir, re]) => fs.readdirSync(at(dir)).filter((f) => re.test(f)).map((f): [string, string] => [f, dir ? `${dir}/${f}` : f])));\n"
+  ],
+  [
+   "const at = (rel: string) => path.join(ROOT, rel), outPath = (rel: string) => path.join(DIST, rel);\n",
+   "/** A path of ours: the shared folders from the top of the repository, the rest from the web app's own. */\nconst at = (rel: string) => path.join(/^(data|shared|engine|node_modules)\\//.test(rel) ? ROOT : WEB, rel), outPath = (rel: string) => path.join(DIST, rel);\n"
+  ],
+  [
+   "  ...([['look-shell.css', '__LOOK_SHELL__', ['styles/shell.css']], ['look-pages.css', '__LOOK_PAGES__', ['styles/search13.css', 'styles/map13.css', 'styles/now.css', 'styles/explore.css', 'styles/trip.css']], ['styles/app-rest.css', '__APP_REST__', ['styles/app-rest.css', 'styles/travel.css']]] as const)\n",
+   "  ...([['look-shell.css', '__LOOK_SHELL__', ['styles/shell.css']], ['look-pages.css', '__LOOK_PAGES__', ['styles/search13.css', 'styles/map13.css', 'styles/now.css', 'styles/explore.css', 'styles/trip.css']], ['app-rest.css', '__APP_REST__', ['styles/app-rest.css', 'styles/travel.css']]] as const)\n"
+  ],
+  [
+   "  ['data/stops/shelter.js', '__SHELTER__', ['data/stops/shelter.js']],\n",
+   "  ['shelter.js', '__SHELTER__', ['data/stops/shelter.js']],\n"
+  ],
+  [
+   "  ['station-index.js', '__STATION_INDEX__', ['data/stations3d/index.js'], undefined, 'data/stations3d/index.js'],\n  ['station-layout-index.js', '__STATION_LAYOUT_INDEX__', ['data/stations3d/layouts/index.js'], undefined, 'data/stations3d/layouts/index.js'],\n",
+   "  ['station-index.js', '__STATION_INDEX__', ['data/stations3d/index.js'], undefined, 'stations3d/index.js'],\n  ['station-layout-index.js', '__STATION_LAYOUT_INDEX__', ['data/stations3d/layouts/index.js'], undefined, 'stations3d/layouts/index.js'],\n"
+  ],
+  [
+   "  ['data/stations3d/layouts', '__STATION_LAYOUTS__', () => dirFiles('data/stations3d/layouts', /^\\d{5}\\.json$/), (files) => new Map(files.flatMap((f) => {\n",
+   "  ['stations3d/layouts', '__STATION_LAYOUTS__', () => dirFiles('data/stations3d/layouts', /^\\d{5}\\.json$/), (files) => new Map(files.flatMap((f) => {\n"
+  ],
+  [
+   "    ...output(release), absWorkingDir: ROOT, entryPoints: CORE_FILES, bundle: true, splitting: true, format: 'esm',\n    outdir: path.join(DIST, '.core-probe'), outbase: ROOT, metafile: true, write: false, define: defs,\n",
+   "    ...output(release), absWorkingDir: WEB, entryPoints: CORE_FILES, bundle: true, splitting: true, format: 'esm',\n    outdir: path.join(DIST, '.core-probe'), outbase: WEB, metafile: true, write: false, define: defs,\n"
+  ],
+  [
+   "    ...output(release), absWorkingDir: ROOT, entryPoints: coreAll, bundle: true, splitting: true, format: 'esm',\n    outdir: path.join(DIST, '.core-probe'), outbase: ROOT, metafile: true, write: false, define: defs,\n",
+   "    ...output(release), absWorkingDir: WEB, entryPoints: coreAll, bundle: true, splitting: true, format: 'esm',\n    outdir: path.join(DIST, '.core-probe'), outbase: WEB, metafile: true, write: false, define: defs,\n"
+  ],
+  [
+   "    const ex = coreExports.get(f) || [], abs = path.resolve(ROOT, f);\n",
+   "    const ex = coreExports.get(f) || [], abs = path.resolve(WEB, f);\n"
+  ],
+  [
+   "    ...output(release), absWorkingDir: ROOT,\n    stdin: { contents: coreEntryLines.join('\\n'), resolveDir: ROOT, loader: 'ts', sourcefile: 'core.ts' },\n",
+   "    ...output(release), absWorkingDir: WEB,\n    stdin: { contents: coreEntryLines.join('\\n'), resolveDir: WEB, loader: 'ts', sourcefile: 'core.ts' },\n"
+  ],
+  [
+   "    ...output(release), absWorkingDir: ROOT, entryPoints: ['src/main.ts'], bundle: true, splitting: true, format: 'esm',\n",
+   "    ...output(release), absWorkingDir: WEB, entryPoints: ['src/main.ts'], bundle: true, splitting: true, format: 'esm',\n"
+  ],
+  [
+   "    ...output(release), absWorkingDir: ROOT, entryPoints: OTHER_ENTRIES, bundle: true, splitting: true, format: 'esm',\n",
+   "    ...output(release), absWorkingDir: WEB, entryPoints: OTHER_ENTRIES, bundle: true, splitting: true, format: 'esm',\n"
+  ],
+  [
+   "          checkInputs(out.entryPoint, inputs, /^(src\\/gen\\/kante\\/v1\\/engine_pb\\.js|node_modules\\/@(bufbuild\\/protobuf|connectrpc\\/connect(-web)?)\\/)/,\n",
+   "          checkInputs(out.entryPoint, inputs, /^(src\\/gen\\/kante\\/v1\\/engine_pb\\.js|(\\.\\.\\/)*node_modules\\/@(bufbuild\\/protobuf|connectrpc\\/connect(-web)?)\\/)/,\n"
+  ],
+  [
+   "  ...output(release), absWorkingDir: ROOT, entryPoints: [source], bundle: true, format: 'iife',\n",
+   "  ...output(release), absWorkingDir: WEB, entryPoints: [source], bundle: true, format: 'iife',\n"
+  ],
+  [
+   "    html = html.replace('<link rel=\"stylesheet\" href=\"styles/travel.css\" />',\n",
+   "    html = html.replace('<link rel=\"stylesheet\" href=\"travel.css\" />',\n"
+  ],
+  [
+   "  for (const f of fs.readdirSync(ROOT).filter((f) => /\\.(css|js|webmanifest)$/.test(f) && !(release && notReleased(f)) && !fromNamed(f)))\n    if (release && f.endsWith('.css')) fs.writeFileSync(outPath(f), minifyCss(readText(f)) + '\\n');\n    else copy(at(f), outPath(f));\n  for (const d of STATIC_DIRS) copyDir(at(d), outPath(d));\n",
+   "  for (const [f, from] of topFiles()) if (!(release && notReleased(f)) && !fromNamed(from))\n    if (release && f.endsWith('.css')) fs.writeFileSync(outPath(f), minifyCss(readText(from)) + '\\n');\n    else copy(at(from), outPath(f));\n  for (const [d, from] of Object.entries(STATIC_DIRS)) copyDir(at(from), outPath(d));\n"
+  ],
+  [
+   "  const pages = [...fs.readdirSync(ROOT).filter((f) => f.endsWith('.html') && !(release && notReleased(f))), 'demo/index.html'];\n",
+   "  const pages = [...fs.readdirSync(WEB).filter((f) => f.endsWith('.html') && !(release && notReleased(f))), 'demo/index.html'];\n"
+  ],
+  [
+   "  if (!file.includes('/')) return /\\.(css|js|webmanifest)$/.test(file) && !notReleased(file) && !fromNamed(file) && fs.existsSync(at(file));\n  return STATIC_DIRS.some((d) => file.startsWith(d + '/')) && !!fs.statSync(at(file), { throwIfNoEntry: false })?.isFile();\n",
+   "  const top = topFiles().get(file), dir = Object.keys(STATIC_DIRS).find((d) => file.startsWith(d + '/'));\n  if (top) return !notReleased(file) && !fromNamed(top);\n  return !!dir && !!fs.statSync(at(STATIC_DIRS[dir] + file.slice(dir.length)), { throwIfNoEntry: false })?.isFile();\n"
+  ],
+  [
+   "      console.log(`dist/ built in ${Date.now() - started} ms${release ? ' (release)' : ''}`);\n",
+   "      console.log(`apps/web/dist/ built in ${Date.now() - started} ms${release ? ' (release)' : ''}`);\n"
+  ]
+ ],
+ "apps/web/scripts/dev.mts": [
+  [
+   "// Local dev server: builds dist/, serves it, and rebuilds on file changes (npm run dev [-- port host]).\n",
+   "// Local dev server: builds apps/web/dist/, serves it, and rebuilds on file changes (npm run dev [-- port host]).\n"
+  ],
+  [
+   "import { DIST, ROOT, SRC, STATIC_DIRS, build, buildScripts, copyStatic } from './build.mts';\n",
+   "import { DIST, ROOT, SRC, STATIC_DIRS, WEB, build, buildScripts, copyStatic } from './build.mts';\n"
+  ],
+  [
+   "  fs.watch(ROOT, (_e, n) => n && /\\.(html|css|js|webmanifest)$/.test(n) && changed(true));\n  fs.watch(path.join(ROOT, 'data'), (_e, n) => n === 'station-buildings.json' && changed(false));\n  for (const dir of [...STATIC_DIRS, 'demo']) fs.watch(path.join(ROOT, dir), { recursive: true }, () => changed(true));\n",
+   "  for (const dir of [WEB, path.join(WEB, 'styles'), path.join(ROOT, 'data/events'), path.join(ROOT, 'data/stops')])\n    fs.watch(dir, (_e, n) => n && /\\.(html|css|js|webmanifest)$/.test(n) && changed(true));\n  fs.watch(path.join(ROOT, 'data/map'), (_e, n) => n === 'station-buildings.json' && changed(false));\n  fs.watch(path.join(ROOT, 'shared/i18n'), () => changed(false));\n  for (const dir of [...Object.values(STATIC_DIRS), 'demo']) fs.watch(path.join(dir.startsWith('data/') ? ROOT : WEB, dir), { recursive: true }, () => changed(true));\n"
+  ],
+  [
+   "  http.createServer(serve(DIST)).listen(port, host, () => console.log(`Serving dist/ at http://${label}:${port}/  (sources: ${path.relative(ROOT, SRC)}/)`));\n",
+   "  http.createServer(serve(DIST)).listen(port, host, () => console.log(`Serving apps/web/dist/ at http://${label}:${port}/  (sources: ${path.relative(ROOT, SRC).replaceAll('\\\\', '/')}/)`));\n"
+  ]
+ ],
+ "apps/web/scripts/models.mts": [
+  [
+   "const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));\n",
+   "const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');\n"
+  ]
+ ],
+ "apps/web/src/translate.ts": [
+  [
+   "  const want = lang, dir = typeof __I18N__ === 'string' ? __I18N__ : 'shared/i18n';\n",
+   "  const want = lang, dir = typeof __I18N__ === 'string' ? __I18N__ : 'src/i18n';\n"
+  ]
+ ],
+ "apps/web/tests/test-util.mts": [
+  [
+   "// Shared test harness, module-mock helpers, storage/station stubs, and Kante protobuf fixture builders for tools/test_*.mts.\n",
+   "// Shared test harness, module-mock helpers, storage/station stubs, and Kante protobuf fixture builders for the tests beside it.\n"
+  ],
+  [
+   "export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');\n",
+   "/** The top of the repository, and the web app's own folder. */\nexport const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..'), WEB = path.join(ROOT, 'apps/web');\n"
+  ]
+ ],
+ "apps/web/tests/test_app_journey.mts": [
+  [
+   "  const own = (code: string) => JSON.parse(fs.readFileSync(new URL(`i18n/${code}.json`, SRC_URL), 'utf8')) as Record<string, string>;\n",
+   "  const own = (code: string) => JSON.parse(fs.readFileSync(new URL(`../../../shared/i18n/${code}.json`, import.meta.url), 'utf8')) as Record<string, string>;\n"
+  ]
+ ],
+ "apps/web/tests/test_ar.mts": [
+  [
+   "    assert(crypto.createHash('sha256').update(fs.readFileSync(path.join(ROOT, YOLOX_MODELS[m].file))).digest('hex') === YOLOX_MODELS[m].sha256, m);\n",
+   "    assert(crypto.createHash('sha256').update(fs.readFileSync(path.join(ROOT, 'data', YOLOX_MODELS[m].file))).digest('hex') === YOLOX_MODELS[m].sha256, m);\n"
+  ]
+ ],
+ "apps/web/tests/test_build_launch.mts": [
+  [
+   "const INDEX = named('station-index', 'stations3d/index.js'), LAYOUTS = named('station-layout-index', 'stations3d/layouts/index.js');\n",
+   "const INDEX = named('station-index', 'data/stations3d/index.js'), LAYOUTS = named('station-layout-index', 'data/stations3d/layouts/index.js');\n"
+  ],
+  [
+   "const keys = fs.readdirSync('stations3d').filter((f) => /^[\\w-]+\\.js$/.test(f) && !/^(_fixture|index|solid-index)\\./.test(f));\n",
+   "const keys = fs.readdirSync('data/stations3d').filter((f) => /^[\\w-]+\\.js$/.test(f) && !/^(_fixture|index|solid-index)\\./.test(f));\n"
+  ]
+ ],
+ "apps/web/tests/test_extensions.mts": [
+  [
+   "    const { all, boxes } = checkRealAreas<MtbArea>('mtb', len, (d, a, b) => MTB.mtbRoute(d, a, b, MTB.DEFAULT_PREFS),\n",
+   "    const { all, boxes } = checkRealAreas<MtbArea>('data/mtb', len, (d, a, b) => MTB.mtbRoute(d, a, b, MTB.DEFAULT_PREFS),\n"
+  ],
+  [
+   "    const { all, boxes } = checkRealAreas<SkiArea>('ski', (c) => c.length, (d, a, b) => SKI.skiRoute(d, a, b, SKI.DEFAULT_PREFS),\n",
+   "    const { all, boxes } = checkRealAreas<SkiArea>('data/ski', (c) => c.length, (d, a, b) => SKI.skiRoute(d, a, b, SKI.DEFAULT_PREFS),\n"
+  ],
+  [
+   "  const toolsDir = fileURLToPath(new URL('.', import.meta.url));\n",
+   "  const toolsDir = fileURLToPath(new URL('../../../tools/', import.meta.url));\n"
+  ]
+ ],
+ "apps/web/tests/test_infra.mts": [
+  [
+   "import { ROOT, SRC_URL, assert, deepEq, eq, finish, group, loadMod, test, testAsync, tick, withGlobals, withMocks } from './test-util.mts';\n",
+   "import { ROOT, SRC_URL, WEB, assert, deepEq, eq, finish, group, loadMod, test, testAsync, tick, withGlobals, withMocks } from './test-util.mts';\n"
+  ],
+  [
+   "  const files = [...srcFiles.map((f) => path.join(srcDir, f)), ...fs.readdirSync(ROOT).filter((f) => f.endsWith('.html')).map((f) => path.join(ROOT, f))];\n",
+   "  const files = [...srcFiles.map((f) => path.join(srcDir, f)), ...fs.readdirSync(WEB).filter((f) => f.endsWith('.html')).map((f) => path.join(WEB, f))];\n"
+  ],
+  [
+   "  const tools = fileURLToPath(new URL('.', import.meta.url));\n",
+   "  const tools = fileURLToPath(new URL('../../../tools/', import.meta.url));\n"
+  ]
+ ],
+ "apps/web/tests/test_look.mts": [
+  [
+   "  const late = fs.readdirSync(path.join(ROOT, 'apps/web/src/shell')).map((f) => `src/shell/${f}`).concat('src/explore/index.ts').filter((f) => /rel: 'stylesheet'/.test(read(f)));\n",
+   "  const late = fs.readdirSync(path.join(ROOT, 'apps/web/src/shell')).map((f) => `apps/web/src/shell/${f}`).concat('apps/web/src/explore/index.ts').filter((f) => /rel: 'stylesheet'/.test(read(f)));\n"
+  ]
+ ],
+ "apps/web/tests/test_look_search.mts": [
+  [
+   "import { ROOT, assert, deepEq, eq, finish, group, test } from './test-util.mts';\n",
+   "import { ROOT, WEB, assert, deepEq, eq, finish, group, test } from './test-util.mts';\n"
+  ],
+  [
+   "  const found = [...read(file).matchAll(from)].map((m) => m[0]).join('\\n');\n",
+   "  const found = [...fs.readFileSync(path.join(WEB, file), 'utf8').matchAll(from)].map((m) => m[0]).join('\\n');\n"
+  ]
+ ],
+ "apps/web/tests/test_look_texts.mts": [
+  [
+   "const css = (f: string) => readFileSync(new URL(`../${f}.css`, import.meta.url), 'utf8'), shell = css('shell');\n",
+   "const css = (f: string) => readFileSync(new URL(`../styles/${f}.css`, import.meta.url), 'utf8'), shell = css('shell');\n"
+  ]
+ ],
+ "apps/web/tests/test_look_trip.mts": [
+  [
+   "import { ROOT, SRC_URL, anyProxy, assert, deepEq, eq, fakeEl, finish, group, loadMod, test, testAsync, tick, withGlobals, withMocks, type MockSpec } from './test-util.mts';\n",
+   "import { ROOT, SRC_URL, WEB, anyProxy, assert, deepEq, eq, fakeEl, finish, group, loadMod, test, testAsync, tick, withGlobals, withMocks, type MockSpec } from './test-util.mts';\n"
+  ],
+  [
+   "const all = (dir: string): string[] => fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? all(`${dir}/${e.name}`) : e.name.endsWith('.ts') ? [`${dir}/${e.name}`] : []));\n",
+   "const source = (f: string) => fs.readFileSync(path.join(WEB, f), 'utf8'); // (the web app's own: src/…)\nconst all = (dir: string): string[] => fs.readdirSync(path.join(WEB, dir), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? all(`${dir}/${e.name}`) : e.name.endsWith('.ts') ? [`${dir}/${e.name}`] : []));\n"
+  ],
+  [
+   "  deepEq(all('src').filter((f) => !f.startsWith('src/shell/') && own.test(read(f))), []);\n",
+   "  deepEq(all('src').filter((f) => !f.startsWith('src/shell/') && own.test(source(f))), []);\n"
+  ],
+  [
+   "  for (const f of files) for (const [, list, from] of read(f).matchAll(/^import \\{([^}]*)\\} from '(\\.[^']*)';/gm)) {\n",
+   "  for (const f of files) for (const [, list, from] of source(f).matchAll(/^import \\{([^}]*)\\} from '(\\.[^']*)';/gm)) {\n"
+  ]
+ ],
+ "apps/web/tests/test_models.mts": [
+  [
+   "const HOME = path.resolve(process.argv[2] ?? ROOT);\n",
+   "const HOME = path.resolve(process.argv[2] ?? path.join(ROOT, 'data'));\n"
+  ],
+  [
+   "const vehicles = json<VehicleIndex>('data/vehicles3d/index.json'), landmarks = json<LandmarkIndex>('data/landmarks3d/index.json');\n",
+   "const vehicles = json<VehicleIndex>('vehicles3d/index.json'), landmarks = json<LandmarkIndex>('landmarks3d/index.json');\n"
+  ],
+  [
+   "  for (const [name, h] of Object.entries(vehicles.lists)) eq(hash(read(`data/vehicles3d/${name}`)), h);\n",
+   "  for (const [name, h] of Object.entries(vehicles.lists)) eq(hash(read(`vehicles3d/${name}`)), h);\n"
+  ],
+  [
+   "    const file = openVehicle(noted(`data/vehicles3d/${id}.bin`, note));\n",
+   "    const file = openVehicle(noted(`vehicles3d/${id}.bin`, note));\n"
+  ],
+  [
+   "    const file = openLandmark(noted(`data/landmarks3d/${l.id}.bin`, l));\n",
+   "    const file = openLandmark(noted(`landmarks3d/${l.id}.bin`, l));\n"
+  ],
+  [
+   "  const a = file(`data/vehicles3d/${bus}.bin`), b = file(`data/landmarks3d/${tower}.bin`);\n",
+   "  const a = file(`vehicles3d/${bus}.bin`), b = file(`landmarks3d/${tower}.bin`);\n"
+  ],
+  [
+   "  const v = openVehicle(file(`data/vehicles3d/${bus}.bin`)), l = openLandmark(file(`data/landmarks3d/${tower}.bin`)), here = [await vehicleShape(v, 0, 0), await landmarkShape(l, 2)];\n",
+   "  const v = openVehicle(file(`vehicles3d/${bus}.bin`)), l = openLandmark(file(`landmarks3d/${tower}.bin`)), here = [await vehicleShape(v, 0, 0), await landmarkShape(l, 2)];\n"
+  ],
+  [
+   "  const s = await vehicleShape(openVehicle(file(`data/vehicles3d/${bus}.bin`)), 0, 0), n = s.corners.length, there = structuredClone(s, { transfer: shapeBuffers(s) });\n",
+   "  const s = await vehicleShape(openVehicle(file(`vehicles3d/${bus}.bin`)), 0, 0), n = s.corners.length, there = structuredClone(s, { transfer: shapeBuffers(s) });\n"
+  ]
+ ],
+ "apps/web/tests/test_start_failure.mts": [
+  [
+   "import { ROOT, check, finish, settle } from './test-util.mts';\n",
+   "import { WEB, check, finish, settle } from './test-util.mts';\n"
+  ],
+  [
+   "    esbuild.buildSync({ absWorkingDir: ROOT, entryPoints: ['src/main.ts'], bundle: true, format: 'iife', write: false, logLevel: 'silent', external: ['three', 'three/addons/*'] });\n",
+   "    esbuild.buildSync({ absWorkingDir: WEB, entryPoints: ['src/main.ts'], bundle: true, format: 'iife', write: false, logLevel: 'silent', external: ['three', 'three/addons/*'] });\n"
+  ]
+ ],
+ "apps/web/tests/test_station_route.mts": [
+  [
+   "      return new Response(one ? stationLayoutFile(rdJson(`data/stations3d/layouts/${one[1].slice(0, 5)}.json`), one[1]) : rd(String(url)));\n",
+   "      return new Response(one ? stationLayoutFile(rdJson(`data/stations3d/layouts/${one[1].slice(0, 5)}.json`), one[1]) : rd(`data/${url}`));\n"
+  ],
+  [
+   "    for (const f of ['platforms.js', 'stations3d/index.js', 'stations3d/layouts/index.js']) vm.runInNewContext(rd(f), { window: win });\n",
+   "    for (const f of ['data/stops/platforms.js', 'data/stations3d/index.js', 'data/stations3d/layouts/index.js']) vm.runInNewContext(rd(f), { window: win });\n"
+  ]
+ ],
+ "apps/web/tests/test_sw_upgrade.mts": [
+  [
+   "const SOURCE = 'src/sw/sw.ts';\n",
+   "const SOURCE = 'apps/web/src/sw/sw.ts';\n"
+  ]
+ ],
+ "apps/web/tests/test_translate_sweep.mts": [
+  [
+   "  const FR: Record<string, string> = JSON.parse(src('i18n/fr.json'));\n",
+   "  const FR: Record<string, string> = JSON.parse(src('../../../shared/i18n/fr.json'));\n"
+  ]
+ ],
+ "data/stops/shelter.js": [
+  [
+   "// Generated by scripts/shared.mts from kante/engine/crates/answer/src/shelter.json. See docs/less-outside.md.\n",
+   "// Generated by tools/shared.mts from engine/rust/crates/answer/src/shelter.json. See docs/less-outside.md.\n"
+  ]
+ ],
+ "deploy/README.md": [
+  [
+   "`KANTE_RAW=~/kante-host/raw ~/kante-host/repo/kante/scripts/fetch-data.sh --refresh`, then\n",
+   "`KANTE_RAW=~/kante-host/raw ~/kante-host/repo/engine/scripts/fetch-data.sh --refresh`, then\n"
+  ]
+ ],
+ "deploy/deploy.sh": [
+  [
+   "has_fetch() { grep -q -- \"$1\" \"${2:-kante/scripts/fetch-data.sh}\" 2>/dev/null; }\n",
+   "has_fetch() { grep -q -- \"$1\" \"${2:-engine/scripts/fetch-data.sh}\" 2>/dev/null; }\n"
+  ],
+  [
+   "  echo \"watching: ${BRANCH}, last commit looked at $(cut -c1-7 \"$ROOT/state/seen\" 2>/dev/null || echo none)\"\n",
+   "  echo \"watching: ${BRANCH}, last commit looked at $(cut -c1-7 \"$ROOT/state/looked-at\" 2>/dev/null || echo none)\"\n"
+  ],
+  [
+   "  KANTE_RAW=$ROOT/raw \"$ROOT/repo/kante/scripts/fetch-data.sh\"\n",
+   "  KANTE_RAW=$ROOT/raw \"$ROOT/repo/engine/scripts/fetch-data.sh\"\n"
+  ],
+  [
+   "  seen=$(cat \"$ROOT/state/seen\" 2>/dev/null || true)\n",
+   "  seen=$(cat \"$ROOT/state/looked-at\" 2>/dev/null || true)\n"
+  ],
+  [
+   "  tree=$(git rev-parse \"$new:kante/engine\")-$(git rev-parse -q --verify \"$new:kante/proto/kante\" || true)\n",
+   "  tree=$(git rev-parse \"$new:engine/rust\")-$(git rev-parse -q --verify \"$new:engine/proto/kante\" || true)\n"
+  ],
+  [
+   "    echo \"$new\" > \"$ROOT/state/seen\"\n",
+   "    echo \"$new\" > \"$ROOT/state/looked-at\"\n"
+  ],
+  [
+   "  echo \"$new\" > \"$ROOT/state/seen\"\n",
+   "  echo \"$new\" > \"$ROOT/state/looked-at\"\n"
+  ],
+  [
+   "    if has_fetch '--wikidata' \"$repo/kante/scripts/fetch-data.sh\" && [[ -x $ROOT/current/kante ]]; then\n",
+   "    if has_fetch '--wikidata' \"$repo/engine/scripts/fetch-data.sh\" && [[ -x $ROOT/current/kante ]]; then\n"
+  ],
+  [
+   "        timeout 2400 \"$repo/kante/scripts/fetch-data.sh\" --wikidata \\\n",
+   "        timeout 2400 \"$repo/engine/scripts/fetch-data.sh\" --wikidata \\\n"
+  ],
+  [
+   "want=${KANTE_GTFS_DATASET:-$(source <(sed -n '/^timetable_year()/,/^}/p' \"$repo/kante/scripts/fetch-data.sh\"); echo \"timetable-$(timetable_year)-gtfs2020\")}\n",
+   "want=${KANTE_GTFS_DATASET:-$(source <(sed -n '/^timetable_year()/,/^}/p' \"$repo/engine/scripts/fetch-data.sh\"); echo \"timetable-$(timetable_year)-gtfs2020\")}\n"
+  ],
+  [
+   "        \"$repo/kante/scripts/fetch-data.sh\" --refresh; then\n",
+   "        \"$repo/engine/scripts/fetch-data.sh\" --refresh; then\n"
+  ],
+  [
+   "  if has_fetch 'dem/URL' \"$repo/kante/scripts/fetch-data.sh\"; then\n",
+   "  if has_fetch 'dem/URL' \"$repo/engine/scripts/fetch-data.sh\"; then\n"
+  ],
+  [
+   "      KANTE_RAW=$ROOT/raw timeout 300 \"$repo/kante/scripts/fetch-data.sh\" --elevation \\\n",
+   "      KANTE_RAW=$ROOT/raw timeout 300 \"$repo/engine/scripts/fetch-data.sh\" --elevation \\\n"
+  ],
+  [
+   "    if python3 -I \"$repo/livemap/measure/ist_daten_hops.py\" --days 15 --cache \"$ROOT/ist-daten\" --out \"$out\" --write-profile; then\n",
+   "    if python3 -I \"$repo/engine/tools/measure/ist_daten_hops.py\" --days 15 --cache \"$ROOT/ist-daten\" --out \"$out\" --write-profile; then\n"
+  ],
+  [
+   "  elif has_fetch '--occupancy' \"$repo/kante/scripts/fetch-data.sh\"; then\n",
+   "  elif has_fetch '--occupancy' \"$repo/engine/scripts/fetch-data.sh\"; then\n"
+  ],
+  [
+   "    KANTE_OCCUPANCY=$ROOT/occupancy timeout 1200 \"$repo/kante/scripts/fetch-data.sh\" --occupancy \\\n",
+   "    KANTE_OCCUPANCY=$ROOT/occupancy timeout 1200 \"$repo/engine/scripts/fetch-data.sh\" --occupancy \\\n"
+  ]
+ ],
+ "deploy/test_deploy.sh": [
+  [
+   "  roll_back link_shares pack_release unpack_release cannot_cut border >/dev/null\n\n",
+   "  roll_back link_shares pack_release unpack_release cannot_cut border >/dev/null\n\n# --- has_fetch, which decides what is fetched before a build, looks at the repository's own script\nsource <(sed -n '/^has_fetch()/p' deploy/deploy.sh)\ncheck \"deploy.sh finds engine/scripts/fetch-data.sh\" has_fetch '^border()'\n\n"
+  ]
+ ],
+ "deploy/units/kante-due-archive.service": [
+  [
+   "ExecStart=/usr/bin/python3 -I %h/kante-host/repo/livemap/measure/ist_daten_hops.py archive %h/kante-host/due-archive\n",
+   "ExecStart=/usr/bin/python3 -I %h/kante-host/repo/engine/tools/measure/ist_daten_hops.py archive %h/kante-host/due-archive\n"
+  ]
+ ],
+ "docs/ar.md": [
+  [
+   "| Vehicle outline | YOLOX-tiny with 8-bit weights (Megvii, Apache-2.0, `apps/web/src/ppocr.ts`, served from `data/models/yolox/`, 5 MB) in onnxruntime-web finds buses, trams and trains about 3× a second, from a 1080p camera, in a worker of its own (`apps/web/src/yolox-host.ts`, `apps/web/src/yolox-worker.ts`; on the page only where no worker can run it) (`?arres=max`: 4K). If it averages over 220 ms a picture on the phone (detections during which the display reader opened its models are not timed), YOLOX-nano (3.7 MB, half the time) takes over; `?ardet=nano` or `?ardet=tiny` fixes one. Tiny finds more far vehicles than nano and merges fewer side-by-side ones into one box ([ar-labels-bench.md](https://github.com/justmycode37/Santiago-de-Claude/blob/@START@/archive/docs/ar-labels-bench.md)); both replaced COCO-SSD ([ar-reading-range.md](https://github.com/justmycode37/Santiago-de-Claude/blob/@START@/archive/docs/ar-reading-range.md)). | Live; speed on phones not measured |\n",
+   "| Vehicle outline | YOLOX-tiny with 8-bit weights (Megvii, Apache-2.0, `apps/web/src/ppocr.ts`, served from `models/yolox/`, 5 MB) in onnxruntime-web finds buses, trams and trains about 3× a second, from a 1080p camera, in a worker of its own (`apps/web/src/yolox-host.ts`, `apps/web/src/yolox-worker.ts`; on the page only where no worker can run it) (`?arres=max`: 4K). If it averages over 220 ms a picture on the phone (detections during which the display reader opened its models are not timed), YOLOX-nano (3.7 MB, half the time) takes over; `?ardet=nano` or `?ardet=tiny` fixes one. Tiny finds more far vehicles than nano and merges fewer side-by-side ones into one box ([ar-labels-bench.md](https://github.com/justmycode37/Santiago-de-Claude/blob/@START@/archive/docs/ar-labels-bench.md)); both replaced COCO-SSD ([ar-reading-range.md](https://github.com/justmycode37/Santiago-de-Claude/blob/@START@/archive/docs/ar-reading-range.md)). | Live; speed on phones not measured |\n"
+  ]
+ ],
+ "docs/development.md": [
+  [
+   "npm run dev     # builds dist/, serves http://localhost:8000, rebuilds when you save a file\nnpm run check   # check the types, and that the copies of the shared data are up to date\n",
+   "npm run dev     # builds apps/web/dist/, serves http://localhost:8000, rebuilds when you save a file\nnpm run check   # check the types, that the copies of the shared data are up to date and that every file is where it belongs\n"
+  ],
+  [
+   "npm run build   # dist/ once, without the dev server\n",
+   "npm run build   # apps/web/dist/ once, without the dev server\n"
+  ],
+  [
+   "`python3 tools/serve.py` serves the same `dist/` gzipped and cached.\n",
+   "`python3 tools/serve.py` serves the same `apps/web/dist/` gzipped and cached. It needs HTTPS in front (e.g. `tailscale serve`) for GPS, camera and compass.\n\nCopy `apps/web/config.example.js` to `apps/web/config.js` (gitignored) to point `kanteUrl` at a local Kante engine instead of `https://kante.omniroute.app` (or pass `?kante=http://127.0.0.1:8080` / `?kante=off` in the URL).\n"
+  ],
+  [
+   "## Where things are\n\n",
+   "## Where things are\n\nThe whole repository: [repository.md](repository.md). What the website's build makes of its sources, and under which address:\n\n"
+  ],
+  [
+   "| `*.html` | copied, with each line `<!-- build: apps/web/src/… -->` replaced by that script |\n| `*.css`, the `.js` files in the repository root (generated data, `config.js`) | copied as they are; `config.js` only by a local build (a release publishes none; with `--no-config`, as for GitHub Pages, it also leaves its `<script>` out of the pages) |\n",
+   "| `apps/web/*.html` | copied, with each line `<!-- build: src/… -->` replaced by that script |\n| `apps/web/styles/*.css`, the lists in `data/events/`, `apps/web/config.js` | copied to the top of the site; `config.js` only by a local build (a release publishes none; with `--no-config`, as for GitHub Pages, it also leaves its `<script>` out of the pages) |\n"
+  ],
+  [
+   "| `data/stations3d/layouts/<5 digits>.json` (the station layouts, packs of up to 60) | `data/stations3d/layouts-<hash>/<uic>.json` as well: a file a station, in a folder named by their content (`apps/web/src/station-route.ts`); the packs stay, for a page of the deploy before |\n",
+   "| `data/stations3d/layouts/<5 digits>.json` (the station layouts, packs of up to 60) | `stations3d/layouts-<hash>/<uic>.json` as well: a file a station, in a folder named by their content (`apps/web/src/station-route.ts`); the packs stay, for a page of the deploy before |\n"
+  ],
+  [
+   "The pages still name `config.js`, for one put into `dist/` after the build (an app package's, with `appUrl`:\n",
+   "The pages still name `config.js`, for one put into `apps/web/dist/` after the build (an app package's, with `appUrl`:\n"
+  ],
+  [
+   "fails (a syntax error while `npm run dev` runs) leaves `dist/` as it was.\n",
+   "fails (a syntax error while `npm run dev` runs) leaves `apps/web/dist/` as it was.\n"
+  ],
+  [
+   "(`data/stations3d/layouts-<hash>/<uic>.json`, `i18n-<hash>/<lang>.json`): the modules know these names through esbuild's\n",
+   "(`stations3d/layouts-<hash>/<uic>.json`, `i18n-<hash>/<lang>.json`): the modules know these names through esbuild's\n"
+  ],
+  [
+   "- `tools/*.mts` are the data builders and the tests. Node runs them as\n",
+   "- `tools/*.mts` are the data builders, `apps/web/tests/` the tests. Node runs them as\n"
+  ],
+  [
+   "- `npm run check` checks all of it: the app, the other pages, `tools/` and `tools/`, and the copies of the shared data.\n",
+   "- `npm run check` checks all of it: the types of the app, the other pages, their build, the tests and `tools/`, the copies of the shared data, and that every file is in a place\n  [repository.md](repository.md) names.\n"
+  ]
+ ],
+ "docs/stop-positions.md": [
+  [
+   "`apps/web/scripts/build.mts` turns it into `dist/platforms-<hash>.bin` on every build, named by its content so a page only\n",
+   "`apps/web/scripts/build.mts` turns it into `apps/web/dist/platforms-<hash>.bin` on every build, named by its content so a page only\n"
+  ],
+  [
+   "The file is unzipped and read in a worker (`apps/web/src/app/platforms-worker.ts`, built as `dist/platforms-worker-<hash>.js`),\n",
+   "The file is unzipped and read in a worker (`apps/web/src/app/platforms-worker.ts`, built as `apps/web/dist/platforms-worker-<hash>.js`),\n"
+  ]
+ ],
+ "engine/README.md": [
+  [
+   "(cd engine && cargo build --release -p kante-server)\n",
+   "(cd rust && cargo build --release -p kante-server)\n"
+  ],
+  [
+   "`--app <dir>` serves the app's `dist/` beside the API (`--app none`: the API only). A page address falls back to\n",
+   "`--app <dir>` serves the app's `apps/web/dist/` beside the API (`--app none`: the API only). A page address falls back to\n"
+  ]
+ ],
+ "engine/client/build.sh": [
+  [
+   "cd \"$(dirname \"$0\")/../engine\"\n",
+   "cd \"$(dirname \"$0\")/../rust\"\n"
+  ],
+  [
+   "out=program tmp=.program.$$\n",
+   "out=../client/program tmp=../client/.program.$$\n"
+  ],
+  [
+   "rm -rf \"$out\" && mv \"$tmp\" \"$out\"\n",
+   "rm -rf \"$out\" && mv \"$tmp\" \"$out\"\n[[ -s ../client/program/kante_client_bg.wasm ]] || { echo \"no engine/client/program/kante_client_bg.wasm was made\" >&2; exit 1; }\n"
+  ]
+ ],
+ "engine/scripts/fetch-data.sh": [
+  [
+   "  local bin=${KANTE_BIN:-engine/target/release/kante} pbf=$RAW/osm/switzerland-latest.osm.pbf lockfd list why=\n",
+   "  local bin=${KANTE_BIN:-rust/target/release/kante} pbf=$RAW/osm/switzerland-latest.osm.pbf lockfd list why=\n"
+  ]
+ ],
+ "engine/tools/compare/README.md": [
+  [
+   "# A: main (any build that serves the protobuf API, which has Reach)\n",
+   "# A: main (any build that serves the protobuf API, which has Reach). Its engine is in kante/engine/, as before the new folder layout;\n# for a commit after it: engine/rust/ in all the paths of A\n"
+  ],
+  [
+   "cp engine/tools/compare/main-probe.rs /tmp/kante-main/kante/engine/crates/walk/examples/probe.rs\n",
+   "cp ../tools/compare/main-probe.rs /tmp/kante-main/kante/engine/crates/walk/examples/probe.rs\n"
+  ]
+ ],
+ "engine/tools/measure/ist_daten_hops.py": [
+  [
+   "    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / \"kante\" / \"tools\"))\n",
+   "    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))\n"
+  ]
+ ],
+ "tools/ar-test.mts": [
+  [
+   "const ROOT = path.resolve(import.meta.dirname, '..'), DIST = path.join(ROOT, 'dist'), REPLAYS = path.join(ROOT, 'tools', 'ar-replays');\n",
+   "const ROOT = path.resolve(import.meta.dirname, '..'), DIST = path.join(ROOT, 'apps/web/dist'), REPLAYS = path.join(ROOT, 'tools', 'ar-replays');\n"
+  ]
+ ],
+ "tools/build-map-places.mts": [
+  [
+   "rmSync(new URL('../map-places.js', import.meta.url), { force: true });\n",
+   ""
+  ]
+ ],
+ "tools/build_station_layouts.py": [
+  [
+   "ROOT, DEST = Path(__file__).resolve().parents[1], Path(__file__).resolve().parents[1] / 'stations3d' / 'layouts'\n",
+   "ROOT, DEST = Path(__file__).resolve().parents[1], Path(__file__).resolve().parents[1] / 'data' / 'stations3d' / 'layouts'\n"
+  ]
+ ],
+ "tools/build_stop_images.py": [
+  [
+   "                    rel = f'data/event-images/{folder}/{hashlib.sha256(url.encode()).hexdigest()[:16]}.webp'\n                    if not exists(file := join(ROOT, rel)):\n",
+   "                    rel = f'event-images/{folder}/{hashlib.sha256(url.encode()).hexdigest()[:16]}.webp'\n                    if not exists(file := join(ROOT, 'data', rel)):\n"
+  ]
+ ],
+ "tools/convert-ios-models.py": [
+  [
+   "  uv run tools/convert-ios-models.py [--ref origin/native-ios-dev] [--out .] [--only sbb-rabe501]\n",
+   "  uv run tools/convert-ios-models.py [--ref origin/native-ios-dev] [--out data] [--only sbb-rabe501]\n"
+  ],
+  [
+   "RESOURCES = 'apps/ios/Santiago/Resources'\n",
+   "RESOURCES = ('apps/ios/Santiago/Resources', 'ios/Santiago/Resources')  # (the second: where they were before the new folder layout, for an older --ref)\n"
+  ],
+  [
+   "    tar = subprocess.run(['git', '-C', str(ROOT), 'archive', f'{args.ref}:{RESOURCES}', 'Vehicles', 'Landmarks'], capture_output=True, check=True).stdout\n",
+   "    for k, folder in enumerate(RESOURCES):\n        made = subprocess.run(['git', '-C', str(ROOT), 'archive', f'{args.ref}:{folder}', 'Vehicles', 'Landmarks'], capture_output=True, check=k == len(RESOURCES) - 1)\n        if made.returncode == 0: break\n    tar = made.stdout\n"
+  ],
+  [
+   "    cli.add_argument('--ref', default='origin/native-ios-dev'); cli.add_argument('--from', dest='folder', type=Path); cli.add_argument('--out', type=Path, default=ROOT)\n",
+   "    cli.add_argument('--ref', default='origin/native-ios-dev'); cli.add_argument('--from', dest='folder', type=Path); cli.add_argument('--out', type=Path, default=ROOT / 'data')\n"
+  ],
+  [
+   "        written[f'data/vehicles3d/{name}.bin'] = shapes\n        for i, page in enumerate(pages): written[f'data/vehicles3d/{name}-{i}.webp'] = page\n",
+   "        written[f'vehicles3d/{name}.bin'] = shapes\n        for i, page in enumerate(pages): written[f'vehicles3d/{name}-{i}.webp'] = page\n"
+  ],
+  [
+   "        shapes = written[f'data/landmarks3d/{entry[\"id\"]}.bin'] = landmark(files[f'Landmarks/{entry[\"id\"]}.slm'], entry['id'])\n",
+   "        shapes = written[f'landmarks3d/{entry[\"id\"]}.bin'] = landmark(files[f'Landmarks/{entry[\"id\"]}.slm'], entry['id'])\n"
+  ],
+  [
+   "        for name in ('vehicles.json', 'fleet.json'): written[f'data/vehicles3d/{name}'] = files[f'Vehicles/{name}']\n        written['data/vehicles3d/index.json'] = compact({'version': 1, 'models': models, 'lists': {n: digest(files[f'Vehicles/{n}']) for n in ('vehicles.json', 'fleet.json')}})\n        written['data/landmarks3d/index.json'] = compact({'version': 1, 'materials': listed['materials'], 'landmarks': entries})\n",
+   "        for name in ('vehicles.json', 'fleet.json'): written[f'vehicles3d/{name}'] = files[f'Vehicles/{name}']\n        written['vehicles3d/index.json'] = compact({'version': 1, 'models': models, 'lists': {n: digest(files[f'Vehicles/{n}']) for n in ('vehicles.json', 'fleet.json')}})\n        written['landmarks3d/index.json'] = compact({'version': 1, 'materials': listed['materials'], 'landmarks': entries})\n"
+  ]
+ ],
+ "tools/look-offline.mjs": [
+  [
+   "//   PLAYWRIGHT_CORE=<…/playwright-core/index.mjs> node tools/look-offline.mjs [--browser webkit|chromium] [--exe program] [--before <an older dist>] [--dist dist] [--sizes phone,desktop] [--shots dir]\n",
+   "//   PLAYWRIGHT_CORE=<…/playwright-core/index.mjs> node tools/look-offline.mjs [--browser webkit|chromium] [--exe program] [--before <an older dist>] [--dist apps/web/dist] [--sizes phone,desktop] [--shots dir]\n"
+  ],
+  [
+   "const name = opt('--browser', 'webkit'), dist = path.resolve(opt('--dist', 'dist')), before = opt('--before'), shots = opt('--shots');\n",
+   "const name = opt('--browser', 'webkit'), dist = path.resolve(opt('--dist', 'apps/web/dist')), before = opt('--before'), shots = opt('--shots');\n"
+  ]
+ ],
+ "tools/models-look/look.mts": [
+  [
+   "const HERE = import.meta.dirname, { values, positionals: [list, out] } = parseArgs({ allowPositionals: true, options: { home: { type: 'string', default: path.join(HERE, '../..') }, browser: { type: 'string', default: 'chromium' }, exe: { type: 'string' } } });\n",
+   "const HERE = import.meta.dirname, { values, positionals: [list, out] } = parseArgs({ allowPositionals: true, options: { home: { type: 'string', default: path.join(HERE, '../../data') }, browser: { type: 'string', default: 'chromium' }, exe: { type: 'string' } } });\n"
+  ]
+ ],
+ "tools/parallel.mts": [
+  [
+   "const TSCONFIGS = ['tsconfig.json', 'apps/web/src/pages', 'apps/web/src/sw', 'scripts', 'tools', 'tools/tsconfig.page.json'];\n",
+   "const TESTS = 'apps/web/tests';\nconst TSCONFIGS = ['apps/web', 'apps/web/src/pages', 'apps/web/src/sw', 'apps/web/scripts', 'apps/web/tests', 'apps/web/tests/tsconfig.page.json', 'tools', 'tools/tsconfig.page.json'];\n"
+  ],
+  [
+   "    { name: 'the copies of the shared data', args: ['tools/shared.mts', '--check'] }]\n",
+   "    { name: 'the copies of the shared data', args: ['tools/shared.mts', '--check'] },\n    { name: 'where the files are', args: ['tools/check-layout.mts'] }]\n"
+  ],
+  [
+   "    ? fs.readdirSync(path.join(ROOT, 'tools'))\n",
+   "    ? fs.readdirSync(path.join(ROOT, TESTS))\n"
+  ],
+  [
+   "        const job = { name: `tools/${f}`, args: ['--experimental-test-module-mocks', `tools/${f}`] };\n",
+   "        const job = { name: `${TESTS}/${f}`, args: ['--experimental-test-module-mocks', `${TESTS}/${f}`] };\n"
+  ]
+ ],
+ "tools/perf/kante.mts": [
+  [
+   "  const file = fs.readdirSync('dist').find((f) => /^platforms-.*\\.bin$/.test(f));\n  const pack = file && unpackPlatforms(new Uint8Array(gunzipSync(fs.readFileSync(`dist/${file}`))));\n  if (!pack) throw new Error(file ? `cannot read dist/${file}` : 'no dist/platforms-*.bin: run npm run build');\n",
+   "  const file = fs.readdirSync('apps/web/dist').find((f) => /^platforms-.*\\.bin$/.test(f));\n  const pack = file && unpackPlatforms(new Uint8Array(gunzipSync(fs.readFileSync(`apps/web/dist/${file}`))));\n  if (!pack) throw new Error(file ? `cannot read apps/web/dist/${file}` : 'no apps/web/dist/platforms-*.bin: run npm run build');\n"
+  ]
+ ],
+ "tools/perf/look13-start.mjs": [
+  [
+   "//   node tools/perf/look13-start.mjs [--dist dist] [--looks old,13] [--sizes phone,desktop] [--runs 5] [--cold] [--json out.json] [--shots dir] [--requests] [--trace]\n",
+   "//   node tools/perf/look13-start.mjs [--dist apps/web/dist] [--looks old,13] [--sizes phone,desktop] [--runs 5] [--cold] [--json out.json] [--shots dir] [--requests] [--trace]\n"
+  ],
+  [
+   "const { args, has, opt } = cli(), coldOnly = has('--cold'), DIST = path.resolve(opt('--dist', 'dist'));\n",
+   "const { args, has, opt } = cli(), coldOnly = has('--cold'), DIST = path.resolve(opt('--dist', 'apps/web/dist'));\n"
+  ]
+ ],
+ "tools/perf/phone-map.mjs": [
+  [
+   "//   node tools/perf/phone-map.mjs [--dist dist] [--runs 4] [--net 4g,train,fast] [--view map,satellite] [--route zurich|thun|wankdorf]\n",
+   "//   node tools/perf/phone-map.mjs [--dist apps/web/dist] [--runs 4] [--net 4g,train,fast] [--view map,satellite] [--route zurich|thun|wankdorf]\n"
+  ],
+  [
+   "  const cfg = { dist: path.resolve(opt('--dist', 'dist')), cpu: Number(opt('--cpu', 4)), requests: has('--requests'), shots: shots && path.resolve(shots), trace: opt('--trace') && path.resolve(opt('--trace')) };\n",
+   "  const cfg = { dist: path.resolve(opt('--dist', 'apps/web/dist')), cpu: Number(opt('--cpu', 4)), requests: has('--requests'), shots: shots && path.resolve(shots), trace: opt('--trace') && path.resolve(opt('--trace')) };\n"
+  ]
+ ],
+ "tools/scan-ocr-bench/bench.mts": [
+  [
+   "          vm.runInThisContext(fs.readFileSync(path.join(ROOT, s.src), 'utf8'));\n",
+   "          vm.runInThisContext(fs.readFileSync(path.join(ROOT, 'data', s.src), 'utf8'));\n"
+  ]
+ ],
+ "tools/serve.py": [
+  [
+   "\"\"\"Serve the built app (dist/) with gzip compression and ETag revalidation. Usage: python3 tools/serve.py [PORT] [BIND]\"\"\"\n",
+   "\"\"\"Serve the built app (apps/web/dist/) with gzip compression and ETag revalidation. Usage: python3 tools/serve.py [PORT] [BIND]\"\"\"\n"
+  ],
+  [
+   "ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), \"dist\")\n",
+   "ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), \"apps\", \"web\", \"dist\")\n"
+  ],
+  [
+   "    if not os.path.isfile(os.path.join(ROOT, \"apps/web/index.html\")):\n        sys.exit(\"dist/ is not built yet: run `npm install` and `npm run build` first\")\n",
+   "    if not os.path.isfile(os.path.join(ROOT, \"index.html\")):\n        sys.exit(\"apps/web/dist/ is not built yet: run `npm install` and `npm run build` first\")\n"
+  ]
+ ],
+ "tools/station3d_data/README.md": [
+  [
+   "`tools/enrich/`). The sector, span, board and furniture files are copies of\n",
+   "`scripts/enrich/`). The sector, span, board and furniture files are copies of\n"
+  ]
+ ],
+ "tools/station3d_solid.py": [
+  [
+   "             {k: {'file': f'data/stations3d/{k}.solid.js'} for k in keys})\n",
+   "             {k: {'file': f'stations3d/{k}.solid.js'} for k in keys})\n"
+  ]
+ ],
+ "tools/tsconfig.json": [
+  [
+   "  // The data builders and the tests. Node runs them as they are (node tools/build-map-places.mts).\n",
+   "  // The data builders and other tools. Node runs them as they are (node tools/build-map-places.mts).\n"
+  ],
+  [
+   "  \"exclude\": [\"test_models.mts\", \"models-look\", \"test_walkrefine.mts\", \"test_page_ui.mts\", \"test_look*.mts\", \"test_page_formation.mts\", \"test_station_route.mts\", \"sim_indoorloc.cts\"]\n",
+   "  \"exclude\": [\"models-look\", \"sim_indoorloc.cts\"]\n"
+  ]
+ ],
+ "tools/tsconfig.page.json": [
+  [
+   "  // The tests and tools that import modules of the page that use the DOM or its global types (apps/web/src/app/routing.ts,\n",
+   "  // The tools that import modules of the page that use the DOM or its global types (apps/web/src/app/routing.ts,\n"
+  ],
+  [
+   "  \"include\": [\"test_models.mts\", \"models-look\", \"test_walkrefine.mts\", \"test_page_ui.mts\", \"test_look*.mts\", \"test_page_formation.mts\", \"test_station_route.mts\", \"sim_indoorloc.cts\", \"../apps/web/src/types\"],\n",
+   "  \"include\": [\"models-look\", \"sim_indoorloc.cts\", \"../apps/web/src/types\"],\n"
+  ]
+ ]
+}

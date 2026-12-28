@@ -89,7 +89,7 @@ async function ways(get: Get, from: LngLat, friend: Journey, options: PlanBody['
     if (dep < now) return null;
     const alerts = [...way.alerts, ...friend.alerts.filter((a) => a.leg != null && a.leg >= i).map((a) => ({ ...a, leg: a.leg! - i + way.legs.length }))];
     const api: ApiJourney = {
-      ...friend, id: `join:${r.tripId}:${c.seq}`, dep, durationS: friend.arr - dep, legs, alerts,
+      ...friend, id: `join:${r.tripId}:${c.seq}`, dep, durationS: friend.arr - dep, legs, alerts, outside: undefined,
       transfers: legs.filter((l) => rideLeg(l) && !rideLeg(l)!.stayOnBoard).length - 1,
       walkM: way.walkM + rest.reduce((m, l) => m + (walkLeg(l)?.distanceM || 0), 0),
     };

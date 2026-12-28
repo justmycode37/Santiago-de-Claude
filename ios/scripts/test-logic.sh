@@ -56,20 +56,21 @@ log="$work/test.log"; ok=0
 # others, against its own clock (measured: `bridgesGiveTheirMemoryBack` 173 s among 234 others, 7 s alone), and what is too slow then is no fault of the app.
 # (a suite is asked for by its own name too, without a test's after it: skipped there, all of its tests are)
 one='(Bridge|Cableway|FlatSight|GroundPages|GroundShelf|Station|Traffic|TrafficModels|Tunnel|VehicleRoster|World(Ahead|Behind|Door|Line|Load|Names|Render|Rest|Tile))Tests(/|$)'
-xctests() { grep -aEo "Executed [0-9]+ tests?" "$log" | tail -1 | grep -Eo "[0-9]+" || echo 0; }
+# (xctests <lines of the log to leave out>: a run in which nothing matches says no number, and the one before it must not count again)
+xctests() { tail -n +$(($1 + 1)) "$log" | grep -aEo "Executed [0-9]+ tests?" | tail -1 | grep -Eo "[0-9]+" || echo 0; }
 both() {
-  local ok=0 ran all which extra=()
+  local ok=0 ran all which first extra=()
   if [ "${asan:-0}" = 1 ]; then
     extra=(--sanitize=address --scratch-path "$work/.build-asan")
   fi
   swift test ${extra[@]+"${extra[@]}"} "$@" --skip "$one" || ok=$?
   # (it did not build: there is nothing new to run)
   [ $ok = 0 ] || grep -aq "Test run with" "$log" || return $ok
-  ran=$(xctests)
+  ran=$(xctests 0); first=$(wc -l < "$log")
   swift test --skip-build --no-parallel ${extra[@]+"${extra[@]}"} "$@" --skip "^(?!.*$one)" || ok=$?
   # None may be left out by both.
   case $# in 0) which=. ;; 2) [ "$1" = --filter ] || return $ok; which=$2 ;; *) return $ok ;; esac
-  ran=$((ran + $(xctests) + $(grep -aEo "Test run with [0-9]+" "$log" | awk '{ n += $4 } END { print n + 0 }')))
+  ran=$((ran + $(xctests "$first") + $(grep -aEo "Test run with [0-9]+" "$log" | awk '{ n += $4 } END { print n + 0 }')))
   all=$(swift test list --skip-build ${extra[@]+"${extra[@]}"} 2>/dev/null | which="$which" perl -ne '$n++ if /$ENV{which}/; END { print $n + 0 }')
   [ "$ran" = "$all" ] || { echo "error: $ran tests ran, there are $all"; return 1; }
   return $ok

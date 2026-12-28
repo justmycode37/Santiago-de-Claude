@@ -2247,6 +2247,13 @@ export declare type PlanRequest = Message<"kante.v1.PlanRequest"> & {
    * @generated from field: repeated kante.v1.Via via = 8;
    */
   via: Via[];
+
+  /**
+   * Set: the answer is the list to show, chosen and ordered here (PlanResponse.choice). Not set: every journey found, as they are.
+   *
+   * @generated from field: kante.v1.Choose choose = 9;
+   */
+  choose?: Choose | undefined;
 };
 
 /**
@@ -2254,6 +2261,166 @@ export declare type PlanRequest = Message<"kante.v1.PlanRequest"> & {
  * Use `create(PlanRequestSchema)` to create a new message.
  */
 export declare const PlanRequestSchema: GenMessage<PlanRequest>;
+
+/**
+ * @generated from message kante.v1.Choose
+ */
+export declare type Choose = Message<"kante.v1.Choose"> & {
+  /**
+   * Prefer less time outside, and look for ways that ride closer to the door too (docs/less-outside.md).
+   *
+   * @generated from field: bool less_outside = 1;
+   */
+  lessOutside: boolean;
+
+  /**
+   * The options are those of whoever sent the journey: only what they find, no second search.
+   *
+   * @generated from field: bool as_sent = 2;
+   */
+  asSent: boolean;
+
+  /**
+   * The journey to find again. It is the best one if it is found.
+   *
+   * @generated from field: kante.v1.Wanted wanted = 3;
+   */
+  wanted?: Wanted | undefined;
+
+  /**
+   * With page: the choice of the answer before, as it came. The new one is of both together.
+   *
+   * @generated from field: kante.v1.Choice shown = 4;
+   */
+  shown?: Choice | undefined;
+
+  /**
+   * On board: the call you are at or were at last. Journeys that get off no later than there are left out.
+   *
+   * @generated from field: optional uint32 after_seq = 5;
+   */
+  afterSeq?: number | undefined;
+};
+
+/**
+ * Describes the message kante.v1.Choose.
+ * Use `create(ChooseSchema)` to create a new message.
+ */
+export declare const ChooseSchema: GenMessage<Choose>;
+
+/**
+ * @generated from message kante.v1.Wanted
+ */
+export declare type Wanted = Message<"kante.v1.Wanted"> & {
+  /**
+   * "trip_id|service_date|from.seq|to.seq" of each ride, joined by spaces, or the short hash of that in a link. Empty: the walk.
+   *
+   * @generated from field: string rides = 1;
+   */
+  rides: string;
+
+  /**
+   * The rides that matter, when the ones to and from them may be others.
+   *
+   * @generated from field: optional string core = 2;
+   */
+  core?: string | undefined;
+};
+
+/**
+ * Describes the message kante.v1.Wanted.
+ * Use `create(WantedSchema)` to create a new message.
+ */
+export declare const WantedSchema: GenMessage<Wanted>;
+
+/**
+ * @generated from message kante.v1.Choice
+ */
+export declare type Choice = Message<"kante.v1.Choice"> & {
+  /**
+   * What to show, in this order: the journeys of this answer and, with page, those of the answers before it.
+   *
+   * @generated from field: repeated kante.v1.Offer offers = 1;
+   */
+  offers: Offer[];
+
+  /**
+   * The id of the one to show first, in offers or walk_only. Not set: there is nothing to offer.
+   *
+   * @generated from field: optional string best = 2;
+   */
+  best?: string | undefined;
+
+  /**
+   * The id of the wanted one, if it was found.
+   *
+   * @generated from field: optional string wanted = 3;
+   */
+  wanted?: string | undefined;
+};
+
+/**
+ * Describes the message kante.v1.Choice.
+ * Use `create(ChoiceSchema)` to create a new message.
+ */
+export declare const ChoiceSchema: GenMessage<Choice>;
+
+/**
+ * A journey, as far as choosing among it and those of the next page needs it.
+ *
+ * @generated from message kante.v1.Offer
+ */
+export declare type Offer = Message<"kante.v1.Offer"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * Alike for the same rides.
+   *
+   * @generated from field: string rides = 2;
+   */
+  rides: string;
+
+  /**
+   * @generated from field: uint32 dep = 3;
+   */
+  dep: number;
+
+  /**
+   * @generated from field: uint32 arr = 4;
+   */
+  arr: number;
+
+  /**
+   * @generated from field: uint32 transfers = 5;
+   */
+  transfers: number;
+
+  /**
+   * @generated from field: bool cancelled = 6;
+   */
+  cancelled: boolean;
+
+  /**
+   * @generated from field: bool long_walk = 7;
+   */
+  longWalk: boolean;
+
+  /**
+   * Its time outside as it is weighed.
+   *
+   * @generated from field: uint32 outside_ms = 8;
+   */
+  outsideMs: number;
+};
+
+/**
+ * Describes the message kante.v1.Offer.
+ * Use `create(OfferSchema)` to create a new message.
+ */
+export declare const OfferSchema: GenMessage<Offer>;
 
 /**
  * @generated from message kante.v1.Via
@@ -2324,6 +2491,13 @@ export declare type PlanResponse = Message<"kante.v1.PlanResponse"> & {
    * @generated from field: bool realtime = 8;
    */
   realtime: boolean;
+
+  /**
+   * To a request with choose. The journeys are then only the new ones to show.
+   *
+   * @generated from field: kante.v1.Choice choice = 9;
+   */
+  choice?: Choice | undefined;
 };
 
 /**
@@ -2380,6 +2554,13 @@ export declare type Journey = Message<"kante.v1.Journey"> & {
    * @generated from field: repeated kante.v1.JourneyAlert alerts = 9;
    */
   alerts: JourneyAlert[];
+
+  /**
+   * To a request with choose.
+   *
+   * @generated from field: kante.v1.Outside outside = 10;
+   */
+  outside?: Outside | undefined;
 };
 
 /**
@@ -2387,6 +2568,69 @@ export declare type Journey = Message<"kante.v1.Journey"> & {
  * Use `create(JourneySchema)` to create a new message.
  */
 export declare const JourneySchema: GenMessage<Journey>;
+
+/**
+ * @generated from message kante.v1.Outside
+ */
+export declare type Outside = Message<"kante.v1.Outside"> & {
+  /**
+   * In the open or under a roof only.
+   *
+   * @generated from field: double secs = 1;
+   */
+  secs: number;
+
+  /**
+   * @generated from field: repeated kante.v1.OutsideWait waits = 2;
+   */
+  waits: OutsideWait[];
+};
+
+/**
+ * Describes the message kante.v1.Outside.
+ * Use `create(OutsideSchema)` to create a new message.
+ */
+export declare const OutsideSchema: GenMessage<Outside>;
+
+/**
+ * @generated from message kante.v1.OutsideWait
+ */
+export declare type OutsideWait = Message<"kante.v1.OutsideWait"> & {
+  /**
+   * Which of the rides you board, from 0 (staying seated for the next trip is one ride).
+   *
+   * @generated from field: uint32 ride = 1;
+   */
+  ride: number;
+
+  /**
+   * @generated from field: uint32 secs = 2;
+   */
+  secs: number;
+
+  /**
+   * @generated from field: kante.v1.StopCover cover = 3;
+   */
+  cover: StopCover;
+
+  /**
+   * To the nearest place indoors, on foot. refuge: the wait is long enough to go there and back.
+   *
+   * @generated from field: optional uint32 refuge_s = 4;
+   */
+  refugeS?: number | undefined;
+
+  /**
+   * @generated from field: bool refuge = 5;
+   */
+  refuge: boolean;
+};
+
+/**
+ * Describes the message kante.v1.OutsideWait.
+ * Use `create(OutsideWaitSchema)` to create a new message.
+ */
+export declare const OutsideWaitSchema: GenMessage<OutsideWait>;
 
 /**
  * @generated from message kante.v1.Leg
@@ -4177,6 +4421,41 @@ export enum Hills {
  * Describes the enum kante.v1.Hills.
  */
 export declare const HillsSchema: GenEnum<Hills>;
+
+/**
+ * @generated from enum kante.v1.StopCover
+ */
+export enum StopCover {
+  /**
+   * @generated from enum value: STOP_COVER_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: STOP_COVER_OPEN = 1;
+   */
+  OPEN = 1,
+
+  /**
+   * @generated from enum value: STOP_COVER_ROOF = 2;
+   */
+  ROOF = 2,
+
+  /**
+   * @generated from enum value: STOP_COVER_UNDERGROUND = 3;
+   */
+  UNDERGROUND = 3,
+
+  /**
+   * @generated from enum value: STOP_COVER_INDOORS = 4;
+   */
+  INDOORS = 4,
+}
+
+/**
+ * Describes the enum kante.v1.StopCover.
+ */
+export declare const StopCoverSchema: GenEnum<StopCover>;
 
 /**
  * @generated from enum kante.v1.AlertSeverity

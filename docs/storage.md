@@ -71,13 +71,17 @@ speed set in one tab and an access need set in the other are both kept. `tools/t
 | `now-enough-places` | `src/shell/now.ts` | `1`: do not ask for the missing Home or Work any more |
 | `journey-copy` | `src/app/journey-actions.ts` | The journey on show as text (each ride's times, line, stops and platforms), made as the page goes out of sight; shown when it is opened again and cannot be planned (no connection); gone when the journey is closed |
 | `resume` | `src/main.ts` | The Android app: the layers open (a journey, followed or not…) and when, to open them again after Android ended the app in the background and started it again (`?resume=1`) |
-| `reminders` | `app/trip-reminders.ts` | The Android app's reminders that are set: the bell's (its trip, time and text) and your stops' notification ids, so the app started again by Android can still take them back |
+| `reminders` | `app/trip-reminders.ts`, Android `DepartureBridge.kt` | The Android app's reminders that are set: the bell's (its trip, time and text) and your stops' notification ids, so the app started again by Android can still take them back. The native app's bridge updates only `leave` while entering Classic, and respects the app's pending alarm when returning; native get-off alerts have their own alarm book |
 | `pricing-trip-history-v1`, `pricing-profile-v1` | `pricing-history.ts` | Trips kept for the fare suggestions; the travel profile (Half Fare) |
 | `stv-sheet`, `stv-class` | `station-view.ts` | The 3D station view's card size; the class you travel in |
 | `app-extensions` | `extensions/host.ts` | Installed add-ons, on or off |
 | `ext:<id>:<key>` | `extensions/host.ts` | An add-on's own (`ctx.storage`) |
+| `browser-engine` (also session) | `engine.ts` | How often a page ended with the browser's engine open and in sight (twice: it is left alone for a week); for the tab: that it is open now |
 | `arOff`, `arDebug`, `arRes`, `arDet` | `extensions/ar/index.ts` | Field-test switches set from the address (`?ar=0`, …) |
 | `clock` (session) | `now.ts` | The simulated clock, for the tab |
 | `reloaded-for <file>` (session) | `inline/updated.ts` | The page reloaded once because that file was gone |
+
+The engine in the browser keeps its files in Cache Storage: `santiago-engine-<release>` (timetable and
+pieces of the map, one release at a time) and `santiago-engine` (which release, and the server's last `GetMeta`).
 
 The empty cells of the tilted map's buildings in 3D are in IndexedDB (`santiago-buildings`), not here.

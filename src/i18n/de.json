@@ -2822,6 +2822,7 @@
 "Later journeys could not be loaded.": "Spätere Verbindungen konnten nicht geladen werden.",
 "Offline · check times at the stop": "Offline · Zeiten an der Haltestelle prüfen",
 "Live times unavailable": "Keine Echtzeitangaben",
+"No connection to the server: times by the timetable, without delays": "Keine Verbindung zum Server: Zeiten laut Fahrplan, ohne Verspätungen",
 "The bike area could not be loaded. Check your connection.": "Das Bikegebiet konnte nicht geladen werden. Prüfen Sie Ihre Verbindung.",
 "Could not reach swisstopo. Check the connection and try again.": "swisstopo ist nicht erreichbar. Verbindung prüfen und erneut versuchen.",
 "The map for the demo could not be loaded.": "Die Karte für die Demo konnte nicht geladen werden.",

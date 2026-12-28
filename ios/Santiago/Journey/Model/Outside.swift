@@ -64,6 +64,26 @@ nonisolated struct Outside: Sendable {
     var minutes: Int { Int((secs / 60).rounded()) }
 }
 
+nonisolated extension Outside {
+    /// The engine's word. `cost`: how it weighed it.
+    init(_ o: Kante_V1_Outside, cost: Double) {
+        self.init(secs: o.secs, cost: cost, riskS: 0, riskCost: 0, spans: [], waits: o.waits.map { w in
+            OutsideWait(ride: Int(w.ride), secs: Double(w.secs), cover: Cover(w.cover), refugeS: w.hasRefugeS ? Double(w.refugeS) : nil, refuge: w.refuge)
+        })
+    }
+}
+
+nonisolated extension Cover {
+    init(_ c: Kante_V1_StopCover) {
+        switch c {
+        case .roof: self = .roof
+        case .underground: self = .under
+        case .indoors: self = .indoor
+        default: self = .open
+        }
+    }
+}
+
 /// What is over each boarding point: keyed by SLOID without "ch:1:sloid:", with the seconds' walk to an indoor space.
 nonisolated struct Shelter: Sendable {
     var covers: [String: (Cover, Double?)]

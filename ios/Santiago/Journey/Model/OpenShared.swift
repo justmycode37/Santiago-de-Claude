@@ -56,6 +56,12 @@ nonisolated extension JourneyPlanner {
             if var mine = own {
                 (mine.best, mine.shared) = (found, found)
                 if onFoot { mine.walk = found } else { mine.list = (mine.list + [found]).sorted(by: JourneyPlanning.byDeparture) }
+                // (its pages know of it too)
+                if var c = mine.choice {
+                    c.offers += r.choice?.offers.filter { $0.id == found.id } ?? []
+                    (c.best, c.wanted) = (found.id, found.id)
+                    mine.choice = c
+                }
                 r = mine
             } else {
                 (r.list, r.walk, r.earlier, r.later) = (onFoot ? [] : [found], onFoot ? found : nil, nil, nil)

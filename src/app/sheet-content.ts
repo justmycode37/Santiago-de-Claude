@@ -21,7 +21,7 @@ import { livePoll, liveStale, sayTripState } from './live-engine.ts';
 import { rideTrouble } from './ride-trouble.ts';
 import { ACCESS, STEP_FREE_UNKNOWN, continuesAs, earlyText, headwayText, isOff, officialShort, rowNotes, stepFreeUnknown, topAlerts, walkAlerts, walkFeatures } from './journey-notes.ts';
 import { developerMode } from '../dom.ts';
-import { fmtDist } from '../util.ts';
+import { fmtDist, shownSpan } from '../util.ts';
 import { lengthKm } from '../geo.ts';
 import { cap, compassWord, levelShort } from './live-vehicles.ts';
 import { MODE_K, STEP_K, chainIcon, h, kBadge, kBtn, kDelay, kIcon, kPlat, kSaid, kSeen, nameSpan, openDirs, openStops, openWays, overSearch, placeSheet,
@@ -33,7 +33,7 @@ import { followsRide, stopFollowing, toggleRide } from './vehicle-follow.ts';
 import { endJourney, refineJourney, rowSteps } from './routing.ts';
 import { trainAtRide } from './station-walk.ts';
 import { SETTINGS } from '../settings.ts';
-import { loadShelter, outside as outsideOf, shelterKnown, type OutsideWait } from '../outside.ts';
+import { loadShelter, outsideShown, shelterKnown, type OutsideWait } from '../outside.ts';
 import { PRICING_HISTORY } from '../pricing-history.ts';
 import { SLOTS } from '../extensions/slots.ts';
 import { refreshSave, saveButton } from './saved-places-ui.ts';
@@ -388,12 +388,12 @@ function stepNav(): HTMLDivElement {
 export const optionCount = () => (journey.options ? journey.options.list.length + (journey.options.walk ? 1 : 0) : 0) + (chosenOnboard() ? 1 : 0);
 let shelterAsked = false;
 function outside(conn: Journey) {
-  if (!shelterKnown() && !shelterAsked && (shelterAsked = true)) loadShelter().then(() => {
+  if (!conn.outside && !shelterKnown() && !shelterAsked && (shelterAsked = true)) loadShelter().then(() => {
     if (!shelterKnown()) return void setTimeout(() => { shelterAsked = false; }, 60000);
     shelterAsked = false;
     if (journey.conn) queueSheet(true);
   });
-  return outsideOf(conn);
+  return outsideShown(conn);
 }
 const stepsOf = (c: Journey) => rowSteps(c, journey.dest?.title || '');
 export const connStart = (c: Journey) => startOf(stepsOf(c), c), connEnd = (c: Journey) => endOf(stepsOf(c), c);
@@ -401,7 +401,7 @@ const rowSpares = (steps: JourneyStep[]) => steps.flatMap((st, i) => ((s) => (s 
   st.type === 'change' ? spareOf(st) : viaSpareOf(steps, i)));
 export const connBroken = (c: Journey) => rowSpares(stepsOf(c)).some((s) => s.level === 'missed');
 const spanOf = (conn: Journey, t0: number, t1: number, s = SLOTS.render('journey.span', (fn) => fn(conn))[0]) => ({ t0: s?.start ?? t0, t1: s?.end ?? t1, own: s?.start != null });
-const connSecs = (c: Journey, s = spanOf(c, connStart(c), connEnd(c))) => Math.max(0, s.t1 - s.t0) / 1000;
+const connSecs = (c: Journey, s = spanOf(c, connStart(c), connEnd(c))) => shownSpan(s.t0, s.t1);
 export const rideCancelled = (c: Pick<Journey, 'parts'>) => c.parts.some((s) => isRide(s) && isOff(s));
 /** Both ways on one time scale: theirs above, yours below, side by side from where you meet. */
 function joinArt(m: Meeting, t0: number, t1: number) {
@@ -433,7 +433,7 @@ function optionRow(conn: Journey, now: number) {
   const row = kBtn('jrow' + ((!aboard && secs < -45) || cancelled ? ' gone' : '') + (conn === journey.conn ? ' shown' : ''), null, () => openJourney(conn),
     sp('option-times', h('strong', cancelled ? 'late' : '', cancelled ? 'Cancelled' : (aboard ? 'On board' : leavePhrase(secs, wf)) || fmtTime(t0)),
       bold(sm(null, 'Arrive'), ' ', fmtTime(span.t1))),
-    sp('option-route', buildChain(steps, conn, Infinity, true), sp('option-meta', kDur((t1 - t0) / 1000), ' · ', changesText(rides.length))),
+    sp('option-route', buildChain(steps, conn, Infinity, true), sp('option-meta', kDur(shownSpan(t0, t1)), ' · ', changesText(rides.length))),
     ...((m) => (m ? joinRow(m) : []))(meetingOf(conn)),
     boardEl || notes.flag ? sp('option-notes', boardEl,
       notes.flag ? h('strong', notes.flag, kIcon('alert', 15), notes.flag === 'tight' ? 'Tight connection' : 'Missed connection') : null) : null,
@@ -622,7 +622,7 @@ function buildHead(): HTMLDivElement {
       dv('sheet-title', optionCount() > 1 ? withAct(kBtn('round-btn', 'All journeys', showOptions, kIcon('back', 18)), 'all') : null,
         rides.length > 1 || (journey.via && !journey.conn.viaLeftOut) ? legChain() : h('h2', 'trunc stop-name', journey.dest?.title || 'Journey'), sheetActions()),
       dv('jhead-times', bold(`${fmtTime(start)} – ${fmtTime(end)}`),
-        sp(null, `${kDur((end - start) / 1000)} · ${summary}` + (SETTINGS.prefs().lessOutside ? ` · ${Math.round(outside(journey.conn).secs / 60)} min outside` : ''))));
+        sp(null, `${kDur(shownSpan(start, end))} · ${summary}` + (SETTINGS.prefs().lessOutside ? ` · ${Math.round(outside(journey.conn).secs / 60)} min outside` : ''))));
   }
   const act = dv('jhead-act'), lp = liveParts(now, following), rideNow = rides.some((st) => st.t0 != null && now >= st.t0 && now <= st.t1!), set = reminders.leaveSet();
   if (lp?.alight && lp.alightKey && journey.conn) buzzAtStop(journey.conn, lp.alightKey, following, SETTINGS.prefs().alightBuzz);

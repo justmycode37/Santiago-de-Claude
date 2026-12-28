@@ -14,6 +14,8 @@ packages:
   MapLibre: # (the map's engine, BSD-2: docs/map.md)
     url: https://github.com/maplibre/maplibre-gl-native-distribution.git
     exactVersion: "7.1.0"
+  KanteEngine: # (the engine as a library: docs/engine.md)
+    path: KanteEngine
 settings:
   base:
     SWIFT_VERSION: "5.0"
@@ -41,6 +43,7 @@ targets:
     dependencies:
       - package: SwiftProtobuf
       - package: MapLibre
+      - package: KanteEngine
       - target: SantiagoWidgets
       - target: SantiagoShare
     settings:

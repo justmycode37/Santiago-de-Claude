@@ -154,7 +154,7 @@ final class JourneyStore {
             by = JourneyTrip.viaBy(v, await engine.ready())
             if by == .none { via = nil }
         }
-        let r = JourneyPlanning.onboardRequest(trip, nextSeq: nextSeq.flatMap(UInt32.init(exactly:)), to: to, options: app.settings.settings.planOptions,
+        let r = JourneyPlanning.onboardRequest(trip, lastSeq: from, nextSeq: nextSeq.flatMap(UInt32.init(exactly:)), to: to, options: app.settings.settings.planOptions,
                                                via: via, viaByPlace: by == .place, now: now())
         guard let res = try await JourneyPlanner(plan: engine.plan, shelter: shelter()).ask(r),
               var j = JourneyPlanning.onboard(res.answer, trip: trip, tripAt: at, fromSeq: from) else { return nil }
@@ -885,7 +885,7 @@ final class JourneyStore {
         let mine = page, settings = app.settings.settings
         defer { if mine == page { (loadingMore, isLoadingEarlier) = (false, false) } }
         do {
-            let planner = JourneyPlanner(plan: engine.plan, shelter: shelter())
+            let planner = JourneyPlanner(plan: engine.plan, shelter: shelter(), chooses: engine.chooses)
             guard let (r, moved) = try await planner.more(old, earlier: earlier, chosen: selected, lessOutside: settings.lessOutside) else { return }
             let lines = await Self.timelines(r.list.filter { timelines[$0.id] == nil }, to: plannedTo?.shownName ?? "", via: plannedVia, extraMin: settings.extraChangeMin)
             // a new plan (or none) has come since: this page belongs to the trip before
@@ -1012,7 +1012,7 @@ final class JourneyStore {
     private func trips(_ asks: [JourneyTimeline.LiveAsk]) async -> [JourneyTimeline.LiveAnswer] {
         let engine = engine
         return await withTaskGroup(of: JourneyTimeline.LiveAnswer.self) { group in
-            for a in asks { group.addTask { (a, try? await engine.trip(.with { $0.id = a.trip; $0.date = a.date })) } }
+            for a in asks { group.addTask { (a, try? await engine.liveTrip(.with { $0.id = a.trip; $0.date = a.date })) } }
             var out: [JourneyTimeline.LiveAnswer] = []
             for await x in group { out.append(x) }
             return out
@@ -1525,6 +1525,6 @@ final class JourneyStore {
 extension JourneyEngine {
     init(_ kante: KanteClient) {
         self.init(known: { kante.knownMeta }, ready: { await kante.ready() }, plan: { try await kante.plan($0) }, walk: { try await kante.planWalk($0) },
-                  trip: { try await kante.trip($0) }, saveShare: { try await kante.saveShare($0) }, share: { try await kante.share($0) })
+                  trip: { try await kante.trip($0) }, saveShare: { try await kante.saveShare($0) }, share: { try await kante.share($0) }, newsOfTrip: { try await kante.liveTrip($0) })
     }
 }

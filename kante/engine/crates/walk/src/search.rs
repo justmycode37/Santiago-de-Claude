@@ -191,6 +191,7 @@ fn step_arc(g: &WalkGraph, net: &Net, t: &CostTable, row: Option<JunRow>, i: usi
 }
 pub(crate) fn hours_within(g: &WalkGraph, net: &Net, froms: &[(Snap, f32, f32)], targets: &[Snap], profile: &WalkProfile, max_time_s: f32) -> Vec<u32> {
     let mut out = Vec::new();
+    if net.part.is_some() { return (0..net.hours_str.len() as u32).collect(); }
     if !net.has_hours() || targets.is_empty() || froms.is_empty() || max_time_s.is_nan() || max_time_s < 0.0 { return out; }
     for e in froms.iter().map(|f| f.0.edge).chain(targets.iter().map(|t| t.edge)) {
         if (e as usize) < g.edges.len() { out.extend(net.hours_of(e)); }
@@ -269,6 +270,7 @@ pub(crate) fn many_to_many_mode(
             if d > f32::from_bits(su[S_DIST]) { continue; }
             if d > bound || (remaining == 0 && d > deadline) { break; }
             let v = node_of(st, n, u);
+            net.pass(g, v);
             if st[v as usize][S_MARK] == gen && (u >= n || u == v) {
                 (st[v as usize][S_MARK], remaining) = (0, remaining - 1);
                 let sl = net.jun.of(v).map_or(0.0, |j| if net.jun.max[j] == TRANS_BLOCKED { f32::INFINITY } else { net.jun.max[j] as f32 * TRANS_UNIT_S });
@@ -408,6 +410,7 @@ pub(crate) fn route_between(
             let (su, v) = (st[u as usize], node_of(st, n, u));
             let (d, row) = (f32::from_bits(su[S_DIST]), (u >= n).then(|| net.jun.row(v, u)).flatten());
             if key > d + f32::from_bits(su[S_H]) { continue; }
+            net.pass(g, v);
             if st[v as usize][S_MARK] == gen {
                 for &(node, slot, k, c, fwd) in &fins {
                     if node == v {
@@ -648,7 +651,7 @@ mod tests {
         p.geometry.iter().any(|q| q.dist_m(&r.graph().nodes[r.graph().edges[hill as usize].b as usize]) < 1.)
     }
     #[test] fn grid_raster_and_snapping() {
-        let gr = crate::net::index::Grid { lat0: 0, lon0: 0, kx: 1., ky: 1., cell: 10., inv: 0.1, nx: 10, ny: 10, off: Vec::new().into(), items: Vec::new().into() };
+        let gr = crate::net::index::Grid { lat0: 0, lon0: 0, kx: 1., ky: 1., cell: 10., inv: 0.1, nx: 10, ny: 10, off: Vec::new().into(), items: Vec::new().into(), blocks: Vec::new() };
         let mut out = Vec::new();
         gr.raster(&[LatLon { lat: 20, lon: 15 }, LatLon { lat: 20, lon: 25 }], &mut out);
         assert!([(1, 1), (2, 1), (1, 2), (2, 2)].iter().all(|&(cx, cy)| out.contains(&((cy * gr.nx + cx) as u32))));

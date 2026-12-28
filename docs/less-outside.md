@@ -11,13 +11,14 @@ minutes later, on average).
 
 ## What counts as outside
 
-`src/outside.ts`, `outsideOf()`:
+The engine reckons it (`kante/engine/crates/answer/src/outside.rs`) and says it with each journey (`Journey.outside`), when it is asked to
+choose ([journeys.md](journeys.md)); `src/outside.ts` does the same for an engine that does not yet:
 
 - **Walking**: each stretch of the engine's walk is open, under a roof (an arcade, a passage through a building),
   underground (an underpass, or floors below the street) or indoors, from the walk's `covered` ranges and `levels`.
   Its seconds are the walk's, by distance. A walk without a path is all open.
 - **Waiting** for a ride, from when you get to the stop to when it leaves: at the stop, under what is over it
-  (`shelter.js`, below). The time the vehicle already stands at the stop is waited in it. A wait long enough to walk to
+  (`shelter.json`, below). The time the vehicle already stands at the stop is waited in it. A wait long enough to walk to
   the nearest indoor space and back with a minute in hand is spent there.
 - **Riding** is inside.
 
@@ -26,14 +27,14 @@ cold does: open 1, roof ½, underground ¼, indoors and in a vehicle 0.
 
 ## The journey shown first
 
-`pickLessOutside()`: of the journeys arriving at most 10 minutes after the quickest (with *Arrive by*: leaving at most
+`least_outside()` in `kante/engine/crates/answer/src/choose.rs`: of the journeys arriving at most 10 minutes after the quickest (with *Arrive by*: leaving at most
 10 minutes before the latest), the least `arrival + 2 × weighted time outside`, where leaving before the quickest costs
 the minutes it is earlier, and each change adds what missing it is expected to cost: its chance of being missed by the
 time it leaves (49 % under 30 s … 3 % at 8 minutes or more, as measured) times a wait for the next vehicle (the trip's
 headway where the engine gives one, else 7.5 min for a tram, 10 for a bus, 15 for an S-Bahn, 30 for other trains), in
 time and outside.
 
-With it on, `KanteJourney.plans()` asks the engine twice: as always, and once more with a maximum walk of 8 minutes and
+With it on, the engine searches twice: as always, and once more with a maximum walk of 8 minutes and
 two more minutes at each change, for the journeys that ride closer to the door and keep their changes. The answers are
 merged. A journey opened again with your settings (a reload, a saved journey, a link) is looked for among both answers;
 at a link's sender's pace there is only the first request. A journey is left out of the list as beaten by another only
@@ -48,18 +49,21 @@ when that one also keeps you outside no longer.
 - A change with two minutes or more to wait: where to wait ("Roof at the stop", "Wait indoors, 1 min away", "No roof
   known at the stop").
 
-## Shelter data: `shelter.js`
+## Shelter data: `shelter.json`
 
-What is over each Swiss boarding point, from OpenStreetMap, loaded the first time the switch is on (137 kB, 49 kB
-gzipped: the boarding points are packed by stop into one text, see `tools/build_platforms.py --shelter`; `shelterOf()` in
-`src/outside.ts` reads it; the site has it as `shelter-<hash>.js`, named by its content, so a page reads only its own
-build's). A plan waits for it up to 4 s, a journey opened from a link or a reload as well. Until it has come every
+What is over each Swiss boarding point, from OpenStreetMap (137 kB: the boarding points are packed by stop into one text, see
+`tools/build_platforms.py --shelter`). The one copy is `kante/engine/crates/answer/src/shelter.json`, built into the engine;
+`npm run shared` writes the iPhone app's and `shelter.js` from it.
+
+`shelter.js` is for an engine that does not choose yet: the page loads it the first time the switch is on (49 kB gzipped; `shelterOf()`
+in `src/outside.ts` reads it; the site has it as `shelter-<hash>.js`, named by its content, so a page reads only its own
+build's). A plan then waits for it up to 4 s, a journey opened from a link or a reload as well. Until it has come every
 stop counts as open; `outside()` keeps each journey's answer only until it comes, so the list and the sheet are
 worked out again with it then. Built in two steps:
 
 ```bash
-cd kante/engine && cargo run --release -p kante-link --bin shelter -- <engine data dir> > shelter.csv
-python3 tools/build_platforms.py --shelter shelter.csv
+(cd kante/engine && cargo run --release -p kante-link --bin shelter -- <engine data dir>) > shelter.csv
+python3 tools/build_platforms.py --shelter shelter.csv && npm run shared
 ```
 
 The engine's `shelter` tool classifies each stop of the timetable by where it is matched in OpenStreetMap: indoors,
