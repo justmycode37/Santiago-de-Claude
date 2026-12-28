@@ -35,6 +35,13 @@ class ExploreTest {
         val data = catalogue()
         assertEquals(Topic.entries.toSet() - Topic.Events, data.rows.map { it.topic }.toSet())
         assertEquals(data.rows.size, data.rows.map { it.id }.distinct().size)
+        for ((topic, file) in listOf(Topic.Ski to "ski.json", Topic.Bike to "mtb.json")) {
+            val areas = data.list(topic, "")
+            assertEquals(org.json.JSONArray(read(file)).length(), areas.size)
+            val last = areas.last()
+            assertFalse(last.hasDoor)
+            assertTrue(last in data.list(topic, last.name))
+        }
         val museum = data.list(Topic.Trips, "naturama aarau").single().place()
         assertEquals(47.39249, museum.pos.lat, 0.000001)
         assertEquals(8.05158, museum.pos.lon, 0.000001)
@@ -105,6 +112,44 @@ class ExploreTest {
         assertEquals("[]", openingIntervals("Mo 09:00-17:00", tuesday).toString())
         val spans = openingIntervals("Tu 10:00-12:00,13:30-17:00", tuesday)
         assertEquals("[[600,720],[810,1020]]", spans.toString())
+        val eve = LocalDate.of(2026, 12, 24)
+        assertNull(openingIntervals("Tu-Su 10:00-17:00; PH off", eve))
+        assertEquals("[[600,1020]]", openingIntervals("Tu-Su,PH 10:00-17:00", eve).toString())
+    }
+
+    @Test
+    fun realSeasonalHoursApplyToTheVisitDayAndNeverReplaceTheMappedHours() {
+        val data = catalogue(emptyMap())
+        fun today(name: String, at: String): Idea? {
+            val row = data.rows.single { it.name == name }.copy(km = 10.0)
+            val date = LocalDateTime.parse(at)
+            val ideas = Catalogue(listOf(row), photos, false).ideas(date)
+            return checkNotNull(ideas).singleOrNull { it.date == date.toLocalDate() }
+        }
+        val winter = "2027-01-12T09:00"
+        assertNull(today("Napoleonmuseum", winter))
+        assertNull(today("Museum Wolfhalden", "2027-01-10T09:00"))
+        assertNull(today("Kraftwerk Höngg", winter))
+        assertNull(today("Festung Fürigen", winter))
+        val visit = checkNotNull(today("Sammlung Rosengart", winter))
+        assertEquals(660, visit.minute)
+        assertEquals(1020, visit.closes)
+        assertFalse(visit.checkHours)
+        assertTrue(visit.destination.place().info.openingHours.contains("Apr-Oct"))
+        assertEquals(600, today("Sammlung Rosengart", "2027-07-06T09:00")?.minute)
+    }
+
+    @Test
+    fun anOldSelectionCannotBypassNewFiltersOrKeepAnExpiredOffer() {
+        val data = catalogue()
+        val date = LocalDate.of(2026, 12, 29)
+        val museum = Idea(data.list(Topic.Trips, "Naturama").single(), date, 600, true, false)
+        assertNull(catalogue(free = true).current(museum, date, null))
+        assertNull(data.current(museum, date, emptyList()))
+        assertEquals(museum, data.current(museum, date, null))
+        assertNull(
+            catalogue(emptyMap()).current(museum.copy(destination = data.list(Topic.Ski, "").first()), date, null),
+        )
     }
 
     @Test
@@ -126,6 +171,7 @@ class ExploreTest {
 
     @Test
     fun aBrokenFileAndRowsWithoutADoorDoNotLoseValidSights() {
+        var unavailable = 0
         val data =
             destinations(
                 { file ->
@@ -140,8 +186,15 @@ class ExploreTest {
                 all,
                 emptyList(),
                 EventFilters(),
+                { unavailable++ },
             )
-        assertEquals("sights/isos/1", data.single().id)
+        assertEquals(3, unavailable)
+        assertEquals("sights/isos/1", data.single { it.hasDoor }.id)
+        val area = data.single { !it.hasDoor }
+        assertEquals("ski/area", area.id)
+        assertThrows(IllegalStateException::class.java) { area.place() }
+        val offers = Catalogue(listOf(area), photos, false).ideas(LocalDateTime.parse("2026-12-29T08:00"))
+        assertTrue(checkNotNull(offers).isEmpty())
     }
 
     @Test

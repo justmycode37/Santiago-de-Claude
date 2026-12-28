@@ -33,7 +33,6 @@ import app.omniroute.santiago.sports.LngLat
 import app.omniroute.santiago.sports.SportsTripRequest
 import app.omniroute.santiago.ui.tr
 import java.time.LocalDate
-import java.time.LocalDateTime
 import kante.v1.Coord
 import kante.v1.Place
 import kotlinx.coroutines.Dispatchers
@@ -51,15 +50,17 @@ internal class ExploreState {
     val cover = LazyListState()
     var results by mutableStateOf(LazyListState())
 
+    fun clearTopic() {
+        topic = null
+        query = ""
+        results = LazyListState()
+    }
+
     fun back(): Boolean {
         when {
             credits -> credits = false
             selection != null -> selection = null
-            topic != null -> {
-                topic = null
-                query = ""
-                results = LazyListState()
-            }
+            topic != null -> clearTopic()
             else -> return false
         }
         return true
@@ -95,32 +96,46 @@ internal fun ExploreScreen(
     val fix = remember(state, now) { model.fix?.takeIf { it.current && it.accuracy < 500f }?.point }
     val point = fix ?: centre
     val data by
-        produceState<Catalogue?>(null, addons, free, filters, point, today) {
-            value =
-                withContext(Dispatchers.IO) {
-                    fun read(path: String) =
-                        context.assets.open("public/explore/$path").bufferedReader().use { it.readText() }
-                    val saved = if (addons["events"] == true) engine.settings.filters() else filters
-                    val active = if (addons["events"] == true) engine.visibleEvents(saved) else emptyList()
-                    val rows = destinations(::read, point.lat, point.lon, addons, active, saved)
-                    Catalogue(rows, Photos(runCatching { read("photos.json") }.getOrDefault("{}")), free)
-                }
+        key(addons, free, filters, point, today) {
+            produceState<Catalogue?>(null) {
+                value =
+                    withContext(Dispatchers.IO) {
+                        fun read(path: String) =
+                            context.assets.open("public/explore/$path").bufferedReader().use { it.readText() }
+                        val saved = if (addons["events"] == true) engine.settings.filters() else filters
+                        val active = if (addons["events"] == true) engine.visibleEvents(saved) else emptyList()
+                        var incomplete = false
+                        val rows =
+                            destinations(::read, point.lat, point.lon, addons, active, saved) { incomplete = true }
+                        Catalogue(
+                            rows,
+                            Photos(runCatching { read("photos.json") }.getOrDefault("{}")),
+                            free,
+                            incomplete,
+                        )
+                    }
+            }
         }
     val catalogue = data
-    val selected = state.selection
-    val topic = state.topic
-    LaunchedEffect(today, selected, catalogue) {
-        if (
-            selected != null &&
-                (selected.date < today ||
-                    (catalogue != null && catalogue.rows.none { it.id == selected.destination.id }))
-        )
-            state.selection = null
+    val topic = state.topic?.takeIf { catalogue == null || catalogue.available(it) }
+    val ideas by
+        key(catalogue, topic) {
+            produceState<Result<List<Idea>>?>(null, now) {
+                if (catalogue != null && topic == null)
+                    value = withContext(Dispatchers.Default) { runCatching { checkNotNull(catalogue.ideas(now)) } }
+            }
+        }
+    val ready = catalogue != null && (topic != null || ideas != null)
+    val offers = if (topic == null) ideas?.getOrNull().orEmpty() else null
+    val selected = state.selection?.let { catalogue?.current(it, today, offers) }
+    LaunchedEffect(ready, selected, topic, state.topic) {
+        if (ready && selected == null) state.selection = null
+        if (ready && topic == null && state.topic != null) state.clearTopic()
     }
     fun back() {
         if (!state.back()) model.back()
     }
-    BackHandler(enabled = state.credits || selected != null || topic != null) { state.back() }
+    BackHandler(enabled = state.credits || state.selection != null || state.topic != null) { state.back() }
     Column(modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = ::back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Back")) }
@@ -133,6 +148,7 @@ internal fun ExploreScreen(
         when {
             catalogue == null -> CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
             state.credits -> Credits(catalogue.photos)
+            !ready -> LinearProgressIndicator(Modifier.fillMaxWidth())
             selected != null ->
                 IdeaDetail(
                     selected,
@@ -149,7 +165,8 @@ internal fun ExploreScreen(
             else ->
                 Suggestions(
                     catalogue,
-                    now,
+                    today,
+                    checkNotNull(ideas),
                     state,
                     addons["events"] == true,
                     openEvents = { model.push(Panel.Addon("events")) },
@@ -176,19 +193,13 @@ private fun Planner.openDestination(row: Destination) {
 @Composable
 private fun Suggestions(
     data: Catalogue,
-    now: LocalDateTime,
+    today: LocalDate,
+    result: Result<List<Idea>>,
     state: ExploreState,
     events: Boolean,
     openEvents: () -> Unit,
     openAddons: () -> Unit,
 ) {
-    val today = now.toLocalDate()
-    val ideas by
-        produceState<Result<List<Idea>>?>(null, data, now) {
-            value = withContext(Dispatchers.Default) { runCatching { checkNotNull(data.ideas(now)) } }
-        }
-    // Don't measure the previous list position against a single loading row on return from a detail.
-    val result = ideas ?: return LinearProgressIndicator(Modifier.fillMaxWidth())
     val all = result.getOrNull().orEmpty()
     val current = all.filter { it.date == today }
     val tomorrow = all.filter { it.date == today.plusDays(1) }
@@ -197,12 +208,7 @@ private fun Suggestions(
     val topics =
         remember(data, events) {
             Topic.entries.filter { topic ->
-                when (topic) {
-                    Topic.Events -> events
-                    Topic.Ski,
-                    Topic.Bike -> !data.free && data.rows.any { it.topic == topic }
-                    else -> data.rows.any { it.topic == topic }
-                }
+                if (topic == Topic.Events) events else data.available(topic)
             }
         }
     LazyColumn(
@@ -210,10 +216,11 @@ private fun Suggestions(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        val missing = result.isFailure || data.incomplete || data.rows.isEmpty()
+        if (missing) item { Text(tr("Places could not be loaded.")) }
         when {
-            result.isFailure || data.rows.isEmpty() -> item { Text(tr("Places could not be loaded.")) }
-            cover.isEmpty() -> item { Text(tr("Nothing more near you today. The lists below have more.")) }
-            else ->
+            cover.isEmpty() && !missing -> item { Text(tr("Nothing more near you today. The lists below have more.")) }
+            cover.isNotEmpty() ->
                 item("cover") {
                     LazyRow(
                         state = state.cover,
@@ -277,8 +284,10 @@ private fun Browse(topic: Topic, data: Catalogue, state: ExploreState, today: Lo
     )
     val query = state.query
     val rows by
-        produceState<List<Destination>?>(null, data, topic, query) {
-            value = withContext(Dispatchers.Default) { data.list(topic, query) }
+        key(data, topic, query) {
+            produceState<List<Destination>?>(null) {
+                value = withContext(Dispatchers.Default) { data.list(topic, query) }
+            }
         }
     val shown = rows ?: return LinearProgressIndicator(Modifier.fillMaxWidth())
     LazyColumn(
@@ -315,7 +324,9 @@ private fun IdeaRow(idea: Idea, today: LocalDate, timed: Boolean = true, open: (
         overlineContent = { Text(if (timed) idea.kicker(today) else tr(row.label)) },
         headlineContent = { Text(row.name) },
         supportingContent = {
-            Text(listOf(row.detail, distanceText(row.km * 1000)).filter { it.isNotEmpty() }.joinToString(" · "))
+            val distance = if (row.hasDoor) distanceText(row.km * 1000) else tr("No stops found")
+            val hours = if (timed) idea.visitHours() else ""
+            Text(listOf(row.detail, distance, hours).filter { it.isNotEmpty() }.joinToString(" · "))
         },
     )
 }

@@ -44,9 +44,13 @@ internal data class Destination(
     val key
         get() = id.substringAfter('/')
 
+    val hasDoor
+        get() = km.isFinite()
+
     val search by lazy { EventRules.normalise("$name $label $detail $keywords") }
 
     fun place(): Place {
+        check(hasDoor)
         event?.let {
             return eventPlace(it)
         }
@@ -112,6 +116,7 @@ internal fun destinations(
     addons: Map<String, Boolean>,
     events: List<CommunityEvent>,
     filters: EventFilters,
+    unavailable: () -> Unit = {},
 ): List<Destination> = buildList {
     fun distance(lat: Double, lon: Double) = metersBetween(latitude, longitude, lat, lon) / 1000
     fun load(
@@ -121,16 +126,24 @@ internal fun destinations(
         parse: (JSONArray, String, Double, Double, Double) -> Destination,
     ) {
         if (topic.addon != null && addons[topic.addon] != true) return
-        val rows = runCatching { JSONArray(read("$file.json")) }.getOrNull() ?: return
+        val rows = runCatching { JSONArray(read("$file.json")) }.getOrNull() ?: return unavailable()
+        val before = size
         for (i in 0 until rows.length()) {
             val r = rows.optJSONArray(i) ?: continue
             val lat = r.optDouble(point)
             val lon = r.optDouble(point + 1)
-            // Some ski areas have no lift near a stop. Don't route to a made-up door.
-            if (lat !in -90.0..90.0 || lon !in -180.0..180.0 || r.optString(0).isBlank()) continue
-            val row = runCatching { parse(r, "$file/${r.getString(0)}", lat, lon, distance(lat, lon)) }.getOrNull()
+            if (r.isNull(0) || r.optString(0).isBlank()) continue
+            // Areas without a lift near a stop still belong in search, after those with a distance.
+            val km =
+                when {
+                    lat in -90.0..90.0 && lon in -180.0..180.0 -> distance(lat, lon)
+                    (topic == Topic.Ski || topic == Topic.Bike) && r.length() == point -> Double.POSITIVE_INFINITY
+                    else -> continue
+                }
+            val row = runCatching { parse(r, "$file/${r.getString(0)}", lat, lon, km) }.getOrNull()
             if (row != null && row.name.isNotBlank()) add(row)
         }
+        if (size == before) unavailable()
     }
     for (outside in listOf(false, true)) {
         load(if (outside) "sights" else "trips", Topic.Trips, if (outside) 4 else 7) { r, id, lat, lon, km ->

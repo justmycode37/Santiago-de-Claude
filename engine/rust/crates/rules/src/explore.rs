@@ -5,11 +5,352 @@ use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
 #[derive(Deserialize)]
+#[serde(untagged)]
+pub(super) enum Question {
+    Hours { year: i32, month: usize, day: i32, hours: HashMap<String, String> },
+    Ideas(Outings),
+}
+
+#[derive(Serialize)]
+#[serde(untagged)]
+pub(super) enum Answer<'a> {
+    Hours(HashMap<&'a str, String>),
+    Ideas(Vec<Idea<'a>>),
+}
+
+impl Question {
+    pub(super) fn choose(&self) -> Answer<'_> {
+        match self {
+            Self::Ideas(q) => Answer::Ideas(q.choose()),
+            Self::Hours { year, month, day, hours } => {
+                let on = Calendar { year: *year, month: *month, day: *day };
+                Answer::Hours(hours.iter().filter_map(|(id, h)| Some((id.as_str(), on.week(h)?))).collect())
+            }
+        }
+    }
+}
+
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct Question {
+pub(super) struct Outings {
     days: Vec<Day>,
     rows: Vec<Row>,
     step_free: bool,
+}
+
+// As in web/src/explore/seasonal-hours.ts, reduce only the date selectors.
+// The existing places reader handles the week, public holidays and clock times.
+const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const WEEK: [&str; 7] = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
+
+#[derive(Clone, Copy)]
+struct Calendar {
+    year: i32,
+    month: usize,
+    day: i32,
+}
+
+// Day zero is a Monday (1 January 1).
+fn first(year: i32, month: usize) -> i32 {
+    let y = year - 1;
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    365 * y + y / 4 - y / 100
+        + y / 400
+        + [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334, 365][month - 1]
+        + i32::from(month > 2 && leap)
+}
+
+fn easter(y: i32) -> i32 {
+    let (a, b, c) = (y % 19, y / 100, y % 100);
+    let h = (19 * a + b - b / 4 - (b - (b + 8) / 25 + 1) / 3 + 15) % 30;
+    let l = (32 + 2 * (b % 4) + 2 * (c / 4) - h - c % 4) % 7;
+    let n = h + l - 7 * ((a + 11 * h + 22 * l) / 451) + 114;
+    first(y, (n / 31) as usize) + n % 31
+}
+
+fn nth(year: i32, month: usize, day: &str, n: i32) -> Option<i32> {
+    let w = WEEK.iter().position(|&d| d == day)? as i32;
+    let start = first(year, month);
+    let last = first(year, month + 1) - 1;
+    match n {
+        1..=5 => Some(start + (w - start).rem_euclid(7) + 7 * (n - 1)),
+        -5..=-1 => Some(last - (last - w).rem_euclid(7) + 7 * (n + 1)),
+        _ => None,
+    }
+}
+
+fn number(s: &str) -> Option<(i32, &str)> {
+    let rest = s.trim_start_matches(|c: char| c.is_ascii_digit());
+    if rest.strip_prefix(':').is_some_and(|r| r.starts_with(|c: char| c.is_ascii_digit())) {
+        return None;
+    }
+    Some((s[..s.len() - rest.len()].parse().ok()?, rest))
+}
+
+// A month, day, nth weekday or Easter, optionally shifted by a number of days.
+// Remember the month across "Dec 25,26" and "Jun 2-5".
+fn point(s: &mut &str, year: i32, month: &mut usize, named: &mut bool) -> Option<(i32, i32)> {
+    let mut year = year;
+    if let Some((y, rest)) = number(s).filter(|(y, _)| (1000..=9999).contains(y)) {
+        year = y;
+        *named = true;
+        *s = rest.trim_start();
+    }
+    let (mut from, mut to) = if let Some(rest) = s.strip_prefix("easter") {
+        *s = rest;
+        (easter(year), easter(year))
+    } else {
+        let explicit = MONTHS.iter().position(|m| s.starts_with(m));
+        if let Some(i) = explicit {
+            *month = i + 1;
+            *s = s[3..].trim_start();
+        }
+        if *month == 0 {
+            return None;
+        }
+        let start = first(year, *month);
+        let end = first(year, *month + 1) - 1;
+        if let Some((d, rest)) = number(s) {
+            if !(1..=31).contains(&d) {
+                return None;
+            }
+            *s = rest;
+            let at = (start + d - 1).min(end);
+            (at, at)
+        } else if s.get(2..3) == Some("[") {
+            let (n, rest) = s[3..].split_once(']')?;
+            let at = nth(year, *month, &s[..2], n.parse().ok()?)?;
+            *s = rest;
+            (at, at)
+        } else if explicit.is_some() {
+            (start, end)
+        } else {
+            return None;
+        }
+    };
+    *s = s.trim_start();
+    if s.starts_with(['+', '-']) {
+        if let Some((shift, rest)) = number(&s[1..]).filter(|(_, r)| r.starts_with(" day")) {
+            let delta = if s.starts_with('-') { -shift } else { shift };
+            if shift > 366 {
+                return None;
+            }
+            from += delta;
+            to += delta;
+            *s = rest[4..].trim_start_matches('s').trim_start();
+        }
+    }
+    Some((from, to))
+}
+
+#[derive(PartialEq, Eq, PartialOrd, Ord, Clone, Copy)]
+enum Reach {
+    Year,
+    Season,
+    Day,
+}
+
+fn starts_date(s: &str) -> bool {
+    MONTHS.iter().any(|m| s.starts_with(m)) || s.starts_with("easter") || number(s).is_some_and(|(n, _)| n >= 1000)
+}
+
+// A remark about guided tours or last entry leaves the public hours intact.
+// A visit by arrangement alone is not a walk-in opening.
+fn with_remark<'a>(rest: &'a str, remark: &str, reach: Reach) -> Option<&'a str> {
+    if rest.eq_ignore_ascii_case("off") || rest.eq_ignore_ascii_case("closed") {
+        return Some("off");
+    }
+    let notes = [
+        "führung",
+        "guided",
+        "visite guid",
+        "visites guid",
+        "last entry",
+        "letzter einlass",
+        "dernière entrée",
+        "ultima entrata",
+        "sommerzeit",
+        "winterzeit",
+    ];
+    if remark.is_empty() || notes.iter().any(|w| remark.starts_with(w)) {
+        return Some(rest);
+    }
+    if !rest.is_empty() {
+        return None;
+    }
+    if ["geschlossen", "closed", "fermé", "chiuso", "chiusa"].iter().any(|w| remark.contains(w)) {
+        return Some("off");
+    }
+    let booking = [
+        "vereinbarung",
+        "absprache",
+        "anfrage",
+        "anmeldung",
+        "nur mit einer führung",
+        "rendez-vous",
+        "sur demande",
+        "appointment",
+        "booking",
+        "appuntamento",
+        "prenotazione",
+    ];
+    booking.iter().any(|w| remark.contains(w)).then_some(if reach == Reach::Year { "" } else { "off" })
+}
+
+impl Calendar {
+    // None means the date selector could not be read. No match skips the rule.
+    fn dates<'a>(self, mut s: &'a str, named: &mut bool) -> Option<(Option<Reach>, &'a str)> {
+        if !starts_date(s) {
+            return Some((Some(Reach::Year), s));
+        }
+        let today = first(self.year, self.month) + self.day - 1;
+        let mut applies = None;
+        let mut month = 0;
+        loop {
+            let specified = number(s).filter(|(n, _)| (1000..=9999).contains(n));
+            let year = specified.map_or(self.year, |(n, _)| n);
+            let (a, mut b) = point(&mut s, year, &mut month, named)?;
+            let mut reach = if a == b { Reach::Day } else { Reach::Season };
+            if let Some(end) = s.strip_prefix('-') {
+                let end = end.trim_start();
+                s = end;
+                let start_month = month;
+                b = point(&mut s, year, &mut month, named)?.1;
+                if b < a && specified.is_some() {
+                    s = end;
+                    month = start_month;
+                    b = point(&mut s, year + 1, &mut month, named)?.1;
+                    if b < a {
+                        return None;
+                    }
+                }
+                reach = Reach::Season;
+            }
+            if (a..=b).contains(&today) || (b < a && (today >= a || today <= b)) {
+                applies = applies.max(Some(reach));
+            }
+            let Some(next) = s.strip_prefix(',') else { break };
+            if !starts_date(next) && number(next).is_none() {
+                break;
+            }
+            s = next;
+        }
+        Some((applies, s.trim_start_matches(':').trim_start()))
+    }
+
+    // Keep the other weekdays in a list such as "Tu,Th,Su[1,3]".
+    fn weekdays(self, s: &str) -> Option<String> {
+        if !s.contains('[') {
+            return Some(s.to_owned());
+        }
+        let (mut head, rest) = s.split_once(' ')?;
+        let mut kept = Vec::new();
+        while !head.is_empty() {
+            if head.get(2..3) == Some("[") {
+                let (which, tail) = head[3..].split_once(']')?;
+                let mut matches = false;
+                for n in which.split(',') {
+                    matches |= nth(self.year, self.month, &head[..2], n.parse().ok()?)?
+                        == first(self.year, self.month) + self.day - 1;
+                }
+                if matches {
+                    kept.push(&head[..2]);
+                }
+                head = tail.trim_start_matches(',');
+            } else {
+                let (day, tail) = head.split_once(',').unwrap_or((head, ""));
+                if day.contains('[') {
+                    return None;
+                }
+                kept.push(day);
+                head = tail;
+            }
+        }
+        Some(if kept.is_empty() { String::new() } else { format!("{} {rest}", kept.join(",")) })
+    }
+
+    // "off" is a known closure. Omit unknown answers so they keep their warning.
+    fn week(self, value: &str) -> Option<String> {
+        if !(1000..=9999).contains(&self.year) || !(1..=12).contains(&self.month) || !(1..=31).contains(&self.day) {
+            return None;
+        }
+        // Only unread values come here. Do not turn a malformed week into an opening.
+        if !value.contains(['"', '[', '|']) && !MONTHS.iter().chain(["easter"].iter()).any(|w| value.contains(w)) {
+            return None;
+        }
+        let mut kept = Vec::new();
+        let mut shut = None;
+        let mut named = false;
+        let mut unsure = false;
+        let mut remarks = Vec::new();
+        let mut text = String::new();
+        for (i, part) in value.split('"').enumerate() {
+            if i % 2 == 0 {
+                text.push_str(part);
+            } else {
+                remarks.push(part.to_lowercase());
+                text.push('"');
+            }
+        }
+        let text = text.split("||").next()?.replace('–', "-").replace(" [", "[").replace(", ", ",");
+        let mut remarks = remarks.into_iter();
+        for part in text.split(';') {
+            let mut rules: Vec<String> = Vec::new();
+            for piece in part.split(',').map(str::trim) {
+                if let Some(prev) = rules.last_mut() {
+                    if !starts_date(piece) || !(prev.contains(':') || prev.ends_with("off") || prev.ends_with("closed"))
+                    {
+                        prev.push(',');
+                        prev.push_str(piece);
+                        continue;
+                    }
+                }
+                rules.push(piece.to_owned());
+            }
+            for rule in rules {
+                let remark = if rule.contains('"') { remarks.next()? } else { String::new() };
+                let (reach, rest) = self.dates(rule.trim(), &mut named)?;
+                let Some(reach) = reach else { continue };
+                if shut.is_some_and(|r| r > reach) {
+                    continue;
+                }
+                let rest = rest.trim_end_matches('"').trim();
+                let Some(rest) = with_remark(rest, &remark, reach) else {
+                    unsure = true;
+                    continue;
+                };
+                if rest == "off" {
+                    kept.clear();
+                    shut = Some(reach);
+                    unsure = false;
+                    continue;
+                }
+                let weekly = self.weekdays(rest)?;
+                if weekly.is_empty() {
+                    continue;
+                }
+                if ["SH", "week", "sun", "dawn", "dusk", "open"].iter().any(|w| weekly.contains(w)) {
+                    unsure = true;
+                    continue;
+                }
+                shut = None;
+                if WEEK.iter().any(|d| weekly.starts_with(d)) || weekly.starts_with("PH") {
+                    kept.push(weekly);
+                } else {
+                    kept.clear();
+                    unsure = false;
+                    kept.push(if reach == Reach::Day { format!("Mo-Su,PH {weekly}") } else { weekly });
+                }
+            }
+        }
+        if unsure {
+            return None;
+        }
+        if shut.is_some() || kept.iter().all(|h| !h.contains(':') && h != "24/7") {
+            return (shut.is_some() || !named).then(|| "off".into());
+        }
+        Some(kept.join("; "))
+    }
 }
 
 #[derive(Deserialize)]
@@ -50,6 +391,8 @@ pub(super) struct Idea<'a> {
     at: i32,
     arrive: bool,
     check: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    closes: Option<i32>,
     #[serde(skip)]
     row: &'a Row,
     #[serde(skip)]
@@ -138,6 +481,7 @@ fn candidate<'a>(row: &'a Row, day: &Day, free: bool) -> Option<Idea<'a>> {
         at: day.now,
         arrive: false,
         check: false,
+        closes: None,
         score: minutes,
         group: "",
         sort: "",
@@ -204,7 +548,8 @@ fn candidate<'a>(row: &'a Row, day: &Day, free: bool) -> Option<Idea<'a>> {
             if (free && !accessible) || minutes > limit || km < if *outside { 0.3 } else { 8.0 } {
                 return None;
             }
-            if *outside {
+            let hours = day.hours.get(&row.id);
+            if *outside || (*air && hours.is_some_and(|h| h.as_slice() == [(0, 2880)])) {
                 if km < 10.0 && day.now < 540 {
                     idea.at = 540;
                     idea.arrive = true;
@@ -212,9 +557,10 @@ fn candidate<'a>(row: &'a Row, day: &Day, free: bool) -> Option<Idea<'a>> {
                     idea.at = day.now.max(480);
                 }
                 *top <= snow && light(day, row, arrival.max(540), 60)
-            } else if let Some(hours) = day.hours.get(&row.id) {
-                let &(opens, _) =
+            } else if let Some(hours) = hours {
+                let &(opens, closes) =
                     hours.iter().find(|&&(from, to)| from <= arrival + 180 && to >= from.max(arrival) + 60)?;
+                idea.closes = (closes < 2880).then_some(closes);
                 if opens > arrival {
                     idea.at = opens;
                     idea.arrive = true;
@@ -249,8 +595,8 @@ fn conflicts(a: &Row, b: &Row) -> bool {
 
 // Start from the nearest few of each kind. Draw from that pool once per day,
 // then alternate kinds and trip categories before showing a second of either.
-impl Question {
-    pub(super) fn choose(&self) -> Vec<Idea<'_>> {
+impl Outings {
+    fn choose(&self) -> Vec<Idea<'_>> {
         let mut chosen: Vec<Idea> = Vec::new();
         let Some(first) = self.days.first() else { return chosen };
         for day in &self.days {
@@ -338,6 +684,27 @@ mod tests {
     fn ask(days: Value, rows: Value, free: bool) -> Value {
         let q: Question = serde_json::from_value(json!({"days":days,"rows":rows,"stepFree":free})).unwrap();
         serde_json::to_value(q.choose()).unwrap()
+    }
+
+    #[test]
+    fn seasonal_hours_respect_exceptions_and_leave_uncertain_visits_unconfirmed() {
+        let week = |month, day, h| Calendar { year: 2027, month, day }.week(h);
+        let winter = "Dec 25,26,31,Jan 01 off; Tu-Su,PH 10:00-17:00; easter +1 day,Aug 01 11:00-17:00";
+        assert_eq!(week(12, 26, winter).as_deref(), Some("off"));
+        assert_eq!(week(3, 29, winter).as_deref(), Some("Mo-Su,PH 11:00-17:00"));
+        let summer = "Mar Su[-1]-Oct Su[-1] -1 day: 09:00-19:00";
+        assert_eq!(week(10, 30, summer).as_deref(), Some("09:00-19:00"));
+        assert_eq!(week(10, 31, summer).as_deref(), Some("off"));
+        assert_eq!(week(1, 17, "Su[1,3] 14:00-17:00").as_deref(), Some("Su 14:00-17:00"));
+        assert_eq!(week(1, 10, "Su[1,3] 14:00-17:00").as_deref(), Some("off"));
+        assert_eq!(week(1, 10, "2026 Dec-Jan 10:00-16:00").as_deref(), Some("10:00-16:00"));
+        assert_eq!(week(1, 10, "2025 Dec-Jan 10:00-16:00"), None);
+        assert_eq!(week(3, 2, "Mar-Oct: Mo,We-Su 10:00-17:00, Tu off").as_deref(), Some("Mo,We-Su 10:00-17:00,Tu off"));
+        for h in
+            ["Tu-Sa 14:00-17:00; Su 10:00-12:00; 14:00-17:00", "Jan 09:00-sunset", "Jan SH off", r#""see website""#]
+        {
+            assert_eq!(week(1, 10, h), None);
+        }
     }
 
     #[test]
