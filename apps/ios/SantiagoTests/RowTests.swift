@@ -199,6 +199,15 @@ final class RowTests: XCTestCase {
         }
     }
 
+    /// Lines on two rows: the delay stands under them, not between the arrow and the line after it.
+    func testTheDelayStandsUnderLinesOnTwoRows() {
+        let text = "IC 8 → IR 17", alone = size(Text(verbatim: text)).width
+        let one = size(RiddenLines(text: text, late: 3)), two = size(RiddenLines(text: text, late: 3), width: alone - 8)
+        XCTAssertGreaterThan(one.width, alone + 20)
+        XCTAssertLessThan(one.height, 30)
+        XCTAssertGreaterThan(two.height, one.height * 2.8, "two rows of lines, and the delay")
+    }
+
     /// What is chosen is read in full with very large text, under the title.
     func testAChoiceIsReadInFull() {
         let row = { (chosen: String) in
