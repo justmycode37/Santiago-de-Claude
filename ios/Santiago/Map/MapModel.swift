@@ -251,6 +251,9 @@ final class MapModel {
     /// Where the traveller is, and to how many metres (nil: not known).
     private(set) var here: (at: CLLocationCoordinate2D, accuracy: Double?)?
 
+    /// The last one, for a map that is made after it (`DotStand`).
+    @ObservationIgnored private(set) var fix: Footing.Fix?
+
     /// Whether the traveller's dot is on the map (the app may use the location).
     var showsUser = false
 
@@ -432,9 +435,14 @@ final class MapModel {
     private static let styleKey = "santiago.map.style", placeKey = "santiago.map.last"
 
     /// A fix: the first one in Switzerland opens the map there, and the last is kept for the next start (to about 10 m).
-    /// - Parameter speed: metres a second; nil: not known
-    func located(_ c: CLLocationCoordinate2D, accuracy: Double? = nil, speed: Double? = nil) {
-        here = (c, accuracy)
+    /// - Parameters:
+    ///   - speed: metres a second; nil: not known
+    ///   - course: which way they go, degrees from north
+    ///   - height: metres above the sea, and how far that may be off
+    func located(_ c: CLLocationCoordinate2D, accuracy: Double? = nil, speed: Double? = nil, course: Double? = nil, height: (sea: Double, off: Double)? = nil) {
+        let f = Footing.Fix(at: c, time: CACurrentMediaTime(), accuracy: accuracy ?? 10, altitude: height?.sea, vertical: height?.off, speed: speed, course: course)
+        fix = f
+        here = (host?.stand.take(f) ?? c, accuracy)
         host?.travellerChanged()
         guard Self.switzerland.contains(c) else { return }
         if !viewChosen {
@@ -451,11 +459,18 @@ final class MapModel {
         }
     }
 
+    /// More of the world in 3D is there now: the dot belongs on the bridge beside which it was put.
+    func stands(at c: CLLocationCoordinate2D) {
+        guard let was = here, LiveGeo.distM(was.at, c) > 0.5 else { return }
+        here = (c, was.accuracy)
+        host?.travellerChanged()
+    }
+
     /// The app may not know where the traveller is any more: nor does the map, now and at the next start.
     func forgetPlace() {
         keeper.forgetPlace()
         if follow != .none { follow = .none }
-        (here, facing) = (nil, nil)
+        (here, facing, fix) = (nil, nil, nil)
         savedAt = .distantPast
         defaults.removeObject(forKey: Self.placeKey)
         start = Self.bern

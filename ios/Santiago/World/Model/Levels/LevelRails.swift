@@ -80,24 +80,45 @@ nonisolated struct LevelSight {
         return f.field.contains(e + (p - e) * ((eye.height - top) / (eye.height - sea)))
     }
 
-    /// The parts of a vehicle that are seen, each on its rails.
+    /// Metres along a train over which it comes from its own height to that of the level's tracks.
+    private static let ramp = 80.0
+
+    /// The parts of a vehicle that are seen. A train is on one level with all of it: on this one it stays whole, on the level's tracks in here and from there on in its own tunnel, where it is as pale as
+    /// all that is under the ground. One on another level goes where this one is open.
     func seen(_ parts: [Traffic.Coach], round zero: LocalFrame) -> [Traffic.Coach] {
         let field = scene.mesh.floors[floor].field
         func at(_ v: SIMD3<Float>) -> SIMD2<Double> { scene.frame.metres(zero.place(SIMD2(Double(v.x), Double(v.y)))) }
-        var out: [Traffic.Coach] = []
-        for c in parts {
-            let p = at((c.rear + c.front) / 2)
-            guard field.contains(p) else { if !stands(before: p, Double(c.rear.z + c.front.z) / 2) { out.append(c) }; continue }
-            guard !c.isBar else { continue }
-            var on = c
-            on.flags |= Traffic.Coach.clear
-            let sea = Double(c.rear.z + c.front.z) / 2
-            // (a tram over the square has no track among the station's)
-            guard let r = scene.rails.rail(at: p, sea: sea) else { if abs(sea - up) < 1.5 { out.append(on) }; continue }
-            guard r.floor == floor else { continue }
-            on.lies(from: SIMD3(c.rear.x, c.rear.y, Float(r.up)), to: SIMD3(c.front.x, c.front.y, Float(r.up)))
-            out.append(on)
+        let all = parts.map { c in (p: at((c.rear + c.front) / 2), sea: Double(c.rear.z + c.front.z) / 2) }, isIn = all.map { field.contains($0.p) }
+        guard isIn.contains(true) else { return zip(parts, all).filter { !stands(before: $1.p, $1.sea) }.map(\.0) }
+        // Where it is on a track of the station; most of its parts say on which level.
+        let rails = parts.indices.map { i in isIn[i] && !parts[i].isBar ? scene.rails.rail(at: all[i].p, sea: all[i].sea) : nil }
+        let votes = rails.reduce(into: [Int: Int]()) { if let r = $1 { $0[r.floor, default: 0] += 1 } }
+        // (a tram over the square has no track among the station's, nor has a train's end that is just leaving it: those go by their height)
+        let own = votes.max { ($0.value, -$0.key) < ($1.value, -$1.key) }?.key ?? parts.indices.first { isIn[$0] }.flatMap { i in abs(all[i].sea - up) < (scene.levels[floor].id < 0 ? 3 : 1.5) ? floor : nil }
+        guard own == floor else {
+            return parts.indices.compactMap { i in
+                guard !isIn[i], !stands(before: all[i].p, all[i].sea) else { return nil }
+                var c = parts[i]
+                // (softly: at the edge there is none of it)
+                let there = min(1, max(0, -field.at(all[i].p) / LevelField.reach))
+                c.colour = c.colour & 0xffffff | UInt32(Float(c.colour >> 24) * there) << 24
+                return c
+            }
         }
-        return out
+        let known = parts.indices.compactMap { i in rails[i].flatMap { $0.floor == floor ? (i, $0.up - all[i].sea) : nil } }
+        return parts.indices.compactMap { i in
+            var c = parts[i]
+            if isIn[i], c.isBar { return nil }
+            c.flags |= Traffic.Coach.clear
+            guard let near = known.min(by: { abs($0.0 - i) < abs($1.0 - i) }) else { return c }
+            if near.0 == i, let r = rails[i] { c.lies(from: SIMD3(c.rear.x, c.rear.y, Float(r.up)), to: SIMD3(c.front.x, c.front.y, Float(r.up))); return c }
+            // (each end by itself: two parts that meet are as high there)
+            func lifted(_ v: SIMD3<Float>) -> SIMD3<Float> {
+                let t = min(1, max(0, simd_distance(at(v), all[near.0].p) - 12) / Self.ramp)
+                return SIMD3(v.x, v.y, v.z + Float(near.1 * (1 - t * t * (3 - 2 * t))))
+            }
+            c.lies(from: lifted(c.rear), to: lifted(c.front))
+            return c
+        }
     }
 }

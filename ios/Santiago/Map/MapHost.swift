@@ -897,6 +897,7 @@ final class MapHost: NSObject {
             if hasStyle { map.styleJSON = ground.json }
         } else {
             shapes.forEach { $0.style(theme) }
+            drawFlowing()
         }
         for s in surfaces { for a in s.markers.values { a.view?.update(theme: theme, heading: frame.heading, animated: false) } }
         for s in surfaces { s.layer?.themeChanged(theme) }
@@ -1079,6 +1080,7 @@ final class MapHost: NSObject {
         style = s
         (hidden, namesAside) = ([], false)
         for p in shapes { enter(p) }
+        drawFlowing()
         room.again(in: s)
         if let world { enter(world, s) }
         if !showsFlat || !showsFlatNames { hideFlat() }
@@ -1098,7 +1100,7 @@ final class MapHost: NSObject {
     private var worldLayers: [MLNStyleLayer] = []
     /// Over everything of the map's own but its names: those are seen until the world has written its own. What looks at the ground lies right on it, under the lines and shapes.
     private func enter(_ world: MapWorld, _ s: MLNStyle) {
-        let top = world.layer(), over = MapStyle.overGround(s.layers, ours: Set(shapes.flatMap { $0.layers.map(\.identifier) }))
+        let top = world.layer(), over = MapStyle.overGround(s.layers, ours: Set(shapes.flatMap { $0.layers.map(\.identifier) } + [FlatLines.identifier]))
         worldLayers = [top]
         // (MapLibre ends the app over a second layer of the same name: one that was left behind goes)
         for id in [world.identifier, world.identifier + "-sight"] { if let old = s.layer(withIdentifier: id) { s.removeLayer(old) } }
@@ -1121,6 +1123,7 @@ final class MapHost: NSObject {
     /// these, and while the lines are drawn they are put aside, which changes nothing in the tiles)
     private func hideFlat() {
         for p in shapes { p.isHidden = !showsFlat }
+        flowing.isHidden = !showsFlat
         guard let style else { return }
         func isShown(_ l: MLNStyleLayer) -> Bool { showsFlat || showsFlatNames && l is MLNSymbolStyleLayer }
         if namesAside == showsFlatNames {
@@ -1129,7 +1132,7 @@ final class MapHost: NSObject {
         }
         for h in hidden where isShown(h.layer) { h.layer.minimumZoomLevel = h.from }
         hidden.removeAll { isShown($0.layer) }
-        let others = Set(shapes.flatMap { $0.layers.map(\.identifier) } + [world?.identifier].compactMap(\.self) + hidden.map(\.layer.identifier))
+        let others = Set(shapes.flatMap { $0.layers.map(\.identifier) } + [world?.identifier, FlatLines.identifier].compactMap(\.self) + hidden.map(\.layer.identifier))
         for l in style.layers where !isShown(l) && !others.contains(l.identifier) {
             hidden.append((l, l.minimumZoomLevel))
             l.minimumZoomLevel = MapStyle.never
@@ -1251,7 +1254,7 @@ final class MapHost: NSObject {
     }
 
     private func startGliding() {
-        guard !glides.isEmpty || !settles.isEmpty, glideLink == nil else { return }
+        guard !glides.isEmpty || !settles.isEmpty || lead?.isMoving(CACurrentMediaTime()) == true || stand.isMoving(CACurrentMediaTime()), glideLink == nil else { return }
         let l = CADisplayLink(target: LinkTarget(self) { $0.glided() }, selector: #selector(LinkTarget.fire(_:)))
         l.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
         l.add(to: .main, forMode: .common)
@@ -1264,12 +1267,15 @@ final class MapHost: NSObject {
         if let project = projection() {
             // (also just after the map's last frame, while it does not yet count as at rest: they would stop on their way)
             for a in settles.values { put(a, project, making: .infinity) }
+            if stand.isMoving(now) { for s in surfaces { for a in s.markers.values where a.marker.band == .user { put(a, project, making: .infinity) } } }
             // (while the map moves they are placed with its frame)
             if !isMoving { for g in glides.values { put(g.marker, project, making: .infinity) } }
         }
         glides = glides.filter { $0.value.end > now }
         settles = settles.filter { $0.value.land?.ground.isMoving(at: now) == true }
-        if glides.isEmpty, settles.isEmpty { glideLink?.invalidate(); glideLink = nil }
+        let isLast = glides.isEmpty && settles.isEmpty && lead?.isMoving(now) != true && !stand.isMoving(now)
+        linesGo(now, isLast: isLast)
+        if isLast { glideLink?.invalidate(); glideLink = nil }
     }
 
     private func advance(_ now: CFTimeInterval) {
@@ -1343,7 +1349,7 @@ final class MapHost: NSObject {
     /// How high the ground under a marker is, above the map's plane.
     private func height(_ a: PlacedMarker) -> Double {
         guard frame.pitch > 0, let world else { return 0 }
-        if let own = a.marker.height ?? (a.marker.band == .user ? model.levels.height(at: a.seenAt) : nil) { return world.up(own) }
+        if let own = a.marker.height ?? (a.marker.band == .user ? stand.sea(at: a.seenAt) : nil) { return world.up(own) }
         let c = a.seenAt, version = world.landVersion
         // (looked up once for each state of the land: there are hundreds, in each frame)
         let stays = a.land?.at.latitude == c.latitude && a.land?.at.longitude == c.longitude
@@ -1573,14 +1579,61 @@ final class MapHost: NSObject {
             if let old { lift(old) } // (after the new one is there: no frame without either)
         }
         for id in gone { if let p = s.shapes.removeValue(forKey: id) { lift(p) } }
-        if changed || !gone.isEmpty { world?.shapesChanged() }
+        if changed || !gone.isEmpty { world?.shapesChanged(); drawFlowing() }
     }
+
+    /// The journey's lines, which the map draws by itself; in the world in 3D that does.
+    private(set) lazy var flowing: FlatLines = {
+        let f = FlatLines()
+        f.broke = { [weak self] in self?.flowingBroke() }
+        return f
+    }()
+    private func drawFlowing() {
+        let all = shapes.filter(\.shape.flows)
+        lead = all.lazy.compactMap(\.shape.passed?.lead).first
+        guard !all.isEmpty || !flowing.lines.isEmpty else { return }
+        flowing.isHidden = !showsFlat
+        flowing.lines = all.compactMap { LinePart.Line(flat: $0.shape, theme) }
+    }
+    /// MapLibre does it instead.
+    private func flowingBroke() {
+        if let style, let l = style.layer(withIdentifier: FlatLines.identifier) { style.removeLayer(l) }
+        for p in shapes where p.shape.flows { enter(p) }
+    }
+    /// What draws a shape, the lowest of it.
+    private func lowest(_ p: PlacedShape, in s: MLNStyle) -> MLNStyleLayer? {
+        p.layers.first ?? (p.shape.flows && !flowing.isBroken ? s.layer(withIdentifier: FlatLines.identifier) : nil)
+    }
+
+    /// Whom the journey's lines go with, and where that was when they were last drawn for it.
+    private(set) var lead: JourneyLead?
+    private var drawnAt: JourneyLead.Progress?
+    /// They have gone on, or their dot has.
+    func linesMoved() { if lead != nil, !model.isAsleep { startGliding() } }
+    private func linesGo(_ now: CFTimeInterval, isLast: Bool) {
+        // (a map that moves draws them in each frame)
+        guard let at = lead?.at(now), !isMoving else { return }
+        if !isLast, let was = drawnAt, was.step == at.step, abs(was.km - at.km) * 1000 < 0.5 / Double(view.traitCollection.displayScale) * frame.metresPerPoint { return }
+        drawnAt = at
+        if showsFlat { flowing.layer?.setNeedsDisplay() }
+        world?.linesMoved()
+    }
+    /// How high the traveller's dot is.
+    private(set) lazy var stand = DotStand(self)
+    /// Where the traveller's dot is this moment.
+    var dot: CLLocationCoordinate2D? { surfaces.lazy.compactMap { $0.markers["you"]?.seenAt }.first }
 
     /// Puts a shape into the style: under the next one that is there, else under the names, or on top of all.
     private func enter(_ p: PlacedShape) {
         guard let style, p.layers.isEmpty, let k = shapes.firstIndex(where: { $0 === p }) else { return }
-        let next = shapes[(k + 1)...].first { $0.shape.aboveLabels == p.shape.aboveLabels && !$0.layers.isEmpty }?.layers.first
+        let next = shapes[(k + 1)...].lazy.filter { $0.shape.aboveLabels == p.shape.aboveLabels }.compactMap { self.lowest($0, in: style) }.first
             ?? (p.shape.aboveLabels ? nil : style.layer(withIdentifier: MapStyle.shapes))
+        if p.shape.flows, !flowing.isBroken {
+            guard style.layer(withIdentifier: FlatLines.identifier) == nil else { return }
+            let l = flowing.make()
+            if let next { style.insertLayer(l, below: next) } else { style.addLayer(l) }
+            return
+        }
         p.isHidden = !showsFlat
         p.enter(style, theme: theme) { l in if let next { style.insertLayer(l, below: next) } else { style.addLayer(l) } }
     }
@@ -1641,7 +1694,7 @@ final class MapHost: NSObject {
         if world != nil { tiltLimit() }
         if !glides.isEmpty { advance(CACurrentMediaTime()) }
         if abs(frame.zoom - before.zoom) > 0.0005 { MapCost.time("zoom") { zoomed() } }
-        if abs(frame.heading - before.heading) > 0.05 {
+        if abs(frame.heading - before.heading) > 0.05 || abs(frame.pitch - before.pitch) > 0.05 {
             for s in surfaces { for a in s.markers.values where a.marker.rotation != nil { a.view?.turned(heading: frame.heading) } }
         }
         MapCost.time("place") {

@@ -45,6 +45,7 @@ final class WorldRenderer {
     private var known = 0
     /// Heights are drawn differently from the frame before: markers go along.
     var heightsMoved: () -> Void = {}
+    private var lastCarriers = 0
     /// Finer land has come under a map that stands still: its middle is no longer on it (`rest`).
     var middleMoved: () -> Void = {}
     private var restedAt = Double.nan
@@ -354,6 +355,8 @@ final class WorldRenderer {
         // (while the camera goes along with something the plane moves in nearly every frame, and so does the map, with all that is on it: once it stands still they hear of it)
         let isOnlyLed = anchor.lead != .none && !isStill && lastHeights.y == frame.rise
         if !isOnlyLed, lastHeights != SIMD2(frame.shift, frame.rise) { lastHeights = SIMD2(frame.shift, frame.rise); heightsMoved() }
+        // (what stands on a bridge stood under it until that was known)
+        if context.carriers != lastCarriers { lastCarriers = context.carriers; heightsMoved() }
         if isStill, blend == 1, !anchor.isLoose, anchor.lead == .none, let h = context.foot(at: camera.middle), abs(h - frame.shift) > 0.5, h != restedAt { restedAt = h; middleMoved() }
         context.sight.frame(camera, ground: context.look.ground)
         for p in parts where p.prepare(frame, context) { again = true }
