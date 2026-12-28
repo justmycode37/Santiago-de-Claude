@@ -129,7 +129,6 @@ function told({ kind, id, text, code, live, soon, data }: Task): void {
   if (kind === 'done') answer({ done: data! }, [data!.buffer as ArrayBuffer]);
   else if (kind === 'refused') answer({ code, message: text });
   else if (kind === 'none') answer({});
-  else if (kind === 'noLive') answer({ noLive: true });
   else if (kind === 'servers') answer({ elsewhere: true });
   else if (kind === 'open')
     void read('meta')

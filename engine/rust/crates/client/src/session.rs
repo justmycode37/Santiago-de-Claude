@@ -32,6 +32,7 @@ const SLEEP: i64 = 60_000;
 const SHORT: i64 = 60_000;
 /// It broke twice within this: closed for `CHECK`.
 const BREAKS: i64 = 10 * 60_000;
+const TRIP: &str = "Plan";
 const NEVER: i64 = i64::MIN / 2;
 
 pub enum Fault {
@@ -68,12 +69,10 @@ pub enum Said {
         code: kante_answer::status::Code,
         message: String,
     },
-    /// Something is missing that cannot be had now.
+    /// Something is missing that cannot be had now: a file, or live data (unless `alone`).
     None,
     /// Only the server can answer this.
     Servers,
-    /// There is no live data: only by the timetable (`alone`).
-    NoLive,
 }
 
 #[derive(Debug, PartialEq, Clone, Copy)]
@@ -105,8 +104,6 @@ pub enum Do {
     Note(String),
     /// Whether there is memory and storage (`room`).
     Room,
-    /// The engine comes to this question now.
-    Began(u64),
     Answer(u64, Said),
     /// (`Closed` also each time that it could not be opened)
     State(State),
@@ -135,6 +132,21 @@ struct Question {
     rounds: usize,
     /// The files it waits for; what came of each.
     files: Vec<(String, Option<Option<Vec<u8>>>)>,
+}
+
+impl Question {
+    fn ahead(method: &str, request: Vec<u8>, asked: i64) -> Question {
+        Question {
+            id: 0,
+            method: method.into(),
+            request,
+            alone: true,
+            ahead: true,
+            asked,
+            rounds: 0,
+            files: Vec::new(),
+        }
+    }
 }
 
 #[derive(PartialEq, Clone)]
@@ -199,6 +211,8 @@ pub struct Session<S: Source> {
     ids: u64,
     line: VecDeque<Question>,
     work: Option<Question>,
+    /// A trip nobody waits for any more (the server was quicker): what it needs is still loaded when there is nothing else to do, for the time without the server.
+    left: Option<Vec<u8>>,
     /// When it had something to do last; whether it has rested since.
     busy: i64,
     is_rested: bool,
@@ -255,6 +269,7 @@ impl<S: Source> Session<S> {
             ids: 0,
             line: VecDeque::new(),
             work: None,
+            left: None,
             busy: now,
             is_rested: false,
             is_quiet: false,
@@ -316,13 +331,14 @@ impl<S: Source> Session<S> {
             return;
         }
         self.nothing_ahead();
+        self.left = None;
         if self.work.is_some() {
             self.answer_work(Said::None);
         }
         self.rest();
     }
 
-    /// `id`: of the app, for `Do::Began`, `Do::Answer` and `cancel`.
+    /// `id`: of the app, for `Do::Answer` and `cancel`.
     pub fn ask(&mut self, id: u64, method: &str, request: Vec<u8>, alone: bool, now: i64) {
         self.now = now;
         if self.state == State::Closed {
@@ -334,6 +350,9 @@ impl<S: Source> Session<S> {
             self.check();
         }
         self.want_live();
+        if method == TRIP && self.left.as_ref() == Some(&request) {
+            self.left = None;
+        }
         self.line.push_back(Question {
             id,
             method: method.into(),
@@ -354,26 +373,26 @@ impl<S: Source> Session<S> {
         }
         self.nothing_ahead();
         self.want_live();
-        let method = "Prepare".into();
-        self.line.push_back(Question {
-            id: 0,
-            method,
-            request,
-            alone: true,
-            ahead: true,
-            asked: now,
-            rounds: 0,
-            files: Vec::new(),
-        });
+        self.line.push_back(Question::ahead("Prepare", request, now));
     }
 
-    /// Nobody waits for this answer any more. (What is on its way for it still comes, and is kept: the next one is likely to need it.)
+    /// Nobody waits for this answer any more: there is none. (What is on its way for it still comes, and is kept. Of a trip also the rest is loaded: `left`.)
     pub fn cancel(&mut self, id: u64, now: i64) {
         self.now = now;
-        self.line.retain(|q| q.ahead || q.id != id);
-        self.out.retain(|d| !matches!(d, Do::Began(i) | Do::Answer(i, _) if *i == id));
-        if self.work.as_ref().is_some_and(|q| !q.ahead && q.id == id) {
-            self.drop_work();
+        self.out.retain(|d| !matches!(d, Do::Answer(i, _) if *i == id));
+        if let Some(n) = self.line.iter().position(|q| !q.ahead && q.id == id) {
+            let q = self.line.remove(n).unwrap();
+            self.leave(q.method, q.request);
+        }
+        match &mut self.work {
+            Some(q) if !q.ahead && q.id == id && q.method == TRIP => (q.ahead, q.alone) = (true, true),
+            Some(q) if !q.ahead && q.id == id => self.drop_work(),
+            _ => {}
+        }
+    }
+    fn leave(&mut self, method: String, request: Vec<u8>) {
+        if method == TRIP {
+            self.left = Some(request);
         }
     }
 
@@ -463,6 +482,12 @@ impl<S: Source> Session<S> {
             if self.core.is_some() && self.begin() {
                 return true;
             }
+            if self.core.is_some() && self.work.is_none() && self.line.is_empty() {
+                if let Some(request) = self.left.take() {
+                    self.line.push_back(Question::ahead(TRIP, request, self.now));
+                    return true;
+                }
+            }
         }
         if self.work.is_some() {
             if self.out.is_empty() && !self.fetch() {
@@ -518,7 +543,7 @@ impl<S: Source> Session<S> {
 
     fn close(&mut self) {
         self.answer_all();
-        (self.core, self.live, self.wanted, self.opening) = (None, NO, None, Opening::No);
+        (self.core, self.live, self.wanted, self.opening, self.left) = (None, NO, None, Opening::No, None);
         // (files still come, to be kept)
         self.gets.retain(|g| matches!(g.what, For::File(_) | For::Base(_)));
         self.set(State::Closed);
@@ -787,7 +812,7 @@ impl<S: Source> Session<S> {
                 }
                 if !q.alone {
                     let q = self.line.remove(n).unwrap();
-                    self.out.push_back(Do::Answer(q.id, Said::NoLive));
+                    self.out.push_back(Do::Answer(q.id, Said::None));
                     self.has_worked();
                     continue;
                 }
@@ -797,11 +822,7 @@ impl<S: Source> Session<S> {
                     return self.take_live();
                 }
             }
-            let q = self.line.remove(n).unwrap();
-            if !q.ahead {
-                self.out.push_back(Do::Began(q.id));
-            }
-            self.work = Some(q);
+            self.work = self.line.remove(n);
             return false;
         }
         false
@@ -889,9 +910,14 @@ impl<S: Source> Session<S> {
         self.work.as_mut().unwrap().ahead = true;
         self.answer_work(Said::None);
     }
+    /// Somebody asks: what is got ready stops. (A trip that was left goes on after it, with the files it has by now.)
     fn nothing_ahead(&mut self) {
-        self.line.retain(|q| !q.ahead);
-        if self.work.as_ref().is_some_and(|q| q.ahead) {
+        if let Some(n) = self.line.iter().position(|q| q.ahead) {
+            let q = self.line.remove(n).unwrap();
+            self.leave(q.method, q.request);
+        }
+        if let Some(q) = self.work.as_ref().filter(|q| q.ahead) {
+            self.leave(q.method.clone(), q.request.clone());
             self.drop_work();
         }
     }

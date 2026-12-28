@@ -83,7 +83,7 @@ for (const line of lines) {
     left++;
     continue;
   }
-  if (here === 'none' || here === 'no-live') {
+  if (here === 'none') {
     failed++;
     console.log(`${method}: ${here}`);
     continue;
