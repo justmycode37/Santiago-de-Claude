@@ -64,7 +64,7 @@ impl Default for MatchOptions {
             max_time_offset: 1800,
             fallback_min_share: 0.8,
             max_delay: 3 * 3600,
-            max_early: 1800,
+            max_early: kante_core::live::MAX_EARLY,
             max_early_vs_plan: 600,
             trust_stop_refs: true,
         }
