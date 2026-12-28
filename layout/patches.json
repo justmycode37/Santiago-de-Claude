@@ -835,6 +835,12 @@
    "    KANTE_OCCUPANCY=$ROOT/occupancy timeout 1200 \"$repo/engine/scripts/fetch-data.sh\" --occupancy \\\n"
   ]
  ],
+ "deploy/test_deploy.sh": [
+  [
+   "  roll_back link_shares pack_release unpack_release cannot_cut border >/dev/null\n\n",
+   "  roll_back link_shares pack_release unpack_release cannot_cut border >/dev/null\n\n# --- has_fetch, which decides what is fetched before a build, looks at the repository's own script\nsource <(sed -n '/^has_fetch()/p' deploy/deploy.sh)\ncheck \"deploy.sh finds engine/scripts/fetch-data.sh\" has_fetch '^border()'\n\n"
+  ]
+ ],
  "deploy/units/kante-due-archive.service": [
   [
    "ExecStart=/usr/bin/python3 -I %h/kante-host/repo/livemap/measure/ist_daten_hops.py archive %h/kante-host/due-archive\n",

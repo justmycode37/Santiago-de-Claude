@@ -52,14 +52,14 @@ for (let i = 0; i < changes.length; i += 2) {
 }
 fs.rmSync(tmp, { recursive: true, force: true });
 const twice = work.filter((w, i) => w.made && work.some((o, j) => j !== i && o.made && o.to === w.to)).map((w) => w.to);
-if (twice.length) stop(`Nothing done yet. Two files of this branch would land in one place; rename one of them first:\n  ${[...new Set(twice)].join('\n  ')}`);
+if (twice.length) stop(`Nothing moved yet. Two files of this branch would land in one place; rename one of them first:\n  ${[...new Set(twice)].join('\n  ')}`);
 if (archive.length && !opts.includes('--leave-archive'))
-  stop(`Nothing done yet. This branch changes files of the archive, which is not in the tree any more:\n  ${archive.join('\n  ')}\nNeeded? Put them in another folder first and commit that. Otherwise --leave-archive: they stay in the history of this branch only (${out('rev-parse', '--short', 'HEAD')}).`);
+  stop(`Nothing moved yet. This branch changes files of the archive, which is not in the tree any more:\n  ${archive.join('\n  ')}\nNeeded? Put them in another folder first and commit that. Otherwise --leave-archive: they stay in the history of this branch only (${out('rev-parse', '--short', 'HEAD')}).`);
 
 // ---- done ----
 const at = (f) => path.join(ROOT, f), conflicts = work.filter((w) => w.conflict);
 const known = new Set(list('HEAD')), inTheWay = [...new Set([...there, ...work.filter((w) => w.made).map((w) => w.to)])].filter((f) => !known.has(f) && fs.existsSync(at(f)));
-if (inTheWay.length) stop(`Nothing done yet. Files that git does not know lie where the new layout has its own; move them away:\n  ${inTheWay.slice(0, 20).join('\n  ')}`);
+if (inTheWay.length) stop(`Nothing moved yet. Files that git does not know lie where the new layout has its own; move them away:\n  ${inTheWay.slice(0, 20).join('\n  ')}`);
 git('read-tree', '-u', '--reset', last);
 for (const { to, made } of work) {
   if (!made) { fs.rmSync(at(to), { force: true }); continue; }
