@@ -2,6 +2,7 @@
 import {
   KIND,
   inputs,
+  inField,
   isPlaceResult,
   list,
   type SearchIcon,
@@ -14,6 +15,7 @@ import { fillButton, fillSubtitle, onTap, render } from './search-pins.ts';
 import { choose, chooseTrip, openPlaceResult, startHere } from './trip-ends.ts';
 import { categoryForText, categoryFromHistory, enterCategory, type SearchCategory } from './categories.ts';
 import { settingRole, typedSavedRows } from './saved-places-ui.ts';
+import { loadRules, rulesNow } from '../rules.ts';
 import { suggestions } from '../search-rank.ts';
 import { SAVED_PLACES, notSaved } from '../saved-places.ts';
 import { journey, searchState, type JourneyDest } from './state.ts';
@@ -22,7 +24,6 @@ import {
   frequent,
   isOn,
   list as historyList,
-  matching,
   recent,
   record,
   remove,
@@ -34,7 +35,6 @@ import {
 import { mk } from '../dom.ts';
 const RECENT = 4,
   FREQUENT = 3,
-  TYPED = 2,
   words = (s: string) => mk('span', null, s);
 const app = <T extends HTMLElement>(el: T, ...kids: (Node | string)[]) => (el.append(...kids), el);
 const setA = <T extends Element>(el: T, k: string, v: string) => (el.setAttribute(k, v), el);
@@ -195,20 +195,26 @@ function typedEntries(field: TripField) {
   const filter = (e: HistoryEntry) =>
     allowed(e) && !(e.k === 'c' && e.key === named?.key) && !(e.k === 'j' && searchState.tripStart);
   const saved = settingRole() ? [] : SAVED_PLACES.list();
-  const rows = suggestions(text, searchState.results, saved, isOn() ? historyList().filter(filter) : []);
-  if (rows) return rows;
-  const inResults = (p: HistoryPlace) =>
-    searchState.results.some((r) =>
-      samePlace(p, { title: r.title, ll: r.lngLat, kanteId: r.kanteId, origin: r.origin }),
+  const recent = isOn() ? historyList().filter(filter) : [];
+  if (!saved.length && !recent.length) return { saved: [], recent: [] };
+  // A single letter shows personal suggestions before the full search starts.
+  if (text.length === 1 && !rulesNow()) {
+    const id = searchState.reqId;
+    void loadRules().then(
+      () => {
+        if (
+          id === searchState.reqId &&
+          field === searchState.field &&
+          inputs[field].value.trim() === text &&
+          inField(field) &&
+          list.classList.contains('open')
+        )
+          render();
+      },
+      () => {},
     );
-  return {
-    saved: settingRole()
-      ? []
-      : SAVED_PLACES.matching(text, Infinity)
-          .filter((e) => !inResults(e.p))
-          .slice(0, TYPED),
-    recent: matching(text, TYPED, (e) => filter(e) && (e.k !== 'p' || !inResults(e.p))),
-  };
+  }
+  return suggestions(text, searchState.results, saved, recent);
 }
 let typedTop: { open: () => void; field: TripField; li: HTMLElement } | null = null;
 export function renderTypedHistory(): boolean {

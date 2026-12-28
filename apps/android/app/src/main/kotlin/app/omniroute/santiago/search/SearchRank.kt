@@ -630,8 +630,8 @@ private fun <T> JSONObject.rows(key: String, source: List<T>): List<T> =
     getJSONArray(key).run { List(length()) { source[getInt(it)] } }
 
 internal fun rankResults(text: String, places: List<Place>, here: Coord?, nearestFirst: Boolean = false): List<Place> {
+    if (places.size < 2 || !Rules.isThere) return places
     val list = onceEach(distinctPlaces(places))
-    if (list.size < 2) return list
     val intent = parseQuery(text)
     val question =
         JSONObject()
@@ -642,7 +642,7 @@ internal fun rankResults(text: String, places: List<Place>, here: Coord?, neares
             .put("house", intent.houseNumber)
             .put("hits", JSONArray(list.map { it.rankRow(here) }))
     val order = Rules.ask("ranking", question) as? JSONObject
-    return order?.rows("hits", list) ?: list
+    return order?.rows("hits", list) ?: places
 }
 
 internal fun bestFirst(places: List<Place>): List<Place> = rankResults("", places, null, nearestFirst = true)
@@ -715,7 +715,8 @@ internal fun suggestions(
     recent: List<Recent>,
     now: Long,
 ): Pair<List<SavedPlace>, List<Recent>> {
-    if (text.isBlank() || (saved.isEmpty() && recent.isEmpty())) return emptyList<SavedPlace>() to emptyList()
+    if (text.isBlank() || (saved.isEmpty() && recent.isEmpty()) || !Rules.isThere)
+        return emptyList<SavedPlace>() to emptyList()
     val history = recent.filter { it.origin == null && (it.destination != null || it.category != null) }
     val question =
         JSONObject()
@@ -731,18 +732,6 @@ internal fun suggestions(
                     },
                 ),
             )
-    val order = Rules.ask("ranking", question) as? JSONObject
-    if (order != null) return order.rows("saved", saved) to order.rows("recent", history)
-    // 32-bit builds without the engine library can still open their own places offline.
-    val words = tokenizeWords(text)
-    fun visible(p: Place) = hits.none { sameSearchPlace(it, p) }
-    val own = saved.filter {
-        visible(it.place) && matchesTokens(it.name + " " + it.place.name + " " + it.role.removePrefix("fav"), words)
-    }
-    val last = history.filter { r ->
-        val p = r.destination
-        matchesTokens(p?.name ?: r.label, words) &&
-            (p == null || (visible(p) && saved.none { sameSearchPlace(it.place, p) }))
-    }
-    return own.take(2) to last.sortedByDescending { it.weight(now) }.take(2)
+    val order = Rules.ask("ranking", question) as? JSONObject ?: return emptyList<SavedPlace>() to emptyList()
+    return order.rows("saved", saved) to order.rows("recent", history)
 }

@@ -16,7 +16,7 @@ import {
   type SwisstopoSearchAnswer,
 } from './search.ts';
 import { filled, render } from './search-pins.ts';
-import { GROUP_BY_KEY, PLACES, PLACES_NEAR_KM, ensurePlacesNear, loadPlaces } from './map-places.ts';
+import { GROUP_BY_KEY, PLACES, PLACES_NEAR_KM, ensurePlacesNear, loadPlaces as loadMapPlaces } from './map-places.ts';
 import { fmtDist } from '../util.ts';
 import { distKm, distM } from '../geo.ts';
 import { journey, searchState } from './state.ts';
@@ -496,6 +496,9 @@ export async function searchKante(text: string, quiet = false): Promise<SearchRe
     }),
   ];
 }
+// A private map may use the places already indexed, without requesting tiles for its bounds.
+const publicMap = () => !userLngLat && !searchState.tripStart && !journey.origin && !journey.dest && !journey.via;
+export const loadPlaces = (bbox?: PlaceBbox) => (publicMap() ? loadMapPlaces(bbox) : Promise.resolve(false));
 export function searchPlacesOnline(text: string, bbox?: PlaceBbox): Promise<PlaceSearchAnswer | null> {
   if (!PlaceSearch) return Promise.resolve(null);
   const center = map.getCenter().toArray(),
@@ -507,7 +510,7 @@ export function searchPlacesOnline(text: string, bbox?: PlaceBbox): Promise<Plac
       origin: searchOrigin(),
       radiusKm,
       bbox,
-      publicMap: !userLngLat && !searchState.tripStart && !journey.dest,
+      publicMap: publicMap(),
     }),
     new Promise<never>((_, fail) => setTimeout(() => fail(new Error('timeout')), 4000)),
   ]);
@@ -573,12 +576,12 @@ export async function search(text: string) {
   };
   rawOnline.then(noteTime, noteTime);
   const onlineReq = rawOnline.catch(() => null).then((v) => Object.assign(st, { online: v, onlineDone: true }));
-  const nearReq = ensurePlacesNear(center, PLACES_NEAR_KM)
+  const nearReq = (publicMap() ? ensurePlacesNear(center, PLACES_NEAR_KM) : Promise.resolve(false))
     .catch(() => false)
     .then(() => {
       st.nearReady = true;
     });
-  const placesReq = Promise.all([ensurePlacesNear(center, 10), loadPlaces()])
+  const placesReq = loadPlaces()
     .catch(() => false)
     .then(() => {
       st.placesReady = true;

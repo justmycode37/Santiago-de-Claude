@@ -37,7 +37,7 @@ nonisolated enum SearchRank {
     private struct Order: Decodable { var hits: [Int], saved: [Int], recent: [Int] }
 
     static func suggestions(_ text: String, results: [SearchResult], saved: [SavedPlace], recent: [HistoryEntry],
-                            now: Double) -> (saved: [SavedPlace], recent: [HistoryEntry])?
+                            now: Double) -> (saved: [SavedPlace], recent: [HistoryEntry])
     {
         var q = Question(text: text, hits: results.map { Row($0) })
         q.saved = saved.map { s in
@@ -52,7 +52,7 @@ nonisolated enum SearchRank {
             row.score = HistoryLog.score(e, now: now)
             return row
         }
-        guard let order: Order = Rules.ask("ranking", q) else { return nil }
+        guard let order: Order = Rules.ask("ranking", q) else { return ([], []) }
         return (order.saved.map { saved[$0] }, order.recent.map { recent[$0] })
     }
 
@@ -85,15 +85,7 @@ nonisolated enum SearchRank {
         let rows = groups.flatMap { $0.1 }
         let hits = groups.flatMap { source, list in list.map { Row($0, source: source, here: here) } }
         let question = Question(text: text, hits: hits, category: !local.kinds.isEmpty || category != nil)
-        if let order: Order = Rules.ask("ranking", question) {
-            return Combined(results: order.hits.map { rows[$0] }, category: category)
-        }
-        // Builds without the library can still show the bundled places and public answers.
-        var kept: [SearchResult] = []
-        for row in rows where !kept.contains(where: { HistoryRules.samePlace($0.historyPlace, row.historyPlace) }) {
-            kept.append(row)
-        }
-        if question.category { kept = kept.stableSorted { ($0.distance ?? .infinity) < ($1.distance ?? .infinity) } }
-        return Combined(results: kept, category: category)
+        let order: Order? = Rules.ask("ranking", question)
+        return Combined(results: order?.hits.map { rows[$0] } ?? rows, category: category)
     }
 }

@@ -223,7 +223,7 @@ final class SearchStore {
             let c = SearchContext(around: LatLon(app.here))
             context = SearchContext(gps: gps, center: c.center, view: c.view, start: start)
         }
-        context.hasDestination = app.to != nil
+        context.hasTripTarget = app.to != nil || app.journeys.via != nil
         return context
     }
 
@@ -269,16 +269,8 @@ final class SearchStore {
             case .trip: return !self.startIsPicked
             }
         }
-        let hits = session.results
-        if let rows = SearchRank.suggestions(typed, results: hits, saved: assigning == nil ? saved.list : [],
-                                             recent: recent, now: SearchHistory.now()) { return rows }
-        let found = Set(hits.compactMap { saved.find($0.historyPlace)?.id })
-        let matches = saved.matching(typed, .max).filter { !found.contains($0.id) }
-        return (assigning == nil ? Array(matches.prefix(2)) : [], history.matching(typed, 2) { e in
-            guard recent.contains(e) else { return false }
-            if case .place(let p) = e.item { return !hits.contains { HistoryRules.samePlace(p, $0.historyPlace) } }
-            return true
-        })
+        return SearchRank.suggestions(typed, results: session.results, saved: assigning == nil ? saved.list : [],
+                                      recent: recent, now: SearchHistory.now())
     }
 
     /// What of the history is offered: nothing that is saved, and only places while Home or Work is being set.
