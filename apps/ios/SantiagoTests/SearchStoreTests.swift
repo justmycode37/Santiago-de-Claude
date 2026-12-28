@@ -101,14 +101,17 @@ final class SearchStoreTests: XCTestCase {
         XCTAssertEqual(app.page, .now, "back where it was asked for")
     }
 
-    func testASpotBecomesHome() async {
-        names("Kramgasse 12")
+    func testGPSAndHomePinsNeverGoToReverseSearch() async {
+        engine.reverses { _ in XCTFail("private position sent to reverse search"); return nil }
+        let pin = await store.spot(at: spot)
+        XCTAssertEqual(pin?.name, SearchStore.pinName)
         store.startAssigning(.home)
         store.pickOnMap(.saved(.home))
         store.mapTapped(spot)
         XCTAssertTrue(store.isNamingSpot)
         await eventually { self.store.saved.get(.home) != nil }
-        XCTAssertEqual(store.saved.get(.home)?.p.title, "Kramgasse 12")
+        XCTAssertEqual(store.saved.get(.home)?.p.title, SearchStore.pinName)
+        XCTAssertTrue(web.asked.isEmpty)
         XCTAssertNil(store.assigning)
         XCTAssertNil(store.pickingOnMap)
         XCTAssertFalse(store.isNamingSpot)
@@ -136,22 +139,12 @@ final class SearchStoreTests: XCTestCase {
         XCTAssertNil(s.assigning)
     }
 
-    func testASpotWithoutAnAnswerIsStillSet() async {
-        let never = Gate()
-        let s = SearchStore(history: SearchHistory(defaults: defaults), saved: SavedPlaces(defaults: defaults),
-                            places: PlaceSearch(
-                                engine: engine,
-                                web: SearchWeb { _, _ in await never.wait(); return Data() },
-                                memory: AnswerMemory(),
-                                pictures: WikidataMemory()
-                            ))
-        s.attach(app)
-        s.pickOnMap(.saved(.work))
-        s.mapTapped(spot)
-        await clock.pass(2)
-        await eventually { s.saved.get(.work) != nil }
-        XCTAssertEqual(s.saved.get(.work)?.p.title, SearchStore.pinName)
-        await never.open()
+    func testWorkPinNeedsNoNetwork() async {
+        store.pickOnMap(.saved(.work))
+        store.mapTapped(spot)
+        await store.spotTask?.value
+        XCTAssertEqual(store.saved.get(.work)?.p.title, SearchStore.pinName)
+        XCTAssertTrue(web.asked.isEmpty)
     }
 
     /// A slow network: the spot is set after two seconds, and is called by its name once that is there.
@@ -159,7 +152,6 @@ final class SearchStoreTests: XCTestCase {
         let answer = #"{"features":[{"geometry":{"coordinates":[7.4386,46.9512]},"properties":{"name":"Grosse Schanze","osm_key":"leisure","osm_value":"park"}}]}"#
         let app = app
         let ways: [(MapPick, (SearchStore) -> String?)] = [
-            (.saved(.home), { $0.saved.get(.home)?.p.title }),
             (.trip(.from), { _ in app.from?.name }),
             (.trip(.to), { _ in app.to?.name }),
             (.trip(.via(0)), { _ in app.journeys.via?.place.title })

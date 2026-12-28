@@ -31,7 +31,6 @@ import { kBtn, kIcon, uncoverSearch } from './sheet.ts';
 import { journey, searchState } from './state.ts';
 import { showToast } from '../toast.ts';
 import { nowMs } from '../now.ts';
-import { PlaceSearch } from '../places.ts';
 import { SETTINGS } from '../settings.ts';
 import {
   MAX_FAVS,
@@ -173,9 +172,9 @@ function pickOnMap() {
   const { role } = setting;
   endSetting();
   closeSearch();
-  armMapPick(`Tap the map to set your ${role}`, async (pos) =>
+  armMapPick(`Tap the map to set your ${role}`, (pos) =>
     saveAs(role, {
-      title: (await PlaceSearch.reverse(pos).catch(() => null))?.title || 'Dropped pin',
+      title: 'Dropped pin',
       subtitle: '',
       kind: 'address',
       origin: 'pin',

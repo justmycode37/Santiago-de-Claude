@@ -54,8 +54,6 @@ nonisolated struct PlaceDetails: Sendable, Equatable {
         return d
     }
 
-    /// Nothing was found out about the place.
-    var isBare: Bool { phone.isEmpty && website.isEmpty && hoursText.isEmpty && weekLines.isEmpty && photo == nil }
 }
 
 nonisolated extension PlaceSearch {
