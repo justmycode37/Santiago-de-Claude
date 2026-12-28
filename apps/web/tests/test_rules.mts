@@ -1,5 +1,7 @@
 // The door to the rules written once in Rust (src/rules.ts, engine/rust/crates/rules).
 //   node --experimental-test-module-mocks apps/web/tests/test_rules.mts
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { SRC_URL, assert, deepEq, eq, finish, group, loadMod, testAsync, withRules } from './test-util.mts';
 
 const { loadRules, rulesNow } = await loadMod('rules.ts', SRC_URL);
@@ -15,9 +17,41 @@ await testAsync('a file that does not come is asked for again the next time', as
     ),
   );
   eq(rulesNow(), undefined);
-  withRules();
-  assert(rulesNow() === undefined && (await loadRules()) === rulesNow());
 });
+await testAsync(
+  'a file that begins to come and then hangs is given up, and asked for again the next time',
+  async () => {
+    let asked = 0;
+    const server = http.createServer((_, res) => {
+      asked++;
+      res.writeHead(200, { 'Content-Type': 'application/wasm', 'Content-Length': 1000 }).write('half of it');
+    });
+    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+    const limit = AbortSignal.timeout,
+      limits: number[] = [];
+    AbortSignal.timeout = (ms) => (limits.push(ms), limit.call(AbortSignal, 200));
+    try {
+      Object.assign(globalThis, { __RULES__: `http://127.0.0.1:${(server.address() as AddressInfo).port}/rules.wasm` });
+      const failed = () =>
+        loadRules().then(
+          () => 'loaded',
+          (e: Error) => e.name,
+        );
+      // two that wait for the same download, and one that comes later
+      deepEq(await Promise.all([failed(), failed()]), ['TimeoutError', 'TimeoutError']);
+      eq(asked, 1);
+      eq(await failed(), 'TimeoutError');
+      eq(asked, 2);
+      deepEq(limits, [20_000, 20_000]);
+    } finally {
+      AbortSignal.timeout = limit;
+      server.closeAllConnections();
+      server.close();
+    }
+    withRules();
+    assert(rulesNow() === undefined && (await loadRules()) === rulesNow());
+  },
+);
 await testAsync('question after question is answered, long ones too', async () => {
   const ask = await loadRules();
   deepEq(ask('fares', shown(74)), { as: 'live', rate: 'full', amount: 74 });

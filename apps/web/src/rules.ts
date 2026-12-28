@@ -17,7 +17,7 @@ interface Door {
 let there: Rules | undefined, coming: Promise<Rules> | undefined;
 /** The rules where they are loaded already. */
 export const rulesNow = () => there;
-/** Loads them once; after a failure the next call tries again. */
+/** Loads them once; after a failure, and that they take too long is one, the next call tries again. */
 export const loadRules = (): Promise<Rules> =>
   (coming ??= open().then(
     (rules) => (there = rules),
@@ -28,7 +28,8 @@ export const loadRules = (): Promise<Rules> =>
   ));
 
 async function open(): Promise<Rules> {
-  const r = await fetch(new URL(__RULES__, pageBase()));
+  // (on a bad network a download can hang for good, and all who ask wait for the same one)
+  const r = await fetch(new URL(__RULES__, pageBase()), { signal: AbortSignal.timeout?.(20_000) });
   if (!r.ok) throw new Error(`the rules: HTTP ${r.status}`);
   const { instance } = await WebAssembly.instantiate(await r.arrayBuffer()),
     door = instance.exports as Door,
