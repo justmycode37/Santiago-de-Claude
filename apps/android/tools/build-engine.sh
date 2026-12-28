@@ -1,6 +1,6 @@
 #!/bin/bash
 # Builds the team's engine (engine/rust/crates/client) as a library for the app: apps/android/engine/<abi>/libkante_client.a,
-# which app/src/main/cpp links. Without it the app goes without an engine of its own (docs/engine.md). Needs Rust (rustup.rs).
+# which app/src/main/cpp links. Required for release builds (docs/engine.md). Needs Rust (rustup.rs).
 #   apps/android/tools/build-engine.sh [arm64-v8a] [x86_64]     (both, when none is named)
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)" rust="$(cd "$(dirname "$0")/../../../engine/rust" && pwd)"
@@ -11,7 +11,7 @@ for abi in "$@"; do
     arm64-v8a) target=aarch64-linux-android ;;
     x86_64) target=x86_64-linux-android ;;
     *)
-      echo "no engine for $abi (phones of 32 bits ask the server)" >&2; exit 1
+      echo "no engine for $abi (supported: arm64-v8a and x86_64)" >&2; exit 1
       ;;
   esac
   rustup target add "$target"

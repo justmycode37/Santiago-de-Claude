@@ -26,8 +26,11 @@ memory, the time in front, and the race with the server.
 apps/android/tools/build-engine.sh             # both; or name one: arm64-v8a (phones), x86_64 (the simulated phone)
 ```
 
-About a minute for each. Do it again after a change to `engine/rust`. **Without it the app is built all the same, and asks the server everything**, as
-it does on phones of 32 bits.
+About a minute for each. Do it again after a change to `engine/rust`. A release requires both libraries by default.
+For one ABI, build its library and pass e.g. `-PsantiagoAbi=arm64-v8a` to Gradle. A missing library stops the release.
+
+Debug builds warn for each missing ABI and still run. This includes `armeabi-v7a` and `x86`, which are debug-only.
+Without the library the server plans trips, prices are unavailable and the camera cannot identify stops or departures.
 
 ## Who answers
 

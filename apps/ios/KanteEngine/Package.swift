@@ -1,6 +1,6 @@
 // swift-tools-version:6.2
-// The team's engine as a library for the app (docs/engine.md). It is built on this Mac by scripts/build-engine.sh; without it the app is built too, and asks
-// the server everything and shows no prices (`#if canImport(KanteEngine)`).
+// scripts/build-engine.sh builds the library (docs/engine.md). Keep the package resolvable without it
+// so the app can diagnose a missing module for the configuration and destination being built.
 import Foundation
 import PackageDescription
 
