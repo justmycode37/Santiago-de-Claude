@@ -13,7 +13,8 @@ import {
   type ArRide,
   type ArText,
 } from '../src/artrack.ts';
-import { ARCORE as A, type ArCandidate, type ArDetection, type ArExpectation, type ArReading } from '../src/arcore.ts';
+import { loadRules } from '../src/rules.ts';
+import { openSight } from '../src/sight.ts';
 import {
   PPOCR_LATIN_CHARS,
   PPOCR_LIMITS,
@@ -44,7 +45,11 @@ import {
   testAsync,
   tick,
   withGlobals,
+  withRules,
 } from './test-util.mts';
+
+withRules();
+const ask = await loadRules();
 
 group('AR tracking (artrack.ts)');
 const SD = '2026-11-24',
@@ -67,7 +72,11 @@ const E = (tripId: string, line: string, headsign: string, more: Partial<ArBoard
 const MINE = E('T10a', '10', OR, { servesTo: true, etaS: 240 });
 const BASE: ArBoardEntry[] = [
   MINE,
-  E('T10b', '10', 'Köniz, Schliern', { servesTo: false, quayId: 'Q-B', quayLabel: 'B' }),
+  E('T10b', '10', 'Köniz, Schliern', {
+    servesTo: false,
+    quayId: 'Q-B',
+    quayLabel: 'B',
+  }),
   E('T9a', '9', WT, { servesTo: false }),
   E('T9b', '9', WB, { servesTo: false, quayId: 'Q-B', quayLabel: 'B' }),
   E('T19', '19', 'Blinzern', { servesTo: false }),
@@ -104,7 +113,11 @@ const rel = (b: ArBox, rx: number, ry: number, rw: number, rh: number): ArBox =>
   rw * b[2],
   rh * b[3],
 ];
-const tx = (text: string, box: ArBox, score = 0.95): ArText => ({ text, box, score });
+const tx = (text: string, box: ArBox, score = 0.95): ArText => ({
+  text,
+  box,
+  score,
+});
 const displayOn = (b: ArBox, line: string, dest: string): ArText[] => [
   ...(line ? [tx(line, rel(b, 0.05, 0.08, 0.08, 0.08))] : []),
   ...(dest ? [tx(dest, rel(b, 0.16, 0.08, 0.6, 0.08))] : []),
@@ -147,7 +160,12 @@ const runArSuite = (name: string, steps: Step[], ride: ArRide = RIDE) =>
       (where[v] || []).reduce<ArBox | null>((b, s) => (s.at <= t + 1e-9 ? s.box : b), null);
     for (const [at, rawEx, opt = {}] of steps) {
       if (opt.b === 'fail') ses.boardFailed(at);
-      else if (opt.b) ses.board({ at, entries: opt.b.entries, complete: opt.b.complete !== false } as ArBoard);
+      else if (opt.b)
+        ses.board({
+          at,
+          entries: opt.b.entries,
+          complete: opt.b.complete !== false,
+        } as ArBoard);
       if (opt.d !== undefined || hasDet) {
         hasDet = true;
         if (opt.d !== undefined) {
@@ -225,7 +243,14 @@ const SUITES: [string, Step[], ArRide?][] = [
     'No label without a read',
     [
       [0, 'none', { b: brd([MINE]), d: LEFT, ban: /in 4 min/ }],
-      [1, 'none', { b: brd([{ ...MINE, etaS: 0, state: 'at-stop' }]), ban: /at the stop now/ }],
+      [
+        1,
+        'none',
+        {
+          b: brd([{ ...MINE, etaS: 0, state: 'at-stop' }]),
+          ban: /at the stop now/,
+        },
+      ],
       [2, 'none', { b: brd([{ ...MINE, etaS: 600 }, BASE[2]]), ban: /in 10 min/ }],
     ],
   ],
@@ -293,7 +318,14 @@ const SUITES: [string, Step[], ArRide?][] = [
   [
     'Small far vehicle, doubted neighbour, lost-track replacement, same-picture reads',
     [
-      [0, { BIG: 'none', FAR: 'none' }, { b: brd(), d: { BIG: B(0, 0.6, 0.7, 0.2), FAR: B(0.7, 0.2, 0.15, 0.35) } }],
+      [
+        0,
+        { BIG: 'none', FAR: 'none' },
+        {
+          b: brd(),
+          d: { BIG: B(0, 0.6, 0.7, 0.2), FAR: B(0.7, 0.2, 0.15, 0.35) },
+        },
+      ],
       rd(0.3, { BIG: 'none', FAR: 'neutral' }, { FAR: WAB }),
       rd(0.6, { BIG: 'none', FAR: 'red' }, { FAR: WAB }),
     ],
@@ -334,7 +366,14 @@ const SUITES: [string, Step[], ArRide?][] = [
           ],
         },
       ],
-      [0.22, { A: 'none', B: 'green' }, { d: ab(B(0.22), B(0.55)), free: [tx('Bernmobil', [0.27, 0.4, 0.15, 0.05])] }],
+      [
+        0.22,
+        { A: 'none', B: 'green' },
+        {
+          d: ab(B(0.22), B(0.55)),
+          free: [tx('Bernmobil', [0.27, 0.4, 0.15, 0.05])],
+        },
+      ],
       [0.5, 'none', { d: B(0.22) }],
     ],
   ],
@@ -396,7 +435,14 @@ const SUITES: [string, Step[], ArRide?][] = [
           ban: /10 → Ostermundigen, Rüti · in 4 min$/,
         },
       ],
-      [1, {}, { b: brd([{ ...MINE, quayId: 'Q-C', quayLabel: 'C' }]), ban: /leaves from C today/ }],
+      [
+        1,
+        {},
+        {
+          b: brd([{ ...MINE, quayId: 'Q-C', quayLabel: 'C' }]),
+          ban: /leaves from C today/,
+        },
+      ],
       [2, {}, { b: brd(BASE.slice(1)), ban: /not on the live board/ }],
       [3, {}, { b: brd([{ ...MINE, cancelled: true }]), ban: /cancelled/ }],
     ],
@@ -623,7 +669,11 @@ test('readTarget priority, pictureTime clock, and capture replay round-trip', ()
   const pa = pictureTime(video, 5000),
     samePa = pa === pictureTime(video, 9000);
   cb!(performance.now(), { presentationTime: performance.now() });
-  type Capture = { ride: ArRide; log: ArEvent[]; expect?: { never?: ArLabelKind[]; during?: [number, number] } };
+  type Capture = {
+    ride: ArRide;
+    log: ArEvent[];
+    expect?: { never?: ArLabelKind[]; during?: [number, number] };
+  };
   const replay = (
     cap: Capture,
     each: (ls: ReturnType<ReturnType<typeof createArSession>['labels']>, at: number) => void,
@@ -680,175 +730,110 @@ test('readTarget priority, pictureTime clock, and capture replay round-trip', ()
   }
 });
 
-group('ARCore & Display bench (arcore.ts)');
-test('ARCORE text normalisation, single-frame match, multi-frame decision', () => {
-  const BB = 'Bern, Bahnhof',
-    BWB = 'Bern Wankdorf, Bahnhof',
-    bx = (t: string, b: ArBox) => tx(t, b, 0.9);
-  const board = [
-    { line: '9', destination: WT },
-    { line: '9', destination: WB },
-    { line: '10', destination: OR },
-    { line: '10', destination: 'Köniz, Schliern' },
-  ];
-  const m1 = A.match([bx('9', [0.1, 0.1, 0.05, 0.08]), bx('Wabern', [0.2, 0.1, 0.3, 0.08])], board);
-  const m2 = A.match([bx('Ostermundigen Rüti', [0.2, 0.1, 0.4, 0.08])], board),
-    det: ArDetection = { box: [0, 0, 1, 1], score: 1 };
-  let fno = 0;
-  const frames = (texts: ArText[], n: number) =>
-    Array.from({ length: n }, (_, i) => A.read(texts, det, [], i * 0.5, `f${fno++}`));
-  const r9 = frames([bx('9', [0.1, 0.1, 0.05, 0.08]), bx('Wabern', [0.2, 0.1, 0.3, 0.08])], 3),
-    exp9 = { line: '9', destination: WT, board };
-  const d10 = A.decide(r9, 1, { line: '10', destination: OR, board }, 1);
-  eq(
-    [
-      ['9Wankdorf Bhf', 'BernBhf', 'Zürich, Hauptbahnhof'].map((s) => A.words(s).join(' ')),
-      ['Bus 10', 'T 9', 'S7'].map((s) => A.lineKey(s)),
-      ['n1', '10e', 'wabern'].map((s) => A.isRouteToken(s)),
-    ],
-    [
-      ['9 wankdorf bahnhof', 'bern bahnhof', 'zurich hauptbahnhof'],
-      ['10', '9', 's7'],
-      [true, true, false],
-    ],
-  );
-  assert(
-    A.similarity('Saali', 'Soali') >= 0.85 &&
-      A.destinationSimilarity(WT, 'Wabern') >= 0.9 &&
-      A.destinationSimilarity(WB, 'Wankdorf Bhf') >= 0.9 &&
-      !A.sameDestination(BB, BWB) &&
-      !A.sameDisplay({ line: '10', destination: BB }, { line: '10', destination: BWB }) &&
-      A.sameDestination(WT, 'Wabern,Tram-Endstation') &&
-      A.sameDestination(WB, 'Bern, Wankdorf Bhf') &&
-      m1.outcome === 'matched' &&
-      m1.best!.candidate.destination.startsWith('Wabern') &&
-      m2.outcome === 'matched' &&
-      m2.best!.candidate.line === '10' &&
-      A.match([bx('Ostermundigen', [0.2, 0.1, 0.4, 0.08])], board).outcome !== 'matched' &&
-      A.match([bx('Bümpliz', [0.2, 0.1, 0.3, 0.08])], board).outcome === 'unlisted' &&
-      A.match([bx('AARE DACH AG', [0.2, 0.6, 0.3, 0.03])], board).outcome !== 'matched' &&
-      A.decide(r9, 1, exp9, 1).state === 'match' &&
-      d10.state === 'wrong' &&
-      /Wabern/.test(d10.observed || '') &&
-      A.decide(r9, 1, exp9, 5).state === 'unknown' &&
-      A.decide(frames([bx('Linie', [0.1, 0.1, 0.1, 0.05])], 3), 1, exp9, 1).state === 'unknown',
-  );
-});
-
-test('Display bench (data & data-holdout) matches Swift Linux numbers and phone invariants', () => {
-  type BenchFrame = { image: string; vehicles: { box: ArBox; score: number; texts: ArText[] }[] };
-  type BenchEvent = { id: number; frames: string[] };
+group('The display bench: trams filmed in Bern');
+test('Of every pass the right departure is found, and never a wrong one', () => {
+  type BenchFrame = {
+    image: string;
+    vehicles: { box: ArBox; score: number; texts: ArText[] }[];
+  };
+  type Line = { line: string; destination: string };
   const load = <T,>(dir: string, f: string): T =>
     JSON.parse(fs.readFileSync(path.join(ROOT, 'tools', 'display-bench', dir, f), 'utf8'));
-  const DIRS = ['data', 'data-holdout'] as const,
-    phoneContains = A.options.containsBox,
-    SWIFT = { data: [72, 111, 225, 349], 'data-holdout': [26, 35, 77, 113] };
-  const ocrs = Object.fromEntries(
-    DIRS.map((d) => [
-      d,
-      new Map(load<{ frames: BenchFrame[] }>(d, 'bern-video-ocr.json').frames.map((f) => [f.image, f])),
-    ]),
-  );
-  const linuxContains = (o: ArBox, i: ArBox) => {
-    const x0 = Math.min(o[0], i[0]),
-      y0 = Math.min(o[1], i[1]);
-    return (
-      x0 === o[0] &&
-      y0 === o[1] &&
-      Math.max(o[0] + o[2], i[0] + i[2]) - x0 === o[2] &&
-      Math.max(o[1] + o[3], i[1] + i[3]) - y0 === o[3]
-    );
+  // [found, passes, seen that it is another one, tries with another ride], at least
+  const BEFORE = {
+    data: [72, 111, 225, 345],
+    'data-holdout': [26, 35, 77, 112],
   };
-  try {
-    for (const mode of ['linux', 'phone'] as const) {
-      [A.options.containsBox, A.options.notYours] = [
-        mode === 'linux' ? linuxContains : phoneContains,
-        mode !== 'linux',
-      ];
-      for (const dir of DIRS) {
-        const events = new Map(
-          load<{ events: BenchEvent[] }>(dir, 'bern-video-events.json').events.map((e) => [e.id, e]),
+  const sight = openSight(ask),
+    named = (l: Line) => sight.departures([l], null)[0] ?? '-|-';
+  for (const dir of ['data', 'data-holdout'] as const) {
+    const frames = new Map(load<{ frames: BenchFrame[] }>(dir, 'bern-video-ocr.json').frames.map((f) => [f.image, f])),
+      events = new Map(
+        load<{ events: { id: number; frames: string[] }[] }>(dir, 'bern-video-events.json').events.map((e) => [
+          e.id,
+          e,
+        ]),
+      ),
+      board = load<{ candidates: Line[] }>(dir, 'bern-board.json').candidates.map((c) => ({ ...c, name: named(c) }));
+    const follow = (images: string[], want: Line) => {
+      const ses = createArSession({ ...want, tripId: 'own' }),
+        own = named(want),
+        entries = [{ ...want, name: own }, ...board.filter((c) => c.name !== own)].map((c, i) =>
+          E(i ? `t${i}` : 'own', c.line, c.destination, { servesTo: !i }),
         );
-        const labels = load<{ labels: { event: number; line: string; destination: string }[] }>(
-          dir,
-          'bern-video-labels.json',
-        ).labels;
-        const brdCand = load<{ candidates: ArCandidate[] }>(dir, 'bern-board.json').candidates.map(
-          ({ line, destination }) => ({ line, destination }),
-        );
-        let uid = 0;
-        const runEv = (ev: BenchEvent, expected: ArExpectation) => {
-          const rs: ArReading[] = [],
-            ts: number[] = [];
-          ev.frames.forEach((name, idx) => {
-            const f = ocrs[dir].get(name);
-            if (!f?.vehicles.length) return;
-            const v = f.vehicles.reduce((a, b) => (b.box[3] > a.box[3] ? b : a));
-            const others = f.vehicles.filter((o) => o.box.join() !== v.box.join()).map((o) => o.box);
-            rs.push(
-              A.read(
-                v.texts.map(({ text, box, score }) => ({ text, box, score })),
-                { box: v.box, score: v.score },
-                others,
-                idx * 0.5,
-                `u${uid++}`,
-                true,
-              ),
+      const labels: { kind: ArLabelKind; text: string }[] = [];
+      images.forEach((name, i) => {
+        const vehicles = frames.get(name)?.vehicles;
+        if (!vehicles?.length) return;
+        const v = vehicles.reduce((a, b) => (b.box[3] > a.box[3] ? b : a)),
+          at = i * 0.5;
+        if (!labels.length) ses.board({ at, entries, complete: true });
+        // (one vehicle in one place: what is tried here is the reading, not the following)
+        ses.detections([{ box: v.box, score: v.score }], at);
+        const others = vehicles.filter((o) => o !== v).map((o) => o.box),
+          inside = (t: ArText) =>
+            others.some(
+              ([x, y, w, h]) =>
+                t.box[0] + t.box[2] / 2 >= x &&
+                t.box[0] + t.box[2] / 2 < x + w &&
+                t.box[1] + t.box[3] / 2 >= y &&
+                t.box[1] + t.box[3] / 2 < y + h,
             );
-            ts.push(idx * 0.5);
-          });
-          let conflict = false,
-            named: ArCandidate | null = null;
-          for (let i = 0; i < ts.length; i++) {
-            const now = ts[i],
-              d = A.decide(
-                rs.slice(0, i + 1).filter((r) => now - r.at <= 2),
-                now,
-                expected,
-                now,
-              );
-            if (d.state === 'match') return { o: 'accepted' as const, named: null };
-            if (d.state === 'wrong') named ||= d.other || null;
-            conflict ||= d.state === 'wrong';
-          }
-          return { o: (conflict ? 'conflicting' : 'unknown') as 'conflicting' | 'unknown', named };
-        };
-        const pos = { accepted: 0, conflicting: 0, unknown: 0 },
-          neg = { accepted: 0, conflicting: 0, unknown: 0, namedWrong: 0 };
-        for (const label of labels) {
-          const ev = events.get(label.event);
-          if (!ev) continue;
-          const truth = { line: label.line, destination: label.destination },
-            others = brdCand.filter((c) => !A.sameDisplay(c, truth));
-          if (label.line !== '-') pos[runEv(ev, { ...truth, board: brdCand }).o]++;
-          const sameL = others.filter((c) => A.lineKey(c.line) === A.lineKey(truth.line)).slice(0, 1);
-          const sameD = others
-            .filter((c) => A.destinationSimilarity(c.destination, truth.destination) >= 0.9)
-            .slice(0, 1);
-          const rest = others.filter((o) => !sameL.includes(o) && !sameD.includes(o)),
-            off = label.event % Math.max(1, rest.length);
-          for (const w of [...sameL, ...sameD, rest[off % rest.length], rest[(off + 7) % rest.length]]) {
-            const r = runEv(ev, { line: w.line, destination: w.destination, board: brdCand });
-            neg[r.o]++;
-            if (r.named && !(r.named.group || [r.named]).some((c) => A.sameDisplay(c, truth))) neg.namedWrong++;
-          }
-        }
-        assert(
-          neg.accepted === 0 && pos.conflicting === 0 && neg.namedWrong === 0,
-          `${dir} ${mode}: ${neg.accepted}/${pos.conflicting}/${neg.namedWrong}`,
+        ses.words(
+          v.texts.filter((t) => !inside(t)),
+          at,
+          at,
         );
-        const got = [
-          pos.accepted,
-          pos.accepted + pos.conflicting + pos.unknown,
-          neg.conflicting,
-          neg.accepted + neg.conflicting + neg.unknown,
-        ];
-        if (mode === 'linux') eq(got, SWIFT[dir], `${dir} swift`);
+        labels.push(...ses.labels(at));
+      });
+      ses.close();
+      return labels;
+    };
+    let [found, passes, other, tries, falseGreen, falseRed, wrongName] = [0, 0, 0, 0, 0, 0, 0];
+    for (const l of load<{ labels: (Line & { event: number })[] }>(dir, 'bern-video-labels.json').labels) {
+      const ev = events.get(l.event);
+      if (!ev) continue;
+      const truth = named(l),
+        others = board.filter((c) => c.name !== truth);
+      // (up to the first green: another vehicle may come into the picture before the pass ends)
+      const upTo = (ls: { kind: ArLabelKind; text: string }[]) =>
+        ls.slice(0, ls.findIndex((x) => x.kind === 'green') + 1 || undefined);
+      if (l.line !== '-') {
+        const seen = upTo(follow(ev.frames, l));
+        passes++;
+        found += Number(seen.some((x) => x.kind === 'green'));
+        falseRed += Number(seen.some((x) => x.kind === 'red'));
+      }
+      const [line, destination] = truth.split('|'),
+        sameL = others.filter((c) => c.name.startsWith(`${line}|`)).slice(0, 1),
+        sameD = others.filter((c) => c.name.endsWith(`|${destination}`)).slice(0, 1),
+        rest = others.filter((c) => !sameL.includes(c) && !sameD.includes(c)),
+        off = l.event % rest.length;
+      for (const w of [...sameL, ...sameD, rest[off], rest[(off + 7) % rest.length]]) {
+        // (named as another departure, in red from the second picture on)
+        const seen = follow(ev.frames, w),
+          red = seen.find(
+            (x) => x.kind === 'red' || (x.kind === 'neutral' && x.text !== `Display: ${w.line} → ${w.destination}`),
+          );
+        tries++;
+        other += Number(!!red);
+        falseGreen += Number(seen.some((x) => x.kind === 'green'));
+        wrongName += Number(!!red && l.line !== '-' && !red.text.includes(l.destination));
       }
     }
-  } finally {
-    [A.options.containsBox, A.options.notYours] = [phoneContains, true];
+    console.log(`  ${dir}: ${found} of ${passes} found, ${other} of ${tries} seen to be another`, {
+      falseGreen,
+      falseRed,
+      wrongName,
+    });
+    eq([falseGreen, falseRed, wrongName], [0, 0, 0], dir);
+    const got = [found, passes, other, tries];
+    assert(
+      BEFORE[dir].every((n, i) => (i % 2 ? got[i] === n : got[i] >= n)),
+      `${dir}: ${got}`,
+    );
   }
+  sight.close();
 });
 
 await testAsync(
@@ -988,8 +973,14 @@ await testAsync('PP-OCR resize, det/rec inputs, DB boxes, CTC decode, and model 
   };
   const hf = 'https://huggingface.co/org/m/resolve/abc/m.onnx',
     otherHf = 'https://huggingface.co/org/other/resolve/abc/m.onnx';
-  const moved = { ...spec, old: hfOldKey({ repo: 'org/m', rev: 'abc', file: 'm.onnx', sha256: sha }) };
-  const withKeys = { ...cache, keys: async () => [...kept.keys()].map((url) => ({ url })) };
+  const moved = {
+    ...spec,
+    old: hfOldKey({ repo: 'org/m', rev: 'abc', file: 'm.onnx', sha256: sha }),
+  };
+  const withKeys = {
+    ...cache,
+    keys: async () => [...kept.keys()].map((url) => ({ url })),
+  };
   assert(
     (await rejects(() => modelBytes(spec, cache, serve(bad)))) &&
       (await tick(), !kept.has(spec.url)) &&
@@ -1102,7 +1093,9 @@ await testAsync(
       InferenceSession: {
         create: async () => ({
           inputNames: ['images'],
-          run: async () => ({ out: { data: new Float32Array(3549 * 85), dims: [] } }),
+          run: async () => ({
+            out: { data: new Float32Array(3549 * 85), dims: [] },
+          }),
         }),
       },
       Tensor: class {},
@@ -1130,7 +1123,11 @@ await testAsync(
         console: quiet,
       },
       async () => {
-        Object.assign(answers, { runtime: () => ({}), model: () => ({}), detect: () => ({ found, ms: 7 }) });
+        Object.assign(answers, {
+          runtime: () => ({}),
+          model: () => ({}),
+          detect: () => ({ found, ms: 7 }),
+        });
         const a = await open();
         await a.open(model);
         eq(
@@ -1151,7 +1148,10 @@ await testAsync(
           [b.where, b.broken, (await b.detect(rgba(), 1, 416, 416)).found, onPage, workers[1].terminated],
           ['page', false, [], 1, true],
         );
-        Object.assign(answers, { model: () => ({}), detect: () => ({ error: 'no inference' }) });
+        Object.assign(answers, {
+          model: () => ({}),
+          detect: () => ({ error: 'no inference' }),
+        });
         const c = await open();
         await c.open(model);
         eq(
@@ -1219,12 +1219,21 @@ await testAsync('stopvision checkRoute matches departure platform labels to stop
   type SvDbg = {
     setApp(a: unknown): void;
     checkRoute(r: object): Promise<void>;
-    routeLive(): { found: boolean; edge: number | null; exact: boolean } | null;
+    routeLive(): {
+      found: boolean;
+      edge: number | null;
+      exact: boolean;
+    } | null;
   };
   await withGlobals({ window: globalThis }, async () => {
     const { STOPVISION } = (await import('../src/stopvision.ts' as string)) as { STOPVISION: { _debug: SvDbg } };
     const SV = STOPVISION._debug,
-      edges = ['6', '7', 'H'].map((key) => ({ ref: key, key, ll: [7.44, 46.95], bearing: null }));
+      edges = ['6', '7', 'H'].map((key) => ({
+        ref: key,
+        key,
+        ll: [7.44, 46.95],
+        bearing: null,
+      }));
     let idx = 0;
     for (const [label, want] of [
       ['7', 1],
@@ -1237,9 +1246,23 @@ await testAsync('stopvision checkRoute matches departure platform labels to stop
     ] as const) {
       SV.setApp({
         PLATFORMS: new Map([['8507000', { name: 'Bern', mode: 'train', edges }]]),
-        due: async () => ({ due: [{ line: { name: 'IR 15' }, headsign: 'Luzern', quayLabel: label, etaS: 120 }] }),
+        due: async () => ({
+          due: [
+            {
+              line: { name: 'IR 15' },
+              headsign: 'Luzern',
+              quayLabel: label,
+              etaS: 120,
+            },
+          ],
+        }),
       });
-      await SV.checkRoute({ uic: '8507000', line: 'IR 15', to: 'Luzern', time: `2026-12-10T10:0${idx++}:00Z` });
+      await SV.checkRoute({
+        uic: '8507000',
+        line: 'IR 15',
+        to: 'Luzern',
+        time: `2026-12-10T10:0${idx++}:00Z`,
+      });
       const live = SV.routeLive();
       check(
         !!live && live.found && live.edge === want && live.exact === (want != null),

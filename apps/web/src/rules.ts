@@ -3,10 +3,12 @@
 import { pageBase } from './util.ts';
 
 declare const __RULES__: string;
+// (the types of the tests know no browser)
+declare const WebAssembly: { instantiate(file: ArrayBuffer): Promise<{ instance: { exports: unknown } }> };
 /** The questions of each crate are in engine/rust/crates/rules/src/<crate>.rs. */
 export type Rules = <T>(crate: string, question: object) => T;
 interface Door {
-  memory: WebAssembly.Memory;
+  memory: { readonly buffer: ArrayBuffer };
   room(length: number): number;
   ask(): number;
   len(): number;
@@ -29,7 +31,7 @@ async function open(): Promise<Rules> {
   const r = await fetch(new URL(__RULES__, pageBase()));
   if (!r.ok) throw new Error(`the rules: HTTP ${r.status}`);
   const { instance } = await WebAssembly.instantiate(await r.arrayBuffer()),
-    door = instance.exports as unknown as Door,
+    door = instance.exports as Door,
     write = new TextEncoder(),
     read = new TextDecoder();
   return <T>(crate: string, question: object): T => {

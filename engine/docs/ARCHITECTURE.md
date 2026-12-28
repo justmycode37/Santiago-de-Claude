@@ -37,6 +37,7 @@ in the design is Bern-specific: the walking area is a bounding box option.
 | Path | What |
 |---|---|
 | `rust/crates/core` | Shared data model. **The contract between crates.** Read it first. |
+| `rust/crates/text` | Text without accents, case and punctuation. Without dependencies, so that the AR camera's matching stays small in every app |
 | `rust/crates/gtfs` | GTFS + atlas → `Timetable` |
 | `rust/crates/raptor` | Journey search, departures, vehicles on a `Timetable` |
 | `rust/crates/osm` | OSM PBF → `WalkGraph` + `OsmExtract` |
