@@ -1123,7 +1123,7 @@ final class MapHost: NSObject {
     /// these, and while the lines are drawn they are put aside, which changes nothing in the tiles)
     private func hideFlat() {
         for p in shapes { p.isHidden = !showsFlat }
-        flowing.isHidden = !showsFlat
+        flowing?.isHidden = !showsFlat
         guard let style else { return }
         func isShown(_ l: MLNStyleLayer) -> Bool { showsFlat || showsFlatNames && l is MLNSymbolStyleLayer }
         if namesAside == showsFlatNames {
@@ -1583,15 +1583,21 @@ final class MapHost: NSObject {
     }
 
     /// The journey's lines, which the map draws by itself; in the world in 3D that does.
-    private(set) lazy var flowing: FlatLines = {
+    /// Made with the first journey.
+    private(set) var flowing: FlatLines?
+    private func makeFlowing() -> FlatLines {
+        if let flowing { return flowing }
         let f = FlatLines()
+        f.isHidden = !showsFlat
         f.broke = { [weak self] in self?.flowingBroke() }
+        f.came = { [weak self] in self?.flowingCame() }
+        flowing = f
         return f
-    }()
+    }
     private func drawFlowing() {
         let all = shapes.filter(\.shape.flows)
         lead = all.lazy.compactMap(\.shape.passed?.lead).first
-        guard !all.isEmpty || !flowing.lines.isEmpty else { return }
+        guard let flowing else { return }
         flowing.isHidden = !showsFlat
         flowing.lines = all.compactMap { LinePart.Line(flat: $0.shape, theme) }
     }
@@ -1600,22 +1606,26 @@ final class MapHost: NSObject {
         if let style, let l = style.layer(withIdentifier: FlatLines.identifier) { style.removeLayer(l) }
         for p in shapes where p.shape.flows { enter(p) }
     }
+    /// It does it itself from now on: until this frame MapLibre's lines stood.
+    private func flowingCame() { for p in shapes where p.shape.flows { p.leave(style) } }
     /// What draws a shape, the lowest of it.
     private func lowest(_ p: PlacedShape, in s: MLNStyle) -> MLNStyleLayer? {
-        p.layers.first ?? (p.shape.flows && !flowing.isBroken ? s.layer(withIdentifier: FlatLines.identifier) : nil)
+        p.layers.first ?? (p.shape.flows && flowing?.isBroken == false ? s.layer(withIdentifier: FlatLines.identifier) : nil)
     }
 
     /// Whom the journey's lines go with, and where that was when they were last drawn for it.
     private(set) var lead: JourneyLead?
     private var drawnAt: JourneyLead.Progress?
+    /// Points it goes on before they are drawn again: half of what the dot covers to each side of the line's end. (The map drew itself for each step of the screen's, for as long as a ride takes.)
+    static var goesOn = 5.0
     /// They have gone on, or their dot has.
     func linesMoved() { if lead != nil, !model.isAsleep { startGliding() } }
     private func linesGo(_ now: CFTimeInterval, isLast: Bool) {
         // (a map that moves draws them in each frame)
         guard let at = lead?.at(now), !isMoving else { return }
-        if !isLast, let was = drawnAt, was.step == at.step, abs(was.km - at.km) * 1000 < 0.5 / Double(view.traitCollection.displayScale) * frame.metresPerPoint { return }
+        if !isLast, let was = drawnAt, was.step == at.step, abs(was.km - at.km) * 1000 < Self.goesOn * frame.metresPerPoint { return }
         drawnAt = at
-        if showsFlat { flowing.layer?.setNeedsDisplay() }
+        if showsFlat { flowing?.layer?.setNeedsDisplay() }
         world?.linesMoved()
     }
     /// How high the traveller's dot is.
@@ -1628,11 +1638,12 @@ final class MapHost: NSObject {
         guard let style, p.layers.isEmpty, let k = shapes.firstIndex(where: { $0 === p }) else { return }
         let next = shapes[(k + 1)...].lazy.filter { $0.shape.aboveLabels == p.shape.aboveLabels }.compactMap { self.lowest($0, in: style) }.first
             ?? (p.shape.aboveLabels ? nil : style.layer(withIdentifier: MapStyle.shapes))
-        if p.shape.flows, !flowing.isBroken {
-            guard style.layer(withIdentifier: FlatLines.identifier) == nil else { return }
-            let l = flowing.make()
-            if let next { style.insertLayer(l, below: next) } else { style.addLayer(l) }
-            return
+        if p.shape.flows, case let flowing = makeFlowing(), !flowing.isBroken {
+            if style.layer(withIdentifier: FlatLines.identifier) == nil {
+                let l = flowing.make()
+                if let next { style.insertLayer(l, below: next) } else { style.addLayer(l) }
+            }
+            if flowing.isThere { return }
         }
         p.isHidden = !showsFlat
         p.enter(style, theme: theme) { l in if let next { style.insertLayer(l, below: next) } else { style.addLayer(l) } }
