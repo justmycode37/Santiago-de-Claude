@@ -56,6 +56,8 @@ What keeps the server's other work and the home network safe:
   in front writes. A question without it comes from this machine and is not counted: nothing else may lead to the port.
 - **More than about 300 questions in the same instant** (measured from outside, all askers together, while the server ran
   in WSL): Tailscale answers some with 502 before they reach the engine. The apps then answer by themselves.
+- **Many new connections at once** wait at Tailscale's entrance too: of 200 from one computer, 60 at a time, a quarter did
+  not get through within 15 seconds, the same on both machines (28 Dec 2026). An app needs one or two and keeps them.
 
 Live-data keys allow 2 requests a minute (SIRI-ET) and 5 (GTFS-RT); a running engine makes one and two. So only the
 server has the keys, not the building machine.
