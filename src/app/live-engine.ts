@@ -91,7 +91,7 @@ export async function livePoll() {
   polling++;
   try {
     await Promise.all(todo.map(async ({ s, leg, n }) => {
-      const k = s.live[n], trip = (k.busy = true, await KANTE.trip(leg.tripId, leg.serviceDate).catch(() => null));
+      const k = s.live[n], trip = (k.busy = true, await KANTE.trip(leg.tripId, leg.serviceDate).then((t) => (KANTE.timetableOnly?.() ? null : t), () => null)); // (the delay known last says more than the timetable)
       k.busy = false;
       if (id !== journey.req || s.live[n] !== k) return; // (or they are on another vehicle by now: `rideOn`)
       trip ? (Object.assign(k, { trip, at: nowMs(), fails: 0 }), KanteJourney.applyTrip(s, n, trip)) : k.fails++;
@@ -125,6 +125,7 @@ function showLive(before: string) {
 export function liveStale(now: number): string | null {
   const offline = navigator.onLine === false;
   if (!journey.conn || !tripLive(now) || tracking.track?.arrived || (!offline && polling)) return null;
+  if (KANTE?.timetableOnly?.()) return offline ? 'Offline · check times at the stop' : 'Live times unavailable';
   const at = Math.max(0, ...rides().flatMap((s) => s.live.filter((k, n) => k.trip && isLiveTrip(k.trip) && arrOf(s) > knownAt(s, n, now)).map((k) => k.at)));
   return at && (offline || now - at >= 75000) ? (offline ? 'Offline · check times at the stop' : 'Live times unavailable') : null;
 }

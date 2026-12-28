@@ -1,6 +1,6 @@
 //! Journey planning, walk leg geometry, and journey leeway (other ways & change stops).
 
-use crate::moment::Moment;
+use crate::moment::{Instant, Moment};
 use crate::state::{level_f, App, Endpoint, Reach, ACCESS_BUFFER_S};
 use crate::{pb, wire};
 use kante_core::{time::{self, Date, Secs}, *};
@@ -10,11 +10,12 @@ use kante_walk::StepKind;
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 use std::sync::{atomic::AtomicBool, Arc, OnceLock};
-use std::time::Instant;
 
 const LONG_WALK_SAVES: Secs = 30 * 60;
 const FARTHEST_REACH: Secs = 90 * 60;
 const LONGEST_WALK_M: f32 = 20_000.0;
+/// See `Ground`: nobody gets to read this.
+const SHORT: &str = "not all of the data is loaded yet";
 const NO_STOP: &str = "no public transport stop within walking distance of the destination";
 const TIGHT_S: i64 = 90;
 const NEAR_WALK_S: i64 = 300;
@@ -160,7 +161,7 @@ impl App {
     fn stop_end(&self, s: StopIdx) -> WalkEnd {
         let stop = &self.tt.stops[s as usize];
         let railish = Mode::Rail.bit() | Mode::Metro.bit() | Mode::RackRail.bit() | Mode::Funicular.bit();
-        let snap = self.link(s).map(|l| l.snap());
+        let snap = self.snap(s);
         let end = match self.walk.as_ref() {
             Some(w) => End::stop(w, self.doors.as_ref(), stop.pos, snap, stop.modes & railish != 0),
             None => End::exact(stop.pos, snap),
@@ -201,6 +202,11 @@ impl App {
         if a.stop.is_some() && a.stop == b.stop {
             (leg.geometry, leg.levels) = (wire::path_ll(&[a.pos, a.pos]), vec![pb::Floor { level: None }; 2]);
             return wire::WalkOut { walk: leg, unsure_end, drawn_s };
+        }
+        if self.ground.is_some() && a.pos.dist_m(&b.pos) < 5000.0 {
+            let mut way = BBox::around(a.pos, 50.0);
+            for p in [BBox::around(b.pos, 50.0).min, BBox::around(b.pos, 50.0).max] { way.extend(&p); }
+            self.ahead(way);
         }
         match self.walk.as_ref().and_then(|w| ends::walk_within(w, &a.end, &b.end, profile, limit)) {
             Some(w) => {
@@ -546,6 +552,8 @@ impl App {
     }
 
     fn range(&self, base: &Query, from: Secs, total: Secs, chunks: i32) -> Vec<Journey> {
+        // A search is quicker whole than in pieces one after the other.
+        let chunks = chunks.min(rayon::current_num_threads() as i32);
         let chunks = (chunks / (base.via.len().min(kante_raptor::MAX_VIA) as i32 + 1)).max(1);
         let step = total / chunks;
         let all: Vec<Journey> = (0..chunks).into_par_iter().flat_map_iter(|k| {
@@ -593,6 +601,18 @@ impl App {
             }
         }
         first
+    }
+
+    /// Works out ahead of the question what a trip from or to the places in it begins with.
+    pub fn prepare(&self, req: &pb::PlanRequest, time: Option<Moment>) {
+        let (opt, at) = (wire::options(req.options.as_ref()), time.unwrap_or_else(Moment::now));
+        let (profile, reach) = (WalkProfile { at: Some(at.walk_time()), ..profile_from(&opt) }, longest_walk(&opt));
+        let far = far_reach(req.arrive_by, &profile, reach, reach);
+        let from = match &req.start { Some(pb::plan_request::Start::From(f)) => Some(f), _ => None };
+        for (place, to_here) in [(from, false), (req.to.as_ref(), true)] {
+            if let Some(Ok(ep)) = place.map(|p| self.resolve(&p.clone().into())) { self.reach_and_beyond(&ep, &profile, reach, far, to_here); }
+        }
+        self.router.prepare(at.service_time().0);
     }
 
     fn reach_and_beyond(&self, ep: &Endpoint, profile: &WalkProfile, reach: Secs, far: Secs, to_here: bool) -> (Arc<Reach>, Vec<(StopIdx, Secs)>) {
@@ -666,6 +686,7 @@ impl App {
             let mk = |e: &End| WalkEnd { name: ep.place.name.clone(), pos: ep.pos, stop: None, end: e.clone() };
             ViaEnd { to: mk(&to.end), from: mk(&on.end), station: ep.station, stay: i64::from(v.stay_s) }
         }).collect();
+        if self.short() { return Err(SHORT.into()); }
         let places_near = |j: usize| {
             via_ep[j].station.is_none()
                 && via_ep[j + 1].station.is_none()
@@ -688,6 +709,7 @@ impl App {
                 || via_ends.last().and_then(|v| self.walk_between(&v.from, &to_end, &profile, far)),
             )
         };
+        if self.short() { return Err(SHORT.into()); }
         if egress.stops.is_empty() && far_egress.is_empty() && last_walk.is_none() { return Err(NO_STOP.into()); }
         let n_via = via_ep.len();
         let via: Vec<kante_raptor::Via> = via_ep.iter().zip(&via_reach).zip(&req.via).enumerate().map(|(j, ((ep, ((to, _), (on, _))), v))| kante_raptor::Via {
@@ -718,7 +740,7 @@ impl App {
             let bounds = |egress: &[_], via: &[_]| self.router.ride_bounds(self.footpaths_for(&profile), egress, via);
             rayon::join(|| bounds(&egress.stops, &via), || bounds(&egress_wide, &via_wide))
         });
-        let rides = |wide: bool| rides.as_ref().map(|(near, far)| if wide { far } else { near });
+        let rides = |wide: bool| rides.as_ref().map(|(near, far)| if wide { &**far } else { &**near });
         let mut query = Query {
             date: 0, from: 0, window: 0, max_arr: None, access: &[], access_late: &[], egress: &egress.stops, onboard: None,
             footpaths: self.footpaths_for(&profile), walk_speed: profile.speed_mps, transfer_margin: margin,
@@ -727,7 +749,7 @@ impl App {
         };
 
         if let Some(ob) = onboard {
-            let (trip, tdate) = crate::grpc::onboard_of(self, ob).map_err(|s| s.message().to_string())?;
+            let (trip, tdate) = crate::answers::onboard_of(self, ob).map_err(|s| s.message)?;
             let (t, stops) = (time.unwrap_or(now).unix(), self.trip_stops(trip));
             let next = match ob.next_seq.map(|s| s.min(u16::MAX as u32) as usize) {
                 Some(s) if (1..stops.len()).contains(&s) => s,
@@ -917,8 +939,8 @@ impl App {
     }
 }
 
-pub(crate) fn longest_walk(o: &wire::PlanOptions) -> Secs { (o.max_walk_min.clamp(1.0, 90.0) * 60.0) as Secs }
-pub(crate) fn far_reach(arrive_by: bool, profile: &WalkProfile, reach: Secs, longest_walk: Secs) -> Secs {
+pub fn longest_walk(o: &wire::PlanOptions) -> Secs { (o.max_walk_min.clamp(1.0, 90.0) * 60.0) as Secs }
+pub fn far_reach(arrive_by: bool, profile: &WalkProfile, reach: Secs, longest_walk: Secs) -> Secs {
     if arrive_by || profile.wheelchair || profile.is_step_free() || reach > longest_walk { reach } else { (2 * reach).min(FARTHEST_REACH) }
 }
 fn walkable(a: &LatLon, b: &LatLon) -> Result<(), String> {

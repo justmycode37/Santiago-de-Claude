@@ -63,6 +63,11 @@ build_release() {
   border_maps "$rel/kante"
   wikidata "$rel"
   "$rel/kante" build --data "$rel/data"
+  # What a browser needs to answer by itself (kante/client/README.md), served at /client/: 0.8 GB more for each release.
+  if [[ ${KANTE_CLIENT:-0} == 1 ]]; then
+    "$rel/kante" client --data "$rel/data" --out "$rel/data/client" \
+      || { log "warning: no files for the engine in the browser"; rm -rf "$rel/data/client"; }
+  fi
 }
 occupancy() {
   [[ -s $ROOT/occupancy/occupancy.zip ]] && return 0
