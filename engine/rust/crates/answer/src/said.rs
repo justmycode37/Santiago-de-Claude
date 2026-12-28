@@ -311,11 +311,38 @@ fn as_run(h: &pb::HeldRide, trip: &pb::Trip, before: &mut u32) -> pb::RideLeg {
     ride
 }
 
-/// What a journey one holds says now that its trips run as in `trips`. None: it is no journey. Where nothing was said of it yet, no stay is known.
+/// What was known of a journey nothing was said of yet, because an app has put it together: a delay is in the times it holds already. No stay is known.
+pub fn unsaid(j: &pb::HeldJourney, trips: &[pb::Trip]) -> pb::JourneySaid {
+    use pb::held_leg::Kind as Held;
+    let stop = |h: &pb::HeldRide, seq: u32, at: Option<u32>| {
+        let trip = trips.iter().find(|t| t.trip_id == h.trip_id && t.service_date == h.service_date);
+        let call = trip.and_then(|t| t.calls.iter().find(|c| c.seq == seq));
+        let aimed = call.and_then(|c| if seq == h.from_seq { c.aimed_dep.or(c.dep) } else { c.aimed_arr.or(c.arr) });
+        let by = at.zip(aimed).map_or(0, |(at, aimed)| i64::from(at) - i64::from(aimed));
+        Some(pb::SaidStop { late_min: (by != 0).then(|| (by as f64 / 60.0).round() as i32), ..Default::default() })
+    };
+    let ride = |(i, l): (usize, &pb::HeldLeg)| match &l.kind {
+        Some(Held::Ride(h)) => Some(pb::SaidRide {
+            first_leg: i as u32,
+            last_leg: i as u32,
+            cancelled: h.cancelled,
+            board: stop(h, h.from_seq, h.last_dep.or(h.dep)),
+            alight: stop(h, h.to_seq, h.last_arr.or(h.arr)),
+        }),
+        _ => None,
+    };
+    let leave = match j.legs.first().and_then(|l| l.kind.as_ref()) {
+        Some(Held::Walk(w)) => w.dep,
+        Some(Held::Ride(h)) => h.dep.or(h.arr).unwrap_or(0),
+        None => 0,
+    };
+    pb::JourneySaid { leave, rides: j.legs.iter().enumerate().filter_map(ride).collect(), ..Default::default() }
+}
+
+/// What a journey one holds says now that its trips run as in `trips`. None: it is no journey, or not known what it said (`unsaid`).
 pub fn held(j: &pb::HeldJourney, trips: &[pb::Trip]) -> Option<pb::JourneySaid> {
     use pb::held_leg::Kind as Held;
-    let none = pb::JourneySaid::default();
-    let was = j.said.as_ref().unwrap_or(&none);
+    let was = j.said.as_ref()?;
     let mut rides: Vec<Option<(pb::RideLeg, &pb::HeldRide)>> = Vec::with_capacity(j.legs.len());
     let mut before = 0;
     for (i, l) in j.legs.iter().enumerate() {
@@ -371,7 +398,7 @@ pub fn held(j: &pb::HeldJourney, trips: &[pb::Trip]) -> Option<pb::JourneySaid> 
     }
     let dep = match legs.first()?.kind.as_ref()? {
         Kind::Walk(w) => w.dep,
-        Kind::Ride(r) if r.onboard && was.leave > 0 => was.leave,
+        Kind::Ride(r) if r.onboard => was.leave,
         Kind::Ride(r) => r.from.as_ref()?.dep?,
     };
     let arr = match legs.last()?.kind.as_ref()? {
@@ -597,20 +624,44 @@ mod tests {
         held_ride(&mut j, 2).cancelled = false;
         let mut skips = trip("b", b, Some(0));
         (skips.calls[1].skipped, skips.calls[0].planned_label) = (true, Some("9".into()));
-        let s = held(&j, std::slice::from_ref(&skips)).unwrap();
+        let s = held(&j, &[skips]).unwrap();
         let (board, alight) = (s.rides[1].board.clone().unwrap(), s.rides[1].alight.clone().unwrap());
         assert!(!s.rides[1].cancelled && alight.left_out && board.moved_from.as_deref() == Some("9"));
         j.said = Some(s.clone());
         assert_eq!(held(&j, &[]).unwrap().rides[1], s.rides[1]);
-        // A trip put together in the app has nothing said yet: the same is said of it, by the timetable where there is no news.
+        // Without what it said nothing can be said: the stays are not known.
         j.said = None;
-        let now = held(&j, &[skips]).unwrap();
-        assert_eq!((now.leave, now.arrive, &now.rides[1], &now.changes), (s.leave, s.arrive, &s.rides[1], &s.changes));
-        assert!(held(&j, &[]).is_some_and(|s| s.leave > 0 && s.rides.len() == 2 && s.changes.len() == 1));
-        held_ride(&mut j, 0).onboard = true;
-        assert!(held(&j, &[]).unwrap().leave > 0);
-        j.legs.clear();
         assert_eq!(held(&j, &[]), None);
+    }
+
+    #[test]
+    fn a_trip_an_app_has_put_together_says_the_same() {
+        let (a, b) = ((T, T + 600), (T + 1200, T + 1800));
+        let walk = || foot(pb::WalkKind::Transfer, T + 900, 120);
+        let trips = |late| [trip("a", a, late), trip("b", b, None)];
+        // The first was 5 min late as it was put together: it holds the times, and no word.
+        let legs = [ride_of(&trip("a", a, Some(300))), walk(), ride_of(&trip("b", b, None))];
+        let mut j = holding(&legs, &[]);
+        let s = j.said.take().unwrap();
+        let ask = |j: &mut pb::HeldJourney, now: &[pb::Trip]| {
+            if j.said.is_none() {
+                j.said = Some(unsaid(j, now));
+            }
+            held(j, now)
+        };
+        assert_eq!((s.late_min, s.changes[0].spare_s), (Some(5), Some(180)));
+        assert_eq!(ask(&mut j.clone(), &trips(Some(300))).as_ref(), Some(&s), "still as late");
+        // Only the timetable is left, now and when it is asked for again; then nobody knows the trip.
+        j.said = ask(&mut j, &trips(None));
+        assert_eq!((j.said.as_ref(), held(&j, &trips(None)).as_ref()), (Some(&s), Some(&s)));
+        assert_eq!(held(&j, &[]).as_ref(), Some(&s));
+        assert_eq!(held(&j, &trips(Some(0))).unwrap().late_min, None, "on time again");
+        // On board, without a departure any more.
+        j.said = None;
+        let h = held_ride(&mut j, 0);
+        (h.onboard, h.dep) = (true, None);
+        assert_eq!(ask(&mut j, &trips(Some(300))).unwrap().leave, T + 900);
+        assert_eq!(ask(&mut pb::HeldJourney::default(), &[]), None);
     }
 
     #[test]

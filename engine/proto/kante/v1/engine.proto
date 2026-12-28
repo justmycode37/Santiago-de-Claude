@@ -316,7 +316,7 @@ message Trip {
   Position position = 15;
   bool extra = 16;
 }
-// Journeys got from Plan and still open or saved, with the live times of now (feature "refresh"): every trip in them once, as GetTrip answers it, and what
+// Journeys got from Plan, or put together in an app from such ones, and still open or saved, with the live times of now (feature "refresh"): every trip in them once, as GetTrip answers it, and what
 // each journey says by them. Says nothing of the traveller: no place, no way, no walk the phone has measured.
 message RefreshRequest {
   repeated HeldJourney journeys = 1;
@@ -326,7 +326,7 @@ message HeldJourney {
   // As they came with the journey. Of a vehicle one takes in place of the one planned: its trip and stops, but dep and arr are still those planned.
   repeated HeldLeg legs = 1;
   // The last the app has, from Plan, then from each answer. The stays asked for are in it, and what is known of a ride there is no news of.
-  // Not set: a journey the app has put together itself, nothing is said of it yet, nor how long one wants to stay anywhere.
+  // Not set: a journey the app has put together itself. Nothing is said of it yet, a delay known is in its times, and how long one wants to stay anywhere is not known.
   JourneySaid said = 2;
 }
 message HeldLeg {

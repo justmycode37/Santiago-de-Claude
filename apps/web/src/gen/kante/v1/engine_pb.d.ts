@@ -1029,7 +1029,7 @@ export declare type Trip = Message<"kante.v1.Trip"> & {
 export declare const TripSchema: GenMessage<Trip>;
 
 /**
- * Journeys got from Plan and still open or saved, with the live times of now (feature "refresh"): every trip in them once, as GetTrip answers it, and what
+ * Journeys got from Plan, or put together in an app from such ones, and still open or saved, with the live times of now (feature "refresh"): every trip in them once, as GetTrip answers it, and what
  * each journey says by them. Says nothing of the traveller: no place, no way, no walk the phone has measured.
  *
  * @generated from message kante.v1.RefreshRequest
@@ -1065,7 +1065,7 @@ export declare type HeldJourney = Message<"kante.v1.HeldJourney"> & {
 
   /**
    * The last the app has, from Plan, then from each answer. The stays asked for are in it, and what is known of a ride there is no news of.
-   * Not set: a journey the app has put together itself, nothing is said of it yet, nor how long one wants to stay anywhere.
+   * Not set: a journey the app has put together itself. Nothing is said of it yet, a delay known is in its times, and how long one wants to stay anywhere is not known.
    *
    * @generated from field: kante.v1.JourneySaid said = 2;
    */
