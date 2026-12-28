@@ -333,6 +333,33 @@ struct MapHostTests {
         #expect(world != nil && s.host.world === world, "somebody has looked at it")
     }
 
+    /// A followed trip keeps the app going in the pocket, and iOS ends the biggest of such apps first: after a while all of 3D goes, or at once where memory is short, and is there again on the way back.
+    @Test(arguments: [true, false]) func aFollowedTripInThePocketKeepsNo3D(isShort: Bool) async {
+        var made = 0
+        let s = Start("pocket-\(isShort)", dozes: .seconds(60)) { made += 1; return World("p\(made)") }, follower = NSObject()
+        s.model.isAway = false
+        #expect(await until { s.host.world != nil })
+        // Nobody is followed: iOS stops the app, and it is to be as it was.
+        s.host.keeps3D = 0.05
+        s.host.wentBehind()
+        try? await Task.sleep(for: .milliseconds(300))
+        #expect(s.host.world != nil && made == 1)
+        s.host.cameBack()
+        s.model.takeCamera(follower) {}
+        // A short look at something else.
+        s.host.keeps3D = 60
+        let first = s.host.world as? World
+        s.host.wentBehind()
+        s.host.cameBack()
+        #expect(s.host.world === first && made == 1)
+        if isShort { s.host.wentBehind(); s.host.shortOfMemory() } else { s.host.keeps3D = 0.05; s.host.wentBehind() }
+        #expect(await until { s.host.world == nil })
+        #expect(first?.sleeps.last == true && s.host.showsFlat && s.model.in3D, "what it was fetching ends, and the flat map is seen until the next one is there")
+        s.host.cameBack()
+        #expect(s.host.world != nil && made == 2)
+        withExtendedLifetime(follower) {}
+    }
+
     /// The real one, over a map that is open, with the phone in the pocket: whoever wants one, the map, the vehicles, the names or a part of the world, no frame is asked for.
     @Test func theWorldAsksForNoFrameInTheBackground() async throws {
         guard let device = MTLCreateSystemDefaultDevice() else { return }

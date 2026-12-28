@@ -1092,6 +1092,8 @@ final class MapHost: NSObject {
 
     @objc func shortOfMemory() {
         spare = []
+        // (in the background, kept going by a followed trip, the app is the first that iOS ends)
+        if model.isBehind, !model.isAway, world != nil { leaves3D(); return }
         guard isReady, model.isAway else { return }
         wasShort = true
         if !model.wasLookedAt { letGo() }
@@ -1115,9 +1117,30 @@ final class MapHost: NSObject {
             hideOrShow()
             world?.asleep(true)
         }
+        if !model.isAway, model.isFollowing, world != nil {
+            let wait = keeps3D, began = CACurrentMediaTime()
+            leaving?.cancel()
+            leaving = Task { [weak self] in
+                guard (try? await Task.sleep(for: .seconds(wait))) != nil, let self, !isClosed, model.isBehind else { return }
+                // (iOS had stopped the app meanwhile, and lets it go on because somebody opens it: they are to see the map as it was)
+                if CACurrentMediaTime() - began < wait + 5 { leaves3D() }
+            }
+        }
         tellAhead()
     }
+    /// A followed trip keeps the app going in the background, for an hour maybe, and iOS ends the biggest of such apps first. What was last in the picture stays there for a short look at something
+    /// else; after so many seconds all of 3D goes, and is made anew on the way back: until it is there the map is the flat one, tilted as before.
+    var keeps3D = 20.0
+    private var leaving: Task<Void, Never>?
+    private func leaves3D() {
+        leaving?.cancel()
+        leaving = nil
+        world?.asleep(true)
+        world = nil
+    }
     @objc func cameBack() {
+        leaving?.cancel()
+        leaving = nil
         let was = model.isBehind
         (model.isBehind, isInFront) = (false, true)
         hideOrShow()
@@ -1129,7 +1152,10 @@ final class MapHost: NSObject {
         if isReady, model.isAway {
             makeWorldAhead()
             if was, !sleeps { world?.behind(true); fallAsleep() }
-        } else if isReady, isActive() { model.looksAtMap() }
+        } else if isReady {
+            if hasStyle, steps == nil { makeWorld() }
+            if isActive() { model.looksAtMap() }
+        }
         tellAhead()
         if !model.isAsleep { picturesSeen() }
     }
@@ -1310,7 +1336,12 @@ final class MapHost: NSObject {
         a.coordinate = c
         let was = glides.removeValue(forKey: ObjectIdentifier(a)), now = CACurrentMediaTime()
         guard duration > 0, !model.isAsleep else { a.seenAt = c; return }
-        let now = CACurrentMediaTime()
+        if a.marker.band == .user, along?.steer != nil {
+            var g = was?.rolls ?? FixGlide(a.seenAt, at: now - duration)
+            g.note(c, at: now)
+            glides[ObjectIdentifier(a)] = Glide(marker: a, from: c, start: now, end: .infinity, rolls: g)
+            return
+        }
         glides[ObjectIdentifier(a)] = Glide(marker: a, from: a.seenAt, start: now, end: now + duration)
     }
 
@@ -1323,12 +1354,7 @@ final class MapHost: NSObject {
     }
 
     private func glided() {
-        if a.marker.band == .user, along?.steer != nil {
-            var g = was?.rolls ?? FixGlide(a.seenAt, at: now - duration)
-            g.note(c, at: now)
-            glides[ObjectIdentifier(a)] = Glide(marker: a, from: c, start: now, end: .infinity, rolls: g)
-            return
-        }
+        let now = CACurrentMediaTime()
         advance(now)
         if let project = projection() {
             // (also just after the map's last frame, while it does not yet count as at rest: they would stop on their way)
