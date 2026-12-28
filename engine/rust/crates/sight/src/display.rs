@@ -297,7 +297,7 @@ const ALONE: [&str; 4] = ["dienstfahrt", "extrafahrt", DEPOT[0], DEPOT[1]];
 const DEPOT: [&str; 2] = ["depot", "garage"];
 
 fn is_closed(texts: &[Seen], board: &Board) -> bool {
-    rows(texts.iter().filter(|t| t.score >= 0.7), 0.35).iter().any(|row| {
+    rows(texts.iter().filter(|t| t.score >= 0.7 && t.is_usable()), 0.35).iter().any(|row| {
         let all: Vec<String> = row.iter().flat_map(|t| words(&t.text)).collect();
         let text = all.join(" ");
         let (numbers, names): (Vec<_>, Vec<_>) = all.iter().map(String::as_str).partition(|w| is_route(w));
@@ -435,7 +435,12 @@ fn display_rows(texts: &[&Seen], is_line: &impl Fn(&str) -> bool) -> (Vec<Row>, 
         let named: Vec<_> = texts.iter().filter(|t| words(&t.text).iter().any(|w| !is_route(w))).collect();
         let is_close = named.windows(2).all(|t| gap(t[0], t[1]) < NEAR);
         let parts = texts.chunks(1).enumerate().map(|(i, part)| (part, near(i)));
-        for (part, (follows, goes_on)) in whole.map(|w| (w, (false, false))).into_iter().chain(parts) {
+        let outside: Vec<_> = every.iter().filter(|t| !texts.iter().any(|own| std::ptr::eq(*own, **t))).collect();
+        let around = (
+            outside.iter().any(|t| texts.iter().any(|own| goes_on(t, own))),
+            outside.iter().any(|t| texts.iter().any(|own| goes_on(own, t))),
+        );
+        for (part, (follows, goes_on)) in whole.map(|w| (w, around)).into_iter().chain(parts) {
             let all =
                 part.iter().flat_map(|t| words(&t.text)).filter(|w| !IGNORED.contains(&w.as_str()) && !is_route(w));
             let all: Vec<String> = all.collect();
@@ -476,6 +481,8 @@ struct Run {
     via: bool,
     is_close: bool,
     weight: f64,
+    /// The weight without regard to the words beside it.
+    whole: f64,
     score: f64,
 }
 
@@ -499,7 +506,8 @@ fn runs(rows: &[Row]) -> Vec<Run> {
                 let is_part = behind || before && !part.iter().any(|w| says_much(w));
                 let weight = row.weight * if is_part { PART } else { 1.0 };
                 let (side, words) = (side_read(part), part.join(" "));
-                let run = Run { text: text.clone(), side, words, group, via, is_close, weight, score };
+                let run =
+                    Run { text: text.clone(), side, words, group, via, is_close, weight, whole: row.weight, score };
                 match known.entry((text, group, via)) {
                     Entry::Occupied(at) => {
                         let old = &mut out[*at.get()];
@@ -544,28 +552,38 @@ struct Fit<'a> {
     destination: f64,
     number: Number,
     run: Option<&'a Run>,
+    /// What it counts for against another departure, and the text for that. (Words beside a name make it doubtful, but the other one no better.)
+    against: f64,
+    rival: Option<(&'a Run, Number)>,
 }
 
 impl<'a> Fit<'a> {
     /// `routes`: the numbers that go with the text of each group.
     fn new(shown: &'a Shown, runs: &'a [Run], all: &[&str], routes: &[Vec<&str>]) -> Self {
         let numbers: Vec<Number> = routes.iter().map(|r| number(&shown.line, r)).collect();
-        let mut best = Self { shown, destination: 0.0, number: number(&shown.line, all), run: None };
+        let none = number(&shown.line, all);
+        let mut best = Self { shown, destination: 0.0, number: none, run: None, against: none.adds(), rival: None };
         for run in runs {
             let number = numbers[run.group];
             let ways = shown.forms.iter().map(|f| (f, if run.via { ON_THE_WAY } else { 1.0 }));
             let vias = shown.vias.iter().filter(|_| run.via).map(|f| (f, VIA_FITS));
             for (form, share) in ways.chain(vias) {
-                let (a, b, weight) = (form.text.len() as f64, run.text.len() as f64, form.weight * run.weight * share);
+                let (a, b, share) = (form.text.len() as f64, run.text.len() as f64, form.weight * share);
+                let (weight, whole) = (run.weight * share, run.whole * share);
                 // (two texts are never more alike than they are long)
                 let needed = if best.run.is_some() { best.total() - number.adds() } else { 0.0 };
+                let against = if best.rival.is_some() { best.against - number.adds() } else { 0.0 };
+                let at_least = (needed / weight).min(against / whole).max(0.0);
                 let other_side = form.side != run.side && form.side.is_some() && run.side.is_some();
-                if other_side || a.min(b) / a.max(b) * weight <= needed {
+                if other_side || a.min(b) / a.max(b) <= at_least {
                     continue;
                 }
-                let fits = alike_above(&form.text, &run.text, Print::Lamps, (needed / weight).max(0.0)) * weight;
-                if fits > needed.max(0.0) {
-                    best = Self { shown, destination: fits, number, run: Some(run) };
+                let fits = alike_above(&form.text, &run.text, Print::Lamps, at_least);
+                if fits * weight > needed.max(0.0) {
+                    (best.destination, best.number, best.run) = (fits * weight, number, Some(run));
+                }
+                if fits * whole > against.max(0.0) {
+                    (best.against, best.rival) = (fits * whole + number.adds(), Some((run, number)));
                 }
             }
         }
@@ -579,9 +597,9 @@ impl<'a> Fit<'a> {
     }
     /// Where "Thun Markt" is read, it is "Thun, Markt" and not "Bern, Markt", though both have a "Markt".
     fn says_more(&self, other: &Self) -> bool {
-        let (Some(own), Some(its)) = (self.run, other.run) else { return false };
+        let (Some(own), Some((its, number))) = (self.run, other.rival) else { return false };
         let is_more = own.text.len() > its.text.len() && own.text.contains(&its.text);
-        self.destination >= 0.95 && self.number == other.number && own.group == its.group && own.is_close && is_more
+        self.destination >= 0.95 && self.number == number && own.group == its.group && own.is_close && is_more
     }
     fn sure(&self) -> f64 {
         self.destination * self.number.trust() * (0.6 + 0.4 * self.run.map_or(0.0, |r| r.score.clamp(0.0, 1.0)))
@@ -623,7 +641,8 @@ pub fn compare(seen: &Observation, board: &Board) -> Reading {
     fits.sort_by(|a, b| b.total().total_cmp(&a.total()).then(length(b).cmp(&length(a))));
     let Some(best) = fits.first() else { return Reading::new(Shows::Unlisted, 0.0) };
     let is_best = |f: &&Fit| same_display(f.shown, best.shown);
-    let margin = best.total() - fits.iter().find(|f| !is_best(f) && !best.says_more(f)).map_or(0.0, Fit::total);
+    let others = fits.iter().filter(|f| !is_best(f) && !best.says_more(f));
+    let margin = best.total() - others.map(|f| f.against).reduce(f64::max).unwrap_or(0.0);
 
     if best.is_enough() && margin >= CLEARLY {
         if alone && (best.number != Number::Same || best.destination < 0.85) {
@@ -667,7 +686,7 @@ fn fits_before(best: &Fit, runs: &[Run], board: &Board) -> bool {
     let stops = board.before.iter().filter(|s| !same_place(s, &best.shown.forms));
     let mut ways = stops.flatten().flat_map(|f| runs.iter().filter(|r| !r.via).map(move |r| (f, r)));
     ways.any(|(f, r)| {
-        let fits = alike(&f.text, &r.text, Print::Lamps) * f.weight * r.weight;
+        let fits = alike(&f.text, &r.text, Print::Lamps) * f.weight * r.whole;
         fits >= best.destination && best.destination < 1.0
     })
 }

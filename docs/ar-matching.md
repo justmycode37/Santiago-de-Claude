@@ -15,13 +15,12 @@ The same text and the same truth for all three. The iPhone's rules are a copy of
 | 162 photos of signs: the right stop | 106 | 118 | 118 |
 | ... a wrong stop | 0 | 0 | 0 |
 | ... of the 10 that show their bay or platform, read | 0 | 0 | 2 |
-| 903 pictures of trams in Bern: the right departure / a wrong one | 316 / 2 | 313 / 2 | 339 / 2 |
-| 836 more, kept apart and only looked at to check | 204 / 8 | 200 / 8 | 264 / 9 |
+| 903 pictures of trams in Bern: the right departure / a wrong one | 316 / 2 | 313 / 2 | 334 / 2 |
+| 836 more, kept apart and only looked at to check | 204 / 8 | 200 / 8 | 261 / 8 |
 
 What these pictures cannot show: they were all taken beside the stop, and the displays are all German. The rules for a missing position, for signs of other places and for
 other languages rest on written cases (`shared/ar-cases`) and on the same photos with the position taken away or moved 30 km: without one, 59 are named and none wrong.
-A wrong departure in Bern is nearly always a second vehicle in the same picture. The ninth is a "not the wanted one" about such a vehicle, which was not counted
-for the apps. The departures of these pictures have no stops on the way, so the rules for "via" rest on written cases too.
+A wrong departure in Bern is nearly always a second vehicle in the same picture. The departures of these pictures have no stops on the way, so the rules for "via" rest on written cases too.
 
 One picture takes well below 0.1 ms on a PC, a photo or a bus full of adverts up to 30 ms (`cargo run --release -p kante-sight --example speed`). The list of the whole
 country's stops takes about 50 ms once.
@@ -69,7 +68,7 @@ A name written over two rows ("Petit-Lancy-" above "Place"), names of two or thr
 read, as in all three apps. Of the 44 photos not named, most were read too badly.
 
 A display is only compared with what the app gave. A test shows the lines and destinations of every hundredth stop of the timetable, each in three ways (in one piece, cut into
-words, beside another line's display). With the departure on the board, 75 of 100 are named and none wrong. Without it, 37 different ones pass for another with nearly the same
+words, beside another line's display). With the departure on the board, 74 of 100 are named and none wrong. Without it, 37 different ones pass for another with nearly the same
 name ("Pont Chauderon" for "Chauderon"). So the apps must not say "get on" from an incomplete list.
 Two displays read as one never gave the number of one with the name of the other, but for lines without a number ("EXT", "R"): those cannot be told from a name.
 
