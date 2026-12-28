@@ -182,6 +182,7 @@ internal class EngineSides(
             // (the app has no live data, but can answer by the timetable)
             var isSpare = false
             var isOnlyServers = false
+            var isLate = false
             var failure: IOException? = null
             if (asksHere) askHere() else askServer()
             // (a search is not waited for as long as the server may take)
@@ -194,7 +195,7 @@ internal class EngineSides(
                             return event.here.answer
                         }
                         isAtWork = false
-                        if (event.here is Here.NoLive) isSpare = !isLiveOnly
+                        if (event.here is Here.NoLive) isSpare = true
                         if (event.here is Here.Servers) isOnlyServers = true
                         if (!isAsked) askServer()
                     }
@@ -209,15 +210,15 @@ internal class EngineSides(
                         return Answered(event.answer, false)
                     }
                     is Event.NotThere -> if (failure == null) failure = event.why
-                    // While the app could answer instead, the server is not waited for as long.
-                    Event.TooLate ->
-                        if (failure == null && !isOnlyServers && (isAtWork || isSpare || !asksHere)) {
-                            failure = KanteException(4, "The journey request timed out.")
-                        }
+                    Event.TooLate -> isLate = true
                 }
                 // (that the server says no is not the end while the app may still answer)
-                val why = failure
-                if (why == null || isAtWork) continue
+                if (isAtWork) continue
+                // While the app can answer instead, the server is not waited for as long.
+                val isInstead = !isOnlyServers && !isLiveOnly && (isSpare || !asksHere)
+                val why =
+                    failure
+                        ?: if (isLate && isInstead) KanteException(4, "The journey request timed out.") else continue
                 if ((why as? KanteException)?.refused == true) throw why
                 synchronized(this@EngineSides) { downAt = clockMs() }
                 scope.coroutineContext.cancelChildren()

@@ -464,6 +464,17 @@ class LocalEngineTest {
     }
 
     @Test
+    fun norIsItCutShortWhenTheAppWasAtWorkAllThatTimeForNothing() = runBlocking {
+        val w = world()
+        val sides = EngineSides(w.opened()) { w.t }
+        w.replies = mapOf("Reverse" to Answer.Servers)
+        w.workMs = 1_800
+        val server = Server()
+        server.ms = 2_500
+        assertEquals("server", server.answered(sides, "Reverse"))
+    }
+
+    @Test
     fun anAnswerThatCannotBeReadIsNone() = runBlocking {
         val w = world()
         val sides = EngineSides(w.opened()) { w.t }

@@ -72,9 +72,10 @@ internal class EngineReady(private val model: Planner, private val sides: Engine
         }
     }
 
-    /** (on a ride the surroundings are others every minute) */
+    /** (on a ride the surroundings are others every minute; while it sleeps it does not get ready for them) */
     private fun isNear(here: Fix) {
-        if ((here.speed ?: 0f) >= ON_FOOT_MPS || !sides.local.isReady || !model.ready) return
+        if ((here.speed ?: 0f) >= ON_FOOT_MPS || !model.ready) return
+        if (sides.local.state.value != LocalEngine.State.Open) return
         if (last?.let { metres(it, here.point) <= MOVED_M } == true) return
         last = here.point
         val from = PlaceRef.newBuilder().setPos(here.point)
