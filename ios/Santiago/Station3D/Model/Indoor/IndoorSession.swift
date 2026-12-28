@@ -23,6 +23,10 @@ actor IndoorSession {
     /// You are far from the station: your position is shown as the phone has it.
     private(set) var away = false
     private var fromKey: String?
+    /// A sign or they themselves have said where they are.
+    private var isTold = false
+    /// They were somewhere known when it began: at a platform, on a walk, or as they or a sign said. The air pressure tells only how far up or down one is from there.
+    private var isPlaced = false
     private var seenSigns: [String: Double] = [:]
     private var changed = false, tickedAt = 0.0, heardAt: Double?, movedAt: Double?
 
@@ -80,7 +84,7 @@ actor IndoorSession {
         seenSigns[key] = now
         let m = signs.match(text)
         if graph.levels.isEmpty { return m }
-        if !m.observations.isEmpty { SignLocator.apply(m, to: filter, t: now); live = true; changed = true }
+        if !m.observations.isEmpty { SignLocator.apply(m, to: filter, t: now); live = true; changed = true; isTold = true; isPlaced = true }
         return m
     }
 
@@ -88,17 +92,24 @@ actor IndoorSession {
     func here(level: Double, xy: Station3D.XY? = nil) {
         guard !graph.levels.isEmpty else { return }
         filter.prior(li: graph.index(ofLevel: level) ?? graph.floor(of: level), x: xy?.x, y: xy?.y, r: xy == nil ? 60 : 15)
-        live = true; changed = true
+        live = true; changed = true; isTold = true; isPlaced = true
     }
 
     /// A walk that starts at a platform: that is where you are, unless it is already sure that you are somewhere else.
     func start(of route: StationRouter.Route?) {
-        guard !away, let stop = route?.fromStop, let p = route?.points.first else { return }
-        let key = "\(stop.uic):\(stop.ref)", li = graph.floor(of: p.level)
-        if key == fromKey { return }
-        fromKey = key
-        if let e = filter.last, e.confident, e.li != li || hypot(e.x - p.x, e.y - p.y) > 80 { return }
-        filter.prior(li: li, x: p.x, y: p.y, r: 60)
+        guard let stop = route?.fromStop, let p = route?.points.first else { return }
+        begin("\(stop.uic):\(stop.ref)", level: p.level, x: p.x, y: p.y)
+    }
+    /// A walk that is followed, as far along it as they are when the station is first heard, or the platform they wait at; `key`: which of them.
+    func start(level: Double, at p: Station3D.XY, key: String) { begin(key, level: level, x: p.x, y: p.y, unless: isTold || isPlaced && filter.knowsHeight) }
+
+    /// - Parameter isSure: it may be sure already that they are somewhere else (by GPS alone it is of the street, wherever they are)
+    private func begin(_ key: String, level: Double, x: Double, y: Double, unless isSure: Bool = true) {
+        if away || graph.levels.isEmpty || key == fromKey { return }
+        (fromKey, isPlaced) = (key, true)
+        let li = graph.floor(of: level)
+        if isSure, let e = filter.last, e.confident, e.li != li || hypot(e.x - x, e.y - y) > 80 { return }
+        filter.prior(li: li, x: x, y: y, r: 60)
         changed = true
     }
 
@@ -120,6 +131,13 @@ actor IndoorSession {
         guard live, let e = filter.last else { return nil }
         return Fix(xy: .init(e.x, e.y), level: e.levelProb > 0.6 ? e.level : nil, sure: e.confident, levelProb: e.levelProb, levelProbs: e.levelProbs,
                    accuracy: max(3, e.sigma * (e.confident ? 1.5 : 2.5)), heading: motion.heading ?? gps?.course)
+    }
+    /// The level they are on by the phone's own sensors, surer than `p`. Only the air pressure tells one from another, and only from a level that was known: GPS alone takes everybody in a station for on the
+    /// street, and is surer of it with every fix.
+    func level(now: Double, over p: Double) -> Double? {
+        heard(now)
+        guard isPlaced, !away, filter.knowsHeight, let e = filter.last, e.levelProb > p else { return nil }
+        return e.level
     }
     /// It is asked anew: the view was opened again.
     func shownAgain() { changed = true }

@@ -23,7 +23,7 @@ import { LANGUAGE } from '../storage-names.ts';
     } catch (e) { return !(e instanceof SyntaxError); }
   })();
 
-  const webgl2 = (() => {
+  const probe = () => {
     try {
       const canvas = document.createElement('canvas');
       canvas.width = canvas.height = 1;
@@ -32,7 +32,10 @@ import { LANGUAGE } from '../storage-names.ts';
       gl?.getExtension('WEBGL_lose_context')?.loseContext();
       return !!gl;
     } catch (e) { return false; }
-  })();
+  };
+  // Making a context waits for the graphics process, some 80-150 ms in which nothing is painted.
+  // Probe only if start-up did not finish (a browser without WebGL 2 fails to start and gets 'no-webgl').
+  let webgl2 = true;
 
   const show = (failure: Failure) => {
     shown = failure;
@@ -66,8 +69,10 @@ import { LANGUAGE } from '../storage-names.ts';
     try { (button ?? title).focus(); } catch (e) {}
   };
 
+  const begun = () => root.hasAttribute('data-started') || root.hasAttribute('data-starting');
   const react = (event: StartEvent) => {
-    const f = failureFor({ modern, webgl2, started: root.hasAttribute('data-started'), recovering: root.hasAttribute('data-recovering'), shown }, event);
+    if (event !== 'load' && !begun()) webgl2 = probe();
+    const f = failureFor({ modern, webgl2, started: begun(), recovering: root.hasAttribute('data-recovering'), shown }, event);
     if (f) show(f);
   };
 

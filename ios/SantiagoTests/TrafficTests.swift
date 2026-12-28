@@ -177,6 +177,34 @@ import Testing
         if let folder = ProcessInfo.processInfo.environment["WORLD_PICTURES"] { p.write("\(folder)/traffic-\(isDark).png") }
     }
 
+    /// Round a station that is looked into everything steps back, but not the train at the platform one looks at.
+    @MainActor @Test(arguments: [false, true]) func onTheLevelThatIsOpenItIsClear(isDark: Bool) async throws {
+        let part = TrafficPart(), traffic = Traffic()
+        let made = await WorldPicture(feed: TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "no-world"))) { $0.add(GridPart(Self.bern, height: 540)); $0.add(part) }
+        let p = try #require(made), camera = p.camera(Self.bern.latitude, Self.bern.longitude, 18, 60), d = MTLTextureDescriptor()
+        #expect(p.renderer.troubles == [])
+        p.renderer.context.look = isDark ? .dark : .light
+        part.blend = { 1 }
+        (d.textureType, d.pixelFormat, d.width, d.height, d.usage) = (.type2DArray, .r8Unorm, 1, 1, .shaderRead)
+        let mask = try #require(MTLCreateSystemDefaultDevice()?.makeTexture(descriptor: d))
+        func side(_ dim: Double?, _ flags: UInt32) async throws -> SIMD3<Double> {
+            p.renderer.context.cut = dim.map { WorldCut(frame: LocalFrame(Self.bern), low: SIMD2(900, 900), size: SIMD2(1, 1), mask: mask, was: 0, now: 0, share: 1, tops: (nil, nil), dim: $0) }
+            traffic.begin(round: Self.bern)
+            traffic.add(Self.train(4, east: -51.8, north: 12, sea: 540, flags: flags))
+            part.drive(traffic)
+            for _ in 0..<3 { await p.draw(camera) }
+            let f = try #require(p.renderer.frame)
+            return p.colour(try #require(f.point(f.metres(LocalFrame(Self.bern).place(SIMD2(-20, 10.4)), height: 541))))
+        }
+        let ever = try await side(nil, 0), pale = try await side(LevelPart.dim, 0), clear = try await side(LevelPart.dim, Traffic.Coach.clear)
+        #expect(simd_distance(clear, ever) < 0.02 && Self.saturation(pale) < 0.7 * Self.saturation(ever), "\(ever) \(pale) \(clear)")
+        // (what one shape is while it takes another's place is kept beside it)
+        var c = Traffic.Coach(flags: Traffic.Coach.clear | Traffic.Coach.tail | 7 << 16)
+        for mix: UInt32 in [0, 255, 128] { c.mix = mix; #expect(abs(Int(c.mix) - Int(mix)) < 3 && c.model == 6 && c.flags & 0x1ff == Traffic.Coach.clear | Traffic.Coach.tail) }
+        c.mix = 255
+        #expect(c.mix == 255)
+    }
+
     /// The shade under a train lies on its tracks, on a map that lies nearly flat too: what is above a train in a tunnel or under a bridge has none of it.
     @MainActor @Test func aShadeStaysUnderItsTrainOnAFlatMap() async throws {
         let part = TrafficPart(), traffic = Traffic()

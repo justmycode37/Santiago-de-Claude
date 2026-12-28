@@ -2,7 +2,8 @@
 
 Scan opens the rear camera (or takes a photo); in the app it is reached through the **AR** button of a journey
 ([ar.md](ar.md)), no longer from the ••• menu. Code: `stopvision.ts`, loaded on first use; the photo
-database `stop-images/` is built by `tools/build_stop_images.py`.
+database `stop-images/` is built by `tools/build_stop_images.py`. Its `pca.js` (the projection of the photo
+fingerprints) loads only with the photo model, so the AR camera never asks for it.
 
 ## What it tells you
 

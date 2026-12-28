@@ -16,7 +16,8 @@ def fetch(z, x, y):
     for again in (2, 1, 0):
         try:
             with urllib.request.urlopen(urllib.request.Request(f"{HOME}/{DAY}/{z}/{x}/{y}.terrain?v={VERSION}", headers=AGENT), timeout=30) as r: d = r.read()
-            return gzip.decompress(d) if d[:2] == b"\x1f\x8b" else d
+            # (with the third byte, which is the same in all of them: a plain tile begins with a number that may look like the first two)
+            return gzip.decompress(d) if d[:3] == b"\x1f\x8b\x08" else d
         except urllib.error.HTTPError as e:
             if e.code in (403, 404): return b""
             if not again: raise

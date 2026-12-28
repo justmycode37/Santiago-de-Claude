@@ -55,3 +55,5 @@ export async function modelBytes(
   if (cache) keep(bytes).then(dropOld).catch(() => {});
   return bytes;
 }
+export const kDur = (s: number) => (s > 0 && s < 60 ? '< 1 min' : ((m) =>
+  (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${String(m % 60).padStart(2, '0')} min` : ''}`))(Math.max(0, Math.round(s / 60))));

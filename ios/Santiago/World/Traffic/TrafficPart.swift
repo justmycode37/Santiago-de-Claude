@@ -260,7 +260,7 @@ final class TrafficPart: WorldPart {
                     let low = max(p.y, q.y), high = min(p.z, q.z), wide = min(p.x, q.x), way = b.rear - a.front, l = simd_length(way)
                     guard wide > 0, high > low, l < 4 else { continue }
                     let on = (l > 0.05 ? way / l : simd_normalize(a.front - a.rear)) * 0.3, up = SIMD3<Float>(0, 0, low)
-                    var joint = Traffic.Coach(rear: a.front - on + up, width: wide, front: b.rear + on + up, height: high - low, colour: a.colour, flags: a.flags & 0xffff_0000 | Traffic.Coach.joint, before: min(a.before, b.before))
+                    var joint = Traffic.Coach(rear: a.front - on + up, width: wide, front: b.rear + on + up, height: high - low, colour: a.colour, flags: a.flags & (0xffff_0000 | Traffic.Coach.clear) | Traffic.Coach.joint, before: min(a.before, b.before))
                     joint.mix = plains[own] == .going ? room.values[own].mix : 255
                     room.values[all] = joint
                     put(all, false)

@@ -79,6 +79,7 @@ These pieces share this format. Change it only together with all of them:
   ],
 
   // Massing for context: station building, platform roofs, neighbours. base/top in metres relative to level 0.
+  // `shell` and `shellMesh` are for tools/station3d_solid.py only: the build leaves both out of the files it publishes.
   shell: [{ kind: "building" | "roof" | "deck", ring, holes, base: 0, top: 18, name: "" }],
   // optional: real roofs and walls of the key structures (swissBUILDINGS3D), as triangles. positions = flat
   // [x, y, z, ...] in local metres, z up in metres relative to level 0 (not a level number); indices = flat triangle

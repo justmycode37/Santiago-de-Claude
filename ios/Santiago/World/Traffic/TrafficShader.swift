@@ -130,7 +130,7 @@ enum TrafficShader {
         if (!(in.flags & (kCabFront | kDisc))) c *= mix(1.0, 0.55, smoothstep(in.len - on, in.len + on, in.along));
         if (in.flags & kJoint) c = jointed(w, n);
         else if (isModel) c = pictured(w, in, n, c, cars[(in.flags >> 16) - 1], pages);
-        return { softly(hazed(w, c, in.p), isModel || in.flags & kJoint ? 0 : 0.35), samplesOf(in.there, in.at) & partOf(in.mix, in.at) };
+        return { softly(standing(w, c, in.p, in.mix), isModel || in.flags & kJoint ? 0 : 0.35), samplesOf(in.there, in.at) & partOf(in.mix, in.at) };
     }
 
     // What stands before a vehicle lets it through. Wherever something is before the far side of the room a part takes up, some of the pixel's samples get the depth of that far side:

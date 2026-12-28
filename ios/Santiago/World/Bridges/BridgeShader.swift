@@ -151,13 +151,15 @@ enum BridgeShader {
 
     fragment float4 bridgeFragment(Out in [[stage_in]], constant World& w [[buffer(0)]], const device Ground& g [[buffer(1)]], texture2d_array<float> pages [[texture(0)]], texture2d<float> sight [[texture(1)]]) { return bridgeColour(in, w, g, pages, sight); }
 
-    fragment float4 bridgeFading(Out in [[stage_in]], constant World& w [[buffer(0)]], const device Ground& g [[buffer(1)]], constant float& shown [[buffer(2)]], texture2d_array<float> pages [[texture(0)]], texture2d<float> sight [[texture(1)]]) {
+    fragment float4 bridgeFading(Out in [[stage_in]], constant World& w [[buffer(0)]], const device Ground& g [[buffer(1)]], constant float& shown [[buffer(2)]], texture2d_array<float> pages [[texture(0)]], texture2d<float> sight [[texture(1)]], texture2d_array<float> cut [[texture(\(WorldShaders.cut))]]) {
+        if (cutAway(w, cut, in.at, in.p)) discard_fragment();
         if (dithered(in.at, shown)) discard_fragment();
         return bridgeColour(in, w, g, pages, sight);
     }
 
     // On the land, over the ground's own picture: a road goes over into that, and it is darker under a deck.
-    fragment float4 bridgeLaid(Out in [[stage_in]], constant World& w [[buffer(0)]], const device Ground& g [[buffer(1)]], constant float& shown [[buffer(2)]], texture2d_array<float> pages [[texture(0)]], texture2d<float> sight [[texture(1)]]) {
+    fragment float4 bridgeLaid(Out in [[stage_in]], constant World& w [[buffer(0)]], const device Ground& g [[buffer(1)]], constant float& shown [[buffer(2)]], texture2d_array<float> pages [[texture(0)]], texture2d<float> sight [[texture(1)]], texture2d_array<float> cut [[texture(\(WorldShaders.cut))]]) {
+        if (cutAway(w, cut, in.at, in.p)) discard_fragment();
         float share = saturate(in.share) * shown;
         if (in.tone == kShade) return float4(0, 0, 0, share * saturate(w.shade * 2) * w.rise);
         // (the aerial picture has its own)
@@ -168,7 +170,8 @@ enum BridgeShader {
     }
 
     // A railing: one sees through it.
-    fragment float4 bridgeVeil(Out in [[stage_in]], constant World& w [[buffer(0)]], constant float& shown [[buffer(2)]]) {
+    fragment float4 bridgeVeil(Out in [[stage_in]], constant World& w [[buffer(0)]], constant float& shown [[buffer(2)]], texture2d_array<float> cut [[texture(\(WorldShaders.cut))]]) {
+        if (cutAway(w, cut, in.at, in.p)) discard_fragment();
         float3 n = normalize(in.n);
         if (dot(n, in.p) > 0) n = -n;
         float3 c = (w.satellite > 0 ? float3(0.62, 0.61, 0.59) : bridgeWall(w)) * (1 - w.sun.w * (0.5 - 0.5 * dot(n, w.sun.xyz)));

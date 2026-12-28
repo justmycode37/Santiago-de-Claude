@@ -30,7 +30,7 @@ final class TrackingStore {
     private(set) var currentStep: Int?
     /// For the map: how far they are, and the walks that go another way than planned, by the journey's parts.
     private(set) var mapProgress: JourneyMapParts.Progress?
-    private(set) var mapWays: [Int: [CLLocationCoordinate2D]] = [:]
+    private(set) var mapWays: [Int: JourneyMapParts.Moved] = [:]
     /// Those of them that start where the traveller was.
     private(set) var mapFromTraveller: Set<Int> = []
     /// "Looks like you're on the 12 to Bern".
@@ -89,6 +89,8 @@ final class TrackingStore {
     /// Counts the journeys followed, also those planned on from another: an answer for the one before is not for this one.
     @ObservationIgnored private var round = 0
     @ObservationIgnored private let defaults: UserDefaults
+    /// The followed trip as it changes, for the widget "Next trip" (`OutsideJourneys`); nil: none is any more.
+    @ObservationIgnored var tellOutside: (JourneyTimeline?) -> Void = { _ in }
     /// The followed journey as it is kept on the device; from its start on, for the sheet may be on another trip later.
     @ObservationIgnored private var kept: KeptTrip?
     /// What of the journey was last kept: it is kept again as soon as something of that is another.
@@ -104,6 +106,7 @@ final class TrackingStore {
     @ObservationIgnored private let online: () -> Bool
     @ObservationIgnored var network = NetworkWatch()
     @ObservationIgnored private let reopen: (KeptTrip) async -> JourneyStore.Reopened
+    @ObservationIgnored private let motion: MotionAccess
     @ObservationIgnored private let stationWays: (Set<StationAsk>) async -> [StationAsk: StationWay]
     /// So long a walk with a moved platform waits for the station's own way (s); then it has the engine's until that comes.
     @ObservationIgnored var stationS = 4.0
@@ -126,10 +129,11 @@ final class TrackingStore {
     ///   - reopen: brings a kept journey back
     ///   - stationWays: the ways through the 3D stations
     ///   - online: whether the phone has a network
+    ///   - motion: whether the phone's sensors may be read, for the level they are on in a station
     init(app: AppModel, live: LiveVehiclesStore, reminders: ReminderCenter, clock: EngineClock = EngineClock(), engine: JourneyEngine? = nil,
          defaults: UserDefaults = .standard, reopen: ((KeptTrip) async -> JourneyStore.Reopened)? = nil,
-         stationWays: ((Set<StationAsk>) async -> [StationAsk: StationWay])? = nil, online: (() -> Bool)? = nil) {
-        (self.app, self.live, self.reminders, self.clock, self.defaults) = (app, live, reminders, clock, defaults)
+         stationWays: ((Set<StationAsk>) async -> [StationAsk: StationWay])? = nil, online: (() -> Bool)? = nil, motion: MotionAccess = .phone) {
+        (self.app, self.live, self.reminders, self.clock, self.defaults, self.motion) = (app, live, reminders, clock, defaults, motion)
         self.engine = engine ?? JourneyEngine(app.kante)
         self.reopen = reopen ?? { await app.journeys.goOn($0) }
         self.stationWays = stationWays ?? { await app.journeys.ways($0) }
@@ -194,8 +198,10 @@ final class TrackingStore {
         app.location.start()
         tick()
         camera.start()
-        Task { [reminders, wantsNotices] in
+        Task { [reminders, wantsNotices, motion] in
             if wantsNotices { await reminders.allow() }
+            // (now, and never on their way through the station)
+            if t.changesLevel { await motion.ask() }
             await reminders.removeStrays()
         }
     }
@@ -338,6 +344,7 @@ final class TrackingStore {
     /// It is over for them: its alarms too.
     func forget() {
         guard !isTracking else { return }
+        tellOutside(nil)
         KeptTrip.forget(defaults)
         (leftOff, isGone, isResuming, isHearing, wantsAnotherWay) = (nil, false, false, false, false)
         reminders.run(reminders.rules.stop())
@@ -348,6 +355,7 @@ final class TrackingStore {
     func stop() {
         guard journeyID != nil else { return }
         activity.end(hasArrived: arrivedAt != nil, tripEnd: trip?.end ?? 0, now: now)
+        tellOutside(nil)
         session += 1
         loop?.cancel()
         tasks.cancelAll()
@@ -431,6 +439,7 @@ final class TrackingStore {
             trip = f.trip
             app.journeys.followedID = journeyID
             app.journeys.followed(f.trip)
+            tellOutside(f.trip)
             if let k = kept, abs(f.trip.end - k.end) >= 60 || keptState != KeptState(f) { keep(f) }
         }
         reminders.run(reminders.rules.syncStops(f, wanted: wantsNotices, isBlind: gpsOff, now: now))

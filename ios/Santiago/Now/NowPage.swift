@@ -12,6 +12,8 @@ final class NowHome {
         let nearby = NearbyDepartures(defaults: defaults)
         (self.finder, self.store, self.nearby) = (finder, store, nearby)
         store.showKept()
+        store.tellOutside() // (what was dropped while the app was closed)
+        if defaults == .standard { NowKept.whenForgotten = { OutsideStore.shared.tell(NowKept()) } }
         let mayKeep: () -> Bool = { [weak app] in app.map { $0.settings.settings.searchHistory && $0.location.isAuthorized } ?? false }
         nearby.mayKeep = mayKeep
         #if DEBUG
