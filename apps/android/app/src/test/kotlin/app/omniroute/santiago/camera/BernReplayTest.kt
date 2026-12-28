@@ -40,7 +40,7 @@ class BernReplayTest {
             val id = label.getInt("event")
             val images = events.getValue(id).getJSONArray("frames")
             val actual = label.name()
-            // Same-line, same-destination and unrelated alternatives as in tools/test_arcore.mts.
+            // Same-line, same-destination and unrelated alternatives.
             val others = names.filterNot { it.looksLike(actual) }
             val sameLine = others.filter { it.line == actual.line }.take(1)
             val sameName = others.filter { Display(actual.line, it.destination).looksLike(actual) }.take(1)
@@ -73,7 +73,7 @@ class BernReplayTest {
                     else assertFalse(detail, decision == Verdict.YOURS)
                     // The event's label names the *first* pass. A second vehicle can enter
                     // before the event ends (holdout 101, frame 26). Stop at first acceptance
-                    // as in tools/test_arcore.mts, and test later identity changes separately.
+                    // as one would get on then, and test later identity changes separately.
                     if (decision == Verdict.YOURS) {
                         accepted = true
                         break
