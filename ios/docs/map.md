@@ -296,10 +296,14 @@ in each other:
 
 In 15 minutes of real answers (24 Dec 2026, 08:50) the time two lay in each other went from 1621 to 47 s round Bern station, from 2378 to
 105 s round Zürich HB and from 501 to 62 s in Olten (all pairs added up); what is left is mostly trams at a stop for two lines.
-Two and a half hours of real answers round Bern, Zürich HB, Olten, Luzern, Basel SBB and Lausanne (28 Dec 2026, 997 trains, a picture a second): two lay in each other for 51 s in all, 21 of them a TGV that comes to Basel's platform
-while an S 3 still stands at it; coaches were left out for 411 s in all; no train was further apart than 0.7 m beyond its couplings.
+Two and a half hours of real answers round Bern, Zürich HB, Olten, Luzern, Basel SBB and Lausanne (28 Dec 2026, 997 trains, a picture a second): two lay in each other for 23 s in all;
+coaches were left out for 287 s in all; no train was further apart than 0.7 m beyond its couplings.
 `VehicleBusyTests` plays nine minutes of each of the six stations at every test run; with `SANTIAGO_BUSY=<folder>` it plays longer recordings and tells what it finds.
 The rules were made on those six. At 14 stations they were not made on (28 Dec, 13:57–14:47, an answer a minute): in one another 1 s in all, no coach left out, none more than 0.17 m from its coupling.
+With times as an engine with #688 would give them: 16 and 2 s in one another, as many coaches left out.
+
+A train that waits for none and lies where its times have it goes along with them, up to 2 m/s². Were it to speed up as slowly as one that was held up (1.2 m/s²) it would lie 100 to 400 m back each time a departure is known late:
+that was more than 100 m for 11 679 s of those 2.5 hours, and is 1257 s now.
 
 ### Where a train is
 
@@ -309,7 +313,7 @@ The engine has no positions of trains: nobody publishes them for Switzerland. It
   `python3 ios/scripts/make-rail-speeds.py <answer>`). Where more than 300 m are not known, or not sent, it goes as on most lines there, and faster or slower as its time wants it; a train speeds up with the power it has, brakes for a slower stretch, and leaves that only with its last coach. The run is
   stretched to the seconds the engine gives the hop. Checked with a phone in a real IC 8 out of Thun: 212 m gone between two moments where the engine's formula had 361 m, this one is within 25 m.
 - **When it leaves and comes** (`LikelyTimes`): forecasts lean to one side, so a time that is not measured is moved: long-distance trains leave 18 s later and come 22 s earlier, regional ones 12 and 6 s. A hop gets no shorter
-  than nine tenths of what it was, and where that leaves less than any train takes for so many metres it comes later again, by a tenth of the hop at most. That hangs on nothing the picture has: the time does not change as the map is moved.
+  than nine tenths of what it was: on a short one the train arrives later than told, by up to 17 s, and always before it leaves again. Where that leaves less than any train takes for so many metres it comes later still, by a tenth of the hop at most. That hangs on nothing the picture has: the time does not change as the map is moved.
   A measured time stays.
 - **An engine that moves them itself** says what the forecast was (`Vehicle.forecast_dep`): the app reckons from that and takes the later of the two, so no departure is moved twice. One that says nothing has moved nothing.
 - **The ride under way** keeps the engine's times, on the map too: its progress, "Get off" and the Live Activity go by them (`likely(_:isRidden:)`).
@@ -323,7 +327,7 @@ How far from the measured time a train is shown, in seconds: the mean, and in br
 | Long-distance leaves | 68 | 52.9 (+20) | 47.9 (+2) | 49.0 (+12) | 47.4 (0) |
 | Regional leaves | 83 | 36.7 (+24) | 31.3 (+12) | 28.8 (+12) | 28.6 (+6) |
 | Long-distance comes | 67 | 42.4 (−25) | 34.5 (−3) | 42.4 (−25) | 34.5 (−3) |
-| Regional comes | 83 | 26.7 (−16) | 24.6 (−10) | 26.7 (−16) | 24.6 (−10) |
+| Regional comes | 83 | 26.7 (−16) | 24.7 (−10) | 26.7 (−16) | 24.7 (−10) |
 | **28 Dec, morning, 14 stations, the numbers come from here** | | | | | |
 | Long-distance leaves | 185 | 32.4 (+21) | 24.4 (+3) | 27.8 (+16) | 24.2 (+2) |
 | Regional leaves | 550 | 22.7 (+14) | 19.9 (+2) | 18.9 (+6) | 19.4 (−1) |
