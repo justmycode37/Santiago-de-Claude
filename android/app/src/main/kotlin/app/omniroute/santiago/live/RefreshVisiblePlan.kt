@@ -6,6 +6,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import app.omniroute.santiago.NOT_REACHED
 import app.omniroute.santiago.Panel
 import app.omniroute.santiago.Planner
 import app.omniroute.santiago.journeys.sameAs
@@ -61,6 +62,7 @@ internal suspend fun runVisiblePlanRefresh(
 @Composable
 internal fun RefreshVisiblePlan(model: Planner, follow: FollowState?) {
     val visible = model.panel
+    RetryWhenBackOnline(visible == Panel.Results && !model.loading && model.planError == NOT_REACHED) { model.route() }
     if (model.loading || model.active == null || visible != Panel.Results && visible != Panel.Details) return
     val context = LocalContext.current.applicationContext
     val lifecycle = LocalLifecycleOwner.current.lifecycle

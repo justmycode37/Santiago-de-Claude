@@ -1735,12 +1735,14 @@ internal class Planner @JvmOverloads constructor(
     }
 }
 
+internal const val NOT_REACHED = "Could not reach the journey planner. Check your connection."
+
 internal fun IOException.readable() = when ((this as? KanteException)?.code) {
     3 -> "No connections found. Check the stops and travel options."
     5 -> "This stop or journey is no longer available."
     8 -> "The journey planner is busy. Try again in a moment."
     11 -> "Choose a date within the current timetable."
-    else -> "Could not reach the journey planner. Check your connection."
+    else -> NOT_REACHED
 }
 
 /** The journey that should replace an automatic pick made before the shelter table was read, or null to keep it:

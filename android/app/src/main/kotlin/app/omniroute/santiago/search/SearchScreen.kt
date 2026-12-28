@@ -139,6 +139,7 @@ import app.omniroute.santiago.Planner
 import app.omniroute.santiago.isStation
 import app.omniroute.santiago.community.CommunityLaunch
 import app.omniroute.santiago.community.searchCommunity
+import app.omniroute.santiago.live.RetryWhenBackOnline
 import app.omniroute.santiago.map.VehicleLineResults
 import app.omniroute.santiago.places.OpenState
 import app.omniroute.santiago.places.swissNow
@@ -381,6 +382,12 @@ internal fun SearchScreen(model: Planner, search: Panel.Search, modifier: Modifi
     // When offline, lookup() already included bundled map places so only events need querying.
     val trimmedQuery = query.trim()
     val offlineResults = results?.offline == true
+    RetryWhenBackOnline(offlineResults && !pageAbove) { model.searchAttempt++ }
+    // The notice comes in above what is there already: a list at its top stays there and shows it.
+    DisposableEffect(offlineResults) {
+        if (offlineResults && list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0) list.requestScrollToItem(0)
+        onDispose {}
+    }
     val skipCommunity = cat != null || results?.category != null || matchedTypedCategory != null ||
         trimmedQuery.length < 3 || parseCoordinate(trimmedQuery) != null
     val wantEvents = addons["events"] == true
