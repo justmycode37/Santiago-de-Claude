@@ -2,6 +2,7 @@ import { reloadAction, showToast } from './toast.ts';
 import { load, reloadNote } from './lazy.ts';
 import { sensorNeedsAsking } from './compass.ts';
 import { isRailLayout } from './station-layout.ts';
+import { loadRules } from './rules.ts';
 import type { StationJourneyWalk, StationRoute, StationRouteEndpoint, StationRoutePrefs } from './station-route.ts';
 import type { StationRouteResult, StationRouteStep, StationRouteWhy } from './station-route.ts';
 import type {
@@ -141,7 +142,8 @@ export const indoor: { loc: typeof INDOORLOC | null; sign: typeof SIGNLOC | null
   nav: null,
 };
 export const stationRouter = () => router;
-const fetchRouter = () => load(import.meta.url, () => import('./station-route.ts'));
+const fetchRouter = () =>
+  Promise.all([load(import.meta.url, () => import('./station-route.ts')), loadRules()]).then(([router]) => router);
 const loadRouter = () =>
   fetchRouter().then((m) => {
     router = m.StationRoute;
@@ -332,7 +334,7 @@ const loadIndoor = () =>
     .catch((e) => ((indoorP = null), console.warn(e.message))));
 const loadView = (): Promise<typeof StationView> =>
   (svLoading ||= retryable(
-    load(import.meta.url, () => import('./station-view.ts')).then((m) => {
+    Promise.all([load(import.meta.url, () => import('./station-view.ts')), loadRules()]).then(([m]) => {
       const sv = (view = m.StationView);
       listeners.forEach(([name, fn]) => sv.on(name, fn as (detail: unknown) => void));
       sv.on('open', (info) => (lastOpen = isRailLayout(info.key) ? null : info) && !indoor.nav && loadIndoor());

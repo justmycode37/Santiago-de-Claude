@@ -323,7 +323,9 @@ impl Station {
         }
         let mut size = vec![0; n];
         for i in 0..n {
-            size[root(&mut station.components, i)] += 1;
+            let component = root(&mut station.components, i);
+            station.components[i] = component;
+            size[component] += 1;
         }
         station.main = station
             .stops

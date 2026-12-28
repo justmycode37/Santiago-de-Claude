@@ -1,4 +1,8 @@
 // Tests for apps/web/src/station-route.ts (fixture, synthetic, 245 real models, 1,560 layouts & stationJourneyRoute).
+import { loadRules } from '../src/rules.ts';
+import { withRules } from './test-util.mts';
+withRules();
+await loadRules();
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
@@ -602,7 +606,7 @@ test('free positions, fragment merging, turns, grid, timing, pointAt & noisy sna
   assert(up > down && up >= 12 && up <= 20 && down >= 8 && down <= 15);
   nears([
     [rg.length, 80, 0.01],
-    [rl.steps[1].seconds, SR.TIME.liftWait + 2 * SR.TIME.liftPerEdge + 9.6 / SR.TIME.liftSpeed, 1],
+    [rl.steps[1].seconds, 43.6, 1],
     [rt(mWalk, nd(0), nd(1))!.seconds, 100 / (4.7 / 3.6), 1],
     [rt(mWalk, nd(0), nd(1), { walkKmh: 3 })!.seconds, 120, 1],
     [

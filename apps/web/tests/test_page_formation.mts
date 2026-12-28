@@ -1,4 +1,8 @@
 // Train formation parsing, coach selection, door-to-door coach chaining, station layout, occupancy fallback & publication time tests.
+import { loadRules } from '../src/rules.ts';
+import { withRules } from './test-util.mts';
+withRules();
+await loadRules();
 import { mock } from 'node:test';
 import { create } from '@bufbuild/protobuf';
 import { Code } from '@connectrpc/connect';
