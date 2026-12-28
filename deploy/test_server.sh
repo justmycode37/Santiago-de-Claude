@@ -72,11 +72,15 @@ check "nothing is left lying" [ ! -e "$tmp/server/incoming/release" -a ! -e "$tm
 rm "$tmp/asked" && send
 check "the same is not sent twice" [ ! -e "$tmp/asked" ]
 
+echo half >"$tmp/from/occupancy/occupancy.zip.part.x"
 release $B
+rm "$tmp/from/releases/$B/data/secrets" && mkdir "$tmp/from/releases/$B/data/secrets" && echo wrong >"$tmp/from/releases/$B/data/secrets/otd.json"
 rm -f "$tmp/did"
 check "a new release is sent" send
 check "and runs" runs $B
 check "it was tried first, beside the running one" [ "$(sed -n 2p "$tmp/did")" == "start next releases/$B" ]
+check "keys that lie in it are not taken" [ "$(cat "$tmp/server/current/data/secrets/otd.json")" == own ]
+check "nor half a download" [ ! -e "$tmp/server/occupancy/occupancy.zip.part.x" ]
 check "what is the same is stored once" [ "$tmp/server/releases/$A/data/built/same.bin" -ef "$tmp/server/releases/$B/data/built/same.bin" ]
 check "the one before is as it was" [ "$(cat "$tmp/server/releases/$A/data/built/new.bin")" == $A ]
 
@@ -101,7 +105,7 @@ check "a new forecast alone is sent" send
 check "and needs no restart" [ "$(cat "$tmp/server/occupancy/occupancy.zip")" == tomorrow -a ! -e "$tmp/did" ]
 
 asks() { SSH_ORIGINAL_COMMAND=$1 bash server/receive.sh >/dev/null 2>&1; }
-for what in "" "bash" "cat secrets/otd.json" "switch ../../etc" "switch $B; id" "rsync --server --sender -r . secrets/" "rsync --server -r . ../releases/x/"; do
+for what in "" "bash" "cat secrets/otd.json" "switch ../../etc" "switch $B; id" "rsync --server --sender -r . secrets/" "rsync --server -r . ../releases/x/" "rsync --server -r --inplace . release/"; do
   check "the key cannot: ${what:-(a shell)}" bash -c "! $(declare -f asks); ! asks '$what'"
 done
 # cut short: the switch to E was made, but it never answered as the running one; then F comes, and a trial still runs

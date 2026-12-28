@@ -13,12 +13,12 @@ flock -n 9 || exit 0
 [[ ! -e $FROM/state/attempt ]] || exit 0
 
 name=$(basename "$(readlink "$FROM/current")")
-data=$(find "$FROM/occupancy/" "$FROM/profiles/" -type f -printf '%f %T@ %s\n' | sort | sha256sum | cut -c1-16)
+data=$(find "$FROM/occupancy/" "$FROM/profiles/" -type f ! -name '*.part*' -printf '%f %T@ %s\n' | sort | sha256sum | cut -c1-16)
 new() { [[ $2 != "$(cat "$STATE/$1" 2>/dev/null)" ]]; }
 new data "$data" || new release "$name" || exit 0
 
-# (links are left out: they lead to what is this machine's own)
-copy() { rsync -rc --no-links --no-specials --no-devices --delete --compress --compress-choice=zstd --compress-level=1 --timeout=120 -e "$SSH" "$FROM/$1/" "$server:$2/"; }
+# (links are left out: they lead to what is this machine's own; and downloads under way)
+copy() { rsync -rc --exclude="*.part*" --exclude=/data/{raw,secrets,shares,state,occupancy,profiles} --no-links --no-specials --no-devices --delete --compress --compress-choice=zstd --compress-level=1 --timeout=120 -e "$SSH" "$FROM/$1/" "$server:$2/"; }
 $SSH "$server" begin
 if new data "$data"; then
   copy occupancy occupancy

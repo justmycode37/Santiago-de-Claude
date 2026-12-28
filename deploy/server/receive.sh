@@ -5,16 +5,21 @@
 # Exit of switch: 0 it runs, 2 this release will not do (do not send it again).
 set -euo pipefail
 umask 022
+trap '' HUP PIPE # (a line that breaks must not stop a switch half way)
 HERE=${KANTE_HOME:-/var/lib/kante}
 cd "$HERE"
-say() { echo "server: $*"; }
+say() { echo "server: $*" || true; }
 now() { basename "$(readlink current 2>/dev/null || true)"; }
 point() { ln -sfn "releases/$2" "$1.new" && mv -T "$1.new" "$1"; } # (at once: there is no moment without it)
 ctl() { systemctl --no-ask-password "$1" "kante@$2.service"; }
 free_gb() { echo $(($(df --output=avail -k "$1" | tail -1) / 1048576)); }
 
+room() { (($(free_gb .) >= ${KANTE_FREE_GB:-3} && $(free_gb /) >= ${KANTE_FREE_GB:-8})); }
+
 begin() {
-  (($(free_gb .) >= ${KANTE_FREE_GB:-3} && $(free_gb /) >= ${KANTE_FREE_GB:-8})) ||
+  # (what a transfer that failed has left goes first)
+  room || rm -rf incoming
+  room ||
     { say "too little room ($(free_gb .) GB here, $(free_gb /) GB on the machine): nothing taken" >&2 && exit 1; }
   mkdir -p incoming/{occupancy,profiles}
   # What is the same as in the running release is neither sent nor stored twice.
@@ -64,10 +69,10 @@ switch() {
   [[ ! -e switching ]] || settle "$(now)" "$(<switching)" || true
   old=$(now)
   [[ $new != "$old" ]] || { rm -rf incoming/release && say "$new runs already" && return 0; }
-  [[ -x incoming/release/kante && $(<incoming/release/COMMIT) == "${new##*-}"* ]] || { say "$new is not complete" >&2 && exit 1; }
+  [[ -x incoming/release/kante && $(head -c 40 incoming/release/COMMIT) == "${new##*-}"* ]] || { say "$new is not complete" >&2 && exit 1; }
   rm -rf "releases/$new"
   mv incoming/release "releases/$new"
-  for d in occupancy profiles shares state secrets; do ln -sfn "../../../$d" "releases/$new/data/$d"; done
+  for d in occupancy profiles shares state secrets; do rm -rf "releases/$new/data/$d" && ln -s "../../../$d" "releases/$new/data/$d"; done
 
   point next "$new"
   if ! ctl start next; then
@@ -87,6 +92,7 @@ switch() {
 
 command=${SSH_ORIGINAL_COMMAND:-}
 case $command in
+  *--inplace* | *--append*) say "not here" >&2 && exit 1 ;; # (would write into the running release, which shares its files)
   "rsync --server "*) exec ${KANTE_RRSYNC:-rrsync} -wo "$HERE/incoming" ;;
   begin | data | "switch "*)
     exec 9>lock
