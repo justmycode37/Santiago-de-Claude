@@ -1133,6 +1133,22 @@ await testAsync(
       '4 retry 30s',
     );
 
+    const lost = await pendWalk(),
+      { t: lostAt } = await walkOff(NOW, 50);
+    gpsAt(at(60, 50), lostAt + 1, 500);
+    TR.trackJourney();
+    assert(!S.tracking.track && asked.length === 1, 'GPS lost during the request');
+    lost.rej(new Error('down'));
+    await imm();
+    walkAnswer = async (req) => engineWalk(req);
+    await fix(60, 40, lostAt + 2);
+    await fix(60, 50, lostAt + 3);
+    await fix(60, 52, lostAt + 5);
+    assert(asked.length === 1, 'losing GPS does not erase a failed request');
+    await fix(60, 54, lostAt + 30);
+    await fix(60, 56, lostAt + 32);
+    assert(asked.length === 2, 'retried once GPS and the engine have had time to recover');
+
     await show();
     const w5 = await walkOff(NOW, 50);
     await runN(25, (k) => fix(60 - (k + 1) * 2, 50, w5.t + k + 1));

@@ -112,10 +112,42 @@ final class LiveTripRerouteTests: XCTestCase {
         XCTAssertTrue(on.allSatisfy(\.isOff), "not taken back while asking again")
     }
 
+    func testALostFixOrStationMatchDoesNotEraseAFailure() throws {
+        for station in [false, true] {
+            var m = town { _ in .none }
+            let t = walkOff(&m, upTo: 50).t
+            let ask = try XCTUnwrap(m.asked.first?.ask)
+            if station {
+                m.f.stationAlong(60, step: 0, now: t)
+                m.give(ask, .refused)
+                m.fix(60, 50, t + 1)
+            } else {
+                m.fix(60, 50, t + 1, acc: 500)
+                XCTAssertNil(m.f.track)
+                m.give(ask, .down)
+            }
+            m.fix(60, 40, t + 4)
+            m.fix(60, 50, t + 5)
+            m.fix(60, 52, t + 7)
+            XCTAssertEqual(m.asked.count, 1)
+            m.fix(60, 54, t + 31)
+            m.fix(60, 56, t + 33)
+            XCTAssertEqual(m.asked.count, 2)
+        }
+    }
+
     func testAnAnswerThatComesTooLateIsLeftOut() {
-        // the trip's lines have changed meanwhile
+        // A station match superseded this request, even though GPS is following the walk again.
         var m = town { _ in .none }
         var w = walkOff(&m, upTo: 50)
+        m.f.stationAlong(60, step: 0, now: w.t)
+        m.fix(60, 50, w.t + 1)
+        m.fix(60, 50, w.t + TripFollower.stationHoldS + 1)
+        m.give(m.asked[0].ask, .walk(T.way(m.asked[0].ask.request)))
+        XCTAssertTrue(m.f.walked.isEmpty)
+        // the trip's lines have changed meanwhile
+        m = town { _ in .none }
+        w = walkOff(&m, upTo: 50)
         m.f.relaid()
         m.give(m.asked[0].ask, .walk(T.way(m.asked[0].ask.request)))
         XCTAssertTrue(m.f.walked.isEmpty)
