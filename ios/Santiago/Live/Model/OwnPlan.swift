@@ -100,7 +100,7 @@ nonisolated struct OwnPlan: Sendable {
         let by = Dictionary(times.map { ($0.seq, $0) }) { a, _ in a }
         for k in out.calls.indices {
             guard let x = by[Int(out.calls[k].seq)], !out.calls[k].skipped else { continue }
-            func time(_ t: Double) -> UInt32 { UInt32(max(0, t.rounded())) }
+            func time(_ t: Double) -> UInt32 { UInt32(max(0, t.rounded(.down))) }
             if out.calls[k].hasArr {
                 if !out.calls[k].hasAimedArr { out.calls[k].aimedArr = out.calls[k].arr }
                 out.calls[k].arr = time(x.arr)
@@ -117,7 +117,7 @@ nonisolated struct OwnPlan: Sendable {
 }
 
 /// The times of a ride by the place of its vehicle, with those of the stops it has left: "Get off" goes by how long it takes from the last one, and one it left five
-/// minutes late, of which the engine knows nothing, would make that five minutes longer than it is.
+/// minutes late, of which the engine knows nothing, would make that five minutes longer than it is. What is on the screen is steady: another minute is said only once it is clearly another one.
 nonisolated struct OwnTimes: Sendable {
     private var id: String?, all: [Int: OwnRide.Times] = [:]
 
@@ -126,7 +126,21 @@ nonisolated struct OwnTimes: Sendable {
         if id != self.id { (self.id, all) = (id, [:]) }
         guard let next = ahead.first?.seq else { return [] }
         all = all.filter { $0.key < next }
-        for t in ahead { all[t.seq] = t }
+        for var t in ahead {
+            if let was = all[t.seq] {
+                t.arr = Self.steady(t.arr, was: was.arr)
+                if let dep = t.dep { t.dep = max(t.arr, was.dep.map { Self.steady(dep, was: $0) } ?? dep) }
+            }
+            all[t.seq] = t
+        }
         return all.values.sorted { $0.seq < $1.seq }
+    }
+
+    /// Seconds beyond the edge of a minute from which on it is another one.
+    static let clearly = 20.0
+    /// A time in the minute that was said, unless it is clearly in another one.
+    static func steady(_ t: Double, was: Double) -> Double {
+        let from = (was / 60).rounded(.down) * 60
+        return t >= from + 60 && t < from + 60 + clearly ? from + 59 : t < from && t >= from - clearly ? from : t
     }
 }

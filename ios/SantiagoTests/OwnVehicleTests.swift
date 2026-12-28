@@ -109,6 +109,19 @@ struct OwnVehicleTests {
         #expect(OwnPlan.corrected(trip, by: [.init(seq: 4, arr: 380, dep: nil)], isSeen: false).liveInfo.state == .predicted)
     }
 
+    /// "16:19", "16:19 +1" and "16:20 +1" within a minute: another minute is said only once it is clearly another one, and seconds are never far off.
+    @Test func theMinuteThatIsSaidIsSteady() {
+        var own = OwnTimes(), said: [Double] = [], dice = Dice(4)
+        for k in 0..<120 { said.append(own.take([.init(seq: 4, arr: 60_000 + 8 * sin(Double(k) / 3) + dice.bell(3), dep: nil)], of: "a")[0].arr) }
+        #expect(Set(said.dropFirst().map { Int($0 / 60) }).count == 1)
+        #expect(said.allSatisfy { abs($0 - 60_000) < 40 })
+        // clearly later, clearly earlier
+        #expect(own.take([.init(seq: 4, arr: 60_085, dep: 60_100)], of: "a")[0] == .init(seq: 4, arr: 60_085, dep: 60_100))
+        #expect(own.take([.init(seq: 4, arr: 60_055, dep: nil)], of: "a")[0].arr == 60_060)
+        #expect(own.take([.init(seq: 4, arr: 60_030, dep: nil)], of: "a")[0].arr == 60_030)
+        #expect(OwnTimes.steady(60_059.9, was: 60_010) == 60_059.9 && OwnTimes.steady(60_079, was: 60_010) == 60_059 && OwnTimes.steady(60_081, was: 60_010) == 60_081)
+    }
+
     /// Its times are sure when somebody has seen it within the last minutes; and it is another plan when its times are, not with each answer.
     @Test func howSureItsTimesAre() {
         var trip = Kante_V1_Trip()
