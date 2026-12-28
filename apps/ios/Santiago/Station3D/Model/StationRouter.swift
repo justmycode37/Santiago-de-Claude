@@ -165,6 +165,10 @@ nonisolated enum StationRouter {
         var main = -1
         var areas: [PArea] = []
         var platKeys: [[String]?] = []
+        /// By node: which nodes one gets to without another level. A platform between tracks is one by itself.
+        var flat: [Int] = []
+        /// What takes one up and down without a step: lifts and escalators.
+        var lifts: [Int] = []
         var closeSrc: [ClosureSource] = []
         var stopNodes: [[Int]] = []
         var platNodes: [String: [String]] = [:]
@@ -294,6 +298,19 @@ nonisolated enum StationRouter {
             let prio = a.kind == .platform ? 0 : a.kind == .floor ? 1 : a.kind == .plaza ? 2 : 3
             return PArea(area: a, level: Int(jsRound(a.level)), box: (x0, y0, x1, y1), prio: prio)
         }
+        P.flat = Array(repeating: -1, count: N)
+        for n in 0 ..< N where P.flat[n] < 0 {
+            var open = [n]
+            P.flat[n] = n
+            while let v = open.popLast() {
+                for x in P.outs[v] + P.ins[v] {
+                    let e = x >> 1, u = P.EA[e] == v ? P.EB[e] : P.EA[e]
+                    if P.flat[u] < 0, abs(nodes[u].level - nodes[v].level) < 0.3,
+                       P.kind[e] == WALK { P.flat[u] = n; open.append(u) }
+                }
+            }
+        }
+        P.lifts = (0 ..< E).filter { P.ok[$0] && ["elevator", "escalator"].contains(model.graph.edges[$0].kind) }
         // the platform each edge lies on
         P.platKeys = .init(repeating: nil, count: E)
         for e in 0 ..< E where P.ok[e] {
@@ -676,6 +693,14 @@ nonisolated enum StationRouter {
                 }
             }
             return openFirst(out) { $0.closedEntrance }
+        case .matched(let e, let t):
+            guard (0 ..< P.E).contains(e), P.ok[e], !closed[e], (0 ... 1).contains(t) else { return [] }
+            let a = P.nodes[P.EA[e]], b = P.nodes[P.EB[e]]
+            return [End(
+                edge: e,
+                s: t,
+                point: XYL(a.x + t * (b.x - a.x), a.y + t * (b.y - a.y), a.level + t * (b.level - a.level))
+            )]
         case .position(let xy, let level):
             fallback = (xy, level)
         }

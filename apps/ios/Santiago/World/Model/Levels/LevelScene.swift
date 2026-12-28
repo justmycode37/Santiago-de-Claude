@@ -16,7 +16,7 @@ nonisolated struct LevelScene: Sendable {
     let mesh: LevelMesh
     /// What the levels are called in a list, and what there is to read on them.
     let names: [String], signs: [LevelSign]
-    let rails: LevelRails
+    private(set) var rails: LevelRails
     /// Each of them on the flat map.
     let plans: [LevelOutline]
     /// Which of them a level of the journey is.
@@ -86,6 +86,7 @@ nonisolated struct LevelScene: Sendable {
         guard mesh.floors.count == some.count else { return nil }
         // (what lies beside it, a square in front of the station, has its name from the map)
         let floors = mesh.floors
+        rails.lead { floors[$0].field.contains($1) }
         signs = LevelSign.all(model, solid) { l in some.firstIndex { $0.id == l } }
             .filter { floors[$0.floor].field.at(f.metres($0.place)) > ($0.kind == .exit ? -5 : 0) }
         plans = zip(some, mesh.floors).map { LevelOutline($0.0, solid, model, $0.1.field, frame: f) }

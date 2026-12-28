@@ -46,9 +46,13 @@ final class LiveTripReplayTests: XCTestCase {
 
     /// What was said, each thing once.
     private struct Log {
-        var titles: [String] = [], notices: [String] = []
-        mutating func add(_ g: Guidance?) {
-            if let t = g?.title, !titles.contains(t) { titles.append(t) }
+        var titles: [String] = [], pocket = Pocket()
+        /// Every second, as the app goes round; and what would still ring for each stop if iOS ended the app then.
+        var ifClosed: [(at: Double, rings: [(stop: String, at: Double)])] = []
+        mutating func add(_ m: Traveller) {
+            if let t = m.says?.title, !titles.contains(t) { titles.append(t) }
+            pocket.look(m)
+            ifClosed.append((m.now, Array(pocket.booked.values)))
         }
     }
     private var seed: UInt64 = 7
@@ -75,19 +79,14 @@ final class LiveTripReplayTests: XCTestCase {
                 t,
                 acc: 8
             ) }
-            log.add(m.says)
+            log.add(m)
             t += 1
         }
     }
 
     func testAWholeJourneyWithADelayATunnelAndAMissedChange() throws {
-        var m = Traveller(journey(leaves: trainDep), to: "Home", pin: at(13_300, 300)), log = Log(),
-            reminders = TripReminders()
-        func notices(_ o: [NoticeOrder]) {
-            for case .book(let n) in
-            o { log.notices.append("\(n.title) \(n.at.map { "at \(Guidance.clock($0))" } ?? "now")") }
-        }
-        notices(reminders.syncStops(m.f, wanted: true, now: m.now))
+        var m = Traveller(journey(leaves: trainDep), to: "Home", pin: at(13_300, 300)), log = Log()
+        log.add(m)
 
         // to the stop, and there until the bus comes, two minutes late
         func bus(late: Double, atEnd: Double, observed: UInt32? = nil) {
@@ -97,7 +96,6 @@ final class LiveTripReplayTests: XCTestCase {
                     (t.calls[k].arr, t.calls[k].dep) = (t.calls[k].aimedArr + s, t.calls[k].aimedDep + s)
                 }
             }
-            notices(reminders.syncStops(m.f, wanted: true, now: m.now))
         }
         go(&m, &log, from: (0, 0), to: (300, 0), start + 60, start + 290)
         let dep = busDep + 120, arr = busArr + 240, tunnel = (dep + 130) ... (dep + 210)
@@ -118,7 +116,7 @@ final class LiveTripReplayTests: XCTestCase {
                 atEnd: 120,
                 observed: 1
             ) }
-            log.add(m.says)
+            log.add(m)
             let share = m.f.share(now: t)
             // (out of the tunnel GPS corrects where the timetable had taken them)
             if t < dep + 300, t < tunnel.upperBound || t > tunnel.upperBound + 5 { XCTAssertGreaterThanOrEqual(
@@ -153,8 +151,24 @@ final class LiveTripReplayTests: XCTestCase {
             Journey(Fx.journey("next", Array(journey(train: "31", leaves: next)[2...]))),
             destination: "Home"
         ))
-        let booked = log.notices
+        // In the pocket all the way: it has rung once for the bus, 90 s before it is there, and not after they have got off. The alarm for the train that left without them is taken back.
+        let bus = "Bern, Ostring"
+        XCTAssertEqual(log.pocket.rung.map(\.stop), [bus])
+        XCTAssertEqual(arr - (log.pocket.rung.first?.at ?? 0), 90, accuracy: 2)
+        XCTAssertEqual(log.pocket.takenBack.map(\.stop), ["Thun"])
+        XCTAssertTrue(log.pocket.booked.isEmpty)
+        // Had iOS ended the app at any second before: once too, and before the bus is there; by what was known then, so sooner while nobody knew how late it would be.
+        for c in log.ifClosed {
+            let left = c.rings.filter { $0.stop == bus }.map { arr - $0.at }, said = c.at >= arr - 90
+            XCTAssertEqual(left.count, said ? 0 : 1, "\(c.at - dep) s aboard")
+            guard let left = left.first else { continue }
+            let most = c.at >= dep + 330 ? 92.0 : c
+                .at >= start + 291 ? 212 : 332 // (all of its delay is known, two minutes of it, none)
+            XCTAssertTrue((60 ... most).contains(left), "\(c.at - dep) s aboard: \(left) s before")
+        }
+        let pocket = log.pocket
         log = Log()
+        log.pocket = pocket
         go(&m, &log, from: (4300, 100), to: (4300, 100), next - 60, next)
         XCTAssertEqual(m.says?.action, .wait)
         XCTAssertEqual(m.says?.title, "Platform 2")
@@ -163,13 +177,8 @@ final class LiveTripReplayTests: XCTestCase {
         XCTAssertEqual(m.says?.title, "You have arrived")
         XCTAssertTrue(m.f.arrivedForGood)
         XCTAssertEqual(log.titles, ["Platform 2", "Get off at Thun", "Walk to Home", "You have arrived"])
-        XCTAssertEqual(
-            booked,
-            [
-                "Next stop: Bern, Ostring at \(Guidance.clock(busArr - 120))",
-                "Next stop: Thun at \(Guidance.clock(trainDep + 330))",
-                "Next stop: Bern, Ostring at \(Guidance.clock(busArr))"
-            ]
-        )
+        XCTAssertEqual(log.pocket.rung.map(\.stop), [bus, "Thun"], "and once for the next train")
+        XCTAssertEqual(next + 450 - (log.pocket.rung.last?.at ?? 0), 90, accuracy: 3)
+        XCTAssertTrue(log.pocket.booked.isEmpty)
     }
 }

@@ -57,9 +57,9 @@ final class MapLevels {
     }
 
     /// What the traveller does here, and what the phone's sensors are sure of.
-    func go(_ play: LevelGuide.Play?, indoor: Double? = nil, now: Double = 0) {
+    func go(_ play: LevelGuide.Play?, indoor: Double? = nil, isMatched: Bool = false, now: Double = 0) {
         guard scene != nil else { return }
-        guide.go(play.map(snapped), indoor: indoor.flatMap(own), now: now)
+        guide.go(play.map(snapped), indoor: indoor.flatMap(own), isMatched: isMatched, now: now)
         // (only looked at, nobody is there)
         let at = play.flatMap { $0.way == nil || $0.metres != nil ? guide.own : nil }
         if here != at { here = at }

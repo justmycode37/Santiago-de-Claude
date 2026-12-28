@@ -348,6 +348,71 @@ struct VehicleLayoutTests {
         for p in run.last { #expect(p.shown.f == 1 && p.speed < 0.5, "\(p.vehicle.id) \(p.speed)") }
     }
 
+    /// Two at one platform, one after the other: the one that leaves first is in front and is not held back, though the other one's point is as far along.
+    @Test func whoLeavesFirstIsInFront() throws {
+        let line = way(at(-2000), at(0)), on = way(at(0), at(2000))
+        func at0(_ dep: Double) -> VehicleHop {
+            var h = VehicleHop(from: zero, to: zero, dep: dep, arr: 0, nextSeq: 5, point: zero)
+            (h.behind, h.onward) = (line, OnwardHop(nextSeq: 6, to: at(2000), dep: dep, arr: dep + 100, way: on))
+            return h
+        }
+        for list in [[train("a", at0(300)), train("b", at0(20))], [train("b", at0(20)), train("a", at0(300))]] {
+            let run = try play(list, seconds: 60), b = try #require(run.last.first { $0.vehicle.id == "b" }),
+                a = try #require(run.last.first { $0.vehicle.id == "a" })
+            #expect(east(b.middle) > 500 && b.seen.count == b.cars?.count, "\(east(b.middle))")
+            #expect(east(a.middle) < 60 && a.seen.count == a.cars?.count)
+        }
+    }
+
+    /// One stands on the line for minutes, as an answer has it whose train is long gone: the next one does not wait behind it for ever, and is not seen to leap.
+    @Test func noneWaitsFarBehindItsTimes() throws {
+        var stands = VehicleHop(from: zero, to: zero, dep: 5000, arr: 0, nextSeq: 5, point: zero)
+        stands.behind = way(at(-3000), zero)
+        let list = [
+            train("a", stands),
+            train(
+                "b",
+                VehicleHop(from: at(-3000), to: at(3000), dep: 0, arr: 240, nextSeq: 2, way: way(at(-3000), at(3000)))
+            )
+        ]
+        let layout = VehicleLayout()
+        var least = 1.0, most = 0.0, was: Double?
+        for k in 0 ... 2300 {
+            let t = Double(k) / 10
+            layout.step(list, at: t, clock: t)
+            let b = try #require(layout.place(list, clock: t) { _, _ in .yes }.first { $0.vehicle.id == "b" }),
+                e = east(b.middle)
+            if let was, abs(e - was) > 20 { #expect(b.shown.strength < 0.4) }
+            (least, most, was) = (min(least, b.shown.strength), max(most, east(b.shown.coordinate) - e), e)
+        }
+        #expect(least < 0.4 && most > 100 && most < 520, "\(least) \(most)")
+        #expect(abs((was ?? 0) - 2750) < 150, "\(was ?? 0)")
+    }
+
+    /// One in a tunnel under the other one, as the survey has their heights: none waits.
+    @Test func thoseAtOtherHeightsDoNotMeet() throws {
+        func one(
+            _ id: String,
+            _ sea: Float,
+            _ w: HopWayData,
+            _ from: CLLocationCoordinate2D,
+            _ to: CLLocationCoordinate2D
+        ) -> MapVehicle {
+            var w = w
+            w.path = w.path?.surveyed(WaySurvey(sea: Array(repeating: sea, count: 61), limits: []))
+            return train(id, VehicleHop(from: from, to: to, dep: 0, arr: 80, nextSeq: 2, way: w))
+        }
+        func late(_ under: Float) throws -> Double {
+            let list = [
+                one("a", 400, way(at(-600), at(600)), at(-600), at(600)),
+                one("b", under, way(at(0, -600), at(0, 600)), at(0, -600), at(0, 600))
+            ]
+            return try play(list, seconds: 45).last.map { LiveGeo.distM($0.middle, $0.shown.coordinate) }.max() ?? 0
+        }
+        #expect(try late(392) < 1)
+        #expect(try late(400) > 20)
+    }
+
     @Test func thoseThatComeTowardsEachOtherKeepToTheirSide() throws {
         let a = VehicleHop(from: at(-600), to: at(600), dep: 0, arr: 80, nextSeq: 2, way: way(at(-600), at(600)))
         let b = VehicleHop(from: at(600), to: at(-600), dep: 0, arr: 80, nextSeq: 2, way: way(at(600), at(-600)))
@@ -374,6 +439,68 @@ struct VehicleLayoutTests {
         #expect(least > 2.8)
         #expect(side > 1, "trains keep to the left")
         #expect(abs(before["a"] ?? 9) < 0.1, "and go back to their line")
+    }
+
+    /// On the open line both directions are drawn on one line, or it has a single track: a fast one that meets a slow one there does not brake for it, nor the other way round.
+    @Test(arguments: [
+        (600.0, 75.0),
+        (75, 600),
+        (240, 60),
+        (90, 150),
+        (75, 75)
+    ]) func onTheOpenLineNoneWaitsForOneThatComes(times: (Double, Double)) throws {
+        let list = [
+            train("a", VehicleHop(
+                from: at(-1500),
+                to: at(1500),
+                dep: 0,
+                arr: times.0,
+                nextSeq: 2,
+                way: way(at(-1500), at(1500))
+            )),
+            train(
+                "b",
+                VehicleHop(
+                    from: at(1500),
+                    to: at(-1500),
+                    dep: 0,
+                    arr: times.1,
+                    nextSeq: 2,
+                    way: way(at(1500), at(-1500))
+                )
+            )
+        ], layout = VehicleLayout()
+        var most = 0.0
+        for k in 0 ... Int(min(times.0, times.1) * 10) {
+            let t = Double(k) / 10
+            layout.step(list, at: t, clock: t)
+            for p in layout.place(list, clock: t, seen: { _, _ in .yes }) { most = max(
+                most,
+                abs(east(p.middle) - east(p.shown.coordinate))
+            ) }
+        }
+        #expect(most < 5, "\(most) m behind its times")
+    }
+
+    /// One that makes good what it is behind, as its departure is known only now, speeds up faster than others: with nothing in front of it it is drawn where it is, and not hundreds of metres behind.
+    @Test func withNothingInFrontNoneIsHeldBack() throws {
+        func answer(_ dep: Double) -> [MapVehicle] {
+            [train(
+                "a",
+                VehicleHop(from: at(0), to: at(9000), dep: dep, arr: dep + 300, nextSeq: 2, way: way(at(0), at(9000)))
+            )]
+        }
+        let layout = VehicleLayout()
+        var most = 0.0, fastest = 0.0
+        for k in 0 ... 2000 {
+            let t = Double(k) / 10, list = answer(t < 40 ? 60 : 0)
+            layout.step(list, at: t, clock: t)
+            for p in layout.place(list, clock: t, seen: { _, _ in .yes }) { (most, fastest) = (
+                max(most, abs(east(p.middle) - east(p.shown.coordinate))),
+                max(fastest, p.shown.speed)
+            ) }
+        }
+        #expect(fastest > 35 && most < 5, "\(most) m behind, \(fastest) m/s")
     }
 
     /// What is far away is left out by the corners round it: with many points on a way the same comes out as when all of it is measured.

@@ -167,6 +167,15 @@ nonisolated struct LiveLine: Sendable {
         points.isEmpty ? nil : LiveGeo
             .pointAt(points, cum, km: km)
     }
+    /// From one place on it to another, km along it.
+    func part(_ a: Double, _ b: Double) -> LiveLine {
+        guard points.count > 1 else { return self }
+        let inside = points.indices.filter { cum[$0] > a && cum[$0] < b }
+        return LiveLine(
+            [LiveGeo.pointAt(points, cum, km: a)] + inside.map { points[$0] } + [LiveGeo.pointAt(points, cum, km: b)],
+            cum: [0] + inside.map { cum[$0] - a } + [max(0, b - a)]
+        )
+    }
     func project(_ p: CLLocationCoordinate2D, from: Double = -.infinity) -> (km: Double, d: Double, i: Int)? {
         LiveGeo.project(p, onto: points, cum, from: from)
     }

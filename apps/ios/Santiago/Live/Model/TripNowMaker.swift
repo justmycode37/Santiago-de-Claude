@@ -17,9 +17,6 @@ nonisolated extension Guidance {
 }
 
 nonisolated extension TripNow {
-    /// So long before its stop (s) it says to get off now: when the alarm rings too (`TripReminders`).
-    static let nowS = 120.0
-
     /// What to do now. Distances in steps that are worth an update.
     /// - Parameter stale: that the live times are old
     init(_ f: TripFollower, _ g: Guidance, stale: String? = nil, now: Double) {
@@ -118,13 +115,9 @@ nonisolated extension TripNow {
         (verb, how, place) = (String(localized: "Get off"), g.stopsText, g.place)
         if let t = g.arrivesAt {
             count(to: t, .arrival, late: g.late)
-            if tone == .getOff, t - now <= Self.nowS { (isNow, verb, verbShort, how) = (
-                true,
-                String(localized: "Get off now"),
-                verb,
-                nil
-            ) }
         }
+        // (from the moment of the buzz and the notification, `Guidance.soonS`)
+        if tone == .getOff { (isNow, verb, verbShort, how) = (true, String(localized: "Get off now"), verb, nil) }
         badge = g.line.map { Badge($0) }
         detail = g.nextStop.map { String(localized: "Next stop \($0)") } ?? g.towardText
         guard let i = g.step, f.trip.steps.indices.contains(i + 1) else { return }
@@ -132,7 +125,7 @@ nonisolated extension TripNow {
         if after.kind == .change, let n = after.nextRide {
             let r = f.trip.rides[n], q = QuayInfo(r, arrival: false)
             (badge, isThen) = (Badge(r.line), true)
-            // "Platform 11 → 41/42" once it is near, before that where to is enough
+            // "Platform 11 → 41/42" once they get up, before that where to is enough
             let from = tone == .getOff && !own.label.isEmpty && own.label != q.label && own.kind == q
                 .kind ? "\(own.label) → " : ""
             detail = Self.join([

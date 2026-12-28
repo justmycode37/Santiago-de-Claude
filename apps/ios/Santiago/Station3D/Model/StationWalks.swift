@@ -77,6 +77,10 @@ nonisolated final class StationWalks: Sendable {
             to: to.endpoint(in: model),
             prefs: prefs
         ), r.points.count >= 2, !r.same else { return nil }
+        return walk(in: model, route: r)
+    }
+
+    static func walk(in model: Station3D.Model, route r: StationRouter.Route) -> StationWalk {
         let line = r.points.map { model.toCoordinate(Station3D.XY($0.x, $0.y)) }
         let directions = r.steps.filter { $0.kind != .arrive }.enumerated().map { k, s -> StationWalk.Direction in
             let part = Array(line[s.from ... max(s.from, s.to)])

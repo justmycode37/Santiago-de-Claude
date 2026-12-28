@@ -4,10 +4,11 @@
 #
 #   scripts/dev.sh build                       compile; prints errors and warnings only
 #   scripts/dev.sh test [-only-testing:SantiagoTests/JourneyTests …]   (first takes the app and what it saved off the simulator)
-#   scripts/dev.sh shot <scene> <out.png> [--dark] [--wait 8] [--loc 46.949,7.439] [--text XXXL] [--lang de] [--calm] [--contrast] [--phone SE] [--full] [--film 30] [-- -key value …]
+#   scripts/dev.sh shot <scene> <out.png> [--memory] [--dark] [--wait 8] [--loc 46.949,7.439] [--text XXXL] [--lang de] [--calm] [--contrast] [--phone SE] [--full] [--film 30] [-- -key value …]
 #       runs the built app in a scene (App/DebugScene.swift: "home", "journeys:Bern>Zürich HB" …) and takes a picture
 #       --calm: Reduce Motion and Reduce Transparency are on for this picture; --contrast: Increase Contrast is
 #       --phone SE: the smallest iPhone (375 × 667, with a home button), started for this picture only
+#       --memory: what iOS counts for the app in front, 5 and 35 s behind another one, and in front again;
 #       --full: every pixel of the screen; --film <seconds>: instead of a picture a recording from the app's start on (out.mp4)
 #   scripts/dev.sh archive [out.xcarchive]     a release archive for devices, unsigned: does it build and hold what the App Store asks for?
 #   scripts/dev.sh starts [out folder]         before every upload: does the app stay up as people get it? Built like the release (optimised), started five times in
@@ -230,7 +231,7 @@ sys.exit(d["failedTests"] > 0 or d["passedTests"] == 0)'
   shot)
     scene="$1"
     out="$2"; shift 2
-    look=light wait=8 loc=46.9490,7.4390 text=large lang=en calm= contrast=disabled phone= full= film= args=()
+    look=light wait=8 loc=46.9490,7.4390 text=large lang=en calm= contrast=disabled phone= full= film= memory= args=()
     while [ $# -gt 0 ]; do case "$1" in
       --dark)
         look=dark; shift
@@ -255,6 +256,9 @@ sys.exit(d["failedTests"] > 0 or d["passedTests"] == 0)'
         ;;
       --full)
         full=1; shift
+        ;;
+      --memory)
+        memory=1; shift
         ;;
       --film)
         film=$2; shift 2
@@ -317,6 +321,26 @@ sys.exit(d["failedTests"] > 0 or d["passedTests"] == 0)'
       wait $camera 2>/dev/null
       [ -s "$out" ] && echo "$out"
     }
+    if [ -n "$memory" ]; then # (as iOS counts it: an app in the background that keeps much is ended first)
+      kept() {
+        printf '%s: ' "$1"
+        footprint -p "$pid" 2>/dev/null | grep -Eo 'Footprint: [0-9.]+ [KMG]B' | head -1
+      }
+      kept "in front"
+      xcrun simctl launch "$id" com.apple.Preferences >/dev/null
+      sleep 5
+      kept "5 s behind"
+      used=$(ps -o time= -p "$pid")
+      sleep 30
+      kept "35 s behind"
+      echo "processor time in those 30 s: $used ->$(ps -o time= -p "$pid")"
+      xcrun simctl launch "$id" $bundle >/dev/null
+      sleep 3
+      xcrun simctl io "$id" screenshot "${out%.*}-back.png" >/dev/null 2>&1
+      echo "back again: ${out%.*}-back.png"
+      sleep 5
+      kept "8 s in front again"
+    fi
     if ! kill -0 "$pid" 2>/dev/null; then # crashed: what the system says of it
       echo "THE APP CRASHED" >&2
       sleep 3

@@ -319,7 +319,7 @@ pub fn along(pts: &[LatLon], f: f32) -> (LatLon, Option<f32>) {
 }
 
 pub fn position(app: &App, run: &Run, now: i64) -> Option<pb::Position> {
-    let (mut p, way) = position_on(app, run, now, &served_at(app, run, now))?;
+    let (mut p, way) = position_on(app, run, now, &served_at(app, run, now).0)?;
     if let Some(w) = way {
         p.way.get_or_insert_with(Default::default).path = Some(kante_shapes::encode(w));
     }
@@ -381,12 +381,20 @@ fn way_len(app: &App, run: &Run, i: usize, j: usize, way: &Option<(Vec<LatLon>, 
     }
 }
 
-fn served_at(app: &App, run: &Run, now: i64) -> Vec<(usize, i64, i64)> {
-    let mut served = served_with_profiles_applied(app, run).0;
+/// The times positions are worked out from, and of the departures that were put later (`motion::leave`) the forecasts.
+#[allow(clippy::type_complexity)]
+fn served_at(app: &App, run: &Run, now: i64) -> (Vec<(usize, i64, i64)>, Vec<(usize, i64)>) {
+    let (mut served, mut moved) = (served_with_profiles_applied(app, run).0, Vec::new());
     if let Some(m) = crate::motion::of(run.mode, &run.category) {
         let idx: Vec<usize> = served.iter().map(|s| s.0).collect();
         let whole = run.pattern.is_some() && app.shapes.is_some() && run.calls.iter().all(|c| c.planned.is_none());
         let (from, until) = if whole { (i64::MIN, i64::MAX) } else { (now - 900, now + 900) };
+        moved = crate::motion::leave(
+            &mut served,
+            crate::motion::earliest(run.mode, &m),
+            |k| run.calls[idx[k]].aimed_dep,
+            |k| run.facts.measured(idx[k], OBSERVED_DEP),
+        );
         crate::motion::fit(
             &mut served,
             &m,
@@ -397,7 +405,7 @@ fn served_at(app: &App, run: &Run, now: i64) -> Vec<(usize, i64, i64)> {
             |k| run.facts.measured(idx[k], OBSERVED_ARR),
         );
     }
-    served
+    (served, moved)
 }
 
 fn hop_motion(run: &Run, len: f32, t: f32, tau: f32) -> (Option<[f32; 3]>, f32) {
@@ -951,7 +959,8 @@ fn vehicle_of(
     bbox: &BBox,
     near: bool,
 ) -> Option<pb::Vehicle> {
-    let served = served_at(app, run, t);
+    let (served, moved) = served_at(app, run, t);
+    let forecast = |i: usize| moved.iter().find(|m| m.0 == i).map(|m| wire::ts(m.1));
     let (p, way) = position_on(app, run, t, &served)?;
     let outside = near && !p.point.is_none_or(|c| grow_bbox(bbox, VEHICLE_WAY_PAD_M).contains(&c.lat_lon()));
     if matches!(p.state(), pb::PositionState::BeforeStart | pb::PositionState::Ended) || outside {
@@ -983,6 +992,7 @@ fn vehicle_of(
             dep: wire::ts(dep),
             arr: wire::ts(arr),
             way: wire::hop_way(path, way.is_some_and(|w| w.1), span, motion, motion.map(|_| len.round())),
+            forecast_dep: forecast(next),
         })
     });
     Some(pb::Vehicle {
@@ -1006,6 +1016,7 @@ fn vehicle_of(
         heading: p.heading,
         onward,
         behind,
+        forecast_dep: forecast(p.seq as usize),
     })
 }
 

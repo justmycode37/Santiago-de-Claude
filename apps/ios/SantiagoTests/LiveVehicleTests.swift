@@ -254,8 +254,13 @@ final class LiveVehicleTests: XCTestCase {
         XCTAssertTrue(t.deg == 90 && t.deadband == 10)
         XCTAssertEqual(FollowCam.target(onRide: true, lineBearing: 10, heading: .init(deg: 90, spread: 30))?.deg, 10)
         XCTAssertNil(FollowCam.target(onRide: false, lineBearing: nil, heading: nil))
-        XCTAssertFalse(FollowCam.shouldTurn(current: 358, target: 2, deadband: 5))
-        XCTAssertTrue(FollowCam.shouldTurn(current: 350, target: 2, deadband: 5))
+        func turned(from: Double) -> Double {
+            var g = FollowGlide(at(0, 0), .init(heading: from, zoom: 17, pitch: 45), onRide: false, at: 0)
+            g.turn(to: 2, deadband: 5, onRide: false)
+            return stride(from: 0, through: 3, by: 1 / 60.0).map { g.shot(at: $0).heading }.last!
+        }
+        XCTAssertEqual(turned(from: 358), 358)
+        XCTAssertEqual(turned(from: 350), 362, accuracy: 0.1, "the short way round")
         XCTAssertEqual(
             try XCTUnwrap(FollowCam.lineBearing(LiveLine([at(0, 0), at(0, 500)]), atKm: 0.3)),
             0,
@@ -295,40 +300,6 @@ final class LiveVehicleTests: XCTestCase {
         XCTAssertTrue(
             FollowCam.trusts(spread: 45, before: true) && !FollowCam.trusts(spread: 45, before: false),
             "not to and fro"
-        )
-    }
-
-    func testTheCameraStaysForAFixThatOnlyJitters() {
-        func aim(_ e: Double, zoom: Double = 17.6, bearing: Double = 0) -> FollowCam.Aim {
-            .init(
-                center: at(e, 0),
-                zoom: zoom,
-                bearing: bearing,
-                pitch: 45
-            )
-        }
-        XCTAssertTrue(FollowCam.shouldMove(from: nil, to: aim(0)))
-        XCTAssertFalse(FollowCam.shouldMove(from: aim(0), to: aim(0.8)), "under four points")
-        XCTAssertTrue(FollowCam.shouldMove(from: aim(0), to: aim(3)))
-        XCTAssertFalse(FollowCam.shouldMove(from: aim(0, zoom: 14), to: aim(6, zoom: 14)))
-        XCTAssertTrue(FollowCam.shouldMove(from: aim(0), to: aim(0, bearing: 20)) && FollowCam.shouldMove(
-            from: aim(0),
-            to: aim(0, zoom: 14)
-        ))
-    }
-
-    func testTheyAreShownLowOnTheMapWithTheWayAheadAbove() {
-        let flat = FollowCam.center(for: at(0, 0), below: 100, height: 800, zoom: 17, bearing: 90, pitch: 0),
-            m = MapZoom.metresPerPoint(
-                zoom: 17,
-                latitude: T.origin.latitude
-            )
-        XCTAssertEqual(T.en(flat).e, 100 * m, accuracy: 0.5)
-        XCTAssertEqual(T.en(flat).n, 0, accuracy: 0.5)
-        XCTAssertGreaterThan(
-            T.en(FollowCam.center(for: at(0, 0), below: 100, height: 800, zoom: 17, bearing: 90, pitch: 45)).e,
-            120 * m,
-            "tilted, more ground"
         )
     }
 

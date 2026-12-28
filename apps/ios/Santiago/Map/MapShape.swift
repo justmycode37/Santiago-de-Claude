@@ -34,6 +34,14 @@ struct MapShape: Identifiable, Equatable {
     var on = WorldWay.path
     /// Of a `.line` through a station whose levels are looked at: metres above the sea of each of its points; not a number: on the land (`WorldLine.heights`).
     var heights: [Float] = []
+    /// Of a ride's `.line`: what goes on it, whose heights it has in the world in 3D.
+    var ride: Kante_V1_Mode?
+    /// The same way before it got more points (`WorldLine.plain`).
+    var plain: [CLLocationCoordinate2D] = []
+    /// The map draws this `.line` by itself, not MapLibre (`FlatLines`), and how far the traveller has come on it, asked in each frame.
+    var flows = false, passed: MapPassed?
+    /// Where they are, as a share, for a map that cannot (`FlatLines.isBroken`): there it is drawn in two strengths.
+    var behind = 0.0
     /// These lifts are closed: in the world in 3D their ropes are paler.
     var isClosed = false
     /// At which zooms it is there; it comes and goes while the map is moved.
@@ -46,8 +54,9 @@ struct MapShape: Identifiable, Equatable {
     var rank: MapTapRank?
 
     static func == (a: MapShape, b: MapShape) -> Bool {
-        a.id == b.id && a.sameLook(as: b) && a.trim == b.trim && a.tunnels == b.tunnels && a.on == b.on && a
-            .isClosed == b.isClosed && a.heights.count == b.heights.count && zip(
+        a.id == b.id && a.sameLook(as: b) && a.trim == b.trim && a.tunnels == b.tunnels && a.on == b.on && a.ride == b
+            .ride && a.flows == b.flows && a.passed == b.passed && a.behind == b.behind && a.isClosed == b.isClosed && a
+            .heights.count == b.heights.count && zip(
                 a.heights,
                 b.heights
             ).allSatisfy { $0.bitPattern == $1.bitPattern } && a.sameHeight(as: b) && a.rank == b.rank && a.sameWay(
@@ -143,11 +152,11 @@ final class PlacedShape {
         if case .tiles(let a) = shape.geometry, case .tiles(let b) = new.geometry, a != b { return false }
         let old = shape
         shape = new
-        if old.trim != new.trim || !old.sameWay(as: new) {
+        if old.trim != new.trim || old.behind != new.behind || !old.sameWay(as: new) {
             workedOut = nil
             upload()
         }
-        if !old.sameLook(as: new) { style(theme) }
+        if !old.sameLook(as: new) || (old.behind > 0) != (new.behind > 0) { style(theme) }
         zoomed(zoom)
         return true
     }
@@ -235,7 +244,12 @@ final class PlacedShape {
             case let l as MLNLineStyleLayer:
                 l.lineColor = constant(shape.stroke?.resolvedColor(with: theme.traits) ?? .clear)
                 l.lineWidth = Self.expression(shape.width)
-                l.lineOpacity = constant(shape.alpha)
+                l.lineOpacity = shape.behind > 0 ? NSExpression(mglJSONObject: [
+                    "case",
+                    ["==", ["get", "behind"], 1],
+                    shape.alpha * JourneyMapParts.pale,
+                    shape.alpha
+                ]) : constant(shape.alpha)
                 l.lineCap = constant(shape.cap == .round ? "round" : shape.cap == .square ? "square" : "butt")
                 l.lineJoin = constant("round")
                 l.lineDashPattern = shape.dash.map(constant)
@@ -268,6 +282,18 @@ final class PlacedShape {
                 count: UInt(outline.rings[0].count),
                 interiorPolygons: Array(holes)
             )
+        }
+        if shape.behind > 0, case .line(let c) = shape.geometry {
+            let all = shape.trim ?? 0 ... 1, at = min(max(shape.behind, all.lowerBound), all.upperBound)
+            return MLNShapeCollectionFeature(shapes: [(all.lowerBound ... at, 1), (at ... all.upperBound, 0)]
+                .filter { $0.0.upperBound > $0.0.lowerBound }.map { part, behind in
+                    let way = MapOutline.part(of: c, part), f = MLNPolylineFeature(
+                        coordinates: way,
+                        count: UInt(way.count)
+                    )
+                    f.attributes = ["behind": behind]
+                    return f
+                })
         }
         let lines = outline.lines.filter { $0.count > 1 }.map { MLNPolylineFeature(
             coordinates: $0,

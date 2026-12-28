@@ -1,8 +1,8 @@
+import CoreLocation
 import Foundation
 import os
 
-/// The followed journey as it is kept on the device, for when iOS (or the traveller) ends the app on the way: it is offered again, and its
-/// alarms stay until they have answered.
+/// The followed journey as it is kept on the device, for when iOS (or the traveller) ends the app on the way: its alarms and live times survive a restart.
 nonisolated struct KeptTrip: Codable, Sendable, Equatable {
     var journey: SharedJourney
     /// When it is over (Unix seconds).
@@ -19,6 +19,45 @@ nonisolated struct KeptTrip: Codable, Sendable, Equatable {
     /// Worth going on with.
     func isUnderWay(now: Double) -> Bool {
         now < end
+    }
+
+    /// They are clearly somewhere else: a fix of this moment, exact, and far from all of the way. (Nobody waits for one: without it the journey goes on.)
+    func elsewhere(_ fix: CLLocation?, at date: Date) -> Bool {
+        guard let fix, Self.isGood(fix, at: date), let t = plan?.timeline(to: journey.to.title) else { return false }
+        let distances = TripLayout(t).steps.compactMap { $0.line.project(fix.coordinate)?.d }
+        return !distances.isEmpty && distances.allSatisfy { $0 > 3000 }
+    }
+
+    /// Good enough to say so. (By Wi-Fi alone a place can be kilometres off, and is called exact to 60 m or so.)
+    static func isGood(_ fix: CLLocation,
+                       at date: Date) -> Bool
+    {
+        (0 ... 50)
+            .contains(fix.horizontalAccuracy) && abs(fix.timestamp.timeIntervalSince(date)) <= 30
+    }
+
+    /// Whether they are on the trip that went on by itself: one fix on its way says yes, but only two that agree, some seconds apart, say no.
+    struct Check: Sendable {
+        enum Answer { case onIt, elsewhere, open }
+        static let apartS = 5.0
+        let kept: KeptTrip
+        private var away: CLLocation?
+
+        init(_ kept: KeptTrip) {
+            self.kept = kept
+        }
+        /// - Parameter isAway: what `elsewhere` says of `fix`
+        mutating func take(_ fix: CLLocation, isAway: Bool) -> Answer {
+            guard isAway else { return .onIt }
+            guard let first = away else { away = fix; return .open }
+            let s = fix.timestamp.timeIntervalSince(first.timestamp)
+            guard s >= Self.apartS else { return .open }
+            // (they may be on the move there, but no faster than a train)
+            if fix.distance(from: first) <= first.horizontalAccuracy + fix
+                .horizontalAccuracy + 60 * s { return .elsewhere }
+            away = fix
+            return .open
+        }
     }
 
     init(

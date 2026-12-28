@@ -175,7 +175,9 @@ final class LevelsMapLayer: MapLayer {
         guard let s = levels.scene else { return }
         let play = here?.play(at: at)
         listener.listen(at: play == nil || here?.isFollowed != true ? nil : s.key, day: here?.day)
-        levels.go(play, indoor: listener.level, now: CACurrentMediaTime())
+        // (where they are on the station's own ways, if that is known, else what the sensors alone are sure of)
+        let matched = here?.isFollowed == true ? tracking.stationLevel : nil
+        levels.go(play, indoor: matched ?? listener.level, isMatched: matched != nil, now: CACurrentMediaTime())
     }
 
     private func listens() {

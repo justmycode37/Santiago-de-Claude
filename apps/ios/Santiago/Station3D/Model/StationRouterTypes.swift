@@ -25,6 +25,8 @@ nonisolated extension StationRouter {
         /// such stop.
         case stop(StopRef, fallback: XY? = nil, level: Double? = nil)
         case node(Int)
+        /// Already matched to a walkable edge. Do not project onto a parallel path or another floor again.
+        case matched(edge: Int, share: Double)
         case entrance(String)
         /// A free position, on a level when it is known (else outdoor street level is preferred).
         case position(XY, level: Double?)

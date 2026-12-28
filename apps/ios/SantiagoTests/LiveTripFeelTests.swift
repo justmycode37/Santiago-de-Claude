@@ -33,10 +33,14 @@ final class LiveTripFeelTests: XCTestCase {
             see(.gps, .alight, step: 1) { $0.arrivesAt = now + 1800 }.haptic,
             "the next stop, but half an hour away"
         )
-        let off = see(.gps, .alight, step: 1) { $0.arrivesAt = now + 200 }
+        for left in [300.0, 120, 91] {
+            XCTAssertNil(see(.gps, .alight, step: 1) { $0.arrivesAt = now + left }.haptic)
+        }
+        XCTAssertNil(see(.gps, .alight, step: 1) { $0.arrivesAt = now + 60; $0.beforeLastDeparture = true }.haptic)
+        let off = see(.gps, .alight, step: 1) { $0.arrivesAt = now + 90 }
         XCTAssertEqual(off.haptic, .getOff)
         XCTAssertTrue(off.isAlight)
-        XCTAssertNil(see(.gps, .alight, step: 1) { $0.arrivesAt = now + 100 }.haptic)
+        XCTAssertNil(see(.gps, .alight, step: 1) { $0.arrivesAt = now + 80 }.haptic)
         XCTAssertEqual(see(.gps, .walk, step: 2).haptic, .next, "off the train")
         XCTAssertEqual(see(.gps, .arrived, step: 3).haptic, .arrived)
         XCTAssertNil(see(.gps, .arrived, step: 3).haptic)
@@ -63,7 +67,7 @@ final class LiveTripFeelTests: XCTestCase {
         }
         func told(_ ride: Int) -> TripFeel.Said {
             var g = Guidance(kind: .gps, action: .alight, key: Guidance.alightKey(ride), step: ride)
-            g.arrivesAt = now + 200
+            g.arrivesAt = now + 90
             return feel.look(g, buzz: true, now: now)
         }
         feel = TripFeel()
@@ -78,7 +82,7 @@ final class LiveTripFeelTests: XCTestCase {
     }
 
     func testWithoutTheBuzzTheirStopIsStillSaid() {
-        let off = see(.gps, .alight, buzz: false) { $0.arrivesAt = now + 200 }
+        let off = see(.gps, .alight, buzz: false) { $0.arrivesAt = now + 90 }
         XCTAssertNil(off.haptic)
         XCTAssertTrue(off.isAlight)
         XCTAssertEqual(off.spoken.count, 1)
@@ -91,10 +95,10 @@ final class LiveTripFeelTests: XCTestCase {
                 action: .alight,
                 key: "alight|1",
                 step: 1
-            ); g.arrivesAt = now + 100; return g
+            ); g.arrivesAt = now + 80; return g
         }
         XCTAssertNil(feel.look(soon(.estimated), buzz: true, now: now).haptic, "the alarm says it")
-        feel.heard(soon(.estimated))
+        feel.heard(soon(.estimated), now: now)
         XCTAssertNil(feel.look(soon(.gps), buzz: true, now: now).haptic, "not twice")
         // no alarm may come: felt on screen, kept for it out of sight
         feel = TripFeel()

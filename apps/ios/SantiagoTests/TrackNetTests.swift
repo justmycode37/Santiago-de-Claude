@@ -94,7 +94,8 @@ nonisolated struct TrackNetTests {
 
     @Test func trainsThroughBernStayOnTheTracks() throws {
         let w = try #require(Self.world), led = Self.led(w)
-        #expect(led.count > 80)
+        // (the others are on their platform's track by themselves, now that the whole way lies on the survey's tracks)
+        #expect(led.count > 70)
         for l in led {
             #expect(LiveGeo.distM(l.laid[0], l.own[0]) > 1.6 || LiveGeo.distM(l.laid[0], l.stop) < 5)
             #expect(LiveGeo.distM(l.laid[0], l.stop) < 5, "\(l.name): beside its boarding point")
@@ -314,7 +315,10 @@ nonisolated struct TrackNetTests {
                 var late = v
                 late.to = stop
                 // (what lies beyond a way is known of each that is shown)
-                let usual = way.path!.line.points
+                let usual = (w.net.match(way.path!.line, .rail) ?? way.path!.line).points
+                // (as every way that is shown it is on the survey's tracks already, only not on its platform's)
+                late.way?.path = way.path
+                    .flatMap { p in w.net.match(p.line, .rail).map { EncodedPath(p.text, laid: $0) } }
                 late.way?.beyond = .init(
                     start: EncodedPath("<", laid: LiveLine(w.net.beyond(usual.reversed()).line.reversed())),
                     end: EncodedPath(">", laid: LiveLine(w.net.beyond(usual).line))
@@ -405,7 +409,7 @@ nonisolated struct TrackNetTests {
     // MARK: Made-up tracks
 
     /// Tracks of points in metres to the east and to the north and above the sea.
-    private static func made(_ lines: [[SIMD3<Double>]]) throws -> (net: TrackNet, tracks: RailTracks) {
+    static func made(_ lines: [[SIMD3<Double>]]) throws -> (net: TrackNet, tracks: RailTracks) {
         func word(_ n: Int) -> Data {
             withUnsafeBytes(of: UInt32(n).littleEndian) { Data($0) }
         }
@@ -1149,8 +1153,8 @@ nonisolated struct TrackNetTests {
             #expect(w.net.lay(x).way?.path?.side?.to == nil)
         }
         for mode in [Kante_V1_Mode.tram, .metro, .bus, .funicular] { var x = v; x.mode = mode; #expect(
-            w.net.lay(x).way == v.way,
-            "only trains"
+            w.net.lay(x).way?.path?.side == nil,
+            "only trains go to a platform"
         ) }
         #expect(w.net.lay([v.from, v.from], from: nil, to: nil) == nil && w.net.track(at: v.to, []) == nil)
         let broken = CLLocationCoordinate2D(latitude: .nan, longitude: .infinity)

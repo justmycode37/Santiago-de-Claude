@@ -44,6 +44,8 @@ nonisolated struct JourneyStep: Sendable {
     var routed = false
     /// Its way is the 3D station's own (StationWay.swift), and what is to be said about that: closed stairs, none without steps.
     var isStations = false
+    /// The engine's walk on from the station's edge, and how far into the line the station begins (km): the way inside may become another one on the way.
+    var stationExit: Kante_V1_Walk?, stationFromKm = 0.0
     var notice: String?
     /// The engine's walks it is made of, and the wait before the first.
     var walks: [Kante_V1_Walk] = []
@@ -710,7 +712,7 @@ nonisolated struct JourneyTimeline: Sendable {
     mutating func rewalked(_ i: Int, _ leg: Kante_V1_Walk?, speed: Double) {
         guard steps.indices.contains(i), steps[i].isFoot, let line = steps[i].lines.first, let a = line.first,
               let b = steps[i].lines.last?.last else { return }
-        (steps[i].isStations, steps[i].notice) = (false, nil)
+        (steps[i].isStations, steps[i].notice, steps[i].stationExit, steps[i].stationFromKm) = (false, nil, nil, 0)
         if let leg, let parts = WalkParts(leg) {
             (steps[i].lines, steps[i].parts, steps[i].routed, steps[i].estimated) = (
                 [parts.coordinates],
