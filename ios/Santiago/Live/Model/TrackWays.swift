@@ -12,12 +12,8 @@ nonisolated extension TrackNet {
         var v = v
         func on(_ w: HopWayData?, after: HopWayData?) -> HopWayData? {
             guard var w, let path = w.path else { return w }
-            let own = known.path(path, v.mode, self)
-            w.path = own
-            // (at points each may have chosen another track where they meet: the later one goes on from the earlier one)
-            guard w.start <= 0, let after, after.end >= 1, let end = after.path?.line.points.last, let first = own.line.points.first, case let d = LiveGeo.distM(end, first), d > 0.5, d < 30,
-                  let line = match(EncodedPath(path.text).line, v.mode, from: end), let start = line.points.first, LiveGeo.distM(start, end) < 0.5 else { return w }
-            w.path = EncodedPath(path.text, side: TrackSide(from: TrackSide.Spot(end)), laid: line)
+            // (at points each may have chosen another track where they meet: the later one goes on from the earlier one, and still does when that is no longer known)
+            w.path = w.start > 0 ? known.path(path, v.mode, self) : after == nil ? known.again(path, v.mode, self) : known.path(path, v.mode, self, from: after!.end >= 1 ? after!.path?.line.points.last : nil)
             return w
         }
         v.behind = on(v.behind, after: nil)
@@ -100,11 +96,34 @@ nonisolated extension TrackNet {
 
     /// The ways that were laid on the tracks, each once: the same one is a vehicle's next, then the one it is on, then the one it came, and that of the others of its line. For one caller at a time.
     final class Matched {
-        private struct Key: Hashable { var path: EncodedPath, mode: Kante_V1_Mode }
+        private struct Key: Hashable { var path: EncodedPath, mode: Kante_V1_Mode, from: TrackSide.Spot? = nil }
         private var paths: [Key: (path: EncodedPath, used: Int)] = [:]
+        /// Where those begin that go on from the way before them, on another track than they would by themselves. It is kept with the way: when it is the one behind, nobody knows any more what came before it.
+        private var starts: [Key: (at: CLLocationCoordinate2D, used: Int)] = [:]
         var turn = 0
         var count: Int { paths.count }
-        /// As it was where none of it is on a track.
+        /// Going on from where the way before it ended.
+        fileprivate func path(_ p: EncodedPath, _ mode: Kante_V1_Mode, _ net: TrackNet, from end: CLLocationCoordinate2D?) -> EncodedPath {
+            let own = path(p, mode, net), name = Key(path: p, mode: mode)
+            guard let end, own.line.loop == nil, let first = own.line.points.first, case let d = LiveGeo.distM(end, first), d > 0.5, d < 30 else { starts[name] = nil; return own }
+            let key = Key(path: p, mode: mode, from: TrackSide.Spot(end)), led: EncodedPath
+            if let hit = paths[key] { led = hit.path } else {
+                let line = net.match(p.line, mode, from: end)
+                led = line?.points.first.map { LiveGeo.distM($0, end) < 0.5 } == true ? EncodedPath(p.text, side: TrackSide(from: TrackSide.Spot(end)), laid: line) : own
+            }
+            paths[key] = (led, turn)
+            starts[name] = led == own ? nil : (end, turn)
+            return led
+        }
+        /// As it was laid last.
+        fileprivate func again(_ p: EncodedPath, _ mode: Kante_V1_Mode, _ net: TrackNet) -> EncodedPath { path(p, mode, net, from: start(of: p, mode)) }
+        fileprivate func start(of p: EncodedPath, _ mode: Kante_V1_Mode) -> CLLocationCoordinate2D? {
+            guard !starts.isEmpty, case let key = Key(path: p, mode: mode), let hit = starts[key] else { return nil }
+            starts[key]!.used = turn
+            return hit.at
+        }
+
+        /// By itself. As it was where none of it is on a track.
         fileprivate func path(_ p: EncodedPath, _ mode: Kante_V1_Mode, _ net: TrackNet) -> EncodedPath {
             let key = Key(path: p, mode: mode)
             if let hit = paths[key] { paths[key]!.used = turn; return hit.path }
@@ -113,7 +132,7 @@ nonisolated extension TrackNet {
             paths[key] = (path, turn)
             return path
         }
-        func keep(since: Int) { paths = paths.filter { $0.value.used >= since } }
+        func keep(since: Int) { (paths, starts) = (paths.filter { $0.value.used >= since }, starts.filter { $0.value.used >= since }) }
     }
 }
 
@@ -122,12 +141,15 @@ actor TrackWays {
     static let app = TrackWays()
     /// What a train's ways follow from.
     private struct Name: Hashable {
-        var texts: [String], spans: [Double], stops: [TrackSide.Spot], isStanding: Bool
-        init?(_ v: VehicleHop) {
+        var texts: [String], spans: [Double], stops: [TrackSide.Spot], isStanding: Bool, start: TrackSide.Spot?
+        init?(_ v: VehicleHop, _ matched: TrackNet.Matched) {
             guard TrackNet.lays(v.mode) else { return nil }
             let ways = [v.behind, v.way, v.onward?.way]
             (texts, spans, stops) = (ways.map { $0?.path?.text ?? "" }, ways.flatMap { [$0?.start ?? 0, $0?.end ?? 0] }, [v.from, v.to].map(TrackSide.Spot.init))
             isStanding = v.standing
+            // (all are asked: what a vehicle still goes on is not forgotten)
+            let starts = ways.map { $0?.path.flatMap { matched.start(of: $0, v.mode) } }
+            start = (v.behind != nil ? starts[0] : starts[1]).map(TrackSide.Spot.init)
             guard texts.contains(where: { !$0.isEmpty }) else { return nil }
         }
     }
@@ -148,7 +170,7 @@ actor TrackWays {
     func lay(_ hops: [VehicleHop]) async -> [VehicleHop] {
         turn += 1
         matched.turn = turn
-        let turn = turn, names = hops.map(Name.init)
+        let turn = turn, names = hops.map { Name($0, matched) }
         if names.contains(where: { $0.map { laid[$0] == nil } ?? false }) {
             defer { letGo() }
             guard !Task.isCancelled, let net = await open() else { return hops }

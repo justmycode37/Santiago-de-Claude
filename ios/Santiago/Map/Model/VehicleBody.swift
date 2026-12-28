@@ -60,23 +60,23 @@ nonisolated final class VehicleBodies {
         let key = Joined(path: path, from: from.map(Spot.init), to: to.map(Spot.init))
         if let hit = joined[key] { return hit }
         // The marks are OpenStreetMap's, a little beside the drawn rails: the way begins and ends as far along them as the mark is.
-        func ends(_ way: [CLLocationCoordinate2D], at mark: CLLocationCoordinate2D) -> [CLLocationCoordinate2D] {
-            let end = way[way.count - 1]
-            guard LiveGeo.distKm(mark, end) <= 0.005 else { return way }
-            var left = way
+        // (all else of it stays as far along as it was: `TrackNet.match`)
+        func ends(_ way: LiveLine, at mark: CLLocationCoordinate2D) -> LiveLine {
+            guard LiveGeo.distKm(mark, way.points[way.points.count - 1]) <= 0.005 else { return way }
+            var left = way.points
             while left.count > 1 {
-                let a = left[left.count - 2], b = left[left.count - 1], m = LiveGeo.xy(mark, from: a), d = LiveGeo.xy(b, from: a), l = d.x * d.x + d.y * d.y, k = l > 0 ? (m.x * d.x + m.y * d.y) / l : -1
+                let n = left.count, a = left[n - 2], b = left[n - 1], m = LiveGeo.xy(mark, from: a), d = LiveGeo.xy(b, from: a), l = d.x * d.x + d.y * d.y, k = l > 0 ? (m.x * d.x + m.y * d.y) / l : -1
                 // (beyond its last point it goes on straight)
-                if k > 0, k < 1 || left.count == way.count { return left.dropLast() + [LiveGeo.offset(a, east: d.x * k, north: d.y * k)] }
+                if k > 0, k < 1 || n == way.points.count { return LiveLine(left.dropLast() + [LiveGeo.offset(a, east: d.x * k, north: d.y * k)], cum: way.cum[..<(n - 1)] + [way.cum[n - 2] + (way.cum[n - 1] - way.cum[n - 2]) * k]) }
                 left.removeLast()
             }
             return way
         }
-        var pts = l.points
-        if let from { pts = ends(pts.reversed(), at: from).reversed() }
-        if let to { pts = ends(pts, at: to) }
+        func turned(_ l: LiveLine) -> LiveLine { LiveLine(l.points.reversed(), cum: l.cum.reversed().map { l.lengthKm - $0 }) }
+        var made = l
+        if let from { made = turned(ends(turned(made), at: from)) }
+        if let to { made = ends(made, at: to) }
         if joined.count > 600 { joined = [:] }
-        let made = LiveLine(pts)
         joined[key] = made
         return made
     }

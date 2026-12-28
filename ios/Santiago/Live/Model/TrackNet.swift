@@ -73,6 +73,8 @@ nonisolated struct TrackNet: Sendable {
 
     /// Two lines lead on into each other at a point where they do not turn by more than this (its cosine): no point is as sharp, even as roughly as its curve is drawn here.
     private static let bend = 0.93
+    /// The same where only two lines meet, for a way that is followed (`match`).
+    private static let corner = 0.7
 
     private func shape(_ s: Step, _ plane: Plane) -> [SIMD2<Double>] {
         let p = tracks.points(of: s.line).map { plane($0) }
@@ -151,7 +153,8 @@ nonisolated struct TrackNet: Sendable {
         let out = way(last, end), on = all.compactMap { e -> (Course, Double)? in
             guard e.line != c.line else { return nil }
             let p = tracks.points(of: e.line), turn = simd_dot(out, e.isLast ? way(p[p.endIndex - 1], p[p.endIndex - 2]) : way(p[p.startIndex], p[p.startIndex + 1]))
-            return turn > Self.bend ? (Course(line: e.line, isBack: e.isLast), turn) : nil
+            // (where only two lines meet that is one track, however roughly a tram's curve is drawn there)
+            return turn > (all.count == 2 ? Self.corner : Self.bend) ? (Course(line: e.line, isBack: e.isLast), turn) : nil
         }
         let straight = all.count > 3 ? on.map(\.1).max() ?? 1 : -1
         return on.map { ($0.0, $0.1 < straight ? 1 : 0) }

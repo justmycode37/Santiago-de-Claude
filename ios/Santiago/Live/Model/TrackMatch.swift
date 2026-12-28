@@ -8,8 +8,9 @@ import simd
 nonisolated extension TrackNet {
     /// Metres from one look to the next, and how far beside the way its track may lie: in a tunnel, where no aerial picture shows it, two maps are tens of metres apart.
     private static let look = (rail: 20.0, tram: 10.0), beside = 9.0, besideUnder = 45.0
-    /// What it costs, at each look, to be on no track, and once to go over to one that does not lead on from the last.
-    private static let none = 5.0, leap = 120.0, leapUnder = 250.0
+    /// What it costs, at each look, to be on no track, and once to go over to one that does not lead on from the last. In the open the first is a little less than a track over 3 m aside costs (`aside`): that is
+    /// another one, and where the survey lacks its own both directions would go on it, towards each other.
+    private static let none = 3.9, noneUnder = 5.0, leap = 120.0, leapUnder = 250.0, aside = 4.0
     /// Metres of a way over which it comes from one line over to another that does not lead on from it; and how far from it at most the lines go that it is led over where it is on none itself.
     private static let soft = 60.0, astray = 60.0
     /// How much faster or slower than the engine has it a train may be seen to go.
@@ -120,7 +121,7 @@ nonisolated extension TrackNet {
                 // (beyond an end of it the way is on the next one)
                 if at <= 0 || at >= l.length, case let e = LiveGeo.xy(places[i], from: place(p)), abs(simd_dot(SIMD2(e.x, e.y), p.toward)) > max(3, p.away * 0.3) { continue }
                 let d = p.away / (isUnder ? 6 : 1.5), scale = step / 10
-                let cost = (min(isUnder ? 0.25 : 4, d * d * (isUnder ? 0.25 : 1)) + (1 - abs(along)) * 10 + (kind.contains(.tram) == isTram ? 0 : 0.1)) * scale
+                let cost = (min(isUnder ? 0.25 : Self.aside, d * d * (isUnder ? 0.25 : 1)) + (1 - abs(along)) * 10 + (kind.contains(.tram) == isTram ? 0 : 0.1)) * scale
                 var best = State(on: c, at: own, left: l.length - own, isUnder: isUnder, cost: last.isEmpty ? cost + (start.map { LiveGeo.distM($0, place(p)) < 0.5 } ?? true ? 0 : 1000) : .infinity)
                 for j in last {
                     let s = states[j]
@@ -137,8 +138,10 @@ nonisolated extension TrackNet {
                 }
                 states.append(best)
             }
-            var out = State(on: nil, cost: Self.none * step / 10)
-            if let j = cheapest { (out.cost, out.from) = (states[j].cost + Self.none * step / 10, Int32(j)) }
+            // (where a tunnel is near, two maps may be far apart, and the way is on its track all the same)
+            let none = (near.contains { tracks.kind(of: $0.line).contains(.under) } ? Self.noneUnder : Self.none) * step / 10
+            var out = State(on: nil, cost: none + (start == nil ? 0 : 1000))
+            if let j = cheapest { (out.cost, out.from) = (states[j].cost + none, Int32(j)) }
             states.append(out)
             ranges.append(first..<states.count)
         }

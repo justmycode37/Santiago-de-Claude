@@ -14,6 +14,9 @@ final class JourneyMapLayer: MapLayer {
     private var isFollowed = false
     /// The rides' tunnels, by their line's id, and the journey they are of.
     private var tunnels: [String: [ClosedRange<Double>]] = [:], tunnelled = "", looks = 0, journeyID = ""
+    /// How long a ride's line is waited for until it is known which tracks it goes on.
+    private var patience: Task<Void, Never>?
+    private static let waits = Duration.seconds(1.2)
     /// Where the traveller is on the lines in each frame.
     private let lead = JourneyLead()
     /// The world in 3D draws the journey.
@@ -151,6 +154,11 @@ final class JourneyMapLayer: MapLayer {
     private func findTracks() {
         let rides = drawing.takeNew()
         guard !rides.isEmpty else { return }
+        patience?.cancel()
+        patience = drawing.waiting.isEmpty ? nil : Task { [weak self] in
+            guard (try? await Task.sleep(for: Self.waits)) != nil, let self, drawing.stopWaiting() else { return }
+            drawLines()
+        }
         Task { [weak self] in
             let lines = await TrackWays.app.lines(rides)
             guard let self, drawing.lay(lines, of: rides) else { return }
@@ -189,7 +197,8 @@ final class JourneyMapLayer: MapLayer {
         var shapes = friend.enumerated().map { n, line in
             MapShape(id: "friend\(n)", geometry: .line(line), stroke: Self.friendInk, width: .init([(10, 4), (17, 6)]), alpha: 1, dash: [1.6, 1.4], cap: .butt, band: .journey, order: 0)
         }
-        for l in parts.lines {
+        let waiting = drawing.waiting
+        for l in parts.lines where l.kind != .ride || !waiting.contains(l.step) {
             let on = stretches(of: l, in: parts)
             func add(_ name: String, _ color: UIColor, _ width: ZoomCurve, dim: Double = 0.4, strong: Double = 1, order: Double, dash: [Double]? = nil, cap: CGLineCap = .round) {
                 shapes += on.pieces(nil).map { s in

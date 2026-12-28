@@ -92,7 +92,7 @@ nonisolated struct TrackMatchTests {
         let l = w.net.lay(v), a = try #require(l.behind?.path?.line.points.last), b = try #require(l.onward?.way.path?.line.points.first), p = try #require(l.point)
         #expect(LiveGeo.distM(a, b) < 0.5 && LiveGeo.distM(a, p) < 0.01)
         #expect(try #require(w.tracks.places(near: p, room: 5).first).away < 0.1)
-        #expect(l.behind?.path == v.behind?.path && l.onward?.way.path == v.onward?.way.path, "the same ways for all that tells one from another")
+        #expect(l.behind?.path?.text == v.behind?.path?.text && l.onward?.way.path?.text == v.onward?.way.path?.text, "the same ways")
         v.mode = .bus
         #expect(w.net.lay(v).point.map { LiveGeo.distM($0, stop) < 0.001 } == true)
     }
@@ -182,12 +182,80 @@ nonisolated struct TrackMatchTests {
 
     /// On no track of the survey (abroad, a new line) it is the engine's way, point by point, and comes over from it softly.
     @Test func whereThereIsNoTrackItStaysTheEngines() throws {
-        let net = try Self.made([[(1000, 0), (4000, 0)]]), own = Self.way(2500) { _ in 6 }
-        #expect(net.match(Self.way(900) { _ in 6 }, .rail) == nil && net.match(LiveLine([]), .rail) == nil)
+        let net = try Self.made([[(1000, 0), (4000, 0)]]), own = Self.way(2500) { _ in 2.5 }
+        #expect(net.match(Self.way(900) { _ in 2.5 }, .rail) == nil && net.match(LiveLine([]), .rail) == nil)
+        // (as far off as the track beside it is: that is another one)
+        #expect(net.match(Self.way(2500) { _ in 6 }, .rail) == nil)
         let l = try #require(net.match(own, .rail))
         for (p, km) in zip(own.points, own.cum) where km < 0.9 { #expect(l.points.contains { LiveGeo.distM($0, p) < 0.001 }, "\(km)") }
         #expect(abs(Self.north(l, 1100)) < 0.1 && abs(Self.north(l, 2400)) < 0.1)
         for e in stride(from: 0.0, to: 2400, by: 5) { #expect(abs(Self.north(l, e + 5) - Self.north(l, e)) < 1, "\(e)") }
+    }
+
+    /// Of two tracks the survey has only one for a long while: what comes the other way does not go on that one too, towards the others.
+    @Test func twoDirectionsStayOnTwoTracks() throws {
+        let net = try Self.made([[(-100, 0), (14000, 0)], [(-100, 4.2), (2000, 4.2)], [(11000, 4.2), (14000, 4.2)]])
+        let there = try #require(net.match(Self.way(13000) { _ in 0.4 }, .rail)), own = Self.way(13000) { _ in 4.6 }, back = try #require(net.match(LiveLine(own.points.reversed()), .rail))
+        for e in stride(from: 50.0, to: 12950, by: 50) { #expect(abs(Self.north(there, e)) < 0.1 && Self.north(back, 13000 - e) > 4, "\(e)") }
+        #expect(abs(Self.north(back, 12500) - 4.2) < 0.1 && abs(Self.north(back, 6500) - 4.6) < 0.1 && abs(Self.north(back, 500) - 4.2) < 0.1, "on its track where there is one")
+    }
+
+    /// The same of real ones: in Zürich's Löwenstrasse both trams went along one track, as the other one's corner was too sharp to go on round and a track 3 m aside counted for less than none.
+    @Test func tramsThatMeetAreOnTwoTracks() throws {
+        let w = try #require(Self.world), pair = try ["TRAM 3 Klusplatz", "TRAM 14 Triemliplatz"].map { n in try #require(w.ways.first { $0.name == n }).own }, laid = try pair.map { try #require(w.net.match($0, .tram)) }
+        var looks = 0
+        for km in stride(from: 0.02, to: pair[0].lengthKm - 0.02, by: 0.01) {
+            guard let p = pair[0].point(atKm: km), let q = laid[0].point(atKm: km), let there = pair[1].project(p), let here = laid[1].project(q), there.d > 2.5, there.d < 8 else { continue }
+            looks += 1
+            #expect(here.d > 1.5, "\(km): \(here.d) m apart, the engine's \(there.d)")
+        }
+        #expect(looks > 5)
+    }
+
+    /// Where two ways meet each may have chosen another track: the later one goes on from the earlier one, and stays where it is when that one is forgotten and it is the way behind: the rear does not go aside.
+    @Test func aWayStaysWhereItWasLaid() async throws {
+        let net = try Self.made([[(-100, 0), (6000, 0)], [(-100, 4), (6000, 4)]])
+        func text(_ from: Double, _ to: Double, _ north: Double) -> String { Polyline.encode([Self.at(from, north), Self.at((from + to) / 2, north), Self.at(to, north)], precision: Polyline.hopPrecision) }
+        // (a: on the lower track; b: begins on the upper one by itself; c: goes on there)
+        let ways = [text(0, 1000, 0), text(1000, 1400, 4), text(1400, 3000, 4)], ends = [Self.at(0, 0), Self.at(1000, 2), Self.at(1400, 2), Self.at(3000, 4)]
+        func hop(_ n: Int, stands: Bool, knowsBehind: Bool = true) -> VehicleHop {
+            var v = VehicleHop(from: ends[n], to: ends[stands ? n : n + 1], dep: 0, arr: stands ? 0 : 90, nextSeq: 2, point: stands ? ends[n] : nil, mode: .tram)
+            if n > 0, knowsBehind { v.behind = HopWayData(path: ways[n - 1]) }
+            if !stands { v.way = HopWayData(path: ways[n]) }
+            let next = stands ? n : n + 1
+            if next < 3 { v.onward = OnwardHop(nextSeq: 3, to: ends[next + 1], dep: 90, arr: 180, way: HopWayData(path: ways[next])) }
+            return v
+        }
+        func start(_ w: HopWayData?) -> Double? { w?.path.map { Self.north($0.line, 0) } }
+        let known = TrackNet.Matched(), alone = net.lay(hop(2, stands: false)), first = net.lay(hop(0, stands: false), known), stood = net.lay(hop(1, stands: true), known), on = net.lay(hop(1, stands: false), known)
+        #expect(abs(try #require(start(alone.behind)) - 4) < 0.6, "by itself it is on the other one")
+        let b = try #require(first.onward?.way.path)
+        #expect(abs(Self.north(b.line, 0)) < 0.6)
+        let after = net.lay(hop(2, stands: true), known), gone = net.lay(hop(2, stands: false), known)
+        for w in [stood.onward?.way, on.way, after.behind, gone.behind] { #expect(w?.path == b && w?.path?.line.points.elementsEqual(b.line.points) { $0.isSame(as: $1) } == true) }
+        #expect(gone.way?.path == on.onward?.way.path && gone.way?.path == after.onward?.way.path)
+        let count = known.count
+        _ = net.lay(hop(1, stands: false), known)
+        #expect(known.count == count, "each is laid once")
+        // (the same through what keeps the vehicles, also where another one that was seen first has it only behind it)
+        let tracks = net.tracks, app = TrackWays { tracks }
+        let other = await app.lay([hop(2, stands: false)])[0], mine = await app.lay([hop(1, stands: false)])[0], later = await app.lay([hop(2, stands: false)])[0]
+        #expect(start(other.behind).map { abs($0 - 4) < 0.6 } == true && later.behind?.path == mine.way?.path && later.behind?.path == b)
+    }
+
+    /// A tram halts at its mark: all else of its way stays as far along as the engine has it.
+    @Test func aHaltMarkMovesNothingElse() throws {
+        let points = stride(from: 0.0, through: 400, by: 20).map { Self.at($0, 0) }, end = try #require(points.last), bodies = VehicleBodies(paths: HopPaths())
+        // (a corner that is gone round: 400 m stand for 440)
+        let laid = LiveLine(points, cum: points.indices.map { k in k < 10 ? Double(k) * 0.02 : Double(k) * 0.02 + min(0.04, Double(k - 9) * 0.01) })
+        var v = VehicleHop(from: points[0], to: end, dep: 0, arr: 90, nextSeq: 2, way: HopWayData(), mode: .tram)
+        v.way?.path = EncodedPath("a", laid: laid)
+        func middle() throws -> Double { let b = LiveLine(try #require(bodies.body(v, share: 0.5, length: 20, before: nil))); return LiveGeo.xy(try #require(b.point(atShare: 0.5)), from: points[0]).x }
+        let was = try middle()
+        bodies.stopMark = { c, _ in LiveGeo.distM(c, end) < 1 ? Self.at(396, 1) : nil }
+        let now = try middle()
+        // (half of the way is 2 m less of it now, and three of the engine's stand for two there)
+        #expect(abs(was - 206.7) < 0.1 && abs(now - (was - 4.0 / 3)) < 0.1, "\(was) \(now)")
     }
 
     /// The engine cuts a corner by more than its track may lie beside it: the line of the survey goes on there.
