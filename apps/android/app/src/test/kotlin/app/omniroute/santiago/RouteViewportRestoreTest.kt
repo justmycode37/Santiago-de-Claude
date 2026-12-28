@@ -51,7 +51,6 @@ import okio.Buffer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -767,7 +766,6 @@ class RouteViewportRestoreTest {
 
         // Switching to another route via shortcut must not emit an intermediate restore jump before route 2 fits.
         model.launchShortcut("recent", recentId)
-        assertEquals(route1FitId, model.camera?.id)
         // (the first route's plan is still there: only the new fit says that the second one has come)
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(12)
         while (model.camera?.id == route1FitId && System.nanoTime() < deadline) {
@@ -776,9 +774,8 @@ class RouteViewportRestoreTest {
         }
         awaitPlanDone()
         val route2Fit = requireNotNull(model.camera)
-        assertTrue(route2Fit.id > route1FitId)
         assertTrue(route2Fit.fit)
-        assertNotEquals(route1FitId, route2Fit.id)
+        assertEquals("the fit is the very next move", route1FitId + 1, route2Fit.id)
 
         model.closeResults()
         val restored = requireNotNull(model.camera)

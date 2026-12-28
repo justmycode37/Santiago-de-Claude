@@ -59,34 +59,35 @@ cd "$work"
 # XCTest one comes long before the end, so a plain `tail` would hide it.
 log="$work/test.log"
 ok=0
-# Those that draw the world or wait for its tiles run after all the others, one by one. They live on the main thread: all at once each of them only waits for the
+# Those that draw the world or wait for its tiles run one by one, in a process of their own beside the others. They live on the main thread: all at once each of them only waits for the
 # others, against its own clock (measured: `bridgesGiveTheirMemoryBack` 173 s among 234 others, 7 s alone), and what is too slow then is no fault of the app.
 # `LocalEngine` measures who answers first, the app or the server, in tenths of a second: among 779 others it lost against its own clock.
 # (a suite is asked for by its own name too, without a test's after it: skipped there, all of its tests are)
 one='(Bridge|Cableway|FlatSight|GroundPages|GroundShelf|LocalEngine|Station|Traffic|TrafficModels|Tunnel|VehicleRoster|World(Ahead|Behind|Door|Line|Load|Names|Render|Rest|Tile))Tests(/|$)'
-# (xctests <lines of the log to leave out>: a run in which nothing matches says no number, and the one before it must not count again)
-xctests() { tail -n +$(($1 + 1)) "$log" | grep -aEo "Executed [0-9]+ tests?" | tail -1 | grep -Eo "[0-9]+" || echo 0; }
+# (xctests <log>: a run in which nothing matches says no number)
+xctests() { grep -aEo "Executed [0-9]+ tests?" "$1" | tail -1 | grep -Eo "[0-9]+" || echo 0; }
 both() {
   # (optimised: the world's shapes are worked out again and again, and that alone took 11 of 19 minutes; the run with --asan stays as it was)
-  local ok=0 ran all which first again extra=(-Xswiftc -O)
+  local ok=0 ran all which again others extra=(-Xswiftc -O)
   if [ "${asan:-0}" = 1 ]; then
     extra=(--sanitize=address --scratch-path "$work/.build-asan")
   fi
   # (one build at a time on this Mac, as in scripts/dev.sh)
   lockf -k "$locks/build" swift build --build-tests ${extra[@]+"${extra[@]}"} || return
-  nice -n 12 swift test --skip-build ${extra[@]+"${extra[@]}"} "$@" --skip "$one" || ok=$?
-  # (it did not build: there is nothing new to run)
-  [ $ok = 0 ] || grep -aq "Test run with" "$log" || return $ok
-  ran=$(xctests 0)
-  first=$(wc -l <"$log")
-  nice -n 12 swift test --skip-build --no-parallel ${extra[@]+"${extra[@]}"} "$@" --skip "^(?!.*$one)" || ok=$?
+  nice -n 12 swift test --skip-build --ignore-lock ${extra[@]+"${extra[@]}"} "$@" --skip "$one" >"$log.others" 2>&1 &
+  others=$!
+  nice -n 12 swift test --skip-build --ignore-lock --no-parallel ${extra[@]+"${extra[@]}"} "$@" --skip "^(?!.*$one)" || ok=$?
+  ran=$(xctests "$log")
+  wait $others || ok=$?
+  ran=$((ran + $(xctests "$log.others")))
+  cat "$log.others"
   # None may be left out by both.
   case $# in 0) which=. ;; 2)
     [ "$1" = --filter ] || return $ok
     which=$2
     ;;
   *) return $ok ;; esac
-  ran=$((ran + $(xctests "$first") + $(grep -aEo "Test run with [0-9]+" "$log" | awk '{ n += $4 } END { print n + 0 }')))
+  ran=$((ran + $(grep -aEo "Test run with [0-9]+" "$log" | awk '{ n += $4 } END { print n + 0 }')))
   all=$(swift test list --skip-build ${extra[@]+"${extra[@]}"} 2>/dev/null | which="$which" perl -ne '$n++ if /$ENV{which}/; END { print $n + 0 }')
   [ "$ran" = "$all" ] && [ "$all" -gt 0 ] || {
     echo "error: $ran tests ran, there are $all"; return 1
