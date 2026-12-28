@@ -100,7 +100,8 @@ pub fn get_timetable(r: &mut In) -> Result<Timetable> {
     let (templates, literal) = get(r)?;
     let (keys, numbers) = (get_vec(r, |v| v as u16)?, get_vec(r, |v| v as u16)?);
     ensure!(keys.len() == n && numbers.len() == n, "ids cut short");
-    tt.ids = Some(std::sync::Arc::new(trip_ids::TripIds { templates, literal, keys: keys.into(), numbers: numbers.into() }));
+    tt.ids =
+        Some(std::sync::Arc::new(trip_ids::TripIds { templates, literal, keys: keys.into(), numbers: numbers.into() }));
     let mut cursor = tt.stop_pattern_off.to_vec();
     tt.stop_patterns = vec![(0, 0); tt.pattern_stops.len()];
     for (p, pat) in tt.patterns.iter().enumerate() {
@@ -165,7 +166,12 @@ pub mod kept {
 
     /// One more with every change to how any of it is laid out.
     const LAYOUT: u32 = 1;
-    type Ids<'a> = (&'a Vec<(String, String)>, &'a std::collections::BTreeMap<u32, String>, &'a flat::Arr<u16>, &'a flat::Arr<u16>);
+    type Ids<'a> = (
+        &'a Vec<(String, String)>,
+        &'a std::collections::BTreeMap<u32, String>,
+        &'a flat::Arr<u16>,
+        &'a flat::Arr<u16>,
+    );
 
     fn schema(release: u64) -> String {
         format!("app-{}-{LAYOUT}-{release:016x}", crate::FORMAT)
@@ -173,7 +179,17 @@ pub mod kept {
     pub fn write(path: &Path, release: u64, b: &Base) -> Result<()> {
         let ids = b.tt.ids.as_ref().map(|i| (&i.templates, &i.literal, &i.keys, &i.numbers));
         let ids: Option<Ids> = ids;
-        io::save(path, &schema(release), &(&b.map, &b.tt, ids, (&b.links.links, &b.links.side_strings), &b.paths, (&b.shapes, &b.shapes.hop_m)))
+        save(
+            path,
+            release,
+            &(&b.map, &b.tt, ids, (&b.links.links, &b.links.side_strings), &b.paths, (&b.shapes, &b.shapes.hop_m)),
+        )
+    }
+    /// (half of one on a full disk would only take what is left of it)
+    fn save<T: Serialize>(path: &Path, release: u64, value: &T) -> Result<()> {
+        io::save(path, &schema(release), value).inspect_err(|_| {
+            let _ = std::fs::remove_file(path.with_extension("tmp"));
+        })
     }
     pub fn read(path: &Path, release: u64) -> Result<Base> {
         type Kept = (
@@ -184,7 +200,8 @@ pub mod kept {
             Footpaths,
             (Shapes, flat::Arr<f32>),
         );
-        let (map, mut tt, ids, (links, side_strings), paths, (mut shapes, hop_m)): Kept = io::load(path, &schema(release))?;
+        let (map, mut tt, ids, (links, side_strings), paths, (mut shapes, hop_m)): Kept =
+            io::load(path, &schema(release))?;
         shapes.hop_m = hop_m;
         tt.ids = ids.map(|(templates, literal, keys, numbers)| {
             std::sync::Arc::new(trip_ids::TripIds { templates, literal, keys, numbers })
@@ -195,6 +212,6 @@ pub mod kept {
     pub fn footpaths(path: &Path, release: u64, f: Footpaths) -> Footpaths {
         let of = schema(release);
         let read = || io::load(path, &of);
-        read().or_else(|_| io::save(path, &of, &f).and_then(|()| read())).unwrap_or(f)
+        read().or_else(|_| save(path, release, &f).and_then(|()| read())).unwrap_or(f)
     }
 }

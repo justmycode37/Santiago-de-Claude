@@ -34,7 +34,12 @@ makes `KanteEngine/KanteEngine.xcframework` (not in git; needs [Rust](https://ru
 
 ## Memory, data, battery
 
-- It is open while the app is in front: opened 3 s after the start, closed in the background and when the phone is short of memory.
+- It is open while the app is in front: opened 3 s after the start, closed in the background.
+- What it unpacks of the timetable is in files (`base.kept`, 104 MB, in `Caches/Kante`) that iOS reads as they are needed, which does not count as memory
+  of the app. 5 s after the last question it gives back what it can (`kante_rest`). How much it takes: [`engine/client/README.md`](../../../engine/client/README.md#memory).
+- When iOS says that memory is short, it gives back what it can; when iOS says so again within a minute, it closes until the app comes to the front again.
+- Which phones (`EngineRoom`): with 6 GB of memory or more without limits; with 4 GB (iPhone 11 to 13, SE 3) large areas are left to the server;
+  with 3 GB (SE 2) the server answers everything. It also waits while iOS leaves the app less than 450 MB.
 - When the app ended twice within a week with the engine open on the screen, it stays off for the rest of the week, or until the next build (`EngineEnds`).
 - The timetable is loaded once for each release (14 MB), a new trip takes 3 to 4 MB of map. In Low Data Mode nothing is loaded, unless it is there already.
 - It gets ready for a trip from where you are (not on a ride) and to the first place a search finds.

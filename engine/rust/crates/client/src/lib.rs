@@ -267,7 +267,11 @@ impl Engine {
                         let paths = file::read(data, self.release, base::get_footpaths)?.1;
                         #[cfg(not(target_arch = "wasm32"))]
                         let paths = match &self.folder {
-                            Some(f) => base::kept::footpaths(&f.join(format!("{}.kept", if rest == "few" { "few" } else { "step-free" })), self.release, paths),
+                            Some(f) => base::kept::footpaths(
+                                &f.join(format!("{}.kept", if rest == "few" { "few" } else { "step-free" })),
+                                self.release,
+                                paths,
+                            ),
                             None => paths,
                         };
                         *(if rest == "few" { &mut self.app.fp_few } else { &mut self.app.fp_step_free }) = paths;
@@ -416,7 +420,24 @@ impl Engine {
         was("scratch between searches", &mut out);
         drop(tiles);
         was("squares of the map, unpacked", &mut out);
-        let App { tt, router, walk, links, fp_normal, fp_step_free, fp_few, search, live, profiles, occupancy, doors, shapes, reaches, ground: g, .. } = app;
+        let App {
+            tt,
+            router,
+            walk,
+            links,
+            fp_normal,
+            fp_step_free,
+            fp_few,
+            search,
+            live,
+            profiles,
+            occupancy,
+            doors,
+            shapes,
+            reaches,
+            ground: g,
+            ..
+        } = app;
         drop((walk, ids));
         was("network of ways", &mut out);
         drop(doors);

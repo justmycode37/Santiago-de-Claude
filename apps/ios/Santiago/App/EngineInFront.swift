@@ -47,7 +47,7 @@ struct EngineInFront: ViewModifier {
                 { _ in
                     Task {
                         await engine.memoryIsShort()
-                        mark(false)
+                        mark(engine.isReady)
                     }
                 }
                 .task { app.location.listen("engine", isNear) }

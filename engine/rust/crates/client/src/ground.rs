@@ -173,12 +173,7 @@ impl Tile {
             s.long_dm.extend(e.long_dm.map(|dm| (i, dm)));
         }
         for h in self.houses {
-            s.houses.push(Block {
-                id: h.id,
-                origin: h.origin,
-                ring: s.ring.len() as u32,
-                doors: s.doors.len() as u32,
-            });
+            s.houses.push(Block { id: h.id, origin: h.origin, ring: s.ring.len() as u32, doors: s.doors.len() as u32 });
             s.ring.extend(h.ring);
             for d in h.doors {
                 s.doors.push(BlockDoor {
@@ -336,7 +331,9 @@ pub fn join(tiles: &[&Square], ground: &Arc<Ground>, lifts: &(f32, Vec<f32>)) ->
         doors: Arr::with_capacity(of(|t| t.doors.len())),
         door_flags: Arr::with_capacity(of(|t| t.doors.len())),
         attach: Arr::with_capacity(of(|t| t.attach.len())),
-        rails: rails.into_iter().map(|r| r.1).collect(), ..Default::default() };
+        rails: rails.into_iter().map(|r| r.1).collect(),
+        ..Default::default()
+    };
     let (mut streets, mut addr) = (FxHashMap::default(), Vec::new());
     for (id, t, at) in houses {
         let (t, at) = (tiles[t as usize], at as usize);
