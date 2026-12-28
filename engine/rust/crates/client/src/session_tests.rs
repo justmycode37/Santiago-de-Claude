@@ -121,7 +121,6 @@ struct App {
     coming: Vec<(i64, u64, u32, Vec<u8>)>,
     asked: Vec<String>,
     said: BTreeMap<u64, (i64, Said)>,
-    began: Vec<u64>,
     state: Vec<State>,
     /// It could not be opened, or was closed again.
     failed: usize,
@@ -162,7 +161,6 @@ impl App {
             coming: vec![],
             asked: vec![],
             said: BTreeMap::new(),
-            began: vec![],
             state: vec![],
             failed: 0,
             dropped: vec![],
@@ -192,7 +190,17 @@ impl App {
     }
     /// All that is to be done now. True: it waits for something, a file or the time.
     fn do_all(&mut self) -> Option<i64> {
+        self.do_until(None)
+    }
+    /// No further than to this answer.
+    fn until_told(&mut self, id: u64) {
+        self.do_until(Some(id));
+    }
+    fn do_until(&mut self, told: Option<u64>) -> Option<i64> {
         for _ in 0..1000 {
+            if told.is_some_and(|id| self.said.contains_key(&id)) {
+                return None;
+            }
             match self.s.next(self.t) {
                 Do::Wait(till) => {
                     // Nothing may be forgotten: who waits, waits for something.
@@ -219,7 +227,6 @@ impl App {
                     let (memory, storage) = self.w.borrow().room;
                     self.s.room(memory, storage);
                 }
-                Do::Began(id) => self.began.push(id),
                 Do::Answer(id, said) => assert!(self.said.insert(id, (self.t, said)).is_none(), "answered twice"),
                 Do::State(State::Closed) if self.state.last().is_none_or(|&s| s == State::Closed) => self.failed += 1,
                 Do::State(s) => self.state.push(s),
@@ -286,7 +293,6 @@ fn loads_what_a_question_wants() {
     assert_eq!(a.answer("Plan", false).0, "Plan ground/1,live/profiles,occupancy/20451 live");
     let asked = ["live/now", "client/00000000000000aa/ground/1.bin", "live/profiles", "live/occupancy/20451"];
     assert_eq!(a.asked[2..], asked);
-    assert_eq!(a.began, [1]);
     // What only the server can answer, and what cannot be had.
     a.w().wants = vec!["server"];
     assert_eq!(a.answer("Search", false).0, "Servers");
@@ -345,10 +351,10 @@ fn one_request_that_fails_does_not_take_the_delays_away() {
     assert_eq!(a.times("live/now"), 2);
     // After a minute they are old.
     a.run(20_000);
-    assert_eq!(a.answer("Plan", false).0, "NoLive");
+    assert_eq!(a.answer("Plan", false).0, "None");
     assert_eq!(a.answer("Plan", true).0, "Plan ");
     let tried = a.times("live/now");
-    assert_eq!(a.answer("Plan", false), ("NoLive".into(), 0));
+    assert_eq!(a.answer("Plan", false), ("None".into(), 0));
     assert_eq!(a.times("live/now"), tried);
     a.w().says.clear();
     a.run(15_000);
@@ -387,7 +393,7 @@ fn live_data_of_another_timetable_is_a_hint() {
     a.run(61_000);
     a.w().says.insert("live/now".into(), (200, "other"));
     a.w().release = release(B);
-    assert_eq!(a.answer("Plan", false).0, "NoLive");
+    assert_eq!(a.answer("Plan", false).0, "None");
     a.w().says.clear();
     a.run(15_000);
     assert_eq!((a.s.release.as_deref(), a.is()), (Some(B), State::Open));
@@ -686,6 +692,59 @@ fn what_nobody_waits_for_stops_and_what_is_on_its_way_is_not_asked_for_twice() {
     assert_eq!(a.told(id, t), ("None".into(), 30_000));
 }
 
+/// The server was quicker: the next time there may be none.
+#[test]
+fn the_files_of_a_trip_are_loaded_also_when_nobody_waits_for_it() {
+    let ground = |a: &mut App, n: &'static str, takes: i64| {
+        a.w().takes.insert(format!("client/{A}/{n}.bin"), takes);
+        a.w().wants.push(n);
+    };
+    let mut a = App::open();
+    a.w().wants = vec!["ground/1"];
+    let id = a.ask("Plan", false);
+    a.run(0);
+    a.s.cancel(id, a.t);
+    // (only the next round says that this is needed too)
+    a.run(5);
+    ground(&mut a, "ground/2", 1_000);
+    a.run(100);
+    assert_eq!(a.times("ground"), 2);
+    // Whoever asks comes first, and then it goes on: what it had asked for is not asked for again.
+    a.w().wants.clear();
+    let (t, id) = (a.t, a.ask("Departures", false));
+    a.until_told(id);
+    assert_eq!(a.told(id, t).1, 0);
+    a.w().wants = vec!["ground/1", "ground/2", "ground/3"];
+    a.run(5_000);
+    assert_eq!((a.times("ground/2"), a.times("ground/3"), a.said.len()), (1, 1, 1));
+    // Also when it had still waited for live data; but only of the last one, and of nothing else.
+    a.run(61_000);
+    a.w().takes.insert("live/now".into(), 500);
+    let (one, two) = (a.ask("Plan", false), a.ask("GetTrip", false));
+    a.run(100);
+    a.s.cancel(one, a.t);
+    a.s.cancel(two, a.t);
+    a.w().wants = vec!["ground/4"];
+    a.run(5_000);
+    assert_eq!((a.times("ground/4"), a.said.len()), (1, 1));
+    let id = a.ask("GetTrip", false);
+    a.w().wants = vec!["ground/5"];
+    a.run(0);
+    a.s.cancel(id, a.t);
+    a.w().wants = vec!["ground/6"];
+    a.run(5_000);
+    assert_eq!(a.times("ground/6"), 0);
+    // Then it sleeps as ever; in the background nothing is loaded.
+    a.run(61_000);
+    assert_eq!(a.is(), State::Asleep);
+    let id = a.ask("Plan", false);
+    a.s.cancel(id, a.t);
+    a.s.front(false, a.t);
+    a.w().wants = vec!["ground/7"];
+    a.run(5_000);
+    assert_eq!((a.times("ground/7"), a.is()), (0, State::Closed));
+}
+
 #[test]
 fn the_next_release_is_not_followed_by_the_old_one() {
     let mut a = App::open();
@@ -761,7 +820,7 @@ fn an_answer_says_what_it_was_made_of() {
     // (told checks that it says so if it is live)
     assert_eq!(a.answer("Plan", false).0, "Plan ground/1,live/profiles live");
     a.w().wants = vec![];
-    assert_eq!(a.answer("Plan", false).0, "NoLive");
+    assert_eq!(a.answer("Plan", false).0, "None");
 }
 
 #[test]
