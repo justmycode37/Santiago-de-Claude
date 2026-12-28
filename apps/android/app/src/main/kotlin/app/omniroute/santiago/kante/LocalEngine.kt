@@ -186,7 +186,7 @@ internal class LocalEngine(private val parts: Parts) {
                 }
                 is EngineTask.Tidy -> {
                     // (looked up now: a newer release may be on its way)
-                    val there = parts.folder.listFiles().orEmpty()
+                    val there = parts.folder.listFiles()?.toList().orEmpty()
                     own.launch(Dispatchers.IO) { tidy(task.release, there) }
                 }
                 is EngineTask.Log -> parts.log(task.what)
@@ -278,7 +278,7 @@ internal class LocalEngine(private val parts: Parts) {
      * What other servers and releases left goes, and of very many pieces of the map those not used for the longest
      * time.
      */
-    private fun tidy(release: String, there: Array<File>) {
+    private fun tidy(release: String, there: List<File>) {
         parts.folder.parentFile?.listFiles()?.forEach { if (it.name != parts.folder.name) it.deleteRecursively() }
         val stays = setOf(release, noted.name, "meta")
         val old = System.currentTimeMillis() - DAY_MS
