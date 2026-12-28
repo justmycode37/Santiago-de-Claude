@@ -10,8 +10,22 @@ import {
   PlanResponseSchema,
   SearchResponseSchema,
 } from '../src/gen/kante/v1/engine_pb.js';
+import { loadRules } from '../src/rules.ts';
 import { useBackend } from '../src/store.ts';
-import { SRC_URL, assert, deepEq, eq, finish, group, testAsync, tick, withGlobals, withMocks } from './test-util.mts';
+import {
+  SRC_URL,
+  assert,
+  deepEq,
+  defer,
+  eq,
+  finish,
+  group,
+  testAsync,
+  tick,
+  withGlobals,
+  withMocks,
+  withRules,
+} from './test-util.mts';
 
 const RESPONSE = {
   Departures: DeparturesResponseSchema,
@@ -119,7 +133,28 @@ async function stillTime(fn: (pass: (ms: number) => Promise<void>) => Promise<vo
 }
 
 group('The engine in the browser and the server');
-await testAsync('both are asked at once, and the first answer counts', () =>
+withRules();
+await testAsync('while the rules load the server can already answer', () =>
+  stillTime(async (pass) => {
+    const download = defer<Response>();
+    let loads = 0;
+    await withGlobals({ fetch: () => (loads++, download.p) }, async () => {
+      try {
+        const { client, took } = both(done);
+        eq(loads, 1, 'the worker started the download');
+        let result = '';
+        void code(client.departures(AT)).then((c) => (result = c));
+        await pass(1);
+        deepEq([result, took()], ['answered', ['Departures', '']]);
+      } finally {
+        download.res(new Response(null, { status: 503 }));
+        await pass(1);
+      }
+    });
+  }),
+);
+await loadRules();
+await testAsync('departures ask both at once, a plan gives the server a head start, and the first answer counts', () =>
   stillTime(async (pass) => {
     let id = 0;
     const { st, client, took, say, local } = both((m) => ((id = m.id), null));
@@ -127,11 +162,41 @@ await testAsync('both are asked at once, and the first answer counts', () =>
     deepEq([took(), st.stopped], [['Departures', 'Departures'], 1], 'the server: the browser stops');
     st.server = 'hangs';
     const p = client.plan({});
-    await pass(10);
-    deepEq(took(), ['Plan', 'Plan']);
+    await pass(342);
+    deepEq(took(), ['Plan', '']);
+    await pass(1);
+    deepEq(took(), ['', 'Plan']);
     say({ type: 'answer', id, live: true, ...done({ method: 'Plan' } as EngineAsk & { type: 'ask' }) });
     await p;
     assert(!local.alone() && !st.alone, 'the browser: with delays');
+  }),
+);
+await testAsync('a plan answered or canceled during the head start never reaches the browser', () =>
+  stillTime(async (pass) => {
+    const { st, client, took } = both(done),
+      ctl = new AbortController();
+    await client.plan({});
+    st.server = 'hangs';
+    const pending = code(client.plan({}, { signal: ctl.signal }));
+    await pass(100);
+    ctl.abort();
+    eq(await pending, 'Canceled');
+    await pass(8000);
+    deepEq(took(), ['Plan,Plan', '']);
+  }),
+);
+await testAsync('a plan that misses live data still gets its full wait before trying the timetable', () =>
+  stillTime(async (pass) => {
+    const { st, client, took, local } = both((m) => (m.alone ? { ...done(m), live: false } : {}));
+    st.server = 'hangs';
+    const p = client.plan({});
+    await pass(343);
+    await pass(6656);
+    deepEq(took(), ['Plan', 'Plan']);
+    await pass(1);
+    deepEq(took(), ['', 'Plan alone']);
+    await p;
+    assert(local.alone());
   }),
 );
 await testAsync('of two answers in the same moment one counts, also for what is said of it', async () => {
@@ -275,9 +340,16 @@ await testAsync('a ride whose delay is known is not answered by the timetable', 
     }
   }),
 );
+await testAsync('a timetable sent in reply to a live request cannot replace a known delay', async () => {
+  const { st, rpc, took, local } = both(() => ({ done: new Uint8Array(), live: false }));
+  st.server = 'gone';
+  eq(await code(rpc.liveTrip({ id: 't' })), 'Unknown');
+  deepEq(took(), ['GetTrip', 'GetTrip']);
+  assert(!local.alone() && !st.alone);
+});
 await testAsync('what cannot be read is no answer, and other failures of the server than its refusals are none', () =>
   stillTime(async (pass) => {
-    const { st, client } = both((m) => (m.method === 'Departures' ? { done: new Uint8Array([255]) } : null)),
+    const { st, client, took } = both((m) => (m.method === 'Departures' ? { done: new Uint8Array([255]) } : null)),
       out: string[] = [];
     st.server = 'hangs';
     void code(client.departures(AT)).then((c) => out.push(c));
@@ -286,6 +358,10 @@ await testAsync('what cannot be read is no answer, and other failures of the ser
     st.late();
     await pass(1);
     deepEq(out, ['answered']);
+    took();
+    st.server = 'gone';
+    eq(await code(client.departures(AT)), 'Unknown');
+    deepEq(took(), ['Departures', 'Departures'], 'an unreadable answer is not tried again');
     const { st: other, client: asks } = both((m) => (m.alone ? done(m) : {}));
     other.status = Code.DataLoss;
     eq(await code(asks.plan({})), 'answered');
@@ -335,9 +411,11 @@ await testAsync('a server that hangs is not waited for', () =>
     const { st, client, took, local } = both((m) => ({ ...done(m), live: false }));
     st.server = 'hangs';
     const p = client.search({ q: 'Bern' });
-    await pass(1900);
+    await pass(699);
+    deepEq(took(), ['Search', '']);
+    await pass(1);
+    deepEq(took(), ['', 'Search alone']);
     await p;
-    deepEq(took(), ['Search', 'Search alone']);
     assert(!local.alone() && !st.alone, 'a search has no delays to lack');
   }),
 );
