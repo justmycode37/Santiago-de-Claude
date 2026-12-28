@@ -165,7 +165,7 @@ case "${1:-}" in
     exit
     ;;
   --work)
-    export PATH="$HOME/.local/bin:/opt/homebrew/bin:$PATH" SANTIAGO_DERIVED="$home/derived"
+    export PATH="$HOME/.local/bin:/opt/homebrew/bin:$PATH" SANTIAGO_DERIVED="$home/derived.noindex" # (named so, Spotlight leaves it alone: it took a whole core beside the tests)
     code=$home/code dd=$SANTIAGO_DERIVED
     logic="${TMPDIR:-/tmp}/santiago-logic-$(echo "$code/apps/ios" | shasum | cut -c1-8)"
     # (only one works at a time: what has no end now was being tested when the Mac went down)
