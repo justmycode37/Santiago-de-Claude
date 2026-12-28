@@ -10,6 +10,7 @@ version = "0.1.0"
 kante-client = { path = "crates/client" }
 kante-answer = { path = "crates/answer" }
 kante-core = { path = "crates/core" }
+kante-fares = { path = "crates/fares" }
 kante-gtfs = { path = "crates/gtfs" }
 kante-raptor = { path = "crates/raptor" }
 kante-osm = { path = "crates/osm" }
@@ -46,6 +47,14 @@ opt-level = 3
 debug = 1
 codegen-units = 1
 lto = "fat"
+
+# The rules for the website (crates/rules), which it loads when they are first asked: small.
+[profile.rules]
+inherits = "release"
+opt-level = "s"
+debug = false
+strip = true
+panic = "abort"
 
 [profile.dev]
 opt-level = 1

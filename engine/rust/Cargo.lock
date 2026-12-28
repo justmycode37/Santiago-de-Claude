@@ -811,6 +811,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "kante-rules"
+version = "0.1.0"
+dependencies = [
+ "kante-fares",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "kante-search"
 version = "0.1.0"
 dependencies = [
