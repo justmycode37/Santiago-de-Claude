@@ -241,7 +241,7 @@ below it). It is fed with the fixes the app gets anyway and the vehicles the map
 - **The seat**: in the middle at first. At each stop the train stands at its place at the platform, so the phone tells where in it they are, each time a little surer. It is put right only as the train goes, slower than anybody sees.
 - **It is right, and the others make way** (`VehicleLayout.own`): it is never moved aside, cut short or held back; one that would be in it is.
 - **On the map**, flat and in 3D, the dot and the camera are carried by it (`MapModel.Carried`: which vehicle, at which metre of it), at the height it runs at, so on a bridge and in a tunnel too. On a trip `FollowCamera.vehicle` is that very place,
-  frame by frame (`LiveVehiclesStore.carried`), and the camera rests while the vehicle stands. Its badge is above the dot, which hid it.
+  frame by frame (`LiveVehiclesStore.carried`), and the camera rests while the vehicle stands. Its badge is above the dot, which hid it, wherever in the train they sit; the ring under the dot goes with it.
 - **Of a long way** between two stops the engine tells only the part around the vehicle, another one each time: `OwnWay` puts them together.
 - **The times of the ride** follow it: every 5 s its stops to come are reckoned from where it is (it leaves none too early, and makes up at stops where it would stand longer), and where one is 15 s other than said the journey has it: sheet, strip, alarms and Live Activity. The times of the stops it has left stay as they
   were seen (`OwnTimes`): "Get off" goes by how long it takes from the last one.

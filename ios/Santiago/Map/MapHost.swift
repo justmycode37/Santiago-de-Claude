@@ -1355,7 +1355,7 @@ final class MapHost: NSObject {
         carried = to
         guard let to, let s = surfaces.first(where: { $0.markers["you"] != nil }) else { return }
         let project = projection()
-        for a in ["you", "cone"].compactMap({ s.markers[$0] }) {
+        for a in ["foot", "you", "cone"].compactMap({ s.markers[$0] }) {
             (a.marker.coordinate, a.marker.height, a.coordinate, a.seenAt) = (to.at, to.sea, to.at, to.at)
             glides[ObjectIdentifier(a)] = nil
             if let project { put(a, project, making: .infinity) }

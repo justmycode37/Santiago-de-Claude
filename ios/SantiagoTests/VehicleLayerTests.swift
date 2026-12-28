@@ -281,6 +281,27 @@ struct VehicleLayerTests {
         (model.showsUser, model.carried) = (true, .init(vehicle: "own", metres: 0))
         layer.themeChanged(host.theme)
         #expect(try !isHidden())
+        // …and as they sit further ahead or behind it goes with the dot, on the same side of it.
+        for metres in [-40.0, -17, 17, 40] {
+            model.carried = .init(vehicle: "own", metres: metres)
+            layer.themeChanged(host.theme)
+            let box = try #require(layer.debugBox("own")), dot = mapHas(try #require(host.carried).at)
+            #expect(zoom < 15 || box.maxY < dot.y - 11 && box.maxY > dot.y - 20 && abs(box.midX - dot.x) < 2, "\(metres): \(box), \(dot)")
+        }
+    }
+
+    /// The ring under the dot goes with the vehicle in each frame, as the dot and the cone do.
+    @Test func theDotsFootGoesWithTheTrain() async throws {
+        await start(["own": Self.hb], mode: .rail, zoom: 17, pitch: 50)
+        model.showsUser = true
+        model.located(Self.at(0, 0))
+        #expect(await until { host.surfaces.contains { $0.markers["you"] != nil } })
+        let surface = try #require(host.surfaces.first { $0.markers["you"] != nil })
+        host.carry((Self.at(30, 0), 410))
+        for id in ["foot", "you"] {
+            let m = try #require(surface.markers[id])
+            #expect(LiveGeo.distM(m.seenAt, Self.at(30, 0)) < 0.1 && m.marker.height == 410, "\(id)")
+        }
     }
 
     /// A train at a stop whose platform is another one now goes there unseen: it fades out, and in again over there.

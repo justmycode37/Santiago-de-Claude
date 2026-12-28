@@ -1012,9 +1012,9 @@ final class VehicleGlyph {
         var p = middlePoint
         if share != 0, let a = place(share), let m = place(0) { p.x += a.x - m.x; p.y += a.y - m.y }
         let r = CGRect(x: p.x - badgeSize.width / 2, y: p.y - 4 - badgeSize.height, width: badgeSize.width, height: badgeSize.height)
-        // (the traveller's dot would hide what it says: it goes above that)
-        guard let sits, r.insetBy(dx: -Self.dotRoom, dy: -Self.dotRoom).contains(sits) else { return r }
-        return r.offsetBy(dx: 0, dy: sits.y - Self.dotRoom - r.maxY)
+        // (the traveller's dot would hide what it says: it is above that wherever in it they sit, or it would jump from one side to the other as that is learned. On its way to where there is room it only keeps clear of it)
+        guard let sits, share == 0 || r.insetBy(dx: -Self.dotRoom, dy: -Self.dotRoom).contains(sits) else { return r }
+        return r.offsetBy(dx: sits.x - r.midX, dy: sits.y - Self.dotRoom - r.maxY)
     }
 
     /// On the body, a share of what is seen of it from its middle.
