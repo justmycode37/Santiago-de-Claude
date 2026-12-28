@@ -309,8 +309,12 @@ internal class Planner @JvmOverloads constructor(
     /** The [searchInputs] that [searchReply] answers, once it does. */
     private var answered by mutableStateOf<List<Any?>?>(null)
     var searchAttempt by mutableIntStateOf(0)
+    /** The same search once more. Unlike a new [searchAttempt] the list stays where one has scrolled it. */
+    var searchAgain by mutableIntStateOf(0)
     var retryMap by mutableIntStateOf(0)
     var reminderRevision by mutableIntStateOf(0)
+    private var lastShared: SharedJourney? = null
+    private var lastCustom: PlanOptions? = null
     private var moveId = 0L
     private var viewportKnown = false
     private var pendingMoveTarget: Coord? = null
@@ -1086,7 +1090,8 @@ internal class Planner @JvmOverloads constructor(
 
     /** What the screen restarts a search for; a reply for anything else is out of date. */
     private fun searchInputs() =
-        listOf(stack.lastOrNull { it is Panel.Search }, query, category, searchArea, searchAttempt)
+        listOf(stack.lastOrNull { it is Panel.Search }, query, category, searchArea, searchAttempt,
+            searchAgain)
 
     /**
      * The search on screen has no reply yet. Unlike [searchBusy] it says so in the very frame that shows a new letter:
@@ -1365,7 +1370,12 @@ internal class Planner @JvmOverloads constructor(
         storage["mapView"] = if (satellite) "satellite" else "map"
     }
 
+    /** The last [route] once more, with the shared trip or the options it was for. */
+    fun routeAgain() = route(lastShared, lastCustom)
+
     fun route(shared: SharedJourney? = null, custom: PlanOptions? = null) {
+        lastShared = shared
+        lastCustom = custom
         val to = destination ?: run { search(false); return }
         val from = origin ?: fix?.takeIf { it.current }?.let { coordinatePlace(it.point, "Your location") }
         val ride = onboard

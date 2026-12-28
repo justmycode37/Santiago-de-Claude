@@ -242,6 +242,7 @@ class SearchResultsHandoffTest {
     private fun Scene() {
         glass = LocalGlassRegistry.current!!
         val search = model.panel as? Panel.Search
+        RetrySearchWhenBackOnline(model, inSight = search != null)
         val shell = rememberSearchShell(open = true)
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).testTag("scene")) {
             if (search != null) {
@@ -586,9 +587,11 @@ class SearchResultsHandoffTest {
         assertEquals("cut off", notice.size.height.toFloat(), notice.boundsInRoot.height, 0.5f)
 
         val attempt = model.searchAttempt
+        val again = model.searchAgain
         ui.runOnUiThread { (network.networkCallbacks - before).forEach { it.onAvailable(ShadowNetwork.newInstance(7)) } }
         frames(100)
-        assertEquals("Asked again", attempt + 1, model.searchAttempt)
+        assertEquals("Asked again", again + 1, model.searchAgain)
+        assertEquals("The list goes back to its top", attempt, model.searchAttempt)
     }
 
     @Test

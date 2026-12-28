@@ -242,7 +242,7 @@ internal fun ResultsScreen(model: Planner, modifier: Modifier = Modifier) {
                                     }
                                 } else {
                                     KjPillButton(
-                                        onClick = if (exiting) NoOp else ({ model.route() }),
+                                        onClick = if (exiting) NoOp else ({ model.routeAgain() }),
                                         containerColor = kj.navy,
                                         contentColor = Color.White,
                                         minHeight = 40.dp,
