@@ -1,4 +1,4 @@
-import { loadRules } from '../rules.ts';
+import { loadRules, rulesNow } from '../rules.ts';
 import { ranked } from '../search-rank.ts';
 import { map } from './map.ts';
 import { gpsOn, userLngLat } from './location.ts';
@@ -552,7 +552,7 @@ function searchWhenOnline(field: typeof searchState.field, text: string) {
   addEventListener('online', whenOnline, { once: true });
 }
 export async function search(text: string) {
-  void loadRules().catch(() => {});
+  const rules = loadRules().catch(() => null);
   const id = ++searchState.reqId,
     field = searchState.field,
     stale = () => id !== searchState.reqId;
@@ -624,6 +624,10 @@ export async function search(text: string) {
   if (stale()) return;
   searchState.expanded = false;
   show(st.onlineDone);
+  if (!rulesNow())
+    void rules.then((loaded) => {
+      if (loaded && !stale()) show(st.onlineDone, list.classList.contains('open'));
+    });
   if (!localHasNear)
     nearReq.then(() => {
       if (stale() || st.placesReady) return;

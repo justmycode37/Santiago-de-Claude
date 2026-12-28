@@ -169,25 +169,17 @@ impl Question {
             });
             return hits;
         }
-        let first = |source| hits.iter().map(|&i| &rows[i]).find(|r| r.source == source);
-        let swiss = first(Swiss);
+        let kept = || hits.iter().map(|&i| &rows[i]);
+        let swiss = kept().find(|r| r.source == Swiss);
         let by_distance =
-            first(Name).is_some() && rows.iter().filter(|r| r.source == Online).all(|r| r.distance.is_some());
-        let distance = |r: &Row| {
-            if by_distance && matches!(r.source, Online | Name) {
-                r.distance.unwrap_or_default()
-            } else {
-                0.
-            }
+            kept().any(|r| r.source == Name) && kept().filter(|r| r.source == Online).all(|r| r.distance.is_some());
+        // Map names win duplicates. With no comparable distances show the online list before those names.
+        let key = |r: &Row| match r.source {
+            Engine | Kind => (0, 0., false),
+            Online | Name => (1, if by_distance { r.distance.unwrap_or_default() } else { 0. }, r.source == Name),
+            Swiss => (2, 0., false),
         };
-        hits.sort_by(|&a, &b| {
-            let group = |r: &Row| match r.source {
-                Engine => 0,
-                Swiss => 2,
-                _ => 1,
-            };
-            group(&rows[a]).cmp(&group(&rows[b])).then_with(|| distance(&rows[a]).total_cmp(&distance(&rows[b])))
-        });
+        hits.sort_by(|&a, &b| key(&rows[a]).partial_cmp(&key(&rows[b])).unwrap());
         if let Some(swiss) = swiss {
             let fit = |r: &Row| {
                 query
@@ -306,6 +298,9 @@ mod tests {
 
     #[test]
     fn fallback_names_and_address_intent() {
+        let fallback = json!([{"source":"name","title":"Migros Shop","distance":10},
+            {"source":"online","title":"Migros"}]);
+        assert_eq!(rank(json!({"text":"Migros","hits":fallback}))["hits"], json!([1, 0]));
         let duplicate = json!([{"source":"name","title":"Café","id":"pl:2","ll":[7.,47.]},
             {"title":"Cafe","id":"poi:9","ll":[7.,47.0001]}]);
         assert_eq!(rank(json!({"text":"Cafe","hits":duplicate}))["hits"], json!([1]));
