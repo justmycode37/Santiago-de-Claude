@@ -58,6 +58,8 @@ final class WhenUnlocked<Value> {
             while self?.isMissing() == true { try? await Task.sleep(for: every) }
         }
     }
+    // (written out: Swift 6.3.3 crashes when it optimises the one it makes by itself)
+    nonisolated deinit {}
     private func isMissing() -> Bool {
         look()
         return value == nil
