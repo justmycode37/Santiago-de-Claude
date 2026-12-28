@@ -273,8 +273,8 @@ nonisolated struct TripReminders: Sendable, Equatable {
             // (one for each stop: once their position is known on this ride, it is booked for the moment the app says it itself)
             let on = f.activeTrack(now: now).flatMap { $0.i == i ? $0 : nil }
             let byPosition = on != nil
-            // (late without a word of it, the vehicle has yet to leave the stop before at that time: it is put off for as long as the fixes say so, and comes should they cease)
-            let waiting = on.map { f.beforeLastDeparture(i, km: f.ridingPlace($0, now: now).kmIn) } == true
+            // (late without a word of it, the vehicle has yet to leave the stop before at that time, or is a long way off still: it is put off for as long as the fixes say so, and comes should they cease)
+            let waiting = on.map { f.isFar($0, now: now) } == true
             let deferAlarm = waiting && (had?.fire ?? 0) < now + 10
             let changed = had?.departure != departure || (had?.byPosition == true) != byPosition
             if want, t1 > now, had?.isDue(at: t1, basis: basis, isAnew: isAnew || changed || deferAlarm, now: now) ?? true {
