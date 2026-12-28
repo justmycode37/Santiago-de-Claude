@@ -136,11 +136,10 @@ internal class EngineSides(
         /** When the app's engine came to this question (it may have had others before). */
         @Volatile private var begunMs: Long? = null
 
-        private fun after(ms: Long, what: Event<T>): Job =
-            scope.launch {
-                delay(ms)
-                said.trySend(what)
-            }
+        private fun after(ms: Long, what: Event<T>): Job = scope.launch {
+            delay(ms)
+            said.trySend(what)
+        }
 
         private fun askServer() {
             isAsked = true
@@ -194,8 +193,7 @@ internal class EngineSides(
                         fast()
                         throw event.why
                     }
-                    Event.Late ->
-                        if (!isAsked) askServer() else if (isServers && failure == null) askHere()
+                    Event.Late -> if (!isAsked) askServer() else if (isServers && failure == null) askHere()
                     is Event.There -> {
                         isThere()
                         if (isAtWork && asksHere) tookLong()

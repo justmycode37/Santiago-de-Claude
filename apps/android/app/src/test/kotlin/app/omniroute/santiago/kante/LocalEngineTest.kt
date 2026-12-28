@@ -13,7 +13,10 @@ import org.junit.After
 import org.junit.Assert.*
 import org.junit.Test
 
-/** The engine in the app, with a made-up library and a made-up server (as apps/ios/SantiagoTests/LocalEngineTests.swift). */
+/**
+ * The engine in the app, with a made-up library and a made-up server (as
+ * apps/ios/SantiagoTests/LocalEngineTests.swift).
+ */
 class LocalEngineTest {
     /** The server, what was asked of it and of the library, and the clock. */
     private class World {

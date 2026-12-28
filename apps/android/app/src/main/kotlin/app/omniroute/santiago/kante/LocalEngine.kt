@@ -88,7 +88,7 @@ internal class LocalEngine(private val parts: Parts) {
         val hasRoom: () -> Boolean = { true },
         /** So long after the last question it gives back what it can. */
         val restMs: Long = 5_000,
-        /** Why it is not open. */
+        /** Why it is not open, or did not answer. */
         val log: (String) -> Unit = {},
         val worker: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1, "engine"),
     )
@@ -136,26 +136,28 @@ internal class LocalEngine(private val parts: Parts) {
     // ---------------------------------------------------------------- open or not
 
     /** The app is in front: it is got ready. In the background it is given up, with its memory. */
-    suspend fun isInFront(on: Boolean) = withContext(parts.worker) {
-        isWanted = on
-        if (on) return@withContext open()
-        preparing?.cancel()
-        working?.cancel()
-        turn.withLock { if (!isWanted) close() }
-    }
+    suspend fun isInFront(on: Boolean) =
+        withContext(parts.worker) {
+            isWanted = on
+            if (on) return@withContext open()
+            preparing?.cancel()
+            working?.cancel()
+            turn.withLock { if (!isWanted) close() }
+        }
 
     /**
      * The phone has too little memory: it gives back what it can, and is closed until the app comes to the front again
      * if that was not enough.
      */
-    suspend fun memoryIsShort() = withContext(parts.worker) {
-        val isAgain = parts.clockMs() - shortAt < SHORT_MS
-        shortAt = parts.clockMs()
-        if (isAgain) return@withContext isInFront(false)
-        preparing?.cancel()
-        working?.cancel()
-        rest()
-    }
+    suspend fun memoryIsShort() =
+        withContext(parts.worker) {
+            val isAgain = parts.clockMs() - shortAt < SHORT_MS
+            shortAt = parts.clockMs()
+            if (isAgain) return@withContext isInFront(false)
+            preparing?.cancel()
+            working?.cancel()
+            rest()
+        }
 
     private suspend fun rest() = turn.withLock { if (core?.rest() == EngineReply.Broken) broke() }
 
@@ -211,7 +213,9 @@ internal class LocalEngine(private val parts: Parts) {
         val next = newest() ?: return parts.log("Not open: the server does not answer")
         if (next.format != parts.format || !NAME.matches(next.release)) {
             mayOpen = false
-            parts.log("Not open: the server has ${if (next.format == 0) "no files" else "files of format ${next.format}"}")
+            parts.log(
+                "Not open: the server has ${if (next.format == 0) "no files" else "files of format ${next.format}"}",
+            )
             return turn.withLock { close() }
         }
         if (next == release && core != null) return
@@ -256,7 +260,10 @@ internal class LocalEngine(private val parts: Parts) {
     private suspend fun newest(): EngineRelease? {
         val said = got("client/release.json", 6_000)
         // (what is no release is the page of a network that wants a sign-in)
-        if (said?.code == 200) EngineRelease.read(String(said.data))?.let { return it }
+        if (said?.code == 200)
+            EngineRelease.read(String(said.data))?.let {
+                return it
+            }
         if (said?.code == 404) return EngineRelease.none
         return kept(File(parts.folder, "release.json"))?.let { EngineRelease.read(String(it)) }
     }
@@ -281,9 +288,7 @@ internal class LocalEngine(private val parts: Parts) {
         }
     }
 
-    /**
-     * Loads and works out ahead what a trip from or to the places of a `PlanRequest` needs. A question stops it.
-     */
+    /** Loads and works out ahead what a trip from or to the places of a `PlanRequest` needs. A question stops it. */
     fun prepare(request: ByteArray) {
         own.launch {
             preparing?.cancel()
@@ -337,14 +342,22 @@ internal class LocalEngine(private val parts: Parts) {
                         return Answer.Refused(said.code, said.said)
                     }
                     is EngineReply.Wants -> {
-                        if ("server" in said.files) return Answer.None
+                        if ("server" in said.files) {
+                            parts.log("$method: for the server")
+                            return Answer.None
+                        }
                         load(said.files, release, core)
                     }
-                    is EngineReply.Failed -> return Answer.None
+                    is EngineReply.Failed -> {
+                        parts.log("$method: it failed")
+                        return Answer.None
+                    }
                     EngineReply.Broken -> throw EngineFailure(said)
                 }
             }
         } catch (e: IOException) {
+            // (not which: the pieces of the map tell where one was)
+            parts.log("$method: a file did not come, or was no good")
             if ((e as? EngineFailure)?.isBroken == true) {
                 isOver = true
                 broke()
@@ -417,7 +430,10 @@ internal class LocalEngine(private val parts: Parts) {
         }
     }
 
-    /** The server's clock now: what it said when it answered, and the time since then (a long question may have been before). */
+    /**
+     * The server's clock now: what it said when it answered, and the time since then (a long question may have been
+     * before).
+     */
     private fun nowS(dateS: Long, came: Long) = if (dateS > 0) dateS + (parts.clockMs() - came) / 1000 else 0
 
     /** From here on the timetable alone. False: it broke over that. */
@@ -481,7 +497,10 @@ internal class LocalEngine(private val parts: Parts) {
     private suspend fun file(name: String, release: EngineRelease, withinMs: Long): ByteArray {
         if (!FILE.matches(name)) throw EngineFailure("$name: no name of a file")
         val at = place(name, release)
-        withContext(Dispatchers.IO) { kept(at) }?.let { return it }
+        withContext(Dispatchers.IO) { kept(at) }
+            ?.let {
+                return it
+            }
         val load =
             coming[at.path]
                 ?: own.async {
@@ -520,13 +539,15 @@ internal class LocalEngine(private val parts: Parts) {
         }
     }
 
-    /** What other servers and releases left goes, and of very many pieces of the map those not used for the longest time. */
+    /**
+     * What other servers and releases left goes, and of very many pieces of the map those not used for the longest
+     * time.
+     */
     private fun tidy(now: EngineRelease) {
         parts.folder.parentFile?.listFiles()?.forEach { if (it.name != parts.folder.name) it.deleteRecursively() }
         val stays = setOf(now.release, "release.json", "meta")
         parts.folder.listFiles()?.forEach { if (it.name !in stays) it.deleteRecursively() }
-        val pieces =
-            folder(now).walk().filter { it.isFile && it.extension == "bin" && it.name != "base.bin" }.toList()
+        val pieces = folder(now).walk().filter { it.isFile && it.extension == "bin" && it.name != "base.bin" }.toList()
         if (pieces.size <= FILES_MOST) return
         // (looked up once: sorting by something that changes meanwhile fails)
         pieces

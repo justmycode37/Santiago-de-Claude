@@ -33,7 +33,8 @@ internal data class EngineEnds(
      * Another build has its own chance (and to install it ended the one before).
      */
     fun started(nowMs: Long, build: Int, unasked: () -> Boolean): EngineEnds {
-        val now = if (nowMs - sinceMs !in 0..WEEK_MS || build != this.build) EngineEnds(false, 0, nowMs, build) else this
+        val now =
+            if (nowMs - sinceMs !in 0..WEEK_MS || build != this.build) EngineEnds(false, 0, nowMs, build) else this
         return if (now.isOpen) now.copy(isOpen = false, times = now.times + if (unasked()) 1 else 0) else now
     }
 
@@ -138,9 +139,9 @@ internal class EngineInFront private constructor(private val app: Context, priva
     private fun endedUnasked(): Boolean {
         if (Build.VERSION.SDK_INT < 30) return true
         val last =
-            app.getSystemService(ActivityManager::class.java)
-                .getHistoricalProcessExitReasons(null, 0, 8)
-                .firstOrNull { it.processName == app.packageName } ?: return true
+            app.getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(null, 0, 8).firstOrNull {
+                it.processName == app.packageName
+            } ?: return true
         return last.reason in
             setOf(
                 ApplicationExitInfo.REASON_LOW_MEMORY,

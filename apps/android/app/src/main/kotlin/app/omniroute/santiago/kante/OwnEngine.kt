@@ -69,31 +69,36 @@ internal object OwnEngine {
     }
 
     private fun make(app: Context): EngineSides? {
-        if (System.getProperty("java.vm.name") != "Dalvik" || !Process.is64Bit() || ENGINE.isEmpty()) return null
-        val phone = app.getSystemService(ActivityManager::class.java) ?: return null
-        val memory = ActivityManager.MemoryInfo().also(phone::getMemoryInfo)
-        if (!EngineRoom.isIn(phone.isLowRamDevice, memory.totalMem)) return null
-        val format = EngineLibrary.format ?: return null
-        val server = ENGINE.toHttpUrl()
+        if (System.getProperty("java.vm.name") != "Dalvik" || ENGINE.isEmpty()) return null
         return EngineSides(
-            LocalEngine(
-                LocalEngine.Parts(
-                    folder = File(app.cacheDir, "Kante/${server.host}_${server.port}"),
-                    format = format,
-                    open = { folder, release, base ->
-                        folder.mkdirs()
-                        val start = EngineClock.elapsedMs()
-                        EngineLibrary.open(folder, release, base, EngineRoom.ways(memory.totalMem)).also {
-                            if (it != null) Log.i(TAG, "Open, ${EngineClock.elapsedMs() - start} ms")
-                        }
-                    },
-                    get = EngineFiles(app, ENGINE)::get,
-                    hasRoom = { EngineRoom.isFree(app) },
-                    log = { Log.i(TAG, it) },
-                ),
-            ),
+            local(app, ENGINE) ?: return null,
             // adb shell setprop log.tag.Engine DEBUG
             log = if (Log.isLoggable(TAG, Log.DEBUG)) { said -> Log.i(TAG, said) } else null,
+        )
+    }
+
+    /** With the files of [server]; null where this phone or this build has none. */
+    fun local(app: Context, server: String): LocalEngine? {
+        val phone = app.getSystemService(ActivityManager::class.java) ?: return null
+        val memory = ActivityManager.MemoryInfo().also(phone::getMemoryInfo)
+        if (!Process.is64Bit() || !EngineRoom.isIn(phone.isLowRamDevice, memory.totalMem)) return null
+        val format = EngineLibrary.format ?: return null
+        val url = server.toHttpUrl()
+        return LocalEngine(
+            LocalEngine.Parts(
+                folder = File(app.cacheDir, "Kante/${url.host}_${url.port}"),
+                format = format,
+                open = { folder, release, base ->
+                    folder.mkdirs()
+                    val start = EngineClock.elapsedMs()
+                    EngineLibrary.open(folder, release, base, EngineRoom.ways(memory.totalMem)).also {
+                        if (it != null) Log.i(TAG, "Open, ${EngineClock.elapsedMs() - start} ms")
+                    }
+                },
+                get = EngineFiles(app, server)::get,
+                hasRoom = { EngineRoom.isFree(app) },
+                log = { Log.i(TAG, it) },
+            ),
         )
     }
 }
@@ -171,7 +176,7 @@ private class EngineFiles(private val app: Context, private val server: String) 
         val date = reply.headers.getDate("Date")?.time
         // (the app's clock goes by the server's; its answers used to say what time it is there)
         val isAnswer = reply.code == 200 || reply.code == 304
-        if (isAnswer && date != null && reply.handshake != null) EngineClock.note(date, came)
+        if (isAnswer && date != null && reply.handshake != null && server == ENGINE) EngineClock.note(date, came)
         val data =
             if (reply.code != 200) ByteArray(0)
             else {

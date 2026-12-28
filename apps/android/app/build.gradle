@@ -32,6 +32,8 @@ android {
         versionName = "0.3.${buildNumber}-${revision}"
         buildConfigField 'String', 'ENGINE', '"https://kante.omniroute.app"'
         manifestPlaceholders.shareHost = 'kante.omniroute.app'
+        // (app.omniroute.santiago.test is Santiago Test)
+        testApplicationId = 'app.omniroute.santiago.androidtest'
         testInstrumentationRunner = 'androidx.test.runner.AndroidJUnitRunner'
         if (singleAbi != null) {
             if (!(singleAbi in ['arm64-v8a', 'x86_64', 'armeabi-v7a', 'x86'])) throw new GradleException('Unsupported ABI')

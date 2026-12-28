@@ -53,6 +53,12 @@ The APK is in `app/build/outputs/apk/own/`. Its app id is `app.omniroute.santiag
 and Classic asks the same engine. Only this build type reads the address. Links to shared journeys stay with the normal app,
 except the short links of its own engine.
 
+## The engine in the app
+
+`tools/build-engine.sh` (Git Bash on Windows; needs [Rust](https://rustup.rs)) builds the team's engine for the phone, and the next build of the app
+takes it in: trips are then planned on the phone, with the server beside it. Without it the app asks the server everything.
+[How it works](docs/engine.md).
+
 ## Code and checks
 
 - `app/src/main/kotlin/app/omniroute/santiago/` contains the native screens, map,

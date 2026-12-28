@@ -68,9 +68,9 @@ internal class EngineLibrary private constructor(private val handle: Long) : Eng
         }
 
         /**
-         * [folder]: where it keeps what it unpacks of [base] (100 MB), read from there without taking memory of the app.
-         * [base]: the file of that name of the [release]; without it null when nothing is kept yet. [ways]: how much of
-         * the map one question may need, beyond which it is the server's; 0: as much as the engine finds right.
+         * [folder]: where it keeps what it unpacks of [base] (100 MB), read from there without taking memory of the
+         * app. [base]: the file of that name of the [release]; without it null when nothing is kept yet. [ways]: how
+         * much of the map one question may need, beyond which it is the server's; 0: as much as the engine finds right.
          */
         fun open(folder: File, release: String, base: ByteArray?, ways: Int): EngineCore? {
             val out = LongArray(1)
