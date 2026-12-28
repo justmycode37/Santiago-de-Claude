@@ -68,10 +68,17 @@ let same = 0,
   left = 0,
   failed = 0;
 const took = {},
+  races = {},
   peaks = [],
   mb = (kb) => Math.round(kb / 1024);
 for (const line of lines) {
-  const f = line.split(' ');
+  const raced = /^(both|alone) Plan: (.+), (\d+) ms$/.exec(line),
+    f = line.split(' ');
+  if (raced) {
+    const [, what, by, ms] = raced;
+    ((races[what] ??= {})[by] ??= []).push(+ms);
+    continue;
+  }
   if (f.length < 9) {
     console.log(f.map((x) => (/^\d+$/.test(x) ? `${mb(+x)} MB` : x)).join(' '));
     continue;
@@ -124,6 +131,15 @@ for (const [m, v] of Object.entries(took))
       0.9,
     )})`,
   );
+for (const [what, by] of Object.entries(races)) {
+  const all = Object.values(by).flat();
+  console.log(
+    `trips, ${what === 'both' ? 'phone and server asked at once' : 'without the server'}: ${at(all, 0.5)} ms (90%: ${at(all, 0.9)}), answered by`,
+    Object.entries(by)
+      .map(([who, v]) => `${who} ${v.length}`)
+      .join(', '),
+  );
+}
 console.log(
   `the app's own memory while a question is worked out: median ${mb(
     at(
