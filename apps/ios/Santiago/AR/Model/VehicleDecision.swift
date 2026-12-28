@@ -139,7 +139,12 @@ nonisolated final class DisplayMatcher {
     }
 
     /// Nothing else leaves here (as far as is known): nothing could prove a misreading wrong.
-    private var isAlone: Bool { Set(displays.compactMap(\.self)).count < 2 }
+    var isAlone: Bool { Set(displays.compactMap(\.self)).count < 2 }
+
+    /// The pictures (their times) of a display that is read again and again: enough where the wanted ride is alone.
+    static func again(_ at: [Double]) -> Bool {
+        at.count >= 3 && at.max()! - at.min()! >= 0.8
+    }
 
     // MARK: The decision over the last 2 s
 
@@ -165,7 +170,7 @@ nonisolated final class DisplayMatcher {
             // (nothing else leaves here to prove a misreading wrong: then three pictures over 0.8 s, the newest among them)
             guard claim.state == .match, isAlone else { return d }
             let mine = said.filter { $0.claim.key == claim.key }
-            return mine.count >= 3 && latest.at - mine[0].at >= 0.8 && mine.last?.at == latest.at ? d
+            return Self.again(mine.map(\.at)) && mine.last?.at == latest.at ? d
                 : VehicleDecision(.unknown, "insufficient_temporal_evidence")
         }
         let top = Array(stableSorted(said) { $0.sure > $1.sure }.prefix(Self.rankedFrames))
@@ -180,7 +185,7 @@ nonisolated final class DisplayMatcher {
         if let leader = stableSorted(votes, by: { $0.count > $1.count }).first {
             let split = VehicleDecision(.unknown, "display_matches_several_departures")
             if leader.count >= 2, leader.least >= Self.consensusMin {
-                let rival = votes.filter { $0.claim.key != leader.claim.key }.map(\.best).max() ?? 0
+                let rival = said.filter { $0.claim.key != leader.claim.key }.map(\.sure).max() ?? 0
                 return rival >= leader.best * 0.8 ? split : answer(leader.claim)
             }
             if top[0].sure >= Self.singleFrameMin {

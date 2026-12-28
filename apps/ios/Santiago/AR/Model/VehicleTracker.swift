@@ -528,8 +528,9 @@ nonisolated final class VehicleSession {
             )
         } else if let said {
             let same = t.named.filter { $0.decision.agrees(with: said.decision) }
-            let enough = same
-                .count >= L.latchFrames || (said.decision.state == .match && said.strength >= L.latchSingleMin)
+            let isMine = said.decision.state == .match
+            let enough = isMine && matcher.isAlone ? DisplayMatcher.again(same.map(\.at))
+                : same.count >= L.latchFrames || (isMine && said.strength >= L.latchSingleMin)
             if enough && allAgree(said.decision) {
                 t.memory = Memory(
                     decision: said.decision,
@@ -640,8 +641,9 @@ nonisolated final class VehicleSession {
                 let name = d.other?.name ?? ""
                 let text = d.reason == "out_of_service" ? String(localized: "Not in service") : !name
                     .isEmpty ? String(localized: "Not yours: \(name)") : String(localized: "Not yours")
-                let listed = d.other.map { d.reason == "display_short_turn_before_alighting" || $0.displays
-                    .isSubset(of: boardKey(board?.at ?? now))
+                // (only a fresh board is asked: an old one would be told to the rules again for every picture)
+                let listed = d.other.map { d.reason == "display_short_turn_before_alighting"
+                    || (fresh && $0.displays.isSubset(of: boardKey(now)))
                 } ?? true
                 let named = (d.other != nil && listed) || d.reason == "out_of_service" || d.reason == "display_short_turn_before_alighting"
                 let why = !fresh ? (board != nil ? "board_stale" : "no_board") : (d.frames ?? 0) < L

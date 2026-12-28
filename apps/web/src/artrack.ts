@@ -446,7 +446,7 @@ export function createArSession(ride: ArRide, onEvent?: (e: ArEvent) => void) {
     new Set(
       listing(now, rules()!)
         .names.slice(1)
-        .filter((n) => n !== listed!.names[0]),
+        .filter((n) => n && n !== listed!.names[0]),
     );
   function twoDisplays({ texts, quality }: SightDisplay, box: ArBox, now: number) {
     const words = texts.filter((t) => /\p{L}{3}/u.test(t[0])).sort((a, b) => a[2] - b[2]),
@@ -557,6 +557,9 @@ export function createArSession(ride: ArRide, onEvent?: (e: ArEvent) => void) {
     ((c) => (c && (c.key === 'out_of_service' || (listed!.rows.length && c.strength >= L.PICTURE_MIN)) ? c : null))(
       claimOf(r, now),
     );
+  /** Nothing else leaves here to prove a misreading wrong: then only a display that is read again and again is mine. */
+  const again = (same: { at: number }[]) =>
+    ((at) => at.length >= 3 && Math.max(...at) - Math.min(...at) >= 0.8)(same.map((x) => x.at));
   /** What the pictures of the last two seconds say together. */
   function decide(all: ArReading[], now: number): { decision: ArDecision; claim: Claim | null } {
     const latest = all.at(-1)!,
@@ -579,27 +582,27 @@ export function createArSession(ride: ArRide, onEvent?: (e: ArEvent) => void) {
         .slice()
         .sort((a, b) => b.strength - a.strength)
         .slice(0, L.RANKED);
-    if (!otherBoards(now).size) {
-      // (nothing else to compare with: only a display that is read again and again)
-      const mine = readings.filter((_, i) => says[i]?.key === 'mine');
-      if (mine.length >= 3 && latest.at - mine[0].at >= 0.8 && mine.at(-1) === latest)
-        return result(scored.find((c) => c.key === 'mine')!, mine.length);
-      if (mine.length) return unknown('insufficient_temporal_evidence');
-    } else if (top.length) {
+    const answer = (c: Said) => {
+      const same = readings.filter((_, i) => says[i]?.key === c.key),
+        often = again(same) && same.at(-1) === latest;
+      return c.key === 'mine' && !otherBoards(now).size && !often
+        ? unknown('insufficient_temporal_evidence')
+        : result(c, same.length);
+    };
+    if (top.length) {
       const same = (c: Said) => top.filter((x) => x.key === c.key),
         lead = top.slice().sort((a, b) => same(b).length - same(a).length || b.strength - a.strength)[0],
-        votes = same(lead),
-        frames = (c: Said) => scored.filter((x) => x.key === c.key).length;
+        votes = same(lead);
       if (votes.length >= 2 && votes.at(-1)!.strength >= L.PICTURE_MIN) {
-        const rival = Math.max(0, ...top.filter((c) => c.key !== lead.key).map((c) => c.strength));
+        const rival = Math.max(0, ...scored.filter((c) => c.key !== lead.key).map((c) => c.strength));
         if (rival >= lead.strength * 0.8) return unknown('display_matches_several_departures');
-        return result(lead, frames(lead));
+        return answer(lead);
       }
       const [best] = top;
       if (best.strength >= L.SINGLE_MIN)
         return scored.some((c) => c.key !== best.key && c.strength >= best.strength * 0.5)
           ? unknown('display_matches_several_departures')
-          : result(best, frames(best));
+          : answer(best);
       return unknown('insufficient_temporal_evidence');
     }
     // (that nothing here goes there names no vehicle, and a misread display says it too)
@@ -692,11 +695,14 @@ export function createArSession(ride: ArRide, onEvent?: (e: ArEvent) => void) {
       ];
       note({ at: now, type: 'remember', track: t.id, key: claim.key });
     };
-    const same = said ? t.named.filter((x) => agree(x, said)) : [];
+    const same = said ? t.named.filter((x) => agree(x, said)) : [],
+      isMine = said?.key === 'mine';
     if (claim && (d.frames || 0) >= L.LATCH_FRAMES && allAgree(claim)) latch(claim, at, d.frames || 0);
     else if (
       said &&
-      (same.length >= L.LATCH_FRAMES || (said.key === 'mine' && said.strength >= L.LATCH_SINGLE_MIN)) &&
+      (isMine && !otherBoards(now).size
+        ? again(same)
+        : same.length >= L.LATCH_FRAMES || (isMine && said.strength >= L.LATCH_SINGLE_MIN)) &&
       allAgree(said)
     )
       latch(said, same[0].at, same.length);

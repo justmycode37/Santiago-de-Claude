@@ -197,7 +197,7 @@ final class ScanSession {
     /// How far away a stop can be while one looks at its sign, metres.
     static func reach(_ accuracy: Double) -> Double {
         let r: Sight.Reach? = sight.ask("reach", Sight.Accuracy(accuracy: accuracy))
-        return r?.metres ?? 0
+        return r?.metres ?? 600 // (without the library no sign is read, but what is near is still shown)
     }
 
     // MARK: Which stops can it be

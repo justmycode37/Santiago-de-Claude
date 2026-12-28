@@ -15,6 +15,7 @@ import kante.v1.RideLeg
 import kante.v1.StopCall
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -178,6 +179,20 @@ class VehicleTrackerTest {
         assertNull(t.frame(2_600, b, unlisted))
         repeat(3) { assertEquals(Verdict.DISPLAY, t.frame(3_100L + it * 500, b, unlisted)) }
         assertTrue(t.labels(4_100).single().names.isEmpty())
+    }
+
+    @Test
+    fun aWeakAnswerIsTakenBackByAnotherLineToo() {
+        val t = VehicleTracker()
+        val b = board()
+        val unlisted = sign.copy(text = "11 Wankdorf")
+        // (what is not on the board says nothing about a vehicle nothing was read on yet)
+        assertEquals(Verdict.DISPLAY, t.frame(100, b, unlisted))
+        assertEquals(Verdict.YOURS, t.frame(600, b, sign.copy(text = "Rüti")))
+        assertTrue(t.labels(600).single().confidence < .8f)
+        assertNull(t.frame(1_100, b, unlisted))
+        repeat(3) { assertNotEquals(Verdict.YOURS, t.frame(1_600L + it * 500, b, unlisted)) }
+        assertTrue(t.labels(2_600).single().names.isEmpty())
     }
 
     @Test

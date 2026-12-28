@@ -58,7 +58,7 @@ internal class VehicleTracker : Closeable {
 
         fun record(sample: Sample) {
             val last = latest
-            if (sample.vote.unlisted && !remembered) return
+            if (sample.vote.unlisted && last == null) return
             if (last != null && sample.at - last.at < 120) return
             if (last != null && !last.vote.agrees(sample.vote)) {
                 val contrary = contradiction

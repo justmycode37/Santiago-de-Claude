@@ -488,6 +488,38 @@ const SUITES: [string, Step[], ArRide?][] = [
     mkRide('7', OS, 'T7a', { stopsBefore: ['Bern, Kursaal'] }),
   ],
   [
+    'Only my own departure on the board: one of my line that ends too early is red after two frames',
+    [
+      s0(LEFT, brd([E('T7a', '7', OS, { servesTo: true })])),
+      rd(0.3, 'none', ['7', 'Bern Kursaal']),
+      rd(0.6, ['red', /Not yours: 7 → Bern, Kursaal/], ['7', 'Bern Kursaal']),
+    ],
+    mkRide('7', OS, 'T7a', { stopsBefore: ['Bern, Kursaal'] }),
+  ],
+  [
+    'Only my own departure on the board: frames that say both are not mine, however many',
+    [
+      s0(LEFT, brd([E('T7a', '7', OS, { servesTo: true })])),
+      rd(0.3, 'none', ['7', 'Bern Ostring']),
+      rd(0.6, 'none', ['7', 'Bern Kursaal']),
+      rd(0.9, 'none', ['7', 'Bern Ostring']),
+      rd(1.2, 'none', ['7', 'Bern Kursaal']),
+      rd(1.5, 'none', ['7', 'Bern Ostring']),
+      rd(1.8, 'none', ['7', 'Bern Kursaal']),
+    ],
+    mkRide('7', OS, 'T7a', { stopsBefore: ['Bern, Kursaal'] }),
+  ],
+  [
+    'Only my own departure on the board: mine after three clear pictures, not after one',
+    [
+      s0(LEFT, brd([E('T7a', '7', OS, { servesTo: true })])),
+      rd(0.3, 'none', ['7', 'Bern Ostring']),
+      rd(0.7, 'none', ['7', 'Bern Ostring']),
+      rd(1.2, 'green', ['7', 'Bern Ostring']),
+    ],
+    mkRide('7', OS, 'T7a'),
+  ],
+  [
     'Bern Bahnhof vs Bern Wankdorf Bahnhof stay distinct',
     [
       s0(

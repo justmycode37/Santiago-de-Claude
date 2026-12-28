@@ -1,5 +1,6 @@
 package app.omniroute.santiago.camera
 
+import app.omniroute.santiago.kante.Rules
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
 import app.omniroute.santiago.map.Platforms
@@ -122,6 +123,7 @@ internal class StopReader(val platforms: Platforms, private val references: Stop
         all: List<Place>,
         board: DepartureBoard?,
     ): JSONObject? {
+        if (!Rules.isThere) return null
         if (fix != null && !tellStops(all, fix.accuracy, board)) return null
         if (!knowsCountry) tellCountry()
         val position = fix?.position?.let { JSONArray().put(it.lon).put(it.lat) } ?: JSONObject.NULL
