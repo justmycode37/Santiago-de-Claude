@@ -66,6 +66,20 @@ class StationRouterTest {
     }
 
     @Test
+    fun snapToUnderpassIgnoresAnUnnumberedBayAboveIt() {
+        val bay = Station3D.Stop("0000002", "", "bus", xy = XY.ZERO, node = 0, at = XY.ZERO)
+        val graph =
+            Station3D.Graph(
+                listOf(XYL(0.0, 0.0, 0.0), XYL(0.0, 0.0, -1.0), XYL(10.0, 0.0, -1.0)),
+                listOf(Station3D.Edge(0, 1, "elevator"), Station3D.Edge(1, 2)),
+            )
+        val rules = StationRules(F.copy(graph = graph, stops = listOf(bay)))
+        val hit = rules.snap(XY(2.0, 0.0), -1.0, DAY)
+        assertEquals(1, hit?.edge)
+        assertEquals(XYL(2.0, 0.0, -1.0), hit?.point)
+    }
+
+    @Test
     fun closureDays() {
         val c = Station3D.Closure("2026-12-01", "2026-12-14")
         assertFalse(c.active("2026-11-30"))

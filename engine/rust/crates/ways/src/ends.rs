@@ -171,12 +171,21 @@ impl Station {
         None
     }
 
+    /// Project onto an open edge without matching nearby boarding points.
+    pub fn snap_to_graph(&self, position: &Value, day: &str) -> Option<End> {
+        self.position(position, &self.closed(day))
+    }
+
+    fn position(&self, p: &Value, closed: &[bool]) -> Option<End> {
+        self.snap(point(&p["xy"])?, p["level"].as_f64(), closed, None)
+    }
+
     pub fn resolve(&self, ep: &Value, day: &str) -> Vec<End> {
         self.ends(ep, day, &self.closed(day))
     }
     pub(super) fn ends(&self, ep: &Value, day: &str, closed: &[bool]) -> Vec<End> {
         let node = |s: &Value| index(&s["node"]).filter(|&i| i < self.nodes.len());
-        let at = |s: &Value| self.snap(point(&s["xy"])?, s["level"].as_f64(), closed, None);
+        let at = |s: &Value| self.position(s, closed);
         let mut out = vec![];
         let mut seen = std::collections::HashSet::new();
         let mut add_stop = |i: usize, out: &mut Vec<End>| {

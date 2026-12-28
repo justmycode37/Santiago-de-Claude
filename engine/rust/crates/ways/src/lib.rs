@@ -347,11 +347,12 @@ impl Station {
             {
                 let area = Area::new(v);
                 let line: Vec<_> = list(&v["line"]).iter().filter_map(point).collect();
+                // Native models encode a missing list of floors as an empty array.
+                let levels = list(&v["levels"]);
                 let on_connector = |p: Point| {
                     if let Some(xy) = point(&v["xy"]) {
                         return distance(p, xy) < 2.5
-                            && (!v["levels"].is_array()
-                                || list(&v["levels"]).iter().any(|l| (number(l) - p[2]).abs() < 0.3));
+                            && (levels.is_empty() || levels.iter().any(|l| (number(l) - p[2]).abs() < 0.3));
                     }
                     line.iter().any(|q| q[2] <= p[2] + 0.15)
                         && line.iter().any(|q| q[2] >= p[2] - 0.15)

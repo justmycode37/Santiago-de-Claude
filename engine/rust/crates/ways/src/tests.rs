@@ -65,6 +65,38 @@ fn date_bounds_and_sector_choice() {
     assert_eq!(g.route(&json!({"entrance":"north"}), &node(1), &p).unwrap().nodes, [0, 1]);
 }
 #[test]
+fn closed_lift_with_no_level_list_applies_to_all_floors() {
+    let mut model = json!({
+        "graph":{"nodes":[[0,0,0],[0,0,1],[0,0,2]],"edges":[
+            {"a":0,"b":1,"kind":"elevator"},{"a":1,"b":2,"kind":"elevator"}]},
+        "connectors":[{"kind":"elevator","xy":[0,0],"closed":true}]
+    });
+    let mask = |m: &Value| Station::new(m).unwrap().closed("2026-12-08");
+    assert_eq!(mask(&model), [true, true]);
+    model["connectors"][0]["levels"] = json!([]);
+    assert_eq!(mask(&model), [true, true]);
+    model["connectors"][0]["levels"] = json!([0, 1]);
+    assert_eq!(mask(&model), [true, false]);
+}
+
+#[test]
+fn graph_snap_respects_the_day_without_resolving_a_stop() {
+    let g = Station::new(&json!({
+        "graph":{"nodes":[[0,0,0],[10,0,0]],"edges":[
+            {"a":0,"b":1,"closed":{"until":"2026-12-09"}}]},
+        "stops":[{"node":0,"at":[0,0],"ref":""}]
+    }))
+    .unwrap();
+    let position = json!({"xy":[2,1]});
+    assert_eq!(g.resolve(&position, "2026-12-09")[0].stop, Some(0));
+    assert!(g.snap_to_graph(&position, "2026-12-08").is_none());
+    let hit = g.snap_to_graph(&position, "2026-12-09").unwrap();
+    assert_eq!(hit.edge, Some(0));
+    assert_eq!(hit.point, [2., 0., 0.]);
+    assert_eq!(hit.dist, 1.);
+}
+
+#[test]
 fn equal_cost_bays_preserve_the_station_walk() {
     // At Dachsen the same UIC covers three unnumbered bays with different directions.
     let file = include_str!("../../../../../data/stations3d/dachsen.js");

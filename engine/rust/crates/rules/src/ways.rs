@@ -64,6 +64,7 @@ pub fn answer(q: Question) -> Result<Value, String> {
                     Err(reason) => json!({"fail":reason}),
                 },
                 "resolve" => json!({"ends":station.resolve(&from,&prefs.day)}),
+                "snap" => json!({"hit":station.snap_to_graph(&from,&prefs.day)}),
                 "sectors" => json!({"times":station.sector_times(&from,&to,&prefs)}),
                 "closed" => json!({"mask":station.closed(&prefs.day)}),
                 _ => return Err("unknown station question".into()),

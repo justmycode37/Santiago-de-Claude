@@ -250,11 +250,7 @@ internal class StationRules(private val model: Station3D.Model) {
     fun route(from: Endpoint, to: Endpoint, p: Prefs) = ask("route", from, to, p)?.optJSONObject("route")?.let(::Walked)
 
     fun snap(xy: XY, level: Double?, day: String) =
-        ask("resolve", Endpoint.Position(xy, level), null, Prefs(day = day))
-            ?.getJSONArray("ends")
-            ?.optJSONObject(0)
-            ?.end()
-            ?.takeIf { it.edge >= 0 }
+        ask("snap", Endpoint.Position(xy, level), null, Prefs(day = day))?.optJSONObject("hit")?.end()
 
     fun sectors(from: Endpoint, to: Endpoint, p: Prefs): SectorTimes? {
         val times = ask("sectors", from, to, p)?.optJSONObject("times") ?: return null
