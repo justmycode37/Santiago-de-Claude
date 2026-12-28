@@ -43,14 +43,12 @@ export type EngineSaid =
   | { type: 'broke' }
   /** It has done: another one is to be started in its place, and asked what this one has not answered. */
   | { type: 'anew' }
-  /** `noLive`: only by the timetable (`alone`), there is no live data. */
   | {
       type: 'answer';
       id: number;
       done?: Uint8Array;
       code?: string;
       message?: string;
-      noLive?: boolean;
       /** Only the server can answer this. */
       elsewhere?: boolean;
       live: boolean;
@@ -82,24 +80,21 @@ export const engineRpc = (
   };
 };
 
-/** How long the browser on its own, and the server while the browser could answer instead, are waited for: together less than `call()` (engine.ts) waits. */
-const WAIT_MS: Record<string, [here: number, server: number]> = {
-  Plan: [6000, 7000],
-  PlanWalk: [3500, 3500],
-  Reach: [3500, 3500],
-  Departures: [3500, 3500],
-  GetTrip: [3500, 3500],
-  Reverse: [1400, 1200],
-  Search: [0, 1800],
-  GetMeta: [0, 3000],
-};
-/** After this the server is asked as well, and the first answer counts. */
-const SOON_MS: Record<string, number> = { Plan: 900, Reverse: 300 },
-  SOON_ELSE_MS = 500;
-/** A trip through several places takes the server long, too. */
-const serverMs = (method: string, req: object) =>
-  method === 'Plan' ? ([7000, 12e3][(req as PlanRequest).via.length] ?? 22e3) : WAIT_MS[method]?.[1];
-/** Better on the server while it answers: it knows more words, and a trip through several places takes many searches. */
+/** After this a server that has not answered yet is late: the browser may answer by the timetable. */
+const LATE_MS: Record<string, number> = {
+    Plan: 7000,
+    PlanWalk: 3500,
+    Reach: 3500,
+    Departures: 3500,
+    GetTrip: 3500,
+    Reverse: 1200,
+    Search: 1800,
+  },
+  LATE_META_MS = 3000;
+/** (a trip through several places takes long) */
+const lateMs = (method: string, req: object) =>
+  method === 'Plan' ? ([7000, 12e3][(req as PlanRequest).via.length] ?? 22e3) : LATE_MS[method]!;
+/** Not asked here while the server answers: it knows more words, and a trip through several places takes many searches. */
 const serversOwn = (method: string, req: object) =>
   method === 'Search' || (method === 'Plan' && !!(req as PlanRequest).via.length);
 /** No answer, rather than one that says no: also when it has too much to do. */
@@ -107,16 +102,14 @@ const gone = (e: unknown) =>
   [Code.Unavailable, Code.Unknown, Code.DeadlineExceeded, Code.Internal, Code.ResourceExhausted].includes(
     ConnectError.from(e).code,
   );
-/** So often in a row the server was quicker: then the browser is not asked for a while. */
-const DOWN_MS = 30e3,
-  TOO_SLOW = 3,
-  REST_MS = 5 * 60e3;
+/** So long the browser is asked first when the server was away or late. */
+const DOWN_MS = 30e3;
 /** Where it could not be opened, it is tried again with a question after this; and when it broke twice within `BREAKS_MS`. */
 const SOON_AGAIN_MS = 60e3,
   AGAIN_MS = 30 * 60e3,
   BREAKS_MS = 10 * 60e3;
 
-/** Questions the browser can answer itself (engine-worker.ts) are answered there; whenever it cannot, by the server, and the other way round. */
+/** What the browser can answer itself (engine-worker.ts) it is asked at the same time as the server, and the first good answer counts. */
 function withLocal(
   server: Transport,
   base: string,
@@ -133,8 +126,6 @@ function withLocal(
     brokeAt = -Infinity,
     alone = false,
     downAt = -Infinity,
-    slow = 0,
-    restsTill = -Infinity,
     ids = 0,
     metaKept = false,
     metaAt = -Infinity,
@@ -214,8 +205,6 @@ function withLocal(
   const transport: Transport = {
     stream: (...a) => server.stream(...a),
     async unary(method, signal, timeoutMs, header, input, context) {
-      type Said = UnaryResponse<typeof method.input, typeof method.output>;
-      const [hereMs, thereMs] = WAIT_MS[method.name] ?? [0, 0];
       if (offTill && performance.now() > offTill) begin();
       const there = async (stop?: AbortSignal) => {
         const a = await server.unary(method, stop, timeoutMs, header, input, context);
@@ -232,16 +221,16 @@ function withLocal(
       });
       if (method.name === 'GetMeta') {
         const late = until(signal),
-          timer = ready && meta ? setTimeout(late.stop, thereMs) : undefined;
+          timer = setTimeout(() => ready && meta && late.stop(), LATE_META_MS);
         try {
           const a = await there(late.signal);
           [meta, metaKept, metaAt] = [toBinary(method.output, a.message), false, performance.now()];
           if (worker) tell({ type: 'meta', meta });
           return a;
         } catch (e) {
-          if (signal?.aborted || !ready || !(late.signal.aborted || gone(e))) throw e;
+          if (signal?.aborted || !(late.signal.aborted || gone(e))) throw e;
           downAt = performance.now();
-          if (!meta) throw e;
+          if (!ready || !meta) throw e;
           metaKept = true;
           return answer(toBinary(MetaSchema, without(meta)));
         } finally {
@@ -250,83 +239,65 @@ function withLocal(
         }
       }
       // (what only the server does; that formations are not to be had, which it fetches elsewhere, says nothing of itself)
-      if (!thereMs) return there(signal);
+      if (!LATE_MS[method.name]) return there(signal);
       const full = create(method.input, input),
-        request = toBinary(method.input, full);
-      /** What the browser says; without a message: whether only the server can say it. */
-      const local = async (isAlone: boolean, ms: number, stop?: AbortSignal) => {
-        const a = await askHere(method.name, request, isAlone, stop, ms);
-        if (stop?.aborted) throw new ConnectError('stopped', Code.Canceled);
-        // (a ride or a stop that came with the server's newest live data, perhaps)
-        if (a.code === 'NotFound' && !isAlone) return {};
-        if (a.done) {
-          const was = alone;
-          alone = !a.live;
-          if (alone && !was) onAlone();
-        }
-        if (a.code) throw new ConnectError(a.message ?? '', Code[a.code as keyof typeof Code]);
-        return { said: a.done && answer(a.done), isServers: a.elsewhere };
-      };
-      if (ready && performance.now() - downAt < DOWN_MS)
-        return (await local(true, hereMs + thereMs, signal)).said ?? there(signal);
-      const enough = until(signal),
-        timers: ReturnType<typeof setTimeout>[] = [];
+        request = toBinary(method.input, full),
+        late = lateMs(method.name, full),
+        isServers = serversOwn(method.name, full),
+        isDown = () => performance.now() - downAt < DOWN_MS,
+        enough = until(signal);
+      let timer: ReturnType<typeof setTimeout> | undefined;
       try {
-        return await new Promise<Said>((ok, no) => {
-          const soonMs = SOON_MS[method.name] ?? SOON_ELSE_MS,
-            lateMs = serverMs(method.name, full)!,
-            asksHere = ready && !(performance.now() < restsTill) && !serversOwn(method.name, full);
+        return await new Promise<UnaryResponse<typeof method.input, typeof method.output>>((ok, no) => {
           let isAsked = false,
-            isAtWork = false,
-            isAlone = false,
-            isServers = false,
             isLate = false,
-            failure: unknown;
+            isAtWork = false,
+            hasSaidAll = false,
+            failure: unknown,
+            refusal: unknown;
           const askServer = () => {
             isAsked = true;
-            timers.push(setTimeout(() => ((isLate = true), look()), lateMs));
-            there(enough.signal).then(
-              (a) => {
-                if (isAtWork && !isAlone && !isChanging && ++slow >= TOO_SLOW)
-                  [slow, restsTill] = [0, performance.now() + REST_MS];
-                ok(a);
-              },
-              (e) => ((failure = e), look()),
-            );
+            timer = setTimeout(() => ((isLate = true), look()), late);
+            there(enough.signal).then(ok, (e) => {
+              failure = e;
+              if (gone(e) && !enough.signal.aborted) downAt = performance.now();
+              look();
+            });
           };
-          const askBrowser = () => {
+          /** `isAlone`: without live data by the timetable. */
+          const askBrowser = async (isAlone: boolean, ms: number) => {
             isAtWork = true;
-            // (as long as the server beside it has, and a little more)
-            local(isAlone, isAlone ? 60e3 : soonMs + lateMs + 1000, enough.signal).then(
-              (a) => {
-                isAtWork = false;
-                if (a.said) return ((slow = 0), ok(a.said));
-                isServers ||= !!a.isServers;
-                if (!isAsked) askServer();
-                look();
-              },
-              (e) => {
-                if (!enough.signal.aborted) slow = 0;
-                no(e);
-              },
-            );
+            const a = await askHere(method.name, request, isAlone, enough.signal, ms);
+            isAtWork = false;
+            hasSaidAll = isAlone || !!a.code || !!a.elsewhere;
+            if (a.code) refusal = new ConnectError(a.message ?? '', Code[a.code as keyof typeof Code]);
+            if (!a.done) return look();
+            const was = alone;
+            // (a search has no delays: a server that is only slow with it is there)
+            alone = !a.live && (method.name !== 'Search' || isDown());
+            if (alone && !was) onAlone();
+            ok(answer(a.done));
           };
-          /** After something has happened. (That the server says no is not the end while the browser may still answer.) */
+          /** After something has happened that is no answer. */
           const look = () => {
-            if (isAtWork || enough.signal.aborted) return failure && !isAtWork && no(failure);
+            if (enough.signal.aborted) return no(new ConnectError('stopped', Code.Canceled));
+            if (isAtWork) return;
+            if (!isAsked) return askServer();
             if (failure && !gone(failure)) return no(failure);
             if (!failure && !isLate) return;
-            // The server is away or late: the browser answers by the timetable, beside it. The first answer counts.
-            const goesAlone = ready && !isAlone && !isServers;
-            if (ready && (failure || goesAlone)) downAt = performance.now();
-            if (goesAlone) (isAlone = true), askBrowser();
-            else if (failure) no(failure);
+            // The server is away or late: the browser answers by the timetable, beside it.
+            if (ready && !hasSaidAll) {
+              if (!isServers) downAt = performance.now();
+              void askBrowser(true, 60e3).catch(no);
+            } else if (failure) no(refusal ?? failure);
           };
-          if (asksHere) askBrowser(), timers.push(setTimeout(() => isAsked || askServer(), soonMs));
-          else askServer();
+          if (ready && isDown()) return void askBrowser(true, 2 * late).catch(no);
+          askServer();
+          // (a little longer than the server has)
+          if (ready && !isServers) void askBrowser(false, late + 1000).catch(no);
         });
       } finally {
-        timers.forEach(clearTimeout);
+        clearTimeout(timer);
         enough.stop();
         enough.over();
       }
@@ -334,8 +305,7 @@ function withLocal(
   };
   const prepare: LocalSide['prepare'] = (trip) => {
     if (!ready) next = trip;
-    else if (!(performance.now() < restsTill))
-      tell({ type: 'prepare', request: toBinary(PlanRequestSchema, create(PlanRequestSchema, trip)) });
+    else tell({ type: 'prepare', request: toBinary(PlanRequestSchema, create(PlanRequestSchema, trip)) });
   };
   return {
     transport,
