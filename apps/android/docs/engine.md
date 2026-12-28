@@ -87,7 +87,10 @@ the server's while it answers). Trips too large for the phone are left to the se
 | Asleep, a minute after the last question | 263 to 266 MB; before: it did not sleep |
 | Closed | 260 to 302 MB |
 
-The first trip after it slept takes 2.4 to 2.7 s. Not measured: the battery, and the whole app with its map on the screen on a real phone.
+As the app asks (30 of the trips, in the home network of the server): **both at once 90 ms** (90 % below 343 ms), the server was first each time; **without
+the server 615 ms** (2.1 s).
+
+The first trip after it slept takes 1.3 to 2.7 s. Not measured: the battery, and the whole app with its map on the screen on a real phone.
 
 **The simulated phone** (Android 16, x86_64, 4 GB, on a PC): a trip 219 to 225 ms (509 to 520), at most 573 MB, asleep 268 MB, the first trip after that 0.5
 to 1.0 s. The engine opens in 0.5 s the first time after the app was installed or updated, then in 0.1 s. (With the parts of the map there already; loading
