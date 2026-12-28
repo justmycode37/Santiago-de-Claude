@@ -1,0 +1,504 @@
+package app.omniroute.santiago.kante
+
+import java.io.File
+import java.io.IOException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONException
+import org.json.JSONObject
+
+internal class EngineFailure(why: String, val isBroken: Boolean = false) : IOException(why) {
+    constructor(said: EngineReply) : this(said.toString(), said == EngineReply.Broken)
+}
+
+/** What the server says of its files (`client/release.json`). */
+internal data class EngineRelease(val format: Int, val release: String) {
+    fun json(): String = JSONObject().put("format", format).put("release", release).toString()
+
+    companion object {
+        /** The server has none. */
+        val none = EngineRelease(0, "")
+
+        fun read(json: String): EngineRelease? =
+            try {
+                JSONObject(json).let { EngineRelease(it.getInt("format"), it.getString("release")) }
+            } catch (_: JSONException) {
+                null
+            }
+    }
+}
+
+/** What came of a file asked of the server. [dateS]: its clock then (unix s, 0: not said). */
+internal class EngineFile(val code: Int, val data: ByteArray, val etag: String = "", val dateS: Long = 0)
+
+/**
+ * The engine in the app: answers questions as the server does, with the server's live data. The same as
+ * apps/ios/Santiago/Kante/LocalEngine.swift. Loads the timetable and pieces of the map from the server's `client/` as
+ * they are needed, and keeps them for the time without it. docs/engine.md says what is kept where and for how long.
+ *
+ * Everything in it runs on one thread at a time ([own]); while something is loaded, others get their turn there.
+ */
+internal class LocalEngine(private val parts: Parts) {
+    sealed interface Answer {
+        /** [isLive]: with the server's live data, not by the timetable alone. */
+        class Done(val data: ByteArray, val isLive: Boolean) : Answer
+
+        data class Refused(val code: Int, val said: String) : Answer
+
+        /** Only the server can answer this, or something is missing that cannot be had now. */
+        data object None : Answer
+
+        /** There is no live data: only by the timetable (`alone`). */
+        data object NoLive : Answer
+    }
+
+    /** What it is made of; the tests bring their own. */
+    class Parts(
+        /** Where its files are kept: of this server alone. */
+        val folder: File,
+        val format: Int,
+        val open: (ByteArray) -> EngineCore,
+        /** Asks the server for a file: its path, the longest pause in it (ms), the version there is. */
+        val get: suspend (path: String, pauseMs: Int, etag: String?) -> EngineFile,
+        val clockMs: () -> Long = EngineClock::elapsedMs,
+        val worker: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1, "engine"),
+    )
+
+    private val own = CoroutineScope(SupervisorJob() + parts.worker)
+
+    /** Questions can be asked. */
+    @Volatile
+    var isReady = false
+        private set
+
+    private var core: EngineCore? = null
+    private var release: EngineRelease? = null
+    private var isWanted = false
+    private var opening: Job? = null
+    private var checkedAt = NEVER
+    private var liveAt = NEVER
+    private var liveTag = ""
+    private var hasLive = false
+
+    /** How many times it was opened: what waits for the server sees that it is another one meanwhile. */
+    private var times = 0
+
+    /** The server has files for it, or did not say. */
+    private var mayOpen = true
+    private var refreshing: Deferred<Boolean>? = null
+    private var preparing: Job? = null
+    private val coming = HashMap<String, Deferred<ByteArray>>()
+
+    /** The question it is at. */
+    private var working: Job? = null
+
+    /** One question after the other: the engine has one set of loaded pieces. */
+    private val turn = Mutex()
+
+    private val tellOpen = Channel<Unit>(Channel.CONFLATED)
+
+    /** Tells each time that questions can be asked from now on. */
+    val opens: Flow<Unit> = tellOpen.receiveAsFlow()
+
+    // ---------------------------------------------------------------- open or not
+
+    /** The app is in front: it is got ready. In the background it is given up, with its memory. */
+    suspend fun isInFront(on: Boolean) = withContext(parts.worker) {
+        isWanted = on
+        if (on) return@withContext open()
+        preparing?.cancel()
+        working?.cancel()
+        turn.withLock { if (!isWanted) close() }
+    }
+
+    /** The phone has too little memory: closed until the app comes to the front again. */
+    suspend fun memoryIsShort() = isInFront(false)
+
+    private fun close() {
+        isReady = false
+        core?.free()
+        core = null
+        noLive(NEVER)
+    }
+
+    private fun noLive(at: Long) {
+        liveAt = at
+        liveTag = ""
+        hasLive = false
+    }
+
+    private fun open() {
+        if (opening?.isActive == true) return
+        opening = own.launch { start() }
+    }
+
+    /**
+     * It should be open but is not, for want of a connection perhaps: tried again, once a minute; where the server has
+     * nothing for it, as rarely as a new release is looked for.
+     */
+    fun again(atOnce: Boolean = false) {
+        own.launch {
+            val pause = if (atOnce) 0 else if (mayOpen) AGAIN_MS else CHECK_MS
+            if (isWanted && core == null && parts.clockMs() - checkedAt > pause) open()
+        }
+    }
+
+    /** It is not to be relied on any more: a new one. */
+    private fun broke() {
+        close()
+        if (isWanted) open()
+    }
+
+    private suspend fun start() {
+        checkedAt = parts.clockMs()
+        mayOpen = true
+        val next = newest() ?: return
+        if (next.format != parts.format || !NAME.matches(next.release)) {
+            mayOpen = false
+            return turn.withLock { close() }
+        }
+        if (next == release && core != null) return
+        val base =
+            try {
+                file("base", next, BASE_MS)
+            } catch (_: IOException) {
+                return
+            }
+        turn.withLock {
+            if (!isWanted) return
+            // (never two of them in memory)
+            close()
+            try {
+                core = parts.open(base)
+            } catch (_: EngineFailure) {
+                return drop("base", next)
+            }
+            release = next
+            times++
+            isReady = true
+        }
+        tellOpen.trySend(Unit)
+        own.launch(Dispatchers.IO) {
+            keep(File(parts.folder, "release.json"), next.json().toByteArray())
+            tidy(next)
+        }
+    }
+
+    /** The newest release there is, or the one of last time when the server does not answer. */
+    private suspend fun newest(): EngineRelease? {
+        val said = got("client/release.json", 6_000)
+        // (what is no release is the page of a network that wants a sign-in)
+        if (said?.code == 200) EngineRelease.read(String(said.data))?.let { return it }
+        if (said?.code == 404) return EngineRelease.none
+        return kept(File(parts.folder, "release.json"))?.let { EngineRelease.read(String(it)) }
+    }
+
+    // ---------------------------------------------------------------- questions
+
+    /**
+     * [alone]: the server does not answer, so by the timetable alone where there is no live data. [began]: told when it
+     * is this question's turn.
+     */
+    suspend fun ask(method: String, request: ByteArray, alone: Boolean, began: () -> Unit = {}): Answer = inEngine {
+        preparing?.cancel()
+        if (parts.clockMs() - checkedAt > CHECK_MS) open()
+        if (!isReady) return@inEngine Answer.None
+        if (!freshLive() && !alone) return@inEngine Answer.NoLive
+        // (its turn may come when the live data has gone, or is too old)
+        turn.withLock {
+            began()
+            if (hasLive && parts.clockMs() - liveAt > LIVE_LAST_MS) noLiveInCore()
+            if (hasLive || alone) answer(method, request) else Answer.NoLive
+        }
+    }
+
+    /**
+     * Loads and works out ahead what a trip from or to the places of a `PlanRequest` needs. A question stops it.
+     */
+    fun prepare(request: ByteArray) {
+        own.launch {
+            preparing?.cancel()
+            if (!isReady) return@launch
+            preparing = own.launch {
+                freshLive()
+                turn.withLock { answer("Prepare", request) }
+            }
+        }
+    }
+
+    /** Beside the caller, who leaves at once when nobody waits any more: a call of the library cannot be broken off. */
+    private suspend fun <T> inEngine(body: suspend () -> T): T {
+        val work = own.async { body() }
+        try {
+            return work.await()
+        } finally {
+            work.cancel()
+        }
+    }
+
+    private suspend fun answer(method: String, request: ByteArray): Answer = coroutineScope {
+        val work = async { workOut(method, request) }
+        working = work
+        try {
+            work.await()
+        } catch (e: CancellationException) {
+            // (called off from here, for the background: the one who asked is told that there is no answer)
+            if (!isActive) throw e
+            Answer.None
+        } finally {
+            working = null
+        }
+    }
+
+    private suspend fun workOut(method: String, request: ByteArray): Answer {
+        val core = core ?: return Answer.None
+        val release = release ?: return Answer.None
+        var isOver = false
+        try {
+            repeat(ROUNDS) {
+                currentCoroutineContext().ensureActive()
+                when (val said = core.ask(method, request)) {
+                    is EngineReply.Done -> {
+                        isOver = true
+                        return Answer.Done(said.data, hasLive)
+                    }
+                    is EngineReply.Refused -> {
+                        isOver = true
+                        return Answer.Refused(said.code, said.said)
+                    }
+                    is EngineReply.Wants -> {
+                        if ("server" in said.files) return Answer.None
+                        load(said.files, release, core)
+                    }
+                    is EngineReply.Failed -> return Answer.None
+                    EngineReply.Broken -> throw EngineFailure(said)
+                }
+            }
+        } catch (e: IOException) {
+            if ((e as? EngineFailure)?.isBroken == true) {
+                isOver = true
+                broke()
+            }
+        } finally {
+            if (!isOver) core.giveUp()
+        }
+        return Answer.None
+    }
+
+    private suspend fun load(names: List<String>, release: EngineRelease, core: EngineCore) {
+        val gate = Semaphore(AT_ONCE)
+        val got = coroutineScope {
+            names.map { name -> async { gate.withPermit { piece(name, release) } } }.awaitAll()
+        }
+        for ((name, data) in names zip got) {
+            val said = core.add(name, data)
+            if (said is EngineReply.Done) continue
+            if (!isOfNow(name)) drop(name, release)
+            throw EngineFailure(said)
+        }
+    }
+
+    // ---------------------------------------------------------------- live data
+
+    /** The delays and all that, not older than a minute. False: they cannot be had. */
+    private suspend fun freshLive(): Boolean {
+        val age = parts.clockMs() - liveAt
+        if (age < if (hasLive) LIVE_MS else NO_LIVE_MS) return hasLive
+        val fresh = refreshing?.takeIf { it.isActive } ?: own.async { refresh() }.also { refreshing = it }
+        // (not waited for while those there are hardly older)
+        return if (hasLive && age < LIVE_OLD_MS) true else fresh.await()
+    }
+
+    private suspend fun refresh(): Boolean {
+        if (core == null) return false
+        val was = times
+        val said = got("live/now", 4_000, liveTag.takeIf { hasLive })
+        val came = parts.clockMs()
+        return turn.withLock {
+            val core = core
+            if (core == null || times != was) return@withLock false // (another one meanwhile)
+            when {
+                said?.code == 304 && hasLive -> {
+                    liveAt = parts.clockMs()
+                    return@withLock true
+                }
+                said?.code == 200 ->
+                    when (core.live(said.data, nowS(said.dateS, came))) {
+                        is EngineReply.Done -> {
+                            liveAt = parts.clockMs()
+                            liveTag = said.etag
+                            hasLive = true
+                            return@withLock true
+                        }
+                        EngineReply.Broken -> {
+                            broke()
+                            return@withLock false
+                        }
+                        else -> {}
+                    }
+                // One request that failed does not take away what is not old yet.
+                said == null && hasLive && parts.clockMs() - liveAt < LIVE_OLD_MS -> return@withLock true
+            }
+            if (!noLiveInCore()) return@withLock false
+            noLive(parts.clockMs())
+            // Perhaps the server has another timetable by now.
+            if (parts.clockMs() - checkedAt > AGAIN_MS) open()
+            false
+        }
+    }
+
+    /** The server's clock now: what it said when it answered, and the time since then (a long question may have been before). */
+    private fun nowS(dateS: Long, came: Long) = if (dateS > 0) dateS + (parts.clockMs() - came) / 1000 else 0
+
+    /** From here on the timetable alone. False: it broke over that. */
+    private fun noLiveInCore(): Boolean {
+        if (!hasLive) return true
+        if (core?.live(null, 0) == EngineReply.Broken) {
+            broke()
+            return false
+        }
+        noLive(NEVER)
+        return true
+    }
+
+    // ---------------------------------------------------------------- files
+
+    /** What the server said of itself last. */
+    val meta: ByteArray?
+        get() = kept(File(parts.folder, "meta"))
+
+    fun keepMeta(meta: ByteArray) = keep(File(parts.folder, "meta"), meta)
+
+    /** Null: the server did not answer. */
+    private suspend fun got(path: String, pauseMs: Int, etag: String? = null): EngineFile? =
+        try {
+            parts.get(path, pauseMs, etag)
+        } catch (_: IOException) {
+            null
+        }
+
+    private fun place(name: String, of: EngineRelease) = File(parts.folder, "${of.release}/$name.bin")
+
+    private fun drop(name: String, of: EngineRelease) {
+        place(name, of).delete()
+    }
+
+    /** Null: there is none (of what changes with the day; a release has all of its files). */
+    private suspend fun piece(name: String, release: EngineRelease): ByteArray? {
+        if (!isOfNow(name)) return file(name, release, FILE_MS)
+        if (!hasLive) return null
+        val said = got(if (name.startsWith("live/")) name else "live/$name", 20_000)
+        if (said == null) {
+            liveAt = NEVER // (whether there is any live data still is found out before the next question)
+            throw EngineFailure("$name: not to be had")
+        }
+        return when (said.code) {
+            200 -> said.data
+            404 -> null
+            else -> throw EngineFailure("$name: ${said.code}")
+        }
+    }
+
+    /** What is on its way still comes when the question is called off: the next one is likely to need it. */
+    private suspend fun file(name: String, release: EngineRelease, withinMs: Long): ByteArray {
+        if (!FILE.matches(name)) throw EngineFailure("$name: no name of a file")
+        val at = place(name, release)
+        withContext(Dispatchers.IO) { kept(at) }?.let { return it }
+        val load =
+            coming[at.path]
+                ?: own.async {
+                        val said = parts.get("client/${release.release}/$name.bin", 20_000, null)
+                        if (said.code != 200) throw EngineFailure("$name: ${said.code}")
+                        withContext(Dispatchers.IO) { keep(at, said.data) }
+                        said.data
+                    }
+                    .also { load ->
+                        coming[at.path] = load
+                        load.invokeOnCompletion { own.launch { coming.remove(at.path, load) } }
+                    }
+        return withTimeoutOrNull(withinMs) { load.await() } ?: throw EngineFailure("$name: not waited for")
+    }
+
+    private fun kept(at: File): ByteArray? =
+        try {
+            at.readBytes().also {
+                // (when it was used last, for `tidy`: to the day)
+                val now = System.currentTimeMillis()
+                if (now - at.lastModified() > DAY_MS) at.setLastModified(now)
+            }
+        } catch (_: IOException) {
+            null
+        }
+
+    /** Whole or not at all. (A full disk only means that it is loaded again.) */
+    private fun keep(at: File, data: ByteArray) {
+        val new = File(at.path + ".new")
+        try {
+            at.parentFile?.mkdirs()
+            new.writeBytes(data)
+            if (!new.renameTo(at)) new.delete()
+        } catch (_: IOException) {
+            new.delete()
+        }
+    }
+
+    /** What other servers and releases left goes, and of very many pieces of the map those not used for the longest time. */
+    private fun tidy(now: EngineRelease) {
+        parts.folder.parentFile?.listFiles()?.forEach { if (it.name != parts.folder.name) it.deleteRecursively() }
+        val stays = setOf(now.release, "release.json", "meta")
+        parts.folder.listFiles()?.forEach { if (it.name !in stays) it.deleteRecursively() }
+        val pieces =
+            File(parts.folder, now.release).walk().filter { it.isFile && it.name != "base.bin" }.toList()
+        if (pieces.size <= FILES_MOST) return
+        // (looked up once: sorting by something that changes meanwhile fails)
+        pieces
+            .map { it to it.lastModified() }
+            .sortedBy { it.second }
+            .take(pieces.size - FILES_MOST + FILES_SPARE)
+            .forEach { it.first.delete() }
+    }
+
+    private companion object {
+        const val NEVER = Long.MIN_VALUE / 2
+        const val LIVE_MS = 25_000L
+        const val LIVE_OLD_MS = 60_000L
+
+        /** The live data of a question that had to wait for others may be a little older than when it was asked. */
+        const val LIVE_LAST_MS = 90_000L
+        const val NO_LIVE_MS = 15_000L
+        const val CHECK_MS = 30 * 60_000L
+        const val AGAIN_MS = 60_000L
+        const val BASE_MS = 180_000L
+        const val FILE_MS = 30_000L
+        const val DAY_MS = 86_400_000L
+        const val AT_ONCE = 24
+        const val ROUNDS = 40
+        const val FILES_MOST = 4000
+        const val FILES_SPARE = 500
+        val NAME = Regex("[0-9a-f]{16}")
+        val FILE = Regex("[A-Za-z0-9_-]+(/[A-Za-z0-9_.-]*[A-Za-z0-9_-])*")
+
+        fun isOfNow(name: String) = name.startsWith("live/") || name.startsWith("occupancy/")
+    }
+}

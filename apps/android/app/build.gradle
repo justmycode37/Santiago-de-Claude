@@ -14,12 +14,15 @@ def generatedAssets = layout.buildDirectory.dir('santiagoAssets')
 // "Santiago Test" (the build type `own`) asks this engine; no other build reads it (apps/android/README.md).
 def ownEngine = providers.gradleProperty('santiagoEngine').getOrElse('').replaceAll('/+$', '')
 if (!(ownEngine ==~ /https:\/\/[a-z0-9.-]+(:\d+)?/)) ownEngine = ''
+// The team's engine as a library (tools/build-engine.sh), for the ABIs it was built for; without it the app asks the server everything.
+def engineLibraries = file('../engine')
+def engineAbis = ['arm64-v8a', 'x86_64'].findAll { new File(engineLibraries, "$it/libkante_client.a").isFile() }
 def ownAssets = layout.buildDirectory.dir('santiagoOwnAssets')
 
 android {
     namespace = 'app.omniroute.santiago'
     compileSdk = 37
-    // The map's custom layer host (src/main/cpp) is the only native code built here.
+    // The map's custom layer host and the way into the engine's library (src/main/cpp).
     ndkVersion = '28.2.13676358'
     defaultConfig {
         applicationId = 'app.omniroute.santiago'
@@ -35,7 +38,8 @@ android {
             ndk { abiFilters += singleAbi }
         }
         externalNativeBuild {
-            cmake { arguments '-DANDROID_STL=c++_static' }
+            // (KANTE_ABIS is only there so that CMake looks again when a library was added)
+            cmake { arguments '-DANDROID_STL=c++_static', "-DKANTE_ENGINE=${engineLibraries.absolutePath.replace('\\', '/')}", "-DKANTE_ABIS=${engineAbis.join('+')}" }
         }
     }
     buildFeatures {
