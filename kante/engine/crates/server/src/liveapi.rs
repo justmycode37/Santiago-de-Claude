@@ -635,6 +635,7 @@ fn vehicle_of(app: &App, run: &Run, line: pb::Line, headsign: String, live: pb::
         Some(pb::Onward {
             next_seq: nj as u32, to: Some(wire::ll_of(app.tt.stops[run.calls[nj].stop as usize].pos)), dep: wire::ts(dep), arr: wire::ts(arr),
             way: wire::hop_way(path, way.is_some_and(|w| w.1), span, motion, motion.map(|_| len.round())),
+            forecast_dep: None,
         })
     });
     Some(pb::Vehicle {
@@ -642,7 +643,7 @@ fn vehicle_of(app: &App, run: &Run, line: pb::Line, headsign: String, live: pb::
         from: p.from, to: p.to, dep: p.dep.unwrap_or_else(|| wire::ts(t)), arr: p.arr.unwrap_or_else(|| wire::ts(t)),
         next_stop: app.stop_name(run.calls[next].stop).to_string(), next_seq: next as u32, live: live as i32,
         frac: p.frac, basis: p.basis, live_info: Some(live_info(&run.facts, ages, t)), extra: run.extra,
-        way: hw, point: p.point, heading: p.heading, onward, behind,
+        way: hw, point: p.point, heading: p.heading, onward, behind, forecast_dep: None,
     })
 }
 
