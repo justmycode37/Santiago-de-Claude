@@ -82,6 +82,7 @@ pub struct App {
     pub walks_abroad: bool,
     pub doors: Option<kante_link::doors::DoorIndex>,
     pub shapes: Option<kante_shapes::Shapes>,
+    pub stations: Option<crate::stations::Stations>,
     pub reaches: Mutex<ReachCache>,
     pub last_time: std::sync::OnceLock<Secs>,
 }
@@ -330,6 +331,7 @@ impl App {
             search: None,
             doors: None,
             shapes: None,
+            stations: None,
             fp_normal: Footpaths::default(),
             fp_step_free: Footpaths::default(),
             fp_few: Footpaths::default(),
