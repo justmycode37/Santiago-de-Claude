@@ -120,8 +120,7 @@ public class WebActivityTest {
     @Test
     public void sharedTripOpensInPackagedApp() {
         Intent intent =
-                new Intent(
-                        Intent.ACTION_VIEW, Uri.parse("https://kante.omniroute.app/s/a123456789"));
+                new Intent(Intent.ACTION_VIEW, Uri.parse(BuildConfig.ENGINE + "/s/a123456789"));
         try (var activity = Robolectric.buildActivity(WebActivity.class, intent).setup()) {
             assertEquals("https://localhost/#s=a123456789", activity.get().getBridge().getAppUrl());
         }
@@ -130,5 +129,12 @@ public class WebActivityTest {
                         new Intent(
                                 Intent.ACTION_VIEW,
                                 Uri.parse("https://example.com/s/a123456789"))));
+        // another server on the same computer
+        String host = Uri.parse(BuildConfig.ENGINE).getHost();
+        assertNull(
+                WebActivity.localLink(
+                        new Intent(
+                                Intent.ACTION_VIEW,
+                                Uri.parse("https://" + host + ":1/s/a123456789"))));
     }
 }
