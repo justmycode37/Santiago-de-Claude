@@ -1,5 +1,5 @@
 // Loads one model off the main thread, as the map will: shapes and pages are handed over, not copied.
-import { landmarkShape, openLandmark, openVehicle, pagePicture, shapeBuffers, vehicleShape } from '../../src/app/model-format.ts';
+import { landmarkShape, openLandmark, openVehicle, pagePicture, shapeBuffers, vehicleShape } from '../../apps/web/src/app/model-format.ts';
 
 const scope = self as unknown as { postMessage(m: unknown, transfer: Transferable[]): void; onmessage: ((e: MessageEvent<{ kind: 'vehicle' | 'landmark'; id: string; level: number }>) => void) | null };
 const get = async (name: string) => { const r = await fetch(name); if (!r.ok) throw new Error(`${name}: ${r.status}`); return r; };

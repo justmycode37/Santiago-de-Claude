@@ -1,6 +1,6 @@
 # Ski areas (add-on)
 
-The **Ski areas** add-on (`src/extensions/ski/`) draws a Swiss ski area's runs, lifts and restaurants on the map once
+The **Ski areas** add-on (`apps/web/src/extensions/ski/`) draws a Swiss ski area's runs, lifts and restaurants on the map once
 the map shows it (from zoom 10), and finds the quickest way there on skis.
 
 - **The map**: runs in their colours (blue, red, black, yellow for ski routes and freeride), lifts as dark lines,
@@ -8,7 +8,7 @@ the map shows it (from zoom 10), and finds the quickest way there on skis.
 - **Arriving**: the first GPS fix inside a ski area says so, once per page. The toast and the cards name the area up to
   the first "/" of its name ("4 Vallées – Verbier"). Area boxes overlap (Davos: Parsenn, Jakobshorn, Schatzalp…): where
   they do, a point belongs to the area whose lifts and runs are nearest (`areasAt`), for the toast (once the areas'
-  files have loaded) and the speed measured; a route tries the area tapped first, then the others there (below). Each place of `ski/` (December 2026) is in its own
+  files have loaded) and the speed measured; a route tries the area tapped first, then the others there (below). Each place of `data/ski/` (December 2026) is in its own
   area (the smallest box put two of Engelberg's in Brunni, one of Gstaad's in Wispile).
 - **A route**: tap a restaurant (**Ski here**) or a lift (**Ski to this lift**), or **Ski route** on any place's card in
   a ski area (the map's place popups and the search's cards: the `place.actions` extension point), or a long press
@@ -82,12 +82,12 @@ the map shows it (from zoom 10), and finds the quickest way there on skis.
   planned again to the place (Ski there) or from your own start (Ski down) at your own time: also when the way goes
   for another reason, the add-on switched off, or a ski route, Ski here or Start here picked meanwhile (the trip
   first, then that).
-- **The piste map**: in an area that has one in `ski/maps.json`, a round map button (**Piste map**) under the locate button opens
+- **The piste map**: in an area that has one in `data/ski/maps.json`, a round map button (**Piste map**) under the locate button opens
   the lift company's own piste map over the whole screen (dragged and pinched, or arrow keys and + / −), with a dot
   where you are, moving with each fix. Back, Escape and its ✕ close it. Where area boxes overlap, it is the map that
   has you on it. Where the company publishes only a PDF or a map page, the button opens that in a new tab.
 
-## Ski day (`src/extensions/ski/day.ts`, `day-sheet.ts`)
+## Ski day (`apps/web/src/extensions/ski/day.ts`, `day-sheet.ts`)
 
 **Ski day**, in the search's Nearby row (the `search.categories` extension point): pick a ski area, and a sheet says
 which valley station to go to, when to leave, which lifts are open and the last way home. It starts from the trip's
@@ -112,7 +112,7 @@ start, else from you; the day is today before 08:00, else tomorrow; at the lift 
 - **Which lifts are open**: from LiftRadar, as below. With Lift busyness off, nothing is asked until you tap **Check
   which lifts are open**; the same once an hour per area holds. Where LiftRadar has no resort it says that it is not
   known; for another day, that today's status says nothing about that day.
-- **The last way home**: `lastConnection` (`src/last-connection.ts`), from the station picked to where you started,
+- **The last way home**: `lastConnection` (`apps/web/src/last-connection.ts`), from the station picked to where you started,
   one request.
 - **Show the journey** and the **Last way home** row open the very journey the sheet speaks of, from the same start; Back
   leads by the list of journeys to the sheet. Times are the journeys' own (`connStart`), so the walk to the platform counts.
@@ -121,7 +121,7 @@ Limits: only lifts in the ski data count. Railways that take skiers up (the Pars
 are not in it, so for Parsenn it offers Klosters only. Where two lifts leave from one place (Le Châble), it is named
 after the longer one.
 
-## Your speed, measured (`src/extensions/mtb/route.ts`)
+## Your speed, measured (`apps/web/src/extensions/mtb/route.ts`)
 
 Off until switched on: **Track my skiing speed** in Settings › Add-ons › Ski areas (`ext:ski:track`). While it is on
 and you are in a ski area (its box, plus 40 m), each GPS fix (the `position` extension point) is matched to the
@@ -154,7 +154,7 @@ a route offers **Mine**: the easy-run speed that gives the measured time on all 
 colour (`measuredKmh`). It is picked only by hand (`ext:ski:kmh` = `mine`) and then follows the measurements; a
 speed picked otherwise stays. Measured on the move, it is a little quicker than the presets, which count stops.
 
-## Lift busyness (`src/extensions/ski/route.ts`)
+## Lift busyness (`apps/web/src/extensions/ski/route.ts`)
 
 A switch on the add-on's card in Add-ons, off by default (`ext:ski:busy`). No Swiss resort publishes its lift queues
 (searched December 2026: LAAX, Zermatt and Vail's apps keep theirs in the app; Skidata and Axess sell gates, not
@@ -183,9 +183,9 @@ With it on: a lift's card says "Open · about 6 min wait (estimate)" (just "Open
 "Closed", with "infosnow via LiftRadar · 08:12" under it; closed lifts
 are faded on the map; and routes leave closed lifts out and count each lift's estimated wait instead of 2 minutes
 (outside the opening hours there is no estimate: 2 minutes then too; a route waits at most 3 s for LiftRadar, then
-goes without it). `tools/test_extensions.mts` tests the matching and the estimate.
+goes without it). `apps/web/tests/test_extensions.mts` tests the matching and the estimate.
 
-## The router (`src/extensions/ski/route.ts`)
+## The router (`apps/web/src/extensions/ski/route.ts`)
 
 Dijkstra over a graph built per request (under 40 ms for the largest area):
 
@@ -203,18 +203,18 @@ Dijkstra over a graph built per request (under 40 ms for the largest area):
   vertex leads to a copy of the next one with no walks of its own, so a route never hops on foot from vertex to vertex
   along or across a run it leaves out.
 
-Run areas (closed ways) have no direction and are not routed on. `tools/test_extensions.mts` checks the router on a small
-made-up area and on every area of `ski/` (in December 2026 378 of 422 restaurants were reached from the valley
+Run areas (closed ways) have no direction and are not routed on. `apps/web/tests/test_extensions.mts` checks the router on a small
+made-up area and on every area of `data/ski/` (in December 2026 378 of 422 restaurants were reached from the valley
 station of their area's longest lift), and that no option walks further than that or is as hard as another.
 
-## The data (`ski/`)
+## The data (`data/ski/`)
 
 ```bash
 pip install osmium
 python3 tools/build_ski.py        # reads the Geofabrik Switzerland extract (tools/osm_pbf.py finds or caches it)
 ```
 
-`ski/areas.json` lists the areas (id, name, box); `ski/<id>.json` holds one area's lifts, runs and places, loaded when
+`data/ski/areas.json` lists the areas (id, name, box); `data/ski/<id>.json` holds one area's lifts, runs and places, loaded when
 the map first shows it. The build:
 
 - leaves out lifts and runs OpenStreetMap marks as no longer in use (`disused`, `abandoned`, `piste:abandoned`,
@@ -250,12 +250,12 @@ swisstopo's official cableways (swissTLM3D) and terrain:
   as above), and 4 areas were misnamed by the old rule of overlapping boxes (Espace Liberté was "Champéry…",
   Corviglia was "Corvatsch-Furtschellas").
 
-## The piste maps (`ski/maps.json`)
+## The piste maps (`data/ski/maps.json`)
 
-By hand, per area id of `ski/areas.json`: a map, a list of them (an area's panels, or the maps of its parts), or a
+By hand, per area id of `data/ski/areas.json`: a map, a list of them (an area's panels, or the maps of its parts), or a
 link only. A map: the picture's address on the lift company's, the resort's or Switzerland Tourism's site (linked to,
 never copied into the repository: the maps are the lift companies' artwork; not a PDF, not a signed address), its size in px, and control points
-`[lon, lat, x, y]` (`src/extensions/ski/route.ts`). A link only, `{ "url": … }`: the operator's PDF or map page,
+`[lon, lat, x, y]` (`apps/web/src/extensions/ski/route.ts`). A link only, `{ "url": … }`: the operator's PDF or map page,
 opened in a new tab, no dot. A piste map is a painting, not a projection, so a point's pixel is the flattest surface
 through the control points (an affine fit plus a cone at each point, a linear radial basis): exact at the points,
 and between two of them nearly straight, as a painted lift is (measured on the lifts with both ends as points,
@@ -270,8 +270,8 @@ is not in the list, no map, not a neighbour's: Davos's Bündalift is not on Pars
 (December 2026): no area got another's map or link.
 
 To add an area: download the picture, read the pixel of at least 8 well-spread lift stations (a lift's first point
-in `ski/<id>.json` is its valley station, its last its top station), then draw where the fit puts the other
-stations on the picture and fix or drop points that are off. `tools/test_extensions.mts` checks every entry: an area of the
+in `data/ski/<id>.json` is its valley station, its last its top station), then draw where the fit puts the other
+stations on the picture and fix or drop points that are off. `apps/web/tests/test_extensions.mts` checks every entry: an area of the
 list, an https address and no keys but `url`, `w`, `h`, `p`; a map: at least 4 points on the picture, each exactly a
 vertex of a lift or a run, or a place, of the area (or of an area on the same picture), and each point, left out, put back
 within 6 % of the picture's width (median); a link: its address only.
@@ -281,7 +281,7 @@ each of its vertices, and names the lifts whose middle strays over 2 % of the wi
 (a painted lift is straight); aim for at least 8 points and a median within 5 %. A lift that strays needs a point
 nearer it: one of its own vertices, read at the same share of the way along the painted line, or at the share of
 the run's points beside it: two points close on the ground but far apart on the picture make the dot jump back.
-Then draw the runs the same way (`mapPixel` over the `pistes` of `ski/<id>.json`): you are on them more than on the
+Then draw the runs the same way (`mapPixel` over the `pistes` of `data/ski/<id>.json`): you are on them more than on the
 lifts, and a run far from any lift (a valley run, the back of a summit) can land in the painted sky though every lift
 fits. Pin those with the run's own vertices, at its hairpins and its end.
 
@@ -307,5 +307,5 @@ off their painted line; those `fit` still names are painted curved, or bend on t
 lift or run you are on, not which turn. Some pictures are older than this season (Ischgl-Samnaun 2016, Davos 2017/18, Arosa Lenzerheide 2020/21, Scuol
 2020, Wildhaus 2020, Kandersteg 2021, Belalp 2023/24, Laax before 2024/25: a
 newer one, where there is one, is a PDF or too big); the lifts on them were compared with ours.
-The addresses are the operators' own or Switzerland Tourism's, and break when a new edition is uploaded: `node tools/test_extensions.mts` does not
+The addresses are the operators' own or Switzerland Tourism's, and break when a new edition is uploaded: `node apps/web/tests/test_extensions.mts` does not
 fetch them, `python3 tools/build_ski.py pistemap check <url>` does.

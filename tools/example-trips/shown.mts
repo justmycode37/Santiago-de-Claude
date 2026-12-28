@@ -1,13 +1,13 @@
 // What the website shows of an example trip (shared/example-trips), read off the website's own rows and sheet: nothing is worked out here.
-// Used by tools/test_example_trips.mts and by tools/example-trips/make.mts. Needs --experimental-test-module-mocks.
+// Used by apps/web/tests/test_example_trips.mts and by tools/example-trips/make.mts. Needs --experimental-test-module-mocks.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fromBinary, toBinary, create } from '@bufbuild/protobuf';
-import { PlanRequestSchema, PlanResponseSchema, TripSchema } from '../../src/gen/kante/v1/engine_pb.js';
-import type { PlanRequest, PlanResponse, Trip } from '../../src/kante-api.ts';
-import { APP_URL, ROOT, SRC_URL, loadMod, nothing } from '../test-util.mts';
-import { type FEl, type FNode, setupTranslateDom } from '../test_translate_sweep.mts';
-import { installSheetMocks } from '../test_translate_names.mts';
+import { PlanRequestSchema, PlanResponseSchema, TripSchema } from '../../apps/web/src/gen/kante/v1/engine_pb.js';
+import type { PlanRequest, PlanResponse, Trip } from '../../apps/web/src/kante-api.ts';
+import { APP_URL, ROOT, SRC_URL, loadMod, nothing } from '../../apps/web/tests/test-util.mts';
+import { type FEl, type FNode, setupTranslateDom } from '../../apps/web/tests/test_translate_sweep.mts';
+import { installSheetMocks } from '../../apps/web/tests/test_translate_names.mts';
 
 export const FOLDER = path.join(ROOT, 'shared', 'example-trips');
 export interface End { name: string; at: [number, number]; id?: string; stayMin?: number }
@@ -77,7 +77,7 @@ type Conn = { id: string; t0: number; parts: Ride[]; viaLeftOut?: boolean };
 type Options = { list: Conn[]; walk: Conn | null; best: Conn };
 const J = (await loadMod('engine-journey.ts', SRC_URL)).KanteJourney as { plans(from: LngLat, dest: object, query: object | null, want: undefined, via: object | null): Promise<Options | null>;
   applyTrip(ride: Ride, n: number, trip: Trip): void; requay(steps: object[], moved: () => void): void };
-const { fromSwiss, swissParts } = await import('../../src/swiss-time.ts');
+const { fromSwiss, swissParts } = await import('../../apps/web/src/swiss-time.ts');
 const S: { journey: Record<string, unknown>; tracking: { track: object | null; geoVersion: number } } = await loadMod('state.ts');
 const JS: { buildSteps(c: Conn, title: string): object[]; applyLiveTimes(steps: object[]): void; dayLabel(ms: number): string } = await loadMod('journey-steps.ts');
 const NOTES: { isOff?: unknown; hearTrip?: unknown } = await loadMod('journey-notes.ts');
@@ -98,7 +98,7 @@ export async function plans(x: Example, answer: (q: PlanRequest) => Promise<Plan
   chooses = x.engine !== 'old';
   Object.keys(prefs).forEach((k) => delete prefs[k]);
   Object.assign(prefs, DEFAULTS, x.settings);
-  if (prefs.stepFree) Object.assign(prefs, { fewerStairs: true, noEscalators: true }); // (src/settings.ts: effective)
+  if (prefs.stepFree) Object.assign(prefs, { fewerStairs: true, noEscalators: true }); // (apps/web/src/settings.ts: effective)
   plan = answer;
   const t = x.arrive ?? x.leave;
   return J.plans(lngLat(x.from), { lngLat: lngLat(x.to), kanteId: x.to.id, title: x.to.name },
@@ -206,7 +206,7 @@ export async function shown(x: Example, s: Stored): Promise<Shown> {
     clock = seconds(x.later.now) * 1000;
     for (const c of [...o.list, ...(o.walk ? [o.walk] : [])]) for (const r of c.parts) if (r.type === 'ride') r.legs.forEach((leg, n) => {
       const t = s.news.find((k) => k.tripId === leg.tripId && k.serviceDate === leg.serviceDate);
-      if (t) (Object.assign(r.live[n], { trip: t, at: clock, fails: 0 }), J.applyTrip(r, n, t)); // (as src/app/live-engine.ts does with an answer)
+      if (t) (Object.assign(r.live[n], { trip: t, at: clock, fails: 0 }), J.applyTrip(r, n, t)); // (as apps/web/src/app/live-engine.ts does with an answer)
     });
     // (it is open by then: showLive() there)
     J.requay(steps, nothing);

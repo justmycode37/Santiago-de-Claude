@@ -5,7 +5,7 @@
 # Needs one setting, made once by a repository admin:
 #   Settings → Pages → Build and deployment → Source: "GitHub Actions"
 #
-# The engine (kante/) needs its own server and is not part of this.
+# The engine (engine/) needs its own server and is not part of this.
 name: Check and deploy
 
 on:
@@ -28,57 +28,57 @@ jobs:
           cache: npm
       - run: npm ci
 
-      # The image models the site publishes (scripts/models.mts), as downloaded from the repository's release "models" by
+      # The image models the site publishes (apps/web/scripts/models.mts), as downloaded from the repository's release "models" by
       # an earlier run: a deploy downloads a model only once. After `npm ci`, which empties node_modules/.
       - name: Models' SHA-256
         id: models
-        run: echo "key=$(node scripts/models.mts --key)" >> "$GITHUB_OUTPUT"
+        run: echo "key=$(node apps/web/scripts/models.mts --key)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v6
         with:
           path: node_modules/.cache/hf-models
           key: hf-models-${{ steps.models.outputs.key }}
 
-      # The engine's program for the browser (kante/client/README.md).
+      # The engine's program for the browser (engine/client/README.md).
       # If that fails the site is built all the same, and every question goes to the server.
       - uses: actions/cache@v6
         id: program
         with:
-          path: kante/client/program
-          key: engine-program-${{ hashFiles('kante/engine/**/*.rs', 'kante/engine/crates/**/*.json', 'kante/engine/**/Cargo.toml', 'kante/engine/Cargo.lock', 'kante/proto/**', 'kante/client/build.sh') }}
+          path: engine/client/program
+          key: engine-program-${{ hashFiles('engine/rust/**/*.rs', 'engine/rust/crates/**/*.json', 'engine/rust/**/Cargo.toml', 'engine/rust/Cargo.lock', 'engine/proto/**', 'engine/client/build.sh') }}
       - name: Build the engine for the browser
         if: steps.program.outputs.cache-hit != 'true'
         continue-on-error: true
         run: |
           rustup target add wasm32-unknown-unknown
-          cargo install wasm-bindgen-cli --locked --version "$(kante/client/build.sh --wants)"
-          kante/client/build.sh
-      - if: hashFiles('kante/client/program/*.wasm') == ''
+          cargo install wasm-bindgen-cli --locked --version "$(engine/client/build.sh --wants)"
+          engine/client/build.sh
+      - if: hashFiles('engine/client/program/*.wasm') == ''
         run: echo '::warning::The site is built without the engine for the browser'
 
-      # src/ → the page's bundle (main.js, chunks/) and its other scripts, plus the files served as they are (scripts/build.mts)
+      # apps/web/src/ → the page's bundle (main.js, chunks/) and its other scripts, plus the files served as they are (apps/web/scripts/build.mts)
       - name: Build the site
-        run: node scripts/build.mts --release --no-config # (no config.js is published: the pages name none)
+        run: node apps/web/scripts/build.mts --release --no-config # (no config.js is published: the pages name none)
 
       - name: Record the commit this was built from
         run: |
           printf 'window.BUILD = { commit: "%s", committed: "%s", repo: "%s" };\n' \
-            "$GITHUB_SHA" "$(git log -1 --format=%cI)" "$GITHUB_REPOSITORY" > dist/version.js
-          cat dist/version.js
+            "$GITHUB_SHA" "$(git log -1 --format=%cI)" "$GITHUB_REPOSITORY" > apps/web/dist/version.js
+          cat apps/web/dist/version.js
 
       - name: Prepare Android web updates
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && github.repository == 'justmycode37/Santiago-de-Claude'
-        run: npm ci --prefix android-web --ignore-scripts
+        run: npm ci --prefix apps/android-web --ignore-scripts
 
       - name: Sign Android web updates
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && github.repository == 'justmycode37/Santiago-de-Claude'
         env:
           SANTIAGO_OTA_KEY: ${{ secrets.SANTIAGO_OTA_KEY }}
-        run: node android-web/assets.mjs --publish
+        run: node apps/android-web/assets.mjs --publish
 
       - if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         uses: actions/upload-pages-artifact@v5
         with:
-          path: dist
+          path: apps/web/dist
 
   check:
     runs-on: ubuntu-latest

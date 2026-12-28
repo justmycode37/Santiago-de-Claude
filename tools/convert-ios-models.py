@@ -3,9 +3,9 @@
 # requires-python = ">=3.11"
 # dependencies = ["astc-encoder-py==0.1.12", "pillow==13.0.0"]
 # ///
-"""Turns the iPhone app's vehicles (.svm) and landmarks (.slm) into files a browser reads: vehicles3d/ and landmarks3d/ (docs/models-3d.md).
+"""Turns the iPhone app's vehicles (.svm) and landmarks (.slm) into files a browser reads: data/vehicles3d/ and data/landmarks3d/ (docs/models-3d.md).
 
-  uv run tools/convert-ios-models.py [--ref origin/native-ios-dev] [--out .] [--only sbb-rabe501]
+  uv run tools/convert-ios-models.py [--ref origin/native-ios-dev] [--out data] [--only sbb-rabe501]
 
 The models are read from git at --ref, or from the folder --from (one that holds Vehicles/ and Landmarks/). The same input gives the same bytes. Of the shapes nothing changes: they are only
 packed anew, deflate for LZMA, each level for itself. The painted pages are unpacked from ASTC and packed as WebP without loss."""
@@ -16,7 +16,7 @@ import astc_encoder as astc
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
-RESOURCES = 'ios/Santiago/Resources'
+RESOURCES = ('apps/ios/Santiago/Resources', 'ios/Santiago/Resources')  # (the second: where they were before the new folder layout, for an older --ref)
 PAGE = 1024
 VEHICLE, LANDMARK = b'SWV1', b'SWL1'
 # What a car's head keeps; its doors, cabs and colour are in vehicles.json.
@@ -121,13 +121,16 @@ def landmark(data, name):
 def source(args):
     """name -> bytes, of Vehicles/ and Landmarks/."""
     if args.folder: return {str(p.relative_to(args.folder)): p.read_bytes() for d in ('Vehicles', 'Landmarks') for p in sorted((args.folder / d).iterdir())}
-    tar = subprocess.run(['git', '-C', str(ROOT), 'archive', f'{args.ref}:{RESOURCES}', 'Vehicles', 'Landmarks'], capture_output=True, check=True).stdout
+    for k, folder in enumerate(RESOURCES):
+        made = subprocess.run(['git', '-C', str(ROOT), 'archive', f'{args.ref}:{folder}', 'Vehicles', 'Landmarks'], capture_output=True, check=k == len(RESOURCES) - 1)
+        if made.returncode == 0: break
+    tar = made.stdout
     with tarfile.open(fileobj=io.BytesIO(tar)) as files: return {m.name: files.extractfile(m).read() for m in files if m.isfile()}
 
 
 def main():
     cli = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    cli.add_argument('--ref', default='origin/native-ios-dev'); cli.add_argument('--from', dest='folder', type=Path); cli.add_argument('--out', type=Path, default=ROOT)
+    cli.add_argument('--ref', default='origin/native-ios-dev'); cli.add_argument('--from', dest='folder', type=Path); cli.add_argument('--out', type=Path, default=ROOT / 'data')
     cli.add_argument('--only', help='models with this in their name, without the lists: to try something out'); cli.add_argument('--jobs', type=int, default=4)
     args = cli.parse_args()
     files, written = source(args), {}

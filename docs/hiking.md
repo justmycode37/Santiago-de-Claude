@@ -1,9 +1,9 @@
 # Hiking (add-on)
 
 Switzerland's signed hiking routes and your own GPX hikes, on a sheet over the map, with the journey to the start.
-Code: `src/extensions/hiking/` (`index.ts` the sheet and the map, `hikes.ts` the arithmetic,
-`progress.ts` where you are along a trail), `hiking.css`; tests:
-`tools/test_extensions.mts`.
+Code: `apps/web/src/extensions/hiking/` (`index.ts` the sheet and the map, `hikes.ts` the arithmetic,
+`progress.ts` where you are along a trail), `apps/web/styles/hiking.css`; tests:
+`apps/web/tests/test_extensions.mts`.
 
 ## Using it
 

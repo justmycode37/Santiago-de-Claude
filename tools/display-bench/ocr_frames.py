@@ -298,7 +298,7 @@ def cmd_quantize_yolox(argv):
     if sha(src) != tiny:
         sys.exit(f"{src}: not the release's yolox_tiny.onnx")
     quantize_dynamic(src, out, weight_type=QuantType.QUInt8)
-    print(out, got := sha(out), "(as in src/yolox.ts)" if got == int8 else f"DIFFERENT from src/yolox.ts ({int8})")
+    print(out, got := sha(out), "(as in apps/web/src/yolox.ts)" if got == int8 else f"DIFFERENT from apps/web/src/yolox.ts ({int8})")
 
 COMMANDS = {n.replace("_", "-"): globals()["cmd_" + n] for n in ("events", "range_detect", "range_crops", "render_demo", "quantize_yolox")}
 def main(argv=None):
