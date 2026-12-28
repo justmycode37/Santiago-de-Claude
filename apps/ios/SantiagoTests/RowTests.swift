@@ -130,6 +130,15 @@ final class RowTests: XCTestCase {
         }
     }
 
+    /// An empty search field asks in one word where the whole question would be cut.
+    func testWhatASearchFieldAsksIsNeverCut() throws {
+        let whole: LocalizedStringKey = "Stop, place or address"
+        let long = size(Text(whole)).width, short = size(Text("Search")).width
+        XCTAssertGreaterThan(long, short + 40)
+        XCTAssertEqual(size(FieldPrompt(whole), width: long + 2).width, long, accuracy: 1)
+        XCTAssertEqual(size(FieldPrompt(whole), width: long - 10).width, short, accuracy: 1)
+    }
+
     /// What is chosen is read in full with very large text, under the title.
     func testAChoiceIsReadInFull() {
         let row = { (chosen: String) in

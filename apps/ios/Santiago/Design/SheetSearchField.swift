@@ -23,7 +23,10 @@ struct SheetSearchField: View {
     var body: some View {
         HStack(spacing: isLarge ? 12 : 8) {
             Image(symbol: symbol).font(isLarge ? .title3 : .body).foregroundStyle(.secondary).accessibilityHidden(true)
-            TextField("", text: $text, prompt: Text(prompt).foregroundStyle(Color.primary.opacity(0.6)))
+            TextField("", text: $text, prompt: Text(verbatim: ""))
+                .background(alignment: .leading) {
+                    if text.isEmpty { FieldPrompt(prompt).foregroundStyle(Color.primary.opacity(0.6)) }
+                }
                 .font(isLarge ? .title3 : .body)
                 .tint(Palette.accent)
                 .accessibilityLabel(Text(prompt))
@@ -48,5 +51,24 @@ struct SheetSearchField: View {
         .background(Palette.quiet, in: Capsule())
         .contentShape(Capsule())
         .onTapGesture { isTyping.wrappedValue = true }
+    }
+}
+
+/// What an empty search field asks for, in a word where the whole of it has no room. (The field's own prompt would be cut. VoiceOver has the whole of it from the field's label.)
+struct FieldPrompt: View {
+    let prompt: LocalizedStringKey
+
+    init(_ prompt: LocalizedStringKey) {
+        self.prompt = prompt
+    }
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            Text(prompt)
+            Text("Search")
+        }
+        .lineLimit(1)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
