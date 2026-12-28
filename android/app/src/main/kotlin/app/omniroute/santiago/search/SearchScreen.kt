@@ -139,7 +139,6 @@ import app.omniroute.santiago.Planner
 import app.omniroute.santiago.isStation
 import app.omniroute.santiago.community.CommunityLaunch
 import app.omniroute.santiago.community.searchCommunity
-import app.omniroute.santiago.live.RetryWhenBackOnline
 import app.omniroute.santiago.map.VehicleLineResults
 import app.omniroute.santiago.places.OpenState
 import app.omniroute.santiago.places.swissNow
@@ -273,11 +272,10 @@ private val NEWCOMER_KEYS = setOf(
 
 /** Lives beside the pages, so that it also knows of a network that came back while a place covered the search. */
 @Composable
-internal fun RetrySearchWhenBackOnline(model: Planner, inSight: Boolean) = RetryWhenBackOnline(
-    asking = model.searchBusy,
-    failed = !model.searchBusy && model.searchReply?.offline == true,
-    inSight = inSight,
-) { model.searchAgain++ }
+internal fun RetrySearchWhenBackOnline(model: Planner, inSight: Boolean) {
+    val again = inSight && model.searchWaitsForNetwork
+    LaunchedEffect(again) { if (again) model.searchAgain++ }
+}
 
 /** Retain the list while a place covers it and freeze its last results for the exit animation. */
 internal data class CategoryPage(val category: Category, val list: LazyListState, val results: SearchResults?)

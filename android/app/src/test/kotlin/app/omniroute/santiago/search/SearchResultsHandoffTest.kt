@@ -38,6 +38,7 @@ import app.omniroute.santiago.Panel
 import app.omniroute.santiago.Planner
 import app.omniroute.santiago.kante.KanteClient
 import app.omniroute.santiago.kante.coord
+import app.omniroute.santiago.live.WatchNetworkReturns
 import app.omniroute.santiago.rendering.glass.GlassKind
 import app.omniroute.santiago.ui.LocalGlassLight
 import app.omniroute.santiago.ui.LocalLiquidGlassEnabled
@@ -70,6 +71,8 @@ import okhttp3.ResponseBody.Companion.toResponseBody
 import okio.Buffer
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -242,6 +245,7 @@ class SearchResultsHandoffTest {
     private fun Scene() {
         glass = LocalGlassRegistry.current!!
         val search = model.panel as? Panel.Search
+        WatchNetworkReturns { model.networkReturns++ }
         RetrySearchWhenBackOnline(model, inSight = search != null)
         val shell = rememberSearchShell(open = true)
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).testTag("scene")) {
@@ -592,6 +596,14 @@ class SearchResultsHandoffTest {
         frames(100)
         assertEquals("Asked again", again + 1, model.searchAgain)
         assertEquals("The list goes back to its top", attempt, model.searchAttempt)
+        gates.remove(DOWN)
+        ask {}
+        val there = requireNotNull(model.searchReply)
+        assertSame("What is there stays until the answer", there, model.replyInSight())
+        assertFalse("and nothing says that it is searching", model.searchWaiting)
+        answer()
+        frames(600)
+        assertEquals("Its own failure is not a new network", again + 1, model.searchAgain)
     }
 
     @Test
