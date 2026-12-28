@@ -25,6 +25,10 @@ private val KINDS: Map<String, Triple<String, String, String>> = mapOf(
     "Dwelling" to Triple("Siedlung", "Habitation", "Abitato"),
     "Island" to Triple("Insel", "Île", "Isola"),
     "Square" to Triple("Platz", "Place", "Piazza"),
+    // from swisstopo (SwisstopoSearch.kt); there with its number: "Postcode 3600"
+    "Municipality" to Triple("Gemeinde", "Commune", "Comune"),
+    "Place" to Triple("Ort", "Lieu", "Luogo"),
+    "Postcode" to Triple("PLZ", "NPA", "NPA"),
     "Address" to Triple("Adresse", "Adresse", "Indirizzo"),
     "Street" to Triple("Strasse", "Rue", "Via"),
     // transport
@@ -265,6 +269,7 @@ internal fun localizedPlaceKind(kind: String, language: String): String {
     val k = kind.trim()
     KINDS[k]?.let { return it.word() }
     STATION_MODES[k]?.let { return it.word() }
+    if (k.startsWith("Postcode ")) return KINDS.getValue("Postcode").word() + k.removePrefix("Postcode")
     if (',' !in k) return kind
     // A street address may also contain commas. Only translate a complete list of modes.
     val modes = k.split(", ")
