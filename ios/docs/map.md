@@ -314,6 +314,25 @@ The engine has no positions of trains: nobody publishes them for Switzerland. It
 - **The ride under way** keeps the engine's times, on the map too: its progress, "Get off" and the Live Activity go by them (`likely(_:isRidden:)`).
 - **The engine's clock** (`EngineClock`): its answers tell whole seconds, so each is up to one behind; the latest of the last ones counts.
 
+How far from the measured time a train is shown, in seconds: the mean, and in brackets how much later it really was in the middle of all. "With #688" is an engine that puts departures nobody measured later itself:
+
+| | trains | engine today, alone | engine today, app | with #688, alone | with #688, app |
+|---|---|---|---|---|---|
+| **28 Dec, 13:57–14:47, 16 stations, numbers left as they were** | | | | | |
+| Long-distance leaves | 68 | 52.9 (+20) | 47.9 (+2) | 49.0 (+12) | 47.4 (0) |
+| Regional leaves | 83 | 36.7 (+24) | 31.3 (+12) | 28.8 (+12) | 28.6 (+6) |
+| Long-distance comes | 67 | 42.4 (−25) | 34.5 (−3) | 42.4 (−25) | 34.5 (−3) |
+| Regional comes | 83 | 26.7 (−16) | 24.6 (−10) | 26.7 (−16) | 24.6 (−10) |
+| **28 Dec, morning, 14 stations, the numbers come from here** | | | | | |
+| Long-distance leaves | 185 | 32.4 (+21) | 24.4 (+3) | 27.8 (+16) | 24.2 (+2) |
+| Regional leaves | 550 | 22.7 (+14) | 19.9 (+2) | 18.9 (+6) | 19.4 (−1) |
+| Long-distance comes | 192 | 42.0 (−24) | 35.8 (−2) | 42.0 (−24) | 35.8 (−2) |
+| Regional comes | 517 | 20.4 (−8) | 19.3 (−2) | 20.4 (−8) | 19.3 (−2) |
+
+**What that rests on is little:** one day between Christmas and New Year. The seconds of `LikelyTimes` come from the morning alone, and what was held back to check them is of the same morning. Only the afternoon, at other
+stations (Geneva, Fribourg, Neuchâtel, Biel, Lugano, Bellinzona, Chur, St. Gallen, Murten and more), was not looked at before; it says the direction is right and regional trains still leave later than shown. #688 did not run: its
+rule was reckoned on the same recordings. The speeds were checked against one ride in one IC 8. A working day with full trains has not been measured.
+
 What is left is how each driver drives and how long the doors stay open: no forecast has that. What an answer says is two to three minutes old on average (`LiveInfo.age_s`), and a departure is known one to two minutes after it.
 Nearer than some 20 s only a position gets: the phone's own on a train somebody is in, or the operators' own data, which are not public.
 
