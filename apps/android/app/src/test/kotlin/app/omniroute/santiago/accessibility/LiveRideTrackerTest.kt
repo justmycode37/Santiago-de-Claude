@@ -60,11 +60,9 @@ class LiveRideTrackerTest {
     }
 
     @Test
-    fun lateMinutesRoundHalfUpLikeJavaScript() {
-        assertEquals(2, lateMinutes(call(1, 600, lateS = 90)))
-        assertEquals(1, lateMinutes(call(1, 600, lateS = 89)))
-        assertEquals(-1, lateMinutes(call(1, 600, lateS = -90)))
-        assertEquals(-2, lateMinutes(call(1, 600, lateS = -91)))
+    fun thirtySecondsEarlyOnlyCountsWhenTheDisplayedMinuteChanges() {
+        assertEquals(-1, lateMinutes(call(1, 600, lateS = -30)))
+        assertEquals(0, lateMinutes(call(1, 630, lateS = -30)))
         assertEquals(0, lateMinutes(call(1, 600, lateS = 600, live = false))) // no live feed behind it: no forecast
     }
 

@@ -42,10 +42,6 @@ internal fun StopCall.arrMs(): Long? =
         else -> null
     }
 
-internal fun StopCall.aimedDepMs(): Long? = if (hasAimedDep()) secs(aimedDep) else null
-
-internal fun StopCall.aimedArrMs(): Long? = if (hasAimedArr()) secs(aimedArr) else null
-
 internal fun tripKey(tripId: String, date: String) = "$tripId|$date"
 
 internal val RideLeg.key

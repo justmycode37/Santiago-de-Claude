@@ -99,11 +99,11 @@ import app.omniroute.santiago.journeys.PlatformBadge
 import app.omniroute.santiago.journeys.SpareLevel
 import app.omniroute.santiago.journeys.TIMELINE_NAME_GAP
 import app.omniroute.santiago.journeys.TIMELINE_RAIL_WIDTH
-import app.omniroute.santiago.journeys.delay as callDelay
 import app.omniroute.santiago.journeys.duration
 import app.omniroute.santiago.journeys.formatLevel
 import app.omniroute.santiago.journeys.kjColors
 import app.omniroute.santiago.journeys.lineColors
+import app.omniroute.santiago.journeys.minutesFromSchedule
 import app.omniroute.santiago.journeys.parts
 import app.omniroute.santiago.journeys.reduceJourneyMotion
 import app.omniroute.santiago.journeys.shownArr
@@ -119,7 +119,6 @@ import app.omniroute.santiago.ui.santiagoColors
 import kante.v1.Walk
 import kante.v1.WalkStep
 import kante.v1.WalkStepKind
-import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
 /** Honors both Compose `LocalReducedMotion` overrides and Android's system animator scale. */
@@ -1497,14 +1496,10 @@ private fun FollowTimeline(
         val destName = shownName(state.to, tr).ifBlank { followWord("Destination", language, tr) }
         val arrMs = state.arrivalMs ?: (secs(state.journey.shownArr).takeIf { state.journey.arr > 0 })
         if (arrMs != null || destName.isNotBlank()) {
-            val arrDelay =
-                if (arrMs != null && state.journey.arr > 0) {
-                    ((arrMs - secs(state.journey.shownArr)) / 60_000.0).roundToInt()
-                } else 0
             FollowDestinationRow(
                 name = destName,
                 arrivalClock = arrMs?.let(FollowText::clock),
-                delayMin = arrDelay,
+                delayMin = state.arrivalDelayMin,
                 kj = kj,
             )
         }
@@ -1529,13 +1524,7 @@ private fun FollowTimelineRideRow(
     val rowAlpha = if (isDone) 0.48f else 1f
     val depClock = part.from.depMs()?.let(FollowText::clock)
     val arrClock = part.to.arrMs()?.let(FollowText::clock)
-    val depDelay =
-        part.from.callDelay(boarding = true)
-            ?: run {
-                val live = part.from.depMs()
-                val aimed = part.from.aimedDepMs()
-                if (live != null && aimed != null) ((live - aimed) / 60_000.0).roundToInt() else 0
-            }
+    val depDelay = part.from.minutesFromSchedule(boarding = true) ?: 0
     val intermediate = remember(part) { part.intermediate() }
     var stopsOpen by rememberSaveable(part.index, r.tripId) { mutableStateOf(false) }
 
