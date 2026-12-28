@@ -229,6 +229,14 @@ nonisolated final class TrainRun: Sendable, Equatable {
         (self.times, self.places, self.speeds) = (times, places, speeds)
     }
 
+    /// It as numbers, and made of them again (`RideLog`).
+    var table: [[Double]] { [times, places, speeds] }
+    init?(table t: [[Double]]) {
+        guard t.count == 3, t[0].count > 1, t[1].count == t[0].count, t[2].count == t[0].count,
+              zip(t[0], t[0].dropFirst()).allSatisfy({ $0 <= $1 }) else { return nil }
+        (times, places, speeds) = (t[0], t[1], t[2])
+    }
+
     /// Seconds a train needs for so many metres at least, whatever the line: it speeds up and brakes as it can, and goes as fast as any may. It hangs on nothing that the picture or the survey tells.
     static func least(_ m: HopMotion) -> Double {
         guard m.lenM > 0, m.accel > 0, m.brake > 0 else { return 0 }
