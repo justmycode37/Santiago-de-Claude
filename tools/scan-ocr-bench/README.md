@@ -33,7 +33,7 @@ Wikimedia only and never printed. Downloads are one at a time, a second apart.
   tesseract.js 6.0.1, on a Ryzen 7 9800X3D with the machine otherwise idle. PP-OCR's time includes its pixel work
   in JS; Tesseract's is its `recognize()` calls only.
 
-PP-OCR reads the whole picture once (`readRegion` with `SIGN_LIMITS`, then `layoutOf`, both from the app). Tesseract
+PP-OCR reads the whole picture once (`readRegion` with `SIGN_LIMITS`, then `readingOf`, both from the app). Tesseract
 is run as Scan ran it on a photo: four readings (page / sparse-text mode in turn, the upper part / the whole picture in
 turn, polarity guessed from the picture and flipped on the second), grey, contrast 1.35, at most 1400 px wide, in the
 language of the place.
