@@ -75,6 +75,19 @@ fn zurich_whole_platform_and_quay_are_different() {
     let r = g.route(&a, &b, &p).unwrap();
     assert_eq!(r.seconds, 78);
     let quay = |name: &str| json!({"stop":{"ref":name,"at":g.stops.iter().find(|s|s["ref"]==name).unwrap()["xy"]}});
-    let q = g.route(&quay("41"), &quay("14"), &p).unwrap();
-    assert!(q.src_cand.at && q.dst_cand.at && q.seconds > r.seconds);
+    let mut from = quay("41");
+    from["stop"]["ref"] = json!("41/42");
+    let q = g.route(&from, &quay("14"), &p).unwrap();
+    assert!(q.src_cand.at && q.dst_cand.at);
+    assert_eq!(q.seconds, 191);
+    let measured = Change {
+        room_s: 180.,
+        walk_s: q.seconds.into(),
+        said: Some(Limits { spare_s: Some(0.), tight_over_s: Some(60.), missed_over_s: None }),
+        ..Default::default()
+    };
+    assert_eq!(measured.timing(), Timing { spare: -11., level: "tight", stands: true });
+    let accessible = g.route(&from, &quay("14"), &Prefs { step_free: true, ..p }).unwrap();
+    assert_eq!(accessible.seconds, 252);
+    assert!(accessible.relaxed.is_empty());
 }
