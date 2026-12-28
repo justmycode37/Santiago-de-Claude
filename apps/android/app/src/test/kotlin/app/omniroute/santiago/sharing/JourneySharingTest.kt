@@ -446,7 +446,7 @@ class JourneySharingTest {
         val off = next.toBuilder().setOnboard(true).setTo(next.from)
         val on = journey(Leg.newBuilder().setRide(off).build(), ride(7000, exampleDep + 600, 3000, "IC 8"))
         assertEquals("${SLOID}7000|${exampleDep + 600}|${SLOID}3000|IC8", ridesOf(on))
-        assertNotNull(sentTrip(buildShare(aboard, station(3000), on), on).link)
+        requireNotNull(sentTrip(buildShare(aboard, station(3000), on), on).link)
     }
 
     @Test
