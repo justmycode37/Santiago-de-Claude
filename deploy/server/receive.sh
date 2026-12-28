@@ -77,7 +77,10 @@ switch() {
   ctl stop next || true
   rm -f next
   if [[ -e switching ]]; then
-    settle "$(now)" "$(<switching)" || { rc=$?; [[ $new != "$(now)" ]] || exit "$rc"; }
+    settle "$(now)" "$(<switching)" || {
+      rc=$?
+      [[ $new != "$(now)" ]] || exit "$rc"
+    }
   fi
   old=$(now)
   [[ $new != "$old" ]] || { rm -rf incoming/release && say "$new runs already" && return 0; }

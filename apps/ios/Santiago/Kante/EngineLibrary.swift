@@ -125,7 +125,9 @@ nonisolated enum EngineTask {
     }
 #elseif os(iOS)
     #if DEBUG
-        #warning("Missing KanteEngine. No on-device planning, prices or camera recognition. Run apps/ios/scripts/build-engine.sh.")
+        #warning(
+            "Missing KanteEngine. No on-device planning, prices or camera recognition. Run apps/ios/scripts/build-engine.sh."
+        )
     #else
         #error("Release requires KanteEngine for this destination. Run apps/ios/scripts/build-engine.sh.")
     #endif
