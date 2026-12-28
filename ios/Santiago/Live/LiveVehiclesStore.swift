@@ -283,7 +283,7 @@ final class LiveVehiclesStore {
             }
             list = list.sorted { near($0) < near($1) }.prefix(Self.cap).map { $0 }
         }
-        let hops = list.map { VehicleHop($0, t: t) }
+        let hops = list.map { VehicleHop($0, t: t).likely($0) }
         guard hops.contains(where: { $0.mode == .rail }) else { return show(list, hops) }
         // A train goes over the points to its platform from the first moment it is seen. The others do not wait for that when the map has none yet.
         if vehicles.isEmpty, case let others = zip(list, hops).filter({ $1.mode != .rail }), !others.isEmpty { show(others.map(\.0), others.map(\.1)) }

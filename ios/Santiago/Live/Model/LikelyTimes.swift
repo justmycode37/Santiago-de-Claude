@@ -1,0 +1,27 @@
+import Foundation
+
+nonisolated extension VehicleHop {
+    /// When a train most likely really leaves and arrives. The railways' forecasts lean one way: measured on 28 December 2026 at 14 stations against the times measured there afterwards (735 departures
+    /// and 757 arrivals), long-distance trains leave 21 s later than the last forecast says and arrive 24 s earlier, regional ones 14 s later and 8 s earlier (the medians). What has been measured
+    /// stays. A little less than that is taken off, so that it holds on another day too.
+    private static let long = (dep: 18.0, arr: -22.0), regional = (dep: 12.0, arr: -6.0)
+    /// How much shorter a hop may get by it.
+    private static let shorter = 0.9
+
+    func likely(_ v: Kante_V1_Vehicle) -> VehicleHop {
+        guard mode == .rail else { return self }
+        let by = VehicleMake.longDistance.contains(v.line.category) ? Self.long : Self.regional, seen = v.liveInfo.hasObservedSeq ? Int(v.liveInfo.observedSeq) : -1, kind = v.liveInfo.observedKind
+        func moved(_ dep: Double, _ arr: Double, isLeft: Bool) -> (Double, Double) {
+            let d = isLeft ? dep : dep + by.dep
+            return (d, max(arr + by.arr, min(arr, d + (arr - dep) * Self.shorter), d + 1))
+        }
+        var out = self
+        if standing { out.dep += by.dep } else if seen < nextSeq {
+            (out.dep, out.arr) = moved(dep, arr, isLeft: seen == nextSeq - 1 && (kind == .dep || kind == .arrAndDep))
+            // (that was only by the times)
+            out.frac = nil
+        }
+        if let o = onward { (out.onward!.dep, out.onward!.arr) = moved(o.dep, o.arr, isLeft: false) }
+        return out
+    }
+}
