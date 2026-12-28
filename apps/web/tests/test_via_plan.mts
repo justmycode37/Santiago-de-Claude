@@ -282,6 +282,7 @@ const given: Record<string, Record<string, unknown>> = {
       available: () => true,
       vehicles: async () => (vehiclesAsked++, around),
       trip: async () => (tripsAsked++, trip),
+      liveTrip: async () => (tripsAsked++, trip),
       uicOf: () => null,
       walk: () => Promise.reject(new Error('down')),
     },

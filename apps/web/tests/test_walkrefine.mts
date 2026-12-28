@@ -211,7 +211,7 @@ const stubs: [string, string[], Record<string, unknown>?][] = [
         failure: () => 'down',
         has: (f: string) => !!page.features?.includes(f),
         plan: async () => page.planned,
-        trip: async (id: string) => page.trips[id] || null,
+        liveTrip: async (id: string) => page.trips[id] || null,
         walk: (body: WalkReq) => pushD<FakeEngineWalk>((d) => page.asked.push({ body, d })).then((w) => pbWalk(w)),
       },
     },
