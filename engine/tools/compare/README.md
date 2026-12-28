@@ -134,3 +134,19 @@ on one data dir, `--no-ignore`, give 0 other differences in 2 170 requests, and 
 
 A request left to "now" is not run-to-run noise but a request that must not be in the set: GetTrip without `t` gives
 the vehicle's position now (`position.t`), PlanWalk without `time` the walk's `dep` and `arr` now.
+
+## Mixed capacity on loopback
+
+With a local Kante server on `127.0.0.1`, run one rate at a time from the repository root. Keep the seed and
+duration fixed as you raise the rate (up to 1,000 requests/s for 60 seconds, in multiples of 20 total requests).
+
+```bash
+uv run --with protobuf python -I engine/tools/compare/capacity.py --port 8211 --rate 100 --duration 20 --seed 1
+```
+
+Setup checks the timetable, screens plans and departure boards from the fixed set, and holds one journey per
+usable plan. After five seconds of the same mix, the script measures 10% Plan, 40% Search, 25% Departures and
+25% Refresh across 100 simulated addresses. It uses up to 64 persistent connections without retries.
+JSON reports setup and warm-up separately. Each measured p95 includes errors and starts at the scheduled time.
+Dispatch lag includes waiting for a worker. Deadlines include gRPC deadlines, socket timeouts and any request
+taking at least five seconds, including those already expired before dispatch. Error and deadline counts can overlap.
