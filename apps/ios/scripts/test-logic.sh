@@ -81,7 +81,7 @@ both() {
     extra=(--sanitize=address --scratch-path "$work/.build-asan")
   fi
   # (one build at a time on this Mac, as in scripts/dev.sh)
-  lockf -k "$locks/build" swift build --build-tests ${extra[@]+"${extra[@]}"} || return
+  lockf -k "$locks/build" swift build ${SANTIAGO_BUILD_JOBS:+--jobs "$SANTIAGO_BUILD_JOBS"} --build-tests ${extra[@]+"${extra[@]}"} || return
   nice -n 12 swift test --skip-build --ignore-lock ${extra[@]+"${extra[@]}"} "$@" --skip "$one" >"$log.others" 2>&1 &
   others=$!
   nice -n 12 swift test --skip-build --ignore-lock --no-parallel ${extra[@]+"${extra[@]}"} "$@" --skip "^(?!.*$one)" || ok=$?
