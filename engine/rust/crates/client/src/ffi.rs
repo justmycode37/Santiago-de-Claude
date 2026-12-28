@@ -358,7 +358,7 @@ fn task(d: Do) -> Task {
         Do::Wait(till) => (What::Wait, 0, 0, till.unwrap_or(-1), Vec::new()),
         // (`Quiet`: it sleeps here)
         Do::More | Do::Quiet => (What::More, 0, 0, 0, Vec::new()),
-        Do::Get { id, path, etag, pause } => (What::Get, 0, id as u64, pause, format!("{path}\n{etag}").into_bytes()),
+        Do::Get { id, path, etag, pause } => (What::Get, 0, id, pause, format!("{path}\n{etag}").into_bytes()),
         Do::Drop(path) => (What::Drop, 0, 0, 0, path.into_bytes()),
         Do::Note(what) => (What::Note, 0, 0, 0, what.into_bytes()),
         Do::Room => (What::Room, 0, 0, 0, Vec::new()),
@@ -470,14 +470,14 @@ pub unsafe extern "C" fn kante_session_got(
     now: i64,
 ) {
     let (data, etag) = unsafe { (bytes(data, len), text(etag)) };
-    unsafe { &mut *s }.with(|s| s.got(id as u32, status, data.into(), etag, date, came, now));
+    unsafe { &mut *s }.with(|s| s.got(id, status, data.into(), etag, date, came, now));
 }
 /// # Safety
 /// See `kante_session_free`.
 #[no_mangle]
 pub unsafe extern "C" fn kante_session_next(s: *mut Whole, now: i64) -> Task {
     let next = unsafe { &mut *s }.with(|s| task(s.next(now)));
-    next.unwrap_or(Task { kind: What::Broken as i32, ..task(Do::More) })
+    next.unwrap_or_else(|| Task { kind: What::Broken as i32, ..task(Do::More) })
 }
 /// # Safety
 /// `t` is what `kante_session_next` returned, freed once.

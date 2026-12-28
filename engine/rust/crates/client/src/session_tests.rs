@@ -118,7 +118,7 @@ struct App {
     t: i64,
     ids: u64,
     /// When what comes: a file by its number.
-    coming: Vec<(i64, u32, u32, Vec<u8>)>,
+    coming: Vec<(i64, u64, u32, Vec<u8>)>,
     asked: Vec<String>,
     said: BTreeMap<u64, (i64, Said)>,
     began: Vec<u64>,
@@ -691,6 +691,42 @@ fn the_next_release_needs_memory_too() {
     a.w().room = (false, true);
     a.run(10_000);
     assert_eq!((a.is(), a.w().opened), (State::Closed, opened));
+}
+
+#[test]
+fn storage_that_was_used_up_meanwhile() {
+    let mut a = App::new(true);
+    a.w().takes.insert("client/00000000000000aa/base.bin".into(), 5_000);
+    a.s.front(true, a.t);
+    a.run(1_000);
+    a.w().room = (true, false);
+    a.run(5_000);
+    assert_eq!((a.state.len(), a.w().opened, a.times("base.bin")), (0, 0, 1));
+}
+
+#[test]
+fn what_is_on_its_way_for_others_does_not_hold_up_a_question() {
+    let mut a = App::open();
+    let names: Vec<&'static str> = (0..30).map(|n| &*Box::leak(format!("ground/{n}").into_boxed_str())).collect();
+    for n in &names {
+        a.w().takes.insert(format!("client/{A}/{n}.bin"), 20_000);
+    }
+    a.w().wants = names;
+    let first = a.ask("Plan", false);
+    a.run(100);
+    a.s.cancel(first, a.t);
+    a.w().wants = vec!["near/1"];
+    assert_eq!(a.answer("Plan", false), ("Plan near/1 live".into(), 10));
+}
+
+#[test]
+fn a_name_that_is_no_file() {
+    let mut a = App::open();
+    for name in ["../../etc/x", "/x", "ground//1", "ground/", "a b", ".x", ""] {
+        a.w().wants = vec![name];
+        assert_eq!(a.answer("Plan", false).0, "None");
+    }
+    assert_eq!(a.times("client/"), 2);
 }
 
 #[test]

@@ -734,7 +734,7 @@ mod web {
         }
         #[allow(clippy::too_many_arguments)]
         pub fn got(&mut self, id: f64, status: u32, data: Vec<u8>, etag: &str, date: f64, came: f64, now: f64) {
-            self.0.got(id as u32, status, data, etag, date as i64, came as i64, now as i64);
+            self.0.got(id as u64, status, data, etag, date as i64, came as i64, now as i64);
         }
         pub fn next(&mut self, now: f64) -> Task {
             let task = task(self.0.next(now as i64));

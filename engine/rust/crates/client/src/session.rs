@@ -94,7 +94,7 @@ pub enum Do {
     /// To fetch `path` from the server and say what came (`got`). `client/<release>/<name>.bin` never changes: it is kept, also when it comes too late, and
     /// taken from there; asked for again while it is on its way, it is not fetched twice. `etag`: the version there is.
     Get {
-        id: u32,
+        id: u64,
         path: String,
         etag: String,
         pause: i64,
@@ -145,7 +145,7 @@ enum For {
     File(String),
 }
 struct Get {
-    id: u32,
+    id: u64,
     what: For,
     till: i64,
 }
@@ -196,7 +196,7 @@ pub struct Session<S: Source> {
     opening: Opening,
     live: Live,
     gets: Vec<Get>,
-    ids: u32,
+    ids: u64,
     line: VecDeque<Question>,
     work: Option<Question>,
     /// When it had something to do last; whether it has rested since.
@@ -209,6 +209,13 @@ pub struct Session<S: Source> {
 
 fn is_of_now(name: &str) -> bool {
     name.starts_with("live/") || name.starts_with("occupancy/")
+}
+/// Of a file: the app makes a path of it.
+fn is_name(name: &str) -> bool {
+    let is_part = |p: &str| {
+        !p.is_empty() && !p.starts_with('.') && p.bytes().all(|b| b.is_ascii_alphanumeric() || b"_-.".contains(&b))
+    };
+    name.split('/').all(is_part)
 }
 fn is_release(name: &str) -> bool {
     name.len() == 16 && name.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
@@ -363,9 +370,9 @@ impl<S: Source> Session<S> {
     /// Nobody waits for this answer any more. (What is on its way for it still comes, and is kept: the next one is likely to need it.)
     pub fn cancel(&mut self, id: u64, now: i64) {
         self.now = now;
-        self.line.retain(|q| q.id != id);
+        self.line.retain(|q| q.ahead || q.id != id);
         self.out.retain(|d| !matches!(d, Do::Began(i) | Do::Answer(i, _) if *i == id));
-        if self.work.as_ref().is_some_and(|q| q.id == id) {
+        if self.work.as_ref().is_some_and(|q| !q.ahead && q.id == id) {
             self.drop_work();
         }
     }
@@ -383,7 +390,7 @@ impl<S: Source> Session<S> {
     /// What came of a `Do::Get`. `status` 0: the server did not answer. `date`: its clock then (unix s, 0: not said). `came`: when it began to come,
     /// which may be a while before the engine had time to hear of it.
     #[allow(clippy::too_many_arguments)]
-    pub fn got(&mut self, id: u32, status: u32, data: Vec<u8>, etag: &str, date: i64, came: i64, now: i64) {
+    pub fn got(&mut self, id: u64, status: u32, data: Vec<u8>, etag: &str, date: i64, came: i64, now: i64) {
         self.now = now;
         let Some(at) = self.gets.iter().position(|g| g.id == id) else { return };
         match self.gets.swap_remove(at).what {
@@ -636,7 +643,7 @@ impl<S: Source> Session<S> {
                 return false;
             }
         };
-        if self.core.is_none() {
+        if self.core.is_none() && (base.is_none() || storage) {
             match self.source.open(&release, base.as_deref()) {
                 Ok(Some(core)) => {
                     self.core = Some(core);
@@ -806,13 +813,11 @@ impl<S: Source> Session<S> {
     fn fetch(&mut self) -> bool {
         let Some(q) = &self.work else { return false };
         let missing: Vec<_> = q.files.iter().filter(|f| f.1.is_none()).map(|f| self.path(&f.0)).collect();
-        for path in &missing {
+        // (what is still on its way for others does not count)
+        for path in missing.iter().take(FILES_AT_ONCE) {
             let what = For::File(path.clone());
             if self.gets.iter().any(|g| g.what == what) {
                 continue;
-            }
-            if self.gets.len() >= FILES_AT_ONCE {
-                break;
             }
             self.get(what, path.clone(), String::new(), FILE_PAUSE, FILE);
         }
@@ -841,7 +846,7 @@ impl<S: Source> Session<S> {
             Ok(Answer::Done(data)) => Said::Done { data, live },
             Ok(Answer::Refused(s)) => Said::Refused { code: s.code, message: s.message },
             Ok(Answer::Wants(names)) if names.iter().any(|n| n == kante_search::near::ELSEWHERE) => Said::Servers,
-            Ok(Answer::Wants(names)) if q.rounds < ROUNDS => {
+            Ok(Answer::Wants(names)) if q.rounds < ROUNDS && names.iter().all(|n| is_name(n)) => {
                 q.rounds += 1;
                 // (of what changes with the day there is nothing without live data)
                 q.files = names
