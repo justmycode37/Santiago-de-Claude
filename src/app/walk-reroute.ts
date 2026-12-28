@@ -114,7 +114,7 @@ function apply(f: Flight, r: RoutedWalk & { floors: KanteFloorChange[] }) {
   Object.assign(st, { walked, lines: [r.coords], walks: [r], floors: r.floors.length ? r.floors : null, kanteWalk: true, _modelDrawn: false, ends: [[{}, lastEnd(st)]] });
   newWalkRev(st).done();
   tracking.geoVersion++;
-  const near = nearestOnLine(r.coords, userLngLat!), kmIn = walkedKm(st) + near.km, { guess: _, walkedKmIn: __, ...base } = tracking.track!;
+  const near = nearestOnLine(r.coords, userLngLat!), kmIn = walkedKm(st) + near.km, { guess: _, walkedKmIn: __, aside: ___, ...base } = tracking.track!;
   tracking.track = { ...base, i, kmIn, km: tripLayout().km0[i] + kmIn, d: near.d, v: tracking.geoVersion, offCount: 0, off: false } as TrackState;
   Object.assign(R, { lastOn: { st, km: kmIn, at: fixTime(), v: tracking.geoVersion }, waitUntil: Date.now() + WAIT.taken, waitFor: 'taken', refusedAt: null, offSince: 0 });
   rerouteTimes(st, near.km);

@@ -3,11 +3,12 @@ import * as maplibregl from 'maplibre-gl';
 import { SETTINGS, type Settings } from './settings.ts';
 import { LAYERS } from './layers.ts';
 import { STYLES, STYLE_URL, makeDarkStyle, roadNumberPlate } from './map-style.ts';
-import { textKey } from './store.ts';
-import { ONBOARDING } from './storage-names.ts';
+import { ONBOARDING_KEY } from './onboarding-key.ts';
+export { ONBOARDING_KEY };
 import { stationFrame } from './geo.ts';
 import { cumLength, nearestOnLine, pointAtLength } from './geom2d.ts';
 import { mk } from './dom.ts';
+import { lookIs13 } from './shell/look.ts';
 
 type NeedKey = 'wheelchair' | 'stepFree' | 'fewerStairs' | 'noEscalators' | 'lowVision';
 type Act = 1 | 2 | 3;
@@ -16,7 +17,6 @@ type XY = [x: number, y: number];
 interface Demo { over: Promise<'finished' | 'skipped' | 'unavailable'>; close(): void; next(): boolean }
 type Line = ReturnType<typeof byLength>;
 type Clock = ReturnType<typeof makeClock>;
-export const ONBOARDING_KEY = textKey(ONBOARDING);
 const html = document.documentElement, reducedMotion = () => !!matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 const SPEED_NOTES = ['A careful pace, or with small children', 'A stroll', 'The pace timetables assume', 'Walking with a purpose', 'Almost a jog'];
 const SPEEDS = SETTINGS.speedPresets.map((s, i, all) => ({ ...s, note: all.length === SPEED_NOTES.length ? SPEED_NOTES[i] : '' }));
@@ -166,7 +166,7 @@ function makeTrip(host: HTMLElement, clock: Clock) {
           ) as { source: string } | undefined;
           if (flat) m.addLayer({
             id: 'ob-trip-houses', type: 'fill-extrusion', source: flat.source, 'source-layer': 'building', minzoom: 15,
-            paint: { 'fill-extrusion-color': dark ? '#3a3d47' : '#e9e6e0', 'fill-extrusion-opacity': 0.94,
+            paint: { 'fill-extrusion-color': lookIs13() ? (dark ? '#333333' : '#ECECEC') : dark ? '#3a3d47' : '#e9e6e0', 'fill-extrusion-opacity': 0.94,
               'fill-extrusion-height': ['coalesce', ['get', 'render_height'], ['get', 'height'], 15] },
           });
         } catch { /* ignore */ }
@@ -178,7 +178,7 @@ function makeTrip(host: HTMLElement, clock: Clock) {
         };
         const ride = Array.from({ length: Math.floor((S1 - S0 + 56) / 2) + 1 }, (_, i) => toLngLat(track.at(S0 - 30 + i * 2)));
         addLine('ob-ride', ride, '#d6001c', 6.5, dark ? '#1c1c1e' : '#ffffff', 11);
-        for (const [id, w] of [['ob-walk1', WALK_1], ['ob-walk3', WALK_3]] as const) addLine(id, w.map(toLngLat), '#FFD34B', 7, '#14161A', 10);
+        for (const [id, w] of [['ob-walk1', WALK_1], ['ob-walk3', WALK_3]] as const) lookIs13() ? addLine(id, w.map(toLngLat), dark ? '#65B5CE' : '#176B87', 6.5, dark ? '#151515' : '#ffffff', 11) : addLine(id, w.map(toLngLat), '#FFD34B', 7, '#14161A', 10);
         const addMarker = (cls: string, content: string, at: XY) => {
           const element = Object.assign(mk('div', cls), { innerHTML: content });
           return [element, new maplibregl.Marker({ element, anchor: 'center' }).setLngLat(toLngLat(at)).addTo(m)] as const;
@@ -528,7 +528,7 @@ function finish() {
   document.getElementById('menuBtn')?.focus({ preventScroll: true });
 }
 let replay = false;
-const resetGroup = document.getElementById('settingsReset')?.parentElement;
+const resetGroup = document.getElementById('mapSourcesHead') ?? document.getElementById('settingsReset')?.parentElement;
 if (resetGroup) {
   const b = Object.assign(mk('button', 'set-reset', 'Take a tour'), { id: 'settingsIntro', type: 'button' }), group = mk('div', 'set-group set-gap');
   group.append(b);

@@ -5,6 +5,9 @@ export type Theme = 'light' | 'dark';
 export const THEME_KEY = textKey(THEME, { resets: true }), root = document.documentElement;
 export const themeMeta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')!;
 export const currentTheme = () => (root.dataset.theme === 'dark' ? 'dark' : 'light');
+export const pageBg = () => (root.dataset.look !== undefined
+  ? (currentTheme() === 'dark' ? '#151515' : '#FFFFFF')
+  : (currentTheme() === 'dark' ? '#1c1f24' : '#fcfcfc'));
 
 const followers: ((theme: Theme) => void)[] = [];
 let chosen: Theme | null | undefined;

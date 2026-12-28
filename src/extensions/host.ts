@@ -1,6 +1,7 @@
 import { mk } from '../dom.ts';
 import { SLOTS, type SlotMap, type SlotName } from './slots.ts';
 import { defineKey, textKey } from '../store.ts';
+import { LoadError } from '../lazy.ts';
 import type { KANTE } from '../engine.ts';
 import type { AddressLayers, LAYERS, Layer, LayerKind } from '../layers.ts';
 export interface KanteUse { feature: string; for: string }
@@ -86,12 +87,12 @@ export const EXTENSIONS_KEY = defineKey<Saved | null>('app-extensions', {
   serialize: JSON.stringify, default: () => null,
 });
 export function createHost(deps: HostDeps) {
-  const byId = new Map(deps.catalog.map((m) => [m.id, m])), state = new Map<string, { s: ExtensionStatus; note?: string }>();
+  const byId = new Map(deps.catalog.map((m) => [m.id, m])), state = new Map<string, { s: ExtensionStatus; note?: string; offline?: boolean }>();
   const live = new Map<string, { abort: AbortController; dispose: (() => void)[] }>(), queue = new Map<string, Promise<void>>(), listeners = new Set<() => void>();
   let saved: Saved = { v: 1, on: {} }, started = false;
   const st = (id: string) => state.get(id)?.s, installed = (id: string) => id in saved.on, enabled = (id: string) => saved.on[id] === true;
-  const set = (id: string, s: ExtensionStatus, note?: string) => {
-    state.set(id, { s, note });
+  const set = (id: string, s: ExtensionStatus, note?: string, offline?: boolean) => {
+    state.set(id, { s, note, offline });
     for (const fn of [...listeners]) try { fn(); } catch (e) { console.error(e); }
   };
   const write = (id: string, value?: boolean) => {
@@ -153,7 +154,7 @@ export function createHost(deps: HostDeps) {
       if (aborted()) return;
       if (live.get(m.id)?.abort === abort) stop(m.id);
       console.error(`Add-on ${m.id}:`, e);
-      set(m.id, 'failed', (e instanceof Error ? e.message : String(e)) || 'It could not be started.');
+      set(m.id, 'failed', (e instanceof Error ? e.message : String(e)) || 'It could not be started.', e instanceof LoadError && e.failure === 'offline');
     }
   }
   async function apply(m: ExtensionManifest) {
@@ -208,6 +209,8 @@ export function createHost(deps: HostDeps) {
       });
     }),
     retry: (id: string) => (byId.has(id) && enabled(id) ? serial(id, () => begin(byId.get(id)!)) : Promise.resolve()),
+    /** The connection is back: starts what failed for lack of one (asked after a start still under way, which may yet fail so). */
+    online: (): Promise<void> => runAll(deps.catalog, async (m) => { if (state.get(m.id)?.offline) await begin(m); }),
     uninstall: (id: string) => (stop(id), serial(id, async () => {
       stop(id);
       write(id);

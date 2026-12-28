@@ -113,6 +113,18 @@ await testAsync('short links, protobuf record, ride matching, compact #r= & lega
   eq([new URL(pinUrl).hash.split('~').length, new URL(pinUrl).hash.split('~')[12]], [16, '']);
   deepEq(plain(readSharedJourney(new URL(pinUrl).hash).via), plain({ title: 'Dropped pin', lngLat: [7.5602, 46.4801], stayS: 3600 }));
 
+  const three = { ...olten, subtitle: undefined, lngLat: [7.907716, 47.351935], next: { ...pinVia, next: { ...olten, title: 'Luzern', subtitle: undefined, kanteId: 'st:lu', lngLat: [8.31, 47.05], stayS: 0 } } };
+  const two = { ...three, next: pinVia }, near = { ...full, from: { title: 'Luzern See', lngLat: [8.31, 47.05001], kanteId: 'st:see' } };
+  for (const [j, n] of [[{ ...full, via: two }, 21], [{ ...full, via: three }, 26], [{ ...near, via: three }, 27]] as const) {
+    const u = sharedJourneyUrl(url.href, j), o = readSharedJourney(new URL(u).hash);
+    eq([new URL(u).hash.split('~').length, o.from.kanteId], [n, n === 27 ? 'st:see' : undefined]);
+    deepEq(plain(o.via), plain(j.via), 'every via, in order, with its stay');
+    deepEq(plain(valid(j).via), plain(j.via));
+  }
+  const four = { ...olten, next: three };
+  eq([valid({ ...full, via: four }), readSharedJourney(new URL(sharedJourneyUrl(url.href, { ...full, via: four })).hash)], [null, null]);
+  for (const next of [{ ...pinVia, stayS: 41401 }, { ...pinVia, title: '' }, 5]) eq(valid({ ...full, via: { ...olten, next } }), null, JSON.stringify(next));
+
   const matte = { title: 'Bern Matte', lngLat: [7.4512, 46.94643], kanteId: 'st:matte' };
   const muenster = { title: 'Bern Münsterplattform', lngLat: [7.45137, 46.94648], kanteId: 'st:muenster' };
   assert(!sameEnds(matte, muenster) && sameEnds({ ...matte, kanteId: undefined }, muenster), 'sameEnds by station id');
