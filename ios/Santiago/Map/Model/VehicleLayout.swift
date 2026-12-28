@@ -223,8 +223,10 @@ nonisolated final class VehicleLayout {
             if let h = was[id] {
                 let (r, ahead) = waits[id].map { ($0.room, $0.speed) } ?? (.infinity, 0)
                 let gone = max(0, u * dt + h.inset - P.inset), v = dt > 0 ? gone / dt : u
+                // (one that waits for none and lies where its times have it goes along with them, also as they make good what it was behind: that is quicker than one sets off that was held up)
+                let accel = waits[id] == nil && h.back < 1 ? VehicleMotion.accelMax : Self.accel
                 let free = !r.isFinite ? Double.infinity : r < 0 ? 0 : ahead + (2 * Self.brake * 0.8 * max(0, r - 0.5)).squareRoot()
-                u = max(0, h.speed + min(max(min(v + min(Self.moveUp, h.back / Self.glideUpS), free) - h.speed, -Self.brake * 2 * dt), Self.accel * dt))
+                u = max(0, h.speed + min(max(min(v + min(Self.moveUp, h.back / Self.glideUpS), free) - h.speed, -Self.brake * 2 * dt), accel * dt))
                 let left = h.back + gone - u * dt
                 back = max(0, left)
                 if left <= 0 { u = v }

@@ -300,6 +300,19 @@ struct VehicleLayoutTests {
         #expect(most < 5, "\(most) m behind its times")
     }
 
+    /// One that makes good what it is behind, as its departure is known only now, speeds up faster than others: with nothing in front of it it is drawn where it is, and not hundreds of metres behind.
+    @Test func withNothingInFrontNoneIsHeldBack() throws {
+        func answer(_ dep: Double) -> [MapVehicle] { [train("a", VehicleHop(from: at(0), to: at(9000), dep: dep, arr: dep + 300, nextSeq: 2, way: way(at(0), at(9000))))] }
+        let layout = VehicleLayout()
+        var most = 0.0, fastest = 0.0
+        for k in 0...2000 {
+            let t = Double(k) / 10, list = answer(t < 40 ? 60 : 0)
+            layout.step(list, at: t, clock: t)
+            for p in layout.place(list, clock: t, seen: { _, _ in .yes }) { (most, fastest) = (max(most, abs(east(p.middle) - east(p.shown.coordinate))), max(fastest, p.shown.speed)) }
+        }
+        #expect(fastest > 35 && most < 5, "\(most) m behind, \(fastest) m/s")
+    }
+
     /// What is far away is left out by the corners round it: with many points on a way the same comes out as when all of it is measured.
     @Test func aWayOfManyPointsMeetsWhereOneOfFewDoes() throws {
         func way(_ from: SIMD2<Double>, _ to: SIMD2<Double>, _ n: Int) throws -> VehicleTrack {
