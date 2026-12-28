@@ -1,0 +1,25 @@
+// What the rules cannot see (a folder counted upwards, a list of folders in a build): changes of exact lines, each of which must be found exactly once.
+// patches.json and new/ are made by keep.mjs from edits done by hand in a practice tree.
+import fs from 'node:fs';
+import path from 'node:path';
+const HERE = import.meta.dirname, NEW = path.join(HERE, 'new');
+export const isGenerated = (f) => /^data\/(bridges|event-images|landmarks3d|map-places|models\/hf|mtb|ski|stop-images|vehicles3d|events|stops|map|places)\/.*\.(js|json|geojson)$|^data\/stations3d\/.*\.(js|json)$|package-lock\.json$|^apps\/web\/profile-website\/|^shared\/i18n\/|^tools\/(search-eval|display-bench|station3d_data|scan-ocr-bench)\/.*\.(json|jsonl|geojson|csv)$|\/Fixtures\/|\.xcstrings$|^apps\/ios\/Santiago\/Resources\/|\/pb\/kante\/|Cargo\.lock$/.test(f);
+/** These go into the last commit, not with the paths. */
+export const isDoc = (f) => /^(README|AGENTS)\.md$|^docs\/(repository|features)\.md$|^data\/README\.md$/.test(f);
+const file = path.join(HERE, 'patches.json');
+/** new path → [[lines as they are after the rules, lines instead], …] */
+export const PATCHES = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
+/** Files that are new, or written anew as a whole. */
+export const NEWS = fs.existsSync(NEW) ? fs.readdirSync(NEW, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => path.relative(NEW, path.join(e.parentPath, e.name)).replaceAll('\\', '/')) : [];
+export const newText = (f) => fs.readFileSync(path.join(NEW, f), 'utf8').replaceAll('\r\n', '\n');
+const count = (s, x) => s.split(x).length - 1;
+/** Whole lines only: "\n" before and after. */
+export function patch(name, text, list = PATCHES[name] ?? []) {
+  let s = '\n' + text;
+  const wrong = [];
+  for (const [a, b] of list) {
+    if (count(s, '\n' + a) !== 1) { wrong.push(`${name}: found ${count(s, '\n' + a)} times, not once:\n${a.slice(0, 600)}\n   instead: ${b.slice(0, 300)}`); continue; }
+    s = s.replace('\n' + a, () => '\n' + b);
+  }
+  return [s.slice(1), wrong];
+}
