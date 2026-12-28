@@ -396,7 +396,6 @@ export function startDay(ctx: ExtensionContext, deps: DayDeps): void {
       mode,
       at: atMs / 1000,
       rides: j ? ridesOf(j) : '',
-      core: (j && KanteJourney.coreOf(j)) || undefined,
     };
     if (!(j ? openSaved(s) : setStart(from) && showDestinationJourney(to, false, undefined, { query: sharedQuery(s) })))
       return; // (one that is followed is kept)

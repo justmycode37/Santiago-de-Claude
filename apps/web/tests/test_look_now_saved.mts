@@ -18,7 +18,6 @@ import {
   type SavedCard,
   type SavedRide,
 } from '../src/shell/now-saved-rules.ts';
-import type { RideAsk } from '../src/shell/now-saved-rules.ts';
 import { useBackend } from '../src/store.ts';
 import {
   ROOT,
@@ -54,7 +53,7 @@ const saved = (
       to: end('Zürich HB', 8.5),
       mode: 'dep',
       at: dep,
-      rides: 'x|1:20|20261227|3|5 y|20261227|1|9',
+      rides: 'st:a|1|st:b|IC8 st:b|2|st:c|107',
       description,
     },
   }) as SavedJourney;
@@ -73,12 +72,8 @@ const both = (a: Partial<SavedRide> = {}, b: Partial<SavedRide> = {}) => ({
 });
 
 group('What was written down with it');
-test('its rides, for the questions to the engine; none of one from a short link', () => {
-  deepEq(ridesIn(saved().j.rides), [
-    { id: 'x|1:20', date: '20261227', from: 3, to: 5 },
-    { id: 'y', date: '20261227', from: 1, to: 9 },
-  ]);
-  deepEq([ridesIn('1k2j3h'), ridesIn('')], [[], []]);
+test('its rides, for the questions to the engine; none on foot', () => {
+  deepEq([ridesIn(saved().j.rides), ridesIn('')], [['st:a|1|st:b|IC8', 'st:b|2|st:c|107'], []]);
 });
 test('lines, stops and times without any answer, and the walks at both ends', () => {
   const w = writtenOf(saved());
@@ -239,23 +234,24 @@ await testAsync("a vehicle's trip as a ride: its times, platform, delay and what
     ],
     async () => {
       const { rideOf } = (await import(`${new URL('../src/shell/now-option.ts', import.meta.url).href}`)) as {
-        rideOf(t: unknown, a: RideAsk): SavedRide | null;
+        rideOf(t: unknown): SavedRide | null;
       };
       const call = (seq: number, stationName: string, more = {}) => ({
-          seq,
-          quay: { stationName, label: '7' },
-          dep: 700,
-          aimedDep: 520,
-          arr: 690,
-          ...more,
-        }),
-        ask = { id: 'x', date: '', from: 2, to: 3 };
+        seq,
+        quay: { stationName, label: '7' },
+        dep: 700,
+        aimedDep: 520,
+        arr: 690,
+        ...more,
+      });
       const trip = {
         cancelled: false,
+        fromSeq: 2,
+        toSeq: 3,
         line: { name: 'IC 8', category: 'IC' },
         calls: [call(1, 'Thun'), call(2, 'Bern', { plannedLabel: '4' }), call(3, 'Olten', { arr: 900 })],
       };
-      deepEq(rideOf(trip, ask), {
+      deepEq(rideOf(trip), {
         label: 'IC 8',
         from: 'Bern',
         to: 'Olten',
@@ -266,9 +262,9 @@ await testAsync("a vehicle's trip as a ride: its times, platform, delay and what
         quay: '7',
         planned: '4',
       });
-      eq(rideOf({ ...trip, cancelled: true }, ask)?.off, 'cancelled');
-      eq(rideOf({ ...trip, calls: [trip.calls[1], { ...trip.calls[2], skipped: true }] }, ask)?.off, 'to');
-      eq(rideOf(trip, { ...ask, to: 9 }), null, 'a stop it does not make at all');
+      eq(rideOf({ ...trip, cancelled: true })?.off, 'cancelled');
+      eq(rideOf({ ...trip, calls: [trip.calls[1], { ...trip.calls[2], skipped: true }] })?.off, 'to');
+      eq(rideOf({ ...trip, toSeq: 9 }), null, 'a stop it does not make at all');
     },
   );
 });
@@ -278,7 +274,7 @@ test('"Undo" brings the very journey back, and not twice', () => {
   useBackend(memStorage());
   try {
     const now = (T - H) * 1000,
-      [a, b] = [saved('a'), { ...saved('b', T + H), j: { ...saved().j, rides: 'z|20261227|1|2' } }];
+      [a, b] = [saved('a'), { ...saved('b', T + H), j: { ...saved().j, rides: 'st:z|1|st:b|1' } }];
     SAVED_JOURNEYS.KEY.set([a, b]);
     const ids = () =>
       SAVED_JOURNEYS.list(now)
@@ -289,7 +285,7 @@ test('"Undo" brings the very journey back, and not twice', () => {
     eq(ids(), 'b');
     deepEq([SAVED_JOURNEYS.restore(a, now), ids(), SAVED_JOURNEYS.restore(a, now), ids()], [true, 'ab', true, 'ab']);
     eq(
-      SAVED_JOURNEYS.restore({ ...a, id: 'old', arr: T - 9 * H, j: { ...a.j, rides: 'o|20261227|1|2' } }, now),
+      SAVED_JOURNEYS.restore({ ...a, id: 'old', arr: T - 9 * H, j: { ...a.j, rides: 'st:o|1|st:b|1' } }, now),
       false,
       'one that is over by now',
     );

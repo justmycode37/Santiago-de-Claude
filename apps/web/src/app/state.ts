@@ -6,7 +6,7 @@ import type { JourneyStep } from './journey-steps.ts';
 import type { FieldSearch, SearchField, SearchResult } from './search.ts';
 import type { JourneyFocus } from './sheet.ts';
 import type { JourneyQuery } from './trip-ends.ts';
-import type { JourneyDest, JourneyVia, SharedJourney, SharedOptions } from '../shared-journey.ts';
+import type { JourneyDest, JourneyVia, SharedJourney } from '../shared-journey.ts';
 import type { TrackState } from './tracking.ts';
 
 export type { JourneyDest, JourneyVia };
@@ -67,7 +67,6 @@ export const journey = {
   dest: null as JourneyDest | null,
   via: null as JourneyVia | null,
   shared: null as SharedJourney | null,
-  sharedBySender: null as SharedOptions | null,
   query: { mode: 'dep', date: '', time: '' } as JourneyQuery,
   options: null as JourneyOptions | null,
   join: null as JoinTarget | null,

@@ -5,7 +5,7 @@ export interface TripEvent {
   end: number;
   place: string;
   notes: string;
-  url: string;
+  url?: string;
   id: string;
   made: number;
 }
@@ -37,7 +37,7 @@ export const calendarFile = (e: TripEvent) =>
     `SUMMARY:${text(e.title)}`,
     `LOCATION:${text(e.place)}`,
     `DESCRIPTION:${text(e.notes)}`,
-    `URL:${e.url}`,
+    ...(e.url ? [`URL:${e.url}`] : []),
     'END:VEVENT',
     'END:VCALENDAR',
   ]

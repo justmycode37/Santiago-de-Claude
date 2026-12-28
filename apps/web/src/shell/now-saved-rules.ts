@@ -3,13 +3,6 @@
 import { distM } from '../geo.ts';
 import type { SavedJourney } from '../saved-places.ts';
 import { GRACE_S, minutesTo, otherDay } from './now-rules.ts';
-/** A ride as the engine knows it now: `rides` of a saved journey names it. */
-export interface RideAsk {
-  id: string;
-  date: string;
-  from: number;
-  to: number;
-}
 export type RideOff = 'cancelled' | 'from' | 'to';
 export interface SavedRide {
   label: string;
@@ -29,16 +22,8 @@ export interface Heard {
   at: number;
 }
 
-/** The rides to ask for; none of a journey that came with a short link, which has only their sum. */
-export const ridesIn = (rides: string): RideAsk[] =>
-  rides.split(' ').flatMap((r) => {
-    const f = r.split('|'),
-      [to, from] = [Number(f.pop()), Number(f.pop())],
-      date = f.pop();
-    return date && f.length && Number.isInteger(from) && Number.isInteger(to)
-      ? [{ id: f.join('|'), date, from, to }]
-      : [];
-  });
+/** The rides to ask for, each by its name (`ridesOf`). */
+export const ridesIn = (rides: string) => rides.split(' ').filter(Boolean);
 const hm = (s: string) => {
   const m = /(\d\d?):(\d\d)/.exec(s);
   return m ? +m[1] * 3600 + +m[2] * 60 : null;
