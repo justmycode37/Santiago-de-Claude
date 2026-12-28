@@ -441,6 +441,12 @@ class JourneySharingTest {
         val aboard = Place.newBuilder().setName("On board IC 1 to Zürich").setPos(coord(47.2, 7.9)).build()
         val trip = buildShare(aboard, target, journey)
         assertEquals("Bern" to "${SLOID}7000", trip.from.name to trip.from.id)
+        // off at the next stop, which is where the ride on board begins: the link goes on from there
+        val next = journey.legsList.first { it.hasRide() }.ride
+        val off = next.toBuilder().setOnboard(true).setTo(next.from)
+        val on = journey(Leg.newBuilder().setRide(off).build(), ride(7000, exampleDep + 600, 3000, "IC 8"))
+        assertEquals("${SLOID}7000|${exampleDep + 600}|${SLOID}3000|IC8", ridesOf(on))
+        assertNotNull(sentTrip(buildShare(aboard, station(3000), on), on).link)
     }
 
     @Test

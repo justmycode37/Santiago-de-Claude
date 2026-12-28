@@ -1724,6 +1724,20 @@ final class JourneyStoreTests: XCTestCase {
         await store.refresh()
         XCTAssertNil(store.notice, "once")
         XCTAssertNotNil(store.shared)
+        // a new timetable while it is on show
+        let again = Fx.direct("again", dep: 45)
+        engine.plan = { _ in .with {
+            $0.journeys = [again]
+            $0.choice.offers = [.with { $0.id = "again" }]
+            ($0.choice.best, $0.choice.wanted) = ("again", "again")
+            $0.choice.changes = [.with { ($0.stop, $0.dep, $0.depNow) = ("Bern", Fx.at(42), Fx.at(45)) }]
+        } }
+        await store.refresh()
+        XCTAssertEqual(store.notice?.text, "Now leaves Bern at 12:45 instead of 12:42")
+        XCTAssertEqual(store.journeys.map(\.id), ["again"])
+        XCTAssertEqual(store.selectedID, "again")
+        XCTAssertEqual(store.journey(id: "moved")?.id, "again", "the page on show leads on to it")
+        store.noticeShown()
         answer(wanted: nil, change(nil))
         await store.open(link: url)
         await store.settled()

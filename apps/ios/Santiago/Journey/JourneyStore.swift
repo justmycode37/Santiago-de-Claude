@@ -814,12 +814,17 @@ final class JourneyStore {
         do {
             let out = try await trip.plan(engine, now: now())
             try Task.checkCancellation()
+            // (the link's journey leaves at another minute by now: that is the one on show)
+            let found = keep.flatMap { k in shared?.rides == k.ridesKey ? out.result?.shared : nil }
+            let moved = found.flatMap { f in keep.flatMap { $0.id == f.id ? nil : [$0.id: f.id] } } ?? [:]
+            let stays = found ?? keep
             let known = out.result.map { $0.list + ($0.walk.map { [$0] } ?? []) } ?? []
             // (the one from on board has a place of its own beside the list)
-            let (list, kept) = out.result.map { aboard ? ($0.list, keep) : JourneyPlanning.keeping(keep, in: $0) } ?? (
-                [],
-                nil
-            )
+            let (list, kept) = out.result
+                .map { aboard ? ($0.list, stays) : JourneyPlanning.keeping(stays, in: $0) } ?? (
+                    [],
+                    nil
+                )
             let shown = list + known.filter { j in !list.contains { $0.id == j.id } },
                 via = trip.friend == nil ? trip.via : nil
             var lines = await Self.timelines(shown, to: named(planned.to).shownName, via: via, extraMin: extraMin)
@@ -855,19 +860,20 @@ final class JourneyStore {
             }
             // the chosen journey stays, even where the engine has no such journey any more (it has left)
             r.list = list
-            aliases = JourneyPlanning.aliases(old: all, known: aliases, new: shown)
+            aliases = JourneyPlanning.aliases(old: all, known: aliases, new: shown, moved: moved)
             if let q = out.query, q != query { query = q }
             planKey = wantedKey
             if linkKey != nil { linkKey = tripKey }
             plannedArriveBy = r.request.arriveBy
             join?.meetings = out.meetings
+            let wasMissing = isSharedMissing
             isSharedMissing = shared != nil && r.shared == nil
             // (a ride may leave at another minute by now)
             if let found = r.shared { shared?.rides = found.ridesKey }
             (copy, isReopening, plannedVia) = (nil, false, named(via))
             show(r, timelines: lines, selected: kept?.id ?? r.best.id)
             phase = .loaded
-            opened(r, trip: trip, isRefresh: keep != nil)
+            opened(r, trip: trip, isRefresh: keep != nil, wasMissing: wasMissing)
             tellOutcome(foundText)
         } catch is CancellationError {
             return
@@ -888,7 +894,7 @@ final class JourneyStore {
     }
 
     /// What a new answer says, and where it leads: the journey of a link or a saved one is opened.
-    private func opened(_ r: PlanResult, trip: JourneyTrip, isRefresh: Bool) {
+    private func opened(_ r: PlanResult, trip: JourneyTrip, isRefresh: Bool, wasMissing: Bool) {
         if r.viaLeftOut, let via = named(trip.via) {
             say(JourneyTrip.Message.viaLeftOut(via.place.title), felt(.warning))
         }
@@ -896,8 +902,13 @@ final class JourneyStore {
         let saved = restoring
         restoring = nil
         // (left before the answer came: nothing opens again)
-        guard !isRefresh, trip.wanted != nil, app.paths.everywhere.contains(.journeys) else { return }
+        guard trip.wanted != nil, app.paths.everywhere.contains(.journeys) else { return }
         let changed = SharedJourney.Message.changed(r.choice?.changes ?? [])
+        // (the page stays where it is, and what is gone is said once)
+        if isRefresh {
+            if let changed, r.shared != nil || !wasMissing { say(changed, felt(.warning)) }
+            return
+        }
         if let found = r.shared {
             app.showJourneys([.journeys, .journeyDetail(found.id)])
             if let changed { say(changed, felt(.warning)) }

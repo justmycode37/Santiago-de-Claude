@@ -1888,9 +1888,13 @@ constructor(
             to,
             journey,
             arriveBy && listed,
-            viasTo(to),
+            // (the walk all the way does not say them itself)
+            journey.viaList.ifEmpty { viasTo(to) },
         )
     }
+
+    /** The journey on show as others get it: without where the traveller is. */
+    private fun sent(): SentTrip? = shareRecord()?.let { trip -> active?.let { sentTrip(trip, it) } }
 
     fun save() {
         val record = shareRecord() ?: return
@@ -1938,7 +1942,7 @@ constructor(
     }
 
     fun share() {
-        val sent = sentTrip(shareRecord() ?: return, active ?: return)
+        val sent = sent() ?: return
         send(Effect.Share(sent.description, sent.link.orEmpty()))
     }
 
@@ -2072,7 +2076,7 @@ constructor(
     }
 
     fun classic(fragment: String? = null) {
-        val target = fragment ?: shareRecord()?.fragment().orEmpty()
+        val target = fragment ?: sent()?.link?.removePrefix(SITE).orEmpty()
         send(Effect.Classic(target))
     }
 

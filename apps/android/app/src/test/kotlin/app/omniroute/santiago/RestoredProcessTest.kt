@@ -111,6 +111,9 @@ class RestoredProcessTest {
         )
         val shared = requireNotNull(model.shareRecord())
         assertEquals(listOf(via), shared.vias)
+        // the page of the trip that is followed names its ends anew
+        model.plannedTo = zurich.toBuilder().setName("Zürich").build()
+        assertEquals(listOf(via), model.shareRecord()?.vias)
     }
 
     /**

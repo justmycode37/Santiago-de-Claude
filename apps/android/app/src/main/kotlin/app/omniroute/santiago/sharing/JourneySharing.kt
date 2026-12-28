@@ -107,8 +107,11 @@ internal fun RideLeg.rideName(): String {
     return "${from.quay.stationId}|$dep|${to.quay.stationId}|$called"
 }
 
+/** Not one on board that ends at its next stop: it starts there, and is no ride to look for. */
 internal fun ridesOf(journey: Journey): String =
-    journey.legsList.filter { it.hasRide() }.joinToString(" ") { it.ride.rideName() }
+    journey.legsList
+        .filter { it.hasRide() && !(it.ride.onboard && it.ride.from.quay.stationId == it.ride.to.quay.stationId) }
+        .joinToString(" ") { it.ride.rideName() }
 
 internal fun viaOf(place: Place, stayS: Int): Via =
     Via.newBuilder().setPlace(place.asRef().toBuilder().setName(place.name)).setStayS(stayS).build()

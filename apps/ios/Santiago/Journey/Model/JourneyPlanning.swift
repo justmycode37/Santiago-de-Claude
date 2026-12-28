@@ -34,9 +34,14 @@ nonisolated enum JourneyPlanning {
 
     /// Where an old id leads once `new` is the list: a journey with the same rides (or the walk, on foot all the way)
     /// has another id after a live update. What led to an id that has changed again leads on to the latest one, and
-    /// what leads to a journey that is gone is dropped.
-    static func aliases(old: [Journey], known: [String: String], new: [Journey]) -> [String: String] {
-        var out: [String: String] = [:]
+    /// what leads to a journey that is gone is dropped. `moved`: what the engine says has become of one with other rides.
+    static func aliases(
+        old: [Journey],
+        known: [String: String],
+        new: [Journey],
+        moved: [String: String] = [:]
+    ) -> [String: String] {
+        var out = moved
         for o in old {
             let match = o.isWalkOnly ? new
                 .first(where: \.isWalkOnly) : (o.ridesKey.isEmpty ? nil : new.first { $0.ridesKey == o.ridesKey })
