@@ -107,6 +107,15 @@ impl Router {
     /// Pareto-optimal journeys (arrival time vs. number of rides) for every
     /// departure in `[q.from, q.from + q.window]`, sorted by departure.
     pub fn plan(&self, q: &Query) -> Vec<Journey> {
+        // Only a ride arrival can finish at an egress stop. Transfer walks only prepare
+        // another boarding. An onboard start or a direct walk from the last via can bypass this.
+        if q.modes & ALL_MODES != ALL_MODES
+            && q.onboard.is_none()
+            && q.via[..q.via.len().min(MAX_VIA)].last().and_then(|v| v.to_dest).is_none()
+            && !self.lb_graph.can_arrive(&self.tt, q.egress, q.modes)
+        {
+            return Vec::new();
+        }
         self.memo.plan(q, |q| plan::plan(self, q))
     }
 
