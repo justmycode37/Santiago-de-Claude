@@ -33,7 +33,7 @@ nonisolated extension Kante_V1_StopCall {
     func lateMinutes(arrival: Bool) -> Int {
         let expected = arrival ? expectedArr : expectedDep, aimed = arrival ? timetabledArr : timetabledDep
         guard live, let expected, let aimed else { return 0 }
-        return Int(expected / 60) - Int(aimed / 60)
+        return OutsideClock.delay(expected, aimed)
     }
 
     /// The platform or stop edge, as the engine names it: "7", "H"; nil where it only knows the stop.
