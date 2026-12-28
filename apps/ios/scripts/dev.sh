@@ -348,7 +348,11 @@ PY
       done
       return $bad
     }
-    (lane) &
+    # (the second only once process $SANTIAGO_AFTER, the logic's tests, is done: with those beside it a Mac with 8 GB came to a standstill)
+    (
+      while kill -0 "${SANTIAGO_AFTER:-0}" 2>/dev/null && [ -n "${SANTIAGO_AFTER:-}" ]; do sleep 2; done
+      lane
+    ) &
     other=$!
     (lane)
     bad=$?

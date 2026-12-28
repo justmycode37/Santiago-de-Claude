@@ -103,7 +103,7 @@ quick() {
   logic=$!
   sleep 15
   # (a test that taps through the app and was changed is run too)
-  "$code/apps/ios/scripts/dev.sh" test-all quick $(git -C "$code" diff --name-only "origin/main...$sha" -- apps/ios/SantiagoUITests | xargs -n1 basename)
+  SANTIAGO_AFTER=$logic "$code/apps/ios/scripts/dev.sh" test-all quick $(git -C "$code" diff --name-only "origin/main...$sha" -- apps/ios/SantiagoUITests | xargs -n1 basename)
   ok=$?
   wait $logic || ok=1
   cat "$logs/logic.log"
