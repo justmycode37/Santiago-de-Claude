@@ -727,12 +727,6 @@ impl App {
                     *w = other;
                 }
             }
-            let level = match (i.checked_sub(1).and_then(|p| legs.get(p)), &legs[i], legs.get(i + 1)) {
-                (Some(BuiltLeg::Ride(a)), BuiltLeg::Walk(w), Some(BuiltLeg::Ride(b))) => {
-                    said::at_change(a, &w.walk, b, stay).level()
-                }
-                _ => pb::ChangeLevel::Unspecified,
-            };
             match &mut legs[i] {
                 BuiltLeg::Walk(w) => {
                     alerts.extend(unsure_alert(w, Some(i), profile));
@@ -747,47 +741,6 @@ impl App {
                         let m = if is_xfer || (from_via && rode) { margin as i64 } else { 0 };
                         let after = via_stays.iter().find(|v| v.0 == i).map_or(0, |v| v.1);
                         w.walk.slack_s = Some(wire::secs(nd - start - dur - m - stay - after));
-                        if is_xfer {
-                            let mut warn = |sev, kind, text| alerts.push(alert(sev, kind, Some(i), text));
-                            let (spare, to_name) =
-                                (nd - start - dur - stay, w.walk.to.as_ref().map_or("", |t| t.name.as_str()));
-                            if level == pb::ChangeLevel::Missed {
-                                warn(
-                                    pb::AlertSeverity::Severe,
-                                    pb::AlertKind::MissedConnection,
-                                    format!("You will miss this change at {to_name} with the current delays"),
-                                );
-                            } else if level == pb::ChangeLevel::Tight {
-                                let left = if spare < 0 {
-                                    String::new()
-                                } else {
-                                    format!(": {spare} s to spare after walking")
-                                };
-                                warn(
-                                    pb::AlertSeverity::Warning,
-                                    pb::AlertKind::TightChange,
-                                    format!("Tight change at {to_name}{left}"),
-                                );
-                            } else if let Some(off) =
-                                w.walk.official_min_s.filter(|&o| nd - start - stay < i64::from(o))
-                            {
-                                warn(
-                                    pb::AlertSeverity::Info,
-                                    pb::AlertKind::TightChange,
-                                    format!(
-                                        "Change at {to_name} is shorter than the official minimum ({} min)",
-                                        (off as f32 / 60.0).ceil() as u32
-                                    ),
-                                );
-                            }
-                            if w.walk.approximate {
-                                warn(
-                                    pb::AlertSeverity::Info,
-                                    pb::AlertKind::Other,
-                                    format!("Walking time for the change at {to_name} is estimated (path not mapped)"),
-                                );
-                            }
-                        }
                     }
                 }
                 BuiltLeg::Ride(r) => {
@@ -854,6 +807,8 @@ impl App {
             })
             .collect::<Vec<pb::Leg>>();
         stays.extend(changes.iter().map(|c| (c.0, c.3)));
+        let mut said = said::say(&legs, wire::ts(dep), wire::ts(arr), &stays);
+        assess_transfers(self.stations.as_ref(), &legs, profile, &mut said, &mut alerts);
         pb::Journey {
             id: format!("{dep}-{arr}-{key:x}"),
             dep: wire::ts(dep),
@@ -862,7 +817,7 @@ impl App {
             transfers: j.transfers.into(),
             walk_s: wire::secs(walk_s),
             walk_m,
-            said: Some(said::say(&legs, wire::ts(dep), wire::ts(arr), &stays)),
+            said: Some(said),
             legs,
             alerts,
             outside: None,
@@ -1824,6 +1779,65 @@ fn retimed(mut w: wire::WalkOut, quick_s: i64, f: pb::FlatterWay) -> wire::WalkO
     w
 }
 
+/// Assess the actual alighting and boarding calls, including live platform changes.
+/// Only a single transfer directly between rides can be measured through a station.
+fn assess_transfers(
+    stations: Option<&crate::stations::Stations>,
+    legs: &[pb::Leg],
+    profile: &WalkProfile,
+    said: &mut pb::JourneySaid,
+    alerts: &mut Vec<pb::JourneyAlert>,
+) {
+    use pb::leg::Kind;
+    for (pair, c) in said.rides.windows(2).zip(&mut said.changes) {
+        let i = pair[0].last_leg as usize + 1;
+        if pair[1].first_leg as usize != i + 1 {
+            continue;
+        }
+        let (Some(Kind::Ride(a)), Some(Kind::Walk(w)), Some(Kind::Ride(b))) =
+            (&legs[i - 1].kind, &legs[i].kind, &legs[i + 1].kind)
+        else {
+            continue;
+        };
+        if w.kind() != pb::WalkKind::Transfer {
+            continue;
+        }
+        let (Some(off), Some(on)) = (&a.to, &b.from) else { continue };
+        let (Some(arr), Some(dep)) = (off.arr, on.dep) else { continue };
+        let measured = stations.and_then(|s| s.assess(off, on, profile, c)).is_some();
+        let (level, spare) = (c.level(), c.spare_s.unwrap_or_default());
+        let to_name = w.to.as_ref().map_or("", |t| t.name.as_str());
+        let room = i64::from(dep) - i64::from(arr) - i64::from(c.stay_s);
+        let mut warn = |sev, kind, text| alerts.push(alert(sev, kind, Some(i), text));
+        if level == pb::ChangeLevel::Missed {
+            warn(
+                pb::AlertSeverity::Severe,
+                pb::AlertKind::MissedConnection,
+                format!("You will miss this change at {to_name} with the current delays"),
+            );
+        } else if level == pb::ChangeLevel::Tight {
+            let left = if spare < 0 { String::new() } else { format!(": {spare} s to spare after walking") };
+            warn(pb::AlertSeverity::Warning, pb::AlertKind::TightChange, format!("Tight change at {to_name}{left}"));
+        } else if let Some(off) = w.official_min_s.filter(|&o| room < i64::from(o)) {
+            warn(
+                pb::AlertSeverity::Info,
+                pb::AlertKind::TightChange,
+                format!(
+                    "Change at {to_name} is shorter than the official minimum ({} min)",
+                    (off as f32 / 60.0).ceil() as u32
+                ),
+            );
+        }
+        if !measured && w.approximate {
+            warn(
+                pb::AlertSeverity::Info,
+                pb::AlertKind::Other,
+                format!("Walking time for the change at {to_name} is estimated (path not mapped)"),
+            );
+        }
+    }
+}
+
 fn unsure_alert(w: &wire::WalkOut, leg: Option<usize>, profile: &WalkProfile) -> Option<pb::JourneyAlert> {
     (w.unsure_end && (profile.wheelchair || profile.is_step_free())).then(|| {
         let (start, end) = match (w.walk.approx_start.is_some(), w.walk.approx_end.is_some()) { (false, false) => (true, true), ends => ends };
@@ -2412,6 +2426,9 @@ impl App {
         journeys.retain(|_| keep.next().unwrap_or(true));
     }
 }
+
+#[cfg(test)]
+mod station_tests;
 
 #[cfg(test)]
 mod tests {

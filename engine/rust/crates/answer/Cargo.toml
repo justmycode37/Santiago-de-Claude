@@ -8,6 +8,7 @@ version.workspace = true
 kante-core.workspace = true
 kante-raptor.workspace = true
 kante-walk.workspace = true
+kante-ways.workspace = true
 kante-link.workspace = true
 kante-search.workspace = true
 kante-shapes.workspace = true

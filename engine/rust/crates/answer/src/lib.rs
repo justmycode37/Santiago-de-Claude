@@ -17,6 +17,7 @@ pub mod plan;
 pub mod profiles;
 pub mod said;
 pub mod state;
+pub mod stations;
 pub mod status;
 pub mod wire;
 
