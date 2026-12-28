@@ -114,7 +114,7 @@ struct AskCard: View {
 extension View {
     /// A plain button that floats at the foot of a sheet, beside the filled one.
     func floating() -> some View {
-        buttonStyle(.feltGlass).buttonBorderShape(.capsule).controlSize(.large)
+        buttonStyle(.feltGlass).buttonBorderShape(.capsule).controlSize(.large).contrastEdge(Capsule())
     }
 }
 

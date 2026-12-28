@@ -90,6 +90,7 @@ lighter) in turn. `PaletteTests` computes that accent, red, orange and small pri
 
 Glass is for controls that float over content (the map's buttons, the sheet, bars), never for the content itself, and never tinted but
 for the one main button of a screen.
+With Increase Contrast on a floating button has an outline (`contrastEdge`): over a ground of its own colour the glass has no edge one could see.
 
 ## Haptics
 

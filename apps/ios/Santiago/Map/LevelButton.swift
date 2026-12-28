@@ -27,6 +27,7 @@ struct LevelButton: View {
             .frame(width: RoundGlassButton.size, height: RoundGlassButton.size)
             .contentShape(Circle())
             .glassEffect(.regular.interactive(), in: .circle)
+            .contrastEdge(Circle())
         }
         .buttonStyle(.feltPlain)
         .accessibilityLabel(isOpen ? Text("Close") : Text("Floors"))
@@ -103,8 +104,10 @@ struct LevelFan: View {
                 }
                 .padding(.horizontal, 14).padding(.vertical, 6).frame(minHeight: 36)
                 .glassEffect(.regular, in: .rect(cornerRadius: 18))
+                .contrastEdge(RoundedRectangle(cornerRadius: 18))
                 tag().frame(width: RoundGlassButton.size, height: RoundGlassButton.size)
                     .glassEffect(.regular.interactive(), in: .circle)
+                    .contrastEdge(Circle())
             }
             .contentShape(Rectangle())
         }

@@ -45,6 +45,25 @@ struct RoundGlassLabel: View {
             .frame(width: RoundGlassButton.size, height: RoundGlassButton.size)
             .contentShape(Circle())
             .glassEffect(.regular.interactive(), in: .circle)
+            .contrastEdge(Circle())
+    }
+}
+
+extension View {
+    /// The outline of a glass button with Increase Contrast on: on a ground of its own colour the glass has no edge anybody could see.
+    func contrastEdge(_ shape: some InsettableShape) -> some View {
+        modifier(ContrastEdge(shape: shape))
+    }
+}
+
+private struct ContrastEdge<S: InsettableShape>: ViewModifier {
+    let shape: S
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    func body(content: Content) -> some View {
+        content.overlay {
+            if contrast == .increased { shape.strokeBorder(Palette.line, lineWidth: 1).allowsHitTesting(false) }
+        }
     }
 }
 
