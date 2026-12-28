@@ -156,6 +156,55 @@ struct FollowGlideTests {
         #expect(far < 4)
     }
 
+    /// A minute at a stop with a phone in the hand: how many frames of it move the picture (as `MapHost.lay` counts, at the zoom on foot).
+    @Test func whoStandsCostsNoFrames() {
+        var g = FollowGlide(Self.at(0, 0), .init(heading: 0, zoom: 17.6, pitch: 45), onRide: false, at: 0), dice = Dice(), t = 0.0, next = 1.0, off = (0.0, 0.0), sent: CLLocationCoordinate2D?, redraws = 0, awake = 0
+        while t < 60 {
+            t += Self.rate
+            if t >= next {
+                next += 1
+                off = (off.0 * 0.8 + dice.roll() * 2.5, off.1 * 0.8 + dice.roll() * 2.5)
+                g.note(Self.at(off.0, off.1), speed: abs(dice.roll()) * 0.35, accuracy: 8, at: t)
+            }
+            if !g.isStill(at: t) { awake += 1 }
+            let c = g.shot(at: t).center
+            if sent.map({ LiveGeo.distM($0, c) > 0.27 * 0.03 }) ?? true { (sent, redraws) = (c, redraws + 1) }
+        }
+        #expect(redraws < 200 && awake < 300, "\(redraws) of 3600 frames redrawn, \(awake) asked for")
+        // they are somewhere else after all: it goes there
+        for k in 1...8 { g.note(Self.at(40, 0), speed: 0, accuracy: 8, at: t + Double(k)); _ = g.shot(at: t + Double(k)) }
+        let there = g.shot(at: t + 9).center
+        #expect(LiveGeo.distM(there, Self.at(40, 0)) < 8)
+    }
+
+    /// The camera looked just before the fix came: that one is not lost, nor that they stand.
+    @Test func aFixRightAfterALookIsTakenWithTheNext() {
+        var g = FixGlide(Self.at(0, 0), at: 0)
+        for k in 1...10 { g.note(Self.at(0, 10 * Double(k)), at: Double(k), speed: 10) }
+        let taken = [10.03, 10.25].map { t in g.note(Self.at(0, 101), at: t, speed: 0) }
+        #expect(taken == [false, true])
+        for k in 0..<600 { _ = g.place(at: 10.25 + Double(k) / 60) }
+        #expect(g.isStill(at: 20.25))
+    }
+
+    /// Into a tunnel the land goes up to the mountain and the rails go on; over somebody else's tunnel it is the other way round.
+    @Test func inATunnelTheCameraStaysWithTheRails() {
+        var g = GroundGlide(), h: [Double] = []
+        for k in 0..<600 {
+            let m = Double(k) / 2, rock = m > 100 ? 500 + min((m - 100) * 4, 600) : 500
+            h.append(g.height(g.nearer(m > 100 ? 500 + (m - 100) * 0.01 : nil, rock)!, at: Double(k) / 60))
+        }
+        #expect(h.allSatisfy { abs($0 - 500) < 3 })
+        #expect(g.nearer(-200, 503) == 503, "a line over a tunnel")
+        #expect(GroundGlide().nearer(500, 1100) == 500, "begun in one")
+        // without the tunnel's height: up at a train's pace, and not in one leap once it is 150 m
+        var up = GroundGlide(), last = 500.0, most = 0.0
+        for k in 0..<1200 { let x = up.height(500 + min(Double(k), 600), at: Double(k) / 60); most = max(most, abs(x - last)); last = x }
+        #expect(most < 0.5)
+        let finer = up.height(300, at: 20)
+        #expect(finer == 300, "finer land is there at once")
+    }
+
     /// A viaduct 40 m over its gorge, where the ground is asked for between the pillars too, and embankments: the plane under the camera goes along with the way as a whole.
     @Test func theGroundGoesOverBridgesSoftly() {
         var g = GroundGlide(), h: [Double] = [], raw: [Double] = [], t = 0.0
@@ -177,5 +226,40 @@ struct FollowGlideTests {
         #expect(zip(all, all.dropFirst()).filter { $0 != $1 }.count <= 2, "out, and back")
         #expect(all[50] == 0.8 && all.last == 0)
         #expect(y.needs(0.5, at: 21) == 0.5, "out at once")
+    }
+}
+
+// MARK: On a trip
+
+extension FollowGlideTests {
+    /// As in the app: what the trip makes of the fixes (smoothed, and put on the line), looked at with each of them and four times a second.
+    @Test func onATripItIsAsCalm() throws {
+        let t0 = Town.noon, a = Town.at(0, 0)
+        var m = Traveller([Town.ride("IC 1", Town.stop(1, "a", "Bern", a, at: t0), Town.stop(2, "b", "Zürich HB", Town.at(40_000, 0), at: t0 + 1600), category: "IC", mode: .rail)], to: "Zürich HB")
+        var dice = Dice(), off = (0.0, 0.0), g: FollowGlide?, seen: (fix: Double?, p: CLLocationCoordinate2D)?, film = Film(), far: [Double] = [], t = 20.0, next = 20.0, looks = 0.0
+        func way(_ t: Double) -> Double { 25 * t }
+        while t < 110 {
+            t += Self.rate
+            let isFix = t >= next
+            if isFix {
+                next = t + 1 + dice.roll() * 0.15
+                off = (off.0 * 0.8 + dice.roll() * 2, off.1 * 0.8 + dice.roll() * 2)
+                m.fix(way(t) + off.0, off.1, t0 + t, acc: 8, speed: 25 + dice.roll())
+            }
+            if isFix || t >= looks, let here = m.f.here(now: t0 + t) {
+                looks = t + FollowCam.everyS
+                if g == nil { g = FollowGlide(here.position, .init(heading: 90, zoom: 14, pitch: 45), onRide: true, at: t) }
+                let isNew = seen?.fix != here.fixAt
+                if isNew || seen?.p.latitude != here.position.latitude || seen?.p.longitude != here.position.longitude {
+                    if g!.note(here.position, speed: isNew ? here.speed : nil, accuracy: here.accuracy, at: t) { seen = (here.fixAt, here.position) }
+                }
+            }
+            guard let s = g?.shot(at: t) else { continue }
+            film.add(s)
+            far.append(LiveGeo.distM(s.center, Town.at(way(t), 0)))
+        }
+        #expect(film.shots.count > 5000)
+        #expect(Self.isCalm(film.since(60 * 15)))
+        #expect(far.dropFirst(60 * 15).max()! < 20)
     }
 }

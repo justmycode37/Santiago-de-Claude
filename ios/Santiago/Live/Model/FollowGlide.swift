@@ -39,9 +39,18 @@ nonisolated struct FixGlide: Sendable {
     }
     private func goal(_ now: Double) -> (at: SIMD2<Double>, pace: SIMD2<Double>) { let o = Self.on(now - t); return (at + pace * o.s, pace * o.v) }
 
-    /// A fix, as it comes. - Parameter speed: as the phone says it (m/s): standing is known for sure
-    mutating func note(_ p: CLLocationCoordinate2D, at now: Double, speed: Double? = nil) {
-        guard now - t > 0.05 else { return }
+    /// So slow by the phone's own measure is standing.
+    static func stands(_ speed: Double?) -> Bool { speed.map { $0 < 0.4 } == true }
+    /// Who stands is where they were, unless a fix has them further off than it may be wrong, and than this (m): else the camera would never rest, and the battery go with it.
+    private static let trembles = 15.0
+
+    /// A fix, as it comes.
+    /// - Parameters:
+    ///   - speed: as the phone says it (m/s): standing is known for sure
+    ///   - accuracy: how far off it may be (m)
+    /// - Returns: false: it came as good as with the last one, and is not taken
+    @discardableResult mutating func note(_ p: CLLocationCoordinate2D, at now: Double, speed: Double? = nil, accuracy: Double? = nil) -> Bool {
+        guard now - t > 0.05 else { return false }
         // (from here on it goes over: what was left until now is gone by then)
         _ = place(at: now)
         let q = LiveGeo.xy(p, from: zero), z = SIMD2(q.x, q.y), dt = now - t, was = goal(now)
@@ -49,10 +58,10 @@ nonisolated struct FixGlide: Sendable {
         if simd_length(miss) > Self.far || dt > Self.long {
             // (how they go is known with the next one; the camera flies there, or goes over by itself)
             self = FixGlide(p, at: now)
-            return
+            return true
         }
-        let much = dt < 6 ? Self.trust[min(n, Self.trust.count - 1)] : 1
-        if let speed, speed < 0.4 { pace = .zero } else if dt < 6 {
+        let isStanding = Self.stands(speed), much = isStanding && n > 0 && simd_length(miss) <= min(max(accuracy ?? 0, 5), Self.trembles) ? 0 : dt < 6 ? Self.trust[min(n, Self.trust.count - 1)] : 1
+        if isStanding { pace = .zero } else if dt < 6 {
             pace = was.pace + miss * (Self.trustPace[min(n, Self.trustPace.count - 1)] / max(dt, 0.5))
             // (the phone measures how fast it goes far better than two places a second apart say it)
             if let speed, case let v = simd_length(pace), v > 1, speed > 1 { pace *= 1 + (speed / v - 1) * 0.5 }
@@ -67,6 +76,7 @@ nonisolated struct FixGlide: Sendable {
             let next = LiveGeo.offset(zero, east: at.x, north: at.y)
             (zero, at) = (next, .zero)
         }
+        return true
     }
 
     /// Where they are shown now.
@@ -109,7 +119,7 @@ nonisolated struct ValueGlide: Sendable {
 
 /// How high the ground under what is followed is to be taken: not each embankment and each gorge under a bridge, but the way as a whole.
 nonisolated struct GroundGlide: Sendable {
-    private var glide: ValueGlide?, last = 0.0
+    private var glide: ValueGlide?, last = 0.0, sea = 0.0
     /// Seconds it takes over, and the metres a second it climbs at most: no train does more.
     static let over = 4.0, most = 9.0
 
@@ -117,14 +127,23 @@ nonisolated struct GroundGlide: Sendable {
         let dt = now - last
         last = now
         guard sea.isFinite else { return glide?.shown ?? 0 }
+        // (finer land has come: that is no climb, and must not take minutes)
+        let leaps = abs(sea - self.sea) > 150
+        self.sea = sea
         guard var g = glide, dt < 1 else { glide = ValueGlide(sea, takes: Self.over, most: Self.most); return sea }
         g.wanted = sea
-        // (finer land has come: that is no climb, and must not take minutes)
-        if abs(sea - g.goal) > 150 { g.leap(to: sea) } else { g.step(max(0, dt)) }
+        if leaps { g.leap(to: sea) } else { g.step(max(0, dt)) }
         glide = g
         return g.shown
     }
     mutating func leap() { glide = nil }
+    /// Of two heights one place may have, that which goes on from the last one; at first `a`.
+    func nearer(_ a: Double?, _ b: Double?) -> Double? {
+        guard let a, let b else { return a ?? b }
+        return glide != nil && abs(b - sea) < abs(a - sea) ? b : a
+    }
+    /// It climbs no more.
+    var isStill: Bool { glide.map { $0.goal == $0.wanted && abs($0.shown - $0.goal) < 0.02 } ?? true }
 }
 
 /// The whole camera, frame by frame.
@@ -154,7 +173,10 @@ nonisolated struct FollowGlide: Sendable {
     private var onRide: Bool
     private static func heading(_ x: Double, _ onRide: Bool) -> ValueGlide { ValueGlide(x, takes: onRide ? turns : turnsOnFoot, most: onRide ? 25 : 150) }
 
-    mutating func note(_ p: CLLocationCoordinate2D, speed: Double?, at now: Double) { place.note(p, at: now, speed: speed) }
+    @discardableResult mutating func note(_ p: CLLocationCoordinate2D, speed: Double?, accuracy: Double? = nil, at now: Double) -> Bool { place.note(p, at: now, speed: speed, accuracy: accuracy) }
+
+    /// Nothing of it changes from here on without a fix or another wish.
+    func isStill(at now: Double) -> Bool { other == nil && place.isStill(at: now) && heading.isThere && zoom.isThere && pitch.isThere }
 
     /// Which way up is to be. Once it has clearly changed the map goes with it, all through a curve, until it lies right again.
     mutating func turn(to deg: Double, deadband: Double, onRide now: Bool) {

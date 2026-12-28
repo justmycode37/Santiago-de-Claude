@@ -327,8 +327,8 @@ final class MapModel {
         run { [weak self, weak follower] host in if let follower, self?.hasCamera(follower) == true { host.goAlong(at: at, chosen: chosen, steer) } }
     }
 
-    /// Without a window the map is put where that has it by now.
-    func goesAlong(by follower: AnyObject) { if hasCamera(follower) { host?.sitAlong() } }
+    /// Who follows has looked where that is by now: a camera that rested goes on. (Without a window the map is put there.)
+    func goesAlong(by follower: AnyObject) { if hasCamera(follower) { host?.looksAgain() } }
 
     func hasCamera(_ owner: AnyObject) -> Bool { self.owner?.object.object === owner }
 

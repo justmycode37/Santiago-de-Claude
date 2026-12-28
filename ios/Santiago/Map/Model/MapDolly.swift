@@ -15,6 +15,8 @@ nonisolated struct MapSteer: Sendable {
     var mode: Kante_V1_Mode?
     /// It is a vehicle of the map, drawn there in this very frame: who draws it says how high that is (`MapHost.stood`).
     var isVehicle = false
+    /// Nothing of it changes from here on, until somebody says so (`MapHost.looksAgain`): no frame has to be asked for it.
+    var isStill = false
 }
 
 /// How far the camera goes back out of the way of a mountain (`WorldAnchor.back`, looked at ten times a second): at once as far as it has to, and nearer again only once

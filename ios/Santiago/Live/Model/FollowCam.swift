@@ -58,6 +58,8 @@ nonisolated enum FollowCam {
         var isOld = false
         /// When the fix it is from was taken (ms), and how fast it says they go (m/s).
         var fixAt: Double?, speed: Double?
+        /// How sure it is (m).
+        var accuracy: Double?
         /// What they ride in: it goes on rails and bridges, and not over each embankment.
         var mode: Kante_V1_Mode?
     }

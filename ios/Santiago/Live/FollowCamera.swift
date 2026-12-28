@@ -22,7 +22,7 @@ final class FollowCamera {
     @ObservationIgnored var place: () -> Here? = { nil }
     @ObservationIgnored var course: () -> LiveCourse? = { nil }
     /// Where the vehicle that carries them is drawn in the frame to come, for as long as the phone's position puts it there; nil: no such one, and the camera
-    /// goes with their fixes. The one place that says what is followed is `steer`.
+    /// goes with their fixes. The one place that says what is followed is `steer`. (Nobody says so yet: for whoever draws their train, and it changes nothing until then.)
     @ObservationIgnored var vehicle: () -> CLLocationCoordinate2D? = { nil }
     /// It may draw but in the background. (On its way back from there the map counts as seen a moment before. Under a question of the system, as the first
     /// Start brings them, the app is not active, but the map is seen beside it and goes to them.)
@@ -134,7 +134,8 @@ final class FollowCamera {
         if !app.map.isSeen || appState() == .background { wasUnseen = true }
         guard !wasUnseen else { return nil }
         let carried = vehicle()
-        return MapSteer(shot: glide!.shot(at: CACurrentMediaTime(), with: carried), mode: seen?.mode, isVehicle: carried != nil)
+        let now = CACurrentMediaTime()
+        return MapSteer(shot: glide!.shot(at: now, with: carried), mode: seen?.mode, isVehicle: carried != nil, isStill: carried == nil && glide!.isStill(at: now))
     }
 
     private func step() {
@@ -165,14 +166,13 @@ final class FollowCamera {
         }
         let isNew = seen?.fixAt != here.fixAt
         if isNew || seen?.place.isSame(as: here.position) != true || time - (seen?.at ?? 0) > Self.againS {
-            g.note(here.position, speed: isNew ? here.speed : nil, at: time)
-            seen = (here.fixAt, here.position, time, here.mode)
+            // (who stood when they were last measured still does. One that comes as good as with the last is taken with the next look)
+            if g.note(here.position, speed: isNew || FixGlide.stands(here.speed) ? here.speed : nil, accuracy: here.accuracy, at: time) { seen = (here.fixAt, here.position, time, here.mode) }
         }
         seen?.mode = here.mode
         if let turn { g.turn(to: turn.deg, deadband: turn.deadband, onRide: here.onRide) }
         // (how near it is on foot is chosen from what the sheet leaves free: that is no to and fro)
         g.lie(zoom: near, pitch: tilt, at: time, atOnce: wasUnseen)
-        if wasUnseen { g.leap() }
         if wasUnseen { g.leap() }
         (glide, wasUnseen) = (g, false)
         app.map.goesAlong(by: self)
