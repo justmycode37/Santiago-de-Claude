@@ -1,6 +1,46 @@
 use super::*;
-use std::cmp::Reverse;
-use std::collections::BinaryHeap;
+
+/// The station router's min-heap. Equally fast walks must keep the same bay,
+/// even when several platform nodes are zero seconds from the origin.
+/// Only swap on a strict improvement, preferring the left child on a tie.
+/// Using an arc id as a secondary key changes the chosen boarding point.
+#[derive(Default)]
+struct Queue(Vec<(f64, usize)>);
+
+impl Queue {
+    fn push(&mut self, cost: f64, id: usize) {
+        let q = &mut self.0;
+        let mut i = q.len();
+        q.push((cost, id));
+        while i > 0 {
+            let parent = (i - 1) / 2;
+            if q[parent].0 <= cost {
+                break;
+            }
+            q.swap(i, parent);
+            i = parent;
+        }
+    }
+
+    fn pop(&mut self) -> Option<(f64, usize)> {
+        let q = &mut self.0;
+        q.first()?;
+        let first = q.swap_remove(0);
+        let mut i = 0;
+        while 2 * i + 1 < q.len() {
+            let mut child = 2 * i + 1;
+            if child + 1 < q.len() && q[child + 1].0 < q[child].0 {
+                child += 1;
+            }
+            if q[i].0 <= q[child].0 {
+                break;
+            }
+            q.swap(i, child);
+            i = child;
+        }
+        Some(first)
+    }
+}
 
 /// Cost steers the search. Only elapsed seconds are charged to the change.
 #[derive(Default, Clone, Copy)]
@@ -193,9 +233,8 @@ impl<'a> Search<'a> {
         let count = 2 * self.g.edges.len() + self.extra.len();
         let mut dist = vec![f64::INFINITY; count];
         let mut link = vec![usize::MAX; count];
-        let mut queue = BinaryHeap::new();
+        let mut queue = Queue::default();
         let open = |a: Arc| a.edge.is_none_or(|e| !closed.get(e).copied().unwrap_or(false));
-        // Non-negative finite f64 costs sort in the same order as their bits.
         for &id in if reverse { &self.inc[n + 1] } else { &self.out[n] } {
             let a = self.arc(id);
             if !open(a) {
@@ -203,10 +242,9 @@ impl<'a> Search<'a> {
             }
             let d = self.price(a).cost + if reverse { 0. } else { self.turn(None, a).cost };
             dist[id] = d;
-            queue.push(Reverse((d.to_bits(), id)));
+            queue.push(d, id);
         }
-        while let Some(Reverse((bits, id))) = queue.pop() {
-            let d = f64::from_bits(bits);
+        while let Some((d, id)) = queue.pop() {
             if d > dist[id] {
                 continue;
             }
@@ -229,7 +267,7 @@ impl<'a> Search<'a> {
                 if nd < dist[j] {
                     dist[j] = nd;
                     link[j] = id;
-                    queue.push(Reverse((nd.to_bits(), j)));
+                    queue.push(nd, j);
                 }
             }
         }
@@ -348,6 +386,22 @@ impl<'a> Search<'a> {
     }
 }
 
+// One notice can cover the platform and its approach. Keep both facts,
+// but report the same blocked passage only once across consecutive edges.
+fn same_closure(a: &Value, b: &Value) -> bool {
+    if a["note"].is_string() {
+        let endpoint = |c: &Value| matches!(c["what"].as_str(), Some("stop" | "entrance"));
+        a["note"] == b["note"]
+            && if endpoint(a) || endpoint(b) {
+                a["what"] == b["what"] && a["ref"] == b["ref"] && a["name"] == b["name"]
+            } else {
+                true
+            }
+    } else {
+        ["what", "kind", "name", "ref", "until", "note"].iter().all(|&field| a[field] == b[field])
+    }
+}
+
 impl Station {
     pub fn route(&self, from: &Value, to: &Value, p: &Prefs) -> Result<Route, &'static str> {
         let mask = self.closed(&p.day);
@@ -369,12 +423,17 @@ impl Station {
         let src = resolve(from)?;
         let dst = resolve(to)?;
         let mut closures = vec![];
+        let mut add = |fact: Value| {
+            if !closures.iter().any(|c| same_closure(c, &fact)) {
+                closures.push(fact);
+            }
+        };
         for c in [&src[0], &dst[0]] {
             if c.closed_stop {
-                closures.push(closure("stop", &self.stops[c.stop.unwrap()]));
+                add(closure("stop", &self.stops[c.stop.unwrap()]));
             }
             if c.closed_entrance {
-                closures.push(closure("entrance", &self.entrances[c.entrance.unwrap()]));
+                add(closure("entrance", &self.entrances[c.entrance.unwrap()]));
             }
         }
         let q = Search::new(self, p, &src, &dst);
@@ -384,11 +443,8 @@ impl Station {
                 continue;
             }
             for (c, edges) in &self.closures {
-                if edges.contains(&s.edge)
-                    && active(c, &p.day)
-                    && !closures.iter().any(|d| c == d || c["note"].is_string() && c["note"] == d["note"])
-                {
-                    closures.push(c.clone());
+                if edges.contains(&s.edge) && active(c, &p.day) {
+                    add(c.clone());
                 }
             }
         }
