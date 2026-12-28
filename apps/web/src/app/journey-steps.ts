@@ -698,7 +698,9 @@ export function applyLiveTimes(steps: JourneyStep[]) {
           : Math.max(legs?.length ? legs.at(-1)!.arr * 1000 : st.t1!, free + walkMs);
         Object.assign(st, { t0: st.final ? free : t1 - walkMs, t1 });
       } else if ((st.final || st.via === 'to') && st.from) {
-        const freeAt = st.final ? saidWith(st.from)?.freeAt : undefined,
+        // (there later than the ride's times say, as the phone has seen it: that counts)
+        const seen = prev?.type === 'ride' && prev.s === st.from && there !== liveMs(st.from.to, 'arr'),
+          freeAt = st.final && !seen ? saidWith(st.from)?.freeAt : undefined,
           t0 = freeAt != null ? freeAt * 1000 : off(st, st.from),
           t1 = t0! + footS(st) * 1000;
         Object.assign(st, { t0, t1: st.final ? Math.round(t1 / 60000) * 60000 : t1 });
@@ -772,7 +774,14 @@ export function spareOf(st: JourneyChangeStep) {
   return spareFrom(
     s,
     !!st.walkEst,
-    !seen && isAsPlanned(st.prev, st.next, wait, legs?.length ? legs.reduce((sum, w) => sum + w.durationS, 0) : null),
+    !seen &&
+      isAsPlanned(
+        st.prev,
+        st.next,
+        wait,
+        legs?.length ? legs.reduce((sum, w) => sum + w.durationS, 0) : null,
+        arr !== liveMs(st.prev.to, 'arr'),
+      ),
   );
 }
 export const viaOnward = (

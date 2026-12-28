@@ -201,6 +201,7 @@ async function ways(get: Get, from: LngLat, friend: Journey, options: PlanBody['
         legs,
         alerts,
         outside: undefined,
+        said: undefined, // (what the engine said is of the friend's trip)
         transfers: legs.filter((l) => rideLeg(l) && !rideLeg(l)!.stayOnBoard).length - 1,
         walkM: way.walkM + rest.reduce((m, l) => m + (walkLeg(l)?.distanceM || 0), 0),
       };

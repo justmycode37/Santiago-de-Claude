@@ -1017,6 +1017,18 @@ mod tests {
         assert!(r.journeys[0].alerts.iter().any(|a| a.kind == pb::AlertKind::TightChange as i32));
         let said = |r: &pb::PlanResponse| r.journeys[0].said.clone().unwrap().changes;
         assert_eq!(said(&r)[0].level(), pb::ChangeLevel::Tight);
+        // The warning goes by the same limit: up to two minutes.
+        for (spare, tight) in [(119, true), (120, false)] {
+            let mut req = through_b(time::to_unix(today, 9 * 3600 + 50 * 60), &[30 * 60 - spare as u32]);
+            req.options = Some(pb::PlanOptions { transfer_margin_s: Some(0), ..Default::default() });
+            let r = s.plan(Request::new(req)).await.unwrap().into_inner();
+            assert_eq!(said(&r)[0].spare_s, Some(spare));
+            let warned = r.journeys[0]
+                .alerts
+                .iter()
+                .any(|a| a.text == format!("Tight change at b: {spare} s to spare after walking"));
+            assert_eq!((said(&r)[0].level() == pb::ChangeLevel::Tight, warned), (tight, tight));
+        }
 
         let hut2 = pb::Via {
             place: Some(pb::PlaceRef {

@@ -910,6 +910,7 @@ await testAsync('joinPlans: engine failures, requests at a time, other ways, jou
   });
   const { journeyOf } = await loadMod('engine-journey.ts', SRC_URL),
     friend = journeyOf(journey([own]));
+  friend.said = create(PB.JourneySaidSchema, { leave: T, rides: [{}, {}] });
   const dest = { lngLat: [7.5, 47.2] as LngLat };
   const down = () => Object.assign(new Error('engine: no answer'), { reason: 'down' }),
     refused = () => Object.assign(new Error('engine: no'), { reason: 'refused' });
@@ -974,6 +975,7 @@ await testAsync('joinPlans: engine failures, requests at a time, other ways, jou
     for (const j of met) {
       const r = j.legs.map((l: Leg) => rv(l)).find((x: RideLeg) => x.tripId === 'ic');
       eq(r.otherWays, [], 'their other ways start at their stop');
+      eq(j.said, undefined, 'what the engine said is of the friend’s trip');
     }
 
     tripHandler = planHandler = () =>

@@ -2305,7 +2305,7 @@ impl App {
         let (j, mut out) = if self.prefer_change_stops(&mut moved, lw) {
             let o = shape(&moved);
             let short = o.legs.iter().any(|l| matches!(&l.kind, Some(pb::leg::Kind::Walk(w)) if w.kind() == pb::WalkKind::Transfer && w.slack_s.is_some_and(|s| s < 0)));
-            if short || o.alerts.iter().any(|a| a.kind() == pb::AlertKind::MissedConnection) {
+            if short || said::missed(&o) {
                 (j, shape(j))
             } else {
                 (&moved, o)

@@ -22,7 +22,7 @@ import { KANTE } from '../engine.ts';
 import { KANTE_LIVE } from '../live.ts';
 import { KanteJourney, type Journey, type JourneyRide } from '../engine-journey.ts';
 import { announce, type Said } from '../announce.ts';
-import { hear, held, unsay } from '../said.ts';
+import { hear, held, saidChange, saidLeaveBy, saidOf, saidWith, unsay } from '../said.ts';
 import { nowMs } from '../now.ts';
 import type { Trip } from '../kante-api.ts';
 import { seeRides } from './trip-reminders.ts';
@@ -40,6 +40,12 @@ const rides = (conn = journey.conn!) => conn.parts.filter(isRide);
 /** When it gets there, and the latest time known to be true of that: an arrival past now may have moved since its last answer (the phone locked or offline). */
 const arrOf = (s: JourneyRide) => liveMs(s.to, 'arr') || 0,
   knownAt = (s: JourneyRide, n: number, now: number) => Math.min(now, s.live[n].at);
+/** The same of one of its trains: with a train change one sits through, each ends where the next begins. */
+const legEnd = (s: JourneyRide, n: number) => {
+  const to = s.legs[n].to!,
+    known = s.live[n].trip?.calls.find((c) => c.seq === to.seq);
+  return n === s.legs.length - 1 ? arrOf(s) : (known?.arr ?? to.arr ?? 0) * 1000;
+};
 const isLiveTrip = (trip: NonNullable<JourneyRide['live'][number]['trip']>) =>
   KANTE_LIVE.isLive(KANTE_LIVE.liveInfoOf(trip));
 export const seeLive = (conn: Journey) => (
@@ -132,6 +138,7 @@ const liveSig = () =>
         s.to.quay?.id,
         s.stops.map((c) => (c.skipped ? 1 : 0)).join(''),
         s.legs.map((l, n) => ((s.live[n]?.trip?.cancelled ?? l.cancelled) ? 1 : 0)).join(''),
+        JSON.stringify([saidOf(s), saidChange(s), saidLeaveBy(s), saidWith(s)?.freeAt]),
       ].join(),
     )
     .join(';') +
@@ -155,6 +162,9 @@ function kanteConnect(force?: boolean) {
 }
 export const rideTrip = (s: JourneyRide | null | undefined, n: number, anyState?: boolean) =>
   ((k) => (k?.trip && nowMs() - k.at <= 100000 && (anyState || isLiveTrip(k.trip)) ? k.trip : null))(s?.live[n]);
+/** The question for all of the open trip that is out: for which, and on which vehicles. `asked`: how many there have been. */
+let asking: { conn: Journey; on: JourneyRide['live'] } | null = null,
+  asked = 0;
 export async function livePoll() {
   if (
     !journey.conn ||
@@ -166,44 +176,54 @@ export async function livePoll() {
   const id = journey.req,
     now = nowMs(),
     conn = journey.conn;
+  // The engine says with it what the trip says now. An older one is asked for each train, and it is worked out here.
+  const whole = KANTE.has('refresh'),
+    on = () => conn.parts.flatMap((p) => (p.type === 'ride' ? p.live : [])),
+    were = on();
   const todo = rides()
     .flatMap((s) => s.legs.map((leg, n) => ({ s, leg, n })))
-    .filter(({ s, n }) => !s.live[n].busy && arrOf(s) > knownAt(s, n, now) - 120000);
-  if (!todo.length) return;
+    .filter(({ s, n }) => (whole || !s.live[n].busy) && legEnd(s, n) > knownAt(s, n, now) - 120000);
+  if (!todo.length || (whole && asking?.conn === conn && asking.on.every((k, n) => k === were[n]))) return;
   const before = liveSig();
   [() => seeLive(conn), seeRides].forEach((f) => f());
   polling++;
-  // (the engine says with it what the trip says now; an older one is asked for each train, and it is worked out here)
-  const all = conn.said && KANTE.has('refresh') ? KANTE.refresh([held(conn)]).catch(() => null) : null;
-  const on = () => conn.parts.flatMap((p) => (p.type === 'ride' ? p.live : [])),
-    were = on();
+  if (whole) [asking, asked] = [{ conn, on: were }, asked + 1];
+  const all = whole ? KANTE.refresh([held(conn)]).catch(() => null) : null,
+    mine = asked;
+  // (an answer for all counts as a whole: nothing asked for before it is taken any more)
+  const late = () => id !== journey.req || asked !== mine;
+  let dropped = false;
   try {
     await Promise.all(
       todo.map(async ({ s, leg, n }) => {
         const k = s.live[n],
           one = ({ tripId, serviceDate }: Trip) => tripId === leg.tripId && serviceDate === leg.serviceDate,
           trip =
-            ((k.busy = true),
+            ((k.busy = !whole),
             await (all ? all.then((r) => r?.trips.find(one)) : KANTE.trip(leg.tripId, leg.serviceDate)).then(
               (t) => (KANTE.timetableOnly?.() ? null : t),
               () => null,
             )); // (the delay known last says more than the timetable)
         k.busy = false;
-        if (id !== journey.req || s.live[n] !== k) return; // (or they are on another vehicle by now: `rideOn`)
+        if (late() || s.live[n] !== k) return; // (or they are on another vehicle by now: `rideOn`)
         if (trip) Object.assign(k, { trip, at: nowMs(), fails: 0 }), KanteJourney.applyTrip(s, n, trip);
-        else if ((await all) && !KANTE.timetableOnly?.() && k.trip && arrOf(s) < nowMs())
+        else if ((await all)?.realtime && !KANTE.timetableOnly?.() && k.trip && legEnd(s, n) < nowMs())
           k.at = nowMs(); // (there already, and the engine has nothing more of it)
         else k.fails++;
       }),
     );
   } finally {
     polling--;
+    dropped = late();
+    if (whole && asked === mine) asking = null;
   }
-  if (id !== journey.req) return;
-  const news = await all;
+  if (dropped) return;
+  const answer = await all,
+    news = KANTE.timetableOnly?.() ? null : answer; // (as above)
   // (on another vehicle by now: what it says is of the one before, and what it said before is older than these times)
   if (news)
     news.said[0]?.leave && on().every((k, n) => k === were[n]) ? hear(conn, news.said[0]) : conn.parts.forEach(unsay);
+  else if (!whole) conn.parts.forEach(unsay); // (what the plan said is older than these times)
   showLive(before);
   renderHead();
   if (journey.conn === conn) sayLiveChanges(conn);
@@ -240,7 +260,7 @@ export function liveStale(now: number): string | null {
   const at = Math.max(
     0,
     ...rides().flatMap((s) =>
-      s.live.filter((k, n) => k.trip && isLiveTrip(k.trip) && arrOf(s) > knownAt(s, n, now)).map((k) => k.at),
+      s.live.filter((k, n) => k.trip && isLiveTrip(k.trip) && legEnd(s, n) > knownAt(s, n, now)).map((k) => k.at),
     ),
   );
   return at && (offline || now - at >= 75000)
