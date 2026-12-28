@@ -128,6 +128,11 @@ final class LiveSessionTests: XCTestCase {
                     for: Self.plans.last ?? .init()
                 ).serializedData()
             case "GetTrip": try? Self.trip?.serializedData()
+            case "Refresh": Self.trip.flatMap { t in
+                    (try? Kante_V1_RefreshRequest(serializedBytes: sent)).flatMap {
+                        try? SaidStandIn.refresh($0.journeys, [t]).serializedData()
+                    }
+                }
             case "Vehicles": try? Self.vehicles?.serializedData()
             default: nil
             }
