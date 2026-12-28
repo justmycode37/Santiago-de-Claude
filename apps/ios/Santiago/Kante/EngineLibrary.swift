@@ -124,6 +124,8 @@ nonisolated enum EngineReply: Equatable {
 nonisolated enum EngineRoom {
     /// (a phone sold with 4 GB says 3.7)
     static let leastBytes: UInt64 = 3_500_000_000, plentyBytes: UInt64 = 5_300_000_000, freeBytes = 450_000_000
+    /// For the timetable (14 MB) and what is unpacked of it (100 MB), with something left.
+    static let storageBytes: Int64 = 300_000_000
 
     static func isIn(_ bytes: UInt64) -> Bool {
         bytes >= leastBytes
@@ -171,7 +173,12 @@ extension LocalEngine {
                     guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
                     return (data, http)
                 },
-                hasRoom: { EngineRoom.isFree }
+                hasRoom: { EngineRoom.isFree },
+                hasStorage: {
+                    let free = try? URL.cachesDirectory.resourceValues(forKeys: [.volumeAvailableCapacityKey])
+                        .volumeAvailableCapacity
+                    return Int64(free ?? .max) >= EngineRoom.storageBytes
+                }
             ))
         #else
             return nil

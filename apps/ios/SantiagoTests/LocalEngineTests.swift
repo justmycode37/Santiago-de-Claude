@@ -56,10 +56,11 @@ struct LocalEngineTests {
     /// The server and what was asked of it and of the library.
     private nonisolated final class World: Sendable {
         struct State {
-            var isOff = false, page = false, release = "00000000000000aa", format = 2, hasLive = true, etag = "a",
+            var isOff = false, liveFails = false, liveMs = 0, page = false, release = "00000000000000aa", format = 2,
+                hasLive = true, etag = "a",
                 t = 1000.0
             /// It keeps what it unpacks, and that is good.
-            var keeps = false, isKeptGood = true, hasRoom = true, restS = 60.0
+            var keeps = false, isKeptGood = true, hasRoom = true, hasStorage = true, isBaseGood = true, restS = 60.0
             var wants: [String] = [], replies: [String: EngineReply] = [:], bad: [String] = [], slowMs = 0,
                 profilesMs = 0
             var asked: [String] = [], loaded: [String] = [], opened = 0, givenUp = 0, rested = 0, misused = 0,
@@ -81,6 +82,7 @@ struct LocalEngineTests {
                 open: { folder, _, base in
                     let s = self.now
                     if base == nil, !s.isKeptGood { return nil }
+                    if !s.isBaseGood { throw LocalEngine.Failure("bad") }
                     if s.keeps { try Data("kept".utf8).write(to: folder.appending(path: "base.kept")) }
                     self.change { $0.opened += 1 }
                     return Core(self)
@@ -88,6 +90,7 @@ struct LocalEngineTests {
                 get: { try await self.answer($0) },
                 clock: { self.now.t },
                 hasRoom: { self.now.hasRoom },
+                hasStorage: { self.now.hasStorage },
                 restS: now.restS
             ))
         }
@@ -110,6 +113,8 @@ struct LocalEngineTests {
                     #"{"format":\#(s.format),"release":"\#(s.release)","trips":"1","feed":"20261219","more":1}"#
                 )
             case "/live/now":
+                if s.liveMs > 0 { try await Task.sleep(for: .milliseconds(s.liveMs)) }
+                if s.liveFails { return say(503) }
                 guard s.hasLive else { return say(404) }
                 if r.value(forHTTPHeaderField: "If-None-Match") == s.etag { return say(304) }
                 return say(200, "now", ["ETag": s.etag, "Date": "Mon, 28 Dec 2026 01:00:00 GMT"])
@@ -274,6 +279,93 @@ struct LocalEngineTests {
         #expect(await e.ask("Plan", Data(), alone: true) == Self.done("Plan "))
     }
 
+    @Test func oneRequestThatFailsDoesNotTakeTheDelaysAway() async {
+        let w = World(), e = await w.opened()
+        _ = await e.ask("Plan", Data(), alone: false)
+        w.change { ($0.t, $0.liveFails) = ($0.t + 40, true) }
+        for _ in 1 ... 2 {
+            #expect(await e.ask("Plan", Data(), alone: false) == Self.done("Plan  live"))
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        // (after a minute they are old)
+        w.change { $0.t += 25 }
+        #expect(await e.ask("Plan", Data(), alone: false) == .noLive)
+    }
+
+    @Test func liveDataIsAsOldAsWhenItCame() async {
+        let w = World(), e = await w.opened()
+        _ = await e.ask("Plan", Data(), alone: false)
+        // New live data comes while a long question is at work, and the next one has to wait for that.
+        w.change { ($0.wants, $0.slowMs, $0.t, $0.etag) = (["ground/1"], 150, $0.t + 30, "b") }
+        async let first = e.ask("Plan", Data(), alone: false)
+        await Self.until { w.now.loaded.filter { $0 == "/live/now" }.count == 2 }
+        try? await Task.sleep(for: .milliseconds(30))
+        w.change { $0.t += 40 }
+        _ = await first
+        await Self.until { w.now.now.map { $0 > 1_798_419_601 } == true }
+        // (the server's clock has gone on, too)
+        #expect(w.now.now == 1_798_419_640)
+        // 40 s old by now: asked for again.
+        _ = await e.ask("Plan", Data(), alone: false)
+        await Self.until { w.now.loaded.filter { $0 == "/live/now" }.count == 3 }
+        #expect(w.now.loaded.filter { $0 == "/live/now" }.count == 3)
+    }
+
+    @Test func aQuestionThatWaitedForVeryLongHasNoOldLiveData() async {
+        let w = World(), e = await w.opened()
+        _ = await e.ask("Plan", Data(), alone: false)
+        w.change { ($0.wants, $0.slowMs) = (["ground/1"], 150) }
+        async let first = e.ask("Plan", Data(), alone: false)
+        await Self.until { w.now.loaded.contains { $0.contains("ground") } }
+        async let second = e.ask("Departures", Data(), alone: false)
+        try? await Task.sleep(for: .milliseconds(30))
+        w.change { $0.t += 91 }
+        _ = await first
+        #expect(await second == .noLive)
+    }
+
+    @Test func withoutAServerLiveDataIsNotWaitedForLong() async {
+        let w = World(), e = await w.opened(), start = ContinuousClock.now
+        w.change { $0.liveMs = 5000 }
+        #expect(await e.ask("Plan", Data(), alone: true) == Self.done("Plan "))
+        #expect(ContinuousClock.now - start < .seconds(2))
+    }
+
+    @Test func aBadTimetableIsNotLoadedAgainEveryMinute() async {
+        let w = World(), e = w.engine()
+        func times() -> Int {
+            w.now.loaded.filter { $0.hasSuffix("base.bin") }.count
+        }
+        w.change { $0.isBaseGood = false }
+        await e.isInFront(true)
+        await Self.until { times() == 1 }
+        try? await Task.sleep(for: .milliseconds(30))
+        w.change { $0.t += 61 }
+        await e.again()
+        await e.again(atOnce: true)
+        await e.isInFront(true)
+        try? await Task.sleep(for: .milliseconds(30))
+        #expect(times() == 1 && !e.isReady)
+        w.change { ($0.t, $0.isBaseGood) = ($0.t + 1800, true) }
+        await e.again()
+        await Self.until { e.isReady }
+        #expect(times() == 2 && e.isReady)
+    }
+
+    @Test func notLoadedWhereThereIsNoStorageOrTheServerHasNothing() async {
+        let w = World(), e = w.engine()
+        w.change { $0.hasStorage = false }
+        await e.isInFront(true)
+        await Self.until { !w.now.loaded.isEmpty }
+        try? await Task.sleep(for: .milliseconds(30))
+        #expect(w.now.loaded == ["/client/release.json"] && !e.isReady)
+        // It comes to the front again: the server is not asked again each time.
+        await e.isInFront(false)
+        await e.isInFront(true)
+        try? await Task.sleep(for: .milliseconds(30))
+        #expect(w.now.loaded.count == 1)
+    }
+
     @Test func takesTheNewReleaseAndDropsTheOldOne() async {
         let w = World(), e = await w.opened()
         w.change { ($0.release, $0.t) = ("00000000000000bb", $0.t + 3600) }
@@ -428,7 +520,16 @@ struct LocalEngineTests {
     }
 
     @Test func theServerHelpsOutWhenItTakesLong() async throws {
-        let w = World(), sides = EngineSides(await w.opened(), clock: { w.now.t }), server = Server()
+        let w = World(), server = Server()
+        let sides = EngineSides(await w.opened(), clock: { w.now.t + ProcessInfo.processInfo.systemUptime })
+        // (waiting for other questions does not make the phone slow)
+        for n in 1 ... 3 {
+            w.change { ($0.wants, $0.slowMs) = (["ground/0\(n)"], 600) }
+            async let long = sides.local.ask("Plan", Data(), alone: false)
+            await Self.until { w.now.loaded.contains { $0.contains("ground/0\(n)") } }
+            #expect(Self.text(try await Self.answer(sides, "Reverse", Data(), isServers: false, server)) == "server")
+            _ = await long
+        }
         for n in 1 ... 3 {
             w.change { ($0.wants, $0.slowMs) = (["ground/\(n)"], 900) }
             #expect(Self.text(try await Self.answer(sides, "Reverse", Data(), isServers: false, server)) == "server")
@@ -503,6 +604,21 @@ struct LocalEngineTests {
         sides.wake()
         #expect(Self.text(try await Self.answer(sides, "Search", Data(), isServers: true, server)) == "server")
         #expect(!sides.isAlone)
+        // Where only live data counts, the server is asked all the same.
+        server.isOff.withLock { $0 = true }
+        #expect(Self.text(try await Self.answer(sides, "Plan", Data(), isServers: false, server)) == "Plan  live")
+        w.change { ($0.isOff, $0.t) = (true, $0.t + 100) }
+        #expect(Self.text(try await Self.answer(sides, "Plan", Data(), isServers: false, server)) == "Plan ")
+        server.isOff.withLock { $0 = false }
+        let live = try await sides.answer(
+            "GetTrip",
+            Data(),
+            isServers: false,
+            isLiveOnly: true,
+            read: { $0 },
+            there: server.answer
+        )
+        #expect(Self.text(live.0) == "server" && !live.isTimetable)
         // Nobody can: what the server's silence was is told.
         w.change { $0.replies = ["Plan": .wants(["server"])] }
         server.isOff.withLock { $0 = true }

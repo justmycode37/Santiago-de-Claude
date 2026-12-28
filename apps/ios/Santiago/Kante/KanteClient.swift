@@ -203,7 +203,7 @@ nonisolated final class KanteClient: @unchecked Sendable {
     }
     /// `trip` for a ride whose times are known already: the timetable alone is no answer, the delay known last says more.
     func liveTrip(_ r: Kante_V1_TripRequest) async throws -> Kante_V1_Trip {
-        let (t, isTimetable): (Kante_V1_Trip, Bool) = try await said("GetTrip", r, 8)
+        let (t, isTimetable): (Kante_V1_Trip, Bool) = try await said("GetTrip", r, 8, isLiveOnly: true)
         guard !isTimetable else { throw KanteError(reason: .down, message: "Only the timetable is there") }
         return EngineLevels.put(right: t) { EngineLevels.put(&$0) }
     }
@@ -337,7 +337,8 @@ nonisolated final class KanteClient: @unchecked Sendable {
     @concurrent private func said<Req: SwiftProtobuf.Message, Res: SwiftProtobuf.Message>(
         _ method: String,
         _ message: Req,
-        _ timeout: TimeInterval
+        _ timeout: TimeInterval,
+        isLiveOnly: Bool = false
     ) async throws -> (Res, isTimetable: Bool) {
         let payload: Data = try EngineTime.at(AppClock.shared.simS, message).serializedData()
         guard let sides, baseURL != nil else { return (try await asked(method, payload, timeout), false) }
@@ -347,6 +348,7 @@ nonisolated final class KanteClient: @unchecked Sendable {
             payload,
             isServers: method == "Search" || vias > 0,
             vias: vias,
+            isLiveOnly: isLiveOnly,
             read: { try Res(serializedBytes: $0) }
         ) { try await self.asked(method, payload, timeout) }
     }
