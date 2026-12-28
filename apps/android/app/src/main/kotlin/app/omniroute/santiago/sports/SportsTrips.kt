@@ -262,6 +262,8 @@ data class SportsTripRequest(
      * (the sheet picks the area).
      */
     val role: TripRole = TripRole.JOURNEY,
+    /** An alternative can name a resort inferred from a private trip. */
+    val publicTrip: Boolean = false,
 ) {
     companion object {
         private val ids = java.util.concurrent.atomic.AtomicLong(System.currentTimeMillis())

@@ -6,7 +6,6 @@ import app.omniroute.santiago.journeys.departure
 import app.omniroute.santiago.journeys.leftOut
 import app.omniroute.santiago.journeys.mergeJourneyPage
 import app.omniroute.santiago.journeys.missed
-import app.omniroute.santiago.journeys.planJourneys
 import app.omniroute.santiago.journeys.shownArr
 import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.kante.KanteClient
@@ -48,6 +47,7 @@ class SkiDayJourney(
     val request: PlanRequest,
     val result: PlanResponse,
     val journey: Journey,
+    val publicTrip: Boolean,
 )
 
 class SkiDayHost(
@@ -65,7 +65,12 @@ internal data class SkiDayDraft(
     val soonest: Boolean = false,
     val selected: Int? = null,
     val checkLifts: Boolean = false,
-)
+    // An inherited origin may be a saved place, even when it has a station id.
+    val publicTrip: Boolean = false,
+) {
+    fun startAtStation(stop: Place, privateArea: Boolean) =
+        copy(from = stop, publicTrip = !privateArea && stop.id.startsWith("st:"), selected = null)
+}
 
 internal fun skiNow(): ZonedDateTime = Instant.ofEpochMilli(EngineClock.nowMs()).atZone(ZURICH)
 
@@ -120,7 +125,13 @@ internal suspend fun measureValleys(context: Context, area: Area): SkiValleys? =
     SkiValleys(lifts, JSONArray(reach.map { JSONObject().put("lift", it.lift).put("km", it.km).put("down", it.down) }))
 }
 
-internal class DayPlan(val from: Place, val to: Place, val request: PlanRequest, val result: PlanResponse) {
+internal class DayPlan(
+    val from: Place,
+    val to: Place,
+    val request: PlanRequest,
+    val result: PlanResponse,
+    val publicTrip: Boolean,
+) {
     val trips = result.journeysList.filter { j ->
         j.legsList.any { it.hasRide() } && !j.cancelled && !j.missed && j.leftOut == null
     }
@@ -130,7 +141,7 @@ internal class DayPlan(val from: Place, val to: Place, val request: PlanRequest,
             .put("ride", j.legsList.first { it.hasRide() }.ride.from.departure ?: j.dep)
     })
 
-    fun open(j: Journey) = SkiDayJourney(from, to, request, result, j)
+    fun open(j: Journey) = SkiDayJourney(from, to, request, result, j, publicTrip)
 }
 
 private fun SkiDayHost.request(from: Place, to: Place, time: Int, arrive: Boolean) =
@@ -148,7 +159,7 @@ internal fun LocalDate.atHour(hour: Int) = atTime(hour, 0).atZone(ZURICH).toEpoc
 
 /** Each valley gets one normal journey query. The home query is separate, only for the selected valley. */
 internal suspend fun compareValleys(
-    context: Context,
+    context: Context?,
     host: SkiDayHost,
     area: Area,
     valleys: SkiValleys,
@@ -173,8 +184,8 @@ internal suspend fun compareValleys(
                     lift.name.ifBlank { SportsText.liftKind(lift.kind) })
                 val request = host.request(from, to, if (draft.soonest) now else deadline, !draft.soonest)
                 try {
-                    val result = host.client.planJourneys(request, host.lessOutside, context = context)
-                    id to DayPlan(from, to, request, result)
+                    val result = host.client.sportsPlan(request, draft.publicTrip, host.lessOutside, context = context)
+                    id to DayPlan(from, to, request, result, draft.publicTrip)
                 } catch (_: IOException) {
                     ensureActive()
                     null
@@ -232,23 +243,26 @@ internal fun DayComparison.rank(open: List<Boolean?>): List<DayChoice> {
 
 internal class SkiHome(val last: SkiDayJourney?, val walk: Boolean)
 
-internal suspend fun skiHome(context: Context, host: SkiDayHost, day: LocalDate, choice: DayChoice): SkiHome {
+internal suspend fun skiHome(context: Context?, host: SkiDayHost, day: LocalDate, choice: DayChoice): SkiHome {
     val from = choice.trip.to
     val to = choice.trip.from
     val next = day.plusDays(1)
     val request = host.request(from, to, next.atHour(5), true)
-    var result = host.client.planJourneys(request, host.lessOutside, context = context)
+    val publicTrip = choice.trip.publicTrip
+    suspend fun load(prior: PlanResponse?) = host.client.sportsPlan(
+        if (prior == null) request else request.toBuilder().setPage(prior.earlier).build(),
+        publicTrip, host.lessOutside, prior?.choice, context,
+    )
+    var result = load(null)
     val query = JSONObject().put("from", day.atHour(4)).put("until", next.atHour(4)).put("after", choice.arrive)
     var page = 0
     while (true) {
-        val plan = DayPlan(from, to, request, result)
+        val plan = DayPlan(from, to, request, result, publicTrip)
         val answer = ask("home", query.put("trips", plan.times())) as JSONObject
         if (!answer.isNull("index")) return SkiHome(plan.open(plan.trips[answer.getInt("index")]), false)
         if (!answer.getBoolean("earlier") || page == 3 || result.earlier.isEmpty() || result.journeysCount == 0)
             return SkiHome(null, plan.walk != null)
-        val earlier = host.client.planJourneys(request.toBuilder().setPage(result.earlier).build(),
-            host.lessOutside, shown = result.choice, context = context)
-        result = mergeJourneyPage(result, earlier, true)
+        result = mergeJourneyPage(result, load(result), true)
         page++
     }
 }
