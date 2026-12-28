@@ -10,6 +10,11 @@ struct LineLook {
     var dash: Float = 0, period: Float = 0
     /// Round ends, 1 or 0.
     var round: Float = 0
+    /// Metres along it the traveller has come, over how many behind them it turns from `pale` into its full colour, and how strong it is where they have been.
+    var passed = -Float.greatestFiniteMagnitude, soft: Float = 1, pale: Float = 1
+    var pad: Float = 0
+    /// What a pale line is mixed with instead of being seen through: the map's own ground, or nothing (alpha 0).
+    var paper = SIMD4<Float>()
 }
 
 enum LineShader {
@@ -20,32 +25,38 @@ enum LineShader {
         var along: Float
         /// How much nearer to the eye than it is it counts as being, metres (`WorldContext.before`).
         var before: Float
-        /// Which look; `starts` and `under` are bits of it.
+        /// How much it is in a tunnel, 0…1.
+        var deep: Float
+        /// Which look; `starts` is a bit of it.
         var look: UInt32
-        static let starts: UInt32 = 1 << 31, under: UInt32 = 1 << 30
+        static let starts: UInt32 = 1 << 31
     }
 
     /// How strongly what is hidden is seen, and what is in a tunnel, where all of it is hidden.
     static let hidden: Float = 0.36, under: Float = 0.6
     /// With Increase Contrast.
     static let strong = SIMD2<Float>(0.6, 0.8)
+    /// In a tunnel a line is a tube: its middle is so much fainter than its two sides, over this share of its width. One of dots stays as it is.
+    static let hollow: Float = 0.78, core: Float = 0.5
 
     static let source = """
-    struct Corner { packed_float3 at; float along, before; uint look; };
-    struct Look { float4 colour; float width, dash, period, round; };
+    struct Corner { packed_float3 at; float along, before, deep; uint look; };
+    struct Look { float4 colour; float width, dash, period, round, passed, soft, pale, pad; float4 paper; };
     struct Out {
         float4 at [[position]];
         float across [[center_no_perspective]];
         /// Pixels from the corner it begins at.
         float from [[center_no_perspective]];
         float along;
+        /// How much it is in a tunnel.
+        float deep;
         /// Pixels between its corners, and one metre along it; half its width.
         float len [[flat]], metre [[flat]], half_ [[flat]];
         uint look [[flat]];
-        /// Whether the line ends at its corners; whether it is in a tunnel.
-        uchar ends [[flat]], under [[flat]];
+        /// Whether the line ends at its corners.
+        uchar ends [[flat]];
     };
-    constant uint kStarts = 1u << 31, kUnder = 1u << 30, kLook = kUnder - 1;
+    constant uint kStarts = 1u << 31, kLook = kStarts - 1;
 
     /// One piece between two corners, facing the eye: as wide as on the flat map in the middle, narrower far away but never less than about half.
     vertex Out lineVertex(uint v [[vertex_id]], uint i [[instance_id]], constant World& w [[buffer(0)]], constant Place& t [[buffer(2)]],
@@ -97,9 +108,9 @@ enum LineShader {
         o.along = (atB ? sb : sa) + dot(offset, dir) / max(o.metre, 1e-4);
         o.half_ = wide / 2;
         o.look = a.look & kLook;
-        o.under = (a.look & kUnder) && (b.look & kUnder) ? 1 : 0;
+        o.deep = (atB ? b : a).deep;
         // It lies on the land, whose mesh is a little off, far away more: tested that much nearer to the eye than it is. In a tunnel it is under it.
-        float nearer = o.under ? 0 : min(c.w * 0.5, (atB ? b : a).before + 0.5 + c.w * 0.01) * orderOf(w);
+        float nearer = (1 - o.deep) * min(c.w * 0.5, (atB ? b : a).before + 0.5 + c.w * 0.01) * orderOf(w);
         // On a map that is nearly flat that is less than the ground is nearer to the eye at the line's lower edge than in its middle, and further away at its upper one: there each edge has the
         // depth level ground has at its own place on the screen.
         float2 aside = offset / half_;
@@ -119,10 +130,14 @@ enum LineShader {
             beyond = max(beyond, abs(off) * in.metre - l.dash / l.period * wide * in.metre / 2);
         }
         d = l.round > 0 ? length(float2(d, max(beyond, 0.0))) : max(d, beyond + in.half_);
-        float a = l.colour.a * saturate(in.half_ + 0.5 - d);
+        // (what lies behind the traveller is pale, and turns softly into what is ahead)
+        float ahead = mix(l.pale, 1.0, smoothstep(l.passed - l.soft, l.passed, in.along)), own = l.colour.a * ahead, ink = ahead;
+        if (l.period == 0) ink *= 1 - in.deep * \(hollow) * saturate(in.half_ - 2) * saturate(in.half_ * \(core) + 0.5 - abs(in.across));
         // (what is faint already does not vanish behind a house; nor is it ever stronger there)
-        if (shares.x > 0) a *= min(1.0, (in.under ? shares.y : shares.x) / sqrt(max(l.colour.a, 0.05)));
-        return float4(l.colour.rgb * a, a);
+        if (shares.x > 0) ink *= min(1.0, mix(shares.x, shares.y, in.deep) / sqrt(max(own, 0.05)));
+        // (pale as on paper: the rails under it do not show through as a second line; behind a house one sees the house)
+        float paper = shares.x > 0 && shares.x < 1 ? 0.0 : l.paper.a, a = l.colour.a * saturate(in.half_ + 0.5 - d) * mix(ink, 1.0, paper);
+        return float4(mix(l.colour.rgb, mix(l.paper.rgb, l.colour.rgb, ink), paper) * a, a);
     }
     """
 }

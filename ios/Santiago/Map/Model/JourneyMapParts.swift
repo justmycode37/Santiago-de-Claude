@@ -33,6 +33,17 @@ nonisolated struct JourneyMapParts: Sendable {
         var mode: LineMode?
         /// It hangs on a cableway's rope.
         var isOnRope = false
+        /// What drives there, for the heights of its way; nil: it lies on the land, on water or on a rope.
+        var ride: Kante_V1_Mode? {
+            guard kind == .ride, !isOnRope else { return nil }
+            return switch mode {
+            case .train: .rail
+            case .tram: .tram
+            case .bus: .bus
+            case .cable: .funicular
+            case .boat, nil: nil
+            }
+        }
         var way: WorldWay {
             if isOnRope { return .rope }
             return switch mode {
@@ -40,13 +51,6 @@ nonisolated struct JourneyMapParts: Sendable {
             case .bus: .road
             case .boat, nil: .path
             }
-        }
-
-        /// The way ahead and the way behind you are one line in two strengths.
-        struct Piece: Equatable, Sendable { var id: String, trim: ClosedRange<Double>?, isDone: Bool }
-        var pieces: [Piece] {
-            (passed > 0 ? [Piece(id: "done", trim: passed < 1 ? 0...passed : nil, isDone: true)] : [])
-                + (passed < 1 ? [Piece(id: "", trim: passed > 0 ? passed...1 : nil, isDone: false)] : [])
         }
 
         static func == (a: Line, b: Line) -> Bool {
@@ -98,8 +102,6 @@ nonisolated struct JourneyMapParts: Sendable {
     var stops: [Stop] = []
     var signs: [Sign] = []
     var levels: [Level] = []
-    /// Where a walk goes below ground or comes up.
-    var portals: [(step: Int, coordinate: CLLocationCoordinate2D)] = []
     /// The door the last walk ends at.
     var door: CLLocationCoordinate2D?
     /// Where the journey starts, when it starts on foot, and where it ends.
@@ -295,7 +297,6 @@ nonisolated struct JourneyMapParts: Sendable {
                 let under = min(level(j), level(j + 1)) < 0 || roofs[j] == .underpass, covered = roofs[j] != nil && !under
                 if j > a, under != wasUnder || covered != wasCovered {
                     close(j, &self)
-                    if under != wasUnder { portals.append((i, path[j])) }
                     k = j
                 }
                 (wasUnder, wasCovered) = (under, covered)
@@ -433,9 +434,11 @@ nonisolated struct JourneyMapParts: Sendable {
     }
 
     /// How strongly a part is drawn: what is behind the traveller faint, and the other steps than the one looked at fainter.
-    static func strength(done: Bool, step: Int, focus: Int?, dim: Double = 0.4, on: Double = 1) -> Double {
-        (done ? 0.27 : 1) * (focus == nil || focus == step ? on : dim)
+    static func strength(done: Bool = false, step: Int, focus: Int?, dim: Double = 0.4, on: Double = 1) -> Double {
+        (done ? pale : 1) * (focus == nil || focus == step ? on : dim)
     }
+
+    static let pale = 0.27
 
     /// An arrow along a walk.
     struct Arrow {
