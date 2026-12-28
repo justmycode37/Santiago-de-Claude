@@ -28,26 +28,32 @@ final class WhereYouAre: MapLayer {
 
     private func draw(on surface: MapSurface) {
         guard let map else { return }
-        guard map.showsUser, let here = map.here else { surface.setMarkers([]); surface.setShapes([]); return }
+        guard map.showsUser, var here = map.here else { surface.setMarkers([]); surface.setShapes([]); return }
+        // (in a vehicle the dot goes with it, frame by frame: `MapHost.carry`)
+        let carried = map.carried == nil ? nil : surface.host.carried
+        if let carried { here = (carried.at, nil) }
         var dot = MapMarker(id: "you", coordinate: here.at, icon: .you)
         dot.band = .user
         dot.order = 1
         dot.spoken = String(localized: "My location")
+        dot.height = carried?.sea
         // (on a tilted map it stands on this: on the bridge, the platform or the street)
         var foot = MapMarker(id: "foot", coordinate: here.at, icon: .youFoot)
         foot.band = .user
         foot.rotation = 0
         (foot.liesFlat, foot.isFoot) = (true, true)
+        foot.height = carried?.sea
         var list = [foot, dot]
         if let facing = map.facing {
             var cone = MapMarker(id: "cone", coordinate: here.at, icon: .youFace)
             cone.band = .user
             cone.rotation = facing
+            cone.height = carried?.sea
             cone.order = 0.5
             cone.liesFlat = true
             list.append(cone)
         }
-        surface.setMarkers(list, moving: Self.seconds(from: last, to: here.at))
+        surface.setMarkers(list, moving: carried == nil ? Self.seconds(from: last, to: here.at) : 0)
         last = here.at
         guard let r = here.accuracy, r > 15 else { surface.setShapes([]); return } // (nearer it would hide behind the dot)
         surface.setShapes([MapShape(id: "accuracy", geometry: .circle(here.at, radius: r), fill: Self.haze, band: .user)])

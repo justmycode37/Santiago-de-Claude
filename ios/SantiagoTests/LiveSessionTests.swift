@@ -60,6 +60,7 @@ final class LiveSessionTests: XCTestCase {
         nonisolated(unsafe) static var journey = Kante_V1_Journey() // (set before anything is asked)
         nonisolated(unsafe) static var trip: Kante_V1_Trip? // (nil: no internet for that either)
         nonisolated(unsafe) static var vehicles: Kante_V1_VehiclesResponse?
+        nonisolated(unsafe) static var boxes: [LiveBox] = [] // (where they were asked for)
         nonisolated(unsafe) static var vehiclesFailed = 0 // (so many questions for them)
         nonisolated(unsafe) static var plans: [Kante_V1_PlanRequest] = [] // (what it was asked for)
         nonisolated(unsafe) static var hasNoPlan = false
@@ -79,6 +80,7 @@ final class LiveSessionTests: XCTestCase {
         }
         override func startLoading() {
             if request.url?.lastPathComponent == "Plan", let r = try? Kante_V1_PlanRequest(serializedBytes: sent) { Self.plans.append(r) }
+            if request.url?.lastPathComponent == "Vehicles", let b = (try? Kante_V1_VehiclesRequest(serializedBytes: sent))?.bbox { Self.boxes.append(LiveBox(south: b.southWest.coordinate.latitude, west: b.southWest.coordinate.longitude, north: b.northEast.coordinate.latitude, east: b.northEast.coordinate.longitude)) }
             let answer: Data? = switch request.url?.lastPathComponent {
             case "Plan" where Self.hasNoPlan: nil
             case "Plan": try? Kante_V1_PlanResponse.with { $0.journeys = Self.knowsNoWay ? [] : [Self.journey] }.serializedData()
@@ -2260,6 +2262,55 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertEqual(vehicles.lineVehicles.map(\.tripID), [])
         await until("it is heard of again") { vehicles.lineVehicles.map(\.tripID) == ["later"] }
         vehicles.show(line: nil)
+    }
+
+    /// The train they are in is 2 km further on by the engine's times, and so not in what the map shows: it is asked for all the same, and stays on the map where an answer has left it out.
+    func testTheTrainTheyAreInIsAskedForBeyondTheView() async throws {
+        let t = Date().timeIntervalSince1970, path = Polyline.encode([Town.at(0, 0), Town.at(9000, 0)], precision: Polyline.hopPrecision)
+        let train = Kante_V1_Vehicle.with {
+            ($0.tripID, $0.serviceDate, $0.line, $0.from, $0.to) = ("train", "2026-12-08", Fx.line("6", category: "S", mode: .rail), Kante_V1_Coord(Town.at(0, 0)), Kante_V1_Coord(Town.at(9000, 0)))
+            ($0.dep, $0.arr, $0.nextSeq, $0.way.path) = (UInt32(t - 240), UInt32(t + 210), 2, path)
+        }
+        defer { (Wire.vehicles, Wire.boxes) = (nil, []) }
+        (Wire.vehicles, Wire.boxes) = (.with { $0.vehicles = [train] }, [])
+        wire()
+        app.settings.settings.liveVehicles = true
+        app.map.hasDrawn = true
+        let vehicles = LiveVehiclesStore(app: app, kante: wired, ways: TrackWays { nil })
+        app.location.listen("own") { _ in } // (the simulator is somewhere, too)
+        defer { vehicles.stop() }
+        func look(at c: CLLocationCoordinate2D) {
+            app.map.settled(MapViewport(center: c, region: .init(center: c, latitudinalMeters: 900, longitudinalMeters: 900), bounds: GeoBox(west: c.longitude - 0.006, south: c.latitude - 0.004, east: c.longitude + 0.006, north: c.latitude + 0.004),
+                                        zoom: 16, heading: 0, pitch: 0, distance: 1500, size: CGSize(width: 393, height: 852)))
+            vehicles.update()
+        }
+        /// 40 s behind the engine, at 20 m/s.
+        func goes(_ seconds: ClosedRange<Double>) {
+            for s in stride(from: seconds.lowerBound, through: seconds.upperBound, by: 1) {
+                vehicles.own.take(CLLocation(coordinate: Town.at(20 * (200 + s), 0), altitude: 500, horizontalAccuracy: 5, verticalAccuracy: 5, course: 90, courseAccuracy: 5, speed: 20, speedAccuracy: 0.5, timestamp: Date(timeIntervalSince1970: t + s)))
+            }
+        }
+        goes(-60 ... -50)
+        look(at: Town.at(20 * 200, 0))
+        await until("the train is there") { vehicles.vehicles.map(\.id) == ["train|2026-12-08"] }
+        let asked = try XCTUnwrap(Wire.boxes.last)
+        XCTAssertTrue(asked.contains(point: Town.at(20 * 200 + 3000, 0)) && asked.contains(point: Town.at(20 * 200 - 3000, 0)), "beyond the view")
+        XCTAssertLessThan(asked.diagonalKm, 15)
+        goes(-49 ... 0)
+        XCTAssertEqual(vehicles.own.id, "train|2026-12-08")
+        let seat = try XCTUnwrap(vehicles.carried(), "the camera of a trip goes with it")
+        XCTAssertLessThan(LiveGeo.distM(seat, Town.at(20 * 200, 0)), 100, "where the phone is, not 800 m ahead by the times")
+        // It is not in the answers any more.
+        Wire.vehicles = .with { $0.vehicles = [] }
+        for k in 1...4 {
+            let n = Wire.boxes.count
+            look(at: Town.at(4000, 9000 * Double(k)))
+            await until("asked again") { Wire.boxes.count > n }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        XCTAssertNil(vehicles.vehicle("train|2026-12-08"))
+        XCTAssertEqual(vehicles.vehicles.map(\.id), ["train|2026-12-08"], "it stays")
+        XCTAssertEqual(vehicles.own.id, "train|2026-12-08")
     }
 
     /// A train waits for the way over the points to its platform, a bus for nothing; and what was still being laid when another view or none is looked at is dropped.

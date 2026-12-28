@@ -257,6 +257,13 @@ final class MapModel {
     @ObservationIgnored private var outsideFix: Footing.Fix?
     @ObservationIgnored private var isInside = false
 
+    /// The vehicle the traveller is in, and how many metres ahead of its middle: the dot is at that place in it, on its track and as high, wherever the fixes are.
+    struct Carried: Equatable { var vehicle: String, metres: Double }
+    var carried: Carried? { didSet { if carried == nil, oldValue != nil { host?.carry(nil) } } }
+    /// Where that is some seconds from now.
+    @ObservationIgnored var carriedPlace: (_ ahead: Double) -> CLLocationCoordinate2D? = { _ in nil }
+    /// The place is forgotten: then nobody is in a vehicle either.
+    @ObservationIgnored var forgotten: () -> Void = {}
     /// The last one, for a map that is made after it (`DotStand`).
     @ObservationIgnored private(set) var fix: Footing.Fix?
 
@@ -511,6 +518,7 @@ final class MapModel {
         keeper.forgetPlace()
         if follow != .none { follow = .none }
         (here, outside, facing, fix, outsideFix, isInside) = (nil, nil, nil, nil, nil, false)
+        forgotten()
         savedAt = .distantPast
         defaults.removeObject(forKey: Self.placeKey)
         start = Self.bern

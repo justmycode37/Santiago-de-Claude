@@ -22,7 +22,7 @@ final class FollowCamera {
     @ObservationIgnored var place: () -> Here? = { nil }
     @ObservationIgnored var course: () -> LiveCourse? = { nil }
     /// Where the vehicle that carries them is drawn in the frame to come, for as long as the phone's position puts it there; nil: no such one, and the camera
-    /// goes with their fixes. The one place that says what is followed is `steer`. (Nobody says so yet: for whoever draws their train, and it changes nothing until then.)
+    /// goes with their fixes. The one place that says what is followed is `steer`.
     @ObservationIgnored var vehicle: () -> CLLocationCoordinate2D? = { nil }
     /// It may draw but in the background. (On its way back from there the map counts as seen a moment before. Under a question of the system, as the first
     /// Start brings them, the app is not active, but the map is seen beside it and goes to them.)
@@ -124,8 +124,16 @@ final class FollowCamera {
         g.lie(zoom: near, pitch: tilt, at: CACurrentMediaTime(), atOnce: true)
         glide = g
     }
+    #if DEBUG
+    /// For the scenes: as if fingers had left the map so near.
+    func pretendPinch(to zoom: Double) { chose(zoom, tilt, byHand: true) }
+    #endif
     private var near: Double { min(MapZoom.max, max(MapZoom.min, usual + zoomBias)) }
     private var tilt: Double { isFlat ? 0 : app.map.levels.level != nil ? FollowCam.levelPitch : FollowCam.pitch }
+
+    /// Where the vehicle that carries them stands, and since when: at a stop the camera rests with it, and looks four times a second whether it goes on.
+    @ObservationIgnored private var stood: (at: CLLocationCoordinate2D, since: Double)?
+    private static let creeps = 0.1, standsS = 1.0
 
     /// What the camera shows in this frame, and what it follows.
     private func steer() -> MapSteer? {
@@ -135,7 +143,8 @@ final class FollowCamera {
         guard !wasUnseen else { return nil }
         let carried = vehicle()
         let now = CACurrentMediaTime()
-        return MapSteer(shot: glide!.shot(at: now, with: carried), mode: seen?.mode, isVehicle: carried != nil, isStill: carried == nil && glide!.isStill(at: now))
+        if let carried, stood.map({ LiveGeo.distM($0.at, carried) < Self.creeps }) != true { stood = (carried, now) }
+        return MapSteer(shot: glide!.shot(at: now, with: carried), mode: seen?.mode, isVehicle: carried != nil, isStill: glide!.isStill(at: now) && (carried == nil || now - stood!.since > Self.standsS))
     }
 
     private func step() {

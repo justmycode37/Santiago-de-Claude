@@ -45,6 +45,14 @@ nonisolated final class VehicleLayout {
             guard let cars, !cars.isEmpty, case let (a, b) = (cars[(cars.count - 1) / 2].0, cars[cars.count / 2].1) else { return shown.coordinate }
             return CLLocationCoordinate2D(latitude: (a.latitude + b.latitude) / 2, longitude: (a.longitude + b.longitude) / 2)
         }
+        /// The place in it that is so many metres ahead of its middle, and how many metres along the ways it lies on that is; nil: it is a dot.
+        func place(ahead metres: Double) -> (at: CLLocationCoordinate2D, along: Double)? {
+            guard let cars, let rear = along.first?.0, let front = along.last?.1, case let m = min(front - 0.5, max(rear + 0.5, (rear + front) / 2 + metres)) else { return nil }
+            // (between two coaches it is in the nearer one)
+            let k = along.indices.min { max(along[$0].0 - m, m - along[$0].1) < max(along[$1].0 - m, m - along[$1].1) } ?? 0, (a, b) = along[k], u = min(1, max(0, (m - a) / max(0.1, b - a)))
+            let (p, q) = cars[k]
+            return (CLLocationCoordinate2D(latitude: p.latitude + (q.latitude - p.latitude) * u, longitude: p.longitude + (q.longitude - p.longitude) * u), m)
+        }
         /// Which parts are in a tunnel.
         var tunnel: [Bool] = []
         /// Metres a second.
@@ -58,6 +66,8 @@ nonisolated final class VehicleLayout {
     typealias Decks = (RideWay, Double) -> RideHeights?
 
     let bodies: VehicleBodies
+    /// The one the phone is in (`OwnVehicle`), and where that is shown next: where the phone says, not its times. It makes way for none: the others wait for it and step aside.
+    var own: (id: String, show: (_ was: VehicleMotion.Shown?, _ tNow: Double) -> VehicleMotion.Shown?)?
     /// nil until they are read.
     var tunnels: RailTunnels? { didSet { shared = [:] } }
     /// Where a way has a tunnel and a track in the open over it, as far as somebody has been there.
@@ -157,14 +167,18 @@ nonisolated final class VehicleLayout {
             let s = shown[v.id]
             if s != nil, v.id == led { continue }
             if let s, let near, (i + frame) % 8 != 0, !near(s.coordinate) { continue }
-            shown[v.id] = VehicleMotion.show(s, answer: v.hop, at: tNow, dt: clock - (stepped[v.id] ?? clock), paths: bodies.paths)
+            shown[v.id] = show(v, at: tNow, clock)
             stepped[v.id] = clock
         }
+    }
+    private func show(_ v: MapVehicle, at tNow: Double, _ clock: Double) -> VehicleMotion.Shown {
+        if let own, own.id == v.id, let s = own.show(shown[v.id], tNow) { return s }
+        return VehicleMotion.show(shown[v.id], answer: v.hop, at: tNow, dt: clock - (stepped[v.id] ?? clock), paths: bodies.paths)
     }
 
     /// Moves one on by itself, for the camera that goes along with it: in the frame that is about to be drawn it is where the camera is.
     func step(one v: MapVehicle, at tNow: Double, clock: Double) {
-        shown[v.id] = VehicleMotion.show(shown[v.id], answer: v.hop, at: tNow, dt: clock - (stepped[v.id] ?? clock), paths: bodies.paths)
+        shown[v.id] = show(v, at: tNow, clock)
         stepped[v.id] = clock
     }
 
@@ -174,17 +188,23 @@ nonisolated final class VehicleLayout {
         return isUnder(tunnels, m.at, m.toward, m.ride, m.metres, v.hop.mode)
     }
 
+    /// It fades out where it was thought to be, and will be elsewhere: who is in it is there already.
+    func isGoing(_ id: String) -> Bool { shown[id]?.change.map { $0 < VehicleMotion.changeS / 2 } == true }
+
     /// The middle of a vehicle as it is drawn: before the platform's or the track's end, or behind the one ahead, not where its times alone would have it. Of a mark that is where they have it.
-    func middle(of v: MapVehicle) -> CLLocationCoordinate2D? {
+    /// - Parameter ahead: the place in it that is so many metres further to the front
+    func middle(of v: MapVehicle, ahead metres: Double = 0) -> CLLocationCoordinate2D? {
         guard let s = shown[v.id] else { return nil }
         var at = s.coordinate
         if drawsBodies {
             // (one that is not laid yet, as after a while in the background, will be there in the frame to come)
             let h = held[v.id]
-            if let m = bodies.middle(s.hop, share: s.f, length: h?.len ?? v.make.length, before: s.before, back: h?.back ?? 0) {
+            if let m = bodies.middle(s.hop, share: s.f, length: h?.len ?? v.make.length, before: s.before, back: (h?.back ?? 0) - metres) {
                 at = Self.aside(m.at, toward: m.toward, (h?.aside ?? 0) + (h?.pull(m.metres, on: m.ride, time(v.id)) ?? 0))
                 if let h, let r = h.rope(m.metres, on: m.ride) { at = Self.between(at, r.place, h.share) }
             }
+        } else if metres != 0, let m = bodies.middle(s.hop, share: s.f, length: v.make.length, before: s.before, back: -metres) {
+            at = m.at
         }
         guard s.change != nil, case let v = LiveGeo.xy(s.eye, from: s.coordinate) else { return at }
         return LiveGeo.offset(at, east: v.x, north: v.y)
@@ -220,7 +240,7 @@ nonisolated final class VehicleLayout {
             var P = item
             let id = P.v.id
             var back = fresh[id] ?? 0, u = P.s.speed
-            if let h = was[id] {
+            if id == own?.id { back = 0 } else if let h = was[id] {
                 let (r, ahead) = waits[id].map { ($0.room, $0.speed) } ?? (.infinity, 0)
                 let gone = max(0, u * dt + h.inset - P.inset), v = dt > 0 ? gone / dt : u
                 // (one that waits for none and lies where its times have it goes along with them, also as they make good what it was behind: that is quicker than one sets off that was held up)
@@ -442,6 +462,7 @@ nonisolated final class VehicleLayout {
         }
         var pairs: [(rear: String, front: String, gap: Double)] = [], kept: [String: String] = [:]
         func wait(_ r: Item, for f: Item, _ gap: Double, _ turn: Double) {
+            if r.v.id == own?.id { return }
             pairs.append((r.v.id, f.v.id, gap))
             let w = Wait(room: gap - Self.roomM, speed: turn > 0.5 ? held[f.v.id]?.speed ?? f.s.speed : 0, front: f.v.id)
             if w.room < waits[r.v.id]?.room ?? .infinity { waits[r.v.id] = w }
@@ -449,7 +470,7 @@ nonisolated final class VehicleLayout {
         /// What of a long train lies in another is not shown: how many coaches it has is not known anyway.
         func shorten(_ A: Item, _ a: VehicleTrack.Contact?, _ B: Item?, _ b: VehicleTrack.Contact?, by: String) {
             var best: (id: String, cut: Cut, share: Double)?
-            for case let (P?, c?) in [(Optional(A), a), (B, b)] where P.v.hop.mode == .rail && held[P.v.id] != nil && c.from < P.len - 1 {
+            for case let (P?, c?) in [(Optional(A), a), (B, b)] where P.v.id != own?.id && P.v.hop.mode == .rail && held[P.v.id] != nil && c.from < P.len - 1 {
                 let front = P.len - c.from, rear = min(c.to, P.len), least = min(front, rear), share = least / P.len
                 if share < best?.share ?? .infinity { best = (P.v.id, front <= rear ? Cut(rear: 0, front: front, at: metAt) : Cut(rear: rear, front: 0, at: metAt), share) }
             }
@@ -485,6 +506,8 @@ nonisolated final class VehicleLayout {
                 if m.ahead, let p = m.a, let q = m.b, let x, let y {
                     if p.to < tracks[i].track.reach - 1, q.to < tracks[j].track.reach - 1 { front = order[key] ?? (x / max(A.s.speed, 1) <= y / max(B.s.speed, 1) ? a : b) }
                 } else if let x, y == nil, x > 0 { front = b } else if let y, x == nil, y > 0 { front = a }
+                // (the one the phone is in never waits)
+                if front != nil, a == own?.id || b == own?.id { front = own!.id }
                 if let front {
                     kept[key] = front
                     if front == b, let x { wait(A, for: B, x, c.turn) } else if front == a, let y { wait(B, for: A, y, c.turn) }
@@ -493,8 +516,10 @@ nonisolated final class VehicleLayout {
             }
             if !c.deep || c.turn < -0.85 {
                 if abs(by) <= Self.asideM {
-                    if abs(by) > abs(asides[a] ?? 0) { asides[a] = by }
-                    if abs(by) > abs(asides[b] ?? 0) { asides[b] = c.turn < 0 ? by : -by }
+                    // (all of it by the other one, where the phone is in one of them)
+                    let (x, y) = a == own?.id ? (0.0, 2.0) : b == own?.id ? (2, 0) : (1, 1)
+                    if abs(by * x) > abs(asides[a] ?? 0) { asides[a] = by * x }
+                    if abs(by * y) > abs(asides[b] ?? 0) { asides[b] = (c.turn < 0 ? by : -by) * y }
                 } else if !m.ahead {
                     shorten(A, m.a, B, m.b, by: a + " " + b)
                 }
@@ -513,6 +538,12 @@ nonisolated final class VehicleLayout {
                 // (two trains at one platform, one after the other: the one that leaves first is in front, however long the other is)
                 else if !m.ahead, c.turn > 0.5, A.v.make.rail, let p = Self.leaves(A), let q = Self.leaves(B), abs(p - q) > 5 { front = p < q ? a : b }
             default: continue
+            }
+            // (nobody stands in the way of the one the phone is in: what comes the other way or stands there is behind it, or out of the picture where it would lie in it)
+            if a == own?.id || b == own?.id {
+                kept[key] = own!.id
+                if front != own!.id { a == front ? shorten(A, m.a, nil, nil, by: own!.id) : shorten(B, m.b, nil, nil, by: own!.id) }
+                front = own!.id
             }
             kept[key] = front
             if front == b { if let x { wait(A, for: B, x, c.turn); shorten(A, m.a, nil, nil, by: b) } } else if let y { wait(B, for: A, y, c.turn); shorten(B, m.b, nil, nil, by: a) }

@@ -619,6 +619,8 @@ final class MapHost: NSObject {
     }
     /// The camera is with it now, frame by frame (no finger has the map, no flight).
     var leads: Bool { along?.isVehicle == true && dolly != nil }
+    /// …on a trip: then that is the vehicle the traveller is in.
+    var isSteered: Bool { along?.steer != nil }
     /// Seconds the camera takes over to what it goes along with.
     private static let over = 0.9
 
@@ -910,7 +912,7 @@ final class MapHost: NSObject {
 
     /// The camera goes with the traveller's dot, at its pace.
     private func follow(duration: TimeInterval, starting: Bool, northUp: Bool = false) {
-        guard followed != .none, isReady, let at = model.here?.at else { return }
+        guard followed != .none, isReady, let at = model.carriedPlace(duration) ?? model.here?.at else { return }
         let heading = followed == .heading ? model.facing ?? frame.heading : northUp ? 0 : frame.heading
         let zoom = starting ? (frame.zoom < 13 ? 15 : frame.zoom) : chosenZoom
         let to = Camera(center: at, zoom: zoom, heading: heading, pitch: model.in3D ? lie(at: zoom) : frame.pitch)
@@ -928,7 +930,7 @@ final class MapHost: NSObject {
     /// Another fix, or the phone was turned.
     func travellerChanged() {
         // (behind another page it stays where it is: it would never come to rest there, and goes to them as its page is opened)
-        guard followed != .none, !model.isAway, let at = model.here?.at else { return }
+        guard followed != .none, !model.isAway, let at = model.carriedPlace(0) ?? model.here?.at else { return }
         // (the way into the middle is not cut short)
         if let move, move.curve == .smooth, move.end > CACurrentMediaTime() { return }
         let now = CACurrentMediaTime()
@@ -1344,6 +1346,20 @@ final class MapHost: NSObject {
         }
         startGliding()
         placeMarkers(of: s)
+    }
+
+    /// Where the vehicle the traveller is in has their dot, and how high (metres above the sea; nil: as high as the ground).
+    private(set) var carried: (at: CLLocationCoordinate2D, sea: Double?)?
+    /// With each frame of that vehicle; nil: the dot is where the fixes have it.
+    func carry(_ to: (at: CLLocationCoordinate2D, sea: Double?)?) {
+        carried = to
+        guard let to, let s = surfaces.first(where: { $0.markers["you"] != nil }) else { return }
+        let project = projection()
+        for a in ["foot", "you", "cone"].compactMap({ s.markers[$0] }) {
+            (a.marker.coordinate, a.marker.height, a.coordinate, a.seenAt) = (to.at, to.sea, to.at, to.at)
+            glides[ObjectIdentifier(a)] = nil
+            if let project { put(a, project, making: .infinity) }
+        }
     }
 
     /// `rolls`: it goes on between the fixes as the camera does that follows the traveller: one of them ahead of the other would be seen as a tremble.
