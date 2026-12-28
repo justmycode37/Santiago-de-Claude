@@ -184,4 +184,36 @@ struct OwnTrackerTests {
         for f in fixes where f.time / 1000 > real.dep[1] && f.time / 1000 < real.dep[1] + 100 { tracker.take(f) }
         #expect(tracker.ride?.id == "own")
     }
+
+    /// A train of 400 m of which the app thinks that it has 100: who sits far in front is not thrown out at the stops.
+    @Test(arguments: [false, true]) func inATrainThatIsLongerThanAnybodyThinks(isPlanned: Bool) {
+        var all: [(Seen, RealRide)] = []
+        for seed in 1...10 {
+            var dice = Dice(1900 + seed)
+            let real = RealRide(line, stops: stops, from: 100_000), seat = (seed % 2 == 0 ? 1 : -1) * (150 + 40 * dice.share())
+            all.append((replay(real, RidePhone(seat: seat), own: "own", among: [Other(id: "own", hops: real.hops(&dice), length: 100)], plan: isPlanned ? "own" : nil, seed: seed), real))
+        }
+        sum("longer train", all)
+        #expect(all.allSatisfy { s, r in s.found.map { s.right > r.arr.last! - $0 - 1 } == true })
+    }
+
+    /// Out of one and into the one at the other edge of the platform, which goes on along the same line a minute later.
+    @Test func whoChangesAcrossThePlatformIsInTheOther() {
+        for seed in 1...10 {
+            var dice = Dice(2300 + seed), tracker = OwnTracker(), next = 0, told = -Double.infinity
+            let one = RealRide(line, stops: stops, from: 100_000, dwells: [2: 150]), t0 = one.arr[2], other = RealRide(line.beside(9), stops: [6100, 10800, 15600], from: t0 - 30, waits: 120)
+            var fixes = RidePhone(seat: 30).fixes(of: one, &dice).filter { $0.fix.time < (t0 + 40) * 1000 }
+            fixes += RidePhone(seat: 20).fixes(of: other, &dice).filter { $0.fix.time > (t0 + 50) * 1000 }
+            let all = [Other(id: "one", hops: one.hops(&dice)), Other(id: "other", hops: other.hops(&dice))]
+            var t = one.from, since: Double?
+            while t < other.dep[0] + 200 {
+                t += 0.1
+                if t - told > 15 { told = t; tracker.know(all.compactMap { answer($0, t) }, at: t) }
+                while next < fixes.count, fixes[next].comes <= t { tracker.take(fixes[next].fix); next += 1 }
+                _ = tracker.show(at: t)
+                if tracker.ride?.id == "other" { since = since ?? t } else { since = nil }
+            }
+            #expect((since ?? .infinity) < other.dep[0] + 90, "\(seed): \(since.map { $0 - other.dep[0] } ?? -1), \(tracker.ride?.id ?? "none")")
+        }
+    }
 }

@@ -199,7 +199,7 @@ final class LiveVehiclesStore {
             laid.hops = hops
             let make = makes.of(mode: p.line.mode, category: p.line.category, operator: p.line.operator, name: p.line.name, near: first.from, trip: p.id)
             planned = (laid, MapVehicle(id: p.id, hop: first, make: make, line: ShownLine(p.line, to: p.headsign), headsign: p.headsign, live: p.isLive))
-            own.plan(.init(id: p.id, hops: hops, length: make.length, isLive: p.isLive, follows: p.follows, isSure: p.isSure))
+            own.plan(.init(id: p.id, hops: hops, length: make.length, isLive: p.isLive, follows: p.follows, isSure: p.isSure, to: p.to))
             vehicles = withLasting(vehicles)
         }
     }

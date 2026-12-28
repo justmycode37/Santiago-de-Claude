@@ -33,7 +33,7 @@ nonisolated struct RideLine: Sendable {
     func beside(_ right: Double) -> RideLine {
         let p = line.points
         return RideLine(p.indices.map { k in
-            let v = LiveGeo.xy(p[min(k + 1, p.count - 1)], from: p[max(0, k - 1)]), l = hypot(v.x, v.y)
+            let v = LiveGeo.xy(p[min(k + 1, p.count - 1)], from: p[max(0, k - 1)]), l = max(hypot(v.x, v.y), 0.001)
             return LiveGeo.offset(p[k], east: v.y / l * right, north: -v.x / l * right)
         })
     }
@@ -51,8 +51,9 @@ nonisolated struct RealRide: Sendable {
     /// - Parameters:
     ///   - stops: metres; it starts at the first and ends at the last
     ///   - halts: where it stands on the open track, and for how long
+    ///   - dwells: how long it stands at a stop, by its number, where that is not `dwell`
     ///   - passes: the stops it runs through, by their number: on request, and nobody wanted it
-    init(_ line: RideLine, stops: [Double], passes: Set<Int> = [], from: Double, cruise: Double = 30, accel: Double = 0.6, brake: Double = 0.65, dwell: Double = 40, waits: Double = 30, halts: [(at: Double, for: Double)] = [], slower: [(from: Double, to: Double, cruise: Double)] = []) {
+    init(_ line: RideLine, stops: [Double], passes: Set<Int> = [], from: Double, cruise: Double = 30, accel: Double = 0.6, brake: Double = 0.65, dwell: Double = 40, dwells: [Int: Double] = [:], waits: Double = 30, halts: [(at: Double, for: Double)] = [], slower: [(from: Double, to: Double, cruise: Double)] = []) {
         (self.line, self.stops, self.from) = (line, stops, from)
         var s = stops[0], v = 0.0, t = from, next = 1, wait = waits, open = halts
         arr = [from]
@@ -67,7 +68,7 @@ nonisolated struct RealRide: Sendable {
             t += 0.1
             if goal - s < 0.3 {
                 (s, v) = (goal, 0)
-                if goal == halt { wait = open.removeFirst().for } else { arr.append(t); next += 1; wait = dwell }
+                if goal == halt { wait = open.removeFirst().for } else { arr.append(t); wait = dwells[next] ?? dwell; next += 1 }
             }
             note()
         }

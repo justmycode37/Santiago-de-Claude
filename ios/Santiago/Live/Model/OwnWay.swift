@@ -222,6 +222,10 @@ nonisolated struct OwnWay: Sendable {
         return lo
     }
     func run(at s: Double) -> Int { let k = index(at: s); return runs.firstIndex { $0.pieces.contains(k) } ?? 0 }
+    /// The run that leads to a stop.
+    func run(ofStop seq: Int) -> Int? { pieces.firstIndex { $0.seq == seq }.flatMap { k in runs.firstIndex { $0.pieces.contains(k) } } }
+    /// The number of the last stop of a run: as more or less of the way is known the run may have another place among them.
+    func stop(ofRun n: Int) -> Int { pieces[runs[n].pieces.upperBound - 1].seq }
     var runCount: Int { runs.count }
     func bounds(ofRun n: Int) -> ClosedRange<Double> { pieces[runs[n].pieces.lowerBound].start...pieces[runs[n].pieces.upperBound - 1].end }
 

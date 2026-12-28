@@ -252,4 +252,72 @@ struct OwnRideTests {
         // The app has gone on at another time of day.
         #expect(clock.now(90_000, device: 1601) == 90_000)
     }
+
+    /// Ten minutes held at a station, 12 m from where the engine has the stop: when it is at the next ones is said by that, while it stands and after it has gone.
+    @Test func whatItStandsLongerIsNoSpeed() throws {
+        let real = RealRide(line, stops: stops, from: 100_000, dwells: [2: 600]), asPlanned = RealRide(line, stops: [300, 3400, 6112, 10800, 15600], from: 100_000)
+        var dice = Dice(12), off: [Double] = [], way = OwnWay(mode: .rail), ride: OwnRide?, next = 0, t = real.from
+        way.take(asPlanned.hops(&dice, off: 0, beside: 0))
+        let fixes = RidePhone(seat: 30).fixes(of: real, &dice)
+        while t < real.arr[4] - 60 {
+            t += 0.5
+            while next < fixes.count, fixes[next].comes <= t { if ride == nil { ride = OwnRide(id: "a", way: way, length: 200, at: fixes[next].fix, place: 300) } else { ride!.take(fixes[next].fix) }; next += 1 }
+            _ = ride?.show(at: t)
+            guard let ride, Int(t * 2) % 40 == 0 else { continue }
+            // (when it goes nobody knows: at once, for all that anybody can say)
+            if t > asPlanned.dep[2] + 30, t < real.dep[2] - 1 { off.append(try #require(ride.times(at: t).first { $0.seq == 3 }).arr - (t + real.arr[3] - real.dep[2])) }
+            if t > real.dep[2] + 20, t < real.arr[3] { off.append(try #require(ride.times(at: t).first { $0.seq == 3 }).arr - real.arr[3]) }
+        }
+        #expect(off.count > 30)
+        #expect(off.allSatisfy { abs($0) < 30 }, "\(off.map { Int($0) })")
+    }
+
+    /// The fixes are 25 to 35 m wrong all the time: who gets off and walks away is not in the train any more all the same.
+    @Test func whoWalksAwayHasGotOffWithRoughFixesToo() {
+        for seed in 1...8 {
+            let real = RealRide(line, stops: stops, from: 100_000)
+            var dice = Dice(1700 + seed), way = OwnWay(mode: .rail)
+            way.take(real.hops(&dice))
+            let fixes = RidePhone(seat: 10, accuracy: 25...35).fixes(of: real, &dice).map(\.fix), there = real.arr[2] + 15
+            var ride = OwnRide(id: "a", way: way, length: 200, at: fixes[0], place: 300), left: Double?
+            for f in fixes where f.time / 1000 < there { ride.take(f) }
+            #expect(!ride.isLeft)
+            var e = dice.bell(12), n = dice.bell(12)
+            let course = line.course(6110) * .pi / 180
+            for k in 0..<400 where left == nil {
+                let t = there + Double(k), far = 1.3 * Double(k)
+                (e, n) = (e * 0.96 + dice.bell(4), n * 0.96 + dice.bell(4))
+                ride.take(LiveFix(coordinate: LiveGeo.offset(line.at(6110), east: far * cos(course) + e, north: -far * sin(course) + n), accuracy: 25 + 10 * dice.share(), time: t * 1000, speed: 1.3, course: nil))
+                if ride.isLeft { left = Double(k) }
+            }
+            #expect((left ?? 1000) < 210, "\(seed): \(left ?? -1)")
+        }
+    }
+
+    /// At the terminus it halts 60 m beyond where the engine has the stop: it still goes to the end first, whatever the answers tell anew, and turns round when it goes back.
+    @Test func turnsRoundWhenItIsThere() throws {
+        let line = RideLine.bends(9000), out = RealRide(line, stops: [200, 4000, 8800], from: 100_000), arrives = out.arr[2]
+        let home = RealRide(line.back, stops: [200, 5000, 8800], from: arrives, waits: 120)
+        var dice = Dice(5), way = OwnWay(mode: .rail), hops = RealRide(line, stops: [200, 4000, 8740], from: 100_000).hops(&dice, late: -20, beside: 0)
+        hops += RealRide(line.back, stops: [260, 5000, 8800], from: arrives, waits: 120).hops(&dice, beside: 0).map { var v = $0; v.nextSeq += 2; return v }
+        way.take(hops)
+        var a = RidePhone(seat: 60).fixes(of: out, &dice).filter { $0.fix.time < arrives * 1000 }
+        a += RidePhone(seat: -60).fixes(of: home, &dice)
+        var ride: OwnRide?, next = 0, t = out.from, off: [Double] = []
+        while t < home.arr[1] {
+            t += 0.1
+            while next < a.count, a[next].comes <= t {
+                if ride == nil { ride = OwnRide(id: "a", way: way, length: 200, at: a[next].fix, place: 200) } else { ride!.take(a[next].fix) }
+                next += 1
+                if next % 5 == 0 { ride!.take(hops) }
+            }
+            guard let now = ride?.show(at: t), t > out.dep[1] + 30 else { continue }
+            // (metres of the engine's way: to its end at 8540, and back from there)
+            let real = t < home.dep[0] ? min(8540, out.at(t) - 200) : 8540 + max(0, home.at(t) - 260)
+            off.append(abs(now.s - real))
+        }
+        #expect(share(off, 0.9) < 40)
+        #expect(share(off, 1) < 130)
+        #expect(ride?.isLeft == false)
+    }
 }

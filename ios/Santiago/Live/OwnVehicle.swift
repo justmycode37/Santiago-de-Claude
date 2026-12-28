@@ -51,7 +51,7 @@ final class OwnVehicle {
         return steady.now(engine ?? clock.now(device: device), device: device)
     }
     /// It is not clear which vehicle they are in: the ones around are to be told of, too.
-    var isLooking: Bool { tracker.ride == nil || tracker.isDoubtful }
+    var isLooking: Bool { tracker.isLooking }
     /// The phone has it now, and not its times.
     var isSeen: Bool { tracker.ride?.isSeen(now()) == true }
 
@@ -88,12 +88,11 @@ final class OwnVehicle {
 
     /// When it is at its next stops, by where it is.
     func times(of id: String) -> [OwnRide.Times] {
-        // (much later than anybody has said, it may be the next one of the line)
-        guard tracker.ride?.id == id, !tracker.isDoubtful else { return [] }
+        // (what is not sure stays as the engine has it; much later than anybody has said, it may be the next one of the line)
         let now = now()
-        // (out of sight no frame moves it on)
+        guard tracker.ride?.id == id else { return [] }
         if let on = tracker.show(at: now) { last = on }
-        return said.take(tracker.ride?.times(at: now) ?? [], of: id)
+        return said.take(tracker.times(at: now), of: id)
     }
 
     // MARK: On the map

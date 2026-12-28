@@ -222,17 +222,20 @@ below it). It is fed with the fixes the app gets anyway (`GpsMode`) and the vehi
 | Where | What |
 | --- | --- |
 | `OwnWay` | The way of one vehicle as metres: its hops one after another, cut where it turns round |
-| `OwnDetect` | Which vehicle: what speaks against each one near them |
+| `OwnDetect` | Which vehicle: one number for each one near them, how much likelier it is than none |
 | `OwnFilter`, `OwnRide` | Where it is by the fixes, and what is shown of that from frame to frame; the seat; how late it is |
 | `OwnClock` | The engine's clock without its jumps: each answer has it up to two seconds elsewhere, which is 80 m of a fast train. It goes over into the new one within 40 s, and never back |
 | `OwnTracker` | From the one to the other, and out of it again |
 | `OwnPlan`, `OwnPlace` | The followed journey's ride for the map, and its times put right; from metres back to a place on a hop |
 
 - **Asked for** are, while they go somewhere, also the vehicles 3.5 km round the map's view: a fast train that is 40 s late is 2 km further on by the engine's times, and was in no answer. Once it is known it stays on the map without an answer, too.
-- **Which one** is told by the way they go along (how far beside it, and its direction), its times (some are late, few early, and none by much more within a minute) and where they stood: at its stops, or not. The one that is taken has to be clearly better than the
-  next one, for 4 s. One of a followed journey needs less. In traffic, a tram's too, there are cars and bicycles: they have to have stood at two of its stops with it, within its length and not behind it.
-- **Out of it** they are when they go on foot beside its way or beyond the ends of the standing vehicle, or when several of its stops say so. Fixes beside the way alone say nothing for a minute: only those of 20 m or better count, at least three over at least 30 s. A stop it went through may be one on request where
-  nobody wanted to get on or off: a single one is no reason (`onRequest` is minded where the engine has it, which was nowhere on 28 December 2026).
+- **Which one**: each vehicle near them has one number, the logarithm of how much likelier it is that they are in it than in none. It is the sum of three: its **place** (how far beside its way they are on average, against a road or another track there), its **times** (most are nearly in time, some late, few
+  early, and none leaves a stop before its time; what it was held for on the open line does not count against it) and its **stops** (where they stood when it was at one, each time at the same place in it; those it went through; halts elsewhere). The ride of their journey has 3 more, the one they are in 2 more. The one that has at least 4, and 2 more than
+  every other, for 4 s, is taken. Rather none than a wrong one: without a journey, until it has stood at a stop with them on their way, it is not taken where they are more than 6 m beside it or where another one that is late could be theirs. In the street the place says next to nothing, and it takes a second stop.
+- **Out of it** they are (`OwnRide.Out`) when they are clearly beside its way (farther than four times what the fix may be wrong, so rough fixes count too), when they go on foot beyond the ends of the standing vehicle, when it should have left the stop where they still are 75 s ago (10 min before the stop where their journey gets off), or when for
+  40 s it is likelier that they are in none. Another one has to be clearly better for 16 s. What they were in before a stop where they could change says nothing against the one they got into there.
+- **Its length** is only a guess for a train: who sits far in front is not thrown out for it.
+- **Two parts of one train** that go the same way at the same time are one until they part.
 - **The train of their journey, or the next one of the line?** Who follows a journey and comes a quarter of an hour behind its train sits in the next one, if somebody has seen that train at a stop within the last 5 minutes (`OwnPlan.isSure`: then at most 5 min late, else 30). While they are in none, the tracker is told of all the vehicles
   near them, though the map shows only the journey's. Where nobody knows anything of either, the planned one is taken, but as long as that is doubtful its times are not written into the trip.
 - **A line that crosses itself** (spirals): after a gap it is the pass that lies in their direction and near where it should be by then; far from there a second fix has to say the same.
@@ -243,7 +246,7 @@ below it). It is fed with the fixes the app gets anyway (`GpsMode`) and the vehi
 - **On the map**, flat and in 3D, the dot and the camera are carried by it (`MapModel.Carried`: which vehicle, at which metre of it), at the height it runs at, so on a bridge and in a tunnel too. On a trip `FollowCamera.vehicle` is that very place,
   frame by frame (`LiveVehiclesStore.carried`), and the camera rests while the vehicle stands. Its badge is above the dot, which hid it, wherever in the train they sit; the ring under the dot goes with it.
 - **Of a long way** between two stops the engine tells only the part around the vehicle, another one each time: `OwnWay` puts them together.
-- **The times of the ride** follow it: every 5 s its stops to come are reckoned from where it is (it leaves none too early, and makes up at stops where it would stand longer), and where one is 15 s other than said the journey has it: sheet, strip, alarms and Live Activity. The times of the stops it has left stay as they
+- **The times of the ride** follow it: every 5 s its stops to come are reckoned from where it is (it leaves none too early, and makes up at stops where it would stand longer; while it stands at a stop it is as late as that stop's times say), and where one is 15 s other than said the journey has it: sheet, strip, alarms and Live Activity. A time that was said changes its minute only when it is 20 s beyond the edge, and "+1" comes from the same rounding as the clock. They are written only while it is sure that they are in it, and never beyond the stop where they get off: else the engine's stay (`OwnTracker.times`). The times of the stops it has left stay as they
   were seen (`OwnTimes`): "Get off" goes by how long it takes from the last one.
 - **The ride of the journey is always drawn**, from its own trip where no answer has it (`OwnPlan`). The box the vehicles are asked for goes round the ride under way and is widened only as far as the engine answers (`LiveBox.watched`, `VehicleMotion.askable`): with a long second
   ride it had been too large, and no vehicle came at all.
@@ -261,44 +264,60 @@ below it). It is fed with the fixes the app gets anyway (`GpsMode`) and the vehi
 
 The train is less exact than the dot: how far from the middle of the platform it halts is not known, and that is what the seat is learned from (off by 4 m in half of the rides, 18 at most). It never went back.
 
-| Recognised | Found | After (from its departure), half / the last | In a wrong one |
+| Recognised (ten or twelve rides each) | Found | After (from its departure), half / the last | In a wrong one |
 |---|---|---|---|
-| The ride of a followed journey, three other trains around | 60 of 60 | 19 / 22 s | 0 |
-| No journey followed, the same trains (one overtakes) | 60 of 60 | 33 / 98 s | 0 |
-| A minute and a half behind its times | 30 of 30 | 33 / 98 s | 0 |
-| A train at each edge of the platform, off at the same time | 60 of 60 | 34 / 103 s | 0 |
-| A bus | 36 of 36 | 66 / 71 s | 0 |
-| A car behind the bus | – | – | 0 of 36 |
-| A car 9 to 25 m beside the railway, while a train goes the same way | – | – | 2 of 72, in an earlier state of it; since then 0 of 24 |
+| The ride of a followed journey, three other trains around | all | 19 / 20 s | 0 |
+| No journey followed, the same trains (one overtakes) | all | 33 / 77 s | 0 |
+| A minute and a half behind its times | all | 75 / 210 s | 0 |
+| A train at each edge of the platform, off at the same time | all | 101 / 103 s | 0 |
+| A train four times as long as the app thinks, in its first or last coach: journey · none | all | 19 / 26 · 33 / 54 s | 0 |
+| A bus | all | 77 / 139 s | 0 |
+| A car behind the bus | – | – | 0 |
 
-**The hard ones** (`OwnHardTests`): what a phone, a drawn line and an engine can do wrong. Twelve rides each, the first version of this and what is there now; where a ride of a journey and one without differ, both are there (journey · none). "Lost": taken out of the train they sit in.
+**The hard ones** (`OwnHardTests`): what a phone, a drawn line and an engine can do wrong. Twelve rides each; none was taken out of the train they sit in, and none was in a wrong one. Where a ride of a journey and one without differ, both are there (journey · none).
 
-| | Found, half of them / the last (s) | Lost, share of the time without | Rides in a wrong one, the longest |
-|---|---|---|---|
-| Fixes 60 to 150 m off for a minute that say 20 m | 19/20 · 33/238 → 19/22 · 33/250 | 32×, 25 % · 31×, 44 % → 0 · 1×, 1 % | 1, 90 s · 1, 90 s → 0 · 0 |
-| Cell towers, 200 to 500 m off, each tenth fix | 19/20 · 34/137 → 19/21 · 34/236 | 0 · 3×, 8 % → 0 · 2×, 1 % | 0 · 1, 288 s → 0 · 1, 170 s |
-| A fix every 5 to 30 s | 115/388 · 257/788 → 48/62 · 71/248 | 0 · 1×, 5 % → 0 · 0 | 0 · 0 → 0 · 0 |
-| No course, no speed | 28/66 · 58/684 → 18/21 · 33/105 | 10×, 7 % · 6×, 16 % → 0 · 1×, 1 % | 1, 104 s · 4, 515 s → 0 · 1, 80 s |
-| Fixes up to 4 s late, the clock jumps by 2 s | 20/23 · 35/254 → 20/23 · 35/258 | 0 · 3×, 15 % → 0 · 1×, 1 % | 0 · 1, 73 s → 0 · 1, 76 s |
-| The line drawn 5 to 15 m beside the track | 19/375 · 338/627 (8 of 12) → 19/48 · 203/600 | 4×, 13 % · 6×, 43 % → 1×, 1 % · 3×, 11 % | 0 · 3, 320 s → 0 · 2, 297 s |
-| Goes through 1 of 6 stops on request | 19/20 · 33/441 → 19/22 · 33/232 | 2× · 12×, 57 % → 0 · 0 | 2, 138 s · 8, 300 s → 0 · 1, 116 s |
-| Goes through 3 of 6 | 19/20 · 33/441 → 19/22 · 33/232 | 2× · 12×, 71 % → 0 · 0 | 2, 138 s · 8, 300 s → 0 · 1, 116 s |
-| Walks 60 m through the standing train | 19/20 · 32/35 → 19/22 · 33/165 | 12×, 8 % · 12×, 14 % → 0 · 0 | 1, 174 s · 2, 183 s → 0 · 0 |
-| All of it, a fix every 2 to 8 s | 26/31 · 231/444 (8 of 12) → 23/31 · 230/352 | 14×, 27 % · 7×, 51 % → 1×, 1 % · 3×, 10 % | 1, 102 s · 1, 152 s → 0 · 1, 111 s |
-| A tram in traffic | 16/18 · 34/142 → 16/18 · 111/231 | 0 · 0 → 0 · 0 | 0 · 0 → 0 · 0 |
-| In the next train of the line, the planned one was seen in time | none → 33/91 | – → 2×, 1 % | 12, 798 s → 0 |
-| …and nobody knows of the planned one | none → 33/91 | – → 2×, 1 % | 12, 798 s → 1, 203 s |
-| …seen in time, the app out of sight: only the planned one is known | none → none | – | 12, 798 s → 0 |
-| The planned one is 20 min late and nobody knows | 19/44 → 57/87 | 0 → 0 | 0 → 0 |
+| | Found, half of them / the last (s) |
+|---|---|
+| Fixes 60 to 150 m off for a minute that say 20 m | 19/21 · 35/239 |
+| Cell towers, 200 to 500 m off, each tenth fix | 19/21 · 35/231 |
+| A fix every 5 to 30 s | 48/62 · 218/254 |
+| No course, no speed | 18/19 · 37/237 |
+| Fixes up to 4 s late, the clock jumps by 2 s | 21/24 · 36/243 |
+| The line drawn 5 to 15 m beside the track | 19/200 · 222/370 |
+| Goes through 1 or 3 of 6 stops on request | 19/21 · 33/187 |
+| Walks 60 m through the standing train | 19/20 · 35/223 |
+| All of it, a fix every 2 to 8 s | 23/59 · 231/438 |
+| A tram in traffic | 16/130 · 114/196 |
+| In the next train of the line, the planned one was seen in time | 33/77 |
+| …and nobody knows of the planned one | 212/214 |
+| …seen in time, the app out of sight: only the planned one is known | none |
+| The planned one is 20 min late and nobody knows | 209/219 |
 
 | In none of them | Taken to be in it: rides, the longest |
 |---|---|
-| A car behind the tram | 24 of 24, 872 s → 2 of 24, 431 s |
-| A bicycle behind the tram | 24 of 24, 1083 s → 0 of 24 |
-| A car 9 to 25 m beside the railway, along with a train | 2 of 36, 547 s → 1 of 36, 548 s |
-| …with bad fixes | 2 of 36, 115 s → 2 of 36, 708 s |
+| A car behind the tram | 2 of 24, 726 s |
+| A bicycle behind the tram | 0 of 24 |
+| A car 9 to 25 m beside the railway, along with a train | 1 of 36, 157 s |
+| …with bad fixes | 1 of 36, 173 s |
 
-Five minutes late, with 6.5 km of tunnel before their stop, "Get off" never came; now it comes 42 s too early to 5 s too late. A car that goes along a train 10 m beside it, as fast as it, is not to be told from it by its place: it is seen when the train stops and the car does not.
+**Rides drawn at random** (`OwnRides`, `OwnRidesTests`): line, stops, lateness, halts, the train's length, others beside it and behind it, a journey or none, changes, getting off early, the errors of the phone, gaps, all by the number of the ride. The rules were tuned on 1 to 1000 only; these are 7001 to 8000, which nobody had looked at, with the rules before (28 December 2026) and now.
+The first 60 are a test each time; more by hand: `OWN_RIDES=7001-8000 ios/scripts/test-logic.sh --filter manyOfThem`, one with all that was thought of it: `OWN_RIDE=399`. `nothingBreaksIt` feeds nonsense (`OWN_BREAKS=600`).
+
+| 1000 rides, 458 with a journey, 448 without, 94 in none | Before | Now |
+|---|---|---|
+| Crashed | yes (one of the first 1000; cured for this table) | 0 |
+| Taken out of theirs though they sat in it | 166 | 14 |
+| In a wrong one for more than 5 s | 62 | 13 |
+| Let go later than 90 s after they were 50 m clear of it | 116 of 362 | 49 of 381 |
+| …half of them / 95 % | 45 / 511 s | 25 / 196 s |
+| Times written though they were not in it: rides, the longest | 123, 1207 s | 17, 112 s |
+| Never found: with a journey · without | 23 · 128 | 29 · 142 |
+| Found after, half / 90 % | 33 / 309 s | 37 / 418 s |
+| Time at the next stop within 30 s, seen · without a signal (the engine's alone: 63 %) | 90 · 86 % | 92 · 87 % |
+
+The price of fewer wrong ones is that some are found later or not at all, nearly all without a journey: short rides, buses, ships.
+
+Five minutes late, with 6.5 km of tunnel before their stop, "Get off" never came; now it comes 42 s too early to 5 s too late. A car that goes along a train 10 m beside it, as fast as it, is hardly to be told from it by its place: it is seen when the train stops and the car does not.
 
 ## Uphill or downhill
 
