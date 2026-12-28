@@ -1405,6 +1405,7 @@ await testAsync(
         create(RefreshResponseSchema, {
           trips: [{ tripId: 't2', serviceDate: '2026-11-23', calls: calls(late) }],
           said: [what],
+          realtime: true,
         }),
       open = async (features: string[]) => {
         app();
@@ -1439,6 +1440,8 @@ await testAsync(
       'asked with the times it came with',
     );
     assert(!JSON.stringify(page.held).includes('pos'), 'and with no place');
+    eq(await poll(async () => news(5, said(18, 8))), [18, 41], 'something else said with the same times: shown too');
+    eq(await poll(async () => news(5, said(16, 8))), [16, 39], 'and back');
     eq(await poll(async () => Promise.reject(new Error('down'))), [16, 39], 'no answer: what was said stands');
     eq([ride.live[0].fails, page.tripAsks], [1, 0], 'and it is known that none came');
     eq([legsAsked()[1].dep, legsAsked()[1].lastDep], [T(10), T(15)], 'then with what is known last too');
@@ -1466,8 +1469,11 @@ await testAsync(
       Date.now = () => Tms(38);
       await poll(() => none(false));
       eq(ride.live[0].fails, 2, 'there by its times, but there is no live data at all');
+      const at = ride.live[0].at;
+      await poll(async () => Object.assign(news(5), { realtime: false }));
+      eq([ride.live[0].at, ride.live[0].fails], [at, 0], 'nor is it over by the timetable');
       await poll(none);
-      eq([ride.live[0].fails, ride.live[0].at, LE.liveStale(Tms(40))], [2, Tms(38), null], 'there');
+      eq([ride.live[0].fails, ride.live[0].at, LE.liveStale(Tms(40))], [0, Tms(38), null], 'there');
       const asked = page.held.length;
       await poll(none);
       eq(page.held.length, asked, 'and asked for no more');
@@ -1511,5 +1517,93 @@ await testAsync(
     eq([page.held.length, page.tripAsks], [0, 1], 'asked for each');
   },
 );
+
+await testAsync('40: two trains: what is said of one stands while the other changes', async () => {
+  const SAID = await loadMod('../said.ts'),
+    RT = await loadMod('ride-trouble.ts'),
+    S1 = east(A, 100),
+    q1 = qSt('q1', S1, '1'),
+    call = (seq: number, quay: Quay, more: object) => create(StopCallSchema, { seq, quay, live: true, ...more }),
+    a = call(0, q1, { dep: T(10), aimedDep: T(10) }),
+    b = call(1, Q7, { arr: T(30), aimedArr: T(30) }),
+    c = call(0, Q7, { dep: T(40), aimedDep: T(40) }),
+    d = call(1, Q9, { arr: T(60), aimedArr: T(60) }),
+    trip = (tripId: string, calls: StopCall[], more = {}) => ({ tripId, serviceDate: '2026-11-23', calls, ...more }),
+    said = (leftOut: boolean, more = {}) =>
+      create(JourneySaidSchema, {
+        ...{ leave: T(10), arrive: T(60) },
+        rides: [
+          { firstLeg: 0, lastLeg: 0 },
+          { firstLeg: 1, lastLeg: 1, alight: { leftOut } },
+        ],
+        changes: [{ spareS: 600 }],
+        ...more,
+      }),
+    both = [trip('t2', [a, b]), trip('t3', [c, d])],
+    answer = (more: object) => async () => create(RefreshResponseSchema, { realtime: true, ...more }),
+    down = async () => Promise.reject(new Error('down')),
+    poll = async (refresh: () => Promise<RefreshResponse>) => {
+      page.refresh = refresh;
+      await LE.livePoll();
+      await settle();
+    },
+    open = async (features: string[]) => {
+      app();
+      page.features = features;
+      await show([rideLeg('t2', a, b), rideLeg('t3', c, d)], B, false);
+      SAID.hear(S.journey.conn, said(false));
+      return S.journey.conn.parts.filter((p: { type: string }) => p.type === 'ride');
+    };
+
+  let [one, two] = await open(['refresh']);
+  const start = () => (JS.startOf(S.journey.steps, S.journey.conn) - Tms(0)) / 60000;
+  await poll(answer({ trips: both, said: [said(true)] }));
+  eq([RT.skippedStop(two), start()], ['to', 10], 'the second no longer stops there');
+  const late = defer<RefreshResponse>(),
+    first = poll(() => late.p);
+  await settle();
+  page.refresh = down;
+  LE.rideOn(one, create(TripSchema, trip('t9', [a, b], { line: one.legs[0].line })), Tms(0));
+  await settle();
+  late.res(await answer({ trips: both, said: [said(false)] })());
+  await first;
+  await poll(down);
+  eq(RT.skippedStop(two), 'to', 'still, after a change to another first train and without an answer');
+  eq(one.legs[0].tripId, 't9', 'they are on the other one');
+  eq(page.held.at(-1)![0].said!.rides!.length, 1, 'and that is what the engine is told');
+  await poll(answer({ trips: both, said: [said(false, { leave: T(15) })] }));
+  eq([RT.skippedStop(two), start()], [null, 15], 'until it says otherwise; without a walk one sets out with the train');
+
+  // An older server, asked for each train: a cancellation counts at once, whatever becomes of the other answer.
+  [one, two] = await open([]);
+  const other = defer<Trip | null>(),
+    off = create(TripSchema, trip('t2', [a, b], { cancelled: true }));
+  page.trips = { t2: off, t3: other.p };
+  const asked = LE.livePoll();
+  await settle();
+  page.features = ['refresh'];
+  await poll(down);
+  other.res(null);
+  await asked;
+  eq([one.live[0].trip.cancelled, RT.rideTrouble(one)], [true, 'cancelled'], 'cancelled');
+
+  // Two trains one sits through: the first is over where the second begins.
+  await open(['refresh']);
+  const through = rideLeg('t3', c, d);
+  if (through.kind.case === 'ride') through.kind.value.stayOnBoard = true;
+  await show([rideLeg('t2', a, b), through], B, false);
+  const [ride] = S.journey.conn.parts,
+    real = Date.now;
+  SAID.hear(S.journey.conn, said(false, { rides: [{ firstLeg: 0, lastLeg: 1 }], changes: [] }));
+  try {
+    Date.now = () => Tms(29);
+    await poll(answer({ trips: both, said: [S.journey.conn.said] }));
+    Date.now = () => Tms(34);
+    await poll(answer({ trips: [both[1]], said: [S.journey.conn.said] }));
+    eq([ride.live.map((k: { fails: number }) => k.fails), LE.liveStale(Tms(35))], [[0, 0], null], 'and not missed');
+  } finally {
+    Date.now = real;
+  }
+});
 
 finish('walkrefine');
