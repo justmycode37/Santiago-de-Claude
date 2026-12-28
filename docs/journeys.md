@@ -1,7 +1,7 @@
 # Journeys, departures and live data
 
 Everything the app knows about public transport comes from the team's Kante engine (`engine/`, hosted at
-`https://kante.omniroute.app`; its API is protobuf, [`engine/proto/kante/v1/engine.proto`](../engine/proto/kante/v1/engine.proto),
+the address in `shared/server.json`; its API is protobuf, [`engine/proto/kante/v1/engine.proto`](../engine/proto/kante/v1/engine.proto),
 explained in [`engine/docs/LIVE-API.md`](../engine/docs/LIVE-API.md); the app's types are generated from it into `apps/web/src/gen/`). There is no second timetable behind it: when the engine is
 switched off or cannot be reached, the app says so where a journey or a departure board would be, and the map,
 search, events and places go on working.
@@ -22,7 +22,8 @@ The one place that knows where the engine is and whether it is up.
   caller asks at its own pace (live trips every 30 s, vehicles every 15 s, Scan every 15 s, the meta every 30 s while
   it is not known), so every attempt is a real request.
   A time limit that fires late means that the page stood still: an answer that came meanwhile gets a second to be read (`limit()`).
-- **Features.** `GetMeta` is asked once the engine answers; `KANTE.has('stream' | 'due' | …)` reads its list.
+- **The same version.** The engine is of the same version as the app, so the app asks for whatever it needs and does not look at what the
+  engine can do. `GetMeta` says how long the timetable goes and how the live data is.
 - **Errors.** Every call returns the engine's answer (a message of `apps/web/src/gen/`) or throws a `KanteError` whose
   `reason` is `off`, `down` or `refused`, with the gRPC `code`. Only the statuses that say no to the request
   (INVALID_ARGUMENT, NOT_FOUND, FAILED_PRECONDITION and the like: no route, unknown station, no further page) are
@@ -69,10 +70,6 @@ they are at on board); the answer's `choice` has the list by id, the best and th
 show. For "Earlier" and "Later" the app sends the last `choice` back as it came, and the new one is of both pages together. An app keeps
 the journeys it has by id and shows them as the choice says, without a rule of its own. The website, the
 iPhone app and the native Android app do so.
-
-An engine from before that sends no `choice`. For it `apps/web/src/choose-here.ts` makes the same one in the page (the native apps have their own older rules
-for that, in `JourneyPlanning.swift` and `JourneyPlanning.kt`); it goes once the live engine
-says `choose` in `GetMeta`'s features, and with it `outsideOf()`, `pickLessOutside()` and `data/stops/shelter.js`.
 
 ## What the engine looks for
 
@@ -154,15 +151,15 @@ vehicle skip no longer counts as going through it: the sheet says "No longer goe
 The engine decides when a via is too close: a via station that is an end's station, or a via place under 10 m of an
 end. That request is asked again without it (`ask()` in `apps/web/src/engine-journey.ts`), its journeys marked
 (`Journey.viaLeftOut`: no via in their timeline), and the app says so; the via stays, and every other request
-(Earlier, Later, the "Less outside" companion, the next plan) asks through it again. With several vias none is left out:
+(Earlier, Later, the next plan) asks through it again. With several vias none is left out:
 nothing is planned, and the app says which rule it is (`viaRefusal()`): one is too close to an end, or two places in a
 row are within walking distance of each other, which the engine wants as one via with a stay for both. Such a plan may
 take 30 s, twice as long as another, before it counts as too slow (`KANTE.plan()`).
 
-With an engine that plans through any place (GetMeta's "via_place"), the via is any place: its row searches as the
+The via is any place: its row searches as the
 destination's does (stations, stops, addresses, places), and its pin can be dragged or tapped onto the map, or "Via
 here" picked on a long press, as the ends' can (`apps/web/src/app/pins.ts`). The plan asks with `Via.place` (a station by its
-id too); without the feature it asks with `Via.station`, and a via that is no station is let go as above. The engine
+id too). The engine
 walks to the place (`WALK_KIND_TO_VIA`, from the ride before or the start) and on from it (`WALK_KIND_FROM_VIA`, to
 the next ride or the destination), the stay between them. `buildSteps()` makes each a walk step of its own (`via:
 'to' | 'from'`; no change between the rides around it): the sheet shows "Walk to" the place, its via row with the
@@ -172,11 +169,6 @@ the end of the walk to it. Late there by the live times, the walk on leaves the 
 the engine has it leave), and a ride it can then no longer catch is said as a missed change is (`viaSpareOf()`).  The list's rows and the journey's header mark where it stops at the via with a yellow
 ring (`chainVia()` in `apps/web/src/app/sheet-content.ts`). A `#r=` link keeps the place's name and position (its id field
 empty); the links and saved journeys through a station from before still open as they were.
-
-**+ Via** shows only with an engine that says it can (GetMeta's "via" feature); an older one does not know the field
-and would plan as if it were not there, so a link's or reload's via is let go there, with "Via stops aren't available
-right now". A trip with a via waits for the engine's features before it is planned (a link or reload comes before
-them); the meta not answering, it asks through the via as a place all the same.
 
 **While you are on a vehicle** a via added, changed (its stay too) or removed plans on from that vehicle, not from the
 middle of its line (`replanVia()` in `apps/web/src/app/pill.ts`, through `KanteJourney.onboard()` as in "Another vehicle than
@@ -788,7 +780,7 @@ in its place. A card that grew or shrank is fitted on the screen again, unless y
 
 Share sends the journey to the engine, which keeps it whole (both ends, the time, the exact rides, the
 description) under a 10-character id (`engine/rust/crates/server/src/main.rs`). The link is the engine's
-page for it, `https://kante.omniroute.app/s/<id>` (about 40 characters). It names the journey for link previews and
+page for it, `<the engine's address>/s/<id>` (about 55 characters). It names the journey for link previews and
 leads to the app at `#s=<id>`, which asks the engine for the journey and plans it again, picking the same connection
 by its rides. Without the engine, the link carries the journey itself (`#r=`, about 150 characters, without the
 description). Links from before (`#journey=`) still open. "Your location" and "Map centre" would mean the reader's own,

@@ -77,13 +77,9 @@ apps/web/src/extensions/
 ## The Kante engine
 
 Add-ons use the page's one client of the engine (`ctx.kante`, `apps/web/src/engine.ts`): the same engine (`config.js`,
-`?kante=`), the same up and down state and retries as the journeys. A manifest names what it does with the engine's
-optional features (its `GetMeta` `features`):
-
-- `kante.uses`: better with it. The Add-ons page shows each one and whether this page's engine has it.
-- `kante.needs`: cannot work without it. The add-on waits for `GetMeta` (`KANTE.onMeta`) and starts by itself once
-  it has answered with the feature; with the engine off, or without the feature, it stays blocked and says why. An
-  engine that stops answering later does not switch it off.
+`?kante=`), the same up and down state and retries as the journeys. A manifest says in a few words what it asks the engine for
+(`engine: 'what is about to stop'`); the Add-ons page shows it with *Developer options* on. An engine that does not answer does
+not switch an add-on off: it shows what it has and asks again.
 
 `kante serve --app <dir>` serves the app itself: a page address without a file extension gets `index.html`, a file that
 is not there a 404 (an add-on's chunk of another build), so `load()` tells "the app was updated" from a download that
@@ -95,7 +91,7 @@ failed. `apps/web/src/lazy.ts` also takes an HTML answer for a script as a 404, 
    ```ts
    ext('my-addon', 'My add-on', '…', '…', { path: 'M4 4h16v16H4z', color: 'var(--navy)' },
      () => load(import.meta.url, () => import('./my-addon/index.ts')), // always this shape
-     { kante: { uses: [{ feature: 'due', for: 'what is about to stop' }] } }),
+     { engine: 'what is about to stop' }),
    ```
 2. `apps/web/src/extensions/<id>/index.ts`:
    ```ts
@@ -110,4 +106,4 @@ failed. `apps/web/src/lazy.ts` also takes an HTML answer for a script as a 404, 
    that owns that place draw `SLOTS.render(name, …)` (and draw again on `SLOTS.onChange(name, …)`).
 
 `npm test` runs `apps/web/tests/test_extensions.mts` (the host: Get, off and on, failures, switching off while starting, what
-the device and the engine must have, storage that throws).
+the device must have, storage that throws).

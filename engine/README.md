@@ -9,7 +9,7 @@ The app in this repository plans its journeys and reads its departure boards and
 `Plan`, follows each ride's trip (`GetTrip`) and shows the vehicles around you (`StreamVehicles`); `Match`
 is for pages that plan elsewhere. The archived live map prototype (`archive/livemap/`) used it too. What the live answers say and how sure they are:
 [docs/LIVE-API.md](docs/LIVE-API.md). `deploy/` hosts it and redeploys it when `main` changes; the hosted
-engine is at https://kante.omniroute.app.
+engine is at the address in [`shared/server.json`](../shared/server.json).
 
 | Path | What |
 |---|---|
