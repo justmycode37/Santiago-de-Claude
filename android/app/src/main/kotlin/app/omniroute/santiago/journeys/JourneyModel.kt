@@ -87,11 +87,15 @@ internal val Journey.leftOut: Pair<RideLeg, String>? get() = parts().filterIsIns
 
 internal val Journey.cancelled: Boolean get() = legsList.any { it.hasRide() && it.ride.cancelled } ||
     alertsList.any { it.kind == AlertKind.ALERT_KIND_CANCELLED }
-/** By the times themselves. The engine says so of a change that is a second too short; its word counts only where the way is not known. */
+/** By the times themselves. The engine says so of a change that is a second too short; its word counts only for a change whose way is not known. */
 internal val Journey.missed: Boolean get() {
     val changes = transfers(parts())
-    return changes.any { it.missed } || (changes.isEmpty() || changes.any { it.missingPath }) &&
-        alertsList.any { it.kind == AlertKind.ALERT_KIND_MISSED_CONNECTION }
+    if (changes.any { it.missed }) return true
+    val unknown = changes.filter { it.missingPath }
+    return alertsList.any { alert ->
+        alert.kind == AlertKind.ALERT_KIND_MISSED_CONNECTION && (changes.isEmpty() ||
+            unknown.any { t -> !alert.hasLeg() || alert.leg == t.after.index || t.walks.any { it.index == alert.leg } })
+    }
 }
 internal val Journey.longWalk: Boolean get() = alertsList.any { it.kind == AlertKind.ALERT_KIND_LONG_WALK }
 internal val Journey.unknownWalk: Boolean get() = legsList.any { it.hasWalk() && it.walk.directionsUnavailable }

@@ -8,7 +8,7 @@ stored, and the time is fixed in each example.
 | --- | --- |
 | Website | `tools/test_example_trips.mts`, part of `npm test` |
 | Android | `android/app/src/test/kotlin/app/omniroute/santiago/examples/` (`./gradlew :app:testDebugUnitTest --tests '*ExampleTripsTest'`) |
-| iPhone | `ios/SantiagoTests/ExampleTripsTests.swift` (follows in its own pull request) |
+| iPhone | `ios/SantiagoTests/ExampleTripsTests.swift` (on a Mac: `ios/scripts/test-logic.sh --filter ExampleTripsTests`) |
 
 ## What is in a folder
 
@@ -32,7 +32,7 @@ It prints `place: what must be shown | what is shown`.
 - **You meant to**: change the other two apps too, then write the new text into `shows` (`npm run examples -- accept <example>` does it from the website). Read the difference in git.
 - **The other apps can't follow yet**: add the difference to `known-differences.json` and to `differs`. A difference that is gone fails the test as well, so take it out then.
 
-What only Android says (`own`) is written down from its test with `npm run examples -- own <example>`.
+What only Android says (`own`) is written down from its test with `npm run examples -- own <example>`; what only the iPhone app says is written by hand.
 
 Never change `shows` only so that a test passes.
 
@@ -46,4 +46,5 @@ examples' days (January to March 2027).
 
 Prices, live guidance, the map, the walks through a station's 3D model, and what only "Less outside" adds. Of an opened trip: the buttons, the directions of a walk
 one by one, the stops on the way (only how many), the card of where to stand, and the other ways to do a ride. The apps are read in English.
+What is heard `later` is read before a new way to another platform is known: the tests have nobody who could work it out.
 The engine does not plan with extra trains, so `extra-train` shows the trips without it.

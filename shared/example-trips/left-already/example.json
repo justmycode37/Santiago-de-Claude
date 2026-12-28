@@ -119,6 +119,18 @@
       "at": "opened.says",
       "shows": "Left 6 min ago",
       "known": "android-train-has-left"
+    },
+    {
+      "app": "ios",
+      "at": "opened.says",
+      "shows": "Left 6 min ago",
+      "known": "ios-train-has-left"
+    },
+    {
+      "app": "ios",
+      "at": "opened.platform",
+      "shows": "Platform 8",
+      "known": "ios-train-has-left"
     }
   ]
 }

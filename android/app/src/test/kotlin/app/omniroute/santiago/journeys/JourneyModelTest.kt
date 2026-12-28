@@ -130,6 +130,12 @@ class JourneyModelTest {
             .addAlerts(JourneyAlert.newBuilder().setKind(AlertKind.ALERT_KIND_MISSED_CONNECTION).setLeg(1)).build()
         assertFalse(warned(140).missed)
         assertTrue(warned(100).missed)
+        // Of another change the way is not known: the warning is not about that one.
+        fun two(leg: Int) = trip("two", ride("a", 0, 600), walk(600, 180), ride("b", 740, 1200), walk(1200, 60) { setApproximate(true).setDistanceM(0) }, ride("c", 1500, 1900))
+            .toBuilder().addAlerts(JourneyAlert.newBuilder().setKind(AlertKind.ALERT_KIND_MISSED_CONNECTION).setLeg(leg)).build()
+        assertTrue(transfers(two(1).parts()).last().missingPath)
+        assertFalse(two(1).missed)
+        assertTrue(two(3).missed)
     }
 
     @Test fun aWalkThroughAPlaceKeepsItsOwnRule() {

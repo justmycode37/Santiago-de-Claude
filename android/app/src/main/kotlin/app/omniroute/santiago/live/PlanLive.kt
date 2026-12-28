@@ -122,11 +122,13 @@ internal fun Journey.withFirstWalkMoved(old: Journey): Journey {
     val lead = if (walk.hasOfferedLeadS()) walk.offeredLeadS else (old.next()?.from?.departure ?: departure) - end
     val by = departure - lead - offered
     val arrival = offered + if (ride.cancelled) minOf(0, by) else by
-    if (arrival == end || arrival <= walk.durationS) return this
+    // (what was offered is kept as soon as the ride moved, also while the walk stays: a cancelled train can run again)
+    if (by == 0 && arrival == end || arrival <= walk.durationS) return this
     val moved = walk.toBuilder().setDep(arrival - walk.durationS).setArr(arrival).setOfferedArr(offered).setOfferedLeadS(lead)
     if (walk.hasSlackS()) moved.slackS = departure - arrival
-    return toBuilder().setLegs(0, getLegs(0).toBuilder().setWalk(moved)).setDep(moved.dep)
-        .setDurationS(maxOf(0, arr - moved.dep)).build()
+    val next = moved.build()
+    return if (next == walk) this else toBuilder().setLegs(0, getLegs(0).toBuilder().setWalk(next)).setDep(next.dep)
+        .setDurationS(maxOf(0, arr - next.dep)).build()
 }
 
 /** The first walk moves with its ride. Time changes and the last walk from the new arrival. The station router then rechecks the geometry

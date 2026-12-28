@@ -227,7 +227,7 @@ internal class Planner @JvmOverloads constructor(
     private var sharedVia: Pair<Place, SharedJourney>? = null
     private fun viaRecord(via: Via, trip: Journey): SharedJourney {
         val end = ShareEnd.newBuilder().setPos(via.place.pos)
-            .setTitle(trip.parts().firstNotNullOfOrNull { (it as? Part.Ride)?.via?.name?.ifBlank { null } } ?: via.place.name.ifBlank { "Dropped pin" })
+            .setTitle(via.place.name.ifBlank { trip.parts().firstNotNullOfOrNull { (it as? Part.Ride)?.via?.name?.ifBlank { null } } ?: "Dropped pin" })
         if (via.place.id.isNotEmpty()) end.setKanteId(via.place.id)
         return SharedJourney.newBuilder().setVia(end).setViaStayS(via.stayS).build()
     }
@@ -1418,7 +1418,7 @@ internal class Planner @JvmOverloads constructor(
             if (ride != null) setOnboard(ride) else setFrom(requireNotNull(from).asOriginRef())
             setTo(to.asRef())
             setOptions(options)
-            if (ride == null) viaTo(to)?.let { addVia(Via.newBuilder().setPlace(shareVia(it).asRef()).setStayS(it.viaStayS)) }
+            if (ride == null) viaTo(to)?.let { addVia(Via.newBuilder().setPlace(shareVia(it).asRef().toBuilder().setName(shareVia(it).name)).setStayS(it.viaStayS)) }
             this@Planner.time?.let { setTime(it).setArriveBy(this@Planner.arriveBy) }
         }.build()
         // A later location fix or a change of options can trigger another plan to the same trailhead.

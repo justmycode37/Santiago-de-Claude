@@ -30,10 +30,11 @@ suspend fun KanteClient.planJourneys(
     shown: Choice? = null, context: Context? = null,
 ): PlanResponse =
     withContext(Dispatchers.Default) {
+        val sent = request.withoutNames()
         val extra = if (lessOutside && !chooses && request.page.isEmpty() && !request.hasOnboard()) {
             async {
                 try {
-                    plan(closerRequest(request))
+                    plan(closerRequest(sent))
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
@@ -41,7 +42,7 @@ suspend fun KanteClient.planJourneys(
                 }
             }
         } else null
-        val raw = plan(choosing(request, lessOutside, shared, shown))
+        val raw = plan(choosing(sent, lessOutside, shared, shown))
         // Apply station times before pruning. Otherwise an impossible short
         // transfer could displace an alternative that can actually be made.
         val stations = context?.let { stationTransfers(it, this@planJourneys) }
@@ -56,6 +57,10 @@ suspend fun KanteClient.planJourneys(
         if (lessOutside) JourneyData.await()
         preparePlan(answer, request, lessOutside, closer, shared?.let { s -> { j -> matchesShare(j, s) } })
     }
+
+/** What a place on the way is called is for the traveller to read: the engine needs only where it is. */
+private fun PlanRequest.withoutNames(): PlanRequest = if (viaList.none { it.place.hasName() }) this else
+    toBuilder().clearVia().addAllVia(viaList.map { it.toBuilder().setPlace(it.place.toBuilder().clearName()).build() }).build()
 
 /** The engine does not say of a journey where it was asked to go through. */
 private fun PlanResponse.asked(vias: List<Via>): PlanResponse = if (vias.isEmpty()) this else

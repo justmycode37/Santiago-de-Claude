@@ -83,7 +83,7 @@ class RestoredProcessTest {
 
     /** A shared trip through a place is still one after Android ended the app: shared, saved and planned again with it. */
     @Test fun aTripThroughAPlaceKeepsItToBeSharedAgain() {
-        val via = Via.newBuilder().setPlace(PlaceRef.newBuilder().setId("st:8505000").setPos(coord(47.05, 8.31))).setStayS(1800).build()
+        val via = Via.newBuilder().setPlace(PlaceRef.newBuilder().setId("st:8505000").setPos(coord(47.05, 8.31)).setName("Café am See")).setStayS(1800).build()
         val journey = trip("via", ride("a", 0, 600)).toBuilder().addVia(via).build()
         val model = Planner(app)
         model.restoreTask(SessionSnapshot.newBuilder().setDestination(zurich).setPlannedFrom(bern).setPlannedTo(zurich)
@@ -91,6 +91,7 @@ class RestoredProcessTest {
             .setRequest(PlanRequest.newBuilder().addVia(via)).build())
         val shared = requireNotNull(model.shareRecord())
         assertEquals("st:8505000", shared.via.kanteId)
+        assertEquals("Café am See", shared.via.title)
         assertEquals(1800, shared.viaStayS)
     }
 
