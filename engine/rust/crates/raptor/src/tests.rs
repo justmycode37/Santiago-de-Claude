@@ -6,6 +6,8 @@ use rustc_hash::FxHashMap;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
+mod egress;
+
 const D0: Date = 20_000;
 const N_DAYS: u32 = 16;
 const QD: Date = D0 + 3;
