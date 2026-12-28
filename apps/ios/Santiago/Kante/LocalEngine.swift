@@ -40,11 +40,15 @@ actor LocalEngine {
         var clock: @Sendable () -> Double = { AppClock.shared.steadyNow }
         /// There is memory for it now.
         var hasRoom: @Sendable () -> Bool = { true }
+        /// There is storage for what it unpacks. (Without, it would keep all of that in memory.)
+        var hasStorage: @Sendable () -> Bool = { true }
         /// So long after the last question it gives back what it can.
         var restS = 5.0
     }
 
     static let liveS = 25.0, liveOldS = 60.0, noLiveS = 15.0, checkS = 30 * 60.0, againS = 60.0, shortS = 60.0
+    /// The live data of a question that had to wait for others may be a little older than when it was asked; and without a server it is not waited for long.
+    static let liveLastS = 90.0, aloneS = 0.7
     static let atOnce = 24, rounds = 40, filesMost = 4000, filesSpare = 500
 
     private let queue = DispatchSerialQueue(label: "kante.engine", qos: .userInitiated)
@@ -83,7 +87,11 @@ actor LocalEngine {
     /// The app is in front: it is got ready. In the background it is given up, with its memory: iOS ends the apps with much of it first.
     func isInFront(_ on: Bool) async {
         isWanted = on
-        if on { return open() }
+        if on {
+            // (not asked each time what a server has that has nothing for it, nor while it is open)
+            if mayOpen && core == nil || parts.clock() - checkedAt > Self.checkS { open() }
+            return
+        }
         preparing?.cancel()
         working?.cancel()
         await inTurn { if !self.isWanted { self.close() } }
@@ -126,7 +134,7 @@ actor LocalEngine {
     /// release is looked for.
     func again(atOnce: Bool = false) {
         if isWanted, core == nil,
-           parts.clock() - checkedAt > (atOnce ? 0 : mayOpen ? Self.againS : Self.checkS) { open() }
+           parts.clock() - checkedAt > (!mayOpen ? Self.checkS : atOnce ? 0 : Self.againS) { open() }
     }
     /// It is not to be relied on any more: a new one.
     private func broke() {
@@ -150,6 +158,9 @@ actor LocalEngine {
         var isDone = false
         for isKept in [true, false] where !isDone {
             if isKept, !FileManager.default.fileExists(atPath: kept(next).path(percentEncoded: false)) { continue }
+            // (what is on its way still comes when the app leaves the screen, for the next time; nothing is begun)
+            guard isWanted else { return }
+            guard isKept || parts.hasStorage() else { return mayOpen = false }
             let base = isKept ? nil : try? await file("base", of: next, within: 180)
             guard isKept || base != nil else { return }
             await inTurn {
@@ -169,6 +180,8 @@ actor LocalEngine {
                 }
             }
         }
+        // (a timetable that is no good is not loaded again soon: that is 14 MB each time)
+        guard isDone else { return mayOpen = false }
         guard core != nil else { return }
         tellOpen.yield()
         try? JSONEncoder().encode(next).write(to: parts.folder.appending(path: "release.json"), options: Self.safely)
@@ -191,15 +204,29 @@ actor LocalEngine {
     // MARK: Questions
 
     /// - Parameter alone: the server does not answer, so by the timetable alone where there is no live data
-    func ask(_ method: String, _ request: Data, alone: Bool) async -> Answer {
+    /// - Parameter began: told when it is this question's turn
+    func ask(
+        _ method: String,
+        _ request: Data,
+        alone: Bool,
+        began: @Sendable () -> Void = {}
+    ) async -> Answer {
         preparing?.cancel()
         resting?.cancel()
         defer { restSoon() }
         if parts.clock() - checkedAt > Self.checkS { open() }
         guard isReady else { return .none }
-        guard await freshLive() || alone else { return .noLive }
-        // (its turn may come when the live data has gone)
-        return await inTurn { self.live.isThere || alone ? await self.answer(method, request) : .noLive }
+        // (without the server there is hardly any live data either: not waited for long)
+        if alone { _ = await Within.seconds(Self.aloneS) { await self.freshLive() } } else {
+            guard await freshLive() else { return .noLive }
+        }
+        // (its turn may come when the app has left the screen, or the live data has gone or is too old)
+        return await inTurn {
+            guard self.isWanted else { return .none }
+            began()
+            if self.live.isThere, self.parts.clock() - self.live.at > Self.liveLastS, !self.noLive() { return .none }
+            return self.live.isThere || alone ? await self.answer(method, request) : .noLive
+        }
     }
     /// Loads and works out ahead what a trip from or to the places of a `PlanRequest` needs. A question stops it.
     func prepare(_ request: Data) {
@@ -284,34 +311,53 @@ actor LocalEngine {
         let was = times
         var asked = request("live/now", 4)
         if live.isThere { asked.setValue(live.etag, forHTTPHeaderField: "If-None-Match") }
-        let answer = try? await parts.get(asked)
+        let answer = await Self.got(asked, parts), came = answer?.at ?? parts.clock()
         return await inTurn {
             guard let core = self.core, self.times == was else { return false } // (another one meanwhile)
-            if let (data, r) = answer, r.statusCode == 200 {
-                let now = r.value(forHTTPHeaderField: "Date")
+            if let answer, answer.said.statusCode == 200 {
+                // (the server's clock now: what it said, and the time since then)
+                let now = answer.said.value(forHTTPHeaderField: "Date")
                     .flatMap { try? Date($0, strategy: Self.httpDate).timeIntervalSince1970 }
-                switch core.live(data, now: now) {
+                    .map { $0 + self.parts.clock() - came }
+                switch core.live(answer.data, now: now) {
                 case .done:
-                    self.live = (self.parts.clock(), r.value(forHTTPHeaderField: "ETag") ?? "", true)
+                    self.live = (came, answer.said.value(forHTTPHeaderField: "ETag") ?? "", true)
                     return true
                 case .broken:
                     self.broke()
                     return false
                 default: break
                 }
-            } else if answer?.1.statusCode == 304, self.live.isThere {
-                self.live.at = self.parts.clock()
+            } else if answer?.said.statusCode == 304, self.live.isThere {
+                self.live.at = came
                 return true
+            } else if (answer?.said.statusCode ?? 500) >= 500, self.live.isThere,
+                      self.parts.clock() - self.live.at < Self.liveOldS
+            {
+                return true // (one request that failed does not take away what is not old yet)
             }
-            if self.live.isThere, case .broken = core.live(nil, now: nil) {
-                self.broke()
-                return false
-            }
-            self.live = (self.parts.clock(), "", false)
+            guard self.noLive() else { return false }
+            self.live.at = self.parts.clock()
             // Perhaps the server has another timetable by now.
             if self.parts.clock() - self.checkedAt > 60 { self.open() }
             return false
         }
+    }
+    /// From here on the timetable alone. False: it broke over that.
+    private func noLive() -> Bool {
+        if live.isThere, case .broken = core?.live(nil, now: nil) {
+            broke()
+            return false
+        }
+        live = (-.infinity, "", false)
+        return true
+    }
+    /// What the server said and when it came: a long question may keep the engine from it for a while, and it is not newer for that.
+    @concurrent private nonisolated static func got(_ r: URLRequest, _ parts: Parts) async
+        -> (data: Data, said: HTTPURLResponse, at: Double)?
+    {
+        guard let (data, said) = try? await parts.get(r) else { return nil }
+        return (data, said, parts.clock())
     }
     private static let httpDate = Date.VerbatimFormatStyle(
         format: "\(weekday: .abbreviated), \(day: .twoDigits) \(month: .abbreviated) \(year: .defaultDigits) \(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits):\(second: .twoDigits) GMT",
@@ -380,7 +426,18 @@ actor LocalEngine {
     /// What is on its way still comes when the question is called off: the next one is likely to need it.
     private func file(_ name: String, of release: Release, within s: Double = 30) async throws -> Data {
         let at = place(name, of: release)
-        if let kept = try? Data(contentsOf: at) { return kept }
+        if let kept = try? Data(contentsOf: at) {
+            // (when it was used last, for `tidy`: to the day)
+            var at = at
+            if let used = try? at.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
+               Date().timeIntervalSince(used) > 86400
+            {
+                var now = URLResourceValues()
+                now.contentModificationDate = Date()
+                try? at.setResourceValues(now)
+            }
+            return kept
+        }
         let load = coming[at.path] ?? Task {
             defer { coming[at.path] = nil }
             let (data, r) = try await parts.get(request("client/\(release.release)/\(name).bin", 20))
@@ -398,7 +455,7 @@ actor LocalEngine {
         else { throw Failure("\(name): not waited for") }
         return try data.get()
     }
-    /// Other releases go, and of very many pieces of the map the oldest.
+    /// Other releases go, and of very many pieces of the map those not used for the longest time.
     private func tidy(_ now: Release) {
         let files = FileManager.default
         for f in (try? files.contentsOfDirectory(at: parts.folder, includingPropertiesForKeys: nil)) ?? [] where ![
@@ -407,13 +464,11 @@ actor LocalEngine {
             "meta"
         ].contains(f.lastPathComponent) { try? files.removeItem(at: f) }
         var all: [(URL, Date)] = []
-        for kind in ["ground", "near", "search"] {
-            for f in (try? files.contentsOfDirectory(
-                at: folder(now).appending(path: kind),
-                includingPropertiesForKeys: [.creationDateKey]
-            )) ?? [] {
-                all.append((f, (try? f.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast))
-            }
+        let walk = files.enumerator(at: folder(now), includingPropertiesForKeys: [.contentModificationDateKey])
+        while let f = walk?.nextObject() as? URL {
+            guard f.pathExtension == "bin", f.lastPathComponent != "base.bin" else { continue }
+            let used = try? f.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+            all.append((f, used ?? .distantPast))
         }
         guard all.count > Self.filesMost else { return }
         for (f, _) in all.sorted(by: { $0.1 < $1.1 })

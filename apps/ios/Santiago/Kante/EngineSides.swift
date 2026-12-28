@@ -46,6 +46,7 @@ nonisolated final class EngineSides: Sendable {
     }
 
     /// - Parameter isServers: better on the server while it answers (it knows more words, and a trip through several places takes many searches)
+    /// - Parameter isLiveOnly: by the timetable alone is no answer
     /// - Parameter read: the answer out of the message the app has made
     /// - Parameter there: asks the server
     /// - Returns: the answer, and whether it is by the timetable alone, without live data
@@ -54,6 +55,7 @@ nonisolated final class EngineSides: Sendable {
         _ request: Data,
         isServers: Bool,
         vias: Int = 0,
+        isLiveOnly: Bool = false,
         read: @escaping @Sendable (Data) throws -> T,
         there: @escaping @Sendable () async throws -> T
     ) async throws -> (T, isTimetable: Bool) {
@@ -65,7 +67,7 @@ nonisolated final class EngineSides: Sendable {
         // (a trip through several places takes the server long, too)
         let server = method == "Plan" && vias > 0 ? (vias == 1 ? 12 : 22) : wait.server
         if isDown {
-            if case .answer(let a, let isTimetable) = try await here(
+            if !isLiveOnly, case .answer(let a, let isTimetable) = try await here(
                 method,
                 request,
                 read,
@@ -77,6 +79,8 @@ nonisolated final class EngineSides: Sendable {
             return (a, false)
         }
         let soon = Self.soon(method), asksHere = !isServers && !rests
+        // When the app's engine came to this question (it may have had others before).
+        let begun = Begun(clock)
         // Whatever happens is told here, one after the other.
         let (said, tell) = AsyncStream.makeStream(of: Said<T>.self)
         var tasks: [Task<Void, Never>] = []
@@ -103,7 +107,8 @@ nonisolated final class EngineSides: Sendable {
                     request,
                     read,
                     isAlone: false,
-                    within: soon + server + 1
+                    within: soon + server + 1,
+                    began: { begun.note() }
                 )))) } catch { tell.yield(.here(.failure(error))) }
             })
         }
@@ -127,7 +132,8 @@ nonisolated final class EngineSides: Sendable {
                 if isAsked { if isServers, failure == nil { askHere() } } else { askServer() }
             case .there(.success(let answer)):
                 isThere()
-                if isAtWork, asksHere {
+                // (that it had to wait for other questions does not make the phone slow)
+                if isAtWork, asksHere, let at = begun.at, clock() - at >= soon {
                     state.withLock {
                         $0.slow += 1
                         if $0.slow >= Self.tooSlow { ($0.slow, $0.restsTill) = (0, clock() + Self.restS) }
@@ -139,7 +145,7 @@ nonisolated final class EngineSides: Sendable {
                 if failure == nil { failure = e }
             case .tooLate:
                 // While the app could answer instead, the server is not waited for as long.
-                if failure == nil, isAtWork || isSpare || !asksHere { failure = KanteError(
+                if failure == nil, !isOnlyServers, isAtWork || isSpare || !asksHere { failure = KanteError(
                     reason: .down,
                     message: "It took too long"
                 ) }
@@ -150,7 +156,7 @@ nonisolated final class EngineSides: Sendable {
             state.withLock { $0.downAt = clock() }
             tasks.forEach { $0.cancel() }
             // (asked again it would say the same)
-            if isOnlyServers { throw e }
+            if isOnlyServers || isLiveOnly { throw e }
             if case .answer(let a, let isTimetable) = try await here(method, request, read, isAlone: true, within: 60) {
                 return (
                     a,
@@ -160,6 +166,16 @@ nonisolated final class EngineSides: Sendable {
             throw e
         }
         throw CancellationError()
+    }
+    private final class Begun: Sendable {
+        private let began = Mutex<Double?>(nil), clock: @Sendable () -> Double
+        init(_ clock: @escaping @Sendable () -> Double) {
+            self.clock = clock
+        }
+        func note() {
+            began.withLock { $0 = clock() }
+        }
+        var at: Double? { began.withLock { $0 } }
     }
     /// What the app says to a question.
     private enum Here<T: Sendable>: Sendable { case answer(T, isTimetable: Bool), none, noLive, servers }
@@ -175,10 +191,11 @@ nonisolated final class EngineSides: Sendable {
         _ request: Data,
         _ read: @Sendable (Data) throws -> T,
         isAlone: Bool,
-        within s: Double
+        within s: Double,
+        began: @escaping @Sendable () -> Void = {}
     ) async throws -> Here<T> {
         // (nobody waits for it any more: it does not go on either)
-        let work = Task { [local] in await local.ask(method, request, alone: isAlone) }
+        let work = Task { [local] in await local.ask(method, request, alone: isAlone, began: began) }
         let answer = await Within.seconds(s) { await work.value }
         if answer == nil { work.cancel() }
         try Task.checkCancellation()
