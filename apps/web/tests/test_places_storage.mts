@@ -39,6 +39,7 @@ import {
   testAsync,
   withGlobals,
   withMocks,
+  withRules,
 } from './test-util.mts';
 
 const boom = (m: string) => () => {
@@ -352,7 +353,7 @@ await testAsync('PlaceSearch: Photon, OSM API, Kante engine, Wikidata photos, op
       const hasUrl = (sub: string) => calls.some((c) => c.url.includes(sub)),
         run = (fn: () => Promise<any>) => ((calls = []), (searches.length = 0), fn());
       const srch = (q: string, o: Record<string, unknown> = {}) =>
-        run(() => PlaceSearch.search(q, { center, origin: center, ...o }));
+        run(() => PlaceSearch.search(q, { center, origin: center, publicMap: true, ...o }));
       const det = (o: Record<string, unknown>) => PlaceSearch.details(o),
         rev = (ll: LngLat, o?: Record<string, unknown>) => PlaceSearch.reverse(ll, o);
       // while the server does not answer: Photon, and what OpenStreetMap and Wikidata know of what it finds
@@ -370,6 +371,7 @@ await testAsync('PlaceSearch: Photon, OSM API, Kante engine, Wikidata photos, op
         a3 = await PlaceSearch.search('pharmacy open now', { center, origin });
       const pNam =
         calls[0].url.includes('photon.komoot.io/api/?') &&
+        !/[?&](lat|lon|bbox|location_bias_scale)=/.test(calls[0].url) &&
         a2.category === null &&
         a2.results.length === 1 &&
         a3.openNow &&
@@ -503,6 +505,7 @@ await testAsync('PlaceSearch: Photon, OSM API, Kante engine, Wikidata photos, op
         Math.abs(searches[0].within!.southWest!.lonE7 - 74400000) < 2;
       const byName = await srch('Zytglogge'),
         qn = searches[0];
+      assert(!qn.near && !qn.within);
       const card = await run(() =>
         det({
           title: 'Migros',
@@ -583,43 +586,15 @@ await testAsync('PlaceSearch: Photon, OSM API, Kante engine, Wikidata photos, op
       );
       engineDown = false;
       await KANTE.ready(true);
-      // a recent or starred place has only its name, point and perhaps its engine id: looked up near it
-      const kept = async (o: Record<string, unknown>) =>
-        (({ address, phone, website, weekHours, photos }) => [
-          address,
-          phone,
-          website,
-          weekHours.length > 0,
-          photos.length,
-        ])(await run(() => det({ lngLat: [7.447, 46.948], ...o })));
-      const FOUND = ['Kramgasse 9, Bern', '+41 31 222 22 22', 'https://bijou.ch', true, 1],
-        NONE = ['', '', '', false, 0];
-      deepEq(
-        [await kept({ title: 'cafe bijou' }), searches.length, searches[0].q, !!searches[0].within],
-        [FOUND, 1, 'cafe bijou', true],
+      const cards: string[] = [];
+      await run(() =>
+        PlaceSearch.showDetails({ title: 'Private', lngLat: center, kanteId: 'poi:50' }, (d: { phone: string }) =>
+          cards.push(d.phone),
+        ),
       );
-      deepEq(await kept({ title: 'Bijou, old name', kanteId: 'poi:50' }), FOUND, 'by its id under another name');
-      deepEq(await kept({ title: 'Café Bijou', lngLat: [7.4495, 46.948] }), NONE, 'not one of its name 190 m away');
-      deepEq(
-        [await kept({ title: 'Something else' }), await kept({ title: 'Café Bijou', info: {} }), searches.length],
-        [NONE, NONE, 0],
-      );
-      bijouPic = { image: 'https://commons.wikimedia.org/b.jpg' };
-      // before the engine is ready: what is kept, then the rest once it is
-      const was = { ok: KANTE.ok, search: KANTE.search },
-        cards: string[] = [];
-      Object.assign(KANTE, { ok: () => false, search: () => Promise.reject(new Error('not yet')) });
-      await PlaceSearch.showDetails({ title: 'Café Bijou', lngLat: [7.4474, 46.948] }, (d: { phone: string }) =>
-        cards.push(d.phone),
-      );
-      Object.assign(KANTE, was);
-      await KANTE.ready(true);
-      for (let i = 0; i < 100 && cards.length < 2; i++) await new Promise((ok) => setTimeout(ok, 5));
-      await KANTE.ready(true);
-      deepEq(cards, ['', '+41 31 222 22 22'], 'looked up again once, when the engine is ready');
-      engineDown = true;
-      deepEq(await kept({ title: 'Café Bijou', lngLat: [7.4471, 46.948] }), NONE, 'offline: what is kept');
-      engineDown = false;
+      deepEq([cards, calls], [[''], []]);
+      const local = await srch('apotheke', { publicMap: false, via: 'photon' });
+      deepEq([local.category, local.results, calls], ['Pharmacies', [], []]);
       deepEq(
         [
           splitOpenNow('Apotheke jetzt geöffnet'),
@@ -705,8 +680,31 @@ await testAsync('a place tapped on the map: its hours in words, raw only when th
   );
 });
 
+await testAsync('the rules return original search rows with their metadata and actions', async () => {
+  withRules();
+  const { loadRules } = await import('../src/rules.ts');
+  await loadRules();
+  const { ranked, suggestions } = await loadMod('search-rank.ts', SRC_URL);
+  const ll: LngLat = [7.44, 46.95];
+  const row = {
+    title: 'Café',
+    lngLat: ll,
+    kind: 'cafe',
+    origin: 'kante',
+    subtitle: '',
+    kanteId: 'poi:7',
+    photo: 'x',
+  } as const;
+  const rows = ranked('cafe', { online: [{ ...row, photo: '' }], engine: [row] }, false, ll, () => true);
+  assert(rows.length === 1 && rows[0] === row);
+  const p = { title: 'Café', ll, kind: 'cafe', origin: 'kante', sub: '', kanteId: 'poi:7' };
+  const saved: S.SavedPlace = { id: 's', p: { ...p, kanteId: 'poi:8' }, role: 'fav', t: 1 };
+  const typed = suggestions('cafe', rows, [saved], [{ k: 'p', p, id: 'r', s: 1, t: 1 }]);
+  assert(typed?.saved[0] === saved && typed.recent.length === 0);
+});
+
 group('Shared places, search-fill, search-rank & plan-origin');
-await testAsync('sharedPlace, sharedIn, withoutShare, fillText, nudgeNearYou, planOrigin & ownEnds', async () => {
+await testAsync('sharedPlace, sharedIn, withoutShare, fillText, planOrigin & ownEnds', async () => {
   const t = (text: string) => ({ text }),
     u = (url: string) => ({ url }),
     KH = 'Kunsthaus Zürich',
@@ -800,10 +798,9 @@ await testAsync('sharedPlace, sharedIn, withoutShare, fillText, nudgeNearYou, pl
     sharedPlace({ text });
     assert(performance.now() - t0 < 500, 'no ReDoS');
   }
-  const [
-    { NEAR_PULL, fillText, nearPull, nudgeNearYou, onStreet, onceEach, placeOf, withPlace },
-    { planOrigin, sameOrigin, ownEnds },
-  ] = await Promise.all([loadMod('places.ts', SRC_URL), loadMod('state.ts')]);
+  const [{ fillText, onStreet, onceEach, placeOf, withPlace }, { planOrigin, sameOrigin, ownEnds }] = await Promise.all(
+    [loadMod('places.ts', SRC_URL), loadMod('state.ts')],
+  );
   const A = 'address',
     BS = 'Bahnhofstrasse ';
   for (const [label, typed, want, kind = A] of [
@@ -850,23 +847,7 @@ await testAsync('sharedPlace, sharedIn, withoutShare, fillText, nudgeNearYou, pl
     ['Bahnhofstrassen 1', 0],
   ] as const)
     eq(withPlace(val, BS, '8001 Zürich'), suf ? `${val} 8001 Zürich` : val);
-  const BERN: LngLat = [7.4391, 46.9488],
-    ZURICH: LngLat = [8.5402, 47.3782],
-    GENEVA: LngLat = [6.1424, 46.2102];
-  const nearBern = (km: number): LngLat => [BERN[0], BERN[1] + km / 111.2],
-    inZurich = (km: number): LngLat => [ZURICH[0], ZURICH[1] + km / 111.2];
-  const r = (title: string, lngLat: LngLat) => ({ title, lngLat }),
-    ord = (l: { title: string }[]) => l.map((x) => x.title).join(', ');
-  const list = [
-    r('Coop Zürich', ZURICH),
-    r('Coop Bern', nearBern(0.5)),
-    r('Coop Genève', GENEVA),
-    r('Coop Wankdorf', nearBern(1)),
-  ];
-  const got = nudgeNearYou('coop', list, false, BERN),
-    bellevue = [r('Bellevue', GENEVA), r('Zürich, Bellevue', inZurich(1.1)), r('Bellevue', inZurich(1))];
-  const bv = nudgeNearYou('Bellevue', bellevue, false, ZURICH),
-    v = (name: string, detail: string, id: string) => ({ name, detail, id });
+  const v = (name: string, detail: string, id: string) => ({ name, detail, id });
   const eng = onceEach([
     v('Engelberg', 'Village · 6390', 'a'),
     v('Engelberg OW', 'Stop', 's'),
@@ -906,31 +887,6 @@ await testAsync('sharedPlace, sharedIn, withoutShare, fillText, nudgeNearYou, pl
       onStreet('bahnhofstrasse 1', BS) &&
       !onStreet('Bahnhofstr', BS) &&
       !onStreet('', BS) &&
-      nearPull(0) === 0 &&
-      nearPull(1) < 0.25 &&
-      nearPull(10) < 0.75 &&
-      nearPull(10) > nearPull(1) &&
-      nearPull(500) === NEAR_PULL &&
-      NEAR_PULL > 1 &&
-      NEAR_PULL < 2 &&
-      nearPull(25) < 1 &&
-      ord(nudgeNearYou('coop', list, false, null)) === ord(list) &&
-      ord(nudgeNearYou('coop', list, true, BERN)) === ord(list) &&
-      ord(got) === 'Coop Bern, Coop Zürich, Coop Wankdorf, Coop Genève' &&
-      got.every((x: { title: string; lngLat: LngLat }, i: number) => Math.abs(list.indexOf(x) - i) <= 1) &&
-      ord(nudgeNearYou('zürich hb', [r('Zürich HB', ZURICH), r('Zürich HB Sihlquai', nearBern(0.2))], false, BERN)) ===
-        'Zürich HB, Zürich HB Sihlquai' &&
-      ord(bv) === 'Zürich, Bellevue, Bellevue, Bellevue' &&
-      bv[1] === bellevue[0] &&
-      ord(
-        nudgeNearYou(
-          'Bern',
-          [r('Bern', BERN), r('Bernstrasse', inZurich(0.5)), r('Bern Wankdorf', nearBern(3))],
-          false,
-          ZURICH,
-        ),
-      ) === 'Bern, Bernstrasse, Bern Wankdorf' &&
-      ord(nudgeNearYou('x', [r('A', GENEVA), r('B', ZURICH), r('C', nearBern(1))], false, BERN)) === 'A, C, B' &&
       eng.map((x: { id: string }) => x.id).join() === 'a,s' &&
       onceEach([
         v('Coop', 'Supermarket · Bahnhofstrasse, Bern', '1'),

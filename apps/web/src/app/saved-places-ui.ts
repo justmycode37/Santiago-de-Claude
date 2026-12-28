@@ -228,40 +228,29 @@ export function renderShortcuts(field: TripField) {
     tap(el('li', 'on-map', { attrs: { role: 'option' }, html: svg(PIN_SVG) }, 'Pick a spot on the map'), pickOnMap),
   );
 }
-export function typedSavedRows(field: TripField): { li: HTMLElement; open: () => void }[] {
-  const text = inputs[field].value.trim();
-  if (!text || setting) return [];
-  const inResults = (e: SavedPlace) =>
-    searchState.results.some(
-      (r) => SAVED_PLACES.find({ title: r.title, ll: r.lngLat, kanteId: r.kanteId, origin: r.origin })?.id === e.id,
-    );
-  return SAVED_PLACES.matching(text, Infinity)
-    .filter((e) => !inResults(e))
-    .slice(0, 2)
-    .map((e) => {
-      const t = mk('div', 'title'),
-        s = mk('div', 'subtitle'),
-        open = () => use(e, field);
-      if (e.role === 'fav') {
-        t.textContent = label(e);
-        e.name
-          ? (s.textContent = e.p.title)
-          : fillSubtitle(s, { subtitle: e.p.sub, kind: e.p.kind, origin: e.p.origin });
-      } else t.append(words(ROLE_NAME[e.role])), (s.textContent = e.p.title);
-      return {
-        li: tap(
-          el(
-            'li',
-            null,
-            { attrs: { role: 'option' } },
-            iconEl('div', 'icon', ICON[e.role]),
-            el('div', 'text', null, t, s),
-          ),
-          open,
+export function typedSavedRows(field: TripField, saved: SavedPlace[]): { li: HTMLElement; open: () => void }[] {
+  return saved.map((e) => {
+    const t = mk('div', 'title'),
+      s = mk('div', 'subtitle'),
+      open = () => use(e, field);
+    if (e.role === 'fav') {
+      t.textContent = label(e);
+      e.name ? (s.textContent = e.p.title) : fillSubtitle(s, { subtitle: e.p.sub, kind: e.p.kind, origin: e.p.origin });
+    } else t.append(words(ROLE_NAME[e.role])), (s.textContent = e.p.title);
+    return {
+      li: tap(
+        el(
+          'li',
+          null,
+          { attrs: { role: 'option' } },
+          iconEl('div', 'icon', ICON[e.role]),
+          el('div', 'text', null, t, s),
         ),
         open,
-      };
-    });
+      ),
+      open,
+    };
+  });
 }
 function toggleStar(r: SearchResult) {
   const p = placeOf(r),
