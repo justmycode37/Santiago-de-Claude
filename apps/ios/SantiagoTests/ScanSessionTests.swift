@@ -3,9 +3,16 @@ import CoreLocation
 import XCTest
 @testable import Santiago
 
-/// Scan's answers. The signs are what the web's reader read on 162 photos of Swiss stop signs (tools/scan-ocr-bench) and which stop its rules
-/// took from it (scripts/scan-fixture.mjs).
+/// Scan's answers. The signs are what the web's reader read on 162 photos of Swiss stop signs (tools/scan-ocr-bench) and which stop the shared
+/// rules take from it (shared/ar-cases/README.md).
 final class ScanSessionTests: XCTestCase {
+    override func setUpWithError() throws {
+        try RulesDoor.open()
+    }
+
+    /// (one for all: the country is told once)
+    private static let matcher = SignMatcher()
+
     static let pack: PlatformPack? = (try? RepoFiles.data("apps/ios/Santiago/Resources/Data/Stops/platforms.bin"))
         .flatMap(PlatformStore.unpack)
     static let index: StopImagesIndex? = (try? RepoFiles.data("data/stop-images/index.js"))
@@ -16,29 +23,16 @@ final class ScanSessionTests: XCTestCase {
     struct Sign: Decodable {
         let id: String, uic: Int, gps: [Double], width: Double, height: Double, recognised: [Int], stop: Bool,
             edge: String?, why: String?
-        let lines: [Line]
-        struct Line: Decodable {
-            var seen: SeenText
-            init(from d: Decoder) throws {
-                var c = try d.unkeyedContainer()
-                let text = try c.decode(String.self), score = try c.decode(Double.self)
-                seen = SeenText(
-                    text: text,
-                    box: TextBox(try c.decode(Double.self), try c.decode(Double.self), try c.decode(Double.self),
-                                 try c.decode(Double.self)),
-                    score: score
-                )
-            }
-        }
+        let lines: [SeenText]
     }
 
     /// A session at a place, with the timetable lines of the stops around as on the site.
     static func session(at c: CLLocationCoordinate2D, accuracy: Double = 15) throws -> ScanSession {
-        let s = ScanSession()
+        let s = ScanSession(matcher: matcher)
         s.pack = try XCTUnwrap(pack)
         s.position = { ScanPosition(coordinate: c, accuracy: accuracy, age: 0) }
         if let index {
-            let d = (ScanSession.radius(accuracy) + 300) / 111_195, dx = d / cos(c.latitude * .pi / 180)
+            let d = (ScanSession.reach(accuracy) + 300) / 111_195, dx = d / cos(c.latitude * .pi / 180)
             var tiles: [StopImagesTile] = []
             for p in Set(index.tiles(
                 west: c.longitude - dx,
@@ -64,9 +58,9 @@ final class ScanSessionTests: XCTestCase {
     static func judge(_ lines: [SeenText], width: Double, height: Double, uic: Int,
                       at: CLLocationCoordinate2D) async throws -> (recognised: [Int], edge: String?)
     {
-        let s = try session(at: at), layout = SignLayout(lines, region: PixelBox(x0: 0, y0: 0, x1: width, y1: height))
+        let s = try session(at: at)
         s.findCandidates()
-        await s.useText(layout.text, tap: false, layout: layout, shotHeading: nil, now: 100)
+        await s.useText(lines, size: CGSize(width: width, height: height), tap: false, shotHeading: nil, now: 100)
         let edge = s.candidates.first { $0.uic == uic }.flatMap { c in
             s.edge(c, 100)
                 .flatMap { e in
@@ -79,15 +73,11 @@ final class ScanSessionTests: XCTestCase {
         return (s.candidates.filter { s.recognised($0, 100) == .sign }.map(\.uic), edge)
     }
 
-    func testRecognisesTheSameStopsAsTheWeb() async throws {
-        var signs: [Sign] = try RepoFiles.json("shared/ar-cases/signs.json")
-        #if DEBUG
-            // (all of them take most of a minute without the optimiser: scripts/test-ar-bench.sh reads them all)
-            signs = signs.enumerated().filter { $0.offset % 5 == 0 }.map(\.element)
-        #endif
+    func testRecognisesTheStopsOfThePhotos() async throws {
+        let signs: [Sign] = try RepoFiles.json("shared/ar-cases/signs.json")
         for p in signs {
             let r = try await Self.judge(
-                p.lines.map(\.seen),
+                p.lines,
                 width: p.width,
                 height: p.height,
                 uic: p.uic,
@@ -104,11 +94,8 @@ final class ScanSessionTests: XCTestCase {
     private func line(_ text: String, _ y: Double, _ h: Double = 0.05, x: Double = 0.2, w: Double = 0.4) -> SeenText {
         SeenText(text: text, box: TextBox(x, y, w, h), score: 0.95)
     }
-    private func layout(_ lines: [SeenText]) -> SignLayout {
-        SignLayout(
-            lines,
-            region: PixelBox(x0: 0, y0: 0, x1: 1000, y1: 1500)
-        )
+    private func show(_ s: ScanSession, _ lines: [SeenText], tap: Bool = false, now: Double) async {
+        await s.useText(lines, size: CGSize(width: 1000, height: 1500), tap: tap, shotHeading: nil, now: now)
     }
     private let aspholz = CLLocationCoordinate2D(latitude: 47.4243, longitude: 8.5060)
 
@@ -121,12 +108,11 @@ final class ScanSessionTests: XCTestCase {
     func testTheBigNameWinsOverDestinations() async throws {
         let st = try aspholzStop(), s = try Self.session(at: st.edges[0].coordinate)
         s.findCandidates()
-        let l = layout([
+        await show(s, [
             line("Aspholz", 0.2, 0.08),
             line("32 Holzerhurd", 0.32, 0.03),
             line("61 Schwamendingerplatz", 0.36, 0.03)
-        ])
-        await s.useText(l.text, tap: false, layout: l, shotHeading: nil, now: 10)
+        ], now: 10)
         s.score(10)
         XCTAssertEqual(s.candidates.first?.uic, st.uic)
         XCTAssertEqual(s.recognised(s.candidates[0], 10), .sign)
@@ -136,19 +122,18 @@ final class ScanSessionTests: XCTestCase {
         let sheet = s.sheet(now: 10, route: nil)
         XCTAssertEqual(sheet.state, "Recognised")
         XCTAssertEqual(sheet.tone, .good)
-        XCTAssertTrue(sheet.chips.contains(.init(text: "Sign read “aspholz”", strong: true)))
+        XCTAssertTrue(sheet.chips.contains(.init(text: "Sign read “Aspholz”", strong: true)))
         XCTAssertEqual(sheet.note, "Loading departures…")
     }
 
     func testWithoutAPositionTheCountryIsSearched() async throws {
-        let s = ScanSession()
+        let s = ScanSession(matcher: Self.matcher)
         s.pack = try XCTUnwrap(Self.pack)
         XCTAssertEqual(
             s.sheet(now: 0, route: nil).hint,
             "Location is off: point the camera at a stop sign and tap it to read the name."
         )
-        let l = layout([line("Aspholz", 0.2, 0.08)])
-        await s.useText(l.text, tap: false, layout: l, shotHeading: nil, now: 10)
+        await show(s, [line("Aspholz", 0.2, 0.08)], now: 10)
         s.score(10)
         XCTAssertEqual(s.candidates.first?.stop.name, "Zürich, Aspholz")
         XCTAssertEqual(s.sheet(now: 10, route: nil).tone, .good)
@@ -157,8 +142,7 @@ final class ScanSessionTests: XCTestCase {
     func testASignFarFromTheFixIsAConflict() async throws {
         let bern = CLLocationCoordinate2D(latitude: 46.9478, longitude: 7.4475), s = try Self.session(at: bern)
         s.findCandidates()
-        let l = layout([line("Zürich Aspholz", 0.2, 0.08)])
-        await s.useText(l.text, tap: false, layout: l, shotHeading: nil, now: 10)
+        await show(s, [line("Zürich Aspholz", 0.2, 0.08)], now: 10)
         s.score(10)
         XCTAssertEqual(s.conflict?.stop.name, "Zürich, Aspholz")
         XCTAssertEqual(s.highlight?.kind, .conflict)
@@ -176,9 +160,8 @@ final class ScanSessionTests: XCTestCase {
         var said: [String] = []
         s.say = { said.append($0) }
         s.findCandidates()
-        await s.useText("", tap: true, layout: nil, shotHeading: nil, now: 1)
-        let l = layout([line("Betreten verboten", 0.2)])
-        await s.useText(l.text, tap: true, layout: l, shotHeading: nil, now: 2)
+        await show(s, [], tap: true, now: 1)
+        await show(s, [line("Betreten verboten", 0.2)], tap: true, now: 2)
         XCTAssertEqual(
             said,
             [
@@ -186,6 +169,53 @@ final class ScanSessionTests: XCTestCase {
                 "No stop nearby has the name read on that sign: “Betreten verboten”"
             ]
         )
+    }
+
+    /// A name that is not enough to say so stays a hint, and what was surely read is not made longer or shorter by a worse picture of it.
+    func testAnUnsureReadIsOnlyAHint() async throws {
+        let st = try aspholzStop(), s = try Self.session(at: st.edges[0].coordinate)
+        s.findCandidates()
+        let small = [line("Aspholz", 0.6, 0.02)] + (0 ..< 4)
+            .map { line("Reisebüro Sonne", 0.1 + 0.1 * Double($0), 0.06) }
+        await show(s, small, now: 1)
+        s.score(1)
+        let c = try XCTUnwrap(s.candidates.first { $0.uic == st.uic })
+        XCTAssertNotNil(s.evidence(st.uic).ocr)
+        XCTAssertNil(s.recognised(c, 1))
+        await show(s, [line("Aspholz", 0.2, 0.08)], now: 2)
+        XCTAssertEqual(s.recognised(c, 2), .sign)
+        await show(s, small, now: 10)
+        XCTAssertEqual(s.recognised(c, 13), .sign)
+        XCTAssertNil(s.recognised(c, 14.1))
+    }
+
+    /// Without the engine's library there is no matching: the camera then names nothing.
+    func testWithoutTheRulesNothingIsNamed() async throws {
+        #if os(iOS)
+            throw XCTSkip("they are always there in the app")
+        #else
+            let s = try Self.session(at: aspholz), door = Rules.door
+            s.findCandidates()
+            Rules.door = { _ in nil }
+            defer { Rules.door = door }
+            let own = ScanSession()
+            own.pack = s.pack
+            own.position = s.position
+            own.findCandidates()
+            await show(own, [line("Aspholz", 0.2, 0.08)], now: 1)
+            own.score(1)
+            XCTAssertTrue(own.candidates.allSatisfy { own.recognised($0, 1) == nil })
+            XCTAssertNil(own.highlight)
+        #endif
+    }
+
+    func testReadingOrderAndShortNames() {
+        XCTAssertEqual(
+            SeenText.inReadingOrder([line("Rüti", 0.31, x: 0.5), line("10", 0.3, x: 0.1), line("Zytglogge", 0.1)]),
+            "Zytglogge\n10\nRüti"
+        )
+        XCTAssertEqual(StopName.short("Bern, Zytglogge"), "Zytglogge")
+        XCTAssertEqual(StopName.short(nil), "")
     }
 
     func testSideOfTheRoad() throws {
@@ -215,8 +245,7 @@ final class ScanSessionTests: XCTestCase {
             accuracy: 3
         )
         s.findCandidates()
-        let l = layout([line("Aspholz", 0.2, 0.08)])
-        await s.useText(l.text, tap: false, layout: l, shotHeading: nil, now: 10)
+        await show(s, [line("Aspholz", 0.2, 0.08)], now: 10)
         s.score(10)
         var route = ScanRoute(
             uic: st.uic,

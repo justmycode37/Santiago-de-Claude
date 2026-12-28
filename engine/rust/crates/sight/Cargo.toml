@@ -5,8 +5,6 @@ version.workspace = true
 
 # What the camera read, against the stops or the departures around: no network, clock, files or threads.
 [dependencies]
-kante-core.workspace = true
-
-[dev-dependencies]
+kante-text.workspace = true
 serde.workspace = true
 serde_json.workspace = true

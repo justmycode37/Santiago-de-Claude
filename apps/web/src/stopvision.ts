@@ -5,7 +5,8 @@ import type { OcrLimits, OcrRuntime, OcrWord } from './ppocr.ts';
 import { openOcrReader, pictureTime, type OcrReader } from './ppocr-reader.ts';
 import { bearingDeg, boxAround, distM, localFrame, M_PER_DEG } from './geo.ts';
 import type { KANTE_BOARD, BoardDeparture } from './engine-departures.ts';
-import type { SIGNLOC } from './signloc.ts';
+import { loadRules, rulesNow } from './rules.ts';
+import { openSight, sightText, type Sight, type SightBox, type SightHit, type SightText } from './sight.ts';
 import type { LineLike } from './app/journey-steps.ts';
 import type { ToastText } from './toast.ts';
 import type { KanteAsk, KanteError, KanteFailure } from './engine.ts';
@@ -41,7 +42,6 @@ export interface StopVisionHooks {
   ar?: boolean;
   due?(req: KanteAsk<typeof DueRequestSchema>): Promise<DueResponse | null>;
   board?: typeof KANTE_BOARD;
-  signs?(): typeof SIGNLOC | null;
   camera?(): Promise<MediaStream>;
   reader?(): Promise<OcrReader | null>;
 }
@@ -71,36 +71,11 @@ export interface ScanBox {
   x1: number;
   y1: number;
 }
-export interface ScanWord {
-  text: string;
-  n: string;
-  toks: string[];
-  box: ScanBox;
-  h: number;
-  block: number;
-  line: number;
-  conf: number;
-}
-export interface ScanWordsDetail {
-  words: Array<{ text: string; box: ScanBox; conf: number }>;
-  width: number;
-  height: number;
+/** What was read in one picture: boxes are shares of the whole of it. */
+export interface ScanTextsDetail {
+  texts: SightText[];
   tap: boolean;
   capturedAt: number;
-}
-export interface ScanLayout {
-  words: ScanWord[];
-  lines: ScanWord[][];
-  medianH: number;
-  maxH: number;
-  confident: number;
-}
-export interface ScanNameHit {
-  c: StopVisionCandidate;
-  best: number;
-  what: string;
-  box?: ScanBox;
-  h: number;
 }
 export interface ScanHighlight {
   box: ScanBox;
@@ -115,7 +90,6 @@ export interface ScanHighlight {
 }
 export interface ScanConflict {
   c: StopVisionCandidate;
-  what: string;
   dist: number;
   at: number;
 }
@@ -139,7 +113,6 @@ export interface StopVisionCandidate {
   st: StopVisionStop;
   dist: number;
   nearEdge: number;
-  variants: string[];
   ahead?: boolean | null;
   aheadEdge?: number;
   geo?: number;
@@ -172,18 +145,18 @@ export interface StopVisionEvidence {
   ocr?: number;
   ocrAt?: number;
   ocrWhat?: string;
-  ocrUnique?: boolean;
-  ocrStrong?: boolean;
+  /** The sign names it and no other, and whether that is enough to say so. */
+  ocrNamed?: boolean;
+  ocrSure?: boolean;
   edgeOcr?: number;
   edgeOcrAt?: number;
+  edgeOcrWeak?: boolean;
   edgeDest?: number | null;
   edgeDestAt?: number;
   destWhat?: string;
   edgeDestWeak?: boolean;
   lines?: number;
   linesAt?: number;
-  signBox?: ScanBox | null;
-  nameBox?: ScanBox | null;
   vis?: number;
   visRef?: StopVisionPhoto;
   visRel?: number;
@@ -221,11 +194,13 @@ export interface StopVisionDebug {
   evidence: Map<string, StopVisionEvidence>;
   candidates(): StopVisionCandidate[];
   tiles: Map<string, StopVisionTile>;
-  matchIn(tokens: string[], variant: string): number;
-  nameVariants(name: string): string[];
-  norm(s: string | null | undefined): string;
-  distinctive(variant: string): boolean;
-  useText(text: string, wasTap: boolean): Promise<void>;
+  useText(
+    text: string,
+    texts: SightText[],
+    wasTap: boolean,
+    size: [number, number],
+    shotHeading: number | null,
+  ): Promise<void>;
   setApp(hooks: StopVisionHooks): void;
   recognised(c: StopVisionCandidate): 'sign' | 'photo' | null;
   findCandidates(): void;
@@ -275,7 +250,6 @@ const freshState = () => ({
   camAsking: false,
   camState: 'starting' as 'starting' | 'live' | 'paused' | 'failed',
   tapRead: null as { x: number; y: number } | null,
-  nameIndex: null as StopVisionCandidate[] | null,
 });
 let S = freshState(),
   app: StopVisionHooks | null = null,
@@ -310,6 +284,10 @@ let mainSession: OrtSession | null = null,
   pcaData: ScanPca | null = null,
   scanOpener: HTMLElement | null = null,
   scanMadeInert: HTMLElement[] = [];
+/** The shared rules for signs, with the stops around and those of the country as they were last told. (The country takes a moment: it is told once for all scans.) */
+let sight: Sight | null = null,
+  toldStops = '',
+  country: StopVisionCandidate[] = [];
 const evidence = new Map<string, StopVisionEvidence>(),
   tiles = new Map<string, StopVisionTile>(),
   tileBytes = new Map<string, number>();
@@ -327,13 +305,6 @@ const stats = {
 // ---------------------------------------------------------------- helpers
 const angleDiff = (a: number, b: number) => Math.abs(((a - b + 540) % 360) - 180);
 const fresh = (at: number | undefined, ms: number) => !!at && (!!S.stillImage || Date.now() - at < ms);
-const norm = (s: string | null | undefined) =>
-  String(s || '')
-    .normalize('NFKD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, ' ')
-    .trim();
 const shortName = (s: string | null | undefined) =>
     String(s || '')
       .split(',')
@@ -345,8 +316,7 @@ const evOf = (uic: string) => evidence.get(uic) || {},
     evidence.set(uic, Object.assign(evOf(uic), patch)).get(uic)!;
 const arRoute = () => (app?.ar ? (app.route?.() ?? null) : undefined),
   routeKey = (r: StopVisionRoute) => `${r.uic}|${r.line}|${r.time}`;
-const candRadius = (acc: number) => Math.min(600, Math.max(150, 3 * acc + 60)),
-  depDue = (ev: StopVisionEvidence) => !ev.depBusy && (!ev.depAt || Date.now() - ev.depAt > 60000);
+const depDue = (ev: StopVisionEvidence) => !ev.depBusy && (!ev.depAt || Date.now() - ev.depAt > 60000);
 const headingOk = () => heading != null && Date.now() - headingAt < 3000,
   stale = (m: number, g?: number) => m !== session || !running || (g != null && g !== sourceGen);
 const b64buf = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0)).buffer;
@@ -358,17 +328,6 @@ const fire = (name: string, detail: unknown) => {
 const clearGpsCands = () => {
   if (S.candidatesBy === 'gps') Object.assign(S, { candidates: [], candidatesBy: '' });
 };
-function ratio(a: string, b: string) {
-  if (a === b) return 1;
-  let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
-  for (let i = 1; i <= a.length; i++) {
-    const cur = [i];
-    for (let j = 1; j <= b.length; j++)
-      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + Number(a[i - 1] !== b[j - 1]));
-    prev = cur;
-  }
-  return 1 - prev[b.length] / Math.max(a.length, b.length, 1);
-}
 const loadScript = (src: string) =>
   new Promise<Event>((resolve, reject) =>
     document.head.appendChild(
@@ -385,30 +344,12 @@ async function ensureOrt(threads?: number) {
   Object.assign(window.ort!.env.wasm, { wasmPaths: ortDist(), ...(threads != null ? { numThreads: threads } : {}) });
   return window.ort!;
 }
-const GENERIC = new Set(
-  'bahnhof station gare stazione post dorf zentrum centre centro nord sud ost west bhf sbb cff ffs'.split(' '),
-);
-const nameVariants = (name: string) =>
-  ((p) => [...new Set([p.join(' '), ...p.slice(-1)])].filter((v) => v.replace(/ /g, '').length >= 4))(
-    String(name).split(',').map(norm).filter(Boolean),
-  );
-const distinctive = (v: string) => v.split(' ').some((t) => t.length >= 4 && !GENERIC.has(t));
-function bestRun<T>(items: T[], variant: string, textOf: (t: T) => string): { score: number; run: T[] } {
-  const want = variant.replace(/ /g, ''),
-    k = variant.split(' ').length;
-  let score = 0,
-    best: T[] = [];
-  for (let n = Math.max(1, k - 1); n <= k + 1; n++)
-    for (let i = 0; i + n <= items.length; i++) {
-      const run = items.slice(i, i + n),
-        got = run.map(textOf).join('');
-      const sc = Math.abs(got.length - want.length) <= want.length * 0.4 ? ratio(got, want) : 0;
-      if (sc > score) [score, best] = [sc, run];
-      if (score === 1) return { score, run: best };
-    }
-  return { score, run: best };
-}
-const matchIn = (tokens: string[], variant: string) => bestRun(tokens, variant, (t) => t).score;
+const signRules = async () => (sight ??= openSight(await loadRules()));
+/** How far away a stop can be. (Until the rules are there no sign is read, and the nearest are shown.) */
+const candRadius = (acc: number) => {
+  if (!sight && rulesNow()) sight = openSight(rulesNow()!);
+  return sight?.reach(acc) ?? 600;
+};
 // ---------------------------------------------------------------- styles + screen
 const CSS =
   '.sv{position:fixed;inset:0;z-index:100;background:#000;color:#fff;overflow:hidden;touch-action:manipulation;' +
@@ -622,7 +563,7 @@ function findCandidates() {
   for (const [uic, st] of app!.PLATFORMS) {
     const ds = st.edges.map((e) => (Math.abs(e.ll[1] - pos.ll[1]) <= dLat ? distM(pos.ll, e.ll) : Infinity)),
       best = Math.min(...ds);
-    if (best <= radius) out.push({ uic, st, dist: best, nearEdge: ds.indexOf(best), variants: nameVariants(st.name) });
+    if (best <= radius) out.push({ uic, st, dist: best, nearEdge: ds.indexOf(best) });
   }
   Object.assign(S, { candidates: out.sort((a, b) => a.dist - b.dist).slice(0, 40), candidatesBy: 'gps' });
   loadTilesAround(pos.ll);
@@ -645,7 +586,7 @@ function score() {
     [c.geo, c.score] = [
       s,
       s +
-        (fresh(ev.ocrAt, 12000) && ev.ocr! >= 0.72 ? ((ev.ocrUnique ? 6 : 1.5) * (ev.ocr! - 0.6)) / 0.4 : 0) +
+        (fresh(ev.ocrAt, 12000) && ev.ocr! >= 0.72 ? ((ev.ocrNamed ? 6 : 1.5) * (ev.ocr! - 0.6)) / 0.4 : 0) +
         (ev.lines && fresh(ev.linesAt, 12000) ? Math.min(1, 0.4 * ev.lines) : 0) +
         (ev.vis != null && ev.visRel != null ? Math.max(-0.5, Math.min(1.5, ev.visRel * 12)) : 0),
     ];
@@ -681,9 +622,11 @@ async function ensureOcr() {
   const t0 = performance.now(),
     mine = session;
   try {
+    await signRules();
     const own = !app?.reader,
       m = app?.reader ? await app.reader() : await openOcrReader(() => ensureOrt() as unknown as Promise<OcrRuntime>);
     if (!m) throw new Error('no reader');
+
     if (stale(mine)) {
       if (own) m.release();
       return ((ocrState = 'idle'), null);
@@ -752,321 +695,150 @@ async function readSigns() {
     S.tapRead = null;
     ui.ring.classList.remove('on');
   }
-  const { layout, text } = layoutOf(lines, shot.r),
-    [width, height] = sourceSize();
-  fire('scan:words', {
-    words: layout.words.map((x) => ({ text: x.text, box: x.box, conf: x.conf })),
-    width,
-    height,
-    tap: !!tap,
-    capturedAt,
-  } as ScanWordsDetail);
-  await useText(text, !!tap, layout, shotHeading);
+  const size = sourceSize(),
+    { texts, text } = readingOf(lines, shot.r, size);
+  fire('scan:words', { texts, tap: !!tap, capturedAt } satisfies ScanTextsDetail);
+  await useText(text, texts, !!tap, size, shotHeading);
 }
-export function layoutOf(found: OcrWord[], r: Region): { layout: ScanLayout; text: string } {
+/** What was read in a region (in pixels), row by row. */
+export function readingOf(found: OcrWord[], r: Region, [w, h]: [number, number]): { texts: SightText[]; text: string } {
   const lines = found
     .slice()
     .sort((a, b) =>
       Math.abs(a.box[1] - b.box[1]) < Math.min(a.box[3], b.box[3]) / 2 ? a.box[0] - b.box[0] : a.box[1] - b.box[1],
     );
-  const grouped = lines
-    .map((l, li) => {
-      const len = l.text.length,
-        x0 = r.x + l.box[0] * r.w,
-        y0 = r.y + l.box[1] * r.h,
-        lw = l.box[2] * r.w,
-        h = l.box[3] * r.h;
-      return [...l.text.matchAll(/\S+/g)].flatMap((m) => {
-        const toks = norm(m[0]).split(' ').filter(Boolean),
-          n = toks.join('');
-        return n
-          ? [
-              {
-                text: m[0],
-                n,
-                toks,
-                h,
-                block: li,
-                line: li + 1,
-                conf: l.score * 100,
-                box: { x0: x0 + (lw * m.index) / len, y0, x1: x0 + (lw * (m.index + m[0].length)) / len, y1: y0 + h },
-              },
-            ]
-          : [];
-      });
-    })
-    .filter((row) => row.length);
-  const words = grouped.flat(),
-    hs = words
-      .filter((w) => w.n.length >= 3 && w.conf >= 50)
-      .map((w) => w.h)
-      .sort((x, y) => x - y);
+  const inPicture = ([x, y, bw, bh]: SightBox): SightBox => [
+    (r.x + x * r.w) / w,
+    (r.y + y * r.h) / h,
+    (bw * r.w) / w,
+    (bh * r.h) / h,
+  ];
   return {
-    layout: {
-      words,
-      lines: grouped,
-      medianH: hs[hs.length >> 1] || 0,
-      maxH: hs[hs.length - 1] || 0,
-      confident: hs.length,
-    },
+    texts: lines.map((l) => sightText({ text: l.text, score: l.score, box: inPicture(l.box) })),
     text: lines.map((l) => l.text).join('\n'),
   };
 }
-const union = (u: ScanBox | null, v: ScanBox) =>
-  u
-    ? { x0: Math.min(u.x0, v.x0), y0: Math.min(u.y0, v.y0), x1: Math.max(u.x1, v.x1), y1: Math.max(u.y1, v.y1) }
-    : { ...v };
-function locateName(layout: ScanLayout, variant: string): { score: number; box?: ScanBox; h?: number } {
-  let best: { score: number; box?: ScanBox; h?: number } = { score: 0 };
-  for (const ws of layout.lines) {
-    const m = bestRun(ws, variant, (w) => w.n);
-    if (m.score > best.score)
-      best = {
-        score: m.score,
-        box: m.run.reduce((u: ScanBox | null, w) => union(u, w.box), null)!,
-        h: m.run.reduce((t, w) => t + w.h, 0) / m.run.length,
-      };
-    if (best.score === 1) break;
-  }
-  return best;
-}
-function signRegion(layout: ScanLayout, hit: { box: ScanBox; h: number }): ScanBox {
-  const h = hit.h || 20,
-    wName = hit.box.x1 - hit.box.x0;
-  const box = layout.words
-    .filter(
-      (w) =>
-        w.h <= h * 0.9 &&
-        w.box.y0 > hit.box.y1 - h * 0.2 &&
-        w.box.y1 < hit.box.y1 + 3 * h &&
-        w.box.x1 > hit.box.x0 - 0.3 * wName &&
-        w.box.x0 < hit.box.x1 + 0.6 * wName,
-    )
-    .reduce((u, w) => union(u, w.box), hit.box);
-  return { x0: box.x0 - h * 0.35, y0: box.y0 - h * 0.3, x1: box.x1 + h * 0.35, y1: box.y1 + h * 0.3 };
-}
-async function nameHits(
-  pool: StopVisionCandidate[],
-  tokens: string[],
-  layout: ScanLayout | null | undefined,
-  located: boolean,
-  mine: number,
-): Promise<ScanNameHit[] | null> {
-  const hits: ScanNameHit[] = [];
-  let sliceAt = performance.now();
-  for (const c of pool) {
-    if (pool.length > 200 && performance.now() - sliceAt > 8) {
-      await new Promise((r) => setTimeout(r, 0));
-      if (mine !== session) return null;
-      sliceAt = performance.now();
-    }
-    const best = c.variants.reduce(
-      (b, v) => {
-        const loc = layout?.words.length ? locateName(layout, v) : { score: matchIn(tokens, v) };
-        let m = loc.score * (distinctive(v) ? 1 : 0.85);
-        if (!located && v !== c.variants[0])
-          m = m * 0.8 + 0.2 * matchIn(tokens, c.variants[0].slice(0, c.variants[0].length - v.length).trim() || v);
-        return m > b.best ? { c, best: m, what: v, box: loc.box, h: loc.h || 0 } : b;
-      },
-      { c, best: 0, what: '', box: undefined as ScanBox | undefined, h: 0 },
+/** Told again when they, or what leaves there, are others. In the order of the answers' places. */
+function stopsAround(rules: Sight): StopVisionCandidate[] {
+  const near = [...S.candidates].sort((a, b) => a.dist - b.dist),
+    key = near.map((c) => [c.uic, Math.round(c.dist), evOf(c.uic).depOkAt, linesOf(c.uic)?.length].join(':')).join();
+  if (key !== toldStops)
+    rules.stops(
+      near.map((c) => ({
+        name: c.st.name,
+        distance: c.dist,
+        edges: c.st.edges.map((e) => e.ref),
+        services: [
+          ...(linesOf(c.uic) ?? []).map((l) => ({ edge: l.edge, lines: l.lines, destinations: l.dests })),
+          ...(evOf(c.uic).departures ?? []).map((d) => ({
+            edge: d.edge,
+            lines: d.line ? [d.line] : [],
+            destinations: d.to ? [d.to] : [],
+          })),
+        ],
+      })),
     );
-    if (best.best >= 0.72) hits.push(best);
-  }
-  return hits;
+  toldStops = key;
+  return near;
 }
-async function useText(text: string, wasTap: boolean, layout?: ScanLayout | null, shotHeading?: number | null) {
-  fire('scan:text', { text, tap: !!wasTap });
-  const all = norm(text).split(' ').filter(Boolean),
-    tokens = all.filter((t) => t.length >= 2 || /^\d$/.test(t));
-  if (!tokens.length) return void (wasTap && app!.toast('No text found there. Move closer to the sign.'));
+function tellCountry(rules: Sight) {
+  if (country.length) return;
+  country = [...app!.PLATFORMS]
+    .filter(([, st]) => st.edges.length)
+    .map(([uic, st]) => ({ uic, st, dist: 0, nearEdge: 0 }));
+  rules.country(
+    country.map((c) => c.st.name),
+    country.flatMap((c) => c.st.edges[0].ll),
+  );
+}
+async function useText(
+  text: string,
+  texts: SightText[],
+  wasTap: boolean,
+  [width, height]: [number, number],
+  shotHeading: number | null,
+) {
+  fire('scan:text', { text, tap: wasTap });
+  if (!/[\p{L}\d]/u.test(text)) return void (wasTap && app!.toast('No text found there. Move closer to the sign.'));
+  const mine = session,
+    rules = await signRules();
+  if (mine !== session) return;
+  tellCountry(rules);
   const now = Date.now(),
-    located = !!position(),
-    mine = session;
-  const hits = await nameHits(located ? S.candidates : allStopsMatching(tokens), tokens, layout, located, mine);
-  if (!hits) return;
+    pos = position(),
+    known = pos ? stopsAround(rules) : country,
+    likely = pos && S.candidates[0] ? known.indexOf(S.candidates[0]) : null,
+    sign = rules.sign(texts, width / height, pos ? [pos.ll[0], pos.ll[1]] : null, likely),
+    hits = [...(sign.stop ? [sign.stop] : []), ...sign.others];
   for (const h of hits) {
-    const ev = evOf(h.c.uic);
-    if (!ev.ocrAt || now - ev.ocrAt > 12000 || h.best >= (ev.ocr || 0))
-      setEv(h.c.uic, { ocr: h.best, ocrAt: now, ocrWhat: h.what, ocrUnique: true, ocrStrong: distinctive(h.what) });
+    const c = known[h.stop],
+      ev = evOf(c.uic),
+      ocrNamed = h === sign.stop,
+      ocrSure = ocrNamed && sign.sure;
+    // (the same name read again, less clearly, takes nothing back)
+    if (ocrNamed && !ocrSure && ev.ocrSure && fresh(ev.ocrAt, 12000)) continue;
+    setEv(c.uic, { ocr: h.score, ocrAt: now, ocrWhat: shortName(c.st.name), ocrNamed, ocrSure });
   }
-  const bySize = hits.filter((h) => h.h).sort((x, y) => y.h - x.h),
-    sizeWin = bySize.length > 1 && bySize[0].h >= 1.25 * bySize[1].h ? bySize[0] : null;
-  let name: ScanNameHit | null =
-    hits.length === 1
-      ? hits[0]
-      : sizeWin ||
-        (hits.length > 1
-          ? located
-            ? hits.reduce((x, y) => (y.c.dist < x.c.dist ? y : x))
-            : hits.sort((x, y) => y.best - x.best)[0].best - hits[1].best >= 0.1
-              ? hits[0]
-              : null
-          : null);
-  for (const h of hits) if (h !== name) setEv(h.c.uic, { ocrUnique: false });
-  if (name)
-    setEv(
-      name.c.uic,
-      layout && layout.confident >= 4 && name.h && name.h < 1.15 * layout.medianH && !sizeWin
-        ? { ocrUnique: false }
-        : { ocrUnique: true, ocrAt: now },
-    );
-  if (!located && hits.length) {
-    hits.sort((x, y) => Number(y === name) - Number(x === name) || y.best - x.best);
-    const earlier =
-      S.candidatesBy === 'sign'
-        ? S.candidates.filter((c) => fresh(evOf(c.uic).ocrAt, 12000) && !hits.some((h) => h.c === c))
-        : [];
-    Object.assign(S, {
-      candidates: hits
-        .slice(0, 8)
-        .map((h) => h.c)
-        .concat(earlier)
-        .slice(0, 12),
-      candidatesBy: 'sign',
-    });
-    if (!name)
+  if (!pos && hits.length) {
+    const read = [...new Set(hits.map((h) => known[h.stop]))].slice(0, 8),
+      earlier =
+        S.candidatesBy === 'sign'
+          ? S.candidates.filter((c) => fresh(evOf(c.uic).ocrAt, 12000) && !read.includes(c))
+          : [];
+    Object.assign(S, { candidates: read.concat(earlier).slice(0, 12), candidatesBy: 'sign' });
+    if (!sign.sure && read.length > 1)
       app!.toast(
         'Several stop names fit what was read (signs also list destinations). Turn on location to know which one is here.',
       );
   }
-  const region = name?.box && layout ? signRegion(layout, { box: name.box, h: name.h }) : null;
-  const signWords =
-    region && layout
-      ? layout.words
-          .filter(
-            (w) => w.box.x0 >= region.x0 && w.box.x1 <= region.x1 && w.box.y0 >= region.y0 && w.box.y1 <= region.y1,
-          )
-          .sort((x, y) => x.line - y.line || x.box.x0 - y.box.x0)
-          .flatMap((w) => w.toks)
-      : all;
-  const target = name ? name.c : located && S.candidates[0] && !hits.length ? S.candidates[0] : null;
-  if (target) edgeFromSign(target, signWords, region ? signWords : tokens, now, !name || !region);
-  if (name) setEv(name.c.uic, { signBox: region || name.box || null, nameBox: name.box || null });
-  const strongLocal = !!(name && name.best >= 0.8 && distinctive(name.what));
-  const header = (h: number) => !layout?.medianH || h >= 1.25 * layout.medianH || h >= 0.85 * layout.maxH;
-  const prominent = layout?.words.length
-    ? layout.words.filter((w) => w.n.length >= 4 && (name?.h ? w.h >= 1.25 * name.h : header(w.h))).map((w) => w.n)
-    : [];
-  const setHl = (
-    box: ScanBox,
-    nameBox: ScanBox | undefined,
-    label: string,
-    note: string,
-    uic: string,
-    extra: { ok?: boolean; warn?: boolean },
-  ) => (S.highlight = { box, name: nameBox, label, note, at: now, h0: shotHeading ?? null, uic, ...extra });
-  if (strongLocal && !prominent.length) S.conflict = null;
-  if (located && (!strongLocal || prominent.length)) {
-    const look = prominent.length || layout ? prominent : tokens;
-    const far = look.length ? await nameHits(allStopsMatching(look), tokens, layout, false, mine) : [];
-    if (far === null) return;
-    const pos = position();
-    const elsewhere = far
-      .filter(
-        (h) =>
-          h.best >= 0.88 &&
-          distinctive(h.what) &&
-          (!h.h || header(h.h)) &&
-          !!pos &&
-          distM(pos.ll, h.c.st.edges[0].ll) > 1500,
-      )
-      .sort((x, y) => y.best - x.best || y.h - x.h);
-    if (
-      elsewhere.length &&
-      (elsewhere.length === 1 ||
-        elsewhere[0].best - elsewhere[1].best >= 0.05 ||
-        elsewhere[0].h >= 1.25 * elsewhere[1].h) &&
-      (!name?.h || elsewhere[0].h >= 1.25 * name.h || !strongLocal)
-    ) {
-      const h = elsewhere[0];
-      if (name && evidence.has(name.c.uic)) evidence.get(name.c.uic)!.ocrUnique = false;
-      [name, S.conflict] = [null, { c: h.c, what: h.what, dist: distM(pos!.ll, h.c.st.edges[0].ll), at: now }];
-      if (h.box && layout)
-        setHl(signRegion(layout, { box: h.box, h: h.h }), h.box, shortName(h.c.st.name), ' · not here', h.c.uic, {
-          warn: true,
-        });
-    }
+  const at = sign.stop ?? (likely == null ? null : { stop: likely });
+  if (at) {
+    const { uic } = known[at.stop],
+      ev = setEv(uic, { lines: sign.lines, linesAt: now }),
+      edge = sign.edge;
+    if (edge && edge.destination == null) {
+      if (!edge.maybe || !fresh(ev.edgeOcrAt, 20000) || ev.edgeOcrWeak)
+        setEv(uic, { edgeOcr: edge.edge, edgeOcrAt: now, edgeOcrWeak: edge.maybe });
+    } else if (edge)
+      setEv(uic, { edgeDest: edge.edge, edgeDestAt: now, destWhat: edge.destination!, edgeDestWeak: edge.maybe });
   }
-  if (name && region && !S.conflict) {
-    const e = edgeOf(name.c),
-      ref = e && name.c.st.edges[e.i]?.ref,
-      ev = evOf(name.c.uic);
-    setHl(
-      region,
-      name.box,
-      shortName(name.c.st.name),
-      ref ? ` · ${EDGE_WORD(name.c.st.mode)} ${ref}` : '',
-      name.c.uic,
-      { ok: !!(ev.ocrUnique && ev.ocrStrong && name.best >= 0.8) },
-    );
+  const pixels = ([x, y, w, h]: SightBox): ScanBox => ({
+    x0: x * width,
+    y0: y * height,
+    x1: (x + w) * width,
+    y1: (y + h) * height,
+  });
+  const show = (h: SightHit, c: StopVisionCandidate, note: string, extra: { ok?: boolean; warn?: boolean }) => {
+    if (sign.plate)
+      S.highlight = {
+        box: pixels(sign.plate),
+        name: pixels(h.at),
+        label: shortName(c.st.name),
+        note,
+        at: now,
+        h0: shotHeading,
+        uic: c.uic,
+        ...extra,
+      };
+  };
+  if (sign.elsewhere) {
+    const { hit, distance } = sign.elsewhere,
+      c = country[hit.stop];
+    S.conflict = { c, dist: distance, at: now };
+    show(hit, c, ' · not here', { warn: true });
+  } else if (sign.stop) {
+    if (sign.sure) S.conflict = null;
+    const c = known[sign.stop.stop],
+      e = edgeOf(c),
+      ref = e && c.st.edges[e.i]?.ref;
+    if (!S.conflict)
+      show(sign.stop, c, ref ? ` · ${EDGE_WORD(c.st.mode)} ${ref}` : '', { ok: recognised(c) === 'sign' });
   }
   if (wasTap && !hits.length && !S.conflict)
     app!.toast([
       'No stop nearby has the name read on that sign:',
       { asIs: '“' + text.replace(/\s+/g, ' ').trim().slice(0, 60) + '”' },
     ]);
-}
-function edgeFromSign(c: StopVisionCandidate, words: string[], tokens: string[], now: number, weak: boolean) {
-  const ev = evOf(c.uic),
-    signloc = app?.signs?.(),
-    parsed = typeof signloc?.parse === 'function' ? signloc.parse(words.join(' ')) : undefined;
-  const refs =
-    typeof signloc?.parse === 'function'
-      ? parsed?.platformWord
-        ? (parsed.platforms || []).map((x) => String(x).toUpperCase())
-        : []
-      : words.flatMap((w, i) =>
-          /^(kante|gleis|gl|steig|quai|voie|binario|perron|bay|platform)$/.test(w) &&
-          /^[a-z0-9]{1,3}$/.test(words[i + 1] || '')
-            ? [words[i + 1].toUpperCase()]
-            : [],
-        );
-  const ei = refs.length && !weak ? c.st.edges.findIndex((e) => e.key && refs.includes(e.key)) : -1;
-  if (ei >= 0) Object.assign(ev, { edgeOcr: ei, edgeOcrAt: now });
-  const lines = new Set<string>(),
-    dests = new Map<string, Set<number | null>>(),
-    votes = new Map<number, string[]>();
-  const addDest = (to: string, edge: number | null) =>
-    dests.set(norm(shortName(to)), (dests.get(norm(shortName(to))) || new Set()).add(edge));
-  for (const l of linesOf(c.uic) || []) {
-    l.lines.forEach((x) => lines.add(x));
-    l.dests.forEach((to) => addDest(to, l.edge));
-  }
-  for (const d of ev.departures || []) {
-    if (d.line) lines.add(norm(d.line));
-    if (d.to) addDest(d.to, d.edge);
-  }
-  if (lines.size || dests.size) {
-    const hit = new Set(tokens.filter((t) => /^\d{1,3}[a-z]?$/.test(t) && lines.has(t)));
-    Object.assign(ev, { lines: hit.size >= 2 ? hit.size : 0, linesAt: now });
-    for (const [dest, edges] of dests) {
-      if (edges.size !== 1 || edges.has(null)) continue;
-      const ws = dest.split(' ').filter((t) => t.length >= 4 && !GENERIC.has(t));
-      if (ws.length && ws.every((wd) => tokens.some((t) => ratio(t, wd) >= 0.85)))
-        votes.set([...edges][0]!, (votes.get([...edges][0]!) || []).concat(dest));
-    }
-    const ranked = [...votes].sort((x, y) => y[1].length - x[1].length);
-    if (
-      ranked.length &&
-      (ranked.length === 1 || ranked[0][1].length > ranked[1][1].length) &&
-      (!weak || ranked[0][1].length >= 2)
-    )
-      Object.assign(ev, { edgeDest: ranked[0][0], edgeDestAt: now, destWhat: ranked[0][1][0], edgeDestWeak: weak });
-  }
-  evidence.set(c.uic, ev);
-}
-function allStopsMatching(tokens: string[]) {
-  S.nameIndex ||= [...app!.PLATFORMS].map(([uic, st]) => ({
-    uic,
-    st,
-    dist: 0,
-    nearEdge: 0,
-    variants: nameVariants(st.name),
-  }));
-  const starts = new Set(tokens.filter((t) => t.length >= 4).map((t) => t.slice(0, 3)));
-  return starts.size
-    ? S.nameIndex.filter((c) => c.variants.some((v) => v.split(' ').some((t) => starts.has(t.slice(0, 3)))))
-    : [];
 }
 // ---------------------------------------------------------------- live departures + photo tiles
 async function departures(c: StopVisionCandidate) {
@@ -1202,7 +974,7 @@ const linesOf = (uic: string) =>
     .find((x) => x.d[uic])
     ?.d[uic].map(([edge, lines, dests]) => ({
       edge,
-      lines: new Set(lines.split(' ').filter(Boolean).map(norm)),
+      lines: lines.split(' ').filter(Boolean),
       dests: dests ? dests.split('|') : [],
     })) ?? null;
 // ---------------------------------------------------------------- photo model worker + embedding
@@ -1392,7 +1164,8 @@ function diagnostics() {
 function edgeOf(c: StopVisionCandidate): StopVisionEdgeGuess | null {
   const ev = evOf(c.uic),
     pos = position();
-  if (ev.edgeOcr != null && fresh(ev.edgeOcrAt, 20000)) return { i: ev.edgeOcr, why: 'Platform sign read' };
+  if (ev.edgeOcr != null && fresh(ev.edgeOcrAt, 20000))
+    return { i: ev.edgeOcr, why: 'Platform sign read', maybe: !!ev.edgeOcrWeak };
   if (ev.edgeDest != null && fresh(ev.edgeDestAt, 20000))
     return { i: ev.edgeDest, why: 'Destination read', maybe: !!ev.edgeDestWeak };
   if (c.st.edges.length === 1) return { i: 0, why: '' };
@@ -1407,7 +1180,7 @@ function edgeOf(c: StopVisionCandidate): StopVisionEdgeGuess | null {
 }
 function recognised(c: StopVisionCandidate) {
   const ev = evOf(c.uic);
-  return fresh(ev.ocrAt, 12000) && ev.ocr! >= 0.8 && ev.ocrUnique && ev.ocrStrong
+  return fresh(ev.ocrAt, 12000) && ev.ocrSure
     ? 'sign'
     : ev.visStreak! >= VIS_FRAMES && Date.now() - ev.visAt! < 6000 && c.geoTop && c.ahead !== false && position()
       ? 'photo'
@@ -1423,12 +1196,13 @@ async function checkRoute(route: StopVisionRoute) {
     const res = await app.due({ at: { case: 'station', value: route.uic }, t, before: 600, after: 900, limit: 40 });
     if (mine !== session) return;
     const st = app.PLATFORMS.get(route.uic),
-      want = norm(route.line),
-      to = norm(shortName(route.to));
-    const d = res?.due?.find(
-      (x) =>
-        x.line && norm(x.line.name) === want && !x.cancelled && (!to || ratio(norm(shortName(x.headsign)), to) >= 0.8),
-    );
+      due = res?.due?.filter((x) => x.line && !x.cancelled) ?? [],
+      // (without a destination the line has to be enough)
+      ride = { line: route.line, destination: route.to || route.line },
+      leaves = due.map((x) => ({ line: x.line!.name, destination: route.to ? x.headsign : x.line!.name })),
+      [own, ...displays] = (await signRules()).departures([ride, ...leaves], null);
+    if (mine !== session) return;
+    const d = own == null ? undefined : due[displays.indexOf(own)];
     let edge: number | null = null,
       exact = false;
     if (d && st) {
@@ -2197,7 +1971,7 @@ async function bench(
     const shot = ocrImage(null),
       [ms, lines] = await time(() => ocr!.read(shot.img, undefined, SIGN_LIMITS));
     stats.ocr.push(ms);
-    out.text = layoutOf(lines, shot.r).text.replace(/\s+/g, ' ').trim().slice(0, 80);
+    out.text = readingOf(lines, shot.r, sourceSize()).text.replace(/\s+/g, ' ').trim().slice(0, 80);
     log(`signs ${i + 1}/3`);
   }
   Object.assign(out, {
@@ -2215,10 +1989,6 @@ export const STOPVISION = {
     evidence,
     candidates: () => S.candidates,
     tiles,
-    matchIn,
-    nameVariants,
-    norm,
-    distinctive,
     useText,
     setApp: (a: StopVisionHooks) => {
       app = a;

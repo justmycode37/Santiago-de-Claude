@@ -17,8 +17,8 @@ server everything and shows no prices.
 | `SantiagoTests` | Unit tests |
 | `docs` | One page per feature: [search](docs/search.md), [journeys](docs/journeys.md), [live tracking](docs/live.md), [settings, language, privacy](docs/settings.md), [add-ons, events, fares](docs/addons.md), [the tour](docs/tour.md), [3D stations](docs/station3d.md), [AR camera](docs/ar.md), [widgets, Siri, sharing, links](docs/outside.md) |
 
-Checks without the iOS Simulator: `scripts/typecheck.sh` compiles the app for it, and `scripts/test-logic.sh` and
-`scripts/test-ar-bench.sh` run the unit tests on the Mac. With the
+Checks without the iOS Simulator: `scripts/typecheck.sh` compiles the app for it, and `scripts/test-logic.sh` runs
+the unit tests of its logic on the Mac (it needs Rust too). With the
 simulator installed: `xcodebuild -scheme Santiago test`.
 
 Regenerate the engine's Swift code after a change to `engine/proto/kante/v1/engine.proto`:

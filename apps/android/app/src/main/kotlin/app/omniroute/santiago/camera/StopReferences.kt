@@ -99,9 +99,8 @@ internal class PhotoReference(
     }
 }
 
-internal data class EdgeServices(val edge: Int?, val lines: Set<String>, val destinations: List<String>)
-
-internal data class References(val images: List<PhotoReference>, val services: List<EdgeServices>)
+/** What leaves from one edge, by its place among the stop's edges, or from the stop where that is not known. */
+internal data class EdgeServices(val edge: Int?, val lines: List<String>, val destinations: List<String>)
 
 /** Read only the JSON payload of the packaged stop-image tiles. No scripts or camera requests. */
 internal class StopReferences(private val asset: (String) -> ByteArray) {
@@ -116,9 +115,11 @@ internal class StopReferences(private val asset: (String) -> ByteArray) {
     private val size = index.getDouble("tile")
     val projection by lazy { PhotoProjection(script("pca.js")) }
     private val tiles = linkedMapOf<String, JSONObject>()
-    private val decoded = linkedMapOf<String, References>()
+    private val decoded = linkedMapOf<String, List<PhotoReference>>()
 
-    private fun tile(a: Int, b: Int): JSONObject? {
+    private fun tile(stop: Place): JSONObject? {
+        val a = floor(stop.pos.lat / size).toInt()
+        val b = floor(stop.pos.lon / size).toInt()
         val key = a.toString() + "_" + b
         if (!index.getJSONObject("tiles").has(key)) return null
         tiles[key]?.let {
@@ -143,30 +144,28 @@ internal class StopReferences(private val asset: (String) -> ByteArray) {
         return tile
     }
 
-    fun lookup(stop: Place): References {
-        val uic = uicOf(stop.id) ?: return References(emptyList(), emptyList())
+    fun services(stop: Place): List<EdgeServices> =
+        tile(stop)?.optJSONObject("d")?.optJSONArray(uicOf(stop.id).orEmpty())?.rows().orEmpty().map { row ->
+            EdgeServices(
+                if (row.isNull(0)) null else row.getInt(0),
+                row.getString(1).split(' ').filter { it.isNotBlank() },
+                row.optString(2).split('|').filter { it.isNotBlank() },
+            )
+        }
+
+    fun photos(stop: Place): List<PhotoReference> {
+        val uic = uicOf(stop.id) ?: return emptyList()
         decoded[uic]?.let {
             return it
         }
-        val a = floor(stop.pos.lat / size).toInt()
-        val b = floor(stop.pos.lon / size).toInt()
-        val data = tile(a, b)
         val images =
-            data?.optJSONObject("s")?.optJSONArray(uic)?.rows().orEmpty().map { row ->
+            tile(stop)?.optJSONObject("s")?.optJSONArray(uic)?.rows().orEmpty().map { row ->
                 val credit = PhotoCredit(row.getString(4), row.getString(5), row.getString(6))
                 val heading = if (row.isNull(3)) null else row.getDouble(3).toFloat()
                 PhotoReference(credit, heading, row.getString(1) == "geo", row.getString(7).bytes())
             }
-        val services =
-            data?.optJSONObject("d")?.optJSONArray(uic)?.rows().orEmpty().map { row ->
-                EdgeServices(
-                    if (row.isNull(0)) null else row.getInt(0),
-                    row.getString(1).split(' ').map(::lineKey).filter { it.isNotBlank() }.toSet(),
-                    row.optString(2).split('|').filter { it.isNotBlank() },
-                )
-            }
         if (decoded.size >= 32) decoded.remove(decoded.keys.first())
-        return References(images, services).also { decoded[uic] = it }
+        return images.also { decoded[uic] = it }
     }
 }
 
@@ -177,12 +176,17 @@ internal class PhotoVotes {
     private var previous: String? = null
     private var streak = 0
 
-    fun select(candidates: Map<Place, References>, query: FloatArray, heading: Float?, still: Boolean): PhotoMatch? {
-        val counts = candidates.values.flatMap { it.images }.groupingBy { it.credit.ref }.eachCount()
+    fun select(
+        candidates: Map<Place, List<PhotoReference>>,
+        query: FloatArray,
+        heading: Float?,
+        still: Boolean,
+    ): PhotoMatch? {
+        val counts = candidates.values.flatten().groupingBy { it.credit.ref }.eachCount()
         val ranked =
             candidates
-                .mapNotNull { (stop, refs) ->
-                    refs.images
+                .mapNotNull { (stop, photos) ->
+                    photos
                         .filter { counts[it.credit.ref] == 1 }
                         .map { item ->
                             PhotoMatch(stop, item.credit, item.score(query, heading))

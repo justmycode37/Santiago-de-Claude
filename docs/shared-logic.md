@@ -13,7 +13,7 @@ logic named here.
 | **Prices**: which ticket or travelcard is cheapest. Done: written once in Rust, asked by all three on the device ([fares.md](fares.md)). Left are the words, the storage and the requests | `extensions/fares`, `fare-rules`, `pricing-history` | `FareRecommender`, `FareStore`, `FareQuote` | `FareOptimizer`, `JourneyFare`, `FareModels`, `FareHistoryStore` |
 | **Ways through stations** and the time a change takes | 1060: `station-route` | 2000: `StationRouter…` (six files) | 2000: `StationRouter`, `transfers/` |
 | **Search**: order of the results, saved and recent places among them | 540: `search-places`, `search-history` | 1100: `SearchRank`, `SearchSession`, `SearchHistory` | 920: `SearchRank`, `Search` |
-| **AR camera**: which stop a sign names, which departure a vehicle's display shows, following a vehicle in the picture, what to say about it. Not the camera, the reading of text or the models. The matching is written once now ([ar-matching.md](ar-matching.md)), but the apps still use their own | 4000: `stopvision`, `artrack`, `arcore`, `signloc` | 4500: `AR/Model`, of it `VehicleTracker`, `ScanSession`, `DisplayMatcher`, `VehicleDecision` 2500 | 1500: `StopReader`, `VehicleDisplay`, `VehicleTracker`, `CameraGuidance`, `StopReferences`, `TextMatching`, `CameraGeometry` |
+| **AR camera**: which stop a sign names, which departure a vehicle's display shows, following a vehicle in the picture, what to say about it. Not the camera, the reading of text or the models. The matching is written once and used by all three ([ar-matching.md](ar-matching.md)); what follows from several pictures, each app still says itself | 3300: `stopvision`, `artrack`, `signloc` | 4500: `AR/Model`, of it `VehicleTracker`, `ScanSession`, `DisplayMatcher`, `VehicleDecision` 2500 | 1500: `StopReader`, `VehicleDisplay`, `VehicleTracker`, `CameraGuidance`, `StopReferences`, `TextMatching`, `CameraGeometry` |
 | **Live guidance**: which train one is in, where one is on the trip, what to do next, when to remind, a new way when one walks off it | 1200: `tracking`, `live-line`, `ride-detect`, `trip-reminders`, `walk-reroute` | 2100: `TripFollower`, `Guidance`, `RideDetect`, `TripReminders`, `WalkReroute` | 3200: `Follow`, `FollowGuidance`, `TripModel`, `Tracker`, `RideDetect`, `Progress`, `WalkReroute`, `FollowText` |
 
 ## In which order
@@ -44,7 +44,7 @@ logic named here.
 6. **AR camera.** After live guidance, because it asks that what comes next on the trip, and because fewer people use it. The rules get text with its place in the
    picture and answer at once: they work several times a second and the pictures never leave the phone, so they can only run inside the app. They are easy to check: the
    iPhone app already replays what the website's rules answered ([`shared/ar-cases/`](../shared/ar-cases/README.md)). Matching a sign or a display to a stop or a
-   departure needs nothing of a trip, so it came first: it is in `engine/rust/crates/sight` ([ar-matching.md](ar-matching.md)), and no app uses it yet. Then comes
+   departure needs nothing of a trip, so it came first: it is in `engine/rust/crates/sight` ([ar-matching.md](ar-matching.md)), and all three apps use it. Next comes
    following a vehicle; last what is said. What stays in each app is the
    camera itself (on the iPhone 700 lines of 7700), reading the text, the models and the drawing.
 

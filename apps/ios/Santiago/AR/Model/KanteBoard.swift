@@ -43,13 +43,4 @@ nonisolated enum KanteAR {
         r.limit = limit
         return r
     }
-
-    /// The display a vehicle on the board shows, as the matcher's candidate.
-    static func candidates(_ board: VehicleBoard) -> [DisplayCandidate] {
-        board.entries.filter { !$0.cancelled }.map { DisplayCandidate(
-            line: $0.line,
-            destination: $0.headsign,
-            vias: $0.vias
-        ) }
-    }
 }
