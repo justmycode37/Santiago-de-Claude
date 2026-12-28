@@ -97,6 +97,7 @@ final class LiveVehiclesStore {
         self.app = app
         self.kante = kante ?? app.kante
         own = OwnVehicle(map: app.map, clock: clock, layout: layout)
+        own.goes = { [weak location = app.location] in location?.want($0 ? [.vehicle] : [], for: "own") }
         app.location.listen("own") { [own] in own.take($0) }
     }
 

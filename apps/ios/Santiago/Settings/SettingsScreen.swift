@@ -58,7 +58,7 @@ enum HillChoice: String, CaseIterable, Identifiable {
 enum SettingsPlace: Hashable {
     case access, speed, display, about
     case language, addons, addon(Addon), savedPlaces, transport, privacy, credits, acknowledgement(String), fares,
-         tripHistory, travelProfile, events, mapLayers
+         tripHistory, travelProfile, events, mapLayers, rideRecording
     #if DEBUG
         case developer
     #endif
@@ -91,6 +91,7 @@ struct SettingsDestination: View {
         case .travelProfile: FareProfileScreen()
         case .events: EventsScreen()
         case .mapLayers: MapLayersScreen()
+        case .rideRecording: RideRecordingScreen()
         #if DEBUG
             case .developer: DeveloperScreen()
         #endif
@@ -114,6 +115,7 @@ struct SettingsScreen: View {
     @State private var confirmClearHistory = false
     @State private var historyCleared = false
     @State private var path = NavigationPath()
+    @State private var recordsRides = false
 
     var body: some View {
         @Bindable var store = store
@@ -151,6 +153,7 @@ struct SettingsScreen: View {
             }
             .navigationTitle(Text("Settings"))
             .navigationBarTitleDisplayMode(.inline)
+            .task { recordsRides = await RideRecorder.isOffered() }
             .navigationDestination(for: SettingsPlace.self) { SettingsDestination(place: $0) }
             // screens of the sheet reached from here (an event of the Events add-on, …)
             .navigationDestination(for: SheetRoute.self) { SheetDestination(route: $0) }
@@ -369,6 +372,11 @@ struct SettingsScreen: View {
             let diary = MapModel.has3D ? WorldDiary.last()?.line : nil
             if let diary { DiaryRow(line: diary) }
             if CrashShelf.own.hasReport { CrashRow(map: diary) }
+            if recordsRides {
+                NavigationLink(value: SettingsPlace.rideRecording) {
+                    SettingLabel(title: "Ride recording", symbol: "record.circle")
+                }
+            }
         }
     }
 

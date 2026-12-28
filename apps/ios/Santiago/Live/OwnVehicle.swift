@@ -16,6 +16,11 @@ final class OwnVehicle {
     @ObservationIgnored private var era = AppClock.shared.era
     @ObservationIgnored private var said = OwnTimes()
     @ObservationIgnored private var steady = OwnClock()
+    /// They go in a vehicle, or no longer: only then its place is worth better fixes (`LocationNeed.vehicle`).
+    @ObservationIgnored var goes: (Bool) -> Void = { _ in }
+    @ObservationIgnored private var sense = RideSense()
+    /// Writes down what the tracker is told, where its owner has turned that on.
+    @ObservationIgnored private let rides = RideRecorder.shared
     /// It was put elsewhere: it fades out where it was and in where it is (`VehicleMotion.Shown.change`).
     @ObservationIgnored private var fade: (since: Double, was: VehicleMotion.Shown)?
 
@@ -23,6 +28,12 @@ final class OwnVehicle {
         (self.map, self.clock, self.layout) = (map, clock, layout)
         map.carriedPlace = { [weak self] in self?.place(ahead: $0) }
         map.forgotten = { [weak self] in self?.reset() }
+        // (what is recorded begins with a tracker that knows nothing: gone through again, it comes to the same)
+        rides.begins = { [weak self] in
+            guard let self else { return }
+            reset()
+            rides.note(.plan(tracker.plan), at: now())
+        }
     }
 
     func take(_ l: CLLocation) {
@@ -30,7 +41,10 @@ final class OwnVehicle {
         // (the app has gone on at another time: what was is of the old one)
         if era != AppClock.shared.era { era = AppClock.shared.era; reset() }
         // (its time as the engine's clock has it)
-        fix.time += (now() - AppClock.now.timeIntervalSince1970) * 1000
+        let now = now()
+        fix.time += (now - AppClock.now.timeIntervalSince1970) * 1000
+        rides.note(.fix(fix), at: now)
+        sense.take(fix)
         tracker.take(
             fix,
             stands: { [bodies = layout.bodies] in $0.stands(at: $2, length: $1, bodies: bodies) },
@@ -42,13 +56,14 @@ final class OwnVehicle {
     }
     /// - Parameter others: those that are not on the map, as while a journey is followed: they may be in one of them, and not in the one of their journey
     func know(_ all: [MapVehicle], others: [OwnTracker.Near] = []) {
-        tracker.know(
-            all.map { .init(id: $0.id, hop: $0.hop, length: $0.make.length, isLive: $0.live) } + others,
-            at: now()
-        )
+        let now = now(), near = all
+            .map { OwnTracker.Near(id: $0.id, hop: $0.hop, length: $0.make.length, isLive: $0.live) } + others
+        rides.note(.know(near.filter(tracker.looksAt)), at: now)
+        tracker.know(near, at: now)
         look()
     }
     func plan(_ p: OwnTracker.Plan?) {
+        rides.note(.plan(p), at: now())
         tracker.plan(p)
         look()
     }
@@ -65,7 +80,8 @@ final class OwnVehicle {
     /// Who leads where a station has ways of its own: the vehicle while it goes, else the station, and then they are out of it (`OwnTracker.walks`).
     var isUnderWay: Bool { tracker.isUnderWay(at: now()) }
     func walks() -> Bool {
-        let isOut = tracker.walks(at: now())
+        let now = now(), isOut = tracker.walks(at: now)
+        if isOut { rides.note(.walks, at: now) }
         look()
         return isOut
     }
@@ -75,6 +91,7 @@ final class OwnVehicle {
         let plan = tracker.plan
         (tracker, said, steady) = (OwnTracker(), OwnTimes(), OwnClock())
         tracker.plan(plan)
+        if rides.isOn { rides.note(.reset, at: now()) }
         look()
     }
 
@@ -86,6 +103,8 @@ final class OwnVehicle {
             layout.own = ride.map { r in (r.id, { [weak self] in self?.show($0, $1) }) }
         }
         carry()
+        goes(sense.wants(isRiding: tracker.isGoing, at: now()))
+        if rides.isOn { let t = now(); rides.note(tracker.said(at: t), at: t, hasPlan: tracker.plan != nil) }
     }
     private func carry() {
         // (it changes by little, and seldom: half a metre is not seen)

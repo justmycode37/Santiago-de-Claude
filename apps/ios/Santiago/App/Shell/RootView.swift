@@ -282,6 +282,7 @@ struct ShellTop: View {
             // (on the map they stand under the trip's bar, MapTopBar, and on a page that was opened over its own bar, PageStack)
             if app.page != .map, app.path.isEmpty { TripQuestions() }
             SimulatedTime()
+            RideRecordingChip()
             LocationCard()
         }
         .padding(.horizontal, ShellSize.side)
