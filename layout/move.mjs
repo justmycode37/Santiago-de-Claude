@@ -22,6 +22,8 @@ const commit = (title, body) => {
   say(`committed: ${git('log', '-1', '--format=%h %s').trim()}`);
 };
 if (git('status', '--porcelain').trim()) throw new Error('the checkout is not clean');
+/** Whether it stays in the tree. */
+const moved0 = (f) => !/^(archive|layout)\//.test(f);
 const old = list(), start = git('rev-parse', 'HEAD').trim();
 if (!old.some((f) => f.startsWith('kante/'))) throw new Error('this tree has moved already');
 
@@ -46,7 +48,7 @@ for (const [from, to] of steps) {
     git('mv', e, t);
   } else git('mv', from, to);
 }
-const now = new Set(list().filter((f) => !f.startsWith('archive/')));
+const now = new Set(list().filter((f) => moved0(f)));
 const lost = [...goal].filter((f) => !now.has(f)), extra = [...now].filter((f) => !goal.has(f));
 if (lost.length || extra.length) throw new Error(`the moves are not the table's: ${[...lost, ...extra].slice(0, 5)}`);
 say(`${steps.length} moves, ${plan.filter(([f, t]) => t && t !== f).length} files in a new place`);
@@ -85,7 +87,7 @@ const handWork = (docs) => {
   }
   for (const t of NEWS) if (isDoc(t) === docs) {
     if (WAS[t] && WAS[t] !== hash(fs.readFileSync(at(t), 'utf8'))) wrong.push(`${t} is written anew as a whole, but what it was has changed: bring that over`);
-    fs.mkdirSync(path.dirname(at(t)), { recursive: true }); fs.writeFileSync(at(t), newText(t)); }
+    fs.mkdirSync(path.dirname(at(t)), { recursive: true }); fs.writeFileSync(at(t), newText(t).replaceAll('@BEFORE@', start.slice(0, 9))); }
   if (wrong.length && !practice) throw new Error(`${wrong.join('\n\n')}\n(look at what changed there, edit it in a practice tree, then keep.mjs)`);
 };
 handWork(false);
@@ -94,10 +96,9 @@ say(`${changed.size} files changed, ${notes.length} paths by rule, ${Object.valu
 commit('New folder layout, 2 of 4: the paths', 'What names a file or folder of the repository names it where it is now. The website is built from the new folders and publishes the same files under the same addresses.');
 
 // ---- 3. the archive ----
-if (old.some((f) => f.startsWith('archive/'))) {
-  git('rm', '-r', '-q', 'archive');
-  fs.rmSync(at('archive'), { recursive: true, force: true });
-  commit('New folder layout, 3 of 4: the archive out of the tree', 'Nothing reads it. It stays in the history: git show 7f90d3a6b:archive/README.md; docs/repository.md says how to get it.');
+if (old.some((f) => !moved0(f))) {
+  git('rm', '-r', '-q', '--ignore-unmatch', 'archive', 'layout');
+  commit('New folder layout, 3 of 4: the archive out of the tree', 'Nothing reads it. It stays in the history: git show 7f90d3a6b:archive/README.md. The script that made this move goes with it, for the same reason: an open branch still needs it once. docs/repository.md says how to get both.');
 }
 // ---- 4. README and the page about the layout ----
 handWork(true);

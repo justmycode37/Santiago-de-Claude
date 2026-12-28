@@ -49,10 +49,10 @@ In `data/`:
 
 Until December 2026 the engine was in `kante/`, the apps in `ios/`, `android/` and `src/`, and the data in folders at the top. `git log --follow <file>` goes on across the move.
 
-**A branch from before** takes the move in so (the script knows every old place; it is on the branch `t3/next-folder-layout`):
+**A branch from before** takes the move in so (the script knows every old place; it is in the last commit before the move, `@BEFORE@`):
 
 ```sh
-git fetch origin && git worktree add ../layout-script origin/t3/next-folder-layout
+git fetch origin && git worktree add --detach ../layout-script @BEFORE@
 node ../layout-script/layout/carry.mjs .     # on your branch, with everything committed
 ```
 

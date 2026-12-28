@@ -6,7 +6,7 @@ const TOP = ['.gitattributes', '.gitignore', 'AGENTS.md', 'README.md', 'package.
 export const DATA = ['bridges', 'event-images', 'explore', 'landmarks3d', 'map-places', 'models', 'mtb', 'ski', 'stations3d', 'stop-images', 'vehicles3d'];
 /** [from, to]: a folder (with its slash) or a file. */
 export const MOVES = [
-  ['archive/', null],
+  ['archive/', null], ['layout/', null], // (this script: read by nothing afterwards, in the history like the archive)
   ...WEB_FILES.map((f) => [f, `apps/web/${f}`]),
   ['src/i18n/', 'shared/i18n/'], ['src/', 'apps/web/src/'],
   ...['icons', 'demo', 'preview', 'profile-website'].map((d) => [`${d}/`, `apps/web/${d}/`]),
