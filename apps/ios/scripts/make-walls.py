@@ -69,6 +69,12 @@ STATIONS = [
 ]
 # Those of them that are not clean in the app: what is nearest to them is left out. (`--without` takes it out of the file there is; the name goes in here for the next one.)
 LEFT_OUT = []
+# Single walls the picture is not calmer with, by a place on them (latitude, longitude): seen in the app.
+NOT_CALM = [
+    (47.49003, 8.71338),  # Winterthur: the bed before it is torn, and shows more beside a straight face
+    (47.35451, 7.90902),  # Olten: a patch above the street
+    (47.04967, 8.53516),  # Arth-Goldau: breaks off where it is highest
+]
 # Metres round a station a wall has to come to, and how much more is looked at, for the whole of it.
 ROUND, MARGIN = 1500, 400
 BRIDGE, UNDER, INSIDE, TRAM = 1, 2, 4, 8
@@ -76,9 +82,9 @@ BRIDGE, UNDER, INSIDE, TRAM = 1, 2, 4, 8
 NEAR, PLATFORM, TUNNEL, EDGE, QUAY = 30, (2.15, 1.4), 4.0, 1.4, 4.0
 # Metres a wall has to be high and long, and near to a track; one lower than that, but as high as the last, only where the picture from the air has it hard before and behind.
 HIGH, LONG, CLOSE, LOW = 2.0, 25, 15, 1.2
-# Seen in the app: metres a wall has to be long to stand alone (a shorter one is a patch in a torn slope), and from a longer one's end it may begin to go on from that;
+# Seen in the app: metres a wall has to be long to stand alone (a shorter one is a patch in a torn slope), and from a longer one's end it may begin to go on from that, and beside its line;
 # and how far nine tenths of its crest may be from the mean of so many metres along it.
-ALONE, NEXT, CREST, CREST_OVER = 60, 20, 0.4, 11
+ALONE, NEXT, BESIDE, CREST, CREST_OVER = 60, 20, 3, 0.4, 11
 # How wide the step of such a lower one may be: a bank of ballast is as low, and as grey.
 SHARP = 1.3
 # Metres its line may go to and fro (half of it does so less, over 8 m each): a hedge, rocks and a bank's edge do, a wall is straight. The second where it is green behind it.
@@ -512,6 +518,11 @@ def nearest(p, places):
     return min(places, key=lambda n: math.hypot(*(places[n] - p[len(p) // 2])))
 
 
+def dense(lines):
+    """A place each metre along the lines."""
+    return [shore_walls.stations(q, 1.0)[0] for q in lines]
+
+
 def tidy(whole):
     """The walls of a file (`shore_file.read`) that make the picture calmer: none with a ragged crest, and no short patch in a torn slope, unless it goes on from a longer one."""
     lines = [np.column_stack(metres(*(p[:, :2] / shore_file.UNIT).T)) for _, p in whole]
@@ -524,9 +535,23 @@ def tidy(whole):
         off = np.abs(crest - np.convolve(np.pad(crest, n, mode="edge"), np.ones(CREST_OVER) / CREST_OVER, "valid"))
         calm.append(np.percentile(off, 90) <= CREST)
         long.append(s[-1] >= ALONE)
-    ends = np.array([q[k] for q, l, c in zip(lines, long, calm) if l and c for k in (0, -1)]).reshape(-1, 2)
-    goes_on = [len(ends) > 0 and min(np.hypot(*(ends - q[k]).T).min() for k in (0, -1)) < NEXT for q in lines]
-    return [w for w, l, c, g in zip(whole, long, calm, goes_on) if c and (l or g)]
+    # (the ends of the long ones, and the way each goes on from there)
+    ends = [(q[k], q[k] - q[i]) for q, l, c in zip(lines, long, calm) if l and c for k, i in ((0, 1), (-1, -2))]
+    at, on = (np.array([e[k] for e in ends]).reshape(-1, 2) for k in (0, 1))
+    on /= np.maximum(np.hypot(*on.T), 1e-9)[:, None]
+
+    def follows(p):
+        v = p - at
+        return (
+            (np.hypot(*v.T) < NEXT)
+            & ((v * on).sum(1) > -1)
+            & (np.abs(v[:, 0] * on[:, 1] - v[:, 1] * on[:, 0]) < BESIDE)
+        ).any()
+
+    places = np.array([metres(lon, lat) for lat, lon in NOT_CALM], float).reshape(-1, 2)
+    seen = [len(places) > 0 and np.hypot(*(q[:, None] - places[None]).T).min() < 1.5 for q in dense(lines)]
+    goes_on = [follows(q[0]) or follows(q[-1]) for q in lines]
+    return [w for w, l, c, g, n in zip(whole, long, calm, goes_on, seen) if c and (l or g) and not n]
 
 
 def without(names, file):
