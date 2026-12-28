@@ -217,7 +217,7 @@ it and the ground are in each frame; `node ios/scripts/vehicle-trace.mjs file.cs
 ## The vehicle they are in
 
 Whoever sits in a train, tram, bus, ship or cable car sees themselves in it: it is drawn where the phone is, not where its times would have it, and the dot stays at one place in it. With and without a journey (`OwnVehicle`, pure and tested
-below it). It is fed with the fixes the app gets anyway and the vehicles the map has anyway: **nobody is told where the phone is, and no better accuracy is asked for** than `GpsMode` has.
+below it). It is fed with the fixes the app gets anyway (`GpsMode`) and the vehicles of the map's answers.
 
 | Where | What |
 | --- | --- |
@@ -228,7 +228,7 @@ below it). It is fed with the fixes the app gets anyway and the vehicles the map
 | `OwnTracker` | From the one to the other, and out of it again |
 | `OwnPlan`, `OwnPlace` | The followed journey's ride for the map, and its times put right; from metres back to a place on a hop |
 
-- **Asked for** are, while they go somewhere, also the vehicles 3.5 km round the map's view: a fast train that is 40 s late is 2 km further on by the engine's times, and was in no answer. (It is the view that is made larger; where the phone is that does not tell.) Once it is known it stays on the map without an answer, too.
+- **Asked for** are, while they go somewhere, also the vehicles 3.5 km round the map's view: a fast train that is 40 s late is 2 km further on by the engine's times, and was in no answer. Once it is known it stays on the map without an answer, too.
 - **Which one** is told by the way they go along (how far beside it, and its direction), its times (some are late, few early, and none by much more within a minute) and where they stood: at its stops, or not. The one that is taken has to be clearly better than the
   next one, for 4 s. One of a followed journey needs less. In traffic, a tram's too, there are cars and bicycles: they have to have stood at two of its stops with it, within its length and not behind it.
 - **Out of it** they are when they go on foot beside its way or beyond the ends of the standing vehicle, or when several of its stops say so. Fixes beside the way alone say nothing for a minute: only those of 20 m or better count, at least three over at least 30 s. A stop it went through may be one on request where
