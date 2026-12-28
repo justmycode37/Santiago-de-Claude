@@ -857,18 +857,20 @@ class OnboardRef(_message.Message):
     def __init__(self, trip_id: _Optional[str] = ..., service_date: _Optional[str] = ..., next_seq: _Optional[int] = ...) -> None: ...
 
 class Onward(_message.Message):
-    __slots__ = ["arr", "dep", "next_seq", "to", "way"]
+    __slots__ = ["arr", "dep", "forecast_dep", "next_seq", "to", "way"]
     ARR_FIELD_NUMBER: _ClassVar[int]
     DEP_FIELD_NUMBER: _ClassVar[int]
+    FORECAST_DEP_FIELD_NUMBER: _ClassVar[int]
     NEXT_SEQ_FIELD_NUMBER: _ClassVar[int]
     TO_FIELD_NUMBER: _ClassVar[int]
     WAY_FIELD_NUMBER: _ClassVar[int]
     arr: int
     dep: int
+    forecast_dep: int
     next_seq: int
     to: Coord
     way: HopWay
-    def __init__(self, next_seq: _Optional[int] = ..., to: _Optional[_Union[Coord, _Mapping]] = ..., dep: _Optional[int] = ..., arr: _Optional[int] = ..., way: _Optional[_Union[HopWay, _Mapping]] = ...) -> None: ...
+    def __init__(self, next_seq: _Optional[int] = ..., to: _Optional[_Union[Coord, _Mapping]] = ..., dep: _Optional[int] = ..., arr: _Optional[int] = ..., way: _Optional[_Union[HopWay, _Mapping]] = ..., forecast_dep: _Optional[int] = ...) -> None: ...
 
 class OtherRide(_message.Message):
     __slots__ = ["alight", "board", "headsign", "line", "service_date", "trip_id"]
@@ -1412,12 +1414,13 @@ class TripRequest(_message.Message):
     def __init__(self, id: _Optional[str] = ..., date: _Optional[str] = ..., t: _Optional[int] = ...) -> None: ...
 
 class Vehicle(_message.Message):
-    __slots__ = ["arr", "basis", "behind", "dep", "extra", "frac", "heading", "headsign", "line", "live", "live_info", "next_seq", "next_stop", "onward", "point", "service_date", "to", "trip_id", "way"]
+    __slots__ = ["arr", "basis", "behind", "dep", "extra", "forecast_dep", "frac", "heading", "headsign", "line", "live", "live_info", "next_seq", "next_stop", "onward", "point", "service_date", "to", "trip_id", "way"]
     ARR_FIELD_NUMBER: _ClassVar[int]
     BASIS_FIELD_NUMBER: _ClassVar[int]
     BEHIND_FIELD_NUMBER: _ClassVar[int]
     DEP_FIELD_NUMBER: _ClassVar[int]
     EXTRA_FIELD_NUMBER: _ClassVar[int]
+    FORECAST_DEP_FIELD_NUMBER: _ClassVar[int]
     FRAC_FIELD_NUMBER: _ClassVar[int]
     FROM_FIELD_NUMBER: _ClassVar[int]
     HEADING_FIELD_NUMBER: _ClassVar[int]
@@ -1438,6 +1441,7 @@ class Vehicle(_message.Message):
     behind: HopWay
     dep: int
     extra: bool
+    forecast_dep: int
     frac: float
     heading: float
     headsign: str
@@ -1452,7 +1456,7 @@ class Vehicle(_message.Message):
     to: Coord
     trip_id: str
     way: HopWay
-    def __init__(self, trip_id: _Optional[str] = ..., service_date: _Optional[str] = ..., line: _Optional[_Union[Line, _Mapping]] = ..., headsign: _Optional[str] = ..., to: _Optional[_Union[Coord, _Mapping]] = ..., dep: _Optional[int] = ..., arr: _Optional[int] = ..., next_stop: _Optional[str] = ..., next_seq: _Optional[int] = ..., live: _Optional[_Union[LiveState, str]] = ..., frac: _Optional[float] = ..., basis: _Optional[_Union[Basis, str]] = ..., live_info: _Optional[_Union[LiveInfo, _Mapping]] = ..., extra: bool = ..., way: _Optional[_Union[HopWay, _Mapping]] = ..., point: _Optional[_Union[Coord, _Mapping]] = ..., heading: _Optional[float] = ..., onward: _Optional[_Union[Onward, _Mapping]] = ..., behind: _Optional[_Union[HopWay, _Mapping]] = ..., **kwargs) -> None: ...
+    def __init__(self, trip_id: _Optional[str] = ..., service_date: _Optional[str] = ..., line: _Optional[_Union[Line, _Mapping]] = ..., headsign: _Optional[str] = ..., to: _Optional[_Union[Coord, _Mapping]] = ..., dep: _Optional[int] = ..., arr: _Optional[int] = ..., next_stop: _Optional[str] = ..., next_seq: _Optional[int] = ..., live: _Optional[_Union[LiveState, str]] = ..., frac: _Optional[float] = ..., basis: _Optional[_Union[Basis, str]] = ..., live_info: _Optional[_Union[LiveInfo, _Mapping]] = ..., extra: bool = ..., way: _Optional[_Union[HopWay, _Mapping]] = ..., point: _Optional[_Union[Coord, _Mapping]] = ..., heading: _Optional[float] = ..., onward: _Optional[_Union[Onward, _Mapping]] = ..., behind: _Optional[_Union[HopWay, _Mapping]] = ..., forecast_dep: _Optional[int] = ..., **kwargs) -> None: ...
 
 class VehiclesRequest(_message.Message):
     __slots__ = ["bbox", "t"]

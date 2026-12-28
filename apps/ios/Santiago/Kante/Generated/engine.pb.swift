@@ -3045,6 +3045,16 @@ public nonisolated struct Kante_V1_Vehicle: @unchecked Sendable {
   /// Clears the value of `behind`. Subsequent reads from it will return its default value.
   public mutating func clearBehind() {_uniqueStorage()._behind = nil}
 
+  /// The forecast, where dep is later than that because a train leaves some time after its timetabled one.
+  public var forecastDep: UInt32 {
+    get {_storage._forecastDep ?? 0}
+    set {_uniqueStorage()._forecastDep = newValue}
+  }
+  /// Returns true if `forecastDep` has been explicitly set.
+  public var hasForecastDep: Bool {_storage._forecastDep != nil}
+  /// Clears the value of `forecastDep`. Subsequent reads from it will return its default value.
+  public mutating func clearForecastDep() {_uniqueStorage()._forecastDep = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -3081,12 +3091,23 @@ public nonisolated struct Kante_V1_Onward: Sendable {
   /// Clears the value of `way`. Subsequent reads from it will return its default value.
   public mutating func clearWay() {self._way = nil}
 
+  /// As in Vehicle.
+  public var forecastDep: UInt32 {
+    get {_forecastDep ?? 0}
+    set {_forecastDep = newValue}
+  }
+  /// Returns true if `forecastDep` has been explicitly set.
+  public var hasForecastDep: Bool {self._forecastDep != nil}
+  /// Clears the value of `forecastDep`. Subsequent reads from it will return its default value.
+  public mutating func clearForecastDep() {self._forecastDep = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
   fileprivate var _to: Kante_V1_Coord? = nil
   fileprivate var _way: Kante_V1_HopWay? = nil
+  fileprivate var _forecastDep: UInt32? = nil
 }
 
 public nonisolated struct Kante_V1_DueRequest: Sendable {
@@ -8078,7 +8099,7 @@ nonisolated extension Kante_V1_VehiclesResponse: SwiftProtobuf.Message, SwiftPro
 
 nonisolated extension Kante_V1_Vehicle: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Vehicle"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}trip_id\0\u{3}service_date\0\u{1}line\0\u{1}headsign\0\u{1}from\0\u{1}to\0\u{1}dep\0\u{1}arr\0\u{3}next_stop\0\u{3}next_seq\0\u{1}live\0\u{1}frac\0\u{1}basis\0\u{3}live_info\0\u{1}extra\0\u{1}way\0\u{1}point\0\u{1}heading\0\u{1}onward\0\u{1}behind\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}trip_id\0\u{3}service_date\0\u{1}line\0\u{1}headsign\0\u{1}from\0\u{1}to\0\u{1}dep\0\u{1}arr\0\u{3}next_stop\0\u{3}next_seq\0\u{1}live\0\u{1}frac\0\u{1}basis\0\u{3}live_info\0\u{1}extra\0\u{1}way\0\u{1}point\0\u{1}heading\0\u{1}onward\0\u{1}behind\0\u{3}forecast_dep\0")
 
   fileprivate class _StorageClass {
     var _tripID: String = String()
@@ -8101,6 +8122,7 @@ nonisolated extension Kante_V1_Vehicle: SwiftProtobuf.Message, SwiftProtobuf._Me
     var _heading: Float? = nil
     var _onward: Kante_V1_Onward? = nil
     var _behind: Kante_V1_HopWay? = nil
+    var _forecastDep: UInt32? = nil
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -8131,6 +8153,7 @@ nonisolated extension Kante_V1_Vehicle: SwiftProtobuf.Message, SwiftProtobuf._Me
       _heading = source._heading
       _onward = source._onward
       _behind = source._behind
+      _forecastDep = source._forecastDep
     }
   }
 
@@ -8169,6 +8192,7 @@ nonisolated extension Kante_V1_Vehicle: SwiftProtobuf.Message, SwiftProtobuf._Me
         case 18: try { try decoder.decodeSingularFloatField(value: &_storage._heading) }()
         case 19: try { try decoder.decodeSingularMessageField(value: &_storage._onward) }()
         case 20: try { try decoder.decodeSingularMessageField(value: &_storage._behind) }()
+        case 21: try { try decoder.decodeSingularUInt32Field(value: &_storage._forecastDep) }()
         default: break
         }
       }
@@ -8241,6 +8265,9 @@ nonisolated extension Kante_V1_Vehicle: SwiftProtobuf.Message, SwiftProtobuf._Me
       try { if let v = _storage._behind {
         try visitor.visitSingularMessageField(value: v, fieldNumber: 20)
       } }()
+      try { if let v = _storage._forecastDep {
+        try visitor.visitSingularUInt32Field(value: v, fieldNumber: 21)
+      } }()
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -8270,6 +8297,7 @@ nonisolated extension Kante_V1_Vehicle: SwiftProtobuf.Message, SwiftProtobuf._Me
         if _storage._heading != rhs_storage._heading {return false}
         if _storage._onward != rhs_storage._onward {return false}
         if _storage._behind != rhs_storage._behind {return false}
+        if _storage._forecastDep != rhs_storage._forecastDep {return false}
         return true
       }
       if !storagesAreEqual {return false}
@@ -8281,7 +8309,7 @@ nonisolated extension Kante_V1_Vehicle: SwiftProtobuf.Message, SwiftProtobuf._Me
 
 nonisolated extension Kante_V1_Onward: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Onward"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}next_seq\0\u{1}to\0\u{1}dep\0\u{1}arr\0\u{1}way\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}next_seq\0\u{1}to\0\u{1}dep\0\u{1}arr\0\u{1}way\0\u{3}forecast_dep\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -8294,6 +8322,7 @@ nonisolated extension Kante_V1_Onward: SwiftProtobuf.Message, SwiftProtobuf._Mes
       case 3: try { try decoder.decodeSingularUInt32Field(value: &self.dep) }()
       case 4: try { try decoder.decodeSingularUInt32Field(value: &self.arr) }()
       case 5: try { try decoder.decodeSingularMessageField(value: &self._way) }()
+      case 6: try { try decoder.decodeSingularUInt32Field(value: &self._forecastDep) }()
       default: break
       }
     }
@@ -8319,6 +8348,9 @@ nonisolated extension Kante_V1_Onward: SwiftProtobuf.Message, SwiftProtobuf._Mes
     try { if let v = self._way {
       try visitor.visitSingularMessageField(value: v, fieldNumber: 5)
     } }()
+    try { if let v = self._forecastDep {
+      try visitor.visitSingularUInt32Field(value: v, fieldNumber: 6)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -8328,6 +8360,7 @@ nonisolated extension Kante_V1_Onward: SwiftProtobuf.Message, SwiftProtobuf._Mes
     if lhs.dep != rhs.dep {return false}
     if lhs.arr != rhs.arr {return false}
     if lhs._way != rhs._way {return false}
+    if lhs._forecastDep != rhs._forecastDep {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
