@@ -27,14 +27,15 @@ makes `KanteEngine/KanteEngine.xcframework` (not in git; needs [Rust](https://ru
   as well, and the first answer counts. After three answers in a row for which the app was too slow, it rests for five minutes.
 - A place search and a trip through several places go to the server; the app answers them when there is none.
 - What the app cannot say, or a ride it does not know, goes to the server.
+- A search that the server has not answered after 0.7 s is asked of the app as well.
 - When the server does not answer, the app does for 30 s without asking it, or until the phone is online again. Without live data that is by the timetable, and
-  the app says so.
+  the app says so; a ride whose delay is known keeps it (`liveTrip`).
 - Vehicles on the map, formations and the coach marks of a platform are the server's alone.
 
 ## Memory, data, battery
 
 - It is open while the app is in front: opened 3 s after the start, closed in the background and when the phone is short of memory.
-- When the app ended twice within a week with the engine open on the screen, it stays off for the rest of the week (`EngineEnds`).
+- When the app ended twice within a week with the engine open on the screen, it stays off for the rest of the week, or until the next build (`EngineEnds`).
 - The timetable is loaded once for each release (14 MB), a new trip takes 3 to 4 MB of map. In Low Data Mode nothing is loaded, unless it is there already.
 - It gets ready for a trip from where you are (not on a ride) and to the first place a search finds.
 

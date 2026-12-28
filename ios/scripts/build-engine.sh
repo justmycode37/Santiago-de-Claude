@@ -14,6 +14,6 @@ for t in $targets; do
   (cd "$engine" && cargo rustc --release --locked -p kante-client --lib --crate-type staticlib --target "$t" --config 'profile.release.debug=0' --config 'profile.release.strip="debuginfo"')
   libs+=(-library "$built/$t/release/libkante_client.a" -headers "$out/include")
 done
-new="$(mktemp -d)"
+new="$(mktemp -d)"; trap 'rm -rf "$new"' EXIT
 xcodebuild -create-xcframework "${libs[@]}" -output "$new/$name" > /dev/null
 rm -rf "${out:?}/$name"; mv "$new/$name" "$out/$name"; du -sh "$out/$name"

@@ -28,6 +28,14 @@ struct EngineInFront: ViewModifier {
                     }
                 }
                 .onChange(of: scene) { mark($1 == .active && engine.isReady) }
+                .task {
+                    for await _ in engine.opens {
+                        mark(scene == .active && engine.isReady)
+                        app.kante.localOpened()
+                        last = nil
+                        if let here = app.location.location { isNear(here) }
+                    }
+                }
                 .task(id: scene == .background) { await turn(engine, inFront: scene != .background) }
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
                     Task {
@@ -37,7 +45,7 @@ struct EngineInFront: ViewModifier {
                 }
                 .task { app.location.listen("engine", isNear) }
                 .task(id: search.session.results.first?.id) {
-                    guard let r = search.session.results.first, (try? await Task.sleep(for: .milliseconds(250))) != nil else { return }
+                    guard let r = search.session.results.first, (try? await Task.sleep(for: .milliseconds(600))) != nil else { return }
                     app.kante.prepare(.with {
                         $0.to = .with { $0.pos = Kante_V1_Coord(r.position.coordinate); if let id = r.kanteID, id.hasPrefix("st:") { $0.id = id } }
                         $0.options = app.settings.settings.planOptions
@@ -67,13 +75,13 @@ struct EngineInFront: ViewModifier {
     private func turn(_ engine: LocalEngine, inFront: Bool) async {
         if ends == nil {
             var e = EngineEnds.read(.standard)
-            e.started(at: Date().timeIntervalSince1970)
+            e.started(at: Date().timeIntervalSince1970, build: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "")
             e.write(.standard)
             ends = e
         }
         guard ends?.isTooOften == false else { return }
         if inFront, (try? await Task.sleep(for: .seconds(Self.afterS))) == nil { return }
-        mark(inFront && scene == .active)
+        if !inFront { mark(false) }
         await engine.isInFront(inFront)
     }
 

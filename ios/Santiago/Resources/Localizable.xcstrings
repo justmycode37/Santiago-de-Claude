@@ -55266,6 +55266,28 @@
         }
       }
     },
+    "While the app is open, also which parts of the timetable and the map it loads to work out journeys on this iPhone: those around you, in squares 1 to 8 km wide, those around the first place you find in a search, and those along your journeys. They stay on this iPhone until iOS needs the space or the app is deleted.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solange die App offen ist, auch welche Teile des Fahrplans und der Karte sie lädt, um Verbindungen auf diesem iPhone zu berechnen: die um Sie herum, in Quadraten von 1 bis 8 km Breite, die um den ersten Ort, den Sie in einer Suche finden, und die entlang Ihrer Reisen. Sie bleiben auf diesem iPhone, bis iOS den Platz braucht oder die App gelöscht wird."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tant que l’app est ouverte, aussi les parties de l’horaire et de la carte qu’elle charge pour calculer des trajets sur cet iPhone : celles autour de vous, par carrés de 1 à 8 km de large, celles autour du premier lieu que vous trouvez dans une recherche, et celles le long de vos trajets. Elles restent sur cet iPhone jusqu’à ce qu’iOS ait besoin de place ou que l’app soit supprimée."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finché l’app è aperta, anche quali parti dell’orario e della mappa carica per calcolare i viaggi su questo iPhone: quelle intorno alla posizione, in quadrati larghi da 1 a 8 km, quelle intorno al primo luogo trovato in una ricerca e quelle lungo i viaggi. Restano su questo iPhone finché iOS non ha bisogno di spazio o l’app non viene eliminata."
+          }
+        }
+      }
+    },
     "While the Now page is open: your exact position together with where you go, which is Home, Work, the places you pinned there and those you search for most: four at most, or as many as you pinned. It asks for each about every minute and a half, up to four times a minute while you are moving, and stops when you leave the page. That is how it can say when to leave.": {
       "localizations": {
         "de": {

@@ -82,10 +82,11 @@ extension LocalEngine {
         config.httpShouldSetCookies = false
         config.httpCookieAcceptPolicy = .never
         config.waitsForConnectivity = false
+        config.timeoutIntervalForResource = 180 // (what only trickles ends)
         config.allowsConstrainedNetworkAccess = false // (in Low Data Mode the server does it all)
         let session = URLSession(configuration: config)
         return LocalEngine(.init(server: server, folder: URL.cachesDirectory.appending(path: "Kante"), format: EngineLibrary.format, open: { try EngineLibrary(base: $0) }, get: { r in
-            let (data, response) = try await session.data(for: r)
+            let (data, response) = try await session.data(for: r, upTo: 64 << 20)
             guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
             return (data, http)
         }))
