@@ -70,6 +70,18 @@ impl Edge {
     }
 }
 
+// Use the same scaled sum of squares on every target. Different native
+// hypot implementations can change a following step by a metre when
+// subtracting two cumulative distances leaves exactly half a metre.
+fn slope_length(flat: f64, rise: f64) -> f64 {
+    let scale = flat.max(rise.abs());
+    if scale == 0. {
+        return 0.;
+    }
+    let (x, y) = (flat / scale, rise / scale);
+    scale * (x * x + y * y).sqrt()
+}
+
 #[derive(Serialize)]
 pub struct Segment {
     kind: Kind,
@@ -319,7 +331,7 @@ impl<'a> Search<'a> {
             let len = match e.kind {
                 Elevator => 0.,
                 Walk if dz.abs() < 0.05 => flat,
-                _ => flat.hypot(dz),
+                _ => slope_length(flat, dz),
             };
             segs.push(Segment {
                 kind: e.kind,

@@ -435,7 +435,17 @@ function resolve(model: StationModel, from: RouteEnd, date?: StationRouteDate | 
   return (ask(model, 'resolve', from, null, { date }).ends ?? []).map((c) => candidate(model, c));
 }
 function sectorTimes(model: StationModel, from: RouteEnd, to: RouteEnd, prefs?: StationRoutePrefs | null) {
-  return ask(model, 'sectors', from, to, prefs).times ?? null;
+  const times = ask(model, 'sectors', from, to, prefs).times;
+  if (!times) return null;
+  // The Rules door sorts JSON fields. Keep the web API's serialized order for station snapshots.
+  times.sectors = times.sectors.map(({ name, seconds, length, via, warn }) => ({
+    name,
+    seconds,
+    length,
+    via,
+    ...(warn && { warn }),
+  }));
+  return times;
 }
 // ---------- Words, places & steps ----------
 function articled(name: string) {
@@ -930,7 +940,18 @@ function route(
     sentences.push(`${lead}: this route has ${what.join(' and ')}.`);
   }
   if (closures.length) {
-    out.closed = closures;
+    // As with sector times, retain the field order of the web route.
+    out.closed = closures.map(({ what, kind, name, ref, uic, mode, note, from, until }) => ({
+      what,
+      ...(kind && { kind }),
+      ...(name && { name }),
+      ...(ref != null && { ref }),
+      ...(uic && { uic }),
+      ...(mode && { mode }),
+      ...(note && { note }),
+      ...(from && { from }),
+      ...(until && { until }),
+    }));
     const said = closures.filter(
       (c) =>
         !(
