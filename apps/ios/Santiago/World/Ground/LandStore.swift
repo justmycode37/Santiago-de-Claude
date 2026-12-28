@@ -52,7 +52,7 @@ final class LandStore {
         return nextSerial
     }
 
-    /// Deterministic FNV-1a cache version hashing terrain day/version, mesh format, app build, and every landmark cut polygon, the tunnels' file and the quays' so any change invalidates stale GPU-layout tiles.
+    /// Deterministic FNV-1a cache version hashing terrain day/version, mesh format, app build, and every landmark cut polygon, the tunnels' file, the quays' and the retaining walls' so any change invalidates stale GPU-layout tiles.
     nonisolated static func cacheVersion(
         day: Int,
         version: String,
@@ -60,7 +60,8 @@ final class LandStore {
         build: String,
         cuts: [LandCut],
         tunnels: UInt64 = 0,
-        shores: UInt64 = 0
+        shores: UInt64 = 0,
+        walls: UInt64 = 0
     ) -> Int {
         var h: UInt64 = 0xcbf2_9ce4_8422_2325
         @inline(__always) func mix(_ v: UInt64) {
@@ -82,6 +83,7 @@ final class LandStore {
         }
         mix(tunnels)
         mix(shores)
+        mix(walls)
         let folded = Int((h ^ (h >> 32)) & 0x7fff_ffff)
         return folded == 0 ? 1 : folded
     }
@@ -103,7 +105,8 @@ final class LandStore {
             build: appBuild,
             cuts: cuts,
             tunnels: TunnelFile.appFingerprint,
-            shores: ShoreFile.appFingerprint
+            shores: ShoreFile.appFingerprint,
+            walls: ShoreFile.wallsFingerprint
         )
         return versionCache.withLock { existing in
             if let existing { return existing }
@@ -121,7 +124,8 @@ final class LandStore {
             build: appBuild,
             cuts: cuts,
             tunnels: TunnelFile.appFingerprint,
-            shores: ShoreFile.appFingerprint
+            shores: ShoreFile.appFingerprint,
+            walls: ShoreFile.wallsFingerprint
         )
         return versionCache.withLock { existing in
             if let existing { return existing }
@@ -455,7 +459,10 @@ final class LandStore {
     {
         let index = key.level < LandCut.first ? nil : TunnelIndex.app, rect = LandGrid.rect(key), level = Int(key.level)
         let mouths = index?.changes(in: rect, level: level) ?? (cuts: [], tubes: [])
-        let quays = level < ShoreIndex.from ? [] : ShoreIndex.app?.lines(in: rect, level: level) ?? []
+        let quays = level < ShoreIndex.from ? [] : [ShoreIndex.app, ShoreIndex.walls].flatMap { $0?.lines(
+            in: rect,
+            level: level
+        ) ?? [] }
         let new = LandCut.apply(cuts + mouths.cuts, tubes: mouths.tubes, shores: quays, to: blob, key),
             isSame = blob.data.withUnsafeBytes { a in new.data.withUnsafeBytes { a.baseAddress == $0.baseAddress } }
         return LandSheet(key, new).map { ($0, $0.bytes + (isSame ? 0 : new.bytes)) }
