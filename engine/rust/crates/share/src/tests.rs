@@ -69,7 +69,7 @@ fn what_cannot_be_said_is_not_written() {
 }
 
 #[test]
-fn a_link_that_is_not_whole_is_never_nearly_the_same_trip() {
+fn a_link_that_is_not_whole_is_none_or_quite_another_trip() {
     let t = trip(station(3000), station(7000), &[ride(3000, DEP, 218, "IC8"), ride(218, DEP + 2400, 7000, "IC1")]);
     let link = write(&t).unwrap();
     for n in 0..link.len() {

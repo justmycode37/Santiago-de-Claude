@@ -17,6 +17,8 @@ const MAX_TAGS: usize = 24;
 const MAX_HELD_LEGS: usize = 100;
 /// Rides of one journey to be found again: more than any has.
 const MAX_WANTED: usize = 20;
+/// From one of them to the next: as in a link.
+const MAX_APART_S: u32 = 3 * 86_400;
 
 fn valid_lat(lat: f64) -> bool {
     lat.is_finite() && (-85.0..=85.0).contains(&lat)
@@ -433,7 +435,8 @@ impl Plan {
         let wanted = self.wanted.get_or_init(|| {
             // (on foot, and what nobody can read: no rides)
             let rides = Ride::read(&self.req.choose.as_ref()?.wanted.as_ref()?.rides)?;
-            (1..=MAX_WANTED).contains(&rides.len()).then(|| app.wanted(&rides))
+            let near = rides.windows(2).all(|r| r[1].dep.checked_sub(r[0].dep).is_some_and(|s| s <= MAX_APART_S));
+            (near && (1..=MAX_WANTED).contains(&rides.len())).then(|| app.wanted(&rides))
         });
         app.plan(&self.req, self.time, self.page, wanted.as_ref()).map_err(Status::invalid_argument)
     }

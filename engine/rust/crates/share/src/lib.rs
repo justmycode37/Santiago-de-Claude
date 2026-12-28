@@ -200,7 +200,7 @@ pub fn read(link: &str, now: u32) -> Option<Trip> {
         return old::read(old);
     }
     let trip = read_new(&mut Digits::of(link)?, now)?;
-    // (a link that has lost a letter says something no app writes)
+    // (only what an app would write. One that has lost a letter may still say a trip: of stations that mostly do not exist)
     (write(&trip)? == link).then_some(trip)
 }
 fn read_new(from: &mut Digits, now: u32) -> Option<Trip> {
