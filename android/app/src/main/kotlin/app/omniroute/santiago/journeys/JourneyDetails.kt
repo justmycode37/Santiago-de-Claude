@@ -42,6 +42,7 @@ import app.omniroute.santiago.board.BoardingCoaches
 import app.omniroute.santiago.i18n.instructionText
 import app.omniroute.santiago.stations.StationPoint
 import app.omniroute.santiago.stations.StationRouter
+import app.omniroute.santiago.tracking.followStopLabel
 import app.omniroute.santiago.ui.currentTranslationSnapshot
 import app.omniroute.santiago.ui.tr
 import kante.v1.AlertKind
@@ -1175,6 +1176,7 @@ private fun JourneySheetFooter(
                         val onFollow = resolved.onFollow
                         val onReplan = resolved.onReplan
                         if (following && onFollow != null) {
+                            val stop = tr("Stop")
                             KjPillButton(
                                 onClick = onFollow,
                                 containerColor = kj.tonal,
@@ -1183,7 +1185,7 @@ private fun JourneySheetFooter(
                                 contentDescription = tr("Stop following the trip"),
                             ) {
                                 Text(
-                                    text = tr("Stop"),
+                                    text = followStopLabel(currentTranslationSnapshot().language) { stop },
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 1,

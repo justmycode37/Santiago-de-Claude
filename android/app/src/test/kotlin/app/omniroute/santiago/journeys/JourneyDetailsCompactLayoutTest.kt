@@ -109,6 +109,7 @@ class JourneyDetailsCompactLayoutTest {
         collapsed: Boolean = false,
         onExpand: (() -> Unit)? = null,
         onFollow: (() -> Unit)? = {},
+        following: Boolean = false,
         fare: (@Composable () -> Unit)? = {
             Row(
                 modifier = Modifier.fillMaxWidth().heightIn(min = 24.dp),
@@ -148,6 +149,7 @@ class JourneyDetailsCompactLayoutTest {
                                 ),
                                 from = "Bahnhofplatz",
                                 onClose = {},
+                                following = following,
                                 collapsed = collapsed,
                                 onExpand = onExpand,
                                 fare = fare,
@@ -161,6 +163,13 @@ class JourneyDetailsCompactLayoutTest {
         // Let its language effect run before waiting for the background read.
         ui.waitForIdle()
         if (language != "en") awaitDictionary(language)
+    }
+
+    /** The dictionary's "Stop" is the place where a bus stops. */
+    @Test fun theButtonThatEndsTheGuidanceDoesNotSayBusStop() {
+        showDetails(trip("followed", ride("a", 0, 600)), 360.dp, 640.dp, language = "de", following = true)
+        ui.onNodeWithText("Beenden", useUnmergedTree = true).assertIsDisplayed()
+        ui.onNodeWithText("Haltestelle", useUnmergedTree = true).assertDoesNotExist()
     }
 
     private fun assertTextFitsWithoutOverflow(text: String, maxWidthPx: Float): SemanticsNode {
