@@ -149,8 +149,9 @@ async function start(wasm: string, again: boolean): Promise<void> {
   // Whether the server has anything for it at all is found out before the program is loaded.
   let first = again && noted ? undefined : await get('client/release.json', 6000, '').catch((): Got => ({ status: 0 }));
   if (first && first.status !== 200 && (first.status === 404 || !noted)) {
-    why = first.status ? 'the server has no files for it' : 'the server does not answer';
-    return off(!first.status);
+    const isNone = first.status === 404;
+    why = isNone ? 'the server has no files for it' : 'the server does not answer';
+    return off(!isNone);
   }
   ({ memory } = await program.default({ module_or_path: wasm }));
   const session = new program.Session(noted || undefined, again, clock());
@@ -171,7 +172,7 @@ async function start(wasm: string, again: boolean): Promise<void> {
       else if (m.type === 'prepare') session.prepare(m.request, true, clock());
       else if (m.type === 'abort') asked.delete(m.id), session.cancel(m.id, clock());
     });
-  for (const m of early) hear(m);
+  for (const m of early.splice(0)) hear(m);
 }
 let hear = (m: EngineAsk): void => void early.push(m);
 self.onmessage = ({ data: m }: MessageEvent<EngineAsk>) => {
