@@ -88,7 +88,7 @@ const any: unknown = new Proxy(function () {}, {
   apply: () => undefined, construct: () => any as object, set: () => true,
 });
 const REAL = new Set([
-  'choose-here.ts', 'app/pill.ts', 'app/tracking.ts', 'app/journey-steps.ts', 'app/live-line.ts', 'app/journey-nav.ts', 'app/trip-ends.ts',
+  'app/pill.ts', 'app/tracking.ts', 'app/journey-steps.ts', 'app/live-line.ts', 'app/journey-nav.ts', 'app/trip-ends.ts',
   'app/location.ts', 'app/geo-core.ts', 'app/state.ts', 'layers.ts', 'engine-journey.ts', 'shared-journey.ts', 'kante-api.ts', 'geo.ts',
   'swiss-time.ts', 'gps-filter.ts', 'toast.ts', 'announce.ts', 'line-colors.ts', 'line-color-data.ts', 'dom.ts', 'app/journey-actions.ts', 'app/ride-detect.ts', 'app/ride-trouble.ts', 'app/journey-notes.ts', 'app/via-host.ts', 'search-history.ts', 'store.ts',
 ].map((f) => new URL(f, SRC_URL).href));

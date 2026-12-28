@@ -108,7 +108,7 @@ const stubs: [string, string[], Record<string, unknown>?][] = [
   }],
   ['../engine.ts', [], {
     KANTE: {
-      available: () => true, has: () => false, uicOf: () => null, failure: (e: { reason?: string } | null) => (e && e.reason) || null, plan: async () => planned,
+      available: () => true, uicOf: () => null, failure: (e: { reason?: string } | null) => (e && e.reason) || null, plan: async () => planned,
       walk: (req: WalkReq) => (asked.push({ req, at: Date.now() }), walkAnswer(req)),
     },
   }],

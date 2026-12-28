@@ -475,12 +475,6 @@ parts of the answers.
 Inside the server, `grpc.rs`, `plan.rs`, `liveapi.rs` and `live.rs` build the answers as the structs of `rt/src/lib.rs`,
 and `grpc.rs` turns them into the API's messages (and its requests into what the planner takes).
 
-A `Plan` with `choose` answers the list to show, not all that was found: `choose.rs` leaves out what another journey beats, finds the best
-and the wanted one, and merges a further page into the list the app sends back (the server keeps nothing between two requests).
-`outside.rs` reckons the time outside, with `shelter.json`. For less time outside `grpc.rs` runs a second search beside the first, in a slot
-of its own. Rules and reasons: [docs/journeys.md](../../docs/journeys.md), [docs/less-outside.md](../../docs/less-outside.md). Without `choose` the
-answer is as it was.
-
 Most of a plan's time is the walk search for the stops near each end (`App::reach`, up to 200 ms around a big station;
 the journey search itself takes some 30 ms). The searches of the two ends run at the same time, and the server keeps
 the last 128 answers (`ReachCache`, by place and walker, each with the ways closed at the time asked:

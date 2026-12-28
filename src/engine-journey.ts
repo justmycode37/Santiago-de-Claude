@@ -7,12 +7,12 @@ import {
 } from './kante-api.ts';
 import { SETTINGS, type TransportMode } from './settings.ts';
 import type { JourneyChangeStep, JourneyStep, JourneyWalkStep } from './app/journey-steps.ts';
-import { viasOf, type JourneyVia } from './shared-journey.ts';
+import { makesRides, sameRides, viasOf, type JourneyVia } from './shared-journey.ts';
 import { nowMs, toNow } from './now.ts';
 import { fromSwiss, swissParts } from './swiss-time.ts';
 import { bearingDeg } from './geo.ts';
 import { shownCategory } from './line-colors.ts';
-import { besides, chooseHere, type Choose, type ChosenAnswer, type ChosenAsk, type PlainAsk } from './choose-here.ts';
+import { loadShelter, outside, pickLessOutside } from './outside.ts';
 import type { ShownLine } from './engine-departures.ts';
 export type { ShownLine };
 export type { KanteRoutedWalk, KanteStraightWalk, KanteWalkParts } from './engine-walk.ts';
@@ -34,7 +34,7 @@ export interface JourneyOptions {
   list: Journey[]; walk: Journey | null; best: Journey; shared?: Journey | null; earlier: boolean; later: boolean;
   /** Planned through these: the trip's vias may be fewer by now (those behind you are gone). */
   via?: JourneyVia | null;
-  request: { body: PlanBody; earlier?: string | null; later?: string | null; choose?: Choose };
+  request: { body: PlanBody; earlier?: string | null; later?: string | null; want?: SharedRides };
 }
 export interface JourneyEdge { ref: string; level: number | null; ll: LngLat; side: string }
 export interface JourneyPlatformAt { ll: LngLat; quay?: string; edge: JourneyEdge | null; travel: number | null }
@@ -175,10 +175,54 @@ export function journeyOf(j: ApiJourney): Journey {
   }
   return { ...j, parts, t0: j.dep * 1000, t1: arrival * 1000 };
 }
+interface Offers { list: ApiJourney[]; walk: ApiJourney | null }
 const cancelled = (j: ApiJourney) => j.legs.some((l) => !!rideLeg(l)?.cancelled);
 const missed = (j: ApiJourney) => (j.alerts || []).some((a) => a.kind === AlertKind.MISSED_CONNECTION);
 /** Neither cancelled nor with a connection missed. */
 export const runs = (j: ApiJourney) => !cancelled(j) && !missed(j);
+const byDeparture = (a: Journey, b: Journey) => a.dep - b.dep;
+const planCost = (j: ApiJourney, arriveBy?: boolean) => (arriveBy ? -j.dep : j.arr) + j.transfers * 180;
+const cheapest = <T extends ApiJourney>(js: T[], arriveBy?: boolean) =>
+  js.reduce<T | null>((a, b) => (a && planCost(a, arriveBy) <= planCost(b, arriveBy) ? a : b), null);
+function runsForward(j: ApiJourney) {
+  let arrived = -Infinity;
+  return j.dep <= j.arr && j.legs.every((leg) => {
+    const l = rideLeg(leg), w = walkLeg(leg);
+    if (!l) {
+      if (!w || w.dep < arrived || w.arr < w.dep) return !w;
+      if (w.kind !== WalkKind.TRANSFER) arrived = Math.max(arrived, w.arr);
+      return true;
+    }
+    const ts = [l.onboard ? null : l.from?.dep, ...l.intermediate.filter((c) => !c.skipped).flatMap((c) => [c.arr, c.dep]), l.to?.arr]
+      .filter((t): t is number => t != null);
+    if (ts.some((t, i) => t < (i ? ts[i - 1] : arrived))) return false;
+    if (ts.length) arrived = ts.at(-1)!;
+    return true;
+  });
+}
+function offers(res: PlanResponse, body: PlanBody): Offers {
+  let list = (res.journeys || []).filter((j) => j.legs?.length && runsForward(j));
+  if (list.some((j) => !cancelled(j) && !missed(j))) list = list.filter((j) => cancelled(j) || !missed(j));
+  const only = res.walkOnly?.legs.length === 1 ? walkLeg(res.walkOnly.legs[0]) : null;
+  let walk = only && !body.via?.length ? res.walkOnly! : null;
+  if (walk && only && body.arriveBy && body.time) {
+    const dep = body.time - walk.durationS, arr = body.time;
+    walk = { ...walk, dep, arr, legs: [{ ...walk.legs[0], kind: { case: 'walk', value: { ...only, dep, arr } } }] };
+  }
+  return { list, walk };
+}
+function pick({ list, walk }: Offers, body: PlanBody) {
+  const best = cheapest(list.some((j) => !cancelled(j)) ? list.filter((j) => !cancelled(j)) : list, body.arriveBy);
+  if (!walk || !best || cancelled(best)) return (best && !cancelled(best)) ? best : walk || best;
+  const noSlower = body.arriveBy ? walk.dep >= best.dep : walk.arr <= best.arr;
+  return noSlower && (walk.durationS <= body.options.maxWalkMin * 60 || longWalks(best).size > 0) ? walk : best;
+}
+function prune(list: Journey[]) {
+  const long = new Map(list.map((j) => [j, longWalks(j).size > 0])), less = SETTINGS.prefs().lessOutside;
+  return list.filter((a) => cancelled(a) || !list.some((b) =>
+    b !== a && !cancelled(b) && !(long.get(b) && !long.get(a)) && b.dep >= a.dep && b.arr <= a.arr && b.transfers <= a.transfers
+    && (b.dep > a.dep || b.arr < a.arr || b.transfers < a.transfers) && (!less || outside(b).cost <= outside(a).cost + 30)));
+}
 type TimeQuery = KanteTimeQuery & { at?: number };
 type ViaAsk = JourneyVia | null | undefined;
 const placeRef = (p: { lngLat: LngLat; kanteId?: string }): KanteAsk<typeof PlaceRefSchema> =>
@@ -215,6 +259,10 @@ export async function ask(body: KanteAsk<typeof PlanRequestSchema>): Promise<Pla
     throw e;
   }
 }
+const findShared = (all: Journey[], want: SharedRides, body: PlanBody) =>
+  cheapest(all.filter((j) => sameRides(ridesOf(j), want.rides)), body.arriveBy)
+  || cheapest(all.filter((j) => makesRides(ridesOf(j), want.rides)), body.arriveBy)
+  || (want.core ? cheapest(all.filter((j) => makesRides(ridesOf(j), want.core!)), body.arriveBy) : null);
 const LOCAL = new Set<Mode>([Mode.BUS, Mode.TRAM, Mode.METRO, Mode.ON_DEMAND]);
 function coreOf(j: { legs: Leg[] }) {
   const legs = j.legs.filter((l) => !!rideLeg(l)), mode = (l: Leg) => rideLeg(l)?.line?.mode ?? Mode.UNSPECIFIED;
@@ -223,45 +271,46 @@ function coreOf(j: { legs: Leg[] }) {
   while (b > a && LOCAL.has(mode(legs[b - 1]))) b--;
   return a >= b || (a === 0 && b === legs.length) ? '' : ridesOf({ legs: legs.slice(a, b) });
 }
-/** The engine's answer with its choice of what to show; an engine that makes none yet: with the one made here. */
-async function askChosen(body: ChosenAsk, listed?: Journey[]): Promise<ChosenAnswer | null> {
-  const plan = (b: PlainAsk) => ask(b as KanteAsk<typeof PlanRequestSchema>), early = KANTE?.has('choose') ? null : besides({ ...body }, plan);
-  const answer = await plan(body);
-  return !answer || answer.choice ? answer : chooseHere(body, answer, await (early ?? besides({ ...body }, plan)), listed);
-}
-const outOf = (js: (Journey | null)[]) => ((by) => (id: string | undefined) => by.get(id!) ?? null)(new Map(js.flatMap((j) => (j ? [[j.id, j] as const] : []))));
 async function plans(fromLL: LngLat | null | undefined, dest: { lngLat?: LngLat | null; kanteId?: string } | null | undefined,
   query?: TimeQuery | null, want?: SharedRides & { options?: RoutingOptions }, via?: ViaAsk): Promise<JourneyOptions | null> {
   const body = request(fromLL, dest, query, want?.options, via);
   if (!body) return null;
-  const choose: Choose = { lessOutside: !!SETTINGS.prefs().lessOutside, asSent: !!want?.options, ...(want ? { wanted: { rides: want.rides, core: want.core } } : {}) };
-  const res = await askChosen({ ...body, choose });
-  if (!res) return null;
-  const walk = res.walkOnly ? journeyOf(res.walkOnly) : null, { choice } = res, of = outOf([...res.journeys.map(journeyOf), walk]), best = of(choice!.best);
-  return best && {
-    list: choice!.offers.flatMap((o) => of(o.id) ?? []), walk, best, shared: want ? of(choice!.wanted) : undefined, via, earlier: !!res.earlier, later: !!res.later,
-    request: { body, earlier: res.earlier, later: res.later, choose: { ...choose, shown: choice } },
-  };
-}
-/** `own` with the journey found in `other`, which is the one to show first: its pages know of it too. */
-function joined(own: JourneyOptions, other: JourneyOptions): JourneyOptions {
-  const found = other.shared!, isWalk = found === other.walk, { choose } = own.request, offer = other.request.choose?.shown?.offers.filter((o) => o.id === found.id) ?? [];
+  const lessOn = !!SETTINGS.prefs().lessOutside, via0 = body.via;
+  const closer: PlanBody | null = lessOn && !want?.options
+    ? { ...body, options: { ...body.options, maxWalkMin: Math.min(body.options.maxWalkMin, 8), transferMarginS: body.options.transferMarginS + 120 } } : null;
+  const [answer, extra] = await Promise.all([
+    ask(body), closer ? ask(closer).catch(() => null) : null,
+    lessOn ? Promise.race([loadShelter(), new Promise((r) => setTimeout(r, 4000))]) : null,
+  ]);
+  if (!answer) return null;
+  const seen = new Set(answer.journeys.map(ridesOf));
+  const res = extra?.journeys.length ? { ...answer, journeys: [...answer.journeys, ...extra.journeys.filter((j) => !seen.has(ridesOf(j)))] } : answer;
+  const o = offers(res, body), first = pick(o, body);
+  if (!first) return null;
+  const made = new Map<ApiJourney, Journey>(o.list.map((j) => [j, journeyOf(j)])), all = [...made.values()], walk = o.walk ? journeyOf(o.walk) : null;
+  const shared = !want ? undefined : want.rides ? findShared(all, want, body) : walk;
+  let best = shared || (first === o.walk ? walk! : made.get(first)!);
+  if (!want && lessOn && best !== walk) best = pickLessOutside(all.filter((j) => !cancelled(j) && !missed(j)), best, !!body.arriveBy);
+  const list = prune(all);
+  if (best !== walk && !list.includes(best)) list.push(best);
   return {
-    ...own, best: found, shared: found, walk: isWalk ? found : own.walk, list: isWalk ? own.list : [...own.list, found].sort((a, b) => a.dep - b.dep),
-    request: { ...own.request, ...(choose && { choose: { ...choose, shown: { offers: [...choose.shown?.offers ?? [], ...offer], best: found.id, wanted: found.id } } }) },
+    list: list.sort(byDeparture), walk, best, shared, via, earlier: !!res.earlier, later: !!res.later,
+    request: { body: via0 ? { ...body, via: via0 } : body, earlier: res.earlier, later: res.later, want: want && { rides: want.rides, core: want.core } },
   };
 }
 async function more(o: JourneyOptions | null | undefined, dir: 'earlier' | 'later') {
-  const r = o?.request, page = r?.[dir];
-  if (!o || !r || !page) return false;
-  const res = await askChosen({ ...r.body, page, choose: r.choose ?? {} }, o.list), choice = res?.choice;
-  if (choice) {
-    const of = outOf([...o.list, o.walk, ...res.journeys.map(journeyOf)]);
-    o.list = choice.offers.flatMap((x) => of(x.id) ?? []);
-    o.best = of(choice.best) ?? o.best;
-    if (o.shared !== undefined) o.shared = of(choice.wanted);
-    r.choose = { ...r.choose, shown: choice };
-  }
+  const r = o?.request, cursor = r?.[dir];
+  if (!o || !r || !cursor) return false;
+  const page = { ...r.body, page: cursor }, res = await ask(page), seen = new Set(o.list.map((c) => c.id));
+  const fresh = res ? offers(res, page).list.filter((j) => !seen.has(j.id)).map(journeyOf) : [];
+  const again = new Map(fresh.map((j) => [ridesOf(j), j] as const).filter(([k]) => k)), kept = o.list.filter((c) => !again.has(ridesOf(c)));
+  if (o.best && again.has(ridesOf(o.best))) o.best = again.get(ridesOf(o.best))!;
+  if (o.shared && again.has(ridesOf(o.shared))) o.shared = again.get(ridesOf(o.shared))!;
+  const found = o.shared === null && r.want ? findShared(fresh, r.want, r.body) : null;
+  if (found) o.shared = o.best = found;
+  o.list = prune([...kept, ...fresh]);
+  for (const keep of [o.best, o.shared]) if (keep && keep !== o.walk && !o.list.includes(keep)) o.list.push(keep);
+  o.list.sort(byDeparture);
   o[dir] = !!(r[dir] = res?.[dir] || null);
   return true;
 }
@@ -296,7 +345,16 @@ async function onboard(trip: Trip, tripAt: number, fromSeq: number, nextSeq: num
     to: base.to, options: base.options, ...(base.via ? { via: base.via } : {}),
     start: { case: 'onboard', value: { tripId: trip.tripId, serviceDate: trip.serviceDate, ...(nextArr != null && nextArr >= nowS - 60 ? { nextSeq: nextSeq! } : {}) } },
   };
-  const first = (await askChosen({ ...body, choose: { afterSeq: fromSeq } }))?.journeys[0];
+  const res = await ask(body);
+  if (!res) return null;
+  const first = pick({
+    list: offers(res, body).list.filter((j) => {
+      const f = rideLeg(j.legs[0]);
+      return !!f && f.tripId === trip.tripId && f.serviceDate === trip.serviceDate && (f.to?.seq ?? -1) > fromSeq
+        && !cancelled(j) && !(j.alerts || []).some((a) => a.kind === AlertKind.MISSED_CONNECTION || a.kind === AlertKind.CANCELLED);
+    }),
+    walk: null,
+  }, body);
   if (!first) return null;
   const best = journeyOf(fromStop(first, trip, fromSeq)), ride = best.parts[0];
   if (ride?.type === 'ride') ((ride.live[0] = { trip, at: toNow(tripAt), fails: 0 }), applyTrip(ride, 0, trip));
@@ -355,7 +413,7 @@ function requay(steps: JourneyStep[], changed: () => void) {
   if (moved) changed();
 }
 /** `at`: of the walks to and from a via only these (there may be several vias). */
-export const longWalks = (j: ApiJourney, at?: readonly Pick<Walk, 'dep'>[]): Set<WalkKind> =>
+const longWalks = (j: ApiJourney, at?: readonly Pick<Walk, 'dep'>[]): Set<WalkKind> =>
   new Set((j.alerts || []).filter((a) => a.kind === AlertKind.LONG_WALK && a.leg != null)
     .flatMap((a) => ((w) => (w && (!at || (w.kind !== WalkKind.TO_VIA && w.kind !== WalkKind.FROM_VIA) || at.some((x) => x.dep === w.dep)) ? [w.kind] : []))(walkLeg(j.legs[a.leg!]))));
-export const KanteJourney = { line: lineOf, plans, joined, coreOf, more, onboard, at, ridePath, walkSecs: shownSecs, setWalk, routed, applyTrip, legOn, rideOn, requay, options, longWalks };
+export const KanteJourney = { line: lineOf, plans, coreOf, more, onboard, at, ridePath, walkSecs: shownSecs, setWalk, routed, applyTrip, legOn, rideOn, requay, options, longWalks };

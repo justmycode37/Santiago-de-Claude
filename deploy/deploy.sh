@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Manage and deploy the Kante engine from origin/main.
-#   deploy/deploy.sh [--force | --install [--test] | --status | --tunnel | --refresh-data [--now]]
+#   deploy/deploy.sh [--force | --install | --status | --tunnel | --refresh-data [--now]]
 # Exit: 0 ok/noop, 1 build/release/feature guard failed, 3 ok but an enabled service lacks a Python module.
 set -euo pipefail
 
@@ -43,7 +43,6 @@ load_config() {
   if [[ -f $ROOT/config.env ]]; then set -a; . "$ROOT/config.env"; set +a; fi
   BRANCH=${KANTE_BRANCH:-main}
   PORT=${KANTE_PORT:-8080}
-  TEST=${KANTE_TEST:-0}
 }
 build_release() {
   local commit=$1 rel=$2 d
@@ -218,7 +217,7 @@ sync_units() {
     cmp -s "$f" "$d/$(basename "$f")" || { cp "$f" "$d/" && changed=1; }
   done
   (( changed )) && systemctl --user daemon-reload && log "updated the systemd units"
-  (( ${TEST:-0} )) || systemctl --user is-active --quiet kante-data.timer 2>/dev/null \
+  systemctl --user is-active --quiet kante-data.timer 2>/dev/null \
     || { systemctl --user enable --now kante-data.timer >/dev/null 2>&1 && log "started kante-data.timer"; } || true
   return 0
 }
@@ -403,8 +402,6 @@ cmd_status() {
   fi
   if [[ -f $ROOT/cloudflared.yml ]]; then
     echo "address:  https://$(awk '/hostname:/ {print $NF; exit}' "$ROOT/cloudflared.yml")"
-  elif (( TEST )); then
-    echo "address:  http://127.0.0.1:$PORT (a test server: only this machine reaches it)"
   elif [[ -s $ROOT/secrets/tunnel-token ]]; then
     echo "address:  the hostname set for this tunnel in the Cloudflare dashboard"
   else
@@ -417,20 +414,15 @@ cmd_status() {
 }
 cmd_install() {
   local repo_url=${KANTE_REPO:-https://github.com/justmycode37/Santiago-de-Claude} branch=${KANTE_BRANCH:-main} c
-  local config="" on=(kante-tunnel.service kante-deploy.timer kante-data.timer)
-  # A test server is not public, and builds only when it is told to.
-  [[ "${1:-}" == --test ]] && config=$'KANTE_TEST=1\n' && on=()
   export PATH="$HOME/.cargo/bin:$PATH"
   for c in git curl cc python3 flock cargo; do
     command -v "$c" >/dev/null || { echo "missing: $c"; exit 1; }
   done
   mkdir -p "$ROOT"/{raw,secrets,releases,state,bin,profiles,shares} "$HOME/.config/systemd/user"
   chmod 700 "$ROOT/secrets"
-  [[ $branch == main ]] || config+="KANTE_BRANCH=$branch"$'\n'
-  [[ -z ${KANTE_PORT:-} ]] || config+="KANTE_PORT=$KANTE_PORT"$'\n'
-  [[ -z $config ]] || printf %s "$config" > "$ROOT/config.env"
+  [[ $branch == main ]] || echo "KANTE_BRANCH=$branch" > "$ROOT/config.env"
   [[ -d $ROOT/repo/.git ]] || git clone --quiet --branch "$branch" "$repo_url" "$ROOT/repo"
-  if (( ${#on[@]} )) && [[ ! -x $ROOT/bin/cloudflared ]]; then
+  if [[ ! -x $ROOT/bin/cloudflared ]]; then
     curl -fsSL -o "$ROOT/bin/cloudflared.part" \
       https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64
     chmod +x "$ROOT/bin/cloudflared.part" && mv "$ROOT/bin/cloudflared.part" "$ROOT/bin/cloudflared"
@@ -439,9 +431,9 @@ cmd_install() {
   [[ -s $ROOT/secrets/otd.json ]] || echo "note: no $ROOT/secrets/otd.json, so the engine will run without live data"
   cp "$ROOT/repo/deploy/units/"* "$HOME/.config/systemd/user/"
   systemctl --user daemon-reload
-  systemctl --user enable kante-engine.service "${on[@]}"
+  systemctl --user enable kante-engine.service kante-tunnel.service kante-deploy.timer kante-data.timer
   "$ROOT/repo/deploy/deploy.sh" --force
-  (( ${#on[@]} == 0 )) || systemctl --user start "${on[@]}"
+  systemctl --user start kante-tunnel.service kante-deploy.timer kante-data.timer
   loginctl enable-linger "$USER" 2>/dev/null || echo "to start at boot, run: sudo loginctl enable-linger $USER"
   "$ROOT/repo/deploy/deploy.sh" --status
 }
@@ -513,7 +505,7 @@ main() {
     log "${new:0:7} is live"
     post_live_notes
     find "$ROOT/releases" -mindepth 1 -maxdepth 1 -type d | sort | head -n -2 | xargs -r rm -rf
-    [[ ! -d $prev ]] || pack_release "$prev" # (a first release has none before it: no failure)
+    [[ -n $prev && -d $prev ]] && pack_release "$prev"
   else
     log "${new:0:7} did not come up healthy"
     set_attempt rollback
@@ -627,7 +619,7 @@ if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
   case "${1:-}" in
     --tunnel) cmd_tunnel ;;
     --status) cmd_status ;;
-    --install) shift && cmd_install "$@" ;;
+    --install) cmd_install ;;
     --refresh-data) shift && cmd_refresh_data "$@" ;;
     *) main "$@" ;;
   esac

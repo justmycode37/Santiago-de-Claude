@@ -17,8 +17,7 @@ function die(msg: string, code: number): never {
 }
 const [what, ...words] = process.argv.slice(2);
 const jobs: Job[] = what === 'check'
-  ? [...TSCONFIGS.map((p) => ({ name: `tsc -p ${p}`, args: [path.join(ROOT, 'node_modules/typescript/bin/tsc'), '-p', p] })),
-    { name: 'the copies of the shared data', args: ['scripts/shared.mts', '--check'] }]
+  ? TSCONFIGS.map((p) => ({ name: `tsc -p ${p}`, args: [path.join(ROOT, 'node_modules/typescript/bin/tsc'), '-p', p] }))
   : what === 'test'
     ? fs.readdirSync(path.join(ROOT, 'tools'))
       .filter((f) => /^test_.*\.mts$/.test(f) && (!words.length || words.some((w) => f.includes(w)))).sort()
