@@ -1012,7 +1012,7 @@ final class JourneyStore {
     private func trips(_ asks: [JourneyTimeline.LiveAsk]) async -> [JourneyTimeline.LiveAnswer] {
         let engine = engine
         return await withTaskGroup(of: JourneyTimeline.LiveAnswer.self) { group in
-            for a in asks { group.addTask { (a, try? await engine.trip(.with { $0.id = a.trip; $0.date = a.date })) } }
+            for a in asks { group.addTask { (a, try? await engine.liveTrip(.with { $0.id = a.trip; $0.date = a.date })) } }
             var out: [JourneyTimeline.LiveAnswer] = []
             for await x in group { out.append(x) }
             return out
@@ -1525,6 +1525,6 @@ final class JourneyStore {
 extension JourneyEngine {
     init(_ kante: KanteClient) {
         self.init(known: { kante.knownMeta }, ready: { await kante.ready() }, plan: { try await kante.plan($0) }, walk: { try await kante.planWalk($0) },
-                  trip: { try await kante.trip($0) }, saveShare: { try await kante.saveShare($0) }, share: { try await kante.share($0) })
+                  trip: { try await kante.trip($0) }, saveShare: { try await kante.saveShare($0) }, share: { try await kante.share($0) }, newsOfTrip: { try await kante.liveTrip($0) })
     }
 }
