@@ -62,7 +62,7 @@ nonisolated struct RailFacts: Sendable {
 
 /// What the survey knows of the tracks along a way, every `step` metres: how high they are, and how fast trains may go there.
 nonisolated final class WaySurvey: Sendable {
-    static let step = 20.0
+    static let step = 40.0
     /// Metres above the sea; not a number where no track is known.
     let sea: [Float]
     /// Steps of 5 km/h; 0: not known.

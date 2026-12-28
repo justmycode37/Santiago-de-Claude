@@ -5,9 +5,15 @@ import Foundation
 nonisolated struct KnownSurvey { weak var survey: WaySurvey? }
 
 nonisolated extension TrackNet {
-    /// What the survey knows of ways.
-    func surveys(of paths: [EncodedPath]) -> [EncodedPath: WaySurvey] {
-        paths.reduce(into: [:]) { out, p in if !Task.isCancelled { out[p] = WaySurvey(p.line, tracks, facts.speeds) } }
+    /// What the survey knows of ways: several at a time, as each looks along all of its metres, and the first trains wait for it.
+    @concurrent func surveys(of paths: [EncodedPath]) async -> [EncodedPath: WaySurvey] {
+        func look(_ some: [EncodedPath]) -> [EncodedPath: WaySurvey] { some.reduce(into: [:]) { out, p in if !Task.isCancelled { out[p] = WaySurvey(p.line, tracks, facts.speeds) } } }
+        let n = min(4, paths.count / 8)
+        guard n > 1 else { return look(paths) }
+        return await withTaskGroup(of: [EncodedPath: WaySurvey].self) { g in
+            for k in 0..<n { g.addTask { look(stride(from: k, to: paths.count, by: n).map { paths[$0] }) } }
+            return await g.reduce(into: [:]) { $0.merge($1) { a, _ in a } }
+        }
     }
     static func paths(of v: VehicleHop) -> [EncodedPath] {
         v.mode != .rail ? [] : [v.behind, v.way, v.onward?.way].flatMap { w in [w?.path, w?.beyond?.start, w?.beyond?.end].compactMap(\.self) }
@@ -242,7 +248,7 @@ actor TrackWays {
             // (the way a train came is the one it was on, and that of those of its line)
             var known: [EncodedPath: WaySurvey] = [:], open: Set<EncodedPath> = []
             for p in new.values.flatMap(TrackNet.paths) { if let s = surveys[p]?.survey { known[p] = s } else { open.insert(p) } }
-            if !open.isEmpty { known.merge(net.surveys(of: Array(open))) { a, _ in a } }
+            if !open.isEmpty { known.merge(await net.surveys(of: Array(open))) { a, _ in a } }
             if Task.isCancelled { return hops }
             for (p, s) in known { surveys[p] = KnownSurvey(survey: s) }
             for (v, name) in zip(hops, names) {
