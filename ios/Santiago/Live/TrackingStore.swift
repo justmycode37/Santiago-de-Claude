@@ -75,9 +75,9 @@ final class TrackingStore {
     @ObservationIgnored private(set) var own: FollowedTrip?
     /// The one of the journey left off, for when that starts again: the page has it from a place, not from where they are.
     @ObservationIgnored private var resumed: (id: String, trip: FollowedTrip)?
-    /// One that goes on by itself: whether they are on it at all says the first good fix (`checks`), for at a start nobody knows yet where they are.
+    /// One that goes on by itself: whether they are on it at all say the first good fixes (`checks`), for at a start nobody knows yet where they are.
     @ObservationIgnored private var unchecked: (id: String, kept: KeptTrip)?
-    @ObservationIgnored private var checks: KeptTrip?
+    @ObservationIgnored private var checks: KeptTrip.Check?
     /// The journeys followed since "Start": a screen of the first still shows the one planned on from it.
     @ObservationIgnored private var ids: Set<String> = []
     @ObservationIgnored private var loop: Task<Void, Never>?
@@ -196,7 +196,7 @@ final class TrackingStore {
         own = resumed?.id == id ? resumed?.trip : app.journeys.followed(id)
         resumed = nil
         begin(TripFollower(t, options: walking, destination: own?.to.coordinate, startsElsewhere: own?.startsHere == false), id: j.id)
-        (checks, unchecked) = (unchecked?.id == id ? unchecked?.kept : nil, nil)
+        (checks, unchecked) = (unchecked?.id == id ? (unchecked?.kept).map { .init($0) } : nil, nil)
         ids.insert(id)
         for l in app.location.recentFixes { note(l) } // (where they are is known already)
         app.location.onFix = { [weak self] l in self?.fix(l) }
@@ -333,6 +333,7 @@ final class TrackingStore {
         guard !isResuming else { return }
         guard let k = leftOff ?? KeptTrip(defaults), k.plan != nil || k.isUnderWay(now: now) else { return forget() }
         (leftOff, isGone, isResuming, isHearing) = (nil, false, true, false)
+        let asked = (app.from?.id, app.to?.id, app.journeys.query)
         Task {
             let later = await heardOut(k)
             guard isResuming else { return }
@@ -344,6 +345,8 @@ final class TrackingStore {
             }
             // Another trip has been opened, by a link or a widget: they are asked, there is one at a time.
             if automatically, !wantsAnotherWay, (app.path + app.mapPath).contains(where: \.isTrip) { (isResuming, leftOff) = (false, k); return }
+            // (nor is what they have put into the planner meanwhile written over)
+            if automatically, !wantsAnotherWay, asked != (app.from?.id, app.to?.id, app.journeys.query) { (isResuming, leftOff) = (false, k); return }
             app.journeys.staysBehind = automatically
             let found = await reopen(k)
             app.journeys.staysBehind = false
@@ -373,7 +376,9 @@ final class TrackingStore {
     }
 
     /// The journey is followed no more: background location and the reminders for getting off end, the map is the traveller's again.
-    func stop() {
+    func stop() { stop(keepsAlarms: false) }
+    /// - Parameter keepsAlarms: those for getting off stay booked, for it is offered
+    private func stop(keepsAlarms: Bool) {
         guard journeyID != nil else { return }
         activity.end(hasArrived: arrivedAt != nil, tripEnd: trip?.end ?? 0, now: now)
         tellOutside(nil)
@@ -394,7 +399,7 @@ final class TrackingStore {
         keepsScreenOn = false
         (kept, keptState) = (nil, nil)
         KeptTrip.forget(defaults)
-        reminders.run(reminders.rules.stop())
+        if !keepsAlarms { reminders.run(reminders.rules.stop()) }
         live.watch(trips: nil)
         live.mineKey = nil
         camera.stop()
@@ -408,14 +413,17 @@ final class TrackingStore {
         update()
         camera.noted()
     }
-    /// It went on by itself, and they are clearly somewhere else: it ends, and is offered instead. By the first fix that is good enough to say so.
+    /// It went on by itself, and they are clearly somewhere else: it ends, and is offered instead. By two good fixes that agree (`KeptTrip.Check`): a single one may be wrong.
+    /// Its alarms stay until they have answered, as in `resume`.
     private func check(_ l: CLLocation) {
-        guard let k = checks, (0...100).contains(l.horizontalAccuracy), abs(l.timestamp.timeIntervalSince(AppClock.now)) <= 30 else { return }
-        checks = nil
+        guard let k = checks?.kept, KeptTrip.isGood(l, at: AppClock.now) else { return }
         let mine = (session, round)
         Task {
-            guard await Self.elsewhere(k, l, at: AppClock.now), mine == (session, round), let id = journeyID else { return }
-            stop()
+            let isAway = await Self.elsewhere(k, l, at: AppClock.now)
+            guard mine == (session, round), let id = journeyID, let answer = checks?.take(l, isAway: isAway), answer != .open else { return }
+            checks = nil
+            guard answer == .elsewhere else { return }
+            stop(keepsAlarms: true)
             for page in AppPage.allCases { app.paths[page].removeAll { $0 == .tracking(id) } }
             k.keep(defaults)
             leftOff = k

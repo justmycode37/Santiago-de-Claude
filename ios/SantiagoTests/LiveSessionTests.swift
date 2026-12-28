@@ -329,6 +329,20 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertFalse(tracking.isTracking)
     }
 
+    /// Where they want to go now, put in while the journey is still being brought back, is not written over: it is offered.
+    func testWhatIsPutInWhileItComesBackStays() async throws {
+        list("old", in: 5)
+        tracking.start(journeyID: "old")
+        await until("it is kept") { KeptTrip(defaults) != nil }
+        openAgain()
+        app.to = AppPlace(id: "x", name: "Chur", coordinate: Town.at(0, 9000), kind: .address)
+        await until("it is offered") { tracking.leftOff != nil }
+        XCTAssertEqual(app.to?.id, "x")
+        XCTAssertFalse(tracking.isTracking)
+        tracking.forget()
+        await until("its alarm is taken back") { notices.stops.isEmpty }
+    }
+
     /// What is opened while the journey is still being brought back is not taken away again, nor covered by it.
     func testWhatIsOpenedWhileItComesBackStays() async throws {
         list("old", in: 5)
@@ -351,10 +365,10 @@ final class LiveSessionTests: XCTestCase {
         await until("it is opened") { app.mapPath.last == .tracking("old") }
     }
 
-    /// Opened again at home, two hours after the app was ended on the way: nobody knows at first where they are, so it goes on; the first good fix ends it, and they are asked.
+    /// Opened again at home, two hours after the app was ended on the way: nobody knows at first where they are, so it goes on; two good fixes that agree end it, and they are asked. Its alarm stays until they have answered.
     func testItIsOfferedAsSoonAsAFixHasThemElsewhere() async throws {
-        func fix(_ p: CLLocationCoordinate2D, accuracy: Double = 10) {
-            app.location.pretend(CLLocation(coordinate: p, altitude: 0, horizontalAccuracy: accuracy, verticalAccuracy: 5, timestamp: AppClock.now))
+        func fix(_ p: CLLocationCoordinate2D, accuracy: Double = 10, ago: Double = 0) {
+            app.location.pretend(CLLocation(coordinate: p, altitude: 0, horizontalAccuracy: accuracy, verticalAccuracy: 5, timestamp: AppClock.now - ago))
         }
         for isAway in [true, false] {
             fromHereToZug()
@@ -369,9 +383,15 @@ final class LiveSessionTests: XCTestCase {
             fix(Town.at(0, 20_000), accuracy: 900)
             await turns()
             XCTAssertTrue(tracking.isTracking, "a rough one says nothing")
-            fix(isAway ? Town.at(0, 20_000) : Town.at(0, 0))
+            fix(Town.at(0, 20_000), ago: 12)
+            await turns()
+            XCTAssertTrue(tracking.isTracking, "a single one may be wrong")
+            await until("its alarm is booked") { notices.stops.count == 1 }
+            fix(isAway ? Town.at(0, 20_010) : Town.at(0, 0), ago: 4)
             if isAway {
                 await until("it is offered") { tracking.leftOff != nil }
+                await turns()
+                XCTAssertEqual(notices.stops.count, 1, "until they have answered")
                 XCTAssertFalse(tracking.isTracking)
                 XCTAssertFalse(app.mapPath.contains(.tracking("old")))
                 XCTAssertNotNil(KeptTrip(defaults), "also after another start")
