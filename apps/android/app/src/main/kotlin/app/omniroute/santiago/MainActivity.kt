@@ -435,7 +435,12 @@ class MainActivity : ComponentActivity() {
 
     private fun deliver(effect: Effect) {
         when (effect) {
-            is Effect.Message -> Toast.makeText(this, AppLocalization.message(effect.text), Toast.LENGTH_SHORT).show()
+            is Effect.Message -> {
+                val text = AppLocalization.message(effect.text)
+                // (two seconds are enough for one line)
+                val shown = if (text.length > 40) Toast.LENGTH_LONG else Toast.LENGTH_SHORT
+                Toast.makeText(this, text, shown).show()
+            }
             is Effect.Classic -> {
                 val target = Intent(this, WebActivity::class.java)
                 if (effect.fragment.startsWith("#"))
