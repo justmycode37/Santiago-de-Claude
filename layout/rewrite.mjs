@@ -51,11 +51,11 @@ export function rewriter(files, archiveUrl = ARCHIVE) {
 
   /** What a file's paths may mean. */
   function means(file) {
-    const web = /^(src|icons|demo|preview|profile-website)\/|^[^/]+\.(css|html|webmanifest)$|^config\.example\.js$|^tsconfig\.json$/.test(file);
+    const web = /^(src|icons|demo|preview|profile-website)\/|^[^/]+\.(css|html|webmanifest)$|^config\.example\.js$|^tsconfig\.json$/.test(file), build = file === 'scripts/build.mts'; // (the build names its files from the app's folder)
     const test = /^tools\/(test_[^/]*\.mts|test-util\.mts)$/.test(file);
     const app = /^(ios\/Santiago|ios\/SantiagoTests|android\/(app|compat|protocol|web-extra)|android-web)\//.test(file) || file === 'android/tools/assets.mjs';
     // (in the apps' own code a path in quotes is an address or an asset's name; in lists "ski/laax" is a key)
-    return { web, test, data: !web && !test && !app && !file.endsWith('.json'), code: app && !/Tests?\/|\/test\/|\.gradle$|\.mjs$/.test(file) };
+    return { web: web || build, test, data: !web && !test && !app && !file.endsWith('.json'), code: app && !/Tests?\/|\/test\/|\.gradle$|\.mjs$/.test(file) };
   }
 
   const TOKEN = /(?<![\w$@%~.\-/\\}:])((?:\.{1,2}\/)*)([A-Za-z_.][\w.\-]*(?:\/[\w.\-@+]*)*)/g;

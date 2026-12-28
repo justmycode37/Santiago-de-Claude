@@ -1,0 +1,310 @@
+{
+ "apps/web/scripts/build.mts": [
+  [
+   "// Builds the site into dist/: node scripts/build.mts [--release [--no-config] | --pack-platforms | --icons]\n",
+   "// Builds the site into apps/web/dist/: node apps/web/scripts/build.mts [--release [--no-config] | --pack-platforms | --icons]\n"
+  ],
+  [
+   "export const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));\nexport const DIST = path.join(ROOT, 'dist');\nexport const SRC = path.join(ROOT, 'src');\nexport const STATIC_DIRS = [\n  'icons', 'event-images', 'stop-images', 'stations3d', 'models',\n  'map-places', 'bridges', 'ski', 'mtb', 'profile-website', 'preview', 'explore', 'vehicles3d', 'landmarks3d',\n];\n",
+   "export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..'), WEB = path.join(ROOT, 'apps/web');\nexport const DIST = path.join(WEB, 'dist');\nexport const SRC = path.join(WEB, 'src');\n/** The folders that are served as they are: the address they have on the website, which the installed apps use too, and where each is here. */\nexport const STATIC_DIRS: Record<string, string> = {\n  ...Object.fromEntries(['icons', 'profile-website', 'preview'].map((d) => [d, d])),\n  ...Object.fromEntries(['event-images', 'stop-images', 'stations3d', 'models', 'map-places', 'bridges', 'ski', 'mtb', 'explore', 'vehicles3d', 'landmarks3d'].map((d) => [d, `data/${d}`])),\n};\n/** The files that are served from the top, by address, and where each is here. */\nconst topFiles = () => new Map(([['', /\\.(js|webmanifest)$/], ['styles', /\\.css$/], ['data/events', /\\.js$/], ['data/stops', /\\.js$/]] as const)\n  .flatMap(([dir, re]) => fs.readdirSync(at(dir)).filter((f) => re.test(f)).map((f): [string, string] => [f, dir ? `${dir}/${f}` : f])));\n"
+  ],
+  [
+   "const at = (rel: string) => path.join(ROOT, rel), outPath = (rel: string) => path.join(DIST, rel);\n",
+   "/** A path of ours: the shared folders from the top of the repository, the rest from the web app's own. */\nconst at = (rel: string) => path.join(/^(data|shared|engine|node_modules)\\//.test(rel) ? ROOT : WEB, rel), outPath = (rel: string) => path.join(DIST, rel);\n"
+  ],
+  [
+   "  ...([['look-shell.css', '__LOOK_SHELL__', ['styles/shell.css']], ['look-pages.css', '__LOOK_PAGES__', ['styles/search13.css', 'styles/map13.css', 'styles/now.css', 'styles/explore.css', 'styles/trip.css']], ['styles/app-rest.css', '__APP_REST__', ['styles/app-rest.css', 'styles/travel.css']]] as const)\n",
+   "  ...([['look-shell.css', '__LOOK_SHELL__', ['styles/shell.css']], ['look-pages.css', '__LOOK_PAGES__', ['styles/search13.css', 'styles/map13.css', 'styles/now.css', 'styles/explore.css', 'styles/trip.css']], ['app-rest.css', '__APP_REST__', ['styles/app-rest.css', 'styles/travel.css']]] as const)\n"
+  ],
+  [
+   "  ['data/stops/shelter.js', '__SHELTER__', ['data/stops/shelter.js']],\n",
+   "  ['shelter.js', '__SHELTER__', ['data/stops/shelter.js']],\n"
+  ],
+  [
+   "  ['station-index.js', '__STATION_INDEX__', ['data/stations3d/index.js'], undefined, 'data/stations3d/index.js'],\n  ['station-layout-index.js', '__STATION_LAYOUT_INDEX__', ['data/stations3d/layouts/index.js'], undefined, 'data/stations3d/layouts/index.js'],\n",
+   "  ['station-index.js', '__STATION_INDEX__', ['data/stations3d/index.js'], undefined, 'stations3d/index.js'],\n  ['station-layout-index.js', '__STATION_LAYOUT_INDEX__', ['data/stations3d/layouts/index.js'], undefined, 'stations3d/layouts/index.js'],\n"
+  ],
+  [
+   "  ['data/stations3d/layouts', '__STATION_LAYOUTS__', () => dirFiles('data/stations3d/layouts', /^\\d{5}\\.json$/), (files) => new Map(files.flatMap((f) => {\n",
+   "  ['stations3d/layouts', '__STATION_LAYOUTS__', () => dirFiles('data/stations3d/layouts', /^\\d{5}\\.json$/), (files) => new Map(files.flatMap((f) => {\n"
+  ],
+  [
+   "    ...output(release), absWorkingDir: ROOT, entryPoints: CORE_FILES, bundle: true, splitting: true, format: 'esm',\n    outdir: path.join(DIST, '.core-probe'), outbase: ROOT, metafile: true, write: false, define: defs,\n",
+   "    ...output(release), absWorkingDir: WEB, entryPoints: CORE_FILES, bundle: true, splitting: true, format: 'esm',\n    outdir: path.join(DIST, '.core-probe'), outbase: WEB, metafile: true, write: false, define: defs,\n"
+  ],
+  [
+   "    ...output(release), absWorkingDir: ROOT, entryPoints: coreAll, bundle: true, splitting: true, format: 'esm',\n    outdir: path.join(DIST, '.core-probe'), outbase: ROOT, metafile: true, write: false, define: defs,\n",
+   "    ...output(release), absWorkingDir: WEB, entryPoints: coreAll, bundle: true, splitting: true, format: 'esm',\n    outdir: path.join(DIST, '.core-probe'), outbase: WEB, metafile: true, write: false, define: defs,\n"
+  ],
+  [
+   "    const ex = coreExports.get(f) || [], abs = path.resolve(ROOT, f);\n",
+   "    const ex = coreExports.get(f) || [], abs = path.resolve(WEB, f);\n"
+  ],
+  [
+   "    ...output(release), absWorkingDir: ROOT,\n    stdin: { contents: coreEntryLines.join('\\n'), resolveDir: ROOT, loader: 'ts', sourcefile: 'core.ts' },\n",
+   "    ...output(release), absWorkingDir: WEB,\n    stdin: { contents: coreEntryLines.join('\\n'), resolveDir: WEB, loader: 'ts', sourcefile: 'core.ts' },\n"
+  ],
+  [
+   "    ...output(release), absWorkingDir: ROOT, entryPoints: ['src/main.ts'], bundle: true, splitting: true, format: 'esm',\n",
+   "    ...output(release), absWorkingDir: WEB, entryPoints: ['src/main.ts'], bundle: true, splitting: true, format: 'esm',\n"
+  ],
+  [
+   "    ...output(release), absWorkingDir: ROOT, entryPoints: OTHER_ENTRIES, bundle: true, splitting: true, format: 'esm',\n",
+   "    ...output(release), absWorkingDir: WEB, entryPoints: OTHER_ENTRIES, bundle: true, splitting: true, format: 'esm',\n"
+  ],
+  [
+   "          checkInputs(out.entryPoint, inputs, /^(src\\/gen\\/kante\\/v1\\/engine_pb\\.js|node_modules\\/@(bufbuild\\/protobuf|connectrpc\\/connect(-web)?)\\/)/,\n",
+   "          checkInputs(out.entryPoint, inputs, /^(src\\/gen\\/kante\\/v1\\/engine_pb\\.js|(\\.\\.\\/)*node_modules\\/@(bufbuild\\/protobuf|connectrpc\\/connect(-web)?)\\/)/,\n"
+  ],
+  [
+   "  ...output(release), absWorkingDir: ROOT, entryPoints: [source], bundle: true, format: 'iife',\n",
+   "  ...output(release), absWorkingDir: WEB, entryPoints: [source], bundle: true, format: 'iife',\n"
+  ],
+  [
+   "    html = html.replace('<link rel=\"stylesheet\" href=\"styles/travel.css\" />',\n",
+   "    html = html.replace('<link rel=\"stylesheet\" href=\"travel.css\" />',\n"
+  ],
+  [
+   "  for (const f of fs.readdirSync(ROOT).filter((f) => /\\.(css|js|webmanifest)$/.test(f) && !(release && notReleased(f)) && !fromNamed(f)))\n    if (release && f.endsWith('.css')) fs.writeFileSync(outPath(f), minifyCss(readText(f)) + '\\n');\n    else copy(at(f), outPath(f));\n  for (const d of STATIC_DIRS) copyDir(at(d), outPath(d));\n",
+   "  for (const [f, from] of topFiles()) if (!(release && notReleased(f)) && !fromNamed(from))\n    if (release && f.endsWith('.css')) fs.writeFileSync(outPath(f), minifyCss(readText(from)) + '\\n');\n    else copy(at(from), outPath(f));\n  for (const [d, from] of Object.entries(STATIC_DIRS)) copyDir(at(from), outPath(d));\n"
+  ],
+  [
+   "  const pages = [...fs.readdirSync(ROOT).filter((f) => f.endsWith('.html') && !(release && notReleased(f))), 'demo/index.html'];\n",
+   "  const pages = [...fs.readdirSync(WEB).filter((f) => f.endsWith('.html') && !(release && notReleased(f))), 'demo/index.html'];\n"
+  ],
+  [
+   "  if (!file.includes('/')) return /\\.(css|js|webmanifest)$/.test(file) && !notReleased(file) && !fromNamed(file) && fs.existsSync(at(file));\n  return STATIC_DIRS.some((d) => file.startsWith(d + '/')) && !!fs.statSync(at(file), { throwIfNoEntry: false })?.isFile();\n",
+   "  const top = topFiles().get(file), dir = Object.keys(STATIC_DIRS).find((d) => file.startsWith(d + '/'));\n  if (top) return !notReleased(file) && !fromNamed(top);\n  return !!dir && !!fs.statSync(at(STATIC_DIRS[dir] + file.slice(dir.length)), { throwIfNoEntry: false })?.isFile();\n"
+  ],
+  [
+   "      console.log(`dist/ built in ${Date.now() - started} ms${release ? ' (release)' : ''}`);\n",
+   "      console.log(`apps/web/dist/ built in ${Date.now() - started} ms${release ? ' (release)' : ''}`);\n"
+  ]
+ ],
+ "apps/web/scripts/dev.mts": [
+  [
+   "// Local dev server: builds dist/, serves it, and rebuilds on file changes (npm run dev [-- port host]).\n",
+   "// Local dev server: builds apps/web/dist/, serves it, and rebuilds on file changes (npm run dev [-- port host]).\n"
+  ],
+  [
+   "import { DIST, ROOT, SRC, STATIC_DIRS, build, buildScripts, copyStatic } from './build.mts';\n",
+   "import { DIST, ROOT, SRC, STATIC_DIRS, WEB, build, buildScripts, copyStatic } from './build.mts';\n"
+  ],
+  [
+   "  fs.watch(ROOT, (_e, n) => n && /\\.(html|css|js|webmanifest)$/.test(n) && changed(true));\n  fs.watch(path.join(ROOT, 'data'), (_e, n) => n === 'station-buildings.json' && changed(false));\n  for (const dir of [...STATIC_DIRS, 'demo']) fs.watch(path.join(ROOT, dir), { recursive: true }, () => changed(true));\n",
+   "  for (const dir of [WEB, path.join(WEB, 'styles'), path.join(ROOT, 'data/events'), path.join(ROOT, 'data/stops')])\n    fs.watch(dir, (_e, n) => n && /\\.(html|css|js|webmanifest)$/.test(n) && changed(true));\n  fs.watch(path.join(ROOT, 'data/map'), (_e, n) => n === 'station-buildings.json' && changed(false));\n  fs.watch(path.join(ROOT, 'shared/i18n'), () => changed(false));\n  for (const dir of [...Object.values(STATIC_DIRS), 'demo']) fs.watch(path.join(dir.startsWith('data/') ? ROOT : WEB, dir), { recursive: true }, () => changed(true));\n"
+  ],
+  [
+   "  http.createServer(serve(DIST)).listen(port, host, () => console.log(`Serving dist/ at http://${label}:${port}/  (sources: ${path.relative(ROOT, SRC)}/)`));\n",
+   "  http.createServer(serve(DIST)).listen(port, host, () => console.log(`Serving apps/web/dist/ at http://${label}:${port}/  (sources: ${path.relative(ROOT, SRC).replaceAll('\\\\', '/')}/)`));\n"
+  ]
+ ],
+ "apps/web/scripts/models.mts": [
+  [
+   "const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));\n",
+   "const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');\n"
+  ]
+ ],
+ "apps/web/src/translate.ts": [
+  [
+   "  const want = lang, dir = typeof __I18N__ === 'string' ? __I18N__ : 'shared/i18n';\n",
+   "  const want = lang, dir = typeof __I18N__ === 'string' ? __I18N__ : 'src/i18n';\n"
+  ]
+ ],
+ "apps/web/tests/test-util.mts": [
+  [
+   "export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');\n",
+   "/** The top of the repository, and the web app's own folder. */\nexport const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..'), WEB = path.join(ROOT, 'apps/web');\n"
+  ]
+ ],
+ "apps/web/tests/test_app_journey.mts": [
+  [
+   "  const own = (code: string) => JSON.parse(fs.readFileSync(new URL(`i18n/${code}.json`, SRC_URL), 'utf8')) as Record<string, string>;\n",
+   "  const own = (code: string) => JSON.parse(fs.readFileSync(new URL(`../../../shared/i18n/${code}.json`, import.meta.url), 'utf8')) as Record<string, string>;\n"
+  ]
+ ],
+ "apps/web/tests/test_ar.mts": [
+  [
+   "    assert(crypto.createHash('sha256').update(fs.readFileSync(path.join(ROOT, YOLOX_MODELS[m].file))).digest('hex') === YOLOX_MODELS[m].sha256, m);\n",
+   "    assert(crypto.createHash('sha256').update(fs.readFileSync(path.join(ROOT, 'data', YOLOX_MODELS[m].file))).digest('hex') === YOLOX_MODELS[m].sha256, m);\n"
+  ]
+ ],
+ "apps/web/tests/test_build_launch.mts": [
+  [
+   "const INDEX = named('station-index', 'stations3d/index.js'), LAYOUTS = named('station-layout-index', 'stations3d/layouts/index.js');\n",
+   "const INDEX = named('station-index', 'data/stations3d/index.js'), LAYOUTS = named('station-layout-index', 'data/stations3d/layouts/index.js');\n"
+  ],
+  [
+   "const keys = fs.readdirSync('stations3d').filter((f) => /^[\\w-]+\\.js$/.test(f) && !/^(_fixture|index|solid-index)\\./.test(f));\n",
+   "const keys = fs.readdirSync('data/stations3d').filter((f) => /^[\\w-]+\\.js$/.test(f) && !/^(_fixture|index|solid-index)\\./.test(f));\n"
+  ]
+ ],
+ "apps/web/tests/test_extensions.mts": [
+  [
+   "    const { all, boxes } = checkRealAreas<MtbArea>('mtb', len, (d, a, b) => MTB.mtbRoute(d, a, b, MTB.DEFAULT_PREFS),\n",
+   "    const { all, boxes } = checkRealAreas<MtbArea>('data/mtb', len, (d, a, b) => MTB.mtbRoute(d, a, b, MTB.DEFAULT_PREFS),\n"
+  ],
+  [
+   "    const { all, boxes } = checkRealAreas<SkiArea>('ski', (c) => c.length, (d, a, b) => SKI.skiRoute(d, a, b, SKI.DEFAULT_PREFS),\n",
+   "    const { all, boxes } = checkRealAreas<SkiArea>('data/ski', (c) => c.length, (d, a, b) => SKI.skiRoute(d, a, b, SKI.DEFAULT_PREFS),\n"
+  ],
+  [
+   "  const toolsDir = fileURLToPath(new URL('.', import.meta.url));\n",
+   "  const toolsDir = fileURLToPath(new URL('../../../tools/', import.meta.url));\n"
+  ]
+ ],
+ "apps/web/tests/test_infra.mts": [
+  [
+   "import { ROOT, SRC_URL, assert, deepEq, eq, finish, group, loadMod, test, testAsync, tick, withGlobals, withMocks } from './test-util.mts';\n",
+   "import { ROOT, SRC_URL, WEB, assert, deepEq, eq, finish, group, loadMod, test, testAsync, tick, withGlobals, withMocks } from './test-util.mts';\n"
+  ],
+  [
+   "  const files = [...srcFiles.map((f) => path.join(srcDir, f)), ...fs.readdirSync(ROOT).filter((f) => f.endsWith('.html')).map((f) => path.join(ROOT, f))];\n",
+   "  const files = [...srcFiles.map((f) => path.join(srcDir, f)), ...fs.readdirSync(WEB).filter((f) => f.endsWith('.html')).map((f) => path.join(WEB, f))];\n"
+  ],
+  [
+   "  const tools = fileURLToPath(new URL('.', import.meta.url));\n",
+   "  const tools = fileURLToPath(new URL('../../../tools/', import.meta.url));\n"
+  ]
+ ],
+ "apps/web/tests/test_look.mts": [
+  [
+   "  const late = fs.readdirSync(path.join(ROOT, 'apps/web/src/shell')).map((f) => `src/shell/${f}`).concat('src/explore/index.ts').filter((f) => /rel: 'stylesheet'/.test(read(f)));\n",
+   "  const late = fs.readdirSync(path.join(ROOT, 'apps/web/src/shell')).map((f) => `apps/web/src/shell/${f}`).concat('apps/web/src/explore/index.ts').filter((f) => /rel: 'stylesheet'/.test(read(f)));\n"
+  ]
+ ],
+ "apps/web/tests/test_look_search.mts": [
+  [
+   "import { ROOT, assert, deepEq, eq, finish, group, test } from './test-util.mts';\n",
+   "import { ROOT, WEB, assert, deepEq, eq, finish, group, test } from './test-util.mts';\n"
+  ],
+  [
+   "  const found = [...read(file).matchAll(from)].map((m) => m[0]).join('\\n');\n",
+   "  const found = [...fs.readFileSync(path.join(WEB, file), 'utf8').matchAll(from)].map((m) => m[0]).join('\\n');\n"
+  ]
+ ],
+ "apps/web/tests/test_look_texts.mts": [
+  [
+   "const css = (f: string) => readFileSync(new URL(`../${f}.css`, import.meta.url), 'utf8'), shell = css('shell');\n",
+   "const css = (f: string) => readFileSync(new URL(`../styles/${f}.css`, import.meta.url), 'utf8'), shell = css('shell');\n"
+  ]
+ ],
+ "apps/web/tests/test_look_trip.mts": [
+  [
+   "import { ROOT, SRC_URL, anyProxy, assert, deepEq, eq, fakeEl, finish, group, loadMod, test, testAsync, tick, withGlobals, withMocks, type MockSpec } from './test-util.mts';\n",
+   "import { ROOT, SRC_URL, WEB, anyProxy, assert, deepEq, eq, fakeEl, finish, group, loadMod, test, testAsync, tick, withGlobals, withMocks, type MockSpec } from './test-util.mts';\n"
+  ],
+  [
+   "const all = (dir: string): string[] => fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? all(`${dir}/${e.name}`) : e.name.endsWith('.ts') ? [`${dir}/${e.name}`] : []));\n",
+   "const source = (f: string) => fs.readFileSync(path.join(WEB, f), 'utf8'); // (the web app's own: src/…)\nconst all = (dir: string): string[] => fs.readdirSync(path.join(WEB, dir), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? all(`${dir}/${e.name}`) : e.name.endsWith('.ts') ? [`${dir}/${e.name}`] : []));\n"
+  ],
+  [
+   "  deepEq(all('src').filter((f) => !f.startsWith('src/shell/') && own.test(read(f))), []);\n",
+   "  deepEq(all('src').filter((f) => !f.startsWith('src/shell/') && own.test(source(f))), []);\n"
+  ],
+  [
+   "  for (const f of files) for (const [, list, from] of read(f).matchAll(/^import \\{([^}]*)\\} from '(\\.[^']*)';/gm)) {\n",
+   "  for (const f of files) for (const [, list, from] of source(f).matchAll(/^import \\{([^}]*)\\} from '(\\.[^']*)';/gm)) {\n"
+  ]
+ ],
+ "apps/web/tests/test_models.mts": [
+  [
+   "const HOME = path.resolve(process.argv[2] ?? ROOT);\n",
+   "const HOME = path.resolve(process.argv[2] ?? path.join(ROOT, 'data'));\n"
+  ],
+  [
+   "const vehicles = json<VehicleIndex>('data/vehicles3d/index.json'), landmarks = json<LandmarkIndex>('data/landmarks3d/index.json');\n",
+   "const vehicles = json<VehicleIndex>('vehicles3d/index.json'), landmarks = json<LandmarkIndex>('landmarks3d/index.json');\n"
+  ],
+  [
+   "  for (const [name, h] of Object.entries(vehicles.lists)) eq(hash(read(`data/vehicles3d/${name}`)), h);\n",
+   "  for (const [name, h] of Object.entries(vehicles.lists)) eq(hash(read(`vehicles3d/${name}`)), h);\n"
+  ],
+  [
+   "    const file = openVehicle(noted(`data/vehicles3d/${id}.bin`, note));\n",
+   "    const file = openVehicle(noted(`vehicles3d/${id}.bin`, note));\n"
+  ],
+  [
+   "    const file = openLandmark(noted(`data/landmarks3d/${l.id}.bin`, l));\n",
+   "    const file = openLandmark(noted(`landmarks3d/${l.id}.bin`, l));\n"
+  ],
+  [
+   "  const a = file(`data/vehicles3d/${bus}.bin`), b = file(`data/landmarks3d/${tower}.bin`);\n",
+   "  const a = file(`vehicles3d/${bus}.bin`), b = file(`landmarks3d/${tower}.bin`);\n"
+  ],
+  [
+   "  const v = openVehicle(file(`data/vehicles3d/${bus}.bin`)), l = openLandmark(file(`data/landmarks3d/${tower}.bin`)), here = [await vehicleShape(v, 0, 0), await landmarkShape(l, 2)];\n",
+   "  const v = openVehicle(file(`vehicles3d/${bus}.bin`)), l = openLandmark(file(`landmarks3d/${tower}.bin`)), here = [await vehicleShape(v, 0, 0), await landmarkShape(l, 2)];\n"
+  ],
+  [
+   "  const s = await vehicleShape(openVehicle(file(`data/vehicles3d/${bus}.bin`)), 0, 0), n = s.corners.length, there = structuredClone(s, { transfer: shapeBuffers(s) });\n",
+   "  const s = await vehicleShape(openVehicle(file(`vehicles3d/${bus}.bin`)), 0, 0), n = s.corners.length, there = structuredClone(s, { transfer: shapeBuffers(s) });\n"
+  ]
+ ],
+ "apps/web/tests/test_start_failure.mts": [
+  [
+   "import { ROOT, check, finish, settle } from './test-util.mts';\n",
+   "import { WEB, check, finish, settle } from './test-util.mts';\n"
+  ],
+  [
+   "    esbuild.buildSync({ absWorkingDir: ROOT, entryPoints: ['src/main.ts'], bundle: true, format: 'iife', write: false, logLevel: 'silent', external: ['three', 'three/addons/*'] });\n",
+   "    esbuild.buildSync({ absWorkingDir: WEB, entryPoints: ['src/main.ts'], bundle: true, format: 'iife', write: false, logLevel: 'silent', external: ['three', 'three/addons/*'] });\n"
+  ]
+ ],
+ "apps/web/tests/test_station_route.mts": [
+  [
+   "      return new Response(one ? stationLayoutFile(rdJson(`data/stations3d/layouts/${one[1].slice(0, 5)}.json`), one[1]) : rd(String(url)));\n",
+   "      return new Response(one ? stationLayoutFile(rdJson(`data/stations3d/layouts/${one[1].slice(0, 5)}.json`), one[1]) : rd(`data/${url}`));\n"
+  ],
+  [
+   "    for (const f of ['platforms.js', 'stations3d/index.js', 'stations3d/layouts/index.js']) vm.runInNewContext(rd(f), { window: win });\n",
+   "    for (const f of ['data/stops/platforms.js', 'data/stations3d/index.js', 'data/stations3d/layouts/index.js']) vm.runInNewContext(rd(f), { window: win });\n"
+  ]
+ ],
+ "apps/web/tests/test_sw_upgrade.mts": [
+  [
+   "const SOURCE = 'src/sw/sw.ts';\n",
+   "const SOURCE = 'apps/web/src/sw/sw.ts';\n"
+  ]
+ ],
+ "apps/web/tests/test_translate_sweep.mts": [
+  [
+   "  const FR: Record<string, string> = JSON.parse(src('i18n/fr.json'));\n",
+   "  const FR: Record<string, string> = JSON.parse(src('../../../shared/i18n/fr.json'));\n"
+  ]
+ ],
+ "tools/parallel.mts": [
+  [
+   "const TSCONFIGS = ['tsconfig.json', 'apps/web/src/pages', 'apps/web/src/sw', 'scripts', 'tools', 'tools/tsconfig.page.json'];\n",
+   "const TESTS = 'apps/web/tests';\nconst TSCONFIGS = ['apps/web', 'apps/web/src/pages', 'apps/web/src/sw', 'apps/web/scripts', 'apps/web/tests', 'apps/web/tests/tsconfig.page.json', 'tools', 'tools/tsconfig.page.json'];\n"
+  ],
+  [
+   "    ? fs.readdirSync(path.join(ROOT, 'tools'))\n",
+   "    ? fs.readdirSync(path.join(ROOT, TESTS))\n"
+  ],
+  [
+   "        const job = { name: `tools/${f}`, args: ['--experimental-test-module-mocks', `tools/${f}`] };\n",
+   "        const job = { name: `${TESTS}/${f}`, args: ['--experimental-test-module-mocks', `${TESTS}/${f}`] };\n"
+  ]
+ ],
+ "tools/tsconfig.json": [
+  [
+   "  // The data builders and the tests. Node runs them as they are (node tools/build-map-places.mts).\n",
+   "  // The data builders and other tools. Node runs them as they are (node tools/build-map-places.mts).\n"
+  ],
+  [
+   "  \"exclude\": [\"test_models.mts\", \"models-look\", \"test_walkrefine.mts\", \"test_page_ui.mts\", \"test_look*.mts\", \"test_page_formation.mts\", \"test_station_route.mts\", \"sim_indoorloc.cts\"]\n",
+   "  \"exclude\": [\"models-look\", \"sim_indoorloc.cts\"]\n"
+  ]
+ ],
+ "tools/tsconfig.page.json": [
+  [
+   "  // The tests and tools that import modules of the page that use the DOM or its global types (apps/web/src/app/routing.ts,\n",
+   "  // The tools that import modules of the page that use the DOM or its global types (apps/web/src/app/routing.ts,\n"
+  ],
+  [
+   "  \"include\": [\"test_models.mts\", \"models-look\", \"test_walkrefine.mts\", \"test_page_ui.mts\", \"test_look*.mts\", \"test_page_formation.mts\", \"test_station_route.mts\", \"sim_indoorloc.cts\", \"../apps/web/src/types\"],\n",
+   "  \"include\": [\"models-look\", \"sim_indoorloc.cts\", \"../apps/web/src/types\"],\n"
+  ]
+ ]
+}
