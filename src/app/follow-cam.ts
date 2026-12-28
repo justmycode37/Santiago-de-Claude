@@ -8,10 +8,12 @@ import { clamp, distM } from '../geo.ts';
 import { tripHere, tripLive } from './tracking.ts';
 import { angDiff } from '../compass.ts';
 import { flagKey } from '../store.ts';
+import { lookIs13 } from '../shell/look.ts';
 
 interface Aim { center: maplibregl.LngLat; bearing: number; zoom: number; pitch: number; ox: number; oy: number }
 const ZOOM_WALK = 17.6, ZOOM_RIDE = 14, PITCH = 45, TILT_SLOP = 16, EVERY = 250, DOT_AT = 0.7;
 const FLAT_KEY = flagKey('followFlat'), northBtn = document.getElementById('northBtn')!, needle = northBtn.querySelector('svg')!;
+const look13 = lookIs13();
 const S = {
   state: 'off' as 'off' | 'on' | 'paused', timer: undefined as ReturnType<typeof setInterval> | undefined,
   lastMove: 0, bearing: null as number | null, zoomBias: 0, pinching: false, flat: FLAT_KEY.get(),
@@ -68,7 +70,7 @@ export function stopFollowCam() {
 const toggleMapTilt = () => ((layFlat) => (S.state !== 'off' && setFollowFlat(layFlat),
   followCamOn() ? step(true) : map.easeTo({ pitch: layFlat ? 0 : PITCH, duration: 250 })))(map.getPitch() > PITCH / 2);
 function showNorth() {
-  const turned = Math.abs(map.getBearing()) > 0.5 || map.getPitch() > 0.5;
+  const turned = Math.abs(map.getBearing()) > 0.5 || (!look13 && map.getPitch() > 0.5); // (the new look's map lies tilted by itself)
   if (turned && northBtn.hidden && map.isMoving()) return;
   northBtn.hidden = !turned || S.state === 'on';
   if (!northBtn.hidden) needle.style.transform = `rotate(${-map.getBearing()}deg)`;
@@ -78,7 +80,7 @@ export function start() {
   const twoFingers = (e: { originalEvent?: Event }) => !!e.originalEvent && 'touches' in e.originalEvent && (e.originalEvent as TouchEvent).touches.length > 1;
   let startTouch: Touch | null = null, startedAt = 0, previous: { x: number; y: number; at: number } | null = null;
   const cancel = () => { [startTouch, previous] = [null, null]; };
-  const fireTilt = (e: { preventDefault(): void }) => (e.preventDefault(), requestAnimationFrame(toggleMapTilt));
+  const fireTilt = (e: { preventDefault(): void }) => !look13 && (e.preventDefault(), requestAnimationFrame(toggleMapTilt));
   for (const [ev, fn] of [
     ['touchstart', ({ originalEvent: e }: maplibregl.MapTouchEvent) => {
       if (S.state !== 'off' && (!S.tilting || S.tiltTo != null) && e.touches.length === 2) S.tiltFrom = map.getPitch();

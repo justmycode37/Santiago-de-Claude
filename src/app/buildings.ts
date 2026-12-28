@@ -1,12 +1,15 @@
 // WebGL2 custom layer streaming swissBUILDINGS3D 3.0 cells with route see-through mask (docs/map-terrain.md)
 import * as maplibregl from 'maplibre-gl';
 import { CHECK_STYLES, map } from './map.ts';
-import { drawnLand, drawnLandVersion, overDraped, ramp } from './terrain.ts';
+import { drawnLand, drawnLandVersion, orderButModels, overDraped, ramp } from './terrain.ts';
 import { ROUTE_FC, transitView } from './journey-map.ts';
+import { uncut } from './journey-steps.ts';
 import { followCamOn } from './follow-cam.ts';
 import { tripHere } from './tracking.ts';
 import { currentTheme } from '../theme.ts';
 import { SETTINGS } from '../settings.ts';
+import { lookIs13 } from '../shell/look.ts';
+import { HOUSES, is3dWanted, level, onLevel, when3dWanted } from './map13-pace.ts';
 import { clamp, distM, metresPerPixel, type LngLat } from '../geo.ts';
 import {
   BUILDINGS_BASE, EmptyCells, FOOT, FOOT_POINTS, PART_BUILDINGS, behindEye, boxDistance, cellsAround, cellsUnder,
@@ -15,15 +18,15 @@ import {
 import type { BuildingsAbort, BuildingsAnswer, BuildingsAsk, BuildingsDecoderAsk } from './buildings-worker.ts';
 declare const __BUILDINGS_WORKER__: string | undefined, __DRACO_JS__: string | undefined, __DRACO_WASM__: string | undefined, __STATION_BUILDINGS__: string | undefined;
 
-export const LAYER = 'buildings', RISE_MS = 450, STATION_MARK = 1e5;
+export const LAYER = 'buildings', RISE_MS = lookIs13() && matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : 450, STATION_MARK = 1e5, GONE_MARK = 4e5;
 export const ease = (t: number) => t * t * (3 - 2 * t), risen = (from = MIN_ZOOM) => ramp(map.getPitch(), FLAT, RISEN) * ramp(map.getZoom(), from - 0.5, from + 0.5);
 const XRAY_LAYER = 'xray', MIN_ZOOM = 15, FLAT = 3, RISEN = 16, RADIUS = 1100, RADIUS_MIN = 420, RADIUS_MAX = 1500, MAX_CELLS = 64, MIN_CELL_PX = 36;
 const SAVE_RADIUS = 300, SAVE_CELLS = 12, MAX_TRIANGLES = 320_000, KEEP_CELLS = 140, KEEP_BYTES = 28e6, PICK_MS = 300, PARALLEL = 4, UPLOAD_BYTES = 400_000;
 const RETRY_MS = 20000, TILESET_TIMEOUT = 20000, DECODER_TRIES = 3, SKIRT = 15, GROUND_STEP = 40, BASES_MS = 2, PLACING_MS = 2000, ROUTE_REACH = 1.1 + 1 / 3;
-const SEE_THROUGH = 0.7, MASK_WIDTH = 22;
+const SEE_THROUGH = 0.7, HIDDEN = 0.36, MASK_WIDTH = 22;
 type PartMeta = { centers: Float32Array; lowest: Float32Array; bases: Float32Array; keys: Float64Array };
 type GpuPart = { vao: WebGLVertexArrayObject; vb: WebGLBuffer; ib: WebGLBuffer; count: number };
-type RouteSegs = { origin: LngLat; data: Float32Array; features: unknown; terrain: number; radius: number };
+type RouteSegs = { origin: LngLat; data: Float32Array; features: unknown; lines: LngLat[][]; terrain: number; radius: number };
 type VaoSpec = readonly [buf: WebGLBuffer, loc: number, size: number, type: number, stride: number, off: number, div?: number];
 type DropBag = { vao?: WebGLVertexArrayObject[]; buf?: (WebGLBuffer | null)[]; prog?: (Program | null)[]; fbo?: WebGLFramebuffer[]; tex?: WebGLTexture[] };
 interface Tile {
@@ -144,9 +147,14 @@ function ready(t: Tile, data: BuildingTile) {
 const isEmpty = (c: Cell, t = tiles.get(c.key)) => t?.state !== 'ready' && (t?.state === 'none' || empty.has(c.url) || covered.has(c.key));
 const lean = () => ((c) => (!!c && (!!c.saveData || /^(slow-2g|2g|3g)$/.test(c.effectiveType ?? ''))) || (stats.ride ?? (followCamOn() && !!tripHere()?.onRide)))(
   (navigator as { connection?: { saveData?: boolean; effectiveType?: string } }).connection);
-const on = () => SETTINGS.prefs().buildings3d, radius = () => (lean() ? SAVE_RADIUS : clamp(RADIUS * 2 ** (16 - map.getZoom()), RADIUS_MIN, RADIUS_MAX));
+const on = () => SETTINGS.prefs().buildings3d, radius = () => (lean() ? SAVE_RADIUS : clamp(RADIUS * 2 ** (16 - map.getZoom()), RADIUS_MIN, RADIUS_MAX) * share());
+/** Less than all of it where the new look's pictures come too slowly (without the switch nothing counts them: always 1). */
+const share = () => HOUSES[level()];
+/** The map's height in points: asked of the page in every picture it would have it laid out each time. */
+let tall = 0;
+map.on('resize', () => (tall = 0));
 export function eye(): { east: number; north: number; up: number; focal: number } {
-  const focal = map.getCanvas().clientHeight / 2 / Math.tan((map.getVerticalFieldOfView() * Math.PI) / 360);
+  const focal = (tall ||= map.getCanvas().clientHeight) / 2 / Math.tan((map.getVerticalFieldOfView() * Math.PI) / 360);
   const pitch = (map.getPitch() * Math.PI) / 180, bearing = (map.getBearing() * Math.PI) / 180;
   const d = focal * metresPerPixel(map.getCenter().lat, map.getZoom()), sp = Math.sin(pitch);
   return { east: -Math.sin(bearing) * d * sp, north: -Math.cos(bearing) * d * sp, up: map.getCenterElevation() + d * Math.cos(pitch), focal };
@@ -154,7 +162,7 @@ export function eye(): { east: number; north: number; up: number; focal: number 
 function pick() {
   if (S.broken || transitView || !on() || map.getPitch() <= FLAT || map.getZoom() < MIN_ZOOM - 0.5)
     return (S.wanted.length && ((S.wanted = []), syncShown()), void (!on() && resetWorker(false)));
-  if (document.hidden) return;
+  if (document.hidden || !is3dWanted()) return;
   loadOnce(loaders.ds, !!S.datasets, 30000, 'no tilesets', async () => {
     const known = (await Promise.all(datasetTilesets(await fetchJson(BUILDINGS_BASE + 'tileset.json'))
       .map(async ({ name, url }) => datasetOf(name, url, await fetchJson(url))))).filter((d): d is Dataset => !!d);
@@ -205,7 +213,15 @@ function glDrop(g: WebGL2RenderingContext | null, r: DropBag) {
 }
 const free = (t: Tile) => (t.gpu && glDrop(S.gl, { vao: t.gpu.map((p) => p.vao), buf: t.gpu.flatMap((p) => [p.vb, p.ib]) }), void (t.gpu = undefined));
 const freeAll = () => (tiles.forEach(free), tiles.clear(), void (S.frame = []));
-const unmarked = (base: number) => (base > STATION_MARK / 2 ? base - STATION_MARK : base);
+const unmarked = (base: number) => ((b) => (b > STATION_MARK / 2 ? b - STATION_MARK : b))(base > GONE_MARK / 2 ? base - GONE_MARK : base);
+/** The houses in whose place something else stands (the landmarks: src/app/model-layer.ts), from the next picture on. */
+const replaced = new Set<number>();
+export function replaceHouses(keys: Iterable<number>, gone: boolean) {
+  const now = new Set([...keys].filter((k) => k && replaced.has(k) !== gone));
+  if (!now.size) return;
+  for (const k of now) gone ? replaced.add(k) : replaced.delete(k);
+  for (const t of tiles.values()) for (const p of t.parts) p.keys.forEach((k, b) => now.has(k) && (p.bases[b] += (gone ? 1 : -1) * GONE_MARK));
+}
 function isStation(key: number): boolean {
   const k = S.stationKeys;
   for (let lo = 0, hi = (k?.length ?? 0) - 1, mid = 0; key && lo <= hi; k![mid] < key ? (lo = mid + 1) : (hi = mid - 1))
@@ -234,7 +250,7 @@ function placeBases(t: Tile, until: number): string | null {
     for (const part = t.parts[at.k], n = part.centers.length / 2; at.b < n; at.b++) {
       if (++done % 16 === 0 && performance.now() > until) return ((at.partial ||= partial), null);
       const base = footGround(part.lowest, at.b, ground);
-      part.bases[at.b] = base + (isStation(part.keys[at.b]) ? STATION_MARK : 0);
+      part.bases[at.b] = base + (isStation(part.keys[at.b]) ? STATION_MARK : 0) + (replaced.has(part.keys[at.b]) ? GONE_MARK : 0);
       [at.low, at.high] = [Math.min(at.low, base), Math.max(at.high, base)];
       if (t.basesFor) [t.low, t.high] = [Math.min(t.low, base), Math.max(t.high, base)];
     }
@@ -255,15 +271,25 @@ function syncBases(all: boolean) {
   if (changed || (left && !all)) map.triggerRepaint();
   if (left && all) arm('bases', 0, () => syncBases(true));
 }
-function syncRoute(at: LngLat, r: number) {
-  const s = S.routeSegs;
-  if (s && s.features === ROUTE_FC.features && s.terrain === S.terrainVersion && r <= s.radius * 1.1 && distM(s.origin, at) < Math.min(r, s.radius) / 3) return;
+/** The route's lines above ground, whole. */
+const maskLines = () => ROUTE_FC.features.flatMap(({ geometry: g, properties: p }) =>
+  (g.type !== 'LineString' || (p.kind !== 'ride' && p.kind !== 'walk') || p.under ? [] : [uncut.get(g.coordinates as LngLat[]) ?? (g.coordinates as LngLat[])])).filter((l) => l.length);
+/** Whether the route is still the one worked out: a redraw for how far you are makes new features of the same lines. */
+export function routeKept(s: Omit<RouteSegs, 'origin' | 'data' | 'radius'>): boolean {
+  if (s.features === ROUTE_FC.features) return true;
+  if (s.terrain !== S.terrainVersion) return false; // (the land came since: its heights are due)
+  const lines = maskLines(), same = (a: LngLat[], b: LngLat[]) => a === b || (a.length === b.length && a.every((p, i) => p === b[i]));
+  if (lines.length !== s.lines.length || !lines.every((l, i) => same(l, s.lines[i]))) return false;
+  return (s.features = ROUTE_FC.features), true;
+}
+export function syncRoute(at: LngLat, r: number) {
+  const s = S.routeSegs, far = s ? distM(s.origin, at) : 0;
+  if (s && routeKept(s) && s.terrain === S.terrainVersion && r <= s.radius * 1.1 && far < Math.min(r, s.radius) / 3 && far + r * 1.1 <= s.radius * ROUTE_REACH) return;
   const t0 = performance.now(), reach = r * ROUTE_REACH, out: number[] = [], cos0 = Math.cos((at[1] * Math.PI) / 180);
   const dLng = (reach * 1.1) / (111320 * cos0), dLat = (reach * 1.1) / 110540, [w, e, so, no] = [at[0] - dLng, at[0] + dLng, at[1] - dLat, at[1] + dLat];
   const pt = (p: LngLat) => [...mercatorMetres(at, p), ((map.queryTerrainElevation(p) ?? 0) * cos0) / Math.cos((p[1] * Math.PI) / 180)];
-  for (const f of ROUTE_FC.features) {
-    if (f.geometry.type !== 'LineString' || (f.properties.kind !== 'ride' && f.properties.kind !== 'walk') || f.properties.under) continue;
-    const line = f.geometry.coordinates as LngLat[];
+  const lines = maskLines();
+  for (const line of lines) {
     for (let i = 1; i < line.length; i++) {
       const q = line[i - 1], p = line[i];
       if ((q[0] < w && p[0] < w) || (q[0] > e && p[0] > e) || (q[1] < so && p[1] < so) || (q[1] > no && p[1] > no)) continue;
@@ -276,23 +302,31 @@ function syncRoute(at: LngLat, r: number) {
           ? (prev = null) : ((b) => (out.push(...(prev ?? atK(k - 1)), ...b), (prev = b)))(atK(k));
     }
   }
-  S.routeSegs = { origin: at, data: new Float32Array(out), features: ROUTE_FC.features, terrain: S.terrainVersion, radius: r };
+  S.routeSegs = { origin: at, data: new Float32Array(out), features: ROUTE_FC.features, lines, terrain: S.terrainVersion, radius: r };
   stats.routeMs = Math.max(stats.routeMs, performance.now() - t0);
 }
 const VS = `#version 300 es
 precision highp float; uniform mat4 u_matrix; uniform vec4 u_base[${PART_BUILDINGS / 4}]; uniform float u_lift, u_skirt;
 layout(location = 0) in vec4 a_pos; out vec3 v_pos; out float v_h; flat out float v_station;
 void main() { bool foot = a_pos.w >= ${FOOT}.0; int b = int(a_pos.w + 0.5) - (foot ? ${FOOT} : 0);
-  float base = u_base[b >> 2][b & 3]; v_station = base > ${STATION_MARK / 2}.0 ? 1.0 : 0.0; base -= v_station * ${STATION_MARK}.0; float h = a_pos.z * 0.1 * u_lift;
+  float base = u_base[b >> 2][b & 3]; if (base > ${GONE_MARK / 2}.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; } v_station = base > ${STATION_MARK / 2}.0 ? 1.0 : 0.0; base -= v_station * ${STATION_MARK}.0; float h = a_pos.z * 0.1 * u_lift;
   v_pos = vec3(a_pos.xy * 0.1, foot ? base - u_skirt : base + h); v_h = foot ? -u_skirt : h; gl_Position = u_matrix * vec4(v_pos, 1.0); }`;
-export const LIT = `uniform vec3 u_eye, u_wall, u_roof; const vec3 LIGHT = vec3(-0.4472, 0.5367, 0.7155);
+/** As if of clay (?look=13), after the iPhone's BuildingShader, a little softer, as the edges are not softened here afterwards: one calm tone for walls and one for roofs, light from all of the sky and more from the sun's side,
+ * darker where a wall meets the ground, and the two tones closer to each other far away, where houses of a few pixels would flicker. */
+const CLAY = `uniform vec3 u_eye, u_wall, u_roof; const vec3 SUN = vec3(-0.3807, 0.4568, 0.8037);
+vec3 shade(vec3 pos, float h) { vec3 d = cross(dFdx(pos), dFdy(pos)), away = u_eye - pos; float l = length(d); vec3 n = l > 1e-10 ? d / l : vec3(0.0, 0.0, 1.0);
+  if (dot(n, away) < 0.0) n = -n; bool dark = u_roof.r < 0.5; float roof = smoothstep(0.2, 0.7, n.z), light = 0.5 + 0.5 * dot(n, SUN);
+  float calm = 0.6 * smoothstep(0.5, 2.0, length(away) / 1300.0); roof = mix(roof, 0.6, calm); light = mix(light, 0.5 + 0.5 * SUN.z, calm);
+  return mix(u_wall, u_roof, roof) * (1.0 - (dark ? 0.4 : 0.21) * (1.0 - light)) * (1.0 - (dark ? 0.34 : 0.15) * (1.0 - roof) * exp(-max(h, 0.0) / 5.0)); }`;
+const look13 = lookIs13();
+export const LIT = look13 ? CLAY : `uniform vec3 u_eye, u_wall, u_roof; const vec3 LIGHT = vec3(-0.4472, 0.5367, 0.7155);
 vec3 shade(vec3 pos, float h) { vec3 d = cross(dFdx(pos), dFdy(pos)); float l = length(d); vec3 n = l > 1e-10 ? d / l : vec3(0.0, 0.0, 1.0);
   if (dot(n, u_eye - pos) < 0.0) n = -n; float lit = max(dot(n, LIGHT), 0.0);
   return (n.z > 0.5 ? u_roof * (0.88 + 0.16 * lit) : u_wall * (0.74 + 0.34 * lit)) * mix(0.84, 1.0, smoothstep(0.0, 7.0, h)); }`;
 const FS = `#version 300 es
 precision highp float;
 ${LIT}
-uniform vec3 u_ground; uniform vec2 u_middle, u_screen; uniform float u_radius, u_see, u_station; uniform sampler2D u_mask;
+uniform vec3 u_ground; uniform vec2 u_middle, u_screen; uniform vec3 u_behind; uniform float u_radius, u_see, u_station; uniform sampler2D u_mask;
 in vec3 v_pos; in float v_h; flat in float v_station; out vec4 fragColor;
 float bayer(ivec2 p) { int[16] m = int[16](0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5); return (float(m[(p.x & 3) + (p.y & 3) * 4]) + 0.5) / 16.0; }
 void main() {
@@ -300,7 +334,12 @@ void main() {
   if (texture(u_mask, gl_FragCoord.xy / u_screen).r * u_see > bayer(ivec2(gl_FragCoord.xy))) discard;
 #endif
   vec3 c = shade(v_pos, v_h) * mix(1.0, u_station, v_station);
-  fragColor = vec4(mix(c, u_ground, 0.65 * smoothstep(0.5, 1.0, length(v_pos.xy - u_middle) / u_radius)), 1.0); }`;
+  fragColor = vec4(mix(c, u_ground, 0.65 * smoothstep(0.5, 1.0, length(v_pos.xy - u_middle) / u_radius)), 1.0);
+#ifdef FAINTLY
+  // What is behind comes on top by as much as it differs from the bare ground: the way, and nothing of the wall is lost
+  float a = texture(u_mask, gl_FragCoord.xy / u_screen).r * u_see; fragColor = vec4(fragColor.rgb - a * u_behind, a);
+#endif
+}`;
 const MASK_VS = `#version 300 es
 precision highp float; uniform mat4 u_matrix; uniform vec2 u_half; uniform float u_width, u_near;
 layout(location = 0) in vec2 a_corner; layout(location = 1) in vec3 a_a; layout(location = 2) in vec3 a_b; out float v_across;
@@ -313,11 +352,18 @@ void main() { vec4 ca = u_matrix * vec4(a_a, 1.0), cb = u_matrix * vec4(a_b, 1.0
 const MASK_FS = `#version 300 es
 precision mediump float; in float v_across; out vec4 fragColor; void main() { fragColor = vec4(1.0 - smoothstep(0.6, 1.0, abs(v_across))); }`;
 export type Program = { p: WebGLProgram; u: Record<string, WebGLUniformLocation | null> };
-const UNIFORMS = ['u_matrix', 'u_base', 'u_lift', 'u_skirt', 'u_eye', 'u_wall', 'u_roof', 'u_ground', 'u_middle', 'u_radius', 'u_mask', 'u_screen', 'u_see', 'u_station'];
-export const LOOKS = {
+const UNIFORMS = ['u_matrix', 'u_base', 'u_lift', 'u_skirt', 'u_eye', 'u_wall', 'u_roof', 'u_ground', 'u_middle', 'u_radius', 'u_mask', 'u_screen', 'u_see', 'u_station', 'u_behind'];
+const grey = (hex: number): [number, number, number] => [(hex >> 16) / 255, ((hex >> 8) & 255) / 255, (hex & 255) / 255];
+const CLAY_LOOKS = {
+  light: { wall: grey(0xE5E5E5), roof: grey(0xFFFFFF), ground: grey(0xF8F8F8), station: 0.985 }, dark: { wall: grey(0x323436), roof: grey(0x4A4C4E), ground: grey(0x151515), station: 1.01 },
+};
+export const LOOKS = look13 ? CLAY_LOOKS : {
   light: { wall: [0.925, 0.918, 0.905], roof: [0.83, 0.815, 0.795], ground: [0.95, 0.945, 0.93], station: 0.84 },
   dark: { wall: [0.25, 0.275, 0.335], roof: [0.17, 0.185, 0.225], ground: [0.12, 0.13, 0.16], station: 1.5 },
 } as const;
+/** Over the photo in the new look: plaster and roofs of the tone the photos have in the middle of a village, in both themes (the iPhone takes each roof's from the photo itself). */
+export const ON_PHOTO = { wall: [0.71, 0.7, 0.67], roof: [0.63, 0.6, 0.57], ground: [0.45, 0.46, 0.41], station: 1.05 } as const;
+export const lookNow = () => (look13 && document.documentElement.dataset.mapView === 'satellite' ? ON_PHOTO : LOOKS[currentTheme()]);
 export function program(g: WebGL2RenderingContext, vs: string, fs: string, uniforms: string[]): Program {
   const p = g.createProgram()!;
   let built = false;
@@ -378,7 +424,7 @@ export const setVisible = (id: string, visible: boolean) => {
 export function ensureLayer(id: string, layerSpec: maplibregl.LayerSpecification | maplibregl.CustomLayerInterface, before: string | undefined) {
   try {
     if (!map.getSource('route')) return false;
-    !map.getLayer(id) ? map.addLayer(layerSpec, before) : before && map.getLayersOrder()[map.getLayersOrder().indexOf(before) - 1] !== id && map.moveLayer(id, before);
+    !map.getLayer(id) ? map.addLayer(layerSpec, before) : before && ((order) => order[order.indexOf(before) - 1] !== id)(orderButModels(id)) && map.moveLayer(id, before);
     return true;
   } catch { return false; }
 }
@@ -407,7 +453,7 @@ function setup(g: WebGL2RenderingContext): boolean {
   try {
     // one at a time, so releaseOwn() frees those made before a failing one
     S.prog = program(g, VS, FS, UNIFORMS);
-    S.seeProg = program(g, VS, FS.replace('\n', '\n#define SEE_THROUGH\n'), UNIFORMS);
+    S.seeProg = program(g, VS, FS.replace('\n', `\n#define ${look13 ? 'FAINTLY' : 'SEE_THROUGH'}\n`), UNIFORMS);
     S.maskProg = program(g, MASK_VS, MASK_FS, ['u_matrix', 'u_half', 'u_width', 'u_near']);
     S.corners = makeBuf(g, new Float32Array([0, -1, 0, 1, 1, -1, 1, 1]));
     return true;
@@ -447,13 +493,13 @@ function prepare(g: WebGL2RenderingContext, args: maplibregl.CustomRenderMethodI
   }
   if (refetch) setTimeout(pump);
   if (lift < 0.01) return;
-  const middle = centerLL(), r = radius(), main = args.defaultProjectionData.mainMatrix;
+  const middle = centerLL(), r = radius(), most = MAX_TRIANGLES * share(), main = args.defaultProjectionData.mainMatrix;
   for (const t of S.wanted) {
     if (!t.gpu || !t.basesFor) continue;
     placeAt(matrix, main, t.cell.center);
     const half = t.cell.size / 2 + 30, sink = 1 - ramp(boxDistance(t.cell, middle), r * 0.85, r * 1.1);
     if (sink < 0.01 || !boxOnScreen(matrix, -half, -half, t.low - SKIRT, half, half, t.high + t.top, 1, screenBox)) continue;
-    if (triangles + t.triangles > MAX_TRIANGLES) break;
+    if (triangles + t.triangles > most) break;
     triangles += t.triangles;
     (t.m ??= new Float32Array(16)).set(matrix);
     (t.box ??= new Float64Array(4)).set(screenBox);
@@ -488,7 +534,7 @@ function crossings(main: ArrayLike<number>, near: number): boolean {
 }
 function drawMask(g: WebGL2RenderingContext, args: maplibregl.CustomRenderMethodInput) {
   if (!S.maskProg || map.getPitch() <= FLAT) return;
-  if (!S.routeSegs || S.routeSegs.features !== ROUTE_FC.features)
+  if (!S.routeSegs || !routeKept(S.routeSegs))
     return arm('route', 0, () => (syncRoute(centerLL(), radius()), map.triggerRepaint()));
   if (S.route?.of !== S.routeSegs) {
     if (S.route) glDrop(g, { vao: [S.route.vao], buf: [S.route.buffer] });
@@ -515,25 +561,32 @@ function drawMask(g: WebGL2RenderingContext, args: maplibregl.CustomRenderMethod
 }
 function draw(g: WebGL2RenderingContext) {
   if (!S.prog || !S.seeProg || !S.frame.length) return;
-  const now = performance.now(), look = LOOKS[currentTheme()], middle = centerLL(), r = radius(), cam = eye();
+  const now = performance.now(), look = lookNow(), middle = centerLL(), r = radius(), cam = eye();
   glCaps(g, [g.DEPTH_TEST], [g.BLEND, g.CULL_FACE, g.STENCIL_TEST]);
   g.depthMask(true);
   let rising = false, crossed = 0;
-  for (const see of [false, true]) {
-    if (see && !(S.masked && S.mask)) break;
+  // (the houses before the way come first where it shines through them: only the ground is behind them then)
+  for (const see of look13 ? [true, false] : [false, true]) {
+    if (see && !(S.masked && S.mask)) continue;
     const p = see ? S.seeProg : S.prog, { u } = p;
     useProg(g, p, {
       u_skirt: SKIRT, u_wall: look.wall, u_roof: look.roof, u_station: look.station, u_ground: look.ground, u_radius: r,
-      ...(see ? { u_see: SEE_THROUGH, u_screen: [g.drawingBufferWidth, g.drawingBufferHeight] } : {}),
+      ...(see ? { u_see: look13 ? HIDDEN : SEE_THROUGH, u_behind: look.ground, u_screen: [g.drawingBufferWidth, g.drawingBufferHeight] } : {}),
     });
     if (see) (g.activeTexture(g.TEXTURE0), g.bindTexture(g.TEXTURE_2D, S.mask!.tex), g.uniform1i(u.u_mask, 0));
-    for (const t of S.frame) if ((S.masked && !!t.crossed) === see) {
-      if (see) crossed++;
-      if (now - t.born < RISE_MS) rising = true;
-      const [mx, my] = mercatorMetres(t.cell.center, middle);
-      setUniforms(g, u, { u_matrix: t.m!, u_lift: t.lift!, u_middle: [mx, my], u_eye: [mx + cam.east, my + cam.north, cam.up] });
-      t.gpu!.forEach((part, k) => (g.uniform4fv(u.u_base, t.parts[k].bases), g.bindVertexArray(part.vao), g.drawElements(g.TRIANGLES, part.count, g.UNSIGNED_SHORT, 0)));
+    const faintly = see && look13;
+    for (const depth of faintly ? [true, false] : [false]) {
+      // (their depth alone, then their nearest walls once each)
+      if (faintly) (g.colorMask(!depth, !depth, !depth, !depth), depth || (g.enable(g.BLEND), g.blendFuncSeparate(g.ONE, g.SRC_ALPHA, g.ZERO, g.ONE)));
+      for (const t of S.frame) if ((S.masked && !!t.crossed) === see) {
+        if (see && !depth) crossed++;
+        if (now - t.born < RISE_MS) rising = true;
+        const [mx, my] = mercatorMetres(t.cell.center, middle);
+        setUniforms(g, u, { u_matrix: t.m!, u_lift: t.lift!, u_middle: [mx, my], u_eye: [mx + cam.east, my + cam.north, cam.up] });
+        t.gpu!.forEach((part, k) => (g.uniform4fv(u.u_base, t.parts[k].bases), g.bindVertexArray(part.vao), g.drawElements(g.TRIANGLES, part.count, g.UNSIGNED_SHORT, 0)));
+      }
     }
+    if (faintly) g.disable(g.BLEND);
   }
   g.bindVertexArray(null);
   stats.crossed = crossed;
@@ -555,7 +608,7 @@ export const stats = {
     })),
     middles: t.parts.flatMap((p) => Array.from({ length: p.centers.length / 2 }, (_, b) => mercatorLngLat(t.cell.center, p.centers[b * 2], p.centers[b * 2 + 1]))),
     bases: t.parts.flatMap((p) => Array.from(partBases(p), unmarked)),
-    stations: t.parts.flatMap((p) => Array.from(partBases(p), (b) => b > STATION_MARK / 2)),
+    stations: t.parts.flatMap((p) => Array.from(partBases(p), (b) => b % GONE_MARK > STATION_MARK / 2)),
   })),
   datasets: () => S.wanted.reduce<Record<string, { cells: number; drawn: number }>>((n, t) => ((d) => (([d.cells, d.drawn] = [d.cells + 1, d.drawn + (t.gpu ? 1 : 0)]), n))(
     n[t.cell.dataset] ??= { cells: 0, drawn: 0 }), {}),
@@ -576,7 +629,9 @@ export function start() {
       S.wanted.some((t) => t.state === 'ready' && urgent(t)) && syncBases(false))],
   ] as const) map.on(ev as never, fn as never);
   SETTINGS.onChange((patch) => 'buildings3d' in patch && (on() && decoderAgain(), pick(), map.triggerRepaint()));
+  onLevel(() => (schedule(), map.triggerRepaint()));
   addEventListener('online', () => decoderAgain() && (pick(), map.triggerRepaint()));
   document.addEventListener('visibilitychange', () => !document.hidden && pick());
-  return (addLayer(), pick());
+  when3dWanted(pick);
+  return void addLayer();
 }
