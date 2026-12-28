@@ -1,16 +1,16 @@
-// The service worker (src/sw/sw.ts) after an update that moved the stations' two index scripts
+// The service worker (apps/web/src/sw/sw.ts) after an update that moved the stations' two index scripts
 // (station-index-<hash>.js, station-layout-index-<hash>.js) from the named data's cache to the app's code: the worker
 // before stored them as data (BIG_DATA), so the copy it kept for a start without a connection lacks them in the code's
 // cache. The new worker finds them there: the copy still starts offline, and keeping the same page again fills in
 // what is missing. The worker runs in a sandbox with caches and fetch of its own. Offline; exit code 1 on any failure.
 //
-//   node tools/test_sw_upgrade.mts
+//   node apps/web/tests/test_sw_upgrade.mts
 import fs from 'node:fs';
 import vm from 'node:vm';
 import * as esbuild from 'esbuild';
 import { check, finish } from './test-util.mts';
 
-const SOURCE = 'src/sw/sw.ts';
+const SOURCE = 'apps/web/src/sw/sw.ts';
 const code = esbuild.buildSync({ entryPoints: [SOURCE], bundle: true, format: 'iife', write: false, logLevel: 'silent' }).outputFiles[0].text;
 const version = /-v(\d+)`/.exec(fs.readFileSync(SOURCE, 'utf8'))![1];
 const store = (name: string) => `santiago-map-${name}-v${version}`;

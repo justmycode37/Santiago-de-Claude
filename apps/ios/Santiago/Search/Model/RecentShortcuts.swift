@@ -1,6 +1,6 @@
 import Foundation
 
-/// The latest searches as shortcuts of the app's icon (src/saved-places.ts `recentShortcuts`): the two last trips and places
+/// The latest searches as shortcuts of the app's icon (apps/web/src/saved-places.ts `recentShortcuts`): the two last trips and places
 /// that are not saved, each opened by `#go=recent&id=…`.
 nonisolated struct RecentShortcut: Identifiable, Equatable, Sendable {
     var id: String

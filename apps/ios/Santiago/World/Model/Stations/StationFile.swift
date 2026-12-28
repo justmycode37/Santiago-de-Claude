@@ -3,7 +3,7 @@ import CoreLocation
 import Foundation
 import simd
 
-/// All stations of the country in one file (`ios/scripts/world-stations`), each packed by itself. The format is in `ios/docs/world-stations.md`.
+/// All stations of the country in one file (`apps/ios/scripts/world-stations`), each packed by itself. The format is in `apps/ios/docs/world-stations.md`.
 ///
 /// Opening it reads the table only; `plan(_:)` unpacks one station, off the main thread.
 nonisolated struct StationFile: Sendable {

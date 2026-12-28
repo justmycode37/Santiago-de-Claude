@@ -1,6 +1,6 @@
 import Foundation
 
-/// A train that divides on the way (src/train-split.ts): the part that goes on to where you go.
+/// A train that divides on the way (apps/web/src/train-split.ts): the part that goes on to where you go.
 nonisolated struct TrainSplit: Sendable, Equatable {
     /// The leg (of the ride's legs) on which the train goes on as your part.
     var next: Int

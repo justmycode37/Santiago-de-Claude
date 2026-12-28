@@ -419,7 +419,7 @@ test('YOLOX input letterbox, decode/NMS, and ONNX SHA-256', () => {
   [224 / 832, 224 / 416, 256 / 832, 128 / 416].forEach((v, i) => near(boxes[0].box[i], v, 1e-3));
   assert(inp.data[0] === 50 && inp.data[n] === 100 && inp.data[2 * n] === 200 && inp.data[300 * 416 + 10] === 114 && boxes.length === 1 && boxes[0].cls === 'bus');
   for (const m of ['nano', 'tiny_int8'] as const)
-    assert(crypto.createHash('sha256').update(fs.readFileSync(path.join(ROOT, YOLOX_MODELS[m].file))).digest('hex') === YOLOX_MODELS[m].sha256, m);
+    assert(crypto.createHash('sha256').update(fs.readFileSync(path.join(ROOT, 'data', YOLOX_MODELS[m].file))).digest('hex') === YOLOX_MODELS[m].sha256, m);
 });
 
 await testAsync('YOLOX host: detects in its worker, on the page where that cannot open the model, and says when the worker is gone', async () => {
@@ -464,7 +464,7 @@ await testAsync('YOLOX host: detects in its worker, on the page where that canno
 group('Scan thumbnails & stopvision route');
 test('stop-images/thumbs: all own copies present, valid WebP, licensed, under budget', () => {
   type Photo = [string, string, number | null, number | null, string, string, string, string];
-  const DIR = path.join(ROOT, 'stop-images'), THUMBS = path.join(DIR, 'thumbs'), photos: Photo[] = [];
+  const DIR = path.join(ROOT, 'data/stop-images'), THUMBS = path.join(DIR, 'thumbs'), photos: Photo[] = [];
   for (const f of fs.readdirSync(path.join(DIR, 'p')).filter((x) => x.endsWith('.js')))
     for (const m of fs.readFileSync(path.join(DIR, 'p', f), 'utf8').matchAll(/^STOP_IMAGES_TILE\("[\d_]+",(.*)\);$/gm))
       for (const refs of Object.values((JSON.parse(m[1]) as { s?: Record<string, Photo[]> }).s || {})) photos.push(...refs);

@@ -1,8 +1,8 @@
 # Search, places and saved places (iOS)
 
 The native port of the web app's place and address search, the place card and the places you keep. The spec is
-`src/app/search*.ts`, `src/app/categories.ts`, `src/places.ts`, `src/opening-hours.ts`, `src/saved-places.ts`,
-`src/search-history.ts` and `docs/search-history.md`; the Swift files are in `Santiago/Search/`, pure logic in its `Model/`.
+`apps/web/src/app/search*.ts`, `apps/web/src/app/categories.ts`, `apps/web/src/places.ts`, `apps/web/src/opening-hours.ts`, `apps/web/src/saved-places.ts`,
+`apps/web/src/search-history.ts` and `docs/search-history.md`; the Swift files are in `Santiago/Search/`, pure logic in its `Model/`.
 
 ## How a search runs
 
@@ -91,7 +91,7 @@ Tables (kinds of place, modes, days) stay English in the model, because the sear
 `OpenText` put them into the app's language where they are shown. Sentences are made with `String(localized:)`; the kind in them comes
 from `KindWord.inSentence`, which keeps German nouns large. What the engine names in English ("Pharmacy", "Italian") is listed in
 `Model/PlaceKindWords`, from where the string catalog has it, and so is what the map calls its places (`scripts/check-strings.mjs` compares
-them with `src/map-layers.ts`); a rare kind that is not there stays in English.
+them with `apps/web/src/map-layers.ts`); a rare kind that is not there stays in English.
 A name made of the app's words ("Public toilet", "Bern, platform 7", "Zytglogge, bay B", "Dropped pin") is kept as an `OwnName` (`Core/Model`) in `AppPlace`,
 `SearchResult` and `HistoryPlace`: their `name` or `title` looks it up when it is read, so the card, the saved places and the recent searches follow
 the language. Kept with it is the English, for ids and comparisons: a saved place is never taken for another one because both are called the same in
@@ -109,7 +109,7 @@ when the place has its own that can be read (`PlaceNotes.withoutHours`).
 The search's pauses and time limits go through `Within.sleep`. The tests stop it (`StoppedClock` in `SearchFakes.swift`) and let a pause
 end when they need it, so nothing depends on how fast the machine is; `eventually` waits for a state.
 
-`scripts/test-logic.sh` runs them on the Mac, without a network. They have the web's own cases (`tools/test_places*.mts`,
+`scripts/test-logic.sh` runs them on the Mac, without a network. They have the web's own cases (`apps/web/tests/test_places*.mts`,
 `test_search_rank.mts`, `test_search_history.mts`, `test_saved_places.mts`, the line cases of `test_live_transit.mts`).
 `SearchReplayTests` compares the rows with the web's for 43 queries of `tools/search-eval`, with the services' recorded answers;
 `SEARCH_REPLAY=<file>` runs another recording.

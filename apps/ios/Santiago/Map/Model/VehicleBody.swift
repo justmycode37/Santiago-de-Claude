@@ -1,7 +1,7 @@
 import CoreLocation
 import Foundation
 
-/// Where a vehicle's whole length lies (src/live.ts `bodyAt`): along its way, its rear end still on the way it came, its
+/// Where a vehicle's whole length lies (apps/web/src/live.ts `bodyAt`): along its way, its rear end still on the way it came, its
 /// front already on the way it goes on.
 nonisolated final class VehicleBodies {
     let paths: HopPaths

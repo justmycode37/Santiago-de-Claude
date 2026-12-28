@@ -2,7 +2,7 @@ import Foundation
 import SwiftProtobuf
 
 /// A simulated time (`AppClock`, Settings › Testing tools) goes with every question that depends on the time, as the web's
-/// src/engine.ts sends it: the engine then answers for that moment. At the real time it goes by its own clock.
+/// apps/web/src/engine.ts sends it: the engine then answers for that moment. At the real time it goes by its own clock.
 nonisolated enum EngineTime {
     /// `message` with the simulated time `t` (unix s) where it asks for no time of its own; as it is when `t` is nil.
     static func at<M: SwiftProtobuf.Message>(_ t: UInt32?, _ message: M) -> M {

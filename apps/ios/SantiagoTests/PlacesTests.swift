@@ -64,7 +64,7 @@ final class PlacesTests: XCTestCase {
         XCTAssertNil(try PlaceParsing.places(tile: "3-49-371", data: Data(tile.utf8), index: index))
     }
 
-    /// Every damage of tools/test_infra.mts: nothing of a file whose columns do not fit is used, and none stops the app.
+    /// Every damage of apps/web/tests/test_infra.mts: nothing of a file whose columns do not fit is used, and none stops the app.
     func testATileWhoseColumnsDoNotFitIsRefused() throws {
         func rows(_ json: String) -> [PlaceRow]? { (try? JSONDecoder().decode(PlaceTileFile.self, from: Data(json.utf8)))?.rows() }
         func file(x: String = "[7440000,10,10]", y: String = "[46950000,10,10]", c: String = "[3,2,0,1]", n: String = #"["A",0,0]"#,

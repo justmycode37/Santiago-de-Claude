@@ -71,7 +71,7 @@ private val PulseEaseOut = CubicBezierEasing(0f, 0f, 0.58f, 1f)
 /** Secondary instructional ink (`--ob-dim` in `onboarding.css`: darker than `--bar-secondary` in light mode). */
 internal fun SantiagoColors.obDim(): Color = if (isDark) Color(0xFFAEAEB2) else Color(0xFF636366)
 
-/** Exact SVG path strings from `src/onboarding.ts` and `onboarding.css`. */
+/** Exact SVG path strings from `apps/web/src/onboarding.ts` and `onboarding.css`. */
 internal object IntroVectorPaths {
     const val ArtBlock = "M0 0h118l-14 52H0zM150 0h190v38H140zM0 118h62l-20 72H0zM214 142h126v48H200z"
     const val ArtCase = "M62 150C84 112 118 108 150 118s62 4 84-22 26-40 46-48"
@@ -113,7 +113,7 @@ private fun popScale(progress: Float, threshold: Float, span: Float = 0.18f): Fl
     return SantiagoMotion.BounceEasing.transform(raw).coerceAtLeast(0f)
 }
 
-/** The welcome page's drawing (`src/onboarding.ts`, ART; `onboarding.css`, `.ob-art`), with smooth spring route draw-in. */
+/** The welcome page's drawing (`apps/web/src/onboarding.ts`, ART; `onboarding.css`, `.ob-art`), with smooth spring route draw-in. */
 @Composable
 internal fun WelcomeArt(modifier: Modifier = Modifier) {
     val colors = santiagoColors
@@ -329,7 +329,7 @@ internal fun IntroSpeedCheck(selected: Boolean, reduced: Boolean, modifier: Modi
 }
 
 /**
- * Web `.set-ic` tile (`32x32dp`, `border-radius: 9px`) rendering the exact 24×24 SVG icon of [Need] (`src/onboarding.ts:34-44`).
+ * Web `.set-ic` tile (`32x32dp`, `border-radius: 9px`) rendering the exact 24×24 SVG icon of [Need] (`apps/web/src/onboarding.ts:34-44`).
  */
 @Composable
 internal fun IntroNeedTile(need: Need, modifier: Modifier = Modifier) {
@@ -364,7 +364,7 @@ internal fun IntroNeedTile(need: Need, modifier: Modifier = Modifier) {
 }
 
 /**
- * Exact 24×24 SVG glyphs of the demo (`ICON_WALK`, `ICON_TRAM`, `ICON_WAIT`, `ICON_OFF`, `ICON_FAST` in `src/onboarding.ts`).
+ * Exact 24×24 SVG glyphs of the demo (`ICON_WALK`, `ICON_TRAM`, `ICON_WAIT`, `ICON_OFF`, `ICON_FAST` in `apps/web/src/onboarding.ts`).
  */
 @Composable
 internal fun DemoGlyph(kind: DemoGlyphKind, tint: Color, modifier: Modifier = Modifier) {

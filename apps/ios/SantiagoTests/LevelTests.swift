@@ -10,9 +10,9 @@ import Testing
 /// The levels of a station on the map: which there are, what is left out for them, what they weigh (docs/world-levels.md).
 @Suite(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) struct LevelTests {
     nonisolated static func model(_ key: String) throws -> (Station3D.Model, Station3D.Solid) {
-        (try StationScriptPayload.decode(Station3D.Model.self, from: RepoFiles.data("stations3d/\(key).js")), try StationScriptPayload.decode(Station3D.Solid.self, from: RepoFiles.data("stations3d/\(key).solid.js")))
+        (try StationScriptPayload.decode(Station3D.Model.self, from: RepoFiles.data("data/stations3d/\(key).js")), try StationScriptPayload.decode(Station3D.Solid.self, from: RepoFiles.data("data/stations3d/\(key).solid.js")))
     }
-    nonisolated static let resources = RepoFiles.root.appending(path: "ios/Santiago/Resources")
+    nonisolated static let resources = RepoFiles.root.appending(path: "apps/ios/Santiago/Resources")
     nonisolated static var stations: StationFile? { (try? Data(contentsOf: resources.appending(path: "Stations/stations.bin"))).flatMap { try? StationFile($0) } }
 
     /// `LEVEL_LOOK`: a file with "name light|dark|photo latitude,longitude,zoom,pitch,bearing station level[>level@share]", one a line: the real places as the app draws them, into the folder `LEVEL_SHOTS`.

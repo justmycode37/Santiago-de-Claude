@@ -6,7 +6,7 @@ import kotlin.math.ceil
 import kotlin.math.floor
 
 /**
- * "Ski down" / "Ride down" and "Ski there" / "Ride there" (src/extensions/ski/index.ts, mtb/index.ts, ski/route.ts): on a
+ * "Ski down" / "Ride down" and "Ski there" / "Ride there" (apps/web/src/extensions/ski/index.ts, mtb/index.ts, ski/route.ts): on a
  * mountain, the journeys to a place outside the area begin with the lifts down; skiing (riding) down to where they leave the
  * lifts, and on by public transport from there, is often quicker. To a place on the slopes, the journeys may end with a long
  * walk from a lift: the journeys to a lift's top and skiing (riding) on from there may arrive first.
@@ -201,7 +201,7 @@ object SportsTrips {
 
 /**
  * What a [SportsTripRequest] asks the sheet for: a journey's way ([JOURNEY]: both ends given), or a place of an ordinary place
- * card or a long press (src/extensions/ski/index.ts, mtb/index.ts: "Ski route", "Ski here" / "Ride here" and the start-here
+ * card or a long press (apps/web/src/extensions/ski/index.ts, mtb/index.ts: "Ski route", "Ski here" / "Ride here" and the start-here
  * buttons): the route [TO_PLACE] it (from you, when you are in the area, else the start is picked next), or [FROM_PLACE] it
  * (the end is picked next).
  */

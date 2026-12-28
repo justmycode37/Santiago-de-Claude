@@ -1,8 +1,8 @@
-// Test that place/stop names never go to Google Translate (src/translate.ts) from the journey sheet:
+// Test that place/stop names never go to Google Translate (apps/web/src/translate.ts) from the journey sheet:
 // chain, walk cards, timeline, live GPS line, walking directions, announce(), onboard picks, shared summary,
 // shared-stop ladders, other ways, Follow button, and stay-on-board rows.
 // Also exports installSheetMocks() for test_addon_names.mts.
-//   node --experimental-test-module-mocks tools/test_translate_names.mts
+//   node --experimental-test-module-mocks apps/web/tests/test_translate_names.mts
 import { create, type MessageInitShape } from '@bufbuild/protobuf';
 import { LiveState, Mode, QuayNoun, QuayPrecision, WalkKind, WalkStepKind, coord, pathOf, type Leg, type Quay, type WalkPointSchema } from '../src/kante-api.ts';
 import { LegSchema, PlanResponseSchema, QuaySchema, RideLegSchema, TripSchema, WalkSchema } from '../src/gen/kante/v1/engine_pb.js';

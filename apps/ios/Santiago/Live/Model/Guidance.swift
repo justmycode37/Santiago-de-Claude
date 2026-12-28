@@ -1,7 +1,7 @@
 import CoreLocation
 import Foundation
 
-// What the traveller has to do now and next (src/app/live-line.ts `liveParts`): "Walk to Platform 7 · 120 m · S1 in 4 min",
+// What the traveller has to do now and next (apps/web/src/app/live-line.ts `liveParts`): "Walk to Platform 7 · 120 m · S1 in 4 min",
 // "Get off at Bern · Next stop", "Missed S1? It left at 12:04". The tracking screen, the Live Activity and the notifications
 // all say this; no view decides what is said.
 
@@ -128,7 +128,7 @@ nonisolated extension TripFollower {
     /// The boarding points of a stop, for which end of the bus to leave by.
     typealias Edges = (_ stop: Kante_V1_StopCall) -> [PlatformEdge]
 
-    /// A stop's name without the town where the ride stays in it: "Bern, Zytglogge" → "Zytglogge" (`rideStopLabel` of src/geo.ts).
+    /// A stop's name without the town where the ride stays in it: "Bern, Zytglogge" → "Zytglogge" (`rideStopLabel` of apps/web/src/geo.ts).
     static func stopLabel(_ name: String, from: String, to: String) -> String {
         guard let r = from.range(of: ", "), r.lowerBound > from.startIndex else { return name }
         let town = String(from[..<r.upperBound])
@@ -286,7 +286,7 @@ nonisolated extension TripFollower {
         return g
     }
 
-    /// The walk whose first steps they take, if it may be said that it goes uphill (`walkingGrade` of src/app/tracking.ts). - Parameter g: what is said now: no other hint is
+    /// The walk whose first steps they take, if it may be said that it goes uphill (`walkingGrade` of apps/web/src/app/tracking.ts). - Parameter g: what is said now: no other hint is
     func hillWalk(_ g: Guidance?, now: Double) -> (step: Int, way: WalkParts)? {
         guard let g, g.kind == .gps, g.action == .walk, g.cue == nil, g.place?.isEmpty == false, let t = activeTrack(now: now), !t.snap.guess, t.kmIn < 0.012 else { return nil }
         let st = trip.steps[t.i]
@@ -295,7 +295,7 @@ nonisolated extension TripFollower {
     }
 
     /// The stop to get off at is as near as `soonS` by position: on a vehicle before the planned one, or ahead of its times, it comes sooner than they
-    /// say. By the share of the way from the stop before that is left, of the time it takes (`isClose` in src/app/live-line.ts).
+    /// say. By the share of the way from the stop before that is left, of the time it takes (`isClose` in apps/web/src/app/live-line.ts).
     private func isClose(_ i: Int, km: Double) -> Bool {
         let r = trip.rides[trip.steps[i].ride!], kms = layout.steps[i].stops, end = r.stops.count - 1
         guard kms.count == r.stops.count, let last = r.stops.indices.last(where: { $0 < end && !r.stops[$0].skipped }),

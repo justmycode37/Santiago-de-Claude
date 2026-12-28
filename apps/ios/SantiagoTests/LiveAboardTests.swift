@@ -3,7 +3,7 @@ import CoreLocation
 import XCTest
 @testable import Santiago
 
-/// Which vehicle they are on, to plan on from it (group 28 of tools/test_via_plan.mts).
+/// Which vehicle they are on, to plan on from it (group 28 of apps/web/tests/test_via_plan.mts).
 final class LiveAboardTests: XCTestCase {
     private typealias T = Town
     private let t0 = Town.noon

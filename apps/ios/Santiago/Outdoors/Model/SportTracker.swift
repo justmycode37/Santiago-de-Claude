@@ -15,7 +15,7 @@ nonisolated struct SportStretch: Hashable, Sendable {
 }
 
 /// Measures your speed from the phone's fixes: which run or trail each is on, and how far along it you came since the last one
-/// (src/extensions/sport-core.ts `stepTracker`, and `trackFix` of both add-ons). Nothing but the sums is kept.
+/// (apps/web/src/extensions/sport-core.ts `stepTracker`, and `trackFix` of both add-ons). Nothing but the sums is kept.
 nonisolated struct SportTracker: Sendable {
     /// Fixes less accurate than this are left out (m).
     static let maxAccuracy = 25.0

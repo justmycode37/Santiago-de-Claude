@@ -12,7 +12,7 @@ nonisolated struct SkiPrefs: Hashable, Sendable {
     var skisDown = false
 }
 
-/// The quickest way on skis through one area, down its runs and up its lifts (src/extensions/ski/route.ts).
+/// The quickest way on skis through one area, down its runs and up its lifts (apps/web/src/extensions/ski/route.ts).
 nonisolated enum SkiRouter {
     /// The usual wait at a lift (s).
     static let usualWait = 120.0

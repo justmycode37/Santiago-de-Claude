@@ -1,7 +1,7 @@
 package app.omniroute.santiago.i18n
 
 /**
- * Pure text rules ported from `src/translate.ts`: number masking/unmasking, unit/code preservation,
+ * Pure text rules ported from `apps/web/src/translate.ts`: number masking/unmasking, unit/code preservation,
  * HTML entity decoding, Swiss transport terminology fixes, and static-allowlist lookup.
  */
 object TranslateRules {
@@ -18,7 +18,7 @@ object TranslateRules {
     private val EMAIL_RE = Regex("\\b[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}\\b")
     private val COORD_PAIR_RE = Regex("[-+]?\\d{1,2}\\.\\d{3,}\\s*[,;/\\s]\\s*[-+]?\\d{1,3}\\.\\d{3,}")
 
-    // Swiss public-transport terminology adjustments (`src/translate.ts` `FIXES`).
+    // Swiss public-transport terminology adjustments (`apps/web/src/translate.ts` `FIXES`).
     private val FIXES: Map<String, List<Pair<Regex, String>>> = mapOf(
         "de" to listOf(
             Regex("ß") to "ss",
@@ -58,13 +58,13 @@ object TranslateRules {
         return SplitText(src.substring(0, start), src.substring(start, end), src.substring(end))
     }
 
-    /** Matches `worth(s)` in `src/translate.ts`: non-empty, bounded length, and contains at least one letter. */
+    /** Matches `worth(s)` in `apps/web/src/translate.ts`: non-empty, bounded length, and contains at least one letter. */
     fun isWorthTranslating(text: String): Boolean =
         text.length in 1 until 4500 && LETTER_RE.containsMatchIn(text)
 
     fun hasPlaceholders(text: String): Boolean = PLACEHOLDER_RE.containsMatchIn(text)
 
-    /** Replaces standalone numbers with `{1}`, `{2}`, ... (`src/translate.ts` `NUM`). */
+    /** Replaces standalone numbers with `{1}`, `{2}`, ... (`apps/web/src/translate.ts` `NUM`). */
     fun maskNumbers(core: String): MaskedText {
         val nums = ArrayList<String>(2)
         val masked = NUM_RE.replace(core) { match ->
@@ -75,7 +75,7 @@ object TranslateRules {
     }
 
     /**
-     * Restores `{1}`, `{2}`, ... with [numbers] when every placeholder is preserved once (`src/translate.ts` `unmask`).
+     * Restores `{1}`, `{2}`, ... with [numbers] when every placeholder is preserved once (`apps/web/src/translate.ts` `unmask`).
      * Returns `null` if any placeholder was lost or duplicated.
      */
     fun unmaskNumbers(translated: String, numbers: List<String>): String? {
@@ -93,7 +93,7 @@ object TranslateRules {
 
     /**
      * True when [masked] consists only of numbers and invariant units (`"620 m"`, `"1 h 04 min"`, `"CHF 16"`)
-     * or short uppercase codes (`"A"`, `"IC {1}"`, `"S26"`, `"WC"`) (`src/translate.ts` `unitsOnly`).
+     * or short uppercase codes (`"A"`, `"IC {1}"`, `"S26"`, `"WC"`) (`apps/web/src/translate.ts` `unitsOnly`).
      */
     fun isUnitsOrCodeOnly(masked: String): Boolean {
         val withoutTokensAndUnits = masked.replace(PLACEHOLDER_RE, "").replace(UNITS_RE, "")

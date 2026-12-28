@@ -2,7 +2,7 @@
 import XCTest
 @testable import Santiago
 
-/// "search-history, saved-places, saved-journeys & recent-shortcuts" of tools/test_places_storage.mts, on the Swift port.
+/// "search-history, saved-places, saved-journeys & recent-shortcuts" of apps/web/tests/test_places_storage.mts, on the Swift port.
 @MainActor
 final class SearchHistoryTests: XCTestCase {
     let min = 60e3, day = 24 * 3600e3

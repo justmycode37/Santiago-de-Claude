@@ -1,11 +1,11 @@
-// The web app's AR scenarios (tools/test_ar.mts) as a recording for the Swift tracker's test: everything each scenario tells the
-// tracker (src/artrack.ts) and what it answers. Writes SantiagoTests/Fixtures/ar-replays.json.
-//   npm ci && node ios/scripts/ar-replay-fixture.mjs
+// The web app's AR scenarios (apps/web/tests/test_ar.mts) as a recording for the Swift tracker's test: everything each scenario tells the
+// tracker (apps/web/src/artrack.ts) and what it answers. Writes SantiagoTests/Fixtures/ar-replays.json.
+//   npm ci && node apps/ios/scripts/ar-replay-fixture.mjs
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..'), tmp = path.join(root, 'tools', `_ar-replays-${process.pid}.mts`);
-const { createArSession } = await import(pathToFileURL(path.join(root, 'src/artrack.ts')).href);
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..'), tmp = path.join(root, 'apps/web/tests', `_ar-replays-${process.pid}.mts`);
+const { createArSession } = await import(pathToFileURL(path.join(root, 'apps/web/src/artrack.ts')).href);
 const runs = [], round = (v) => JSON.parse(JSON.stringify(v, (_, x) => (typeof x === 'number' && !Number.isInteger(x) ? +x.toFixed(6) : x)));
 globalThis.recordArSession = (ride) => {
   const s = createArSession(ride), steps = [];
@@ -21,14 +21,14 @@ globalThis.recordArSession = (ride) => {
     readTarget: (at) => { const t = s.readTarget(at); steps.push(round({ op: 'target', at, target: t === 'road' ? null : t, ...answers(at) })); return t; },
   }[k] ?? o[k]) });
 };
-const src = fs.readFileSync(path.join(root, 'tools/test_ar.mts'), 'utf8'), end = src.indexOf("test('readTarget");
-if (end < 0) throw new Error('tools/test_ar.mts has changed: where do its scenarios end?');
+const src = fs.readFileSync(path.join(root, 'apps/web/tests/test_ar.mts'), 'utf8'), end = src.indexOf("test('readTarget");
+if (end < 0) throw new Error('apps/web/tests/test_ar.mts has changed: where do its scenarios end?');
 fs.writeFileSync(tmp, src.slice(0, end).replace(/import \{ createArSession, /, 'const createArSession = globalThis.recordArSession;\nimport { ')
   + `\n{ const ses = createArSession(RIDE), dets = [LEFT, RIGHT, B(0.4, 0.1)].map((box) => ({ box, score: 0.9 }));
   ses.board({ at: 0, entries: BASE, complete: true });
   for (let i = 0; i < 40; i++) { const at = +(i * 0.3).toFixed(2); ses.detections(dets, at); if (i % 3 === 1) ses.words(displayOn(i % 2 ? LEFT : RIGHT, ...(i % 2 ? RUTI : WAB)), at, at); ses.readTarget(at); } }\n`);
 try { await import(pathToFileURL(tmp).href); } finally { fs.rmSync(tmp); }
-const out = path.join(root, 'ios/SantiagoTests/Fixtures/ar-replays.json');
+const out = path.join(root, 'apps/ios/SantiagoTests/Fixtures/ar-replays.json');
 fs.mkdirSync(path.dirname(out), { recursive: true });
 fs.writeFileSync(out, '[\n' + runs.map((r) => JSON.stringify(r)).join(',\n') + '\n]\n');
 console.log(`${runs.length} scenarios, ${runs.reduce((n, r) => n + r.steps.length, 0)} steps, ${fs.statSync(out).size} bytes`);

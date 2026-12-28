@@ -6,7 +6,7 @@ import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 
 // OpenStreetMap's opening_hours, the common part of it: whether a place is open now, and until when. A port of
-// src/opening-hours.ts (the same rules, the same answers): '24/7'; rules separated by ';' (a later rule replaces an
+// apps/web/src/opening-hours.ts (the same rules, the same answers): '24/7'; rules separated by ';' (a later rule replaces an
 // earlier one for its days) or by ',' before a day (it adds); days, PH, 'PH -1 day'; times past midnight; off/closed.
 // Anything else (school holidays, months, sunrise, open ends) is not read: null, and the sheet shows the hours as
 // mapped without saying open or closed. Public holidays are those of every canton; on a day that is one in some

@@ -25,7 +25,7 @@ nonisolated struct FareEntry: Equatable, Sendable {
     mutating func type(_ new: Double?, half: Bool) { if new != self[half].amount { self[half] = Price(amount: new, isTyped: true) } }
 }
 
-/// The standard second-class fare of a journey, from transport.opendata.ch (`quoteTicket` of src/app/journey-actions.ts):
+/// The standard second-class fare of a journey, from transport.opendata.ch (`quoteTicket` of apps/web/src/app/journey-actions.ts):
 /// its timetable is asked for the same trains, and only one connection that is exactly these is priced.
 nonisolated struct FareQuote: Hashable, Sendable {
     var full: Double?

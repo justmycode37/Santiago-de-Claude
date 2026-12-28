@@ -1,12 +1,12 @@
 // Audit: which static English UI strings in the native Kotlin app have no German / French / Italian text?
 //
-//   node android/tools/audit-native-i18n.mjs            report, grouped by screen (common screens first)
-//   node android/tools/audit-native-i18n.mjs --strict   exit 1 if any literal has no entry, or a native row is malformed,
+//   node apps/android/tools/audit-native-i18n.mjs            report, grouped by screen (common screens first)
+//   node apps/android/tools/audit-native-i18n.mjs --strict   exit 1 if any literal has no entry, or a native row is malformed,
 //                                                       loses a placeholder or differs from the web dictionary
-//   node android/tools/audit-native-i18n.mjs --json     machine-readable output
+//   node apps/android/tools/audit-native-i18n.mjs --json     machine-readable output
 //
 // Sources of translations, in the order the app applies them (first match wins in the app; here: covered if any has it):
-//   1. src/i18n/{de,fr,it}.json                         web dictionaries (the APK ships these and they take precedence)
+//   1. shared/i18n/{de,fr,it}.json                         web dictionaries (the APK ships these and they take precedence)
 //   2. i18n/TranslationAssets.kt SUPPLEMENTARY_OFFLINE_WORDS hand-written supplement
 //   3. i18n/NativeStrings*.kt                            `English || de || fr || it` lines (this audit also checks them)
 // Literals come from the same extractor that builds assets/translation-keys.json, so the audit and the allowlist agree.
@@ -16,8 +16,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { extractKotlinLiteralsFromSources } from './translation-keys.mjs';
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const kotlinRoot = path.join(root, 'android/app/src/main/kotlin');
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
+const kotlinRoot = path.join(root, 'apps/android/app/src/main/kotlin');
 const i18nDir = path.join(kotlinRoot, 'app/omniroute/santiago/i18n');
 const LANGS = ['de', 'fr', 'it'];
 const args = new Set(process.argv.slice(2));
@@ -43,7 +43,7 @@ const placeholders = text => (text.match(/\{\d+\}/g) || []).sort().join('');
 // 1. Web dictionaries.
 const dictionaries = Object.fromEntries(LANGS.map(lang => [lang, new Map()]));
 for (const lang of LANGS) {
-  const file = path.join(root, 'src/i18n', lang + '.json');
+  const file = path.join(root, 'shared/i18n', lang + '.json');
   if (!fs.existsSync(file)) continue;
   for (const [key, value] of Object.entries(JSON.parse(fs.readFileSync(file, 'utf8')))) dictionaries[lang].set(key, String(value));
 }

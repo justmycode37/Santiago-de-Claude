@@ -2,7 +2,7 @@
 import XCTest
 @testable import Santiago
 
-/// The trip's ends as the search sets them, and what is remembered of it (`choose`, `chooseTrip`, `startHere` of src/app/trip-ends.ts).
+/// The trip's ends as the search sets them, and what is remembered of it (`choose`, `chooseTrip`, `startHere` of apps/web/src/app/trip-ends.ts).
 final class TripEndsTests: XCTestCase {
     private final class Trip: TripHost {
         var from: AppPlace?, to: AppPlace?, resets = 0, isTripOpen = true

@@ -5,7 +5,7 @@ import SwiftUI
 import Translation
 
 /// One event's page: its picture, when and where, what it costs and who it is for, a journey there, the calendar, a share, and
-/// the other events at the same pin (src/extensions/events/index.ts `renderEventPage`).
+/// the other events at the same pin (apps/web/src/extensions/events/index.ts `renderEventPage`).
 struct EventDetailScreen: View {
     let eventID: String
     @Environment(AppModel.self) private var app

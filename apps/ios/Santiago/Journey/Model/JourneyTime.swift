@@ -1,7 +1,7 @@
 import Foundation
 import Synchronization
 
-// Times and days are Swiss (src/swiss-time.ts), whatever zone the phone is set to.
+// Times and days are Swiss (apps/web/src/swiss-time.ts), whatever zone the phone is set to.
 
 nonisolated extension SwissTime {
     static var calendar: Calendar {

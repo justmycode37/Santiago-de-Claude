@@ -1,7 +1,7 @@
 import Foundation
 
 /// What stands on a card without a photo: a colour of the kind of place, dark enough for white words (`PhotoShade`), and its symbol, large and quiet. The web has the same colours
-/// (src/explore/symbols.ts).
+/// (apps/web/src/explore/symbols.ts).
 nonisolated struct PlainLook: Equatable, Sendable {
     var kind: String
 

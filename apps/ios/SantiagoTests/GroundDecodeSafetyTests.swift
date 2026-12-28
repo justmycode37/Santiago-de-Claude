@@ -12,7 +12,7 @@ import Testing
     /// MapLibre has WebKit read each credit of a style's sources on the main thread, for pictures that show none: the app stood still for it.
     @Test func noSourceOfAStyleCarriesACredit() throws {
         for name in ["ground-light", "ground-dark", "ground-kept", "ground-satellite"] {
-            let data = try Data(contentsOf: RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map/\(name).json"))
+            let data = try Data(contentsOf: RepoFiles.root.appending(path: "apps/ios/Santiago/Resources/Data/Map/\(name).json"))
             let sources = try #require((JSONSerialization.jsonObject(with: data) as? [String: Any])?["sources"] as? [String: [String: Any]])
             #expect(!sources.isEmpty)
             for (id, s) in sources { #expect(s["attribution"] == nil, "\(name) \(id)") }
@@ -56,7 +56,7 @@ import Testing
     }
 
     private static func realStyle(_ dark: Bool) throws -> GroundStyle {
-        let data = try RepoFiles.data("ios/Santiago/Resources/Data/Map/\(dark ? "ground-dark" : "ground-light").json")
+        let data = try RepoFiles.data("apps/ios/Santiago/Resources/Data/Map/\(dark ? "ground-dark" : "ground-light").json")
         return try GroundStyle(data).world(dark: dark)
     }
 
@@ -258,7 +258,7 @@ import Testing
 
     /// Lines and areas that go far beyond their tile, near by, where the decks of bridges are looked up under each of them: drawn, and nothing is found out there.
     @Test func farOffCoordinatesAreLookedUpSafely() async throws {
-        let decks = BridgeIndex(try #require(BridgeFile(try RepoFiles.data("ios/Santiago/Resources/Data/Map/bridges.bin"))))
+        let decks = BridgeIndex(try #require(BridgeFile(try RepoFiles.data("apps/ios/Santiago/Resources/Data/Map/bridges.bin"))))
         // (one a bridge itself, one a road that may lie under a deck, one a bridge's area; all from a point on the page)
         let start = varint((1 << 3) | 1) + zig(2000) + zig(2000)
         let line = start + varint((1 << 3) | 2) + zig(120_000_000) + zig(0)
@@ -367,7 +367,7 @@ import Testing
         }
 
         // 4. Real swisstopo tile fixture: cuts + seeded byte flips
-        let real = try RepoFiles.data("tools/fixtures/swisstopo-vt-14-8551-5789.pbf")
+        let real = try RepoFiles.data("shared/fixtures/swisstopo-vt-14-8551-5789.pbf")
         #expect(real.count > 128)
         let step = max(1, real.count / 64)
         for len in stride(from: 0, to: real.count, by: step) {
@@ -389,7 +389,7 @@ import Testing
     /// Verifies `VectorTile.only` produces the exact unmodified `native-ios-dev` byte stream on a fixed layer list,
     /// that bridge decks visibly alter the near page in both light and dark modes, and that shared-actor reuse is deterministic.
     @Test func vectorTileOnlyHashAndDeckIsolation() async throws {
-        let raw = try RepoFiles.data("tools/fixtures/swisstopo-vt-14-8551-5789.pbf")
+        let raw = try RepoFiles.data("shared/fixtures/swisstopo-vt-14-8551-5789.pbf")
         let fixedLayers: Set<String> = [
             "aeroway", "boundary", "building", "building_ln", "construct", "contour_line",
             "hachure", "landcover", "landuse", "park", "scree", "transportation", "water", "waterway",
@@ -401,7 +401,7 @@ import Testing
 
         let lightStyle = try Self.realStyle(false)
         let darkStyle = try Self.realStyle(true)
-        let bridgeData = try RepoFiles.data("ios/Santiago/Resources/Data/Map/bridges.bin")
+        let bridgeData = try RepoFiles.data("apps/ios/Santiago/Resources/Data/Map/bridges.bin")
         let decks = BridgeIndex(try #require(BridgeFile(bridgeData)))
         let decoded = try VectorSource(name: "base").decode(raw, TileKey(14, 8551, 5789))
         let blob = try #require(decoded)
@@ -437,7 +437,7 @@ import Testing
     /// against direct `GroundStyle.Rule.value` on every layer and feature of the real swisstopo fixture across light/dark,
     /// multiple zooms, and `isOpen = false / true`, naming the exact rule if anything differs.
     @Test func memoizedRulesMatchReferenceInterpreter() throws {
-        let raw = try RepoFiles.data("tools/fixtures/swisstopo-vt-14-8551-5789.pbf")
+        let raw = try RepoFiles.data("shared/fixtures/swisstopo-vt-14-8551-5789.pbf")
         let tile = try VectorTile(raw)
         let styles = [(false, try Self.realStyle(false)), (true, try Self.realStyle(true))]
         let zooms = [12.0, 13.5, 14.0 - GroundDrawing.below, 15.0 - GroundDrawing.below, 16.0 - GroundDrawing.below, 17.0 - GroundDrawing.below, 18.0 - GroundDrawing.below]

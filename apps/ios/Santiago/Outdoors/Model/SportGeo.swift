@@ -1,7 +1,7 @@
 import CoreLocation
 import Foundation
 
-// Plane geometry over a ski or bike area (src/extensions/sport-core.ts): distances, the nearest point of a line, boxes and
+// Plane geometry over a ski or bike area (apps/web/src/extensions/sport-core.ts): distances, the nearest point of a line, boxes and
 // a grid to find the points near one. The numbers are the web app's: a degree of latitude is 111 195 m.
 
 /// A position in an area's files. (Not a `CLLocationCoordinate2D`: the routers look points up by their exact value.)

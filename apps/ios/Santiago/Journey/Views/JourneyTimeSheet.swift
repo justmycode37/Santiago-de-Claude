@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// "Depart at" or "Arrive by" a date and a time (src/app/time-picker.ts). Both are Swiss, as the timetable is, whatever zone the
+/// "Depart at" or "Arrive by" a date and a time (apps/web/src/app/time-picker.ts). Both are Swiss, as the timetable is, whatever zone the
 /// phone is in, and within the days the timetable has.
 struct JourneyTimeSheet: View {
     let query: JourneyTimeQuery

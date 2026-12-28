@@ -1,4 +1,4 @@
-"""Tests for ist_daten_hops.py's reading of damaged Due archives. Run: python3 -I livemap/measure/test_due_compare.py"""
+"""Tests for ist_daten_hops.py's reading of damaged Due archives. Run: python3 -I engine/tools/measure/test_due_compare.py"""
 import atexit, gzip, itertools, json, random, sys, tempfile, zlib
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))

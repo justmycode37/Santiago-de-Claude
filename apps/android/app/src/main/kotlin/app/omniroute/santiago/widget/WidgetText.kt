@@ -25,7 +25,7 @@ object WidgetText {
         val tag = stored?.trim()?.trim('"', '\'')?.replace('_', '-')?.lowercase(Locale.ROOT).orEmpty()
         if (tag.length !in 2..16) return "en"
         return when (tag.substringBefore('-')) {
-            "de", "gsw", "wae" -> "de" // (Swiss German tags: the page's own fallback, src/translate.ts)
+            "de", "gsw", "wae" -> "de" // (Swiss German tags: the page's own fallback, apps/web/src/translate.ts)
             "fr" -> "fr"
             "it" -> "it"
             else -> "en"

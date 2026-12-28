@@ -1,6 +1,6 @@
 // The journeys you saved, as cards of the page Now (docs/look-13.md): which are shown and where, what one says, when its live times are asked for, and what
 // "Remove" and "Undo" do. The cases are those of the iPhone app's SavedCardTests.
-//   node tools/test_look_now_saved.mts
+//   node apps/web/tests/test_look_now_saved.mts
 import fs from 'node:fs';
 import path from 'node:path';
 import { SAVED_JOURNEYS, type SavedJourney } from '../src/saved-places.ts';
@@ -130,7 +130,7 @@ test('its words are in all three languages', () => {
   const words = ['Leaves in', 'Leaves at', 'Leave in', 'Leave at', 'Left at', 'Arrived', 'Leaves', 'Set off', 'Saved journeys', 'Show all', 'Show fewer', 'is cancelled', 'no longer stops at', 'Not enough time to change at',
     'Could not change your saved journeys on this device.'];
   for (const l of ['de', 'fr', 'it']) {
-    const all = JSON.parse(fs.readFileSync(path.join(ROOT, `src/i18n/${l}.json`), 'utf8')) as Record<string, string>;
+    const all = JSON.parse(fs.readFileSync(path.join(ROOT, `shared/i18n/${l}.json`), 'utf8')) as Record<string, string>;
     assert(words.every((w) => all[w]), `${l}: ${words.filter((w) => !all[w]).join(', ')}`);
   }
 });

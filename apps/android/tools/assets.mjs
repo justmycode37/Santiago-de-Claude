@@ -4,15 +4,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { LINE_COLOR_DATA } from '../../src/line-color-data.ts';
+import { LINE_COLOR_DATA } from '../../web/src/line-color-data.ts';
 import { bundleCommunity } from './community.mjs';
 import { bundleStations } from './stations.mjs';
 import { bundleTranslationKeys } from './translation-keys.mjs';
 import { webValue } from './web-source.mjs';
 
 const android = fileURLToPath(new URL('../', import.meta.url));
-const root = path.resolve(android, '..');
-const dist = path.join(root, 'dist');
+const root = path.resolve(android, '../..');
+const dist = path.join(root, 'apps/web/dist');
 const assets = path.join(android, 'app/build/santiagoAssets');
 const output = path.join(assets, 'public');
 const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
@@ -40,8 +40,8 @@ fs.writeFileSync(path.join(output, 'config.js'),
 fs.writeFileSync(path.join(output, 'version.js'), 'window.BUILD = ' +
   JSON.stringify({ commit, committed, repo: 'justmycode37/Santiago-de-Claude' }) + ';\n');
 fs.writeFileSync(path.join(assets, 'line-colors.json'), JSON.stringify(LINE_COLOR_DATA));
-const categories = webValue(root, 'src/places.ts', 'CATEGORIES');
-const languages = webValue(root, 'src/translate.ts', 'LANGS');
+const categories = webValue(root, 'apps/web/src/places.ts', 'CATEGORIES');
+const languages = webValue(root, 'apps/web/src/translate.ts', 'LANGS');
 fs.writeFileSync(path.join(assets, 'categories.json'),
   JSON.stringify(categories.map(({ label, words, tags, names }) => ({ label, words, tags, names: names?.source }))));
 fs.writeFileSync(path.join(assets, 'languages.json'), JSON.stringify(languages));

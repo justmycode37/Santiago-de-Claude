@@ -7,7 +7,7 @@ import kotlin.math.roundToLong
 internal data class Stretch(val s: Double, val m: Double)
 
 /**
- * Measures how fast you walk from the location fixes: the port of makeTracker() in src/walk-pace.ts. Fixes (the phone's
+ * Measures how fast you walk from the location fixes: the port of makeTracker() in apps/web/src/walk-pace.ts. Fixes (the phone's
  * own, not filtered) become walked stretches handed to `commit`. A reading spans at least READ_S, so the scatter of single
  * fixes evens out; the phone's own speed counts when it gives one, else distance over time. Faster than walking (a vehicle,
  * running) drops the stretch and nothing counts until you stand still; slower is standing. A stretch counts from MIN_S and
@@ -77,7 +77,7 @@ internal data class Walked(val day: Long, val s: Int, val m: Int)
 
 /**
  * What is kept of the walking measured: each stretch's day, length and duration (nothing else, no positions), on this
- * device only; deleted when "Adjust to how I walk" goes off. Port of the data half of src/walk-pace.ts.
+ * device only; deleted when "Adjust to how I walk" goes off. Port of the data half of apps/web/src/walk-pace.ts.
  */
 internal class PaceBook(walks: List<Walked> = emptyList()) {
     var walks: List<Walked> = walks

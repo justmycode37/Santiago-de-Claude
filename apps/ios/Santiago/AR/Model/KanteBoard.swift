@@ -1,6 +1,6 @@
 import Foundation
 
-/// The Kante engine's answers as the AR camera's inputs (src/artrack.ts `boardOf`).
+/// The Kante engine's answers as the AR camera's inputs (apps/web/src/artrack.ts `boardOf`).
 nonisolated extension VehicleBoard {
     /// `Due`'s answer as a board; entries without a line or headsign are left out (nothing to compare a display with).
     init(due d: Kante_V1_DueResponse, at: Double) {

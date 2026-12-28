@@ -2,7 +2,7 @@
 import XCTest
 @testable import Santiago
 
-/// The engine's client as the search uses it: its rest after a failure, and what it can do once it is back (src/engine.ts).
+/// The engine's client as the search uses it: its rest after a failure, and what it can do once it is back (apps/web/src/engine.ts).
 final class LiveSearchEngineTests: XCTestCase {
     /// The engine over the wire: it answers GetMeta and Search, refuses what it is asked, or nothing while it is off.
     private nonisolated final class Wire: URLProtocol {

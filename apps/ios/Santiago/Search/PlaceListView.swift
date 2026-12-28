@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// A list of places with their pins on the map: a category's best ones in the part of the map in view, or the places a typed
-/// search found. A row opens the place's card (src/app/place-sheet.ts `renderList`).
+/// search found. A row opens the place's card (apps/web/src/app/place-sheet.ts `renderList`).
 struct PlaceListView: View {
     @Environment(SearchStore.self) private var search
     let list: PlaceList

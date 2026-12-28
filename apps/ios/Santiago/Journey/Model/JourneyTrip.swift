@@ -1,7 +1,7 @@
 import CoreLocation
 import Foundation
 
-// One trip as it is planned (`startJourney` of src/app/pill.ts): what is asked for, the via as the engine takes it, and
+// One trip as it is planned (`startJourney` of apps/web/src/app/pill.ts): what is asked for, the via as the engine takes it, and
 // which of the ways to ask fits: plain, the journey of a link, or onto a friend's trains.
 
 nonisolated extension JourneyEnd {

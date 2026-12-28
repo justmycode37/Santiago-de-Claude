@@ -11,7 +11,7 @@ def revision = providers.gradleProperty('santiagoRevision').getOrElse('local')
 def singleAbi = providers.gradleProperty('santiagoAbi').orNull
 def localSigning = providers.gradleProperty('santiagoLocalSigning').getOrElse('false').toBoolean()
 def generatedAssets = layout.buildDirectory.dir('santiagoAssets')
-// "Santiago Test" (the build type `own`) asks this engine; no other build reads it (android/README.md).
+// "Santiago Test" (the build type `own`) asks this engine; no other build reads it (apps/android/README.md).
 def ownEngine = providers.gradleProperty('santiagoEngine').getOrElse('').replaceAll('/+$', '')
 if (!(ownEngine ==~ /https:\/\/[a-z0-9.-]+(:\d+)?/)) ownEngine = ''
 def ownAssets = layout.buildDirectory.dir('santiagoOwnAssets')
@@ -81,7 +81,7 @@ android {
     testOptions.unitTests.all {
         maxHeapSize = '2g'
         // (read by ExampleTripsTest: where only these change, it is to run again)
-        inputs.dir(rootProject.file('../shared/example-trips')).withPropertyName('exampleTrips').withPathSensitivity(PathSensitivity.RELATIVE)
+        inputs.dir(rootProject.file('../../shared/example-trips')).withPropertyName('exampleTrips').withPathSensitivity(PathSensitivity.RELATIVE)
         // (GitHub's machines are refused by Maven's own server now and then: .github/workflows/android.yml names a mirror)
         systemProperty 'robolectric.dependency.repo.url', providers.gradleProperty('santiagoMaven').getOrElse('https://repo.maven.apache.org/maven2')
         maxParallelForks = providers.gradleProperty('santiagoTestForks').getOrElse('1').toInteger()
@@ -94,7 +94,7 @@ android {
 tasks.register('checkSantiagoAssets') {
     doLast {
         if (!generatedAssets.get().file('public/index.html').asFile.isFile()) {
-            throw new GradleException('Run npm ci at the repository root, then npm ci and npm run assets in android/ before packaging.')
+            throw new GradleException('Run npm ci at the repository root, then npm ci and npm run assets in apps/android/ before packaging.')
         }
     }
 }

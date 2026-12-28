@@ -11,7 +11,7 @@ import kotlin.math.round
 
 /**
  * The indoor router for the station 3D models: the quickest walk through a model's graph, with step-by-step
- * instructions. A port of the web app's `src/station-route.ts` (by way of the iOS port), with its time model:
+ * instructions. A port of the web app's `apps/web/src/station-route.ts` (by way of the iOS port), with its time model:
  *
  * - real seconds: walking at `walkKmh` with Tobler's slope factor; stairs by their rise (0.34 m/s up, 0.45 m/s down);
  *   escalators 2 s to step on, then 0.6 m/s along the slope; lifts 30 s wait, then 2 s + 1 s per metre;

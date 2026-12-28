@@ -98,7 +98,7 @@ class TripTimeLogicTest {
         assertFalse(resolved.isAutumnOverlap)
         assertEquals(LocalTime.of(3, 30), resolved.zoned.toLocalTime())
         assertEquals(ZoneOffset.ofHours(2), resolved.zoned.offset)
-        // Matches src/swiss-time.ts fromSwiss("2026-03-29", "02:30") == 2026-03-29T01:30:00Z.
+        // Matches apps/web/src/swiss-time.ts fromSwiss("2026-03-29", "02:30") == 2026-03-29T01:30:00Z.
         assertEquals(Instant.parse("2026-03-29T01:30:00Z").epochSecond, resolved.epochSeconds)
 
         val beforeGap = TripTimeDraft(gapDate, LocalTime.of(1, 45))

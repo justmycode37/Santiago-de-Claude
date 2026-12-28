@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The way on skis or by bike: the quickest at each difficulty to choose from, its steps, and your pace (src/extensions/sport-area.ts
+/// The way on skis or by bike: the quickest at each difficulty to choose from, its steps, and your pace (apps/web/src/extensions/sport-area.ts
 /// `render`).
 struct SportWayScreen: View {
     let sport: Sport

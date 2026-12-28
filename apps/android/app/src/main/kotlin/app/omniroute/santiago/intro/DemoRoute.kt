@@ -85,7 +85,7 @@ internal class Path(val points: List<P>) {
 }
 
 /**
- * The demo's journey in Bern, as the web has it (src/onboarding.ts): the two walks as the station router finds them in
+ * The demo's journey in Bern, as the web has it (apps/web/src/onboarding.ts): the two walks as the station router finds them in
  * stations3d/bern.js (Hirschengraben stop C → stop B; Bern, Bahnhof stop B → in front of the main entrance), and
  * tram 9's track from the south end of Hirschengraben past platform B to the stop at the station and on.
  * Fixed: no timetable request, the same at any time of day.

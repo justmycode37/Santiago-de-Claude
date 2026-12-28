@@ -289,7 +289,7 @@ import Testing
         ///   - land: how high the ground is, instead of a little under its level
         ///   - off: how far off the land may be at a place
         init(_ name: String = "", at: CLLocationCoordinate2D? = nil, land: Double? = nil, off: ((CLLocationCoordinate2D) -> Double)? = nil) async throws {
-            let file = try StationFile(Data(contentsOf: RepoFiles.root.appendingPathComponent("ios/Santiago/Resources/Stations/stations.bin")))
+            let file = try StationFile(Data(contentsOf: RepoFiles.root.appendingPathComponent("apps/ios/Santiago/Resources/Stations/stations.bin")))
             let round = at.map { at in file.rows.indices.filter { LiveGeo.distM(file.rows[$0].place, at) < file.rows[$0].reach }.min { file.rows[$0].reach < file.rows[$1].reach } }
             let i = try #require(try round ?? file.rows.indices.first { try file.plan($0).name == name }), row = file.rows[i]
             (self.row, plan, part) = (row, try file.plan(i), StationPart(file: { file }))
@@ -396,7 +396,7 @@ import Testing
 
     /// Stations beside each other both have the track between them, and each counts as nearer by as much as the land may be off at its own place: a car there does by the larger of both.
     @MainActor @Test(arguments: [true, false]) func whereTwoStationsHaveATrackItIsAllThere(isSecond: Bool) async throws {
-        let file = try StationFile(Data(contentsOf: RepoFiles.root.appendingPathComponent("ios/Santiago/Resources/Stations/stations.bin")))
+        let file = try StationFile(Data(contentsOf: RepoFiles.root.appendingPathComponent("apps/ios/Santiago/Resources/Stations/stations.bin")))
         let found = try #require(try Self.twice(file)), isOff = isSecond ? found.stations.1 : found.stations.0
         // (nothing is off where the camera looks: the world waits for the land there)
         let s = try await Station(at: found.places[0].middle, land: found.places.map(\.height).min()! - 8) { LiveGeo.distM($0, isOff) < 5 ? 3 : 0 }, frame = s.row.frame

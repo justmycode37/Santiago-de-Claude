@@ -12,10 +12,10 @@ final class ChangeWalkTests: XCTestCase {
         Change(name: "Zürich HB 33 7", station: "Zürich HB", from: "33", to: "7", model: "zurich"), Change(name: "Basel SBB 20 5", station: "Basel SBB", from: "20", to: "5", model: "basel"),
     ]
     nonisolated private static func model(_ key: String) throws -> Station3D.Model {
-        try StationScriptPayload.decode(Station3D.Model.self, from: RepoFiles.data("stations3d/\(key).js"))
+        try StationScriptPayload.decode(Station3D.Model.self, from: RepoFiles.data("data/stations3d/\(key).js"))
     }
     private func timeline(_ c: Change) throws -> (t: JourneyTimeline, step: Int) {
-        let all: [String: String] = try RepoFiles.json("ios/SantiagoTests/Fixtures/change-walks.json")
+        let all: [String: String] = try RepoFiles.json("apps/ios/SantiagoTests/Fixtures/change-walks.json")
         let j = try Kante_V1_Journey(serializedBytes: try XCTUnwrap(Data(base64Encoded: try XCTUnwrap(all[c.name]))))
         let t = JourneyTimeline(Journey(j), destination: "There")
         let i = try XCTUnwrap(t.steps.firstIndex { s in s.kind == .change && s.from.map { t.rides[$0].to.stopName == c.station && t.rides[$0].to.quay.label == c.from } ?? false }, c.name)
@@ -46,7 +46,7 @@ final class ChangeWalkTests: XCTestCase {
 
     /// As the map draws it, with the trains on the tracks of their platforms: planned with the station's way, and followed before its model was there.
     func testTheJourneyIsOneLineOnTheMap() async throws {
-        let net = TrackNet(try XCTUnwrap(RailTracks(try RepoFiles.data("ios/Santiago/Resources/Data/Map/rails.bin"))))
+        let net = TrackNet(try XCTUnwrap(RailTracks(try RepoFiles.data("apps/ios/Santiago/Resources/Data/Map/rails.bin"))))
         for c in Self.changes { for isLater in [false, true] {
             var (t, i) = try timeline(c), rerouted: [Int: JourneyMapParts.Moved] = [:], fromTraveller = Set<Int>()
             let way = try await inside(t, i, c)

@@ -36,7 +36,7 @@ class BuildingLightingTest {
     private fun fixture(): ByteArray? {
         var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
         while (dir != null) {
-            val f = File(dir, "tools/fixtures/swissbuildings3d-sb3_0-11-1320-1630.b3dm")
+            val f = File(dir, "shared/fixtures/swissbuildings3d-sb3_0-11-1320-1630.b3dm")
             if (f.isFile) return f.readBytes()
             dir = dir.parentFile
         }

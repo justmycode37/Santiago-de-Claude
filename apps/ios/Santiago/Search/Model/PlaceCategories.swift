@@ -1,7 +1,7 @@
 import Foundation
 
 /// The kinds of place the search knows by word (English, German, French, Italian) and the OpenStreetMap tags that
-/// Photon's reverse search lists them by (the CATEGORIES table in src/places.ts).
+/// Photon's reverse search lists them by (the CATEGORIES table in apps/web/src/places.ts).
 nonisolated struct PlaceCategory: Sendable {
     var label: String
     var words: [String]

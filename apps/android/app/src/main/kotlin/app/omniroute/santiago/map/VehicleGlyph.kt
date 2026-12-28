@@ -51,7 +51,7 @@ internal data class VehicleSectorKey(
     val dark: Boolean,
 )
 
-/** Exact badge, zoom, contrast and hit constants from src/app/sprites.ts and src/app/live-vehicles.ts. */
+/** Exact badge, zoom, contrast and hit constants from src/app/sprites.ts and apps/web/src/app/live-vehicles.ts. */
 internal object VehicleGlyphMetrics {
     const val BADGE_HEIGHT_DP = 26f
     const val GLYPH_SIZE_DP = 18f
@@ -98,7 +98,7 @@ internal object VehicleGlyphMetrics {
     private fun luminance(rgb: Int): Double =
         0.2126 * linearChannel(rgb, 16) + 0.7152 * linearChannel(rgb, 8) + 0.0722 * linearChannel(rgb, 0)
 
-    /** WCAG 2.x lightness contrast ratio (1..21), matching src/line-colors.ts contrast(). */
+    /** WCAG 2.x lightness contrast ratio (1..21), matching apps/web/src/line-colors.ts contrast(). */
     fun contrast(a: Int, b: Int): Double {
         val la = luminance(a)
         val lb = luminance(b)
@@ -127,7 +127,7 @@ internal object VehicleGlyphMetrics {
     /** Badge scale at or above zoom 15 (0.8 up to z18, 0.95 from z18). */
     fun badgeScaleAboveBody(zoom: Double): Float = if (zoom >= 18.0) 0.95f else 0.8f
 
-    /** Minimum vehicle body width in dp at zoom >= 15 (src/app/live-vehicles.ts line 667). */
+    /** Minimum vehicle body width in dp at zoom >= 15 (apps/web/src/app/live-vehicles.ts line 667). */
     fun minBodyWidthDp(zoom: Double): Float =
         (5.0 + ((zoom - BODY_MIN_ZOOM) * 1.5).coerceIn(0.0, 3.0)).toFloat()
 }

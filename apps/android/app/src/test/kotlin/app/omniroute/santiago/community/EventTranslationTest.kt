@@ -11,11 +11,11 @@ import java.io.File
 
 /**
  * The event screens pass an event's static English through `tr`: the bundled dictionaries
- * (src/i18n/{de,fr,it}.json) must carry it, numbers filled back in, and names must stay as they are.
+ * (shared/i18n/{de,fr,it}.json) must carry it, numbers filled back in, and names must stay as they are.
  */
 class EventTranslationTest {
     private fun dictionary(lang: String): Map<String, String>? {
-        val file = repoRoot()?.let { File(it, "src/i18n/$lang.json") }?.takeIf { it.isFile } ?: return null
+        val file = repoRoot()?.let { File(it, "shared/i18n/$lang.json") }?.takeIf { it.isFile } ?: return null
         val o = JSONObject(file.readText(Charsets.UTF_8))
         return o.keys().asSequence().associateWith { o.optString(it) }
     }

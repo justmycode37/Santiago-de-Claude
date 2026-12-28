@@ -650,7 +650,7 @@ final class ARGuidanceStore {
         scan.update(c.uic) { $0.departuresAt = nil }
     }
 
-    /// The next ride for Scan: its stop and the edge it leaves from (src/extensions/ar `scanRouteOf`).
+    /// The next ride for Scan: its stop and the edge it leaves from (apps/web/src/extensions/ar `scanRouteOf`).
     private func route(_ r: ARGuidanceContext.Ride) -> ScanRoute? {
         guard let uic = r.boardingStopID.flatMap(PlatformPack.uic) else { return nil }
         let key = PlatformPack.platformKey(r.quayLabel), st = scan.pack?.stop(uic: uic)

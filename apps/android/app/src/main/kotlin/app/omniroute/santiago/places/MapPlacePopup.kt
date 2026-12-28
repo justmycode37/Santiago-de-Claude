@@ -8,7 +8,7 @@ import app.omniroute.santiago.community.parsePlaceId
 import kante.v1.Place
 
 // Pure model & fast lookup for bundled map places (toilets, drinking water, pharmacies, etc.),
-// matching src/app/map-places.ts openPlace() 1-to-1. Zero Android/Compose dependencies so every
+// matching apps/web/src/app/map-places.ts openPlace() 1-to-1. Zero Android/Compose dependencies so every
 // rule and timing path is directly unit-testable.
 
 /** A tag pill on the map-place popup (`.pl-tags`): [key] is localized; optional [suffix] (e.g. "CHF 1.00") stays verbatim. */
@@ -30,7 +30,7 @@ internal data class MapPlaceRowItem(
     val pricePrefix: String? = null,
 )
 
-/** Everything the web map-place popup (`openPlace()` in src/app/map-places.ts) renders. */
+/** Everything the web map-place popup (`openPlace()` in apps/web/src/app/map-places.ts) renders. */
 internal data class MapPlacePopupModel(
     val title: String,
     /** True when [title] is the category label (unnamed place) and should be localized. */
@@ -82,7 +82,7 @@ private fun groupVisual(groupKey: String, glyphKey: String): Triple<String, Pair
 }
 
 /**
- * Builds the exact web popup model (`src/app/map-places.ts` `openPlace()`) from a full tile record.
+ * Builds the exact web popup model (`apps/web/src/app/map-places.ts` `openPlace()`) from a full tile record.
  */
 internal fun mapPlacePopupFromLocated(located: LocatedPlace, source: String): MapPlacePopupModel {
     val row = located.row

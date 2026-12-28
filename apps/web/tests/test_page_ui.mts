@@ -1,6 +1,6 @@
 // DOM/page UI tests: history layers stack, map-bar pointer gestures, satellite reveal
 // transitions, and tilejson first-tile/style preloading.
-//   node tools/test_page_ui.mts
+//   node apps/web/tests/test_page_ui.mts
 import fs from 'node:fs';
 import nodeAssert from 'node:assert/strict';
 import type { Map as LibreMap, StyleSpecification } from 'maplibre-gl';

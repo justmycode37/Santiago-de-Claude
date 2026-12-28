@@ -1,7 +1,7 @@
 import Foundation
 
 /// OpenStreetMap separates several values of a tag with ";" ("+41 31 000 00 00; +41 79 …"): a phone number or a website
-/// is the first of them (src/places.ts `firstValue`, `telHref`).
+/// is the first of them (apps/web/src/places.ts `firstValue`, `telHref`).
 nonisolated enum ContactText {
     static func first(_ value: String?) -> String {
         (value ?? "").split(separator: ";", maxSplits: 1, omittingEmptySubsequences: false).first.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) } ?? ""

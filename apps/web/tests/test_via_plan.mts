@@ -1,5 +1,5 @@
 // Tests for via handling across replanning, history reload, GPS tracking & engine refusals (20 scenarios).
-//   node --experimental-test-module-mocks tools/test_via_plan.mts
+//   node --experimental-test-module-mocks apps/web/tests/test_via_plan.mts
 import fs from 'node:fs';
 import { create, type MessageInitShape } from '@bufbuild/protobuf';
 import { LiveState, Mode, QuayNoun, QuayPrecision, WalkKind, WalkStepKind, coord, pathOf, type Leg, type Quay, type RideLeg } from '../src/kante-api.ts';

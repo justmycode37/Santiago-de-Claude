@@ -54,7 +54,7 @@ struct SearchEnvironment {
 }
 
 /// One search field being typed in: what is typed, the rows found, and what to say while there are none. Asks the engine,
-/// swisstopo, the places online and those of the map's tiles, and shows each as it comes (src/app/search-places.ts `search`,
+/// swisstopo, the places online and those of the map's tiles, and shows each as it comes (apps/web/src/app/search-places.ts `search`,
 /// `typeAhead`). The rows a view draws around them (saved, history, categories) are SearchStore's.
 @Observable
 final class SearchSession {
@@ -521,7 +521,7 @@ final class SearchSession {
     }
 
     /// The best places of a category around the middle of the map, or only those in the part of it in view
-    /// (src/app/categories.ts `loadCategory`); without an answer, those of the map's tiles by distance.
+    /// (apps/web/src/app/categories.ts `loadCategory`); without an answer, those of the map's tiles by distance.
     func best(of c: SearchCategory, inView: Bool) async -> CategoryAnswer {
         let context = env.context(), origin = context.origin(for: field), q = c.query ?? c.label, places = env.places
         let area = inView ? context.view : nil

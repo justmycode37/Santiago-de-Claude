@@ -2,7 +2,7 @@ import CoreLocation
 import Foundation
 
 /// Addresses, towns, postcodes, mountains, lakes: swisstopo's SearchServer (api3.geo.admin.ch), as the web's
-/// searchSwisstopo() and parseResult() in src/app/search.ts and search-places.ts.
+/// searchSwisstopo() and parseResult() in apps/web/src/app/search.ts and search-places.ts.
 nonisolated enum SwisstopoSearch {
     struct Answer: Decodable {
         var results: [Entry]?

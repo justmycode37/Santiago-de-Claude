@@ -99,7 +99,7 @@ private val MODE_WORDS: Map<String, Mode> = mapOf(
     "other" to Mode.MODE_OTHER,
 )
 
-/** Swiss wall-clock search query shifted and rounded outwards to a whole minute (src/shared-journey.ts sharedQuery()). */
+/** Swiss wall-clock search query shifted and rounded outwards to a whole minute (apps/web/src/shared-journey.ts sharedQuery()). */
 data class SharedQuery(
     val arriveBy: Boolean,
     val date: String,
@@ -111,7 +111,7 @@ data class SharedQuery(
 
 /**
  * Builds a [SharedJourney] from the selected [journey], endpoints, time mode and routing [options],
- * matching `shownJourney()` + `journeyDescription()` in `src/app/journey-actions.ts` and `shareRecord()` in `src/shared-journey.ts`.
+ * matching `shownJourney()` + `journeyDescription()` in `apps/web/src/app/journey-actions.ts` and `shareRecord()` in `apps/web/src/shared-journey.ts`.
  */
 fun buildShare(
     from: Place,
@@ -210,7 +210,7 @@ internal fun bookmarkFor(share: SharedJourney, journey: Journey, senderTiming: B
 }
 
 /**
- * [share] for whoever opens it (journeyForAll() in `src/app/journey-actions.ts`): not from where the sender is but from
+ * [share] for whoever opens it (journeyForAll() in `apps/web/src/app/journey-actions.ts`): not from where the sender is but from
  * the stop it boards at, a minute before, and likewise to the stop it gets off at. Without such a stop (a walk) the
  * place stays, under a name that is not the reader's own location.
  */
@@ -263,7 +263,7 @@ fun shareJson(share: SharedJourney): JSONObject {
 
 /**
  * Parses and validates a web `SharedJourney` [JSONObject] (from `saved-journeys-v1` `.j` or `#journey=`),
- * returning `null` when any required field is missing, out of range, or of the wrong type (`valid()` in `src/shared-journey.ts`).
+ * returning `null` when any required field is missing, out of range, or of the wrong type (`valid()` in `apps/web/src/shared-journey.ts`).
  */
 fun parseShareJson(json: JSONObject): SharedJourney? {
     val fromObj = json.opt("from") as? JSONObject ?: return null
@@ -327,12 +327,12 @@ fun parseShareJson(json: JSONObject): SharedJourney? {
     return builder.build()
 }
 
-/** Whether a `r=` link has more than one stop in between, which only the web app can open (viasOf() in `src/shared-journey.ts`). */
+/** Whether a `r=` link has more than one stop in between, which only the web app can open (viasOf() in `apps/web/src/shared-journey.ts`). */
 fun hasSeveralVias(fragment: String): Boolean =
     fragment.startsWith("r=") && linkFields(fragment.substring(2)).size in 21..27
 
 /**
- * Builds the compact engine-independent `#r=` web link (`sharedJourneyUrl()` in `src/shared-journey.ts`).
+ * Builds the compact engine-independent `#r=` web link (`sharedJourneyUrl()` in `apps/web/src/shared-journey.ts`).
  */
 fun shareLink(share: SharedJourney): String {
     val modePrefix = if (share.mode == TimeMode.TIME_MODE_ARRIVE) 'a' else 'd'
@@ -403,7 +403,7 @@ fun shareTo(share: SharedJourney): Place = shareEndToPlace(share.to)
 
 /**
  * Builds the SBB offer URL (`https://www.sbb.ch/en/offer?...`) for [journey], matching `sbbTicketUrl()`
- * in `src/app/journey-actions.ts`. Uses the timetabled first departure in `Europe/Zurich` and 7-digit Swiss stop IDs.
+ * in `apps/web/src/app/journey-actions.ts`. Uses the timetabled first departure in `Europe/Zurich` and 7-digit Swiss stop IDs.
  * Returns `""` when [journey] has no rides, lacks a departure timestamp, or involves stops without 7-digit SBB IDs.
  */
 fun ticketUrl(from: Place, to: Place, journey: Journey): String {
@@ -457,11 +457,11 @@ fun ticketUrl(from: Place, to: Place, journey: Journey): String {
 // Public compatibility helpers (ridesOf, ridesKey, coreOf, withoutDistance, sharedQuery, validShare, pace, selection)
 // ---------------------------------------------------------------------------
 
-/** Space-separated `tripId|serviceDate|fromSeq|toSeq` for all ride legs in [journey] (`ridesOf()` in `src/engine-journey.ts`). */
+/** Space-separated `tripId|serviceDate|fromSeq|toSeq` for all ride legs in [journey] (`ridesOf()` in `apps/web/src/engine-journey.ts`). */
 fun ridesOf(journey: Journey): String =
     ridesOfLegs(journey.legsList.asSequence().filter { it.hasRide() }.map { it.ride }.toList())
 
-/** 32-bit FNV-1a hash of [rides] over UTF-16 code units in unsigned base-36 (`ridesKey()` in `src/shared-journey.ts`). */
+/** 32-bit FNV-1a hash of [rides] over UTF-16 code units in unsigned base-36 (`ridesKey()` in `apps/web/src/shared-journey.ts`). */
 fun ridesKey(rides: String): String {
     if (rides.isEmpty()) return ""
     var h = FNV_OFFSET_32
@@ -473,7 +473,7 @@ fun ridesKey(rides: String): String {
 
 /**
  * Strips leading and trailing local feeder rides (`BUS`, `TRAM`, `METRO`, `ON_DEMAND`) when non-local rides
- * remain in between (`coreOf()` in `src/engine-journey.ts`). Returns `""` when nothing is stripped or all rides are local.
+ * remain in between (`coreOf()` in `apps/web/src/engine-journey.ts`). Returns `""` when nothing is stripped or all rides are local.
  */
 fun coreOf(journey: Journey): String {
     val legs = journey.legsList.filter { it.hasRide() }.map { it.ride }
@@ -495,7 +495,7 @@ fun withoutDistance(subtitle: String?): String? {
 }
 
 /**
- * Computes the shifted Swiss search time for re-planning [share] (`sharedQuery()` in `src/shared-journey.ts`).
+ * Computes the shifted Swiss search time for re-planning [share] (`sharedQuery()` in `apps/web/src/shared-journey.ts`).
  * Departure queries shift earlier and round down to the minute; arrival queries shift later and round up to the minute.
  */
 fun sharedQuery(share: SharedJourney, shiftMinutes: Int = 0): SharedQuery {
@@ -517,7 +517,7 @@ fun sharedQuery(share: SharedJourney, shiftMinutes: Int = 0): SharedQuery {
 }
 
 /**
- * Validates and normalizes a [SharedJourney] protobuf (e.g. from `GetShare`, `sharedFromRecord()` in `src/shared-journey.ts`).
+ * Validates and normalizes a [SharedJourney] protobuf (e.g. from `GetShare`, `sharedFromRecord()` in `apps/web/src/shared-journey.ts`).
  */
 fun validShare(share: SharedJourney?): SharedJourney? {
     if (share == null || !share.hasFrom() || !share.hasTo()) return null
@@ -550,7 +550,7 @@ fun validShare(share: SharedJourney?): SharedJourney? {
 /**
  * Merges the sender's routing pace (`walkSpeed`, `maxWalkMin`, `transferMarginS`, `modes`) onto [base]
  * while keeping the receiver's own accessibility options (`stairs`, `wheelchair`, `escalators`, `hills`, `flatterChanges`),
- * matching `paceOf()` in `src/app/pill.ts`. Returns `null` if [share] carries no usable pace settings.
+ * matching `paceOf()` in `apps/web/src/app/pill.ts`. Returns `null` if [share] carries no usable pace settings.
  */
 fun sharePaceOptions(
     share: SharedJourney,
@@ -586,7 +586,7 @@ fun sharePaceOptions(
 }
 
 /**
- * Picks the best matching [Journey] for [share] using the web priority order (`findShared()` in `src/engine-journey.ts`):
+ * Picks the best matching [Journey] for [share] using the web priority order (`findShared()` in `apps/web/src/engine-journey.ts`):
  * exact rides first, then all shared rides in order, then core rides in order, breaking ties by routing cost.
  */
 fun selectSharedJourney(
@@ -985,7 +985,7 @@ private fun readLegacyJsonBody(encodedJson: String): SharedJourney? {
 }
 
 /**
- * Matches `enc()` in `src/shared-journey.ts`:
+ * Matches `enc()` in `apps/web/src/shared-journey.ts`:
  * `encodeURIComponent(s).replace(/%2C/g, ',').replace(/%3A/g, ':').replace(/%2F/g, '/').replace(/%20/g, '+').replace(/~/g, '%7E')`.
  */
 private fun encodeLinkField(value: String): String {
@@ -1111,7 +1111,7 @@ private fun hexDigit(c: Char): Int = when (c) {
 
 /**
  * Formats [degrees] rounded to 6 decimal places without trailing zeros or scientific notation,
- * matching JS `String(Math.round(n * 1e6) / 1e6)` (`coord()` in `src/shared-journey.ts`).
+ * matching JS `String(Math.round(n * 1e6) / 1e6)` (`coord()` in `apps/web/src/shared-journey.ts`).
  */
 private fun formatLinkCoord(degrees: Double): String {
     if (!degrees.isFinite()) return "NaN"
@@ -1234,7 +1234,7 @@ private fun computeDisplayedArrivalSec(
     return if (journey.arr != 0) Integer.toUnsignedLong(journey.arr) else null
 }
 
-/** Matches `lineOf()` in `src/engine-journey.ts` + `lineLabel()` in `src/app/journey-steps.ts`. */
+/** Matches `lineOf()` in `apps/web/src/engine-journey.ts` + `lineLabel()` in `apps/web/src/app/journey-steps.ts`. */
 private fun formatRideLineLabel(line: Line): String {
     val appMode = when (line.mode) {
         Mode.MODE_RAIL, Mode.MODE_RACK -> "train"

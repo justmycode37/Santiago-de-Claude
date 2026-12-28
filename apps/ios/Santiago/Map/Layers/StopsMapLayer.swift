@@ -1,7 +1,7 @@
 import CoreLocation
 import SwiftUI
 
-/// Every stop of Switzerland (src/app/platforms.ts, docs/stop-positions.md): large stations from far, all stops from zoom
+/// Every stop of Switzerland (apps/web/src/app/platforms.ts, docs/stop-positions.md): large stations from far, all stops from zoom
 /// 14, each platform and bay with its number from zoom 17. A tap on a stop opens its departures, on an edge that edge's.
 final class StopsMapLayer: MapLayer {
     private let app: AppModel, store: StopStore

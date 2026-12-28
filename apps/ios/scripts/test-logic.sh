@@ -4,7 +4,7 @@
 # UIKit or SwiftUI are compiled: the engine's messages, Kante/, Core/AppPlace.swift, AppText.swift and SettingsStore.swift, and every Model/ folder of a
 # feature, the world's Metal and the 3D stations' scene. Only test files that carry the line `// LOGIC_TEST` run here; the others need the rest of the app.
 # The rules of the translations (check-strings.mjs) are checked first.
-# Usage: ios/scripts/test-logic.sh [--asan] [swift test arguments, e.g. --filter JourneyTests]
+# Usage: apps/ios/scripts/test-logic.sh [--asan] [swift test arguments, e.g. --filter JourneyTests]
 set -euo pipefail
 asan=0
 if [ "${1:-}" = "--asan" ]; then asan=1; shift; fi

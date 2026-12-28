@@ -45,8 +45,8 @@ import kante.v1.Mode
 import kante.v1.Place
 import kante.v1.PlaceKind
 
-// Exact Santiago web palette, stroked 24×24 glyphs (index.html, src/app/search.ts, src/map-layers.ts,
-// src/app/search-places.ts, src/app/categories.ts, src/app/saved-places-ui.ts, src/app/search-history-ui.ts)
+// Exact Santiago web palette, stroked 24×24 glyphs (index.html, apps/web/src/app/search.ts, apps/web/src/map-layers.ts,
+// apps/web/src/app/search-places.ts, apps/web/src/app/categories.ts, apps/web/src/app/saved-places-ui.ts, apps/web/src/app/search-history-ui.ts)
 // and off-main-thread row preparation so Compose list rendering never parses opening hours or regexes on UI frames.
 
 @Immutable
@@ -367,7 +367,7 @@ internal fun TripPinGlyph(start: Boolean, dark: Boolean, modifier: Modifier = Mo
     }
 }
 
-// ---------- Icon resolution matching src/app/search.ts, search-places.ts & categories.ts ----------
+// ---------- Icon resolution matching apps/web/src/app/search.ts, search-places.ts & categories.ts ----------
 
 internal fun savedRoleBadge(role: String, palette: SearchPalette): SearchBadgeSpec = when (role) {
     "home" -> SearchBadgeSpec(palette.navy, 0xFFFFFFFFL, SearchGlyphs.HOME)

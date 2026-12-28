@@ -1,8 +1,8 @@
 # Scan sign-reading bench
 
 Real Swiss stop-sign photos with what their sign says, read by Scan's sign reader and judged by Scan's own matching
-(`src/stopvision.ts`: `useText`, `locateName`, candidate scoring, the stops of `platforms.js` and the timetable lines
-of `stop-images/` around the photo's place). It decided that Scan reads signs with PP-OCR (`src/ppocr.ts`, the AR
+(`apps/web/src/stopvision.ts`: `useText`, `locateName`, candidate scoring, the stops of `data/stops/platforms.js` and the timetable lines
+of `data/stop-images/` around the photo's place). It decided that Scan reads signs with PP-OCR (`apps/web/src/ppocr.ts`, the AR
 camera's display reader) instead of Tesseract.js. Not part of `npm test`.
 
 | File | What |
@@ -85,7 +85,7 @@ camera's own size), 66 stops.
 
 ## How the photos were chosen
 
-Commons files of Swiss stops, found through the stop photos of `stop-images/` and Commons categories of stops. 632
+Commons files of Swiss stops, found through the stop photos of `data/stop-images/` and Commons categories of stops. 632
 candidates (1280 px thumbnails) were labelled from 500 px previews by AI agents following written instructions: is
 the stop's name readable on a sign, what it says, polarity, near/far, a platform letter on the same sign. 175 were
 usable. Kept: usable with high or medium confidence, whose sign fits a stop within 500 m of where the photo is filed

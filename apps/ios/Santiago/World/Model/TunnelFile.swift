@@ -2,7 +2,7 @@ import CoreLocation
 import Foundation
 import simd
 
-/// The mouths of all rail and road tunnels of Switzerland and their galleries, in the app (`ios/scripts/make-tunnels.py` makes the file from swisstopo's swissTLM3D and tells what is in it): for the
+/// The mouths of all rail and road tunnels of Switzerland and their galleries, in the app (`apps/ios/scripts/make-tunnels.py` makes the file from swisstopo's swissTLM3D and tells what is in it): for the
 /// fronts that are drawn, and for the land that opens before them.
 ///
 /// A front is a wall across the slope. Its places are metres east and north of its middle (`LocalFrame`) and above its floor; `right` is to the right of who goes in.

@@ -1,5 +1,5 @@
 // The new look's map writes a stop's name once (?look=13): swisstopo has a point for each side of the street, and for each railway of a station, all with one name.
-// The second of them loses its name, and at a station its sign too, by a mark on the point (`twin`), so no tile is made anew. `twins` is pure: tools/test_look_map.mts
+// The second of them loses its name, and at a station its sign too, by a mark on the point (`twin`), so no tile is made anew. `twins` is pure: tests/test_look_map.mts
 import type { StyleSpecification } from 'maplibre-gl';
 import { distM, type LngLat } from '../geo.ts';
 export type Stop = { id: string | number; name: string; at: LngLat };

@@ -306,7 +306,7 @@ await testAsync('trip-reminders: in the app\'s language, names and times as they
   const T = Date.UTC(2026, 11, 10, 5, 0), min = 60_000;
   type Lang = { code: string; say: (t: string, cb: (t: string) => void) => void };
   const asked = new Set<string>(), late: (() => void)[] = [];
-  const own = (code: string) => JSON.parse(fs.readFileSync(new URL(`i18n/${code}.json`, SRC_URL), 'utf8')) as Record<string, string>;
+  const own = (code: string) => JSON.parse(fs.readFileSync(new URL(`../../../shared/i18n/${code}.json`, import.meta.url), 'utf8')) as Record<string, string>;
   const speaks = (code: string, words = own(code), wait = false): Lang => ({ code, say: (t, cb) => {
     asked.add(t);
     wait ? late.push(() => cb(words[t])) : cb(words[t]);

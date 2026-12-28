@@ -11,7 +11,7 @@
 .PARAMETER ReferenceApk
   Previously installed/distributed APK (or folder) to compare against.
 .EXAMPLE
-  powershell -NoProfile -ExecutionPolicy Bypass -File android\tools\Verify-Apk.ps1 android\build\deliveries -ReferenceApk android\build\checkpoints
+  powershell -NoProfile -ExecutionPolicy Bypass -File apps\android\tools\Verify-Apk.ps1 apps\android\build\deliveries -ReferenceApk apps\android\build\checkpoints
 #>
 [CmdletBinding()]
 param(

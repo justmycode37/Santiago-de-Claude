@@ -189,7 +189,7 @@ class FleetLayoutTest {
         var maxFrameStepM = 0.0
         var sawStraddlingCorner = false
         // Braking the last 30 m into B at SHOWN_BRAKE takes ~6.6 s and setting off at SHOWN_ACCEL from a stand
-        // reaches 1-4 % (5-20 m) of B -> C ~2.2-4.5 s later, so watch 12 s (src/live.ts showVehicle).
+        // reaches 1-4 % (5-20 m) of B -> C ~2.2-4.5 s later, so watch 12 s (apps/web/src/live.ts showVehicle).
         for (ms in 50L..12_000L step 50L) {
             val s = layout.stepVehicle(key, mBc, tNow = 53.0 + ms / 1000.0, nowMs = ms)
             val nowCoord = coord(s.lat, s.lon)

@@ -10,7 +10,7 @@ import Testing
 @Suite struct DecodeSafetyTests {
     private static let cell = BuildingCell(BuildingSets.built.sets[0], 1320, 1630)
     private static func b3dmFixture() throws -> Data {
-        try Data(contentsOf: RepoFiles.root.appendingPathComponent("tools/fixtures/swissbuildings3d-sb3_0-11-1320-1630.b3dm"))
+        try Data(contentsOf: RepoFiles.root.appendingPathComponent("shared/fixtures/swissbuildings3d-sb3_0-11-1320-1630.b3dm"))
     }
 
     private struct SplitMix: RandomNumberGenerator {

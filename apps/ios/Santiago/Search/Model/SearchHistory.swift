@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-/// The little a place needs to be shown and opened again (src/search-history.ts HistoryPlace).
+/// The little a place needs to be shown and opened again (apps/web/src/search-history.ts HistoryPlace).
 nonisolated struct HistoryPlace: Codable, Hashable, Sendable {
     /// Its own name, else one of the app's words, in the language the app is in now.
     var title: String {
@@ -184,7 +184,7 @@ nonisolated enum HistoryRules {
 }
 
 /// What you searched for: the places you picked, the categories you opened and the trips you planned between two places
-/// you picked (src/search-history.ts; docs/search-history.md has the rules). A value type, so the rules can be tested.
+/// you picked (apps/web/src/search-history.ts; docs/search-history.md has the rules). A value type, so the rules can be tested.
 nonisolated struct HistoryLog: Sendable {
     var entries: [HistoryEntry] = []
 

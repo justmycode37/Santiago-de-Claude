@@ -1,7 +1,7 @@
 import CoreLocation
 import Foundation
 
-// Finding a shared or saved journey again (`startJourney` and `paceOf` of src/app/pill.ts): with the reader's own
+// Finding a shared or saved journey again (`startJourney` and `paceOf` of apps/web/src/app/pill.ts): with the reader's own
 // settings, a little earlier or later, then timed as the sender walks.
 
 nonisolated struct FoundShared: Sendable {

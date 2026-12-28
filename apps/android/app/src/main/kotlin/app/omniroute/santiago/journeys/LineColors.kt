@@ -101,7 +101,7 @@ private val sbb = colorsOf(0xEB0000)
 private val plain = colorsOf(0x5B6370)
 private val known = ConcurrentHashMap<String, LineColors>()
 
-/** Same operator + number + direction matching as src/line-colors.ts, including split trains. */
+/** Same operator + number + direction matching as apps/web/src/line-colors.ts, including split trains. */
 internal fun colorsFor(line: Line, headsign: String, table: Map<String, Map<String, String>>): LineColors {
     val (category, name) = lineParts(line)
     val long = category in longDistance

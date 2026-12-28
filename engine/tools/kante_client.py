@@ -1,4 +1,4 @@
-"""gRPC-Web client for Kante (kante/proto/kante/v1/engine.proto). Needs stdlib + google.protobuf."""
+"""gRPC-Web client for Kante (engine/proto/kante/v1/engine.proto). Needs stdlib + google.protobuf."""
 import re, struct, sys, urllib.error, urllib.request
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent / "pb"))

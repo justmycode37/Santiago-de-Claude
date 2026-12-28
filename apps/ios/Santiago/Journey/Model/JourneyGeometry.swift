@@ -1,7 +1,7 @@
 import CoreLocation
 import Foundation
 
-/// A journey as lines and points on the map (src/app/journey-map.ts): each ride along the way the engine laid its
+/// A journey as lines and points on the map (apps/web/src/app/journey-map.ts): each ride along the way the engine laid its
 /// trip onto the rails and roads (else straight through its stops), each walk along its routed path.
 nonisolated struct JourneySegment: Sendable {
     enum Kind: Sendable {

@@ -1,12 +1,12 @@
 // What the web app's sign reader (PP-OCR) reads on the photos of tools/scan-ocr-bench and which stop Scan takes from it, for the Swift
 // test of the same rules (SantiagoTests/ScanSessionTests). Writes SantiagoTests/Fixtures/scan-signs.json.
-//   npm ci && npm i --no-save onnxruntime-web@1.20.1 jpeg-js@0.4.4 && node scripts/models.mts
-//   node ios/scripts/scan-fixture.mjs PHOTOS      (the folder `tools/scan-ocr-bench/bench.mts --fetch` fills)
+//   npm ci && npm i --no-save onnxruntime-web@1.20.1 jpeg-js@0.4.4 && node apps/web/scripts/models.mts
+//   node apps/ios/scripts/scan-fixture.mjs PHOTOS      (the folder `tools/scan-ocr-bench/bench.mts --fetch` fills)
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..'), photos = path.resolve(process.argv[2] || '');
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..'), photos = path.resolve(process.argv[2] || '');
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-fixture-')), out = path.join(work, 'out.json');
 const hf = path.join(root, 'node_modules/.cache/hf-models'), onnx = fs.readdirSync(hf, { recursive: true }).filter((f) => f.endsWith('.onnx'));
 for (const k of ['det', 'rec']) fs.symlinkSync(path.join(hf, onnx.find((f) => f.includes(`_${k}_`))), path.join(work, `${k}.onnx`));
@@ -28,6 +28,6 @@ const rows = JSON.parse(fs.readFileSync(out, 'utf8')).results['ppocr-scan'].map(
   recognised: r.recognised.map((x) => +x.split(' ')[0]), stop: r.stop, edge: r.edgeRead, why: r.edgeWhy,
   lines: r.lines.map((l) => [l.text, +l.score.toFixed(3), ...l.box.map((v) => +v.toFixed(5))]),
 }));
-fs.writeFileSync(path.join(root, 'ios/SantiagoTests/Fixtures/scan-signs.json'), '[\n' + rows.map((r) => JSON.stringify(r)).join(',\n') + '\n]\n');
+fs.writeFileSync(path.join(root, 'apps/ios/SantiagoTests/Fixtures/scan-signs.json'), '[\n' + rows.map((r) => JSON.stringify(r)).join(',\n') + '\n]\n');
 fs.rmSync(work, { recursive: true });
 console.log(`${rows.length} photos, right stop from ${rows.filter((r) => r.stop).length}`);

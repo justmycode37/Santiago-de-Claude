@@ -123,7 +123,7 @@ internal class BoxedRing(val ring: List<XY>) {
 
 /**
  * What the station's companion file says about its architecture, worked out once for the 3D view, the way the web's
- * renderer (src/station3d-solid.ts) does: which level lies over which, how high a room is, where the tracks and the
+ * renderer (apps/web/src/station3d-solid.ts) does: which level lies over which, how high a room is, where the tracks and the
  * floors' edges are, where a wall has to open for a path, a stair or an escalator, and what passes through a floor.
  * Every height is in true metres (first person draws at 1×).
  */
@@ -249,7 +249,7 @@ internal class StationArch(
 
     private val povObstaclesCache = HashMap<Double, SegGrid>()
     /**
-     * First-person obstacles on [level] (matching `wallIndex` in `src/station3d-solid.ts`):
+     * First-person obstacles on [level] (matching `wallIndex` in `apps/web/src/station3d-solid.ts`):
      * - [WALL_TAG] (`-1`): open walls (eligible for point-shop fronts);
      * - [PILLAR_TAG] (`-3`): surveyed pillars;
      * - [KEEP_OFF_TAG] (`-2`): waist-high railings and non-ridden glass lift shafts (walk keeps off, sightlines pass through);
@@ -284,7 +284,7 @@ internal class StationArch(
 
     private val openBoundsCache = HashMap<Double, SegGrid>()
     /**
-     * What bounds the walkable floor on [level] for corridor centering (matching `openIdx` in `src/station3d-solid.ts`):
+     * What bounds the walkable floor on [level] for corridor centering (matching `openIdx` in `apps/web/src/station3d-solid.ts`):
      * slab perimeters/wells (omitting internal slab-to-slab seams), closed rooms, walls, railings, AV walls/pillars, and lift shafts.
      */
     fun openBoundsOn(level: Double): SegGrid = openBoundsCache.getOrPut(Station3D.normZero(level)) {
@@ -325,7 +325,7 @@ internal class StationArch(
 
     /**
      * True when an opaque wall, pillar, or closed room on [level] crosses `(ax, ay) -> (bx, by)` (matching `wallBetween`
-     * in `src/station3d-solid.ts`). When [includeKeepOff] is false, waist-high railings and glass lift shafts do not occlude sightlines.
+     * in `apps/web/src/station3d-solid.ts`). When [includeKeepOff] is false, waist-high railings and glass lift shafts do not occlude sightlines.
      */
     fun wallBetween(
         ax: Double,
@@ -758,7 +758,7 @@ internal class StationArch(
 }
 
 /**
- * First person, as the web dresses it (src/station3d-solid.ts `enclose`, `shopFronts`, `povTracks`, `surveyed`,
+ * First person, as the web dresses it (apps/web/src/station3d-solid.ts `enclose`, `shopFronts`, `povTracks`, `surveyed`,
  * `ceiling`): walls as high as the room that open where a path crosses them, ceilings with light strips below ground,
  * stone floors open where a stair passes under them, shop fronts, the track trough with its safety line, and the
  * cadastral survey's pillars, floors and canopies. Built once with the rest of the scene; drawn only at eye height.

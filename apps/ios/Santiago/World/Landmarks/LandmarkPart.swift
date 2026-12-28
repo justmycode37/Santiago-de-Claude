@@ -2,7 +2,7 @@ import CoreLocation
 import Metal
 import simd
 
-/// The buildings people know, modelled by hand (`ios/docs/landmarks.md`): each stands in the place of the plain ones it names.
+/// The buildings people know, modelled by hand (`apps/ios/docs/landmarks.md`): each stands in the place of the plain ones it names.
 final class LandmarkPart: WorldPart {
     typealias Files = @Sendable (_ name: String) -> Data?
 

@@ -1,7 +1,7 @@
 import CoreLocation
 import simd
 
-/// The stops of trams, buses and boats (`stops.bin`, `ios/scripts/world-stations/stops.py`) are kept by squares, without heights: they lie on the land, as finely as it is there.
+/// The stops of trams, buses and boats (`stops.bin`, `apps/ios/scripts/world-stations/stops.py`) are kept by squares, without heights: they lie on the land, as finely as it is there.
 nonisolated extension WorldStationPlan {
     /// The same put on the land, and the height it is counted from; nil where there is none yet. `sheets`: the finest first.
     func laid(on sheets: [LandSheet], round frame: LocalFrame) -> (plan: WorldStationPlan, level: Double)? {

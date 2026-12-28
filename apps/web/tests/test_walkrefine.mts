@@ -1,7 +1,7 @@
-// Tests for how a journey's walks are drawn, refined, and rerouted while open (src/app/routing.ts,
-// src/engine-journey.ts, src/app/journey-steps.ts, src/app/live-engine.ts). Offline; 36 scenarios.
+// Tests for how a journey's walks are drawn, refined, and rerouted while open (apps/web/src/app/routing.ts,
+// apps/web/src/engine-journey.ts, apps/web/src/app/journey-steps.ts, apps/web/src/app/live-engine.ts). Offline; 36 scenarios.
 //
-//   node --experimental-test-module-mocks tools/test_walkrefine.mts
+//   node --experimental-test-module-mocks apps/web/tests/test_walkrefine.mts
 import { create, type MessageInitShape } from '@bufbuild/protobuf';
 import type { KanteFloorChange } from '../src/engine.ts';
 import {

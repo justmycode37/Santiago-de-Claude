@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// What the search shows under its field: with nothing typed your saved places and journeys, recent and frequent searches and the
-/// categories; while typing, saved places, history, categories, stops, addresses and places (src/app/search-pins.ts,
+/// categories; while typing, saved places, history, categories, stops, addresses and places (apps/web/src/app/search-pins.ts,
 /// saved-places-ui.ts, search-history-ui.ts, categories.ts).
 struct SearchContent: View {
     @Environment(SearchStore.self) private var search

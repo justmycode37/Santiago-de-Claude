@@ -66,7 +66,7 @@ internal data class Preferences(
 ) {
     val needsStepFree get() = stepFree || wheelchair
 
-    // Match src/engine-journey.ts. A transfer with a lift, or at a slower
+    // Match apps/web/src/engine-journey.ts. A transfer with a lift, or at a slower
     // walking speed, needs at least a minute in hand in addition to the walk.
     fun options(): PlanOptions = PlanOptions.newBuilder().apply {
         walkSpeed = (round(walkKmh / 3.6 * 1000) / 1000).toFloat()

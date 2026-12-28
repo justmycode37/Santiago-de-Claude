@@ -1,5 +1,5 @@
-// The trackpad on the new look's map (src/app/map13-turn.ts): sideways turns, up and down zooms, and one movement does one of the two.
-//   node --experimental-test-module-mocks tools/test_look_turn.mts
+// The trackpad on the new look's map (apps/web/src/app/map13-turn.ts): sideways turns, up and down zooms, and one movement does one of the two.
+//   node --experimental-test-module-mocks apps/web/tests/test_look_turn.mts
 import { TURN, start, swipes } from '../src/app/map13-turn.ts';
 import { assert, deepEq, eq, finish, group, test } from './test-util.mts';
 

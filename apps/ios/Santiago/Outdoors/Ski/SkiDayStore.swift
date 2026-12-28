@@ -2,7 +2,7 @@ import Foundation
 import Observation
 
 /// "Ski day": which valley station of a ski area to go to, when to leave, which lifts are open and the last way home
-/// (src/extensions/ski/day-sheet.ts). One request for each station that is compared, one for the way home of the one on show; LiftRadar only
+/// (apps/web/src/extensions/ski/day-sheet.ts). One request for each station that is compared, one for the way home of the one on show; LiftRadar only
 /// with "Lift busyness" on, or once it is asked for here.
 @Observable
 final class SkiDayStore {

@@ -2,7 +2,7 @@
 import XCTest
 @testable import Santiago
 
-/// A search as it is typed (`search`, `typeAhead` and the messages of src/app/search-places.ts).
+/// A search as it is typed (`search`, `typeAhead` and the messages of apps/web/src/app/search-places.ts).
 final class SearchSessionTests: XCTestCase {
     let here = LatLon(lat: 46.948, lon: 7.4474)
     let engine = FakeEngine(["match"]), web = FakeWeb(), tiles = FakeTiles()

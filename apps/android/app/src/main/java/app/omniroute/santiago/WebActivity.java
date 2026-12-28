@@ -142,7 +142,7 @@ public class WebActivity extends BridgeActivity {
         }
 
         // Route Android Back button/gesture through the web app's LAYERS history stack
-        // (src/layers.ts) so overlays, sheets, Settings, 3D stations and AR close cleanly.
+        // (apps/web/src/layers.ts) so overlays, sheets, Settings, 3D stations and AR close cleanly.
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {

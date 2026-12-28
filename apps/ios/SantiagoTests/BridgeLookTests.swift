@@ -14,7 +14,7 @@ struct BridgeLookTests {
     /// `BRIDGE_LOOK`: a file with "name light|dark latitude,longitude,zoom,tilt,direction", one a line; the pictures go into the folder `BRIDGE_SHOTS`. `BRIDGE_BARE`: without houses, stations and trees; if it is `trees`, only without those.
     @Test @MainActor func pictures() async throws {
         guard let list = Self.environment["BRIDGE_LOOK"], let folder = Self.environment["BRIDGE_SHOTS"] else { return }
-        let resources = RepoFiles.root.appending(path: "ios/Santiago/Resources"), bare = Self.environment["BRIDGE_BARE"], isBare = bare != nil && bare != "trees"
+        let resources = RepoFiles.root.appending(path: "apps/ios/Santiago/Resources"), bare = Self.environment["BRIDGE_BARE"], isBare = bare != nil && bare != "trees"
         GroundDrawing.folder = resources.appending(path: "Data/Map")
         let feed = TileFeed(folder: URL.cachesDirectory.appending(path: "santiago-bridge-look/world"))
         let bridges = BridgePart { (try? Data(contentsOf: resources.appending(path: "Data/Map/bridges.bin"))).flatMap { BridgeFile($0) } }

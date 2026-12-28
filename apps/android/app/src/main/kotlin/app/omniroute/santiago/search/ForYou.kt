@@ -5,7 +5,7 @@ import java.time.Instant
 import java.time.ZoneId
 
 // What the empty search offers ("New to Switzerland" and "Nearby"), as the web's categoriesForYou() orders it
-// (src/app/categories.ts): with "New to Switzerland" on, the categories for newcomers first (language courses with
+// (apps/web/src/app/categories.ts): with "New to Switzerland" on, the categories for newcomers first (language courses with
 // the events add-on, town halls and migration offices), then an add-on's own category for everyone (Hikes), then
 // what people look for at this time of day in Switzerland, then the rest. No Android here: the JVM tests run it as is.
 

@@ -2,7 +2,7 @@ import Foundation
 
 /// A coach (or locomotive) of a train as it stands at one stop: its place, the platform's sectors it is in, class and
 /// the pictograms on it. From the Train Formation Service by way of the engine (`GetFormation`), else from
-/// transport.opendata.ch; see `src/train-formation.ts` and docs/train-formation.md in the web app.
+/// transport.opendata.ch; see `apps/web/src/train-formation.ts` and docs/train-formation.md in the web app.
 nonisolated struct TrainCoach: Hashable, Sendable, Identifiable {
     enum Kind: String, Sendable { case coach, loco, restaurant, sleeper, luggage, other }
     /// Which classes it has seats of.

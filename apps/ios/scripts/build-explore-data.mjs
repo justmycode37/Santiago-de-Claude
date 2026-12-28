@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 // What the Explore page can suggest without asking anybody: Santiago/Resources/Data/Explore/explore-{ski,mtb,hikes,trips,sights}.json,
-// worked out from data the app and the web app use already. By rules only, nothing is picked by hand (ios/docs/explore.md):
-//   ski, mtb   the areas of ski/ and mtb/: how many lifts, how many kilometres of runs or trails, and the lift (or trail) to go to
+// worked out from data the app and the web app use already. By rules only, nothing is picked by hand (apps/ios/docs/explore.md):
+//   ski, mtb   the areas of data/ski/ and data/mtb/: how many lifts, how many kilometres of runs or trails, and the lift (or trail) to go to
 //   hikes      SchweizMobil's signed routes by stage, as swisstopo publishes them: length, climb, walking time, highest point
-//   trips      museums, castles, zoos … of data/ch/osm-places.json.gz with opening hours, a website and a Wikidata item
+//   trips      museums, castles, zoos … of data/places/ch/osm-places.json.gz with opening hours, a website and a Wikidata item
 //   sights     what lies in the open and has no door: the historic towns of the federal inventory of townscapes (ISOS), and the viewpoints,
-//              parks, bridges and fountains of data/ch/osm-places.json.gz that Wikipedia writes about in several languages (Wikidata knows)
-// Usage (Node 24): node ios/scripts/build-explore-data.mjs [ski mtb hikes trips sights: only these] [wanderland_2056.gpkg]
+//              parks, bridges and fountains of data/places/ch/osm-places.json.gz that Wikipedia writes about in several languages (Wikidata knows)
+// Usage (Node 24): node apps/ios/scripts/build-explore-data.mjs [ski mtb hikes trips sights: only these] [wanderland_2056.gpkg]
 // Without the file (130 MB) it is fetched into data/raw/ (git-ignored) from data.geo.admin.ch, as is the inventory (4 MB).
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -15,13 +15,13 @@ import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { gunzipSync } from 'node:zlib';
 import vm from 'node:vm';
-import { joinParts } from '../../src/extensions/hiking/hikes.ts';
-import { fold } from '../../src/search-history.ts';
+import { joinParts } from '../../web/src/extensions/hiking/hikes.ts';
+import { fold } from '../../web/src/search-history.ts';
 
-const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const read = (p) => readFileSync(join(root, p));
 const json = (p) => JSON.parse(read(p));
-const out = join(root, 'ios/Santiago/Resources/Data/Explore');
+const out = join(root, 'apps/ios/Santiago/Resources/Data/Explore');
 const r5 = (x) => Math.round(x * 1e5) / 1e5;
 
 // MARK: Distances and stops
@@ -30,7 +30,7 @@ const DEG = 111195, metres = (a, b) => Math.hypot((a[0] - b[0]) * Math.cos((a[1]
 const length = (c) => c.reduce((s, p, i) => (i ? s + metres(c[i - 1], p) : 0), 0);
 
 const window = {};
-vm.runInNewContext(read('platforms.js').toString(), { window });
+vm.runInNewContext(read('data/stops/platforms.js').toString(), { window });
 const CELL = 0.02, cells = new Map(), key = (x, y) => `${Math.floor(x / CELL)},${Math.floor(y / CELL)}`;
 for (const [, mode, edges] of Object.values(window.PLATFORM_DATA.stops)) {
   const [x, y] = edges[0], k = key(x / 1e5, y / 1e5);
@@ -51,7 +51,7 @@ const NEAR = 1000;
 
 // The lift to go to: one from a stop of trains, buses or boats before one that starts at a lift's own station (often up the mountain
 // already), and one that carries people up before a drag lift.
-// What an area is also looked for by (`findAreas` of src/extensions/ski/day.ts): the towns with a stop in it, "Davos Platz", and what no stop is named
+// What an area is also looked for by (`findAreas` of apps/web/src/extensions/ski/day.ts): the towns with a stop in it, "Davos Platz", and what no stop is named
 // after, by the area's id: a valley, and a village a little way off.
 const plain = (s) => fold(s).replace(/[^a-z0-9]+/g, '');
 const stops = Object.values(window.PLATFORM_DATA.stops).map(([name, , edges]) => ({ town: plain(name.split(',')[0]), at: edges.map(([x, y]) => [x / 1e5, y / 1e5]) }));
@@ -62,8 +62,8 @@ const townsOf = (id, [w, s, e, n], m = 0.01) => [...new Set([...(ALSO[id] ?? [])
   ...stops.filter((x) => x.at.some(([a, b]) => a >= w - m && a <= e + m && b >= s - m && b <= n + m)).map((x) => x.town)])].filter(Boolean).sort().join(' ');
 const RANK = { gondola: 0, cable_car: 0, mixed_lift: 0, funicular: 0, chair_lift: 1 };
 function areas(sport) {
-  return json(`${sport}/areas.json`).map(({ id, n, b }) => {
-    const d = json(`${sport}/${id}.json`), lifts = d.lifts.filter((l) => !l.j), ways = d.pistes ?? d.trails;
+  return json(`data/${sport}/areas.json`).map(({ id, n, b }) => {
+    const d = json(`data/${sport}/${id}.json`), lifts = d.lifts.filter((l) => !l.j), ways = d.pistes ?? d.trails;
     const km = ways.reduce((s, w) => s + length(w.c), 0) / 1000;
     // Trails without a lift (Bern's) are reached at either end of one.
     const doors = lifts.length ? lifts.filter((l) => l.k !== 'magic_carpet').map((l) => ({ at: l.c[0], rank: RANK[l.k] ?? 2 }))
@@ -145,7 +145,7 @@ const NO_HOURS = ['node/948595022'];
 const OPEN_AIR = ['node/2314702789', 'node/5422373661', 'way/29995256', 'relation/8224276', ...NO_HOURS];
 const isOpenAir = (i) => ['viewpoint', 'tower'].includes(i.category) || i.opening_hours === '24/7' || OPEN_AIR.includes(i.id);
 const KINDS = ['museum', 'castle', 'zoo', 'aquarium', 'theme_park', 'attraction', 'viewpoint', 'tower'];
-const places = () => JSON.parse(gunzipSync(read('data/ch/osm-places.json.gz'))).groups;
+const places = () => JSON.parse(gunzipSync(read('data/places/ch/osm-places.json.gz'))).groups;
 function trips() {
   const items = places().attractions_culture.items;
   const seen = new Set();

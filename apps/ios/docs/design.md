@@ -63,7 +63,7 @@ lighter) in turn. `PaletteTests` computes that accent, red, orange and small pri
 | `accentGround`, `alertGround` | `#176B87`, `#D70015` | the same | `#0F4C61`, `#9E0010` · as without | under words the system writes in white: a swipe's button |
 | `warn` | orange `#C93400` | orange `#FFB340` | `#8A2400` · `#FFC670` | a tight change, a notice; nothing else |
 
-- **Lines** keep the colour they are known by (`LineColors`, [docs/line-colours.md](../../docs/line-colours.md)): it is what stands on the vehicle. A
+- **Lines** keep the colour they are known by (`LineColors`, [docs/line-colours.md](../../../docs/line-colours.md)): it is what stands on the vehicle. A
   line without one is petrol.
 - A colour is never the only sign: a word, a symbol or a shape says the same.
 - Words alone that are a button get `.buttonStyle(.words)`: they are underlined with iOS's Button Shapes on.

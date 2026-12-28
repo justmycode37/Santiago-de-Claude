@@ -2,7 +2,7 @@ import CoreLocation
 import SwiftUI
 
 // Where the 3D stations are entered from: a step of a journey, a platform or a stop, and what is read ahead for them
-// (src/extensions/station-3d/index.ts).
+// (apps/web/src/extensions/station-3d/index.ts).
 
 extension Addons {
     /// Whether to offer the 3D view of a station (a UIC number, an engine station id or a name): the 3D stations add-on is

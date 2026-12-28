@@ -2,23 +2,24 @@
 import { execFileSync } from 'node:child_process';
 import { createHash, createPublicKey, sign } from 'node:crypto';
 import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join, sep } from 'node:path';
+import { dirname, join, relative, sep } from 'node:path';
 import { zipSync } from 'fflate';
 
 const publish = process.argv.includes('--publish');
-const output = publish ? 'dist/android-v1' : 'android-web/app/build/webAssets';
-if (!publish) execFileSync(process.execPath, ['scripts/build.mts', '--release', '--no-config'], { stdio: 'inherit' });
+const dist = 'apps/web/dist';
+const output = publish ? `${dist}/android-v1` : 'apps/android-web/app/build/webAssets';
+if (!publish) execFileSync(process.execPath, ['apps/web/scripts/build.mts', '--release', '--no-config'], { stdio: 'inherit' });
 rmSync(output, { recursive: true, force: true });
 mkdirSync(output, { recursive: true });
 
 const digest = data => createHash('sha256').update(data).digest('hex');
-const keyId = readFileSync('android-web/ota-key.sha256', 'utf8').trim();
+const keyId = readFileSync('apps/android-web/ota-key.sha256', 'utf8').trim();
 const groups = new Map();
 const independent = new Set(['bridges', 'event-images', 'explore', 'landmarks3d', 'map-places', 'models', 'mtb', 'ski', 'stations3d', 'stop-images', 'vehicles3d']);
 const excluded = new Set(['android-v1', 'demo', 'demo.html', 'profile-website', 'scan-bench.html', 'config.js']);
-for (const file of readdirSync('dist', { recursive: true, withFileTypes: true })) {
+for (const file of readdirSync(dist, { recursive: true, withFileTypes: true })) {
   if (!file.isFile()) continue;
-  const name = join(file.parentPath, file.name).split(sep).slice(1).join('/');
+  const name = relative(dist, join(file.parentPath, file.name)).split(sep).join('/');
   const dir = name.split('/')[0];
   // (the engine in the browser is for the website)
   if (excluded.has(dir) || /^kante-[0-9a-f]+\.wasm$/.test(name) || name.endsWith('.map') || name.startsWith('pages/scan-bench-')) continue;
@@ -31,7 +32,7 @@ const inventory = {};
 for (const [group, names] of groups) {
   const files = Object.create(null);
   for (const name of names.sort()) {
-    let data = readFileSync(name === 'android-bridge.js' ? 'android-web/web-extra/android-bridge.js' : join('dist', name));
+    let data = readFileSync(name === 'android-bridge.js' ? 'apps/android-web/web-extra/android-bridge.js' : join(dist, name));
     if (name === 'index.html') {
       if (!data.includes('<head>')) throw new Error('Missing head in web release');
       data = Buffer.from(data.toString().replace('<head>', '<head><script src="android-bridge.js"></script>'));

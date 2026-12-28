@@ -2,7 +2,7 @@
 """Whether the surveyed buildings that the landmarks stand for are still in swisstopo's data under the same numbers.
 Run it when swisstopo has made its buildings anew (the date in the sets' folder changes), and before a release:
 
-    python3 ios/scripts/landmarks/check_ids.py
+    python3 apps/ios/scripts/landmarks/check_ids.py
 
 It needs nothing but Python. Exit code 1: some number is gone. The app then hides the plain building by its place (`Footprint`), but the
 model should be looked at again: a building that was surveyed anew may have changed."""

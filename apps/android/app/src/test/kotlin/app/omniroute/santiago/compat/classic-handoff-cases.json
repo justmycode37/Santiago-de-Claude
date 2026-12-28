@@ -1,5 +1,5 @@
 {
-  "_": "Fragments ClassicHandoff makes (ClassicHandoffTest checks them) and that the web reads (android/tools/test-classic-handoff.mjs).",
+  "_": "Fragments ClassicHandoff makes (ClassicHandoffTest checks them) and that the web reads (apps/android/tools/test-classic-handoff.mjs).",
   "cases": [
     { "kind": "hikes", "fragment": "#hikes" },
     { "kind": "hike", "id": "s:2.09", "fragment": "#hike/s%3A2.09" },

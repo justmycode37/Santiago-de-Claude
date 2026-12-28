@@ -1,7 +1,7 @@
 import CoreLocation
 import Foundation
 
-// Your position from the GPS fixes, steadier where they are coarse (src/gps-filter.ts, docs/journeys.md "Your position on
+// Your position from the GPS fixes, steadier where they are coarse (apps/web/src/gps-filter.ts, docs/journeys.md "Your position on
 // coarse GPS"). A fix as precise as `goodM` or better is taken as it is. A coarser one (a street canyon, inside a train, a
 // fix from the mobile network) is blended with where you were: the coarser it is next to how sure that still is, the less
 // it moves you. A coarse fix far further off than both accuracies allow is left out unless more fixes agree with it. After
@@ -170,7 +170,7 @@ nonisolated struct GpsFilter: Sendable {
     }
 }
 
-// MARK: Which way you go (src/compass.ts courseOf)
+// MARK: Which way you go (apps/web/src/compass.ts courseOf)
 
 /// The direction you go, as the GPS fixes say it: degrees, half the angle it may be off, when (ms: the fix it is of).
 nonisolated struct LiveCourse: Sendable, Equatable {

@@ -1,7 +1,7 @@
-// Tests for noticing a new version of the app (src/app-update.ts): the build named by a page, whether the server's
+// Tests for noticing a new version of the app (apps/web/src/app-update.ts): the build named by a page, whether the server's
 // page is another build than the running one, and when an app returning to the foreground asks, and what it then offers (with a fake page). Pure; offline.
 //
-//   node tools/test_app_update.mts
+//   node apps/web/tests/test_app_update.mts
 import { buildOf, isNewBuild, updateCheckDue, updateWatcher, CHECK_AFTER_HIDDEN_MS as HOUR } from '../src/app-update.ts';
 import { check, finish } from './test-util.mts';
 

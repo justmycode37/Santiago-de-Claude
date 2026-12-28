@@ -2,7 +2,7 @@
 import XCTest
 @testable import Santiago
 
-/// The speed measured on the runs and trails, against the web's cases (tools/test_extensions.mts).
+/// The speed measured on the runs and trails, against the web's cases (apps/web/tests/test_extensions.mts).
 final class OutdoorsSkiTrackingTests: XCTestCase {
     typealias R = OutdoorsSkiRouterTests
     let day = "2026-12-12"

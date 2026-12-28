@@ -55,7 +55,7 @@ final class EventsStore {
         (try? JSONDecoder().decode([CommunityEvent].self, from: data)) ?? []
     }
 
-    /// The events matching "Events for you" (src/extensions/events `visibleEvents`).
+    /// The events matching "Events for you" (apps/web/src/extensions/events `visibleEvents`).
     func visible(for settings: Settings, now: Date = AppClock.now) -> [CommunityEvent] {
         loadIfNeeded()
         return EventFilter.visible(all, tags: settings.eventTags, newcomer: settings.newcomer, now: now)

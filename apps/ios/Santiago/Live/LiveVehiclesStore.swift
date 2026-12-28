@@ -3,7 +3,7 @@ import MapKit
 import Observation
 import SwiftUI
 
-/// The live vehicles on the map (src/app/live-vehicles.ts): from zoom 14 when Settings has them on, the engine's stream
+/// The live vehicles on the map (apps/web/src/app/live-vehicles.ts): from zoom 14 when Settings has them on, the engine's stream
 /// (`StreamVehicles`) when it has one, else `Vehicles` every 15 s; while a journey is tracked, only the vehicles of its rides
 /// at any zoom. Each vehicle is moved on every fraction of a second along its hop's way (`VehicleMotion`), so it glides
 /// between the engine's answers.

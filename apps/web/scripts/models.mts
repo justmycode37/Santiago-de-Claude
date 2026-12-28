@@ -6,16 +6,16 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { PPOCR_MODELS } from '../src/ppocr.ts';
 import { hfFile, type HfModel } from '../src/util.ts';
-const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 export const MODELS_CACHE = path.join(ROOT, 'node_modules/.cache/hf-models');
 export const MODELS_RELEASE = 'https://github.com/justmycode37/Santiago-de-Claude/releases/download/models';
 const sha256 = (b: Uint8Array) => crypto.createHash('sha256').update(b).digest('hex');
 function stopImagesModel(): HfModel {
   const sandbox = { window: {} as { STOP_IMAGES_INDEX?: { model: HfModel } } };
-  vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'stop-images/index.js'), 'utf8'), sandbox);
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'data/stop-images/index.js'), 'utf8'), sandbox);
   const m = sandbox.window.STOP_IMAGES_INDEX?.model;
   if (!m || !/^[0-9a-f]{64}$/.test(m.sha256 ?? ''))
-    throw new Error('stop-images/index.js: the model has no SHA-256 (tools/build_stop_images.py writes it)');
+    throw new Error('data/stop-images/index.js: the model has no SHA-256 (tools/build_stop_images.py writes it)');
   return { repo: m.repo, rev: m.rev, file: m.file, sha256: m.sha256 };
 }
 export const models = (): HfModel[] => [PPOCR_MODELS.det, PPOCR_MODELS.rec, stopImagesModel()];

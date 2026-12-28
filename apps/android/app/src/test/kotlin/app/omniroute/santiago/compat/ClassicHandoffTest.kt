@@ -21,10 +21,10 @@ class ClassicHandoffTest {
         }
     }
 
-    /** The cases android/tools/test-classic-handoff.mjs reads back through the web's own readers. */
+    /** The cases apps/android/tools/test-classic-handoff.mjs reads back through the web's own readers. */
     private fun cases(): List<JSONObject> {
         val rel = "app/omniroute/santiago/compat/classic-handoff-cases.json"
-        val file = listOf("src/test/kotlin/$rel", "app/src/test/kotlin/$rel", "android/app/src/test/kotlin/$rel")
+        val file = listOf("src/test/kotlin/$rel", "app/src/test/kotlin/$rel", "apps/android/app/src/test/kotlin/$rel")
             .map(::File).first { it.isFile }
         val list = JSONObject(file.readText(Charsets.UTF_8)).getJSONArray("cases")
         return (0 until list.length()).map(list::getJSONObject)

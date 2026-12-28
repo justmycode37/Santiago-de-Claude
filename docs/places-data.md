@@ -3,19 +3,19 @@
 What the map shows and the search looks through: OpenStreetMap places and amenities, official lists of cities,
 cantons, SBB and the federal offices, and the toilets merged from all of them, for Bern (the box S,W,N,E = 46.9,
 7.34, 46.99, 7.5: the City of Bern and the edges of Köniz, Muri, Ostermundigen, Ittigen) and for all of Switzerland
-(`data/ch/`). `tools/build-map-places.mts` makes `map-places/`, the compact tiled copy the page loads, from all of them.
+(`data/places/ch/`). `tools/build-map-places.mts` makes `data/map-places/`, the compact tiled copy the page loads, from all of them.
 
 | File | Items | What | Built by |
 |---|---:|---|---|
-| `data/amenities.json` | 7,916 | Bern: OSM amenities, raw tags included | `build-osm.mts amenities` |
-| `data/places.json` | 6,685 | Bern: OSM places (restaurants, shops, hotels, culture, sport, services, health, worship) | `build-osm.mts places` |
-| `data/official-places.json` | 5,418 | Bern: Stadt Bern geoportal, Kanton Bern, SBB, Velospot | `build-official.mts` |
-| `data/toilets.json` | 176 | Bern: OSM + ATLAS station toilets + the Nette Toilette restaurants | `build-toilets.mts` |
-| `data/ch/osm-amenities.json.gz` | 97,956 | CH: OSM basic needs in 30 categories and the places with a WC, with canton | `build-osm.mts amenities --ch` |
-| `data/ch/osm-places.json.gz` | 190,124 + 162,363 | CH: OSM places of the eight groups, and the amenities the file above leaves out | `build-osm.mts places --ch` |
-| `data/ch/official-ch.json` | 7,890 | CH: 19 official sources (city toilets and fountains, AED registers, pharmacies and post offices of BL and GE, SBB) | `build-official.mts --ch` |
-| `data/ch/toilets-ch.json` | 9,403 | CH: OSM merged with station toilets, six cities' lists, the Nette Toilette restaurants, and the WCs of places and mountain huts | `build-toilets.mts --ch` |
-| `data/street-slopes.geojson` | 4,569 | Stadt Bern's street slopes, the reference the walking network's grades are checked against ([walking-routes.md](walking-routes.md)) | once, by `archive/tools/build-streets.mts` |
+| `data/places/amenities.json` | 7,916 | Bern: OSM amenities, raw tags included | `build-osm.mts amenities` |
+| `data/places/places.json` | 6,685 | Bern: OSM places (restaurants, shops, hotels, culture, sport, services, health, worship) | `build-osm.mts places` |
+| `data/places/official-places.json` | 5,418 | Bern: Stadt Bern geoportal, Kanton Bern, SBB, Velospot | `build-official.mts` |
+| `data/places/toilets.json` | 176 | Bern: OSM + ATLAS station toilets + the Nette Toilette restaurants | `build-toilets.mts` |
+| `data/places/ch/osm-amenities.json.gz` | 97,956 | CH: OSM basic needs in 30 categories and the places with a WC, with canton | `build-osm.mts amenities --ch` |
+| `data/places/ch/osm-places.json.gz` | 190,124 + 162,363 | CH: OSM places of the eight groups, and the amenities the file above leaves out | `build-osm.mts places --ch` |
+| `data/places/ch/official-ch.json` | 7,890 | CH: 19 official sources (city toilets and fountains, AED registers, pharmacies and post offices of BL and GE, SBB) | `build-official.mts --ch` |
+| `data/places/ch/toilets-ch.json` | 9,403 | CH: OSM merged with station toilets, six cities' lists, the Nette Toilette restaurants, and the WCs of places and mountain huts | `build-toilets.mts --ch` |
+| `data/map/street-slopes.geojson` | 4,569 | Stadt Bern's street slopes, the reference the walking network's grades are checked against ([walking-routes.md](walking-routes.md)) | once, by `archive/tools/build-streets.mts` |
 
 ## Rebuilding
 
@@ -24,19 +24,19 @@ coordinates, the address register, the OSM categories) is `tools/lib.mts`. Downl
 (git-ignored): the ATLAS CSVs and the address register are fetched when missing; delete a file to fetch it again.
 
 ```sh
-node tools/build-osm.mts places             # data/places.json                (OSM, ~1 min)
-node tools/build-osm.mts amenities          # data/amenities.json             (OSM)
+node tools/build-osm.mts places             # data/places/places.json                (OSM, ~1 min)
+node tools/build-osm.mts amenities          # data/places/amenities.json             (OSM)
 node tools/build-osm.mts enrich         # addresses for both, in place
-node tools/build-official.mts           # data/official-places.json       (~1 min)
-node tools/build-toilets.mts            # data/toilets.json               (needs the four above)
+node tools/build-official.mts           # data/places/official-places.json       (~1 min)
+node tools/build-toilets.mts            # data/places/toilets.json               (needs the four above)
 
-node tools/build-osm.mts amenities --ch     # data/ch/osm-amenities.json.gz   (~3 min, one query per canton)
-node tools/build-osm.mts places --ch        # data/ch/osm-places.json.gz      (~3 min; --cache <dir> keeps each answer for a re-run)
-node tools/build-official.mts --ch      # data/ch/official-ch.json        (~30 s)
-node tools/build-toilets.mts --ch       # data/ch/toilets-ch.json         (<1 s, needs data/toilets.json)
-node tools/build-osm.mts enrich --ch    # addresses for the three data/ch files above but the places, in place (~40 s)
+node tools/build-osm.mts amenities --ch     # data/places/ch/osm-amenities.json.gz   (~3 min, one query per canton)
+node tools/build-osm.mts places --ch        # data/places/ch/osm-places.json.gz      (~3 min; --cache <dir> keeps each answer for a re-run)
+node tools/build-official.mts --ch      # data/places/ch/official-ch.json        (~30 s)
+node tools/build-toilets.mts --ch       # data/places/ch/toilets-ch.json         (<1 s, needs data/places/toilets.json)
+node tools/build-osm.mts enrich --ch    # addresses for the three data/places/ch files above but the places, in place (~40 s)
 
-node tools/build-map-places.mts         # map-places/
+node tools/build-map-places.mts         # data/map-places/
 ```
 
 Re-running a build resets the addresses of its output, so run the enrichment again afterwards (`build-toilets.mts --ch`
@@ -46,17 +46,17 @@ both systems (worst error 2.6 m), file sizes.
 
 ## On the map
 
-`node tools/build-map-places.mts` (run after refreshing any of the files in `data/` or `data/ch/` it reads) writes `map-places/` (build of 2026-12-10: 421,326 places in 450 tiles, 23.1 MB, 7.2 MB gzipped). It sorts every category into one of the groups in `map-layers.ts` (toilets, drinking water, health, help, food, shops, money, benches, accessibility, tickets, bikes, kids, schools, sport, culture, places to stay, worship, recycling, other businesses) with an icon and a rank from 1 (hospitals, stations) to 5 (benches, bike racks). Its sources, in this order:
+`node tools/build-map-places.mts` (run after refreshing any of the files in `data/` or `data/places/ch/` it reads) writes `data/map-places/` (build of 2026-12-10: 421,326 places in 450 tiles, 23.1 MB, 7.2 MB gzipped). It sorts every category into one of the groups in `map-layers.ts` (toilets, drinking water, health, help, food, shops, money, benches, accessibility, tickets, bikes, kids, schools, sport, culture, places to stay, worship, recycling, other businesses) with an icon and a rank from 1 (hospitals, stations) to 5 (benches, bike racks). Its sources, in this order:
 
-- Bern: `data/amenities.json`, `data/places.json` (an OSM object in both is kept once, the amenity's record filled in from the place's);
-- all of Switzerland: `data/ch/osm-amenities.json.gz` and `data/ch/osm-places.json.gz` (OSM). An OSM object Bern's files have too keeps Bern's record, which gets the fields it lacks;
+- Bern: `data/places/amenities.json`, `data/places/places.json` (an OSM object in both is kept once, the amenity's record filled in from the place's);
+- all of Switzerland: `data/places/ch/osm-amenities.json.gz` and `data/places/ch/osm-places.json.gz` (OSM). An OSM object Bern's files have too keeps Bern's record, which gets the fields it lacks;
 - the same named place mapped twice in OSM (a point and a building) within 60 m is kept once;
-- toilets from `data/ch/toilets-ch.json` (below);
-- official items: `data/official-places.json` (Bern) and, from `data/ch/official-ch.json`, drinking water, defibrillators, SBB ticket machines, waiting rooms and Wi-Fi, pharmacies, post offices and libraries (its toilets are in `toilets-ch.json` already; fountains whose water may not be drinkable are left out. Hospital lists, helipads, emergency meeting points and Basel's fountains were dropped from the build in December 2026 because nothing read them). An official item is dropped when OSM has the same kind of thing within 25 m (75 m for pharmacies, post offices and libraries), filling in OSM's missing details from it; a Swiss one also when an official item of Bern's has it (the canton's defibrillators are in both lists under other ids).
+- toilets from `data/places/ch/toilets-ch.json` (below);
+- official items: `data/places/official-places.json` (Bern) and, from `data/places/ch/official-ch.json`, drinking water, defibrillators, SBB ticket machines, waiting rooms and Wi-Fi, pharmacies, post offices and libraries (its toilets are in `toilets-ch.json` already; fountains whose water may not be drinkable are left out. Hospital lists, helipads, emergency meeting points and Basel's fountains were dropped from the build in December 2026 because nothing read them). An official item is dropped when OSM has the same kind of thing within 25 m (75 m for pharmacies, post offices and libraries), filling in OSM's missing details from it; a Swiss one also when an official item of Bern's has it (the canton's defibrillators are in both lists under other ids).
 
-**Tiles.** `map-places/index.json` has the tables every row points into (`cats`: group, glyph, rank, label; `sources`), a `version` naming those tables, and the tiles: `[file name, west, south, east, north, places]`. A tile is a cell of a 1/8° grid (about 9.5 × 14 km) cut into four, again and again down to 1/128°, while it has more than 5,000 places, so a city centre comes in several small files (the biggest 0.31 MB) and the countryside in a few. Its rows are `[lon, lat, category, name or 0, details?]` (`MapPlaceRow` in `src/types/data.d.ts`), in a stable order (category, latitude, longitude), so a rebuild from the same data gives the same files. Its file (`map-places/<level>-<column>-<row>.c.json`, e.g. `5-273-1516.c.json` = west 273/32°, south 1516/32°) has them in columns, which zip about a fifth smaller than the rows (`src/places.ts`, `MapPlaceTileFile`): `{ v: version, x, y, c, n, d }`, the positions in millionths of a degree, each less the row before (`x`, `y`), the categories as runs (`c`: category, how many rows, …), the names (`n`), and per detail field the rows that have it and its values (`d`). The page reads a tile only when its `v` is the index's, and turns it back into rows. A page of the builds before asks for `<key>.json`, which is gone: its places fail to load as on any missing file, rather than being read wrongly.
+**Tiles.** `data/map-places/index.json` has the tables every row points into (`cats`: group, glyph, rank, label; `sources`), a `version` naming those tables, and the tiles: `[file name, west, south, east, north, places]`. A tile is a cell of a 1/8° grid (about 9.5 × 14 km) cut into four, again and again down to 1/128°, while it has more than 5,000 places, so a city centre comes in several small files (the biggest 0.31 MB) and the countryside in a few. Its rows are `[lon, lat, category, name or 0, details?]` (`MapPlaceRow` in `apps/web/src/types/data.d.ts`), in a stable order (category, latitude, longitude), so a rebuild from the same data gives the same files. Its file (`data/map-places/<level>-<column>-<row>.c.json`, e.g. `5-273-1516.c.json` = west 273/32°, south 1516/32°) has them in columns, which zip about a fifth smaller than the rows (`apps/web/src/places.ts`, `MapPlaceTileFile`): `{ v: version, x, y, c, n, d }`, the positions in millionths of a degree, each less the row before (`x`, `y`), the categories as runs (`c`: category, how many rows, …), the names (`n`), and per detail field the rows that have it and its values (`d`). The page reads a tile only when its `v` is the index's, and turns it back into rows. A page of the builds before asks for `<key>.json`, which is gone: its places fail to load as on any missing file, rather than being read wrongly.
 
-Toilets are the exception: they cover all of Switzerland and come from `data/ch/toilets-ch.json` (9,403 toilets: OSM merged with station toilets, six cities' own lists, the WCs of places and mountain huts and the Nette Toilette restaurants, see [Toilets](#toilets)), not from the OSM toilets in `amenities.json`. Bern's `data/toilets.json` only adds the notes the Swiss file leaves out, and the build fails if it has a toilet the Swiss file lacks. Who may use a toilet:
+Toilets are the exception: they cover all of Switzerland and come from `data/places/ch/toilets-ch.json` (9,403 toilets: OSM merged with station toilets, six cities' own lists, the WCs of places and mountain huts and the Nette Toilette restaurants, see [Toilets](#toilets)), not from the OSM toilets in `amenities.json`. Bern's `data/places/toilets.json` only adds the notes the Swiss file leaves out, and the build fails if it has a toilet the Swiss file lacks. Who may use a toilet:
 
 - The 101 toilets that are not for the public (`access` private, no, military, employees) are left off the map. Where a city's own list has such a toilet it is shown as public (3), and where only the station list has it, it is shown with the warning below (4).
 - Toilets for customers or guests are labelled "Customer toilet", a Nette Toilette "Public toilet (Nette Toilette)". A Nette Toilette is recognised by its source, its notes or its name.
@@ -65,7 +65,7 @@ Toilets are the exception: they cover all of Switzerland and come from `data/ch/
 
 The card shows `paid` as Free, Fee (with the price) or Partly free (`mixed`), with the city's own fee text where there is one, and "Free for customers" where OpenStreetMap says so. Online search results (Photon) that lie within 50 m of one of our toilets are dropped as duplicates; other online toilets, for example in Liechtenstein, stay in the list.
 
-In the app, the icons are the **Places on the map** add-on's (`src/extensions/places/`, [extensions.md](extensions.md)) and the cards the **Community events** add-on's: the ••• menu's button shows them together, for the groups switched on under Settings › Events and places (community events, toilets and drinking water at first). `src/app/map-places.ts` loads the index (for the search too, with or without the add-ons) and the add-on, from zoom 12.5 while places are shown, the tiles in and around the view (a quarter of the view more on each side) each time the map settles; the map's source gets only the places of those tiles, in one update, and a view left before its tiles came is not drawn. Two seconds after the platform data, once the browser is idle and the map has no tiles on their way, the page loads the tiles a search needs (in view and within 10 km) ahead of it (`prefetchPlaces`), so the first view never shares the connection with them; on a connection that saves data or is slow (2g/3g) only the index (13 kB). The search, when its field is focused, loads the tiles within 10 km of the middle of the map and in view (`loadPlaces`), and a search those within 10 km of where it measures from (`ensurePlacesNear`) as well, those within 2 km (`PLACES_NEAR_KM`) asked for first, so the places close by join the list before the rest; "Search this area" loads those of the part of the map in view, and a category waits for them only when the online search finds nothing. Since the index and the tiles may come long after the page, they can be of a later deploy than it: a tile of another build than the index, or one no longer there, asks for a reload (a toast), and the index is read as the page knows it. Every row loaded stays, under the same index, for the page's life (the cards and the search refer to rows by it). The map keeps the same spacing between icons at every zoom: where they would crowd, higher ranks are shown first and the rest appear as you zoom in. Tap an icon for its details (opening hours, fee, wheelchair access, Eurokey, address, website) and directions. OpenStreetMap lists several phone numbers or websites in one tag separated by `;`: the builder keeps the first phone number, and the page (`firstValue` and `telHref` in `src/places.ts`) shows and dials only the first number and links only the first website, which also covers tiles built before; a number without digits gets no Call button.
+In the app, the icons are the **Places on the map** add-on's (`apps/web/src/extensions/places/`, [extensions.md](extensions.md)) and the cards the **Community events** add-on's: the ••• menu's button shows them together, for the groups switched on under Settings › Events and places (community events, toilets and drinking water at first). `apps/web/src/app/map-places.ts` loads the index (for the search too, with or without the add-ons) and the add-on, from zoom 12.5 while places are shown, the tiles in and around the view (a quarter of the view more on each side) each time the map settles; the map's source gets only the places of those tiles, in one update, and a view left before its tiles came is not drawn. Two seconds after the platform data, once the browser is idle and the map has no tiles on their way, the page loads the tiles a search needs (in view and within 10 km) ahead of it (`prefetchPlaces`), so the first view never shares the connection with them; on a connection that saves data or is slow (2g/3g) only the index (13 kB). The search, when its field is focused, loads the tiles within 10 km of the middle of the map and in view (`loadPlaces`), and a search those within 10 km of where it measures from (`ensurePlacesNear`) as well, those within 2 km (`PLACES_NEAR_KM`) asked for first, so the places close by join the list before the rest; "Search this area" loads those of the part of the map in view, and a category waits for them only when the online search finds nothing. Since the index and the tiles may come long after the page, they can be of a later deploy than it: a tile of another build than the index, or one no longer there, asks for a reload (a toast), and the index is read as the page knows it. Every row loaded stays, under the same index, for the page's life (the cards and the search refer to rows by it). The map keeps the same spacing between icons at every zoom: where they would crowd, higher ranks are shown first and the rest appear as you zoom in. Tap an icon for its details (opening hours, fee, wheelchair access, Eurokey, address, website) and directions. OpenStreetMap lists several phone numbers or websites in one tag separated by `;`: the builder keeps the first phone number, and the page (`firstValue` and `telHref` in `apps/web/src/places.ts`) shows and dials only the first number and links only the first website, which also covers tiles built before; a number without digits gets no Call button.
 
 ## OpenStreetMap
 
@@ -118,22 +118,22 @@ the one with more tags. An object can be both (a bank: a place in `services` and
 
 **Formats.** Untagged fields are `null` in the Bern files and the CH amenities, and left out in `osm-places.json.gz`.
 
-- `data/amenities.json` = `{ generated, source, items }`, an item `{ id: "node/123", lat, lon, category, name,
+- `data/places/amenities.json` = `{ generated, source, items }`, an item `{ id: "node/123", lat, lon, category, name,
   opening_hours, fee, wheelchair, website, address ("street nr, postcode city"), level, access, operator, phone,
   description, changing_table, unisex, male, female, toilets_wheelchair, toilets_disposal, drinking_water, covered,
   backrest, capacity, indoor, check_date, tags }` (`tags`: every OSM tag but source*/note*/fixme*/created_by).
-- `data/places.json` = `{ generated, source, bbox, counts: { [group]: { [category]: n } }, items }`, an item `{ id, lat,
+- `data/places/places.json` = `{ generated, source, bbox, counts: { [group]: { [category]: n } }, items }`, an item `{ id, lat,
   lon, group, category, name, brand, operator, address, street, housenumber, postcode, city, phone, email, website,
   opening_hours, wheelchair, wheelchair_description, toilets_wheelchair, cuisine, diet: {vegan: "yes", …}, outdoor_seating,
   takeaway, delivery, payment: {cash: "yes", …}, level, internet_access, wikidata, description, check_date, tags }`;
   `category` is the raw OSM value (a few renamed: `tourist_information`, `coworking`, `embassy`, `recycling_centre`).
   The big categories lose their `tags` if the file would pass 15 MB.
-- `data/ch/osm-amenities.json.gz` = `{ generated, source, licence, counts, categories: { [category]: items } }`, an item
+- `data/places/ch/osm-amenities.json.gz` = `{ generated, source, licence, counts, categories: { [category]: items } }`, an item
   `{ id, lat, lon (6 decimals), name, address ("street nr"), postcode, city, canton, opening_hours, fee, access,
   wheelchair, toilets_wheelchair, changing_table, unisex, operator, phone, website, level, indoor, drinking_water,
   check_date }`; toilets and showers also `charge`, `fee_conditional`, `payment_coins` and `paid`: `free` when fee=no/0
   or the charge is 0, `paid` when fee=yes or the charge is not 0 (`fee` wins), else null.
-- `data/ch/osm-places.json.gz` = `{ generated, source, licence, groups: { [group | "amenities"]: { counts, items } } }`:
+- `data/places/ch/osm-places.json.gz` = `{ generated, source, licence, groups: { [group | "amenities"]: { counts, items } } }`:
   places with the fields of `places.json` but `tags`, plus `canton`; amenities `{ id, lat, lon, category, canton, name,
   address, opening_hours, fee, access, wheelchair, website, operator, phone, level, description, changing_table,
   covered, backrest, capacity, check_date }`.
@@ -153,7 +153,7 @@ contributors" and keep derived data under the ODbL.
 the build goes on. Polygons are reduced to their centroid (Bern: `props.geometry_bbox = [W,S,E,N]`); LV95 sources
 are converted with swisstopo's approximate formulas (~1 m).
 
-**Bern** (`data/official-places.json`) = `{ generated, sources: [{ key, name, url, licence, count, fetched_ok, error? }],
+**Bern** (`data/places/official-places.json`) = `{ generated, sources: [{ key, name, url, licence, count, fetched_ok, error? }],
 items }`, an item `{ id: "<source key>/<native id>", source, lat, lon, category, name, address, opening_hours,
 wheelchair_or_accessibility, phone, website, email, description, geometry_type, props }` with raw German values ("ja",
 "nein", "unbekannt") and every source attribute in `props`. Sources: the Stadt Bern geoportal (`stadtbern.*`, 44
@@ -165,7 +165,7 @@ acoustic_crossing_signal, tactile_paving, transit_stop, ticket_machine, wifi, bi
 city_office`. The city publishes no toilets, fountains, WiFi, pharmacies, doctors, libraries, ATMs or supermarkets:
 for those OSM is the only machine-readable source.
 
-**Switzerland** (`data/ch/official-ch.json`) = `{ generated, sources, items }`, an item `{ id, source, category, lat, lon,
+**Switzerland** (`data/places/ch/official-ch.json`) = `{ generated, sources, items }`, an item `{ id, source, category, lat, lon,
 name, address, postcode, city, canton, opening_hours, fee, paid, price, wheelchair (yes | limited | no | null), phone,
 website, props }`. `fee` is the raw fee text; `paid` (`free | paid | null`) and `price` (as written, "Fr. 1.--") are set
 for toilets and showers when the source states a fee. `free` means at least one WC of the site can be used without
@@ -223,14 +223,14 @@ Luzern, Bern, Biel), fire places (Glarus 113, Luzern, Basel) and picnic places (
 - `sources`: `osm:<id>`, `atlas:<sloid> (d m)` / `atlas.toilet/<sloid> (d m)`, `<city source>/<id> (d m)`,
   `nette:<n>` / `nette/<n>`, `osm-place:<id>` (the restaurant record of a Nette Toilette).
 
-**Bern** (`data/toilets.json` = `{ generated, bbox, sources, items }`): 165 OSM + 12 ATLAS + 12 Nette Toilette = 176
+**Bern** (`data/places/toilets.json` = `{ generated, bbox, sources, items }`): 165 OSM + 12 ATLAS + 12 Nette Toilette = 176
 toilets. A record of another source within 30 m of one already there is the same toilet (ATLAS: 100 m, as it gives
 the station centre and its WCs are 30–80 m away); OSM values win, the other source fills nulls, a disagreeing wheelchair
 value goes into `notes`. The 12 Nette Toilette restaurants come from the city's 2018 flyer, geocoded exactly with the
 address register, and take wheelchair access and opening hours from the restaurant in `places.json` (10 found). ATLAS
 `operator` is the station's operator; its edition dates are bulk edits, so not `check_date`.
 
-**Switzerland** (`data/ch/toilets-ch.json`, items `{ id, lat, lon, name, address, postcode, city, canton, sources,
+**Switzerland** (`data/places/ch/toilets-ch.json`, items `{ id, lat, lon, name, address, postcode, city, canton, sources,
 access, paid, price, wheelchair, toilets_wheelchair, eurokey, changing_table, unisex, opening_hours, operator, level,
 check_date, notes, address_source?, address_distance_m? }`): 6,849 OSM + 486 city + 616 ATLAS + 12 Nette − 808 matched
 + 2,248 places with a WC = 9,403 toilets (build of 2026-12-10).
@@ -296,18 +296,18 @@ address; 40 street mismatches); Switzerland 20 % → 79 % over 113,155 items (OS
 
 Type a name ("Einstein Kaffee") or what you want ("pizza", "pharmacy open now", "coffee"); Enter, "See results" or
 a category chip opens a list (photo, name, kind, open or closed until when, distance, address) with a pin per place,
-kept in step (`src/app/place-sheet.ts`, loaded on first use). A row or pin opens the place's card: a photo, hours
+kept in step (`apps/web/src/app/place-sheet.ts`, loaded on first use). A row or pin opens the place's card: a photo, hours
 for the week, address, phone, website, wheelchair access, **Directions** (the journey planner) and **Start here**.
 Parts the data lacks are left out.
 
-Places come from the Kante engine and `map-places/`: names, kinds of place near the map (`Search` by tag), and
+Places come from the Kante engine and `data/map-places/`: names, kinds of place near the map (`Search` by tag), and
 each place's hours, website, phone and photo (resolved from Wikidata when the index was built). On an engine whose
 GetMeta lacks `search-tags`, `search-register` or `search-names`, or when its search fails, the app asks Photon
 (OpenStreetMap) and swisstopo as before, and a card then adds OpenStreetMap's tags (one OSM API request per type for a
 whole list) and a Wikidata photo. Places of a kind are listed nearest first, one without a name (a cash machine, a
 toilet) as if 250 m further away, so the nearest named ones are not pushed out of sight (`nearestFirst` in
-`src/places.ts`). In the search's list a well-known one counts as nearer: each 15 points of the engine's
-`prominence` over 50 halve its distance (`fameKey()` in `src/app/search-places.ts`; a row of our own places takes
+`apps/web/src/places.ts`). In the search's list a well-known one counts as nearer: each 15 points of the engine's
+`prominence` over 50 halve its distance (`fameKey()` in `apps/web/src/app/search-places.ts`; a row of our own places takes
 the prominence of the engine's row for the same place, same name within 200 m; a place the engine's search by kind
 found online carries its own). "zoo" lists
 Zoo Zürich (86, 2.8 km) before an aviary (72, 1.7 km) and "museum" the Landesmuseum first; pharmacies (38–47 in
@@ -317,7 +317,7 @@ never the same place as one that is not. Other kinds are not compared by their w
 differently ("Place of worship" and "Church", "Parking" and "Car park"), so each church is listed once. A kind named
 by exactly the words typed ("parking": Parking) leaves out its kinds that the map shows only close up (rank 5: bike,
 EV and disabled parking, so many and so near that no car park was listed), unless their own words are typed ("bike
-parking"); a word with no larger kind ("charging", "recycling", "toilet") keeps them all (`searchPlaces()`). "Open now" comes from OSM `opening_hours` (`src/opening-hours.ts`: day ranges, times, past midnight, `off`,
+parking"); a word with no larger kind ("charging", "recycling", "toilet") keeps them all (`searchPlaces()`). "Open now" comes from OSM `opening_hours` (`apps/web/src/opening-hours.ts`: day ranges, times, past midnight, `off`,
 rules after `;` or `,`, and public holidays (`PH`): used on the days that are holidays in every canton, nothing said
 on a day that is one in some cantons only, since a place does not say which canton it is in. On a holiday in every canton, a place without a `PH` rule (unless
 open 24/7) says "Public holiday · hours may differ": neither open nor closed. Anything else such as
@@ -325,7 +325,7 @@ months or `sunrise` is shown as mapped, never guessed (in the list's card and in
 ratings: OSM has none. (Google Places and its Maps Embed card, once an option with a key in `config.js`, were
 removed in December 2026: the app asks no paid or keyed place service.)
 
-**While typing** (`search()` in `src/app/search-places.ts`): the sources are asked after a pause in typing (200 ms)
+**While typing** (`search()` in `apps/web/src/app/search-places.ts`): the sources are asked after a pause in typing (200 ms)
 and each joins the list when it answers. The list opens with the engine's rows, which lead it,
 without waiting for swisstopo, and has only those until swisstopo has answered; the others then join below them.
 Without the engine's rows, or for a kind of place ("pharmacy"), it waits for swisstopo as well. It waits up to

@@ -17,7 +17,7 @@ nonisolated struct LandmarkVertex: BitwiseCopyable, Equatable, Sendable {
     var tone: UInt8
 }
 
-/// A landmark modelled by hand (`ios/scripts/landmarks`), with three levels of detail. The format is in `ios/docs/landmarks.md`.
+/// A landmark modelled by hand (`apps/ios/scripts/landmarks`), with three levels of detail. The format is in `apps/ios/docs/landmarks.md`.
 ///
 /// Reading the head costs nothing; a level is unpacked by `level(_:)`, off the main thread, with those that are coarser: they lie before it.
 nonisolated struct LandmarkFile: Sendable {

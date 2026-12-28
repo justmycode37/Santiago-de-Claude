@@ -1,6 +1,6 @@
 # Mountain biking (add-on)
 
-The **Mountain biking** add-on (`src/extensions/mtb/`) draws a Swiss bike area's trails, the lifts that carry bikes
+The **Mountain biking** add-on (`apps/web/src/extensions/mtb/`) draws a Swiss bike area's trails, the lifts that carry bikes
 and its places on the map once the map shows it (from zoom 10), and finds the quickest way there by bike. It is made
 from the [Ski areas](ski.md) add-on and works the same way, without lift busyness and piste maps.
 
@@ -65,7 +65,7 @@ from the [Ski areas](ski.md) add-on and works the same way, without lift busynes
   gets its own ends back, planned again to the place (Ride there) or from your own start (Ride down) at your own
   time, also when the add-on is switched off or a bike route, Ride here or Start here is picked meanwhile.
 
-## Your speed, measured (`src/extensions/mtb/route.ts`)
+## Your speed, measured (`apps/web/src/extensions/mtb/route.ts`)
 
 Off until switched on: **Track my riding speed** in Settings › Add-ons › Mountain biking (`ext:mtb:track`). While it
 is on and you are in a bike area, each GPS fix is matched to the nearest trail within 25 m (roads too). Two fixes in a
@@ -87,7 +87,7 @@ time at the router's pace (`measuredKmh`), and the climbing rate the same way fr
 `mine`) and then follows the measurements. Measured on the move, it is a little quicker than the presets, which
 count stops, the more so uphill.
 
-## The router (`src/extensions/mtb/route.ts`)
+## The router (`apps/web/src/extensions/mtb/route.ts`)
 
 Dijkstra over a graph built per request, as the ski router:
 
@@ -107,18 +107,18 @@ Dijkstra over a graph built per request, as the ski router:
   end's taken from the nearest one): between trails and lifts within 40 m, and from the start and to the end, up to
   300 m, one walk at a time.
 
-`tools/test_extensions.mts` checks the router and the tracking, and every area of `mtb/` (December 2026: 319 of 374 places
+`apps/web/tests/test_extensions.mts` checks the router and the tracking, and every area of `data/mtb/` (December 2026: 319 of 374 places
 reached from the valley station of their area's longest lift, the slowest route 33 ms; no option walks further than
 that or is as hard as another).
 
-## The data (`mtb/`)
+## The data (`data/mtb/`)
 
 ```bash
 pip install osmium
 python3 tools/build_mtb.py        # reads the Geofabrik Switzerland extract (tools/osm_pbf.py finds or caches it)
 ```
 
-`mtb/areas.json` lists the areas (id, name, box); `mtb/<id>.json` holds one area's lifts, trails and places, loaded
+`data/mtb/areas.json` lists the areas (id, name, box); `data/mtb/<id>.json` holds one area's lifts, trails and places, loaded
 when the map first shows it. **An area is the bike lifts near each other and everything rideable within 2 km of
 them**, not a cluster of trails:
 
@@ -148,6 +148,6 @@ are served as they are, not kept for offline use by the service worker.
 ## How accurate it is (December 2026)
 
 In the Swiss data, 10,373 km of ways carry `mtb:scale`, and of 832 cable cars, gondolas, chair and mixed lifts in
-use, 301 have a bike tag (250 yes, 51 no): of the 397 lifts in `mtb/`, 126 are
+use, 301 have a bike tag (250 yes, 51 no): of the 397 lifts in `data/mtb/`, 126 are
 untagged and say "check with the operator". The router's times are the model's above; they were not compared with
 measured rides.

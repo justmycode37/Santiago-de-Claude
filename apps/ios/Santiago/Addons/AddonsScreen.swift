@@ -2,7 +2,7 @@ import AVFoundation
 import SwiftUI
 
 /// Settings › Add-ons: what is on this iPhone with its switch, and what there is more of with a plus. A tap opens the
-/// add-on's page (src/extensions/addons-page.ts).
+/// add-on's page (apps/web/src/extensions/addons-page.ts).
 struct AddonsScreen: View {
     @Environment(Addons.self) private var addons
     @State private var removing: Addon?

@@ -61,7 +61,7 @@ nonisolated struct VehicleLabel: Sendable, Equatable {
     var reason: String
 }
 
-/// The limits of src/artrack.ts (`AR_LIMITS`).
+/// The limits of apps/web/src/artrack.ts (`AR_LIMITS`).
 nonisolated struct TrackLimits: Sendable {
     var iouMatch = 0.2
     var ambiguousRatio = 0.7
@@ -92,7 +92,7 @@ nonisolated struct TrackLimits: Sendable {
 }
 
 /// Which box on screen is which vehicle, which display read belongs to which vehicle, and what label each may carry:
-/// a port of the web app's src/artrack.ts. Safety is in structural rules, not tuned numbers:
+/// a port of the web app's apps/web/src/artrack.ts. Safety is in structural rules, not tuned numbers:
 /// - Every vehicle is a track; a read goes to the track whose box held its text when the picture was taken. A track
 ///   whose identity may have swapped (crossing, ambiguous match, fast pan) loses its reads and label.
 /// - Green only when the display matcher accepts the track's own reads, the board is fresh and complete, and every run

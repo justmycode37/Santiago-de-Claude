@@ -33,7 +33,7 @@ extension TrackedPlan {
     }
 }
 
-/// Where the live tracking has the traveller on the trip, for the camera's guidance (src/extensions/ar/index.ts `arPhase`).
+/// Where the live tracking has the traveller on the trip, for the camera's guidance (apps/web/src/extensions/ar/index.ts `arPhase`).
 nonisolated struct TrackedTrip {
     var phase: ARPhase
     /// On board: how many stops are left, the one to get off at included.

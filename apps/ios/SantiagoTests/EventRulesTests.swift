@@ -3,7 +3,7 @@ import Testing
 @testable import Santiago
 // LOGIC_TEST
 
-/// Which events show, when they start and when they are over (tools/test_extensions.mts, "Events").
+/// Which events show, when they start and when they are over (apps/web/tests/test_extensions.mts, "Events").
 struct EventRulesTests {
     private func event(_ id: String, when: String = "Tuesdays", through: String? = nil, tags: [String] = []) -> CommunityEvent {
         CommunityEvent(id: id, cat: .community, title: id, lat: 47.4, lon: 8.5, city: "Zürich", venue: "Haus", when: when, through: through,

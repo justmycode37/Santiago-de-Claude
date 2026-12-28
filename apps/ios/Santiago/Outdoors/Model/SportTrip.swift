@@ -2,7 +2,7 @@ import CoreLocation
 import Foundation
 
 // A journey with a way on skis or by bike before or after it: "Ski down to Zermatt, Furi", "Ski there from Blauherd"
-// (src/extensions/sport-core.ts and sport-area.ts). Pure logic; `SportTripPlanner` asks for the plans and holds the state.
+// (apps/web/src/extensions/sport-core.ts and sport-area.ts). Pure logic; `SportTripPlanner` asks for the plans and holds the state.
 
 /// An end of a trip, or a stop on the way.
 nonisolated struct SportTripPlace: Hashable, Sendable {

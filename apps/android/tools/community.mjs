@@ -4,9 +4,9 @@
 //   import { bundleCommunity } from './community.mjs';
 //   bundleCommunity('/abs/path/to/repo', '/abs/path/to/android/app/build/santiagoAssets');
 //
-// Reads (all under `root`): swiss-workshops.js, bern-events.js, community-programmes.js and the `listings` array of
-// src/extensions/events/index.ts, the same lists src/extensions/events/index.ts builds its cards from. Writes the file
-// above, and copies into <assets>/public/ any event picture (event-images/…) and the map-places/ tiles that the
+// Reads (all under `root`): data/events/swiss-workshops.js, data/events/bern-events.js, data/events/community-programmes.js and the `listings` array of
+// apps/web/src/extensions/events/index.ts, the same lists apps/web/src/extensions/events/index.ts builds its cards from. Writes the file
+// above, and copies into <assets>/public/ any event picture (data/event-images/…) and the data/map-places/ tiles that the
 // release copy of dist/ did not bring. Throws, and writes nothing, when the data is not what the app expects.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -69,14 +69,14 @@ function copyIfMissing(from, to) {
 export function bundleCommunity(root, assets) {
   if (!path.isAbsolute(root) || !path.isAbsolute(assets)) throw new Error('community: root and assets must be absolute paths');
   const data = {
-    ...runScript(path.join(root, 'swiss-workshops.js'), ['SWISS_WORKSHOPS', 'SWISS_EVENT_SERIES']),
-    ...runScript(path.join(root, 'bern-events.js'), ['BERN_EVENTS']),
-    ...runScript(path.join(root, 'community-programmes.js'), ['COMMUNITY_PROGRAMMES']),
+    ...runScript(path.join(root, 'data/events/swiss-workshops.js'), ['SWISS_WORKSHOPS', 'SWISS_EVENT_SERIES']),
+    ...runScript(path.join(root, 'data/events/bern-events.js'), ['BERN_EVENTS']),
+    ...runScript(path.join(root, 'data/events/community-programmes.js'), ['COMMUNITY_PROGRAMMES']),
   };
   // an event that takes place several times: each session with the rest of the series is one event
   const sessions = data.SWISS_EVENT_SERIES.flatMap(({ sessions: list, ...series }) => list.map(session => ({ ...series, ...session })));
   const all = [
-    ...webValue(root, 'src/extensions/events/index.ts', 'listings'),
+    ...webValue(root, 'apps/web/src/extensions/events/index.ts', 'listings'),
     ...data.SWISS_WORKSHOPS, ...sessions, ...data.COMMUNITY_PROGRAMMES, ...data.BERN_EVENTS,
   ];
   const seen = new Set();
@@ -95,11 +95,11 @@ export function bundleCommunity(root, assets) {
   for (const event of events) {
     if (!event.image) continue;
     if (/^[a-z][a-z0-9+.-]*:/i.test(event.image)) { delete event.image; continue; } // an address: never loaded on the device
-    if (copyIfMissing(path.join(root, event.image), path.join(pub, event.image))) copied++;
+    if (copyIfMissing(path.join(root, 'data', event.image), path.join(pub, event.image))) copied++;
     if (!fs.existsSync(path.join(pub, event.image))) { missing.push(event.image); delete event.image; }
   }
   // the tiles the place layers read (normally already there with the rest of dist/)
-  copyIfMissing(path.join(root, 'map-places'), path.join(pub, 'map-places'));
+  copyIfMissing(path.join(root, 'data/map-places'), path.join(pub, 'map-places'));
 
   const file = path.join(assets, 'community', 'events.json');
   fs.mkdirSync(path.dirname(file), { recursive: true });

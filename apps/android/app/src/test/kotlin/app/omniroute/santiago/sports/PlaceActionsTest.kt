@@ -27,7 +27,7 @@ private const val PA_BIKE_AREA = """{"n":"Bikehorn","b":[6.99,45.99,7.02,46.02],
 
 private fun at(lon: Double, lat: Double) = LngLat(lon, lat)
 
-/** Ski and bike buttons of a place card and a long press, and the handoff to the sheet (docs: src/extensions/ski, mtb index.ts). */
+/** Ski and bike buttons of a place card and a long press, and the handoff to the sheet (docs: apps/web/src/extensions/ski, mtb index.ts). */
 class PlaceActionsTest {
     private val skiAreas = parseAreaList(PA_SKI_LIST)
     private val skiLoaded = mapOf("testhorn" to parseArea(Sport.SKI, PA_SKI_AREA)!!)

@@ -1,4 +1,4 @@
-//! Generates the API's wire types from `kante/proto` (protox compiles the `.proto` in Rust, so the build needs no
+//! Generates the API's wire types from `engine/proto` (protox compiles the `.proto` in Rust, so the build needs no
 //! `protoc`). The code lands in OUT_DIR and is included by `src/lib.rs`; the server adds the gRPC service.
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {

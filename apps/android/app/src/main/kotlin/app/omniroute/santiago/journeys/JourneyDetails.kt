@@ -86,7 +86,7 @@ data class JourneyActions(
 )
 
 /** Chrome pinning decisions for [JourneyDetails]. Mirrors mobile web `.kj` and `.sheet-scroll-all`
- *  (`index.html:1108-1120`, `src/app/sheet.ts:202-209`), while keeping compact action buttons pinned
+ *  (`index.html:1108-1120`, `apps/web/src/app/sheet.ts:202-209`), while keeping compact action buttons pinned
  *  on short sheets (e.g. 360x640 MID) when they leave ample vertical scrolling room. */
 internal data class DetailsChromeLayout(
     val pinHeader: Boolean,

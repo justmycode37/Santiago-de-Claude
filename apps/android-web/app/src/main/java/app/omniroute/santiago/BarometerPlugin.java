@@ -12,7 +12,7 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
 /**
- * Exposes the Android barometric pressure sensor to src/indoorloc.ts
+ * Exposes the Android barometric pressure sensor to apps/web/src/indoorloc.ts
  * (expects window.Capacitor.Plugins.Barometer with startMeasurementUpdates,
  * stopMeasurementUpdates, and 'measurement' events carrying { pressure, hPa }).
  */

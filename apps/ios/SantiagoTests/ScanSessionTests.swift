@@ -6,8 +6,8 @@ import XCTest
 /// Scan's answers. The signs are what the web's reader read on 162 photos of Swiss stop signs (tools/scan-ocr-bench) and which stop its rules
 /// took from it (scripts/scan-fixture.mjs).
 final class ScanSessionTests: XCTestCase {
-    static let pack: PlatformPack? = (try? RepoFiles.data("ios/Santiago/Resources/Data/Stops/platforms.bin")).flatMap(PlatformStore.unpack)
-    static let index: StopImagesIndex? = (try? RepoFiles.data("stop-images/index.js")).flatMap(StopImagesIndex.init(script:))
+    static let pack: PlatformPack? = (try? RepoFiles.data("apps/ios/Santiago/Resources/Data/Stops/platforms.bin")).flatMap(PlatformStore.unpack)
+    static let index: StopImagesIndex? = (try? RepoFiles.data("data/stop-images/index.js")).flatMap(StopImagesIndex.init(script:))
 
     private static var packs: [String: [StopImagesTile]] = [:]
 
@@ -33,7 +33,7 @@ final class ScanSessionTests: XCTestCase {
             let d = (ScanSession.radius(accuracy) + 300) / 111_195, dx = d / cos(c.latitude * .pi / 180)
             var tiles: [StopImagesTile] = []
             for p in Set(index.tiles(west: c.longitude - dx, south: c.latitude - d, east: c.longitude + dx, north: c.latitude + d).map(\.pack)) {
-                if packs[p] == nil { packs[p] = Array(StopImagesIndex.tiles(pack: try RepoFiles.data("stop-images/p/\(p).js")).values) }
+                if packs[p] == nil { packs[p] = Array(StopImagesIndex.tiles(pack: try RepoFiles.data("data/stop-images/p/\(p).js")).values) }
                 tiles += packs[p]!
             }
             s.linesOf = { uic in tiles.lazy.compactMap { $0.lines[uic] }.first }
@@ -54,7 +54,7 @@ final class ScanSessionTests: XCTestCase {
     }
 
     func testRecognisesTheSameStopsAsTheWeb() async throws {
-        var signs: [Sign] = try RepoFiles.json("ios/SantiagoTests/Fixtures/scan-signs.json")
+        var signs: [Sign] = try RepoFiles.json("apps/ios/SantiagoTests/Fixtures/scan-signs.json")
         #if DEBUG
         // (all of them take most of a minute without the optimiser: scripts/test-ar-bench.sh reads them all)
         signs = signs.enumerated().filter { $0.offset % 5 == 0 }.map(\.element)
@@ -228,7 +228,7 @@ final class ScanSessionTests: XCTestCase {
         XCTAssertGreaterThan(index.tiles.count, 5000)
         let around = index.tiles(west: 8.49, south: 47.41, east: 8.52, north: 47.43)
         XCTAssertFalse(around.isEmpty)
-        let tiles = StopImagesIndex.tiles(pack: try RepoFiles.data("stop-images/p/\(around[0].pack).js"))
+        let tiles = StopImagesIndex.tiles(pack: try RepoFiles.data("data/stop-images/p/\(around[0].pack).js"))
         XCTAssertNotNil(tiles[around[0].key])
         XCTAssertTrue(tiles.values.flatMap(\.photos.values).joined().allSatisfy { $0.values.count == 128 })
         XCTAssertTrue(StopImagesIndex.tiles(pack: Data("STOP_IMAGES_TILE(\"1_2\",{broken".utf8)).isEmpty)

@@ -74,7 +74,7 @@ class BridgeLayerTest {
 
     @Test fun realBernDecksAreRebuiltOnceWhenElevationChanges() = runBlocking {
         val dir = generateSequence(File(".").absoluteFile) { it.parentFile }
-            .map { File(it, "bridges") }.first { it.resolve("index.json").exists() }
+            .map { File(it, "data/bridges") }.first { it.resolve("index.json").exists() }
         val reads = AtomicInteger()
         val files = BridgeFiles { name, bound ->
             reads.incrementAndGet()

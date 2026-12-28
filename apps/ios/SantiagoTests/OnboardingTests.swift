@@ -7,7 +7,7 @@ final class OnboardingTests: XCTestCase {
 
     func testTheShotsAreAsLongAsTheFilmIs() throws {
         struct Plan: Decodable { struct Shot: Decodable { var name: String, seconds: Double }; var shots: [Shot] }
-        let plan = try JSONDecoder().decode(Plan.self, from: Data(contentsOf: RepoFiles.root.appending(path: "ios/scripts/tour-film.json")))
+        let plan = try JSONDecoder().decode(Plan.self, from: Data(contentsOf: RepoFiles.root.appending(path: "apps/ios/scripts/tour-film.json")))
         let made = Dictionary(plan.shots.map { ($0.name, $0.seconds) }) { a, _ in a }
         for scene in TourReel.scenes { XCTAssertEqual(made[scene.name], scene.seconds, scene.name) }
         for shot in TourShot.allCases where shot != .round { XCTAssertEqual(made[shot.rawValue], shot.seconds, shot.rawValue) }
@@ -68,7 +68,7 @@ final class OnboardingTests: XCTestCase {
         var pictures: [Data: String] = [:]
         for photo in TourPhoto.allCases {
             for look in ["light", "dark"] {
-                let file = RepoFiles.root.appending(path: "ios/Santiago/Resources/Tour/tour-\(photo.rawValue)-\(look).heic")
+                let file = RepoFiles.root.appending(path: "apps/ios/Santiago/Resources/Tour/tour-\(photo.rawValue)-\(look).heic")
                 let same = pictures.updateValue(file.lastPathComponent, forKey: try Data(contentsOf: file))
                 XCTAssertNil(same, "\(file.lastPathComponent) shows another place: it is the same picture")
             }

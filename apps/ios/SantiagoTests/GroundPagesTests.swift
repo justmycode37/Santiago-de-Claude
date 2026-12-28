@@ -719,7 +719,7 @@ import Testing
     @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func staleHeightsRefreshWithinBudgetBeyondFixedEight() async throws {
         let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
         let queue = try #require(device.makeCommandQueue())
-        GroundDrawing.folder = RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map")
+        GroundDrawing.folder = RepoFiles.root.appending(path: "apps/ios/Santiago/Resources/Data/Map")
         let folder = FileManager.default.temporaryDirectory.appending(path: "ground-b1-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
 
@@ -774,7 +774,7 @@ import Testing
     @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func preShowCopiesOpaqueAndLargerBatchWhileSeenStillFades() async throws {
         let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
         let queue = try #require(device.makeCommandQueue())
-        GroundDrawing.folder = RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map")
+        GroundDrawing.folder = RepoFiles.root.appending(path: "apps/ios/Santiago/Resources/Data/Map")
         let folder = FileManager.default.temporaryDirectory.appending(path: "ground-b2-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
 
@@ -896,7 +896,7 @@ import Testing
     @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func groundPictureChecksIsSeenInBeforeWhenVisibilityFlipsAfterPrepare() async throws {
         let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
         let queue = try #require(device.makeCommandQueue())
-        GroundDrawing.folder = RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map")
+        GroundDrawing.folder = RepoFiles.root.appending(path: "apps/ios/Santiago/Resources/Data/Map")
         let folder = FileManager.default.temporaryDirectory.appending(path: "ground-flip-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
 

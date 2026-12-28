@@ -1,6 +1,6 @@
 import Foundation
 
-/// What Ski day says of an area's lifts: only what is known, and of the day it is known for (src/extensions/ski/day-sheet.ts `liftRow`).
+/// What Ski day says of an area's lifts: only what is known, and of the day it is known for (apps/web/src/extensions/ski/day-sheet.ts `liftRow`).
 nonisolated enum SkiDayLifts: Hashable, Sendable {
     /// Nobody was asked: LiftRadar is another company's service, so that is the traveller's choice.
     case mayAsk

@@ -2,7 +2,7 @@ package app.omniroute.santiago.i18n
 
 /**
  * Offline translation of the English walking directions that the Kante walk engine writes
- * (`kante/engine/crates/walk/src/steps.rs`) into Swiss German, French and Italian.
+ * (`engine/rust/crates/walk`) into Swiss German, French and Italian.
  *
  * The text is parsed against the engine's exact grammar, never by loose prefix substitution:
  * an optional turn ("Turn left and …"), then one of the fixed step forms with distances

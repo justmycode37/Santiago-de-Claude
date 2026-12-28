@@ -128,7 +128,7 @@ nonisolated struct PlaceRow: Hashable, Sendable {
     }
 }
 
-/// A tile file, its rows in columns (src/places.ts `tileFile`): `x`, `y` the positions in millionths of a degree, each less
+/// A tile file, its rows in columns (apps/web/src/places.ts `tileFile`): `x`, `y` the positions in millionths of a degree, each less
 /// the row before; `c` the categories as runs `[category, rows, …]`; `n` the names (0 = none); `d` per detail field the rows
 /// that have it, each less the one before, and their values.
 nonisolated struct PlaceTileFile: Decodable, Sendable {
@@ -205,7 +205,7 @@ nonisolated struct MapPlace: Identifiable, Hashable, Sendable {
     var row: PlaceRow
     var category: MapPlaceCategory
     /// Who gets the room where icons would overlap (lower first): higher rank, then earlier group, then named before
-    /// unnamed (src/app/map-places.ts `featuresOf`).
+    /// unnamed (apps/web/src/app/map-places.ts `featuresOf`).
     var order: Int
     var coordinate: CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: row.lat, longitude: row.lon) }
     var group: MapGroup { category.mapGroup ?? .business }

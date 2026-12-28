@@ -1,8 +1,8 @@
-// The iPhone app's texts as ios/scripts/check-strings.mjs finds them in the Swift code (ios/scripts/swift-texts.mjs).
-//   node tools/test_swift_texts.mts
+// The iPhone app's texts as apps/ios/scripts/check-strings.mjs finds them in the Swift code (apps/ios/scripts/swift-texts.mjs).
+//   node apps/web/tests/test_swift_texts.mts
 import { eq, finish, group, test } from './test-util.mts';
 
-const { shape, texts } = await import(new URL('../ios/scripts/swift-texts.mjs', import.meta.url).href);
+const { shape, texts } = await import(new URL('../../ios/scripts/swift-texts.mjs', import.meta.url).href);
 const found = (code: string): string[] => texts([{ file: 'A.swift', code }]).map((t: { text: string }) => t.text.replaceAll('\u0001', '%@'));
 
 group('Texts in the Swift code');

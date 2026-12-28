@@ -3,12 +3,12 @@ import CoreLocation
 import XCTest
 @testable import Santiago
 
-/// The Swift port against the web app's own answers for real stations (ios/scripts/station3d-parity.mts). The models are
+/// The Swift port against the web app's own answers for real stations (apps/ios/scripts/station3d-parity.mts). The models are
 /// read from the checkout (`stations3d/`); STATION3D_PARITY names a larger set of answers.
 final class Station3DParityTests: XCTestCase {
     private typealias SR = StationRouter
     private typealias JSON = [String: Any]
-    nonisolated private static let root = URL(fileURLWithPath: #filePath).resolvingSymlinksInPath().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("stations3d")
+    nonisolated private static let root = URL(fileURLWithPath: #filePath).resolvingSymlinksInPath().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("data/stations3d")
     nonisolated(unsafe) private static var models: [String: Station3D.Model] = [:]
     private static let data: JSON = {
         let d = ProcessInfo.processInfo.environment["STATION3D_PARITY"].flatMap { FileManager.default.contents(atPath: $0) } ?? Data(Station3DParityData.json.utf8)

@@ -1,6 +1,6 @@
 import Foundation
 
-/// What Scan says at the bottom of the camera (src/stopvision.ts `renderSheet`): the stop, how it is known, which side, the next
+/// What Scan says at the bottom of the camera (apps/web/src/stopvision.ts `renderSheet`): the stop, how it is known, which side, the next
 /// ride, its departures and what else it could be.
 nonisolated struct ScanSheet: Equatable, Sendable {
     enum Tone: Sendable { case plain, good, warning }
@@ -149,7 +149,7 @@ extension ScanSession {
         String(localized: "Sign and location disagree: the sign says “\(k.stop.name)”, \(String(format: "%.1f", k.distance / 1000)) km from your GPS position.")
     }
 
-    /// src/dom.ts `serviceUnavailable`, for the departures.
+    /// apps/web/src/dom.ts `serviceUnavailable`, for the departures.
     static func unavailable(_ why: KanteDown, offline: Bool, developer: Bool) -> String {
         if why == .down, offline { return String(localized: "No connection. Departures load once you're back online.") }
         guard developer else { return String(localized: "Departures unavailable right now.") }

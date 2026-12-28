@@ -1,6 +1,6 @@
 import Foundation
 
-/// What Explore can suggest and list without asking anybody: Resources/Data/Explore, worked out by ios/scripts/build-explore-data.mjs
+/// What Explore can suggest and list without asking anybody: Resources/Data/Explore, worked out by apps/ios/scripts/build-explore-data.mjs
 /// from the ski and bike areas, swisstopo's signed routes and the places the web app has.
 nonisolated struct ExploreData: Sendable {
     /// A ski or bike area.
@@ -18,7 +18,7 @@ nonisolated struct ExploreData: Sendable {
         var fullName = "", towns: [String] = []
 
         /// Whether it has the text in its name, or is in a town whose name starts with it (Davos: Parsenn, Jakobshorn …), `findAreas` of
-        /// src/extensions/ski/day.ts.
+        /// apps/web/src/extensions/ski/day.ts.
         /// - Parameter text: `Folding.plain`
         func isFound(by text: String) -> Bool { !text.isEmpty && (fullName.contains(text) || (text.count >= 3 && towns.contains { $0.hasPrefix(text) })) }
     }

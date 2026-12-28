@@ -1033,7 +1033,7 @@ private fun QuietChip(
     }
 }
 
-// ---------- Under-way progress pill (web .j-pill / src/app/pill.ts) ----------
+// ---------- Under-way progress pill (web .j-pill / apps/web/src/app/pill.ts) ----------
 
 internal data class PillBarSegment(
     val isRide: Boolean,
@@ -1055,7 +1055,7 @@ private class Draft(
     var w: Float = 0f,
 )
 
-/** Proportional segment layout matching src/app/pill.ts barLayout(). */
+/** Proportional segment layout matching apps/web/src/app/pill.ts barLayout(). */
 internal fun layoutProgressBar(
     follow: FollowState,
     widthPx: Float,

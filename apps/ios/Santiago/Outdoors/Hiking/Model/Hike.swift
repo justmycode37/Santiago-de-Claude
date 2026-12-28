@@ -1,7 +1,7 @@
 import CoreLocation
 import Foundation
 
-// Hikes and their figures (src/extensions/hiking/hikes.ts).
+// Hikes and their figures (apps/web/src/extensions/hiking/hikes.ts).
 
 nonisolated struct HikePoint: Hashable, Sendable {
     var at: SportPoint

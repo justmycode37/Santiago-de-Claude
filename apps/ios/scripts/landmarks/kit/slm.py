@@ -1,4 +1,4 @@
-"""From triangles to a landmark's file: hidden faces out, shade baked, welded, quantised, packed. The format is in ios/docs/landmarks.md."""
+"""From triangles to a landmark's file: hidden faces out, shade baked, welded, quantised, packed. The format is in apps/ios/docs/landmarks.md."""
 import json, lzma, math, struct, uuid
 import numpy as np
 from .ray import Eyes, Scene, sphere, grid_mesh

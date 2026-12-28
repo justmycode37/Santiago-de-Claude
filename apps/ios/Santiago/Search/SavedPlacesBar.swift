@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Home, Work and the places you starred as chips in one row, as on the web: a small round symbol and the word beside it. A tap goes
-/// there. Home and Work offer to be set until they are, and the last one adds another (src/app/saved-places-ui.ts).
+/// there. Home and Work offer to be set until they are, and the last one adds another (apps/web/src/app/saved-places-ui.ts).
 struct SavedPlacesBar: View {
     /// The way to the page of all of them, at the end.
     var offersEdit = false

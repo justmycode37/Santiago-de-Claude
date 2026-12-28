@@ -1,6 +1,6 @@
 // A via where the trip gets on or off anyway is said on that stop's own row ("Via · Stay 30 min"), never in a second row beside it
-// (src/app/via-host.ts; ViaHost.swift and ViaHostTests.swift of the iPhone app).
-//   node --experimental-test-module-mocks tools/test_via_row.mts
+// (apps/web/src/app/via-host.ts; ViaHost.swift and ViaHostTests.swift of the iPhone app).
+//   node --experimental-test-module-mocks apps/web/tests/test_via_row.mts
 import { create } from '@bufbuild/protobuf';
 import { ChangeStopSchema, LegSchema, PlanResponseSchema, RideLegSchema } from '../src/gen/kante/v1/engine_pb.js';
 import { LiveState, Mode, WalkKind, coord, type Leg, type Quay } from '../src/kante-api.ts';

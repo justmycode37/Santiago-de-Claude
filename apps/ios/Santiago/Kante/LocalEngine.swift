@@ -1,7 +1,7 @@
 import Foundation
 import Synchronization
 
-/// The engine in the app: answers questions as the server does, with the server's live data (src/engine-worker.ts and src/local-engine.ts in the web app).
+/// The engine in the app: answers questions as the server does, with the server's live data (apps/web/src/engine-worker.ts and apps/web/src/local-engine.ts in the web app).
 /// Loads the timetable and pieces of the map from the server's `client/` as they are needed, and keeps them for the time without it.
 actor LocalEngine {
     /// The server's `client/release.json`.

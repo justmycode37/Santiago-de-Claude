@@ -1,7 +1,7 @@
 import Foundation
 
 // What the ski and the bike router share: the graph's points, its walks, the shortest way (Dijkstra) and the steps made of
-// it (src/extensions/sport-core.ts).
+// it (apps/web/src/extensions/sport-core.ts).
 
 /// One step of a route.
 nonisolated struct SportLeg: Hashable, Sendable {

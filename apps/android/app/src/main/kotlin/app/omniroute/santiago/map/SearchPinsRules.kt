@@ -21,7 +21,7 @@ import kotlin.math.tan
 
 /**
  * Pure metrics, theme tokens, title localization, bounded cache, spring motion and collision/hit
- * placement for [SearchPinsView], matching web `.place-pin` (`index.html`, `src/app/search-pins.ts`).
+ * placement for [SearchPinsView], matching web `.place-pin` (`index.html`, `apps/web/src/app/search-pins.ts`).
  *
  * Kept free of Android framework and I/O dependencies so rules tests run directly on the JVM.
  */

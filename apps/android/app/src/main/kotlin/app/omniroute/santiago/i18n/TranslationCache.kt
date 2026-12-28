@@ -4,7 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Bounded on-device cache of machine-translated static UI labels (`src/translate.ts` `CACHE_KEY` / `CACHE_MAX`).
+ * Bounded on-device cache of machine-translated static UI labels (`apps/web/src/translate.ts` `CACHE_KEY` / `CACHE_MAX`).
  *
  * Only keys present in the static allowlist are ever stored or restored, and cached values pass through
  * [TranslateRules.applyFixes] on read.

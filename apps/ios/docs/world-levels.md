@@ -6,7 +6,7 @@ others beside the map chooses the level; on a journey the map goes along by itse
 
 ## Where it comes from
 
-The rooms are those of the 3D tour (`stations3d/<key>.js` and `.solid.js`, see [station3d.md](station3d.md)). They are fetched
+The rooms are those of the 3D tour (`data/stations3d/<key>.js` and `.solid.js`, see [station3d.md](station3d.md)). They are fetched
 when the map is near a station (zoom 15.5) and ahead for every station of a chosen journey, with or without the tour's add-on.
 Without a model, or with only one level, there is no button and nothing changes. One station has a plan but no model and is
 offered all the same, since the heights of its floors are known: Zürich Flughafen (`StationLevels.measured`), with its platforms

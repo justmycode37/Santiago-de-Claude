@@ -13,7 +13,7 @@ import kotlin.math.sqrt
 
 /**
  * The colours of the 3D view (ARGB), one set for light and one for dark. The later fields are the web renderer's
- * palette (src/station3d-solid.ts `pal()`): floors from warm stone at street level to a cooler, darker blue at the
+ * palette (apps/web/src/station3d-solid.ts `pal()`): floors from warm stone at street level to a cooler, darker blue at the
  * lowest, low light partitions with dark kerbs, the stairs' treads and risers, and first person's surfaces.
  */
 data class StationPalette(
@@ -631,7 +631,7 @@ object StationGeometry {
     // MARK: the station
 
     /**
-     * The station, dressed as the web view dresses it (src/station3d-solid.ts `build`): floors as slabs in their level's
+     * The station, dressed as the web view dresses it (apps/web/src/station3d-solid.ts `build`): floors as slabs in their level's
      * colour with darker sides and outlines, low walls and kerbs, rooms as blocks tinted by their kind, shops mapped as
      * points as pins, every stair as a flight of steps with strings and handrails, escalators with their direction's
      * chevrons, truss and glass, lifts as glass shafts with rings where they stop, track beds and rails, building

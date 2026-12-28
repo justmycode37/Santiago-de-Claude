@@ -191,7 +191,7 @@ slightly worse (3,323,611 hops, 9.85 s all day, 9.89 s hourly). The Bern distanc
 33.3 to 33.6 m. The engine therefore keeps the all-day profiles on weekends. Giving the all-day median the
 weight of five extra hourly samples also left weekend tram and rail arrivals worse than all day alone
 (9.52 to 9.61 s and 11.72 to 11.74 s). These windows cover ordinary November service.
-[Archive and method](../../livemap/measure/IST-DATEN.md).
+[Archive and method](../tools/measure/IST-DATEN.md).
 
 What that means along the track or road: take 66 directed station pairs with a shaped hop in the Bern area
 (`Vehicles` for the box 7.39,46.92 – 7.48,46.98, 29 Nov), and replay the held-out runs of the same mode between them.
@@ -225,16 +225,16 @@ This small Sunday sample leaves stale feeds, unobserved trips and vehicle standi
 To replay the timing benchmark from its reduced daily files:
 
 ```sh
-python -I livemap/measure/ist_daten_hops.py --cached-only --days 15 --end 2026-11-20 --cache DIR --out OUT
-python -I kante/tools/accuracy/forecast_error.py --position DIR OUT/profile_hop.csv.gz 2026-11-19 2026-11-20
-python -I livemap/measure/ist_daten_hops.py --cached-only --calendar-holdout --days 10 --end 2026-11-15 --cache DIR --out WEEKEND
+python -I engine/tools/measure/ist_daten_hops.py --cached-only --days 15 --end 2026-11-20 --cache DIR --out OUT
+python -I engine/tools/accuracy/forecast_error.py --position DIR OUT/profile_hop.csv.gz 2026-11-19 2026-11-20
+python -I engine/tools/measure/ist_daten_hops.py --cached-only --calendar-holdout --days 10 --end 2026-11-15 --cache DIR --out WEEKEND
 ```
 
 ### Times a vehicle can keep
 
 Published times are whole minutes, so a short hop is often given no time at all (leaving one stop and reaching the
 next in the same minute), and a stop no time to stand. The times positions are worked out from (`dep`, `arr`, and the
-`AT`/`BETWEEN` they decide; `kante/engine/crates/server/src/live.rs`) are made something a vehicle does:
+`AT`/`BETWEEN` they decide; `engine/rust/crates/server/src/live.rs`) are made something a vehicle does:
 
 - every hop has at least the time to be driven no faster than its kind of vehicle runs (trams 70 km/h, buses 80,
   regional trains 160, long-distance 200, metros 80, rack railways 72, funiculars and cableways 43, boats 54), taken
@@ -281,11 +281,11 @@ vehicle's length on its way, its tail too. `onward` is the hop after this one, s
 through the stop it stands at (or is heading for) until the next answer comes: `next_seq`, `to`, `dep`, `arr` and
 `way`, the stop after and its boarding point, when it leaves the stop and reaches that one, and its way. The app's map
 does: past `arr` the vehicle stands at `next_seq`, from `onward.dep` it drives the onward hop. A newer answer is glided to, not
-jumped to (`src/live.ts`, `showVehicle`): at up to twice the vehicle's pace to catch up, slowing down to let it come;
+jumped to (`apps/web/src/live.ts`, `showVehicle`): at up to twice the vehicle's pace to catch up, slowing down to let it come;
 only a gap of more than a minute of travel ahead is jumped. A vehicle shown never goes back along its way: an answer
 that has it further back (a delay, or an answer worked out a moment before the last) is waited for where it is.
 `tools/cli-checks.mts vehicle-replay` replays this engine's answers as the page gets them (every 15 s, a little late, for a view
-panned now and then) through the page's layout (`src/live.ts`) at 60 frames a second and counts drawn vehicles
+panned now and then) through the page's layout (`apps/web/src/live.ts`) at 60 frames a second and counts drawn vehicles
 going backwards, sideways off their way, or leaping more than 3 m in a frame.
 
 A vehicle is found in the box when the way of its hop passes through it, not only the straight line between its
@@ -367,7 +367,7 @@ is `then` RE4 1253 from Klosters Platz platform 3; RE13 1055 → Zernez is `then
 With `station` and `top_up: n` (meta feature `departures-top-up`), each of its quays with fewer than `n`
 departures on the board (not counting cancelled ones) also gets its own next ones in `top_ups`: what `Departures`
 with that `quay`, `limit: n` and the same `time` answers, less those already on the board. The app's board of one
-platform takes them from there rather than asking each quay by itself (`src/engine-departures.ts`, `addOwn`); an
+platform takes them from there rather than asking each quay by itself (`apps/web/src/engine-departures.ts`, `addOwn`); an
 engine without the feature ignores the field, and the app asks the quays as before.
 
 ## `Due` — what is about to stop here (for the camera)
@@ -415,7 +415,7 @@ be missing). The AR camera never calls a vehicle "yours" on an incomplete board.
 `profiled`: after a measured stop, `arr`/`dep` (and `eta_s`, `state`) come from the learned hop and dwell
 profiles, as `position` does on `GetTrip`, not from the forecast; the window applies to those final times.
 `aimed_arr`/`aimed_dep`: as timetabled; `forecast_arr`/`forecast_dep` (only where `profiled`): the forecast's own
-times before the profiles, so the two can be compared later (`livemap/measure/ist_daten_hops.py archive`, `ist_daten_hops.py compare`).
+times before the profiles, so the two can be compared later (`engine/tools/measure/ist_daten_hops.py archive`, `ist_daten_hops.py compare`).
 `pickup`: riders may board here (false where the timetable allows only setting down, or the stop is skipped
 today). `serves_to` (with `to`): whether the run calls at that station after this stop, not skipped today, and
 lets riders off there; an express and a local with the same display differ here. `complete` is about runs that
@@ -494,6 +494,6 @@ data changes, and when 15 s have passed without one (which also keeps proxies fr
 answer is worked out then, so two can be a little more than 15 s apart). At most 200 streams are
 open at once; beyond that the call ends with RESOURCE_EXHAUSTED and a page should ask `Vehicles` instead. Streams end
 when the engine shuts down. Each message is complete, so nothing needs to be pieced together; a client opens the
-stream again when it ends. The app (`src/app/live-vehicles.ts`) does so after 2 s, doubling the wait up to a minute
+stream again when it ends. The app (`apps/web/src/app/live-vehicles.ts`) does so after 2 s, doubling the wait up to a minute
 while it keeps failing, asks `Vehicles` every 15 s from the moment it fails until the stream answers again, and
 treats 40 s without a message as a stream that has died.

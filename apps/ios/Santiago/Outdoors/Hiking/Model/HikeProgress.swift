@@ -1,7 +1,7 @@
 import CoreLocation
 import Foundation
 
-// Where you are along a hike (src/extensions/hiking/progress.ts): fixes matched to a trail that may pass one place twice, be walked either
+// Where you are along a hike (apps/web/src/extensions/hiking/progress.ts): fixes matched to a trail that may pass one place twice, be walked either
 // way or be joined midway.
 
 /// A hike's trail, measured once: how far each point is along it, without the gaps between its parts.

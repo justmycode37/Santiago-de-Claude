@@ -3,7 +3,7 @@ import Foundation
 import XCTest
 @testable import Santiago
 
-/// The web app's AR scenarios (crossings, late reads, stale boards, twins, memory …), recorded from src/artrack.ts by
+/// The web app's AR scenarios (crossings, late reads, stale boards, twins, memory …), recorded from apps/web/src/artrack.ts by
 /// scripts/ar-replay-fixture.mjs: the Swift tracker gives the same labels and banner after every step.
 final class VehicleReplayTests: XCTestCase {
     private struct Run: Decodable { let ride: Ride; let steps: [Step] }
@@ -42,7 +42,7 @@ final class VehicleReplayTests: XCTestCase {
     private func same(_ a: TextBox, _ b: [Double]) -> Bool { zip([a.x, a.y, a.w, a.h], b).allSatisfy { abs($0 - $1) < 2e-6 } }
 
     func testAnswersAsTheWebDoes() throws {
-        let runs: [Run] = try RepoFiles.json("ios/SantiagoTests/Fixtures/ar-replays.json")
+        let runs: [Run] = try RepoFiles.json("apps/ios/SantiagoTests/Fixtures/ar-replays.json")
         XCTAssertGreaterThan(runs.count, 40)
         for (r, run) in runs.enumerated() {
             let s = VehicleSession(ride: run.ride.ride)

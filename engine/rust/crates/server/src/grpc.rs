@@ -1,4 +1,4 @@
-//! gRPC / gRPC-Web service (`kante/proto/kante/v1/engine.proto`), and its codec.
+//! gRPC / gRPC-Web service (`engine/proto/kante/v1/engine.proto`), and its codec.
 
 use crate::shares::{self, Shares};
 use crate::state::App;

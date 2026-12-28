@@ -1,10 +1,10 @@
-// The service worker's answer to the page (src/sw/sw.ts page()): the navigation preload's answer when there is one,
+// The service worker's answer to the page (apps/web/src/sw/sw.ts page()): the navigation preload's answer when there is one,
 // the server's when it comes within SLOW_MS, else the kept copy if it is whole (marked as one: markCopy()), and the
 // server's however long it takes when there is no copy, on a reload, or once the copy's build is known to be replaced
 // (staleBuild()). Also the copy's start-up files (only from the browser's cache) and the site's other pages. The worker runs here with its globals stubbed: Cache Storage
 // in memory, fetch() answered by the test, and its timers 50 times as fast. Offline; exit code 1 on any failure.
 //
-//   node tools/test_sw_page.mts
+//   node apps/web/tests/test_sw_page.mts
 
 import { check, finish } from './test-util.mts';
 
@@ -60,7 +60,7 @@ g.self = {
 };
 g.WindowClient = class {};
 
-const sw = '../src/sw/sw.ts'; // (by a name tsc does not follow: the worker is checked with its own globals, src/sw)
+const sw = '../src/sw/sw.ts'; // (by a name tsc does not follow: the worker is checked with its own globals, apps/web/src/sw)
 await import(sw);
 
 const PAGE = 'santiago-map-page-v1', CODE = 'santiago-map-code-v1';

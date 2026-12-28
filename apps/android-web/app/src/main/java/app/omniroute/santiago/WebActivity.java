@@ -143,7 +143,7 @@ public class WebActivity extends BridgeActivity {
         }
 
         // Route Android Back button/gesture through the web app's LAYERS history stack
-        // (src/layers.ts) so overlays, sheets, Settings, 3D stations and AR close cleanly.
+        // (apps/web/src/layers.ts) so overlays, sheets, Settings, 3D stations and AR close cleanly.
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
@@ -161,7 +161,7 @@ public class WebActivity extends BridgeActivity {
     /**
      * The address the app opens with, or null (the start page):
      *  - started again by Android after it ended the app in the background (or for a change of the phone's settings
-     *    the app does not take as it runs): '?resume=1', and the page opens what was open (src/main.ts), as a
+     *    the app does not take as it runs): '?resume=1', and the page opens what was open (apps/web/src/main.ts), as a
      *    browser's tab would, instead of the bare map; with '&nofollow=1' after "Stop following" was pressed on the
      *    trip's notification meanwhile (RemindReceiver); the same for a reminder or the trip's notification tapped
      *    while the app no longer ran (RemindPlugin.openApp);

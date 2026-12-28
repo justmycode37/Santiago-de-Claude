@@ -6,7 +6,7 @@ Set-StrictMode -Version 2.0
 
 $script:ToolsDir = $PSScriptRoot
 $script:AndroidDir = Split-Path -Parent $script:ToolsDir
-$script:RepoRoot = Split-Path -Parent $script:AndroidDir
+$script:RepoRoot = Split-Path -Parent (Split-Path -Parent $script:AndroidDir)
 $script:AppPackage = 'app.omniroute.santiago'
 
 function ConvertTo-WindowsArgument {
@@ -166,7 +166,7 @@ function Find-AndroidSdk {
     foreach ($c in $candidates) {
         if ($c -and (Test-Path -LiteralPath (Join-Path $c 'build-tools'))) { return $c }
     }
-    throw 'Android SDK not found. Set ANDROID_HOME, add sdk.dir to android/local.properties, or pass -SdkRoot.'
+    throw 'Android SDK not found. Set ANDROID_HOME, add sdk.dir to apps/android/local.properties, or pass -SdkRoot.'
 }
 
 function Get-BuildTools {

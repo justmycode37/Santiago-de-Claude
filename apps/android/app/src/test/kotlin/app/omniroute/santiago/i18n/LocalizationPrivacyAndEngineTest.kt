@@ -55,8 +55,8 @@ private class RepoAssetSource(private val repoRoot: File) : TranslationAssetSour
     override fun open(path: String): InputStream {
         val candidates = listOf(
             File(repoRoot, path),
-            File(repoRoot, "android/app/build/santiagoAssets/$path"),
-            File(repoRoot, "src/$path"),
+            File(repoRoot, "apps/android/app/build/santiagoAssets/$path"),
+            File(repoRoot, "shared/$path"),
         )
         val found = candidates.firstOrNull { it.isFile } ?: throw FileNotFoundException(path)
         return found.inputStream()
@@ -149,7 +149,7 @@ class LocalizationPrivacyAndEngineTest {
     private fun findRepoRoot(): File? {
         var dir: File? = File("").absoluteFile
         repeat(5) {
-            if (dir != null && File(dir, "src/i18n/de.json").isFile) return dir
+            if (dir != null && File(dir, "shared/i18n/de.json").isFile) return dir
             dir = dir?.parentFile
         }
         return null

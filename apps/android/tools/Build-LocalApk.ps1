@@ -2,14 +2,14 @@
 .SYNOPSIS
   Build, verify and deliver a locally signed release APK (installs over earlier local builds).
 .DESCRIPTION
-  1. node scripts/build.mts --release            (web app, repo root)
-  2. node android/tools/assets.mjs               (Android assets)
+  1. node apps/web/scripts/build.mts --release            (web app, repo root)
+  2. node apps/android/tools/assets.mjs               (Android assets)
   3. gradlew :app:testDebugUnitTest :app:assembleRelease -PsantiagoLocalSigning=true -PsantiagoRevision=<short sha>
   4. aapt badging + apksigner verify + SHA-256 of the result, optional upgrade check against -ReferenceApk
-  5. copy to android\build\deliveries\Santiago-<versionName>[-<Label>][-dirty].apk (+ .sha256, .json)
+  5. copy to apps\android\build\deliveries\Santiago-<versionName>[-<Label>][-dirty].apk (+ .sha256, .json)
 
   Never runs a clean, never overwrites a delivered APK: an identical file is reused, a different one with
-  the same name gets a -2, -3 ... suffix. android\build is git-ignored. Stops at the first failing step
+  the same name gets a -2, -3 ... suffix. apps\android\build is git-ignored. Stops at the first failing step
   (non-zero exit code). With -ReferenceApk a failed upgrade check means nothing is delivered.
 .PARAMETER ReferenceApk
   Earlier APK (or folder: newest *.apk) the new build must be able to update: same package, same signer,
@@ -17,7 +17,7 @@
 .PARAMETER Label
   Optional suffix for the file name, e.g. preview3.
 .EXAMPLE
-  powershell -NoProfile -ExecutionPolicy Bypass -File android\tools\Build-LocalApk.ps1 -Label preview3 -ReferenceApk android\build\checkpoints
+  powershell -NoProfile -ExecutionPolicy Bypass -File apps\android\tools\Build-LocalApk.ps1 -Label preview3 -ReferenceApk apps\android\build\checkpoints
 #>
 [CmdletBinding()]
 param(
@@ -104,7 +104,7 @@ try {
     $repo = $script:RepoRoot
     $androidDir = $script:AndroidDir
     $gradlew = Join-Path $androidDir 'gradlew.bat'
-    foreach ($need in @((Join-Path $repo 'scripts\build.mts'), (Join-Path $androidDir 'tools\assets.mjs'), $gradlew)) {
+    foreach ($need in @((Join-Path $repo 'apps\web\scripts\build.mts'), (Join-Path $androidDir 'tools\assets.mjs'), $gradlew)) {
         if (-not (Test-Path -LiteralPath $need)) { throw "Not a Santiago checkout, missing: $need" }
     }
     foreach ($nm in @((Join-Path $repo 'node_modules'), (Join-Path $androidDir 'node_modules'))) {
@@ -137,15 +137,15 @@ try {
 
     if ($SkipWebAssets) {
         if (-not (Test-Path -LiteralPath (Join-Path $androidDir 'app\build\santiagoAssets\public\index.html'))) {
-            throw '-SkipWebAssets needs existing assets in android\app\build\santiagoAssets; run without it first.'
+            throw '-SkipWebAssets needs existing assets in apps\android\app\build\santiagoAssets; run without it first.'
         }
         Write-Host 'Skipping web build and asset packaging (-SkipWebAssets).'
     }
     else {
-        Write-Step 'Web app: node scripts/build.mts --release'
-        Invoke-Native -FilePath $node -Arguments @('scripts/build.mts', '--release') -WorkingDirectory $repo
-        Write-Step 'Android assets: node android/tools/assets.mjs'
-        Invoke-Native -FilePath $node -Arguments @('android/tools/assets.mjs') -WorkingDirectory $repo
+        Write-Step 'Web app: node apps/web/scripts/build.mts --release'
+        Invoke-Native -FilePath $node -Arguments @('apps/web/scripts/build.mts', '--release') -WorkingDirectory $repo
+        Write-Step 'Android assets: node apps/android/tools/assets.mjs'
+        Invoke-Native -FilePath $node -Arguments @('apps/android/tools/assets.mjs') -WorkingDirectory $repo
     }
 
     Write-Step 'Gradle: unit tests and signed release APK'

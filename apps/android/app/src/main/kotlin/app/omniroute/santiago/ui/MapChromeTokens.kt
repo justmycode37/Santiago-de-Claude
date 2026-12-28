@@ -360,7 +360,7 @@ internal fun rememberSystemReducedMotion(): Boolean {
     return holder.reduced
 }
 
-/** Overlay button name from src/app/overlays.ts syncButton(). */
+/** Overlay button name from apps/web/src/app/overlays.ts syncButton(). */
 internal fun chromeOverlayLabel(eventsEnabled: Boolean, placesEnabled: Boolean): String? = when {
     eventsEnabled && placesEnabled -> "Events and places"
     eventsEnabled -> "Events"

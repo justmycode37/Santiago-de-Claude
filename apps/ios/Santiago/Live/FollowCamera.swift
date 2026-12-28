@@ -2,7 +2,7 @@ import CoreLocation
 import Observation
 import UIKit
 
-/// The map following the traveller (src/app/follow-cam.ts): them low in the free part, looking ahead, tilted, turned the way they face, as
+/// The map following the traveller (apps/web/src/app/follow-cam.ts): them low in the free part, looking ahead, tilted, turned the way they face, as
 /// close as their pace asks. A pinch keeps following, nearer or further; two fingers up or down choose flat or tilted for good; a pan or
 /// a turn of the map stops it until "Back to where you are". Before the first position of the trip it shows where the trip goes on.
 @Observable

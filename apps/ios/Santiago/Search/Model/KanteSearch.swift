@@ -2,7 +2,7 @@ import Foundation
 
 /// Stops and stations, streets and house numbers, places: the engine's own search (`Search`), which knows every stop of
 /// the timetable, ranks them by how much is served there, reads "HB", "Bhf", "Genf", ae/oe/ue and one typo, and puts
-/// nearer ones first among equals. The port of searchKante() in src/app/search-places.ts.
+/// nearer ones first among equals. The port of searchKante() in apps/web/src/app/search-places.ts.
 nonisolated enum KanteSearch {
     static let modeWord: [Kante_V1_Mode: String] = [
         .rail: "Train", .tram: "Tram", .bus: "Bus", .metro: "Metro", .boat: "Boat", .funicular: "Funicular",

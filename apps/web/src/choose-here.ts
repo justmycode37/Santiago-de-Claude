@@ -1,5 +1,5 @@
 // The list of journeys to show, for an engine that does not choose them itself yet (no `choice` in its answer). The rules are those of
-// kante/engine/crates/answer/src/choose.rs, which counts. Goes, with outsideOf(), pickLessOutside() and shelter.js, once the live engine has "choose".
+// engine/rust/crates/answer/src/choose.rs, which counts. Goes, with outsideOf(), pickLessOutside() and shelter.js, once the live engine has "choose".
 import type { KanteAsk } from './engine.ts';
 import { journeyOf, longWalks, rideLeg, ridesOf, runs, walkLeg, type Journey } from './engine-journey.ts';
 import { AlertKind, type Journey as ApiJourney, type PlanRequestSchema, type PlanResponse } from './kante-api.ts';

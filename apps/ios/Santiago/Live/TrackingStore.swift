@@ -816,7 +816,7 @@ final class TrackingStore {
         update()
     }
 
-    /// The trip goes on by these vias (`replanVia` of src/app/pill.ts): from the vehicle they are on, else from where they are, without a position from the
+    /// The trip goes on by these vias (`replanVia` of apps/web/src/app/pill.ts): from the vehicle they are on, else from where they are, without a position from the
     /// stop they got off at; one that has not begun leaves when it did. With no way on the journey stays as it was, with the vias it had.
     /// - Parameter behind: so many were not offered to be changed (`viasAhead`); one passed since is taken off too
     func changeVias(_ vias: [JourneyVia], behind: Int) {

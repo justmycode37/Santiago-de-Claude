@@ -19,13 +19,13 @@ val DEFAULT_LANGUAGES: Map<String, String> = linkedMapOf(
     "it" to "Italian",
 )
 
-/** Right-to-left target codes from `src/translate.ts` (`RTL`). */
+/** Right-to-left target codes from `apps/web/src/translate.ts` (`RTL`). */
 val RTL_LANGUAGES: Set<String> = setOf(
     "ar", "iw", "fa", "fa-AF", "ur", "ps", "sd", "ug", "yi",
     "dv", "ckb", "pa-Arab", "ms-Arab", "bal", "bm-Nkoo",
 )
 
-/** Google Translate language codes whose BCP-47 tags differ (`src/translate.ts` `TAGS`). */
+/** Google Translate language codes whose BCP-47 tags differ (`apps/web/src/translate.ts` `TAGS`). */
 private val LANGUAGE_TAGS: Map<String, String> = mapOf(
     "iw" to "he",
     "jw" to "jv",
@@ -61,7 +61,7 @@ fun isAllowedLanguageCode(code: String, allowedLanguages: Set<String>): Boolean 
 
 /**
  * Resolves an OS/browser locale tag (`"de-CH"`, `"zh-Hant-TW"`, `"he-IL"`, `"nb-NO"`) to the
- * supported Google Translate code from [supported], or `null` if unknown (`src/translate.ts` `fromTag`).
+ * supported Google Translate code from [supported], or `null` if unknown (`apps/web/src/translate.ts` `fromTag`).
  */
 fun resolveLanguageCode(tag: String?, supported: Set<String> = DEFAULT_LANGUAGES.keys): String? {
     if (tag.isNullOrBlank()) return null
@@ -81,14 +81,14 @@ fun resolveLanguageCode(tag: String?, supported: Set<String> = DEFAULT_LANGUAGES
 
 /**
  * Picks the base language to ask a backend/service for when among [offered] (e.g. `["de", "fr", "it", "en"]`),
- * else [fallback] (`src/translate.ts` `APP_LANG.pick`).
+ * else [fallback] (`apps/web/src/translate.ts` `APP_LANG.pick`).
  */
 fun pickServiceLanguage(code: String, offered: Collection<String>, fallback: String = "en"): String {
     val base = languageTagOf(code).substringBefore('-').lowercase(Locale.ROOT)
     return if (base in offered) base else fallback
 }
 
-/** Diacritic-insensitive search folding (`src/translate.ts` `fold`). */
+/** Diacritic-insensitive search folding (`apps/web/src/translate.ts` `fold`). */
 fun foldLanguageSearch(text: String): String =
     Normalizer.normalize(text.replace('ß', 's'), Normalizer.Form.NFD)
         .replace(DIACRITICS_RE, "")
@@ -132,7 +132,7 @@ private fun localeDisplayNameOrNull(code: String, inLanguage: String): String? {
     return raw.replaceFirstChar { if (it.isLowerCase()) it.titlecase(inLocale) else it.toString() }
 }
 
-/** Name of [code] in [appLanguage], falling back to the bundled English name (`src/translate.ts` `label`). */
+/** Name of [code] in [appLanguage], falling back to the bundled English name (`apps/web/src/translate.ts` `label`). */
 fun languageDisplayName(
     code: String,
     appLanguage: String,
@@ -163,7 +163,7 @@ data class LanguageEntry(
 )
 
 /**
- * Suggested languages shown at the top of the picker (`src/translate.ts` `suggestions()`):
+ * Suggested languages shown at the top of the picker (`apps/web/src/translate.ts` `suggestions()`):
  * English, the device's configured languages, the active app language, and the Swiss national languages.
  */
 fun suggestedLanguageCodes(

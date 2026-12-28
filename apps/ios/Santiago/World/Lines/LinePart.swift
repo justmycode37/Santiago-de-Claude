@@ -4,7 +4,7 @@ import QuartzCore
 import simd
 
 /// The journey's line and the other lines of the map, on the land (docs/map-3d.md, "Lines"): in full colour where one sees them, faintly
-/// where a house or a hill is in front, and straight through the mountain in a tunnel. The web's `src/app/xray.ts`.
+/// where a house or a hill is in front, and straight through the mountain in a tunnel. The web's `apps/web/src/app/xray.ts`.
 ///
 /// Its corners are chosen away from the main thread, their heights looked up a few in each frame; after that a frame costs two draws.
 final class LinePart: WorldPart {

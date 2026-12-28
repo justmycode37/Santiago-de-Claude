@@ -9,7 +9,7 @@ import Testing
 import VideoToolbox
 @testable import Santiago
 
-/// Makes the pictures and the films of the tour, frame by frame, with the app's own world and vehicles (`ios/scripts/tour-film.sh`, docs/tour.md). Nothing here is a test: without
+/// Makes the pictures and the films of the tour, frame by frame, with the app's own world and vehicles (`apps/ios/scripts/tour-film.sh`, docs/tour.md). Nothing here is a test: without
 /// `TOUR_FILM`, the file that says which shots there are, it does nothing.
 struct TourFilmTests {
     private static let environment = ProcessInfo.processInfo.environment
@@ -111,7 +111,7 @@ struct TourFilmTests {
         let file = URL(fileURLWithPath: path), waits = Self.environment["TOUR_FILM_WAITS"] != nil
         func read() throws -> (plan: Plan, at: Date) { (try JSONDecoder().decode(Plan.self, from: Data(contentsOf: file)), try FileManager.default.attributesOfItem(atPath: path)[.modificationDate] as? Date ?? .distantPast) }
         var (plan, at) = try read()
-        let resources = RepoFiles.root.appending(path: "ios/Santiago/Resources"), data = resources.appending(path: "Data/Map")
+        let resources = RepoFiles.root.appending(path: "apps/ios/Santiago/Resources"), data = resources.appending(path: "Data/Map")
         GroundDrawing.folder = data
         // (land, stations and bridges leave out what a landmark stands for: they read its list from here)
         setenv("SANTIAGO_LANDMARKS", resources.appending(path: "Landmarks").path, 1)

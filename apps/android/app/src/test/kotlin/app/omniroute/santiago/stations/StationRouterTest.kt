@@ -15,7 +15,7 @@ import java.io.File
 
 /**
  * The station model and its router on the made-up station of stations3d/_fixture.js. The expected values are the web
- * app's router's (src/station-route.ts) on the same station, as the iOS port checks them.
+ * app's router's (apps/web/src/station-route.ts) on the same station, as the iOS port checks them.
  */
 class StationRouterTest {
     companion object {
@@ -280,7 +280,7 @@ class StationRouterTest {
     private fun stationsDir(): File? {
         var d: File? = File("").absoluteFile
         while (d != null) {
-            for (sub in listOf("stations3d", "public/stations3d", "app/src/main/assets/public/stations3d")) {
+            for (sub in listOf("data/stations3d", "public/stations3d", "app/src/main/assets/public/stations3d")) {
                 val f = File(d, sub)
                 if (File(f, "bern.js").isFile && File(f, "bern.solid.js").isFile) return f
             }

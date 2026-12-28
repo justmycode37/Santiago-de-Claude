@@ -7,7 +7,7 @@ import kotlin.math.pow
 import kotlin.math.sqrt
 
 /**
- * Steps from the accelerometer, as `Sensors._motion` / `_detectStep` in src/indoorloc.ts: gravity by a low-pass
+ * Steps from the accelerometer, as `Sensors._motion` / `_detectStep` in apps/web/src/indoorloc.ts: gravity by a low-pass
  * (time constant 1 s), vertical acceleration as the projection onto it, a 5-sample mean, and a step at each peak
  * above 1.2 m/s² followed by a fall below 0, at least 0.3 s after the last. Length from the swing (Weinberg),
  * 0.45–0.95 m. The first step after a pause of more than 2.5 s has no length yet and is not reported.
@@ -58,7 +58,7 @@ class StepDetector {
 }
 
 /**
- * The walking heading, as `Sensors._orient` in src/indoorloc.ts: the gyro carries it, the compass (true north)
+ * The walking heading, as `Sensors._orient` in apps/web/src/indoorloc.ts: the gyro carries it, the compass (true north)
  * pulls it slowly (time constant 20 s), and how far the compass disagrees lately widens its uncertainty (15–45°).
  * Android's gyro has a fixed sign, so it need not be learnt as in the browser.
  */

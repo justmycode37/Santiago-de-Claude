@@ -45,7 +45,7 @@ nonisolated struct ScreenFit: Equatable, Sendable {
 /// Whether the camera's direction can be believed. North is often wrong beside rails, trams and steel: the arrow, the stops' tags and the
 /// side of the road wait until the compass knows it well enough and ARKit's own north agrees with it.
 nonisolated struct CompassTrust: Sendable {
-    /// The compass' own error, degrees: more than this is no direction (src/stopvision.ts asks the same of an edge in view).
+    /// The compass' own error, degrees: more than this is no direction (apps/web/src/stopvision.ts asks the same of an edge in view).
     static let mostError = 30.0
     /// ARKit's heading and the compass' further apart than this: one of them is wrong.
     static let mostApart = 40.0

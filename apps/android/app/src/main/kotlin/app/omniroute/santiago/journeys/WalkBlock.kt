@@ -106,7 +106,7 @@ private fun directionIcon(step: WalkStep): ImageVector = when (step.kind) {
     }
 }
 
-/** Matches `.kj .steps .step` (`stepRow()` in src/app/sheet-content.ts). */
+/** Matches `.kj .steps .step` (`stepRow()` in apps/web/src/app/sheet-content.ts). */
 @Composable
 private fun WalkingDirection(step: WalkStep, active: Boolean, onClick: (() -> Unit)?) {
     val kj = kjColors()

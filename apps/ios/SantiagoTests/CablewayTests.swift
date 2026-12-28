@@ -324,7 +324,7 @@ struct CablewayTests {
         #expect(try await isDrawn("rail", near, there))
         // (both styles of the app have the layer under this name)
         for name in ["ground-light", "ground-dark"] {
-            let style = try GroundStyle(Data(contentsOf: RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map/\(name).json"))).world(dark: name == "ground-dark")
+            let style = try GroundStyle(Data(contentsOf: RepoFiles.root.appending(path: "apps/ios/Santiago/Resources/Data/Map/\(name).json"))).world(dark: name == "ground-dark")
             #expect(style.layers.contains { $0.from == "transportation" && $0.name.contains("aerialway") })
         }
     }
@@ -449,8 +449,8 @@ struct CablewayTests {
         }
     }
 
-    private static let feet = (try? RepoFiles.data("ios/Santiago/Resources/Data/Map/cableway-feet.txt")).map { CablewayFeet(String(decoding: $0, as: UTF8.self)) } ?? CablewayFeet()
-    private static let halls = (try? RepoFiles.data("ios/Santiago/Resources/Data/Map/cableway-halls.txt")).map { CablewayHall.read(String(decoding: $0, as: UTF8.self)) } ?? []
+    private static let feet = (try? RepoFiles.data("apps/ios/Santiago/Resources/Data/Map/cableway-feet.txt")).map { CablewayFeet(String(decoding: $0, as: UTF8.self)) } ?? CablewayFeet()
+    private static let halls = (try? RepoFiles.data("apps/ios/Santiago/Resources/Data/Map/cableway-halls.txt")).map { CablewayHall.read(String(decoding: $0, as: UTF8.self)) } ?? []
 
     /// Which of the ski map's lifts are closed: of two on one rope an open one is enough, in either order; and a cableway a journey goes on is none of them.
     @Test func anOpenLiftOnARopeIsEnough() {

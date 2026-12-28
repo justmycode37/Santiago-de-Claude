@@ -1,4 +1,4 @@
-// Tests for src/station-route.ts (fixture, synthetic, 245 real models, 1,560 layouts & stationJourneyRoute).
+// Tests for apps/web/src/station-route.ts (fixture, synthetic, 245 real models, 1,560 layouts & stationJourneyRoute).
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
@@ -433,7 +433,7 @@ test('whole-platform start & destination agree with sectorTimes', () => {
 group('Zürich HB SZU & Bern checks');
 test('Zürich HB: SZU island has three ShopVille accesses, two west lifts, and connects to every SBB track', () => {
   const m = loadStation('zurich.js', 'zurich');
-  for (const f of ['index.js', 'zurich.solid.js']) vm.runInThisContext(fs.readFileSync(path.join(ROOT, 'stations3d', f), 'utf8'));
+  for (const f of ['index.js', 'zurich.solid.js']) vm.runInThisContext(fs.readFileSync(path.join(ROOT, 'data/stations3d', f), 'utf8'));
   const solid = window.STATION3D_SOLID!.zurich, { nodes, edges } = m.graph, szu = m.stops.filter((s) => s.uic === '8503088');
   eq([window.STATION3D_INDEX['8503088'], szu.map((s) => s.ref).sort()], ['zurich', ['21', '22']]);
   const floor = szu[0].level, shop = m.levels.find((l) => l.name === 'ShopVille')!.id, z = SR.z(m, floor), depth = solid.trackBedDepths![floor];
@@ -528,7 +528,7 @@ await testAsync('a journey\'s walk asks for them (s3Plan), but not by the statio
 
 group('All real station models (stations3d/*.js)');
 const SKIP_MODELS = new Set(['_fixture', 'index', 'solid-index', 'basel', 'geneve', 'lausanne', 'luzern', 'zurich']);
-const modelKeys = fs.readdirSync(path.join(ROOT, 'stations3d'))
+const modelKeys = fs.readdirSync(path.join(ROOT, 'data/stations3d'))
   .filter((f) => f.endsWith('.js') && !f.endsWith('.solid.js')).map((f) => f.slice(0, -3)).filter((k) => !SKIP_MODELS.has(k)).sort();
 for (const key of modelKeys) {
   test(`${key}: loads & passes graph, stop, routing, snapping checks`, () => {
@@ -605,10 +605,10 @@ await testAsync('all generated rail layouts load cleanly and reviewed outlines m
     window: win,
     fetch: async (url: string) => {
       const one = /^stations3d\/layouts\/(\d{7})\.json$/.exec(String(url));
-      return new Response(one ? stationLayoutFile(rdJson(`stations3d/layouts/${one[1].slice(0, 5)}.json`), one[1]) : rd(String(url)));
+      return new Response(one ? stationLayoutFile(rdJson(`data/stations3d/layouts/${one[1].slice(0, 5)}.json`), one[1]) : rd(`data/${url}`));
     },
   }, async () => {
-    for (const f of ['platforms.js', 'stations3d/index.js', 'stations3d/layouts/index.js']) vm.runInNewContext(rd(f), { window: win });
+    for (const f of ['data/stops/platforms.js', 'data/stations3d/index.js', 'data/stations3d/layouts/index.js']) vm.runInNewContext(rd(f), { window: win });
     const expected = Object.entries(win.PLATFORM_DATA!.stops).filter(([, s]) => s[1] === 't').map(([id]) => id).filter((id) => !win.STATION3D_INDEX[id]);
     eq([...win.STATION_LAYOUT_IDS!].sort(), expected.sort());
     const fin = (xs: number[]) => xs.every(Number.isFinite);
@@ -625,7 +625,7 @@ await testAsync('all generated rail layouts load cleanly and reviewed outlines m
     const reviewed = rdJson('tools/station3d_data/platform-outlines.geojson') as { features: { properties: { uic: string; level: number; credit: string } }[] };
     for (const uic of new Set(reviewed.features.map((f) => f.properties.uic).filter((u) => !win.STATION3D_INDEX[u]))) {
       const feats = reviewed.features.filter((f) => f.properties.uic === uic);
-      const indices: number[] = rdJson(`stations3d/layouts/${uic.slice(0, 5)}.json`).stations[uic].officialSlabs, solid = win.STATION3D_SOLID!['rail-' + uic];
+      const indices: number[] = rdJson(`data/stations3d/layouts/${uic.slice(0, 5)}.json`).stations[uic].officialSlabs, solid = win.STATION3D_SOLID!['rail-' + uic];
       eq([indices?.length, new Set(indices).size], [feats.length, indices.length], uic);
       feats.forEach(({ properties }, i) => assert(solid.slabs[indices[i]]?.level === properties.level && solid.attribution?.includes(properties.credit), uic));
     }

@@ -2,7 +2,7 @@ import CoreLocation
 import SwiftUI
 
 /// A line found in the search ("Tram 6"): its vehicles alone are on the map, and here the nearest to follow (`showLine` of
-/// src/app/vehicle-follow.ts).
+/// apps/web/src/app/vehicle-follow.ts).
 struct LineCardScreen: View {
     @Environment(AppModel.self) private var app
     @Environment(LiveVehiclesStore.self) private var live

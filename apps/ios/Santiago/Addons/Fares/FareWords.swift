@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The offers in the words of the app's language (src/extensions/fares/index.ts `compareTickets`, `recommendFares`).
+/// The offers in the words of the app's language (apps/web/src/extensions/fares/index.ts `compareTickets`, `recommendFares`).
 extension FareOffer {
     var title: String { AppText.string(label) }
 

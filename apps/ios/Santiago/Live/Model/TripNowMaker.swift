@@ -1,6 +1,6 @@
 import Foundation
 
-// The followed journey for the Live Activity, in words (src/app/trip-reminders.ts `syncOngoing`, `chipText`).
+// The followed journey for the Live Activity, in words (apps/web/src/app/trip-reminders.ts `syncOngoing`, `chipText`).
 
 nonisolated extension Guidance {
     /// The step's sign, on the card over the map and on the Live Activity.

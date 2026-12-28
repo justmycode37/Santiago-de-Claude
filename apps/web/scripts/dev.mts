@@ -1,10 +1,10 @@
-// Local dev server: builds dist/, serves it, and rebuilds on file changes (npm run dev [-- port host]).
+// Local dev server: builds apps/web/dist/, serves it, and rebuilds on file changes (npm run dev [-- port host]).
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { pipeline } from 'node:stream';
 import { fileURLToPath } from 'node:url';
-import { DIST, ROOT, SRC, STATIC_DIRS, build, buildScripts, copyStatic } from './build.mts';
+import { DIST, ROOT, SRC, STATIC_DIRS, WEB, build, buildScripts, copyStatic } from './build.mts';
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.map': 'application/json', '.json': 'application/json', '.geojson': 'application/geo+json', '.md': 'text/markdown; charset=utf-8',
@@ -56,9 +56,11 @@ if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import
     }, 60);
   };
   fs.watch(SRC, { recursive: true }, () => changed(false));
-  fs.watch(ROOT, (_e, n) => n && /\.(html|css|js|webmanifest)$/.test(n) && changed(true));
-  fs.watch(path.join(ROOT, 'data'), (_e, n) => n === 'station-buildings.json' && changed(false));
-  for (const dir of [...STATIC_DIRS, 'demo']) fs.watch(path.join(ROOT, dir), { recursive: true }, () => changed(true));
+  for (const dir of [WEB, path.join(WEB, 'styles'), path.join(ROOT, 'data/events'), path.join(ROOT, 'data/stops')])
+    fs.watch(dir, (_e, n) => n && /\.(html|css|js|webmanifest)$/.test(n) && changed(true));
+  fs.watch(path.join(ROOT, 'data/map'), (_e, n) => n === 'station-buildings.json' && changed(false));
+  fs.watch(path.join(ROOT, 'shared/i18n'), () => changed(false));
+  for (const dir of [...Object.values(STATIC_DIRS), 'demo']) fs.watch(path.join(dir.startsWith('data/') ? ROOT : WEB, dir), { recursive: true }, () => changed(true));
   const label = host === '127.0.0.1' || host === '0.0.0.0' ? 'localhost' : host;
-  http.createServer(serve(DIST)).listen(port, host, () => console.log(`Serving dist/ at http://${label}:${port}/  (sources: ${path.relative(ROOT, SRC)}/)`));
+  http.createServer(serve(DIST)).listen(port, host, () => console.log(`Serving apps/web/dist/ at http://${label}:${port}/  (sources: ${path.relative(ROOT, SRC).replaceAll('\\', '/')}/)`));
 }

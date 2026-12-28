@@ -790,7 +790,7 @@ final class MapHost: NSObject {
         if let left = MapTilt.left(with: frame.pitch, at: frame.zoom + needs) { tilt = left; if !model.in3D { model.in3D = true; Haptics.answer(.snap) } } else if model.in3D { model.in3D = false; Haptics.answer(.snap) }
     }
 
-    /// Two taps lay the map flat, or tilt it all the way, as on the web (src/app/follow-cam.ts). Nearer goes with two fingers, or with one after a tap.
+    /// Two taps lay the map flat, or tilt it all the way, as on the web (apps/web/src/app/follow-cam.ts). Nearer goes with two fingers, or with one after a tap.
     func tiltByTaps() {
         guard isReady else { return }
         said = []

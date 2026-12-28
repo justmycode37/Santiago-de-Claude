@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// "Walking speed set to Brisk", on the home sheet after the start-up check changed it: stays until it is closed or tapped,
-/// which opens Settings at the walking speed (src/walk-pace.ts).
+/// which opens Settings at the walking speed (apps/web/src/walk-pace.ts).
 struct PaceNotice: View {
     @Environment(AppModel.self) private var app
     @Environment(WalkPace.self) private var pace

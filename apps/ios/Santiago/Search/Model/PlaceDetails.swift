@@ -2,7 +2,7 @@ import Foundation
 
 /// What a place's card shows beyond its name: open now and the week's hours, phone, website, what it serves, wheelchair
 /// access, a photo. From what the row already knows, then from OpenStreetMap's tags and Wikidata (the web's details()
-/// in src/places.ts). Every part may be empty: the card leaves those out.
+/// in apps/web/src/places.ts). Every part may be empty: the card leaves those out.
 nonisolated struct PlaceDetails: Sendable, Equatable {
     /// What it is and where, when the engine told it of a place kept by its name only.
     var category = ""

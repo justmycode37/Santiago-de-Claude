@@ -1,5 +1,5 @@
-// What is tapped before the app has come is kept, and done once when it has (src/app/app-bridge.ts).
-//   node --experimental-test-module-mocks tools/test_early_taps.mts
+// What is tapped before the app has come is kept, and done once when it has (apps/web/src/app/app-bridge.ts).
+//   node --experimental-test-module-mocks apps/web/tests/test_early_taps.mts
 import fs from 'node:fs';
 import { askedFor } from '../src/extensions/start-time.ts';
 import { APP_URL, assert, deepEq, eq, finish, group, test, testAsync } from './test-util.mts';

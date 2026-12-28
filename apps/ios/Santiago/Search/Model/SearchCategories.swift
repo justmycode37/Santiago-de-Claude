@@ -1,6 +1,6 @@
 import Foundation
 
-/// What the empty search offers ("Restaurants", "Hotels", "Supermarkets" …): src/app/categories.ts.
+/// What the empty search offers ("Restaurants", "Hotels", "Supermarkets" …): apps/web/src/app/categories.ts.
 nonisolated struct SearchCategory: Identifiable, Hashable, Sendable {
     var key: String
     var label: String
@@ -46,11 +46,11 @@ nonisolated enum SearchCategories {
         .init(key: "offices", label: "Town halls & migration", icon: SearchKind.building.icon, query: "immigration office", newcomer: true),
     ]
 
-    /// The hiking add-on's (src/extensions/hiking/index.ts).
+    /// The hiking add-on's (apps/web/src/extensions/hiking/index.ts).
     static let hikes = SearchCategory(key: "hikes", label: "Hikes", icon: .init(symbol: "figure.hiking"), opensHikes: true, subtitle: "Hiking routes and your GPX tracks",
                                       words: ["hike", "hikes", "hiking", "wandern", "wanderung", "wanderweg", "randonnée", "escursione", "trail", "gpx"])
 
-    /// The ski add-on's (src/extensions/ski/day-sheet.ts).
+    /// The ski add-on's (apps/web/src/extensions/ski/day-sheet.ts).
     static let skiDay = SearchCategory(key: "skiday", label: "Ski day", icon: .init(symbol: "figure.skiing.downhill"), opensSkiDay: true, subtitle: "Where to go up, when to leave, the last way home",
                                        words: ["ski", "skiing", "ski area", "ski areas", "ski resort", "snowboard", "skitag", "skigebiet", "skigebiete", "skifahren", "piste", "pistes", "journée de ski",
                                                "domaine skiable", "giornata sugli sci", "comprensorio sciistico", "sci", "sciare"])
@@ -97,7 +97,7 @@ nonisolated enum SearchCategories {
     private static let newcomersOffice = Rx("migra|einwohner|integration|population", ignoringCase: true)
 
     /// The best places of a category: how well known they are (the engine's prominence, else what OpenStreetMap and Wikidata
-    /// have of them), being near counts a little, out of view against them (src/app/categories.ts `loadCategory`).
+    /// have of them), being near counts a little, out of view against them (apps/web/src/app/categories.ts `loadCategory`).
     static func best(_ found: [SearchResult], of c: SearchCategory, from: LatLon, view: SearchArea, _ n: Int = 15) -> [SearchResult] {
         found.map { r -> (SearchResult, Double) in
             var shown = r

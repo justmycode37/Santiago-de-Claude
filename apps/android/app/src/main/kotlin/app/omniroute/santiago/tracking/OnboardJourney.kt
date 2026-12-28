@@ -8,7 +8,7 @@ import kante.v1.Journey
 import kante.v1.PlanResponse
 import kante.v1.Trip
 
-/** A plan from a detected vehicle, as in src/engine-journey.ts onboard() and fromStop(). */
+/** A plan from a detected vehicle, as in apps/web/src/engine-journey.ts onboard() and fromStop(). */
 internal object OnboardJourney {
     fun pick(response: PlanResponse, trip: Trip, lastSeq: Int): Journey? {
         if (trip.cancelled) return null

@@ -8,7 +8,7 @@ use std::sync::OnceLock;
 /// From `tools/build_platforms.py --shelter`. The one copy: `npm run shared` makes those of the apps from it.
 const SHELTER: &str = include_str!("shelter.json");
 const REFUGE_MARGIN_S: i64 = 60;
-/// How often a change is missed with at least so many seconds in hand, as measured (kante/tools/outside/RESULTS.md).
+/// How often a change is missed with at least so many seconds in hand, as measured (engine/tools/outside/RESULTS.md).
 const MISSED: [(i64, f64); 6] = [(480, 0.03), (240, 0.06), (120, 0.12), (60, 0.2), (30, 0.32), (i64::MIN, 0.49)];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

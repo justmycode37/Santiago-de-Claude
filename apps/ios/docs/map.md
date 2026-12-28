@@ -282,7 +282,7 @@ tunnels) takes 0.4 ms at zoom 14.5, 2.2 ms at 15.2, where most are in view, 0.7 
 build, on an M4 Mac). An unoptimised one takes up to 20 times as long.
 
 The tunnels are OpenStreetMap's (`Resources/Data/Map/rail-tunnels.txt`, ODbL, © OpenStreetMap contributors): `node scripts/build-rail-tunnels.mjs` fetches them again.
-The tracks in the open over them are swisstopo's (`open-tracks.txt`, 8 KB): `python3 ios/scripts/make-open-tracks.py` makes them from `rails.bin`, so run it after `make-rails.py`.
+The tracks in the open over them are swisstopo's (`open-tracks.txt`, 8 KB): `python3 apps/ios/scripts/make-open-tracks.py` makes them from `rails.bin`, so run it after `make-rails.py`.
 
 Not ported: vehicles snapped to the drawn road and buses drawn pale in road tunnels (the web reads both from its vector tiles; the
 engine's way is used as it is), the platforms' outlines under a train from near, and the web's full 3D models.

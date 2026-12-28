@@ -3,8 +3,8 @@ import SwiftUI
 import XCTest
 @testable import Santiago
 
-/// The planner's state from end to end, with an engine that answers from the test (src/app/pill.ts, journey-nav.ts,
-/// tools/test_via_plan.mts, tools/test_app_journey.mts).
+/// The planner's state from end to end, with an engine that answers from the test (apps/web/src/app/pill.ts, journey-nav.ts,
+/// apps/web/tests/test_via_plan.mts, apps/web/tests/test_app_journey.mts).
 @MainActor
 final class JourneyStoreTests: XCTestCase {
     /// What the engine answers, and what it was asked.

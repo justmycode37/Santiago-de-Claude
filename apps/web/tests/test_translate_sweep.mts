@@ -1,7 +1,7 @@
-// Test that stop/place names never go to Google Translate (src/translate.ts) from parts of the page outside
+// Test that stop/place names never go to Google Translate (apps/web/src/translate.ts) from parts of the page outside
 // the journey sheet: platforms.ts (widgetButton), vehicle-follow.ts, trip-ends.ts, and toast.ts.
 // Also exports setupTranslateDom() for test_translate_names.mts and test_addon_names.mts.
-//   node --experimental-test-module-mocks tools/test_translate_sweep.mts
+//   node --experimental-test-module-mocks apps/web/tests/test_translate_sweep.mts
 import fs from 'node:fs';
 import path from 'node:path';
 import { mock } from 'node:test';
@@ -191,7 +191,7 @@ export function setupTranslateDom(extra: Record<string, unknown> = {}) {
     },
   };
   const asked: string[] = [], files = new Map<string, unknown>();
-  const DE: Record<string, string> = JSON.parse(fs.readFileSync(new URL('../src/i18n/de.json', import.meta.url), 'utf8'));
+  const DE: Record<string, string> = JSON.parse(fs.readFileSync(new URL('../../../shared/i18n/de.json', import.meta.url), 'utf8'));
   const tr = (en: string) => DE[en] ?? `de: ${en}`;
   const fetched = async (url: unknown, init?: { body?: URLSearchParams }) => {
     const u = String(url), file = files.get(u.replace('https://app.test/', ''));
@@ -338,7 +338,7 @@ if (isEntry(import.meta.url)) {
   check(card.includes(VEHICLE), 'and where it goes');
   check(card.includes(cardSaid), `where it starts, then when, each in its own German words: "${cardSaid}"`);
   const missing = ['de', 'fr', 'it'].flatMap((l) => {
-    const d = JSON.parse(fs.readFileSync(new URL(`../src/i18n/${l}.json`, import.meta.url), 'utf8')) as Record<string, string>;
+    const d = JSON.parse(fs.readFileSync(new URL(`../../../shared/i18n/${l}.json`, import.meta.url), 'utf8')) as Record<string, string>;
     return ['Not on its way yet: starts from', 'Not on its way yet: starts from its first stop', 'at {1}'].filter((k) => !d[k]).map((k) => `${l}: ${k}`);
   });
   check(!missing.length, `…and in French and Italian (${missing.join(', ') || 'all there'})`);
@@ -349,7 +349,7 @@ if (isEntry(import.meta.url)) {
     ...['Journeys', 'Departures'].map((s) => `No connection. ${s} load once you're back online.`), 'Stops and addresses could not be loaded.', 'Offline · check times at the stop',
     ...[...html.matchAll(/<option value="(?:system|light|dark)">([^<]+)<|id="setBuzz[TD]">([^<]+)</g)].map((m) => m[1] ?? m[2])];
   const lacking = ['de', 'fr', 'it'].flatMap((l) => {
-    const d = JSON.parse(fs.readFileSync(new URL(`../src/i18n/${l}.json`, import.meta.url), 'utf8')) as Record<string, string>;
+    const d = JSON.parse(fs.readFileSync(new URL(`../../../shared/i18n/${l}.json`, import.meta.url), 'utf8')) as Record<string, string>;
     return own.filter((k) => !d[k]).map((k) => `${l}: ${k}`);
   });
   check(own.length === 12 && !lacking.length, `what shows without a connection, dark mode and the vibration: in the app's own words (${own.length}; ${lacking.join(', ') || 'all there'})`);
@@ -405,7 +405,7 @@ if (isEntry(import.meta.url)) {
   group("7. the app's own French fails to load: English, not Google's words, until it is in");
   const byId = (id: string) => (globalThis as unknown as { document: { getElementById(id: string): FEl } }).document.getElementById(id);
   const picker = byId('langPage'), status = byId('langStatus'), word = new FEl('p'), realFetch = globalThis.fetch;
-  const FR: Record<string, string> = JSON.parse(src('i18n/fr.json'));
+  const FR: Record<string, string> = JSON.parse(src('../../../shared/i18n/fr.json'));
   let answer: () => Promise<object> = async () => { throw new TypeError('Failed to fetch'); }, loads = 0;
   globalThis.fetch = ((url: unknown, init?: RequestInit) => (/\/i18n\/(fr|it)\.json$/.test(String(url)) ? (loads++, answer()) : realFetch(url as string, init))) as typeof fetch;
   body.replaceChildren(word);

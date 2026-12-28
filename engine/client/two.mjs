@@ -3,7 +3,7 @@
 // DAY, DAYS: what day to ask about, and how many from it on.
 import { createClient } from '@connectrpc/connect';
 import { createGrpcWebTransport } from '@connectrpc/connect-web';
-import { Engine } from '../../src/gen/kante/v1/engine_pb.js';
+import { Engine } from '../../apps/web/src/gen/kante/v1/engine_pb.js';
 import { cases, diff, TOWNS } from './cases.mjs';
 import { local } from './local.mjs';
 const [ua, ub, n = '200', seed = '1'] = process.argv.slice(2);

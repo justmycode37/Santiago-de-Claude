@@ -14,7 +14,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-/** Mirrors src/outside.ts. Only open and roofed stretches count toward the minutes shown.
+/** Mirrors apps/web/src/outside.ts. Only open and roofed stretches count toward the minutes shown.
  * Underground costs less than walking outdoors when comparing two routes. */
 internal enum class Cover(val weight: Double) {
     OPEN(1.0), ROOF(.5), UNDER(.25), INDOOR(0.0);
@@ -102,7 +102,7 @@ private fun MutableList<OutsideSpan>.walkSpans(walk: Walk) {
     }
 }
 
-// Measured against Ist-Daten in kante/tools/outside/RESULTS.md.
+// Measured against Ist-Daten in engine/tools/outside/RESULTS.md.
 private fun missProbability(spare: Int): Double = when {
     spare < 30 -> .49
     spare < 60 -> .32

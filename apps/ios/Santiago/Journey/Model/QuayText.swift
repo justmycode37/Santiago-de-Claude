@@ -1,6 +1,6 @@
 import Foundation
 
-/// A boarding point in words: "Platform 7 (A–D)", "Bay B", "Pier 2" (src/app/live-vehicles.ts `platformWord`,
+/// A boarding point in words: "Platform 7 (A–D)", "Bay B", "Pier 2" (apps/web/src/app/live-vehicles.ts `platformWord`,
 /// `platformOf`, `splitPlatform`, `levelShort`). The engine knows the exact platform or stop edge of a ride; where it
 /// only knows the stop, nothing is made up.
 nonisolated enum QuayText {
@@ -128,7 +128,7 @@ nonisolated extension JourneyNotes {
     }
 }
 
-/// Where a ride is boarded or left, as the sheet shows it (`quayOf` of src/app/sheet.ts).
+/// Where a ride is boarded or left, as the sheet shows it (`quayOf` of apps/web/src/app/sheet.ts).
 nonisolated struct QuayInfo: Hashable, Sendable {
     /// "7", "H"; "" where the engine only knows the stop.
     var label: String

@@ -7,8 +7,8 @@ import XCTest
 /// simulator, by the app's resources when `scripts/test-logic.sh` runs the tests on the Mac; not there on a phone.
 nonisolated enum RepoFiles {
     static let root: URL = {
-        if let r = ProcessInfo.processInfo.environment["SANTIAGO_RESOURCES"] { return URL(fileURLWithPath: r + "/../../../..").standardizedFileURL }
-        return URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../..").standardizedFileURL
+        if let r = ProcessInfo.processInfo.environment["SANTIAGO_RESOURCES"] { return URL(fileURLWithPath: r + "/../../../../..").standardizedFileURL }
+        return URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../..").standardizedFileURL
     }()
 
     static func data(_ path: String) throws -> Data {
@@ -26,5 +26,5 @@ nonisolated enum RepoFiles {
 
 nonisolated extension BridgeFile {
     /// All of Switzerland, read once for all tests: it takes seconds without the compiler's optimisation.
-    static let whole = (try? RepoFiles.data("ios/Santiago/Resources/Data/Map/bridges.bin")).flatMap { BridgeFile($0) }
+    static let whole = (try? RepoFiles.data("apps/ios/Santiago/Resources/Data/Map/bridges.bin")).flatMap { BridgeFile($0) }
 }

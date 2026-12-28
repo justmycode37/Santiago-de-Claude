@@ -45,12 +45,12 @@ impl Found {
     fn is_sound(&self) -> bool { !self.offer.cancelled && !self.missed }
 }
 
-/// The rides, short, for `Offer` (`ridesHash()` in src/choose-here.ts writes the same).
+/// The rides, short, for `Offer` (`ridesHash()` in apps/web/src/choose-here.ts writes the same).
 fn rides_hash(rides: &str) -> String {
     if rides.is_empty() { return String::new(); }
     format!("{:x}", rides.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3)))
 }
-/// The hash a link has in place of the rides (`ridesKey()` in src/shared-journey.ts).
+/// The hash a link has in place of the rides (`ridesKey()` in apps/web/src/shared-journey.ts).
 fn link_hash(rides: &str) -> String {
     if rides.is_empty() { return String::new(); }
     let mut h = rides.encode_utf16().fold(0x811c_9dc5_u32, |h, c| (h ^ u32::from(c)).wrapping_mul(0x0100_0193));
@@ -341,7 +341,7 @@ mod tests {
         assert_eq!(get(String::new(), None), found("x", "walk"));
         assert_eq!(get(key("z"), None), ("x".into(), "x".into(), String::new()));
         assert_eq!(link_hash("85:11:1|2026-12-01|3|7 abc|2026-12-01|0|4"), "1549ulj");
-        assert_eq!(rides_hash("a|2026-11-30|1|2"), "708126cbe30f4e74"); // (as in tools/test_engine_journeys.mts)
+        assert_eq!(rides_hash("a|2026-11-30|1|2"), "708126cbe30f4e74"); // (as in apps/web/tests/test_engine_journeys.mts)
         assert_eq!((link_hash(""), same_rides("", "")), (String::new(), true));
     }
 

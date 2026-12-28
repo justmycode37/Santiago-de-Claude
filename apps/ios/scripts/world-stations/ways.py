@@ -7,7 +7,7 @@ from catalogue import ROOT, to_lonlat, to_lv95
 from shape import height_on, kerbs
 from sources import SRC
 
-M3D, LAY = ROOT / 'stations3d', ROOT / 'stations3d/layouts'
+M3D, LAY = ROOT / 'data/stations3d', ROOT / 'data/stations3d/layouts'
 
 
 def js(p):

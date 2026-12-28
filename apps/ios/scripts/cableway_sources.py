@@ -3,13 +3,13 @@
 - BAV, "Seilbahnen mit Bundeskonzession": the lines with a federal licence, their stations with the timetable's numbers, their supports (places, no heights).
 - swissTLM3D, `TLM_UEBRIGE_BAHN`: all ropes, those with a cantonal licence, drag lifts and ropeways for goods too, each point with the surveyed height of the rope.
 - OpenStreetMap: persons in a cabin, capacity, supports, and what is out of use, by Overpass.
-- The timetable's stops: `platforms.js` of the web app; and the rides of the year's timetable (GTFS of opentransportdata.swiss) to check with."""
+- The timetable's stops: `data/stops/platforms.js` of the web app; and the rides of the year's timetable (GTFS of opentransportdata.swiss) to check with."""
 import csv, io, json, os, pathlib, shutil, sqlite3, struct, sys, tempfile, time, urllib.parse, urllib.request, zipfile
 from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 
-ROOT = pathlib.Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "ios/scripts"))
+ROOT = pathlib.Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / "apps/ios/scripts"))
 import swiss_lines
 from swiss_land import land, metres
 
@@ -138,7 +138,7 @@ def lands(places):
 
 def stops():
     """The timetable's stops of cableways: number, name, place in LV95."""
-    t = (ROOT / "platforms.js").read_text()
+    t = (ROOT / "data/stops/platforms.js").read_text()
     all_ = json.JSONDecoder().raw_decode(t, t.index("{"))[0]["stops"]
     found = [(int(k), v[0], v[2][0][0] / 1e5, v[2][0][1] / 1e5) for k, v in all_.items() if v[1] == "c" and v[2]]
     e, n = metres([f[2] for f in found], [f[3] for f in found])

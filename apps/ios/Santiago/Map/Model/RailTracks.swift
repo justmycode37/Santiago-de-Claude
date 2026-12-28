@@ -2,7 +2,7 @@ import CoreLocation
 import Foundation
 import simd
 
-/// The middle line of every track of Switzerland with its height above the sea, in tunnels and on bridges too (swisstopo's swissTLM3D; `ios/scripts/make-rails.py` makes the file and tells
+/// The middle line of every track of Switzerland with its height above the sea, in tunnels and on bridges too (swisstopo's swissTLM3D; `apps/ios/scripts/make-rails.py` makes the file and tells
 /// what is in it): what a train's height is taken from.
 nonisolated struct RailTracks: Sendable {
     struct Kind: OptionSet, Sendable {

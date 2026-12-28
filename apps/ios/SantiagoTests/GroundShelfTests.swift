@@ -30,7 +30,7 @@ import Testing
     }
 
     private func visit(_ folder: URL, tiles: @escaping TileFeed.Fetch) async throws -> (p: WorldPicture, land: LandPart) {
-        GroundDrawing.folder = RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map")
+        GroundDrawing.folder = RepoFiles.root.appending(path: "apps/ios/Santiago/Resources/Data/Map")
         let heights = try LandTests.overview(), land = LandPart(pictures: 64 << 20)
         let feed = TileFeed(folder: folder, fetch: { url in
             guard url.path.contains("terrain") else { return try await tiles(url) }
@@ -250,7 +250,7 @@ import Testing
 
     /// All of the app's world, drawn and then let go, as when memory is short behind another page (`MapHost`): nothing of it stays.
     @Test func aWorldThatWasDrawnIsGone() async throws {
-        GroundDrawing.folder = RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map")
+        GroundDrawing.folder = RepoFiles.root.appending(path: "apps/ios/Santiago/Resources/Data/Map")
         let folder = FileManager.default.temporaryDirectory.appending(path: "world-gone-\(UUID().uuidString)"), heights = try LandTests.overview()
         defer { try? FileManager.default.removeItem(at: folder) }
         weak var world: WorldRenderer?

@@ -4,7 +4,7 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * Which vehicle you are on, from the last two minutes of fixes: the pure part of src/app/ride-detect.ts. Moving like a
+ * Which vehicle you are on, from the last two minutes of fixes: the pure part of apps/web/src/app/ride-detect.ts. Moving like a
  * vehicle (motion()), along a trip's way, forward, and where its vehicle is by its live times (match()), one answer
  * only (decide()) and confirmed twice (confirm()). The Android port checks the journey's own rides; a ride it does not
  * plan shows as `none` (moving like a vehicle on none of them), which the sheet offers to replan from.

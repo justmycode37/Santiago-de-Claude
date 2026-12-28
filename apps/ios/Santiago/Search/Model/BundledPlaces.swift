@@ -1,7 +1,7 @@
 import Foundation
 
 /// The search in the places that come with the app's map (`map-places/`): toilets, drinking water, help … by kind, and
-/// places by name; also offline, once their tiles are saved (src/app/search-places.ts `searchPlaces`).
+/// places by name; also offline, once their tiles are saved (apps/web/src/app/search-places.ts `searchPlaces`).
 nonisolated enum BundledPlaces {
     struct Matches: Sendable {
         /// The nearest places of the kind asked for.
@@ -20,7 +20,7 @@ nonisolated enum BundledPlaces {
         "nachste", "nachster", "nachstes", "nachsten", "in", "der", "die", "das", "nahe", "wo", "ist", "ein", "eine", "mir", "bei", "plus", "proche", "le", "la",
     ]
 
-    /// Other words for a kind of place (src/map-layers.ts SEARCH_ALIASES).
+    /// Other words for a kind of place (apps/web/src/map-layers.ts SEARCH_ALIASES).
     private static let aliases: [String: [String]] = {
         let table: [(String, String)] = [
             ("wc loo bathroom restroom washroom lavatory toilette toiletten klo toilettes", "toilet"), ("drogerie", "chemist"), ("notfall", "emergency"),

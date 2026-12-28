@@ -2,7 +2,7 @@ import CoreLocation
 import Foundation
 
 /// Where the two cars of a funicular go. The engine sends both over one line, right through each other in the middle: here each has a side of the loop for itself, the right one in the way it goes,
-/// on the surveyed track (`Data/Map/funiculars.txt`, made by `ios/scripts/make-funiculars.py` from swisstopo's swissTLM3D). Those without a loop, with one car or two tracks, stay as they are.
+/// on the surveyed track (`Data/Map/funiculars.txt`, made by `apps/ios/scripts/make-funiculars.py` from swisstopo's swissTLM3D). Those without a loop, with one car or two tracks, stay as they are.
 nonisolated struct FunicularTracks: Sendable {
     /// From one end to the other by the loop's right track, and by its left one.
     /// `middles`: how many metres along each the middle of the loop is.

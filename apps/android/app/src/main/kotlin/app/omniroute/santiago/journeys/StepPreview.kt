@@ -37,7 +37,7 @@ internal fun previewPaths(parts: List<Part>): List<Pair<Int, String?>> =
         else null
     }
 
-/** Matches `.kj .stepnav` (`stepNav()` in src/app/sheet-content.ts). */
+/** Matches `.kj .stepnav` (`stepNav()` in apps/web/src/app/sheet-content.ts). */
 @Composable
 internal fun StepPreview(
     journey: Journey,

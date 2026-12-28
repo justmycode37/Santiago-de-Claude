@@ -17,7 +17,7 @@ import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sqrt
 
-/** xorshift32 as `INDOORLOC.rng` (src/indoorloc.ts): the same seed gives the same walk, for tests and replays. */
+/** xorshift32 as `INDOORLOC.rng` (apps/web/src/indoorloc.ts): the same seed gives the same walk, for tests and replays. */
 class IndoorRandom(seed: Int) {
     private var s: Int = if (seed == 0) 0x9e3779b9.toInt() else seed
 
@@ -41,7 +41,7 @@ class IndoorRandom(seed: Int) {
 internal fun angDiff(a: Double, b: Double): Double = ((a - b + 540.0) % 360.0 + 360.0) % 360.0 - 180.0
 
 /**
- * The indoor particle filter, a port of `INDOORLOC.Filter` (src/indoorloc.ts; behaviour and numbers in
+ * The indoor particle filter, a port of `INDOORLOC.Filter` (apps/web/src/indoorloc.ts; behaviour and numbers in
  * docs/indoor-positioning.md). Particles live ON the walking network; a particle changes floor only along a stair,
  * escalator, ramp or lift edge, so a pressure jump, a heading glitch or a GPS jump cannot move you to another floor
  * by itself. Steps alone never place you: a GPS fix near the station, a sign, the journey or your own word does.

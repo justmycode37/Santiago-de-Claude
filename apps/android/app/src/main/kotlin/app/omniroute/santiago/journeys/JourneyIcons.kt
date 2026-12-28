@@ -22,7 +22,7 @@ import kante.v1.Mode
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
-// Exact mobile web .kj sheet palette, easing curves and KICON glyphs (index.html, src/app/sheet.ts).
+// Exact mobile web .kj sheet palette, easing curves and KICON glyphs (index.html, apps/web/src/app/sheet.ts).
 
 internal val KjEase: Easing = CubicBezierEasing(0.2f, 0.8f, 0.2f, 1f)
 internal val KjSpring: Easing = CubicBezierEasing(0.32f, 0.72f, 0f, 1f)
@@ -121,7 +121,7 @@ internal fun kjColors(): KjColors {
 internal fun reduceJourneyMotion(): Boolean =
     LocalInspectionMode.current || rememberReducedMotion()
 
-// ---- Badge edge contrast matching src/line-colors.ts (`--le` / `--lde`) ----
+// ---- Badge edge contrast matching apps/web/src/line-colors.ts (`--le` / `--lde`) ----
 
 private const val EDGE_WHITE = 0xFFFFFF
 private const val EDGE_NIGHT = 0x16191E
@@ -152,7 +152,7 @@ private fun mixRgb(a: Int, b: Int, fraction: Double): Color {
     return Color(ch(16), ch(8), ch(0))
 }
 
-/** Matches `edge` / `dedge` in `src/line-colors.ts`: returns an inset outline only when a badge's
+/** Matches `edge` / `dedge` in `apps/web/src/line-colors.ts`: returns an inset outline only when a badge's
  *  background would otherwise blend into the sheet surface (e.g. Zürich's white bus badges on light,
  *  or near-black badges on dark). */
 internal fun badgeEdgeColor(colors: LineColors, dark: Boolean): Color? {
@@ -162,14 +162,14 @@ internal fun badgeEdgeColor(colors: LineColors, dark: Boolean): Color? {
     return if (needsEdge) mixRgb(bg, fg, 0.45) else null
 }
 
-/** Matches `chainIcon()` in `src/app/sheet.ts`: named train categories (`IC 8`, `S3`, `IR 15`)
+/** Matches `chainIcon()` in `apps/web/src/app/sheet.ts`: named train categories (`IC 8`, `S3`, `IR 15`)
  *  already identify themselves as trains; bare numbers (`9`, `12`, `M2`) keep their mode glyph. */
 internal fun showChainModeIcon(line: kante.v1.Line, label: String): Boolean {
     val isTrain = line.mode == Mode.MODE_RAIL || line.mode == Mode.MODE_RACK
     return !(isTrain && label.any { it.isLetter() })
 }
 
-// ---- Exact KICON 24×24 vector set from src/app/sheet.ts ----
+// ---- Exact KICON 24×24 vector set from apps/web/src/app/sheet.ts ----
 
 internal object KIcons {
     private val ink = SolidColor(Color.Black)

@@ -1,5 +1,5 @@
 // What may fail in the new look's 3D without taking the map with it: a chunk that is gone, a file that never comes, an error while the vehicles are drawn.
-//   node --experimental-test-module-mocks tools/test_look_layers.mts
+//   node --experimental-test-module-mocks apps/web/tests/test_look_layers.mts
 import { LoadError, orWithout } from '../src/lazy.ts';
 import { assert, deepEq, eq, fakeModule, finish, group, loadMod, nothing, testAsync } from './test-util.mts';
 

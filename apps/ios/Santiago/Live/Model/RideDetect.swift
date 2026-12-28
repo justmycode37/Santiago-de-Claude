@@ -1,7 +1,7 @@
 import CoreLocation
 import Foundation
 
-// Which vehicle you are on: GPS fixes matched against the trips around you (src/app/ride-detect.ts, docs/journeys.md "Another
+// Which vehicle you are on: GPS fixes matched against the trips around you (apps/web/src/app/ride-detect.ts, docs/journeys.md "Another
 // vehicle than planned" and "Already on board"). While a journey is followed, the traveller may board another vehicle than
 // the planned one; asked "Already on board?", they may be on any. This tells, from the last two minutes of fixes, whether
 // they ride a public-transport vehicle, and which of the candidate trips it is:

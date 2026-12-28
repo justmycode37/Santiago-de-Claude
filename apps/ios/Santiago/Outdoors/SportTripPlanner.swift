@@ -3,7 +3,7 @@ import Foundation
 import Observation
 
 /// "Ski down to Furi" and "Ski there from Blauherd", and the same by bike: looks for them each time journeys are planned, offers
-/// them above the journeys, and while one is taken adds its way to them (src/extensions/sport-area.ts `planDown`, `planThere`,
+/// them above the journeys, and while one is taken adds its way to them (apps/web/src/extensions/sport-area.ts `planDown`, `planThere`,
 /// `tripEnds`). The way itself is the store's.
 @Observable
 final class SportTripPlanner: TripAddon {

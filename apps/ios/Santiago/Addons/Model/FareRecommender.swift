@@ -1,6 +1,6 @@
 import Foundation
 
-// The fare suggestions (src/extensions/fares/pricing-panel.ts `recommendFromHistory`): from the trips the traveller
+// The fare suggestions (apps/web/src/extensions/fares/pricing-panel.ts `recommendFromHistory`): from the trips the traveller
 // confirmed in the last 30 days, which is cheapest — point-to-point tickets, a Half Fare Travelcard with tickets, or a GA.
 // Prices are the SBB tariff of 2026 and of 2026-12-13 on; they are estimates and the screen says to check with SBB.
 

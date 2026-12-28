@@ -9,7 +9,7 @@ import buildings, rasters, shape, spare, sst, ways
 from catalogue import ROOT, stations
 from sources import CACHE
 
-BAKED, APP = CACHE / 'baked', ROOT / 'ios/Santiago/Resources/Stations/stations.bin'
+BAKED, APP = CACHE / 'baked', ROOT / 'apps/ios/Santiago/Resources/Stations/stations.bin'
 LANDMARK_OF = {}
 
 

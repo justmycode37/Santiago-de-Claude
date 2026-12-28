@@ -1,7 +1,7 @@
 import CoreLocation
 import Foundation
 
-// The vehicles near the traveller (src/app/pill.ts `nearTrips`, src/live.ts `nearestVehicle`): whose trips are worth asking for
+// The vehicles near the traveller (apps/web/src/app/pill.ts `nearTrips`, apps/web/src/live.ts `nearestVehicle`): whose trips are worth asking for
 // when it is to be found out which one they are on, and which of a line's comes their way.
 
 nonisolated enum NearVehicles {

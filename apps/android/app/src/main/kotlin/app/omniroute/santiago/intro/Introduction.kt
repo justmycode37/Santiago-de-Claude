@@ -209,7 +209,7 @@ internal fun introLayout(width: Dp, height: Dp, fontScale: Float = 1f): IntroLay
 }
 
 /**
- * The introduction for a first visit (`docs/onboarding.md`, `src/onboarding.ts`, `onboarding.css`):
+ * The introduction for a first visit (`docs/onboarding.md`, `apps/web/src/onboarding.ts`, `onboarding.css`):
  * welcome, the demo, walking speed, access needs, then the map.
  * The back gesture goes one page back (and during the demo leads on, as its button does); on the welcome page it is
  * the app's own Back, which closes the introduction like "Open the map" does: [Planner.back] marks it done.

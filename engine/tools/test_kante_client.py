@@ -1,4 +1,4 @@
-"""Offline tests for kante_client.py and forecast_error.py: python3 -I kante/tools/test_kante_client.py"""
+"""Offline tests for kante_client.py and forecast_error.py: python3 -I engine/tools/test_kante_client.py"""
 import io, json, struct, sys
 from pathlib import Path
 HERE = Path(__file__).resolve().parent

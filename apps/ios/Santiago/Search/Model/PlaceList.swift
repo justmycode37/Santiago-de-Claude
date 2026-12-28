@@ -1,7 +1,7 @@
 import Foundation
 
 /// A list of places with pins on the map: a category's best ones, or the places a typed search found
-/// (src/app/place-sheet.ts `showResults`, src/app/search-pins.ts, src/app/categories.ts).
+/// (apps/web/src/app/place-sheet.ts `showResults`, apps/web/src/app/search-pins.ts, apps/web/src/app/categories.ts).
 nonisolated struct PlaceList: Equatable, Sendable {
     /// "Pharmacies", or “the typed text”.
     var title: String
@@ -85,7 +85,7 @@ nonisolated struct PlaceList: Equatable, Sendable {
     }
 }
 
-/// What Enter takes of the rows for the typed text (src/app/trip-ends.ts): the row on top that is saved or recent; else, when
+/// What Enter takes of the rows for the typed text (apps/web/src/app/trip-ends.ts): the row on top that is saved or recent; else, when
 /// the best result is a place and there are more, those on the map; else the first result.
 nonisolated enum SearchEnter: Equatable {
     case saved(SavedPlace), history(HistoryEntry), places, result(SearchResult)

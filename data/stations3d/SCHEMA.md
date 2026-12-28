@@ -8,19 +8,19 @@ These pieces share this format. Change it only together with all of them:
 
 | Piece | File | Role |
 | --- | --- | --- |
-| Builder | `tools/build_station3d.py` | OpenStreetMap + ATLAS (+ open-data layers in `tools/station3d_data/<key>/`) → `stations3d/<key>.js` and `stations3d/index.js` |
+| Builder | `tools/build_station3d.py` | OpenStreetMap + ATLAS (+ open-data layers in `tools/station3d_data/<key>/`) → `data/stations3d/<key>.js` and `data/stations3d/index.js` |
 | Router | `station-route.js` (`window.StationRoute`) | shortest walk through the model's graph, with instructions |
-| Companion builder | `tools/station3d_solid.py` | the model + OpenStreetMap → `stations3d/<key>.solid.js` (see below) |
+| Companion builder | `tools/station3d_solid.py` | the model + OpenStreetMap → `data/stations3d/<key>.solid.js` (see below) |
 | Viewer | `station-view.js` on `station3d-solid.js`, reached through `window.Station3D` | draws the model, its companion and the route with three.js |
 | Indoor position | `indoorloc.js`, `signloc.js` | the floor graph, areas, signs and furniture as evidence for where you are |
 
 ## Files
 
-- `stations3d/index.js` sets `window.STATION3D_INDEX = { "<uic>": "<key>", ... }`: every stop id
-  (as in `platforms.js` and transport.opendata.ch) that belongs to a modelled complex. Tiny, loaded at start-up.
-- `stations3d/<key>.js` does `(window.STATION3D = window.STATION3D || {})["<key>"] = model;`. Loaded on demand,
+- `data/stations3d/index.js` sets `window.STATION3D_INDEX = { "<uic>": "<key>", ... }`: every stop id
+  (as in `data/stops/platforms.js` and transport.opendata.ch) that belongs to a modelled complex. Tiny, loaded at start-up.
+- `data/stations3d/<key>.js` does `(window.STATION3D = window.STATION3D || {})["<key>"] = model;`. Loaded on demand,
   as a script (so it also works from `file://`). Target size: under 1.5 MB.
-- `stations3d/_fixture.js` is a small made-up station (`key: "_fixture"`) in this format, for tests and development.
+- `data/stations3d/_fixture.js` is a small made-up station (`key: "_fixture"`) in this format, for tests and development.
 
 ## Coordinates
 
@@ -86,7 +86,7 @@ These pieces share this format. Change it only together with all of them:
   // corners. The shell prisms of the same structures are left out of `shell`, so nothing is drawn twice.
   shellMesh: [{ name: "Welle", kind: "building" | "roof" | "deck" | "canopy", positions: [x, y, z, ...], indices: [i, j, k, ...] }],
 
-  // Every platform / stop edge of the complex from platforms.js (ATLAS), tied to the graph.
+  // Every platform / stop edge of the complex from data/stops/platforms.js (ATLAS), tied to the graph.
   // One stop per stop id and platform number (ATLAS often has several points for one track: merged).
   //   node    where the stop is shown: the graph node nearest the ATLAS position (of the ATLAS point that fits the
   //           platform best). No two stops share a node.
@@ -95,7 +95,7 @@ These pieces share this format. Change it only together with all of them:
   //   level   a whole level, except for a stop on a street that slopes (see "Level")
   //   name    stops without a ref that share a name are told apart: "Bern, Obergericht (north side)"
   //   closed: { ... } optional, see "Closures"; note: "..." optional, a remark that does not close the stop
-  //   at: [x, y]  on stops without a ref: where the timetable data (platforms.js) has this stop edge. An endpoint
+  //   at: [x, y]  on stops without a ref: where the timetable data (data/stops/platforms.js) has this stop edge. An endpoint
   //           given as a position within 3 m of it is this stop, on the stop's level (the app has no other way to
   //           name such a stop, and the level in the timetable data can be wrong)
   stops: [{ uic: "8507000", ref: "7", mode: "train", name: "Bern", level: 0, xy: [x, y], node: 412, nodes: [412, 413, ...] }],
@@ -208,13 +208,13 @@ Station3D.close() · isOpen() · on(name, fn) / off(name, fn)
 Station3D.preload(key) · loadData(key)   // ahead of an open; the model and the router alone (for the 2D map)
 ```
 
-`window.Station3D` is a small stand-in in `index.html` (`src/inline/station3d-loader.ts`) that loads the station
-view (`station-view.js`) on first use; the types are in `src/types/station3d.d.ts`. It needs the companion below.
+`window.Station3D` is a small stand-in in `index.html` (`apps/web/src/inline/station3d-loader.ts`) that loads the station
+view (`station-view.js`) on first use; the types are in `apps/web/src/types/station3d.d.ts`. It needs the companion below.
 
-## Companion: `stations3d/<key>.solid.js`
+## Companion: `data/stations3d/<key>.solid.js`
 
-For the 3D view (`station3d-solid.js`, see `docs/station3d-solid.md`): every model in `stations3d/index.js` needs one
-(listed in `stations3d/solid-index.js`), else `Station3D.open` reports an error for it; its walks still show on the
+For the 3D view (`station3d-solid.js`, see `docs/station3d-solid.md`): every model in `data/stations3d/index.js` needs one
+(listed in `data/stations3d/solid-index.js`), else `Station3D.open` reports an error for it; its walks still show on the
 2D map. Made from the model and
 OpenStreetMap by `tools/station3d_solid.py`; sets `(window.STATION3D_SOLID = window.STATION3D_SOLID || {})[key]`. It adds
 floor slabs with the wells cut out, walls, kerbs, railings, rooms, shop pins and the connectors with true heights. The

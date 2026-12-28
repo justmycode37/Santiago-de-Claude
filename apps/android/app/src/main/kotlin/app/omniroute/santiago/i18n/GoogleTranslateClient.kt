@@ -17,7 +17,7 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 /**
- * Limited, opt-in OkHttp client for Google Translate (`src/translate.ts` `ENDPOINT`), restricted strictly
+ * Limited, opt-in OkHttp client for Google Translate (`apps/web/src/translate.ts` `ENDPOINT`), restricted strictly
  * to static bundled UI keys from the allowlist and non-bundled target languages from `languages.json`.
  */
 class GoogleTranslateClient(
@@ -44,7 +44,7 @@ class GoogleTranslateClient(
 
         /**
          * Splits allowlisted keys into bounded batches (`<= 100` items and `<= 4500` characters per request),
-         * matching `flush()` in `src/translate.ts`.
+         * matching `flush()` in `apps/web/src/translate.ts`.
          */
         fun partitionBatches(
             keys: Iterable<String>,

@@ -35,7 +35,7 @@ internal data class TripTimeDraft(
 /**
  * Resolved Swiss instant for a [LocalDate] + [LocalTime] choice.
  *
- * Mirrors `src/swiss-time.ts` `fromSwiss()`:
+ * Mirrors `apps/web/src/swiss-time.ts` `fromSwiss()`:
  * - Spring-forward gap times (e.g. 02:30 on last Sunday of March) move forward by 1 hour to summer time.
  * - Autumn-overlap times (02:00–02:59 on last Sunday of October) default to the earlier offset (+02:00)
  *   unless [TripTimeDraft.preferLaterOverlap] preserves the second occurrence (+01:00).

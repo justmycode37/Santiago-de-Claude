@@ -1,5 +1,5 @@
 // The colours of the 3D station view (station3d-solid.ts), light and dark: the old look's, and the new look's, which are the iPhone app's
-// (ios/Santiago/Station3D/Model/View/StationLook.swift): neutrals for all that stands there, petrol for your way, your platform and your coach.
+// (apps/ios/Santiago/Station3D/Model/View/StationLook.swift): neutrals for all that stands there, petrol for your way, your platform and your coach.
 const PINS = { shop: 0x5b6cff, food: 0xe0533d, service: 0x1f8a4c, toilets: 0x7a5cc4 };
 /** Escalators; your way, its rim and arrowheads, the step shown, its two ends; the walker, you and how exact that is (its opacity); the trains' outlines, yours and the one you get off. */
 const OLD = {

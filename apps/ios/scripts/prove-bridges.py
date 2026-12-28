@@ -4,7 +4,7 @@ length, that the ends where no other piece goes on lie on swisstopo's land (its 
 bridges a landmark stands for are there and none of the others lies in its model. With the folder `make-bridges.py` keeps its sources in it also looks at every railway, and at every road and path where it crosses something: what hangs more than
 2.5 m over the land has a deck, or a word in `bridge-gaps.json`; and that no bridge ends in the air where its way goes on to the land; and that OpenStreetMap knows no railway bridge which is missing.
 
-Usage: python ios/scripts/prove-bridges.py [--ends] [--gaps folder] [--worst folder] [--before file] [--last file]        (with the Python of `landmarks/`, which reads the models; some seconds, or some minutes with the ends or the gaps)
+Usage: python apps/ios/scripts/prove-bridges.py [--ends] [--gaps folder] [--worst folder] [--before file] [--last file]        (with the Python of `landmarks/`, which reads the models; some seconds, or some minutes with the ends or the gaps)
 """
 import argparse, collections, json, math, pathlib, pickle, sys
 import numpy as np
@@ -13,11 +13,11 @@ import bridge_proof as proof
 from concurrent.futures import ThreadPoolExecutor
 from swiss_land import crossed, heading, land, metres, strip, surface, things
 
-ROOT = pathlib.Path(__file__).resolve().parents[2]
-FILE = ROOT / "ios/Santiago/Resources/Data/Map/bridges.bin"
-LED = ROOT / "ios/scripts/bridge-ends.json"
-MARKS = ROOT / "ios/Santiago/Resources/Landmarks/landmarks.json"
-GAPS = ROOT / "ios/scripts/bridge-gaps.json"
+ROOT = pathlib.Path(__file__).resolve().parents[3]
+FILE = ROOT / "apps/ios/Santiago/Resources/Data/Map/bridges.bin"
+LED = ROOT / "apps/ios/scripts/bridge-ends.json"
+MARKS = ROOT / "apps/ios/Santiago/Resources/Landmarks/landmarks.json"
+GAPS = ROOT / "apps/ios/scripts/bridge-gaps.json"
 GAP_WORDS = {"245D8010": "the lowest steps of a staircase, which its deck in the tiles lacks", "1E416D49": "a staircase up to a house's roof, where its way goes on"}
 OSM_WORDS = {w: word for word, ways in {  # railway bridges of OpenStreetMap's without a deck: looked at on the aerial pictures and beside the survey's lines (24 December 2026)
     "newer than the survey, which has no height for it": (23556200, 60351588, 1307681267, 1594824618),
@@ -33,7 +33,7 @@ BESIDE_A_ROAD = {"11211046", "661AF750"}
 # Footbridges that climb more than a metre for each metre at one place, 2 m long, in the survey's own line of them: steps at an end.
 STEEP = set("7354D3A0 5693064A 1A829DC3 8316CE16 516B6D6E 0FC482B1 1909625C 14CED72B".split())
 # What is published of some three hundred bridges (`make-known-bridges.py`), and those of them that are otherwise here, by their name there.
-PUBLISHED = ROOT / "ios/scripts/bridges-known.json"
+PUBLISHED = ROOT / "apps/ios/scripts/bridges-known.json"
 OTHERWISE = {
     "Rudolf-Brun-Brücke": "its measured piers stand 15 m apart: that makes six",
     "SBB-Reussbrücke Turgi": "its measured piers stand 25 m apart; the survey's deck begins some twelve metres before its first arch"}
@@ -206,11 +206,11 @@ def odd_builds(f):
 def in_landmarks(f, marks):
     """Decks that lie in a landmark's model, by half of their length or more, and are drawn all the same: two of one thing, not more than 0.6 m higher or lower (a staircase leaves the walk it begins on).
     - Returns: one line each"""
-    sys.path.insert(0, str(ROOT / "ios/scripts/landmarks"))
+    sys.path.insert(0, str(ROOT / "apps/ios/scripts/landmarks"))
     from kit import slm
     out, starts = [], f["line"][f["first"][:-1], :2]
     for m in marks:
-        model = slm.read(ROOT / f"ios/Santiago/Resources/Landmarks/{m['id']}.slm")
+        model = slm.read(ROOT / f"apps/ios/Santiago/Resources/Landmarks/{m['id']}.slm")
         t, k, o = model["levels"][0]["tris"], np.array([math.cos(math.radians(model["lat"])) * 111320, 111320]), np.array([model["lon"], model["lat"]])
         n = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
         t = t[np.abs(n[:, 2]) > 0.7 * np.linalg.norm(n, axis=1)]
@@ -431,7 +431,7 @@ if __name__ == "__main__":
             there = [u for u in m.get("replaces", []) if int(u.removeprefix("ID_").strip("{}")[:8], 16) in ids]
             if there: print(f"  {m['id']} stands for {len(there)} of them")
         # (their models lie on these lines)
-        of = {int(i, 16): np.array(l) for i, l in json.loads((ROOT / "ios/scripts/bridge-marks.json").read_text()).items()}
+        of = {int(i, 16): np.array(l) for i, l in json.loads((ROOT / "apps/ios/scripts/bridge-marks.json").read_text()).items()}
         def as_it_is(i, l):
             """Whether a piece of that number passes every point of a line, to 5 cm."""
             q = np.column_stack([*metres(l[:, 0], l[:, 1]), l[:, 2]])

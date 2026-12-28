@@ -17,7 +17,7 @@ import kotlinx.coroutines.withContext
 
 /**
  * The offline data behind the community screens: the events (public/…/community/events.json, made by
- * android/tools/community.mjs), the place tiles (public/map-places/) and the saved switches. One per app; its files are
+ * apps/android/tools/community.mjs), the place tiles (public/map-places/) and the saved switches. One per app; its files are
  * read on a background thread the first time they are asked for.
  */
 internal class CommunityEngine(

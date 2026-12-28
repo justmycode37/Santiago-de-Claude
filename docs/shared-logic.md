@@ -1,7 +1,7 @@
 # Logic that is written three times
 
-One Rust engine (`kante/engine`) plans the trips and chooses which are shown. What the apps make of its answers is still written three times: in TypeScript
-(`src/`), Swift (`ios/`) and Kotlin (`android/`). This page says what that is, how big it is, and in which order it should move into the engine. Nothing has been moved
+One Rust engine (`engine/rust`) plans the trips and chooses which are shown. What the apps make of its answers is still written three times: in TypeScript
+(`apps/web/src/`), Swift (`apps/ios/`) and Kotlin (`apps/android/`). This page says what that is, how big it is, and in which order it should move into the engine. Nothing has been moved
 yet. The [example trips](../shared/example-trips/README.md) hold the first row of the table together until then.
 
 Sizes are lines of code on 28 December 2026, whole files, without screens and tests. They show the order of magnitude, not the work: some files hold more than the
@@ -9,7 +9,7 @@ logic named here.
 
 | What | Website | iPhone | Android |
 | --- | --- | --- | --- |
-| **What a trip says**: times, delay, cancelled, stop left out, platform changed, changes and time to spare, "leave in", notes | 1700: `sheet-content`, `journey-steps`, `journey-notes` (`src/app`) | 2100: `JourneySheet`, `JourneySteps`, `JourneyModel`, `JourneyList`, `JourneyNotes` | 800 beside the screens: `JourneyModel`, `JourneyAlerts`, `JourneyPlanning`, `PlanLive`; the rest is inside `JourneyResults`, `JourneyDetails`, `RideBlock`, `WalkBlock` (5300) |
+| **What a trip says**: times, delay, cancelled, stop left out, platform changed, changes and time to spare, "leave in", notes | 1700: `sheet-content`, `journey-steps`, `journey-notes` (`apps/web/src/app`) | 2100: `JourneySheet`, `JourneySteps`, `JourneyModel`, `JourneyList`, `JourneyNotes` | 800 beside the screens: `JourneyModel`, `JourneyAlerts`, `JourneyPlanning`, `PlanLive`; the rest is inside `JourneyResults`, `JourneyDetails`, `RideBlock`, `WalkBlock` (5300) |
 | **Choosing for an old server** that does not send "choice" | 80: `choose-here` | part of `JourneyPlanning` (430) | part of `JourneyPlanning` (330) |
 | **Prices**: which ticket or travelcard is cheapest | 470: `extensions/fares`, `pricing-history` | 650: `FareRecommender`, `FareStore`, `FareQuote` | 2000: `FareOptimizer`, `JourneyFare`, `FareModels`, `FareHistoryStore` |
 | **Ways through stations** and the time a change takes | 1060: `station-route` | 2000: `StationRouter…` (six files) | 2000: `StationRouter`, `transfers/` |

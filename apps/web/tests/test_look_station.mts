@@ -1,5 +1,5 @@
 // The 3D station view's colours in the new look: neutral but for petrol; the old look's are as they were.
-//   node tools/test_look_station.mts
+//   node apps/web/tests/test_look_station.mts
 import fs from 'node:fs';
 import path from 'node:path';
 import { STATION_COLOURS, neutral } from '../src/station3d-colours.ts';
@@ -23,7 +23,7 @@ test('the old look is as it was', () => {
   deepEq([STATION_COLOURS.old.light, STATION_COLOURS.old.dark].map((c) => [c.bg, c.top, c.route, c.up, c.down, c.holo, c.you]),
     [[0xeef1f4, 0xe9e2d4, 0xffc928, 0x0f9d8a, 0xe07b00, 0x0a7fb5, 0x0a84ff], [0x101317, 0x5a554c, 0xffc928, 0x0f9d8a, 0xe07b00, 0x52d6ff, 0x0a84ff]]);
   // In the style sheet every new rule is behind the switch
-  const css = read('station-view.css'), own = css.slice(css.indexOf('/* The new look:')).replace(/\/\*[\s\S]*?\*\//g, '');
+  const css = read('apps/web/styles/station-view.css'), own = css.slice(css.indexOf('/* The new look:')).replace(/\/\*[\s\S]*?\*\//g, '');
   deepEq([...own.matchAll(/(?:^|\})\s*([^{}]+)\{/g)].flatMap((m) => m[1].split(/,\s*(?=:root)/)).filter((s) => !s.trim().startsWith(':root[data-look]')), []);
 });
 finish('look_station');

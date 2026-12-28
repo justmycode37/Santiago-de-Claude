@@ -2,15 +2,15 @@
 """Checks `Resources/Data/Map/tunnels.bin`, as `make-tunnels.py` has written it: that it reads back whole, that no front has what no tunnel can have, that known ones are at their place, and how many of the
 mouths OpenStreetMap knows have a front. (OpenStreetMap is only looked at here; nothing of it is in the file.)
 
-Usage: python ios/scripts/prove-tunnels.py [--osm] [--list n]        (numpy, scipy; with --osm some 10 MB of OpenStreetMap's tunnels are loaded once)
+Usage: python apps/ios/scripts/prove-tunnels.py [--osm] [--list n]        (numpy, scipy; with --osm some 10 MB of OpenStreetMap's tunnels are loaded once)
 """
 import argparse, collections, json, math, pathlib, urllib.parse, urllib.request
 import numpy as np
 from scipy.spatial import cKDTree
 import tunnel_file
 
-ROOT = pathlib.Path(__file__).resolve().parents[2]
-FILE = ROOT / "ios/Santiago/Resources/Data/Map/tunnels.bin"
+ROOT = pathlib.Path(__file__).resolve().parents[3]
+FILE = ROOT / "apps/ios/Santiago/Resources/Data/Map/tunnels.bin"
 KEPT = pathlib.Path.home() / "Library/Caches/santiago-tunnels"
 WAYS = ["rail", "narrow", "motorway", "road", "lane", "path"]
 # Name, latitude, longitude, metres above the sea of the floor there, what goes in.

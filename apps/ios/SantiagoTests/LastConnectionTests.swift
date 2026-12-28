@@ -3,7 +3,7 @@ import CoreLocation
 import XCTest
 @testable import Santiago
 
-/// "The last connection home" of tools/test_engine_journeys.mts.
+/// "The last connection home" of apps/web/tests/test_engine_journeys.mts.
 final class LastConnectionTests: XCTestCase {
     private actor Pages {
         var asked: [Kante_V1_PlanRequest] = []

@@ -11,7 +11,7 @@ import kotlin.math.min
 
 /**
  * The vehicles around you that may be the one you are on, as candidates for RideDetect: the port of nearTrips() and
- * candidateOf() in src/app/pill.ts. Vehicles answers with every vehicle in a box; their positions are worked out from live
+ * candidateOf() in apps/web/src/app/pill.ts. Vehicles answers with every vehicle in a box; their positions are worked out from live
  * stop times, so a fast one can be a kilometre off where it really is. They are therefore picked by how near you are to
  * its way (the hop it is on, the one after and the one before), going your way, not by where they are drawn. Pure.
  */

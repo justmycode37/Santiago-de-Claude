@@ -11,7 +11,7 @@ import kotlin.math.sqrt
 /**
  * Where a vehicle's way lies on a drawn bridge: the deck height (m over the sea, real metres, not exaggerated, not
  * scaled to the world) of the bridge meshes [BridgeScene] built, found as the web's `nearestBridge` finds a drawn
- * bridge for a train or a car (src/bridge-decks.ts, vehicle-3d.ts drawnDeck): the nearest bridge within [MATCH_M]
+ * bridge for a train or a car (apps/web/src/bridge-decks.ts, vehicle-3d.ts drawnDeck): the nearest bridge within [MATCH_M]
  * whose piece there runs the way's way (within 45°, so a road under or over it that crosses is not on it), looked for
  * among the rail bridges for a railway and among the others for a road.
  *

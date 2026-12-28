@@ -3,7 +3,7 @@ import CoreLocation
 import XCTest
 @testable import Santiago
 
-/// Walk rerouting of tools/test_walk_nav.mts, part A: noise, a parallel street, no way there, the engine down, late answers,
+/// Walk rerouting of apps/web/tests/test_walk_nav.mts, part A: noise, a parallel street, no way there, the engine down, late answers,
 /// a change with a moved platform, coarse GPS, missed rides, and where a step was left.
 final class LiveTripRerouteTests: XCTestCase {
     private typealias T = Town

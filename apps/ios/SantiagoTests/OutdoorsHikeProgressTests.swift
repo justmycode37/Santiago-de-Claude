@@ -3,7 +3,7 @@ import CoreLocation
 import XCTest
 @testable import Santiago
 
-/// Where you are along a hike, against the web's cases (tools/test_extensions.mts).
+/// Where you are along a hike, against the web's cases (apps/web/tests/test_extensions.mts).
 final class OutdoorsHikeProgressTests: XCTestCase {
     private typealias Leg = (from: Double, to: Double, gapS: Double)
     private struct Walked { var walk: HikeWalk, seen: [HikeProgress?]; var last: HikeProgress? { seen.last ?? nil } }

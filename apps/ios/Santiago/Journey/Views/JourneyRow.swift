@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// One journey of the list (`optionRow` of src/app/sheet-content.ts), a tile of its own and the same on the timetable's page and in the sheet over the map: when to
+/// One journey of the list (`optionRow` of apps/web/src/app/sheet-content.ts), a tile of its own and the same on the timetable's page and in the sheet over the map: when to
 /// leave and how long, from when to when, its lines and the platform, and in grey what else is worth knowing.
 struct JourneyRow: View {
     let row: JourneyRowModel

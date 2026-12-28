@@ -26,7 +26,7 @@ import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 
-// Port of the transport.opendata.ch fallbacks in src/train-formation.ts (docs/train-formation.md,
+// Port of the transport.opendata.ch fallbacks in apps/web/src/train-formation.ts (docs/train-formation.md,
 // docs/external-services.md): the same public Train Formation Service by the engine's own trip id, and the public
 // station board's per-class occupancy forecast for trains the engine has none for. Only public timetable identifiers
 // (trip id, service date, station UIC, minute) are sent: no account, location or key.
@@ -113,7 +113,7 @@ internal fun parseTripFormationStops(stops: JSONArray?): List<TripFormationStop>
         )
     }
 
-/** Reads a `/v1/formation` HTTP answer as `tripFormationOf` in src/train-formation.ts does. */
+/** Reads a `/v1/formation` HTTP answer as `tripFormationOf` in apps/web/src/train-formation.ts does. */
 internal fun readTripFormationAnswer(status: Int, body: String?): TripFormationGot {
     val root = if (status == 200 && body != null) runCatching { JSONObject(body) }.getOrNull() else null
     if (root == null) {

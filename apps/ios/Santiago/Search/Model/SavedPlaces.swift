@@ -61,7 +61,7 @@ nonisolated struct SavedPlace: Codable, Hashable, Identifiable, Sendable {
     var label: String { name ?? p.title }
 }
 
-/// The places you keep: Home, Work and the ones you star (src/saved-places.ts). Unlike the search history they do not
+/// The places you keep: Home, Work and the ones you star (apps/web/src/saved-places.ts). Unlike the search history they do not
 /// depend on "Remember searches": you saved them on purpose, and clearing the history leaves them.
 nonisolated struct SavedLog: Sendable {
     var items: [SavedPlace] = [] { didSet { list = Self.listed(items) } }

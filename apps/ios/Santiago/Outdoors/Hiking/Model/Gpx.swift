@@ -1,7 +1,7 @@
 import CoreFoundation
 import Foundation
 
-/// A GPX file's track, or its route without one (src/extensions/hiking/hikes.ts `parseGpx`). Read by hand, in one pass over its
+/// A GPX file's track, or its route without one (apps/web/src/extensions/hiking/hikes.ts `parseGpx`). Read by hand, in one pass over its
 /// bytes, not with XMLParser: files from watches and planners are cut off, use prefixes they never declare or name an encoding
 /// they are not in, and each of those would lose the hike.
 nonisolated struct Gpx: Sendable {

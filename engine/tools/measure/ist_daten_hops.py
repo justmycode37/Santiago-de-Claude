@@ -278,7 +278,7 @@ def measured(cache, day, keys_):
                 and (k := (day, station_of_quay(r[ix["SLOID"]], int(r[ix["BPUIC"]][:7]) if r[ix["BPUIC"]][:7].isdigit() else None),
                            norm_line(r[ix["LINIEN_TEXT"]]), r[ix["ANKUNFTSZEIT"]][:16])) in want}
 def run_archive(argv):
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "kante" / "tools"))
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     from kante_client import Engine, coord, pb, word
     _, a = parse_args(argv, ("dir",), (("--engine", "http://127.0.0.1:8080"), ("--poll", 60), ("--stations", 12), ("--keep", 28),
                                        ("--all", False), ("--once", False)))

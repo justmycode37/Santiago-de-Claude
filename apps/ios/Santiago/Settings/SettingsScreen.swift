@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The choices of "Stairs and access": one pick sets the four access settings (src/settings.ts `accessChoice`).
+/// The choices of "Stairs and access": one pick sets the four access settings (apps/web/src/settings.ts `accessChoice`).
 enum AccessChoice: String, CaseIterable, Identifiable {
     case any, fewer, noEsc, both, stepFree, wheelchair
     var id: String { rawValue }
@@ -97,7 +97,7 @@ struct SettingsDestination: View {
 
 /// The Settings page, as the iPhone's own: personal preferences, walking and accessibility, walking speed, transport types,
 /// map and display, and the way into Language, Add-ons, the saved places and Privacy. Everything is saved on this device
-/// (src/settings.ts, index.html #settingsPage).
+/// (apps/web/src/settings.ts, index.html #settingsPage).
 struct SettingsScreen: View {
     @Environment(AppModel.self) private var app
     @Environment(SettingsStore.self) private var store

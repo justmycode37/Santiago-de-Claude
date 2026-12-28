@@ -3,7 +3,7 @@ import Foundation
 import Observation
 
 /// The hikes: swisstopo's signed routes, looked for in view or by name, and those you import from GPX files, kept on this device
-/// (src/extensions/hiking/index.ts).
+/// (apps/web/src/extensions/hiking/index.ts).
 @Observable
 final class HikeStore {
     // MARK: The list

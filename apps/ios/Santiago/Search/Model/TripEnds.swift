@@ -22,7 +22,7 @@ extension TripHost {
 }
 
 /// Setting the trip's ends from what was picked, and what the history keeps of it (`choose`, `chooseTrip`, `startHere` in
-/// src/app/trip-ends.ts, `rememberChoice`, `rememberTrip` in search-history-ui.ts). Each says whether it did: both ends at one
+/// apps/web/src/app/trip-ends.ts, `rememberChoice`, `rememberTrip` in search-history-ui.ts). Each says whether it did: both ends at one
 /// spot are refused.
 struct TripEnds {
     let trip: any TripHost

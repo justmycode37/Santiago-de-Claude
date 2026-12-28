@@ -2,7 +2,7 @@ import CoreLocation
 import EventKitUI
 import SwiftUI
 
-/// One journey (docs/journeys.md, src/app/sheet-content.ts): its lines and times and what to do first, the buttons, what is
+/// One journey (docs/journeys.md, apps/web/src/app/sheet-content.ts): its lines and times and what to do first, the buttons, what is
 /// worth knowing about it, and every step (`JourneyStepsView`). A step that is tapped is shown on the map.
 struct JourneyDetailScreen: View {
     let journeyID: String

@@ -91,7 +91,7 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
 
 /**
- * Exact 24×24 stroked SVG glyphs from `src/extensions/ski/`, `src/extensions/mtb/`, `manifest.ts`, and `.kj` sheets.
+ * Exact 24×24 stroked SVG glyphs from `apps/web/src/extensions/ski/`, `apps/web/src/extensions/mtb/`, `manifest.ts`, and `.kj` sheets.
  */
 internal object SportsGlyphs {
     const val Ski = "M3 20l6.5-10 3.5 5 2.5-3.5L21 20zM3 7l18-4M9 5.7v3M15 4.4v3"

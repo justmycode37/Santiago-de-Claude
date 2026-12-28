@@ -1,4 +1,4 @@
-// How the map lies in the new look: across the land from near, and flat once it shows the country (the iPhone's MapTilt). Pure: tools/test_look_map.mts
+// How the map lies in the new look: across the land from near, and flat once it shows the country (the iPhone's MapTilt). Pure: tests/test_look_map.mts
 import { mercX, mercY, tileLat, tileLng, type Ll, type LngLat } from '../geo.ts';
 const FLAT = 11.5, FULL = 14, MOST = 60;
 export const USUAL = 45;

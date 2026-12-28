@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Places on the map › Map layers: one switch per group of places (src/settings.ts, "Shown on the map"). What is off is kept in
+/// Places on the map › Map layers: one switch per group of places (apps/web/src/settings.ts, "Shown on the map"). What is off is kept in
 /// `Settings.mapHidden`.
 struct MapLayersScreen: View {
     @Environment(SettingsStore.self) private var store

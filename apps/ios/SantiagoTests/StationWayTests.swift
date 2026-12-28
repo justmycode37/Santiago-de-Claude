@@ -5,7 +5,7 @@ import XCTest
 @testable import Santiago
 
 /// A journey's walks through a station with a 3D model: the model's way inside, the engine's street up to it (`routeStationWalk` and
-/// `timeWalk` of src/app/routing.ts).
+/// `timeWalk` of apps/web/src/app/routing.ts).
 final class StationWayTests: XCTestCase {
     /// The made-up station as Bern: its square is 34 m south of the middle, platform 1 up some stairs.
     nonisolated static func madeUp(_ key: String) throws -> Station3D.Model {
@@ -90,8 +90,8 @@ final class StationWayTests: XCTestCase {
             var journey: String, street: Street, web: Web
         }
         func decoded<M: Message>(_ s: String) throws -> M { try M(serializedBytes: try XCTUnwrap(Data(base64Encoded: s))) }
-        let model: Station3D.Model = try StationScriptPayload.decode(Station3D.Model.self, from: RepoFiles.data("stations3d/bern.js"))
-        let all: [String: Recorded] = try RepoFiles.json("ios/SantiagoTests/Fixtures/station-starts.json"), bern = StationWalks(load: { _ in model })
+        let model: Station3D.Model = try StationScriptPayload.decode(Station3D.Model.self, from: RepoFiles.data("data/stations3d/bern.js"))
+        let all: [String: Recorded] = try RepoFiles.json("apps/ios/SantiagoTests/Fixtures/station-starts.json"), bern = StationWalks(load: { _ in model })
         for (name, r) in all {
             let t = JourneyTimeline(Journey(try decoded(r.journey)), destination: "There"), street: Kante_V1_Walk = try decoded(r.street.walk)
             let asks = try [false, true].map { try XCTUnwrap(JourneyStations(t, startIsChosen: $0).ask(forStep: 0, options: options) { .init(walkKmh: 4.7, day: $0) }) }

@@ -1,5 +1,5 @@
 // The map of the new look (docs/look-13.md): the iPhone's colours on swisstopo's style, how it lies, the rule for slow frames, the trees.
-//   node tools/test_look_map.mts
+//   node apps/web/tests/test_look_map.mts
 import fs from 'node:fs';
 import path from 'node:path';
 import type { LayerSpecification, StyleSpecification } from 'maplibre-gl';
@@ -17,7 +17,7 @@ import { ROOT, assert, deepEq, eq, finish, group, near, test } from './test-util
 const read = (p: string) => fs.readFileSync(path.join(ROOT, p), 'utf8');
 
 group('The ground');
-test('has the colours of the iPhone app', () => deepEq(GROUND, JSON.parse(read('ios/Santiago/Resources/Data/Map/ground-colours.json'))));
+test('has the colours of the iPhone app', () => deepEq(GROUND, JSON.parse(read('apps/ios/Santiago/Resources/Data/Map/ground-colours.json'))));
 const layer = (id: string, type: string, source: string, paint: object, more: object = {}) => ({ id, type, source: 's', 'source-layer': source, paint, ...more }) as unknown as LayerSpecification;
 const BASE = { version: 8, sources: { s: { type: 'vector', tiles: ['x'] } }, layers: [
   { id: 'background', type: 'background', paint: { 'background-color': '#abcdef' } },
@@ -37,7 +37,7 @@ test('tracks are beds with rails near by; a filter of the old form stays one (th
   assert(['-rails', '-gap', '-other'].every((e) => layers.some((l) => l.id === 'public_transport' + e)));
 });
 test("rock, tunnels and borders are as quiet as in the iPhone's world", () => {
-  const swift = read('ios/Santiago/World/Model/GroundStyle.swift'), more = [layer('hachure', 'fill', 'hachure', { 'fill-color': '#ff0000', 'fill-opacity': 1 }), layer('tunnel_road', 'line', 'x', { 'line-color': '#ff0000' })];
+  const swift = read('apps/ios/Santiago/World/Model/GroundStyle.swift'), more = [layer('hachure', 'fill', 'hachure', { 'fill-color': '#ff0000', 'fill-opacity': 1 }), layer('tunnel_road', 'line', 'x', { 'line-color': '#ff0000' })];
   assert(swift.includes('[(10, 0), (12, 0.1), (15, 0.2)] : [(10, 0.05), (12, 0.15), (14, 0.25)]') && swift.includes('[(11, 0.7), (13, 0.5), (15, 0.3), (16.5, 0.2)]'), 'the iPhone has other numbers now');
   for (const dark of [false, true]) {
     const [rock, tunnel] = ['hachure', 'tunnel_road'].map((id) => groundStyle({ ...BASE, layers: [...BASE.layers, ...more] }, dark).layers.find((l) => l.id === id)!.paint as Record<string, unknown[]>);
@@ -55,7 +55,7 @@ test('MapLibre still has the insides the look leans on (evenShade and ownNames i
   for (const name of ['renderLayer(', 'layerComposite', 'line-layer-opacity', 'blendEquation', 'currentPass', '_getAndCacheGlyphsPromise', '_drawGlyph']) assert(js.includes(name), name);
 });
 test('its stylesheet touches nothing without the switch', () => {
-  const css = read('map13.css').replace(/\/\*[\s\S]*?\*\//g, '').replace(/@keyframes[^{]*\{(?:[^{}]*\{[^}]*\})*\s*\}/g, '').replace(/@media[^{]*\{/g, '');
+  const css = read('apps/web/styles/map13.css').replace(/\/\*[\s\S]*?\*\//g, '').replace(/@keyframes[^{]*\{(?:[^{}]*\{[^}]*\})*\s*\}/g, '').replace(/@media[^{]*\{/g, '');
   for (const [, selector] of css.matchAll(/([^{}]+)\{[^}]*\}/g)) for (const one of selector.split(/,(?![^(]*\))/)) assert(one.trim().startsWith(':root[data-look]'), one.trim());
 });
 
@@ -75,11 +75,11 @@ test('a walk is dots of one grey, a ride keeps its colour; every layer keeps its
   }
 });
 test('the widths are JourneyMapLayer.swift\'s, there and here', () => {
-  const swift = read('ios/Santiago/Map/Layers/JourneyMapLayer.swift'), own = read('src/app/journey-map.ts');
+  const swift = read('apps/ios/Santiago/Map/Layers/JourneyMapLayer.swift'), own = read('apps/web/src/app/journey-map.ts');
   for (const [name, a, b] of [['edge', 9, 10.5], ['ride', 6.5, 8], ['walk', 3.5, 6]] as const) assert(swift.includes(`[(10, ${a}), (17, ${b})]`) && own.includes(`${name}: [${a}, ${b}]`), name);
 });
 test('its signs are drawn anew under their old names, all others by the app as before', () => {
-  for (const k of ['sg', 'lv', 'arr', 'portal', 'pin']) assert(new RegExp(`^  ${k}: \\(`, 'm').test(read('src/app/overlays.ts')) && new RegExp(`case '${k}'`).test(read('src/app/map13-signs.ts')), k);
+  for (const k of ['sg', 'lv', 'arr', 'portal', 'pin']) assert(new RegExp(`^  ${k}: \\(`, 'm').test(read('apps/web/src/app/overlays.ts')) && new RegExp(`case '${k}'`).test(read('apps/web/src/app/map13-signs.ts')), k);
   eq(sign13(['nothing', 'light'], false), null);
 });
 
@@ -138,7 +138,7 @@ test('fewer houses with each level, all of them without the switch', () => { eq(
 test('behind Now and Explore the map is not drawn on, unless it is seen: beside them on a desktop, or while something needs it', () => {
   deepEq([{ page: 'now', size: 'phone' }, { page: 'explore', size: 'between' }, { page: 'explore', size: 'desktop' }].map(isCovered), [true, true, true]);
   deepEq([{ page: 'map', size: 'phone' }, { page: 'now', size: 'phone', busy: '' }, { page: 'now', size: 'desktop' }, { page: 'explore', size: 'desktop', busy: '' }, {}].map(isCovered), [false, false, false, false, false]);
-  const loop = /function loopFrame[\s\S]*?\n}/.exec(read('src/app/live-vehicles.ts'))![0];
+  const loop = /function loopFrame[\s\S]*?\n}/.exec(read('apps/web/src/app/live-vehicles.ts'))![0];
   assert(loop.indexOf('isCovered(') > 0 && loop.indexOf('isCovered(') < loop.indexOf('driveOn('), 'the vehicles ask first');
 });
 group('Trees');
@@ -218,7 +218,7 @@ test('they step back while a journey lies over them, unless their own sheet is o
     [[1, 1, 1, 1], [0.35, 0.45, 0, 0], [1, 1, 1, 1], [0.25, 0.45, 0.45, 0]]);
 });
 test('from afar an area is one sign: the largest first, none nearer than 58 points to another', () => {
-  const areas = JSON.parse(read('ski/areas.json')) as { id: string; n: string; b: [number, number, number, number] }[], swift = read('ios/Santiago/Outdoors/Model/SportMapParts.swift');
+  const areas = JSON.parse(read('data/ski/areas.json')) as { id: string; n: string; b: [number, number, number, number] }[], swift = read('apps/ios/Santiago/Outdoors/Model/SportMapParts.swift');
   assert(swift.includes('gap: Double = 58'), 'the iPhone has another gap now');
   const far = areaSigns13(areas, 8.5), near2 = areaSigns13(areas, 12), px = 512 * 2 ** 8.5 / 360;
   assert(far.length > 10 && far.length < near2.length && near2.length <= areas.length, `${far.length}, ${near2.length} of ${areas.length}`);

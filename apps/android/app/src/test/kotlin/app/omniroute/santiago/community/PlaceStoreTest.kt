@@ -311,12 +311,12 @@ class PlaceStoreTest {
 
         // 5-237-1502 (Bern West/Inselspital, ~3.8k rows) and 6-476-3004 (Bern centre/Bahnhof, ~3.0k rows)
         val bernDenseKeys = listOf("5-237-1502", "6-476-3004").filter { key ->
-            File(root, "map-places/$key.c.json").isFile
+            File(root, "data/map-places/$key.c.json").isFile
         }
         assertTrue("Expected real Bern dense tile files in checkout", bernDenseKeys.isNotEmpty())
 
         for (tileKey in bernDenseKeys) {
-            val raw = File(root, "map-places/$tileKey.c.json").readText(Charsets.UTF_8)
+            val raw = File(root, "data/map-places/$tileKey.c.json").readText(Charsets.UTF_8)
             val expected = referenceRowsOfTile(raw, idx.version)!!
             val actual = store.tile(tileKey)!!
             assertEquals("Row count mismatch in $tileKey", expected.size, actual.size)

@@ -107,7 +107,7 @@ class PlatformsTest {
     }
 
     @Test fun generatedWebPackIsCompatibleWhenPresent() {
-        val file = listOf("build/santiagoAssets/public", "../../dist", "../dist", "dist")
+        val file = listOf("build/santiagoAssets/public", "../../web/dist", "../web/dist")
             .firstNotNullOfOrNull { path ->
                 File(path).listFiles()?.singleOrNull { it.name.startsWith("platforms-") && it.extension == "bin" }
             }

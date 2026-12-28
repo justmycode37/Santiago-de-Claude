@@ -2,7 +2,7 @@ import CoreLocation
 import Observation
 import SwiftUI
 
-/// "Already on board?" (src/app/sheet-content.ts, docs/journeys.md "Already on board"): for a traveller who is on a tram, bus or train
+/// "Already on board?" (apps/web/src/app/sheet-content.ts, docs/journeys.md "Already on board"): for a traveller who is on a tram, bus or train
 /// already, whichever it is. First which vehicle (the vehicles around you ranked by `RideDetect.rank` on the last two minutes of
 /// fixes), then the journey from on board it (`PlanRequest.onboard`), shown like any other. Nothing is asked until the card is tapped.
 @Observable

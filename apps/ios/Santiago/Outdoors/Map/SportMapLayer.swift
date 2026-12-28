@@ -2,7 +2,7 @@ import CoreLocation
 import UIKit
 
 /// A ski or bike add-on on the map: runs or trails in their colours, lifts, places to eat and (bikes) shops, with names from near;
-/// from further out a sign for each area. A tap on a lift, a place or a sign opens its card (src/extensions/sport-area.ts
+/// from further out a sign for each area. A tap on a lift, a place or a sign opens its card (apps/web/src/extensions/sport-area.ts
 /// `buildSportLayers`).
 final class SportMapLayer: MapLayer {
     private let app: AppModel, store: SportStore

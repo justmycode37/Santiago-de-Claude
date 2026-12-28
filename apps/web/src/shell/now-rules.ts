@@ -1,4 +1,4 @@
-// What the page Now says and when it asks, by the iPhone app's rules (Now/Model/ of ios/Santiago). Nothing of the page in here; times are Unix seconds.
+// What the page Now says and when it asks, by the iPhone app's rules (Now/Model/ of apps/ios/Santiago). Nothing of the page in here; times are Unix seconds.
 import { distM } from '../geo.ts';
 import { nearbyServices, type BoardDeparture } from '../engine-departures.ts';
 import { swissDayLabel } from '../swiss-time.ts';

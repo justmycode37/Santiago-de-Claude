@@ -1,7 +1,7 @@
 import CoreLocation
 import Foundation
 
-// The ticket link of a journey (`ticketLink` of src/app/journey-actions.ts).
+// The ticket link of a journey (`ticketLink` of apps/web/src/app/journey-actions.ts).
 
 nonisolated enum TicketLink {
     /// SBB's page to buy this journey's ticket, in SBB's own link format (read from sbb.ch), from the first stop you board to the last one you leave,

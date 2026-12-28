@@ -147,7 +147,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
-/** Exact 3 tabs of the web bottom bar (index.html lines 2442-2493, src/app/map-bar.ts). */
+/** Exact 3 tabs of the web bottom bar (index.html lines 2442-2493, apps/web/src/app/map-bar.ts). */
 internal enum class MapBarTab(val index: Int, val label: String) {
     Satellite(0, "Satellite"),
     Maps(1, "Maps"),
@@ -213,7 +213,7 @@ internal fun barFocusX(position: Float, rtl: Boolean): Float {
     return if (rtl) 1f - along else along
 }
 
-/** Maps a pointer X coordinate inside the 3-tab bar to a continuous 0..2 cursor index (src/app/map-bar.ts:133), mirrored in RTL. */
+/** Maps a pointer X coordinate inside the 3-tab bar to a continuous 0..2 cursor index (apps/web/src/app/map-bar.ts:133), mirrored in RTL. */
 internal fun barDragPosition(pointerX: Float, barWidth: Float, rtl: Boolean = false): Float {
     if (barWidth <= 0f) return 1f
     val localX = if (rtl) barWidth - pointerX else pointerX
@@ -221,7 +221,7 @@ internal fun barDragPosition(pointerX: Float, barWidth: Float, rtl: Boolean = fa
     return (localX / step - 0.5f).coerceIn(0f, 2f)
 }
 
-/** Settings reveal progress (0..1) across the Maps..Settings half of the 3-tab bar (src/app/map-bar.ts:137). */
+/** Settings reveal progress (0..1) across the Maps..Settings half of the 3-tab bar (apps/web/src/app/map-bar.ts:137). */
 internal fun settingsRevealForPosition(position: Float): Float =
     (position - 1f).coerceIn(0f, 1f)
 
@@ -242,7 +242,7 @@ internal fun settingsHorizontalOffsetPx(slide: Float, widthPx: Float, rtl: Boole
 
 /**
  * Finger-following horizontal Settings preview and interruptible release settle controller
- * matching `src/app/map-bar.ts` (`revealSettings`, `settle`) and `index.html` (`.map-bar .set-page`).
+ * matching `apps/web/src/app/map-bar.ts` (`revealSettings`, `settle`) and `index.html` (`.map-bar .set-page`).
  *
  * [slide] is the only moving value; the fade is derived from it, so grabbing the page while it is
  * still settling changes neither its place nor its opacity.
@@ -565,13 +565,13 @@ internal fun barTargetTab(position: Float): MapBarTab = when (position.roundToIn
     else -> MapBarTab.Maps
 }
 
-/** Pull progress (0..1) over 64dp vertical drag (src/app/map-bar.ts:95). */
+/** Pull progress (0..1) over 64dp vertical drag (apps/web/src/app/map-bar.ts:95). */
 internal fun barPullProgress(startY: Float, currentY: Float, pullRangePx: Float): Float {
     if (pullRangePx <= 0f) return 0f
     return ((startY - currentY) / pullRangePx).coerceIn(0f, 1f)
 }
 
-/** Exact web tap semantics from src/app/menu.ts (lines 87-97) and src/app/map-bar.ts (line 194). */
+/** Exact web tap semantics from src/app/menu.ts (lines 87-97) and apps/web/src/app/map-bar.ts (line 194). */
 internal fun resolveBarTap(
     tapped: MapBarTab,
     satellite: Boolean,
@@ -624,7 +624,7 @@ internal fun topicsPopoverLiveBackdrop(
 
 /**
  * Exact web experimental bottom bar (`body.map-bar`, index.html lines 263-374 & 2434-2493,
- * src/app/map-bar.ts, src/app/overlays.ts).
+ * apps/web/src/app/map-bar.ts, apps/web/src/app/overlays.ts).
  *
  * Three equal tabs: Satellite, Maps (with pull-up/tap Map Layers popover), Settings.
  * Supports tap, horizontal drag-across with sliding pill cursor and floating hint tooltip,
@@ -1835,7 +1835,7 @@ private fun SatelliteLoadingChip(
 }
 
 /**
- * Map Layers popover (`#mapTopics`, index.html lines 343-369 & 2463-2469, src/app/overlays.ts).
+ * Map Layers popover (`#mapTopics`, index.html lines 343-369 & 2463-2469, apps/web/src/app/overlays.ts).
  * Mirrors the exact web switches: master Events/Places toggle (when add-on enabled),
  * Live vehicles, 3D stations when tilted (when add-on enabled), Buildings in 3D,
  * plus individual community layer switches while master overlay toggle is on.
@@ -2194,7 +2194,7 @@ internal fun MapTopicsPopover(
                     },
                 )
 
-                // Individual community overlay layers when master overlays switch is enabled (src/app/overlays.ts:97)
+                // Individual community overlay layers when master overlays switch is enabled (apps/web/src/app/overlays.ts:97)
                 for (group in communityGroups) {
                     val checked = group.key in layers.on
                     val title = if (group.key == "events") tr("Events on the map") else tr(group.label)

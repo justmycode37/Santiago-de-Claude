@@ -15,14 +15,14 @@ import org.junit.Test
 import java.io.File
 
 /**
- * swissBUILDINGS3D on the terrain view, against a real cell: tools/fixtures/swissbuildings3d-sb3_0-11-1320-1630.b3dm
+ * swissBUILDINGS3D on the terrain view, against a real cell: shared/fixtures/swissbuildings3d-sb3_0-11-1320-1630.b3dm
  * (Zürich, 2 Draco meshes; the expected numbers are Google's draco3d decoding the same bytes, as the web app does).
  */
 class BuildingTilesTest {
     private fun fixture(): ByteArray? {
         var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
         while (dir != null) {
-            val f = File(dir, "tools/fixtures/swissbuildings3d-sb3_0-11-1320-1630.b3dm")
+            val f = File(dir, "shared/fixtures/swissbuildings3d-sb3_0-11-1320-1630.b3dm")
             if (f.isFile) return f.readBytes()
             dir = dir.parentFile
         }

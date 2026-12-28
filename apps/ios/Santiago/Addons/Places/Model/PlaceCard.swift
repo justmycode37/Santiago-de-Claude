@@ -1,6 +1,6 @@
 import Foundation
 
-/// What a place's card says (src/app/map-places.ts `openPlace`): short facts such as Free, Eurokey or Wheelchair accessible, and what
+/// What a place's card says (apps/web/src/app/map-places.ts `openPlace`): short facts such as Free, Eurokey or Wheelchair accessible, and what
 /// has a row. Search/PlaceSheet.swift shows them. Plain functions of the data, so they are tested.
 nonisolated enum PlaceCard {
     /// Short facts about the place, in English (the strings of the string catalog).

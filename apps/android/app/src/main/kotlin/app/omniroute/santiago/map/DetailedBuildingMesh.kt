@@ -78,7 +78,7 @@ internal object DetailedMesher {
 
     /**
      * The mesh of a decoded cell, leaving out building pieces (or welded station wings) covered by
-     * [footprints] (matching `placeBases()` in `src/app/buildings.ts`). [check] is called every few
+     * [footprints] (matching `placeBases()` in `apps/web/src/app/buildings.ts`). [check] is called every few
      * thousand corners and faces for cooperative cancellation. Null when nothing is left to draw.
      */
     fun build(

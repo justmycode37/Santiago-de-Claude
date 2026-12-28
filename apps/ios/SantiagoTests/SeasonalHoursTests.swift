@@ -81,7 +81,7 @@ final class SeasonalHoursTests: XCTestCase {
 
     /// From Christmas Eve to 2 January a place is only said to be open where its hours speak of holidays, of that very day, or are always the same.
     func testTheAppsPlacesOverTheHolidays() {
-        let data = ExploreData { name in try? Data(contentsOf: RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Explore/\(name).json")) }
+        let data = ExploreData { name in try? Data(contentsOf: RepoFiles.root.appending(path: "apps/ios/Santiago/Resources/Data/Explore/\(name).json")) }
         for (day, name) in [("2026-12-24", "Dec 24"), ("2026-12-25", "Dec 25"), ("2026-12-26", "Dec 26"), ("2026-12-31", "Dec 31"), ("2027-01-01", "Jan 01"), ("2027-01-02", "Jan 02")] {
             var open = 0
             for t in data.trips where !t.isOutside {
@@ -95,7 +95,7 @@ final class SeasonalHoursTests: XCTestCase {
 
     /// All of the app's places, once a month: read, or known not to be, and most of them are.
     func testTheAppsPlaces() {
-        let data = ExploreData { name in try? Data(contentsOf: RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Explore/\(name).json")) }
+        let data = ExploreData { name in try? Data(contentsOf: RepoFiles.root.appending(path: "apps/ios/Santiago/Resources/Data/Explore/\(name).json")) }
         let places = data.trips.filter { !$0.isOutside }, first = OpeningHours.WallClock(year: 2027, month: 1, day: 1)
         for n in stride(from: 0, to: 365, by: 31) {
             let unknown = places.filter { SeasonalHours($0.hours, on: first.adding(days: n)) == .unknown }

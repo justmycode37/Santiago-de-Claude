@@ -1,7 +1,7 @@
 import CoreLocation
 import Foundation
 
-// The engine's walk as the sheet and the map show it (src/engine-walk.ts): its line, its floors and its directions.
+// The engine's walk as the sheet and the map show it (apps/web/src/engine-walk.ts): its line, its floors and its directions.
 
 nonisolated struct WalkDirection: Hashable, Sendable {
     enum Kind: Sendable { case depart, walk, stairsUp, stairsDown, arrive }

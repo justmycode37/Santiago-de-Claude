@@ -12,7 +12,7 @@ nonisolated struct BikePrefs: Hashable, Sendable {
     var noLiftDown = false
 }
 
-/// The quickest way by bike through one area, along its trails and up its lifts (src/extensions/mtb/route.ts).
+/// The quickest way by bike through one area, along its trails and up its lifts (apps/web/src/extensions/mtb/route.ts).
 nonisolated enum BikeRouter {
     static let grades = 0...5
     /// Pushing the bike, m/s.

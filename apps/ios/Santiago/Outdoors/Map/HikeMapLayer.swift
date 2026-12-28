@@ -2,7 +2,7 @@ import CoreLocation
 import UIKit
 
 /// Hikes on the map: the network of signed routes while the list is open, the trail of the hike on its page, its start and end, and
-/// the point under the finger on the height profile (src/extensions/hiking/index.ts).
+/// the point under the finger on the height profile (apps/web/src/extensions/hiking/index.ts).
 final class HikeMapLayer: MapLayer {
     private let app: AppModel, store: HikeStore
     private weak var surface: MapSurface?

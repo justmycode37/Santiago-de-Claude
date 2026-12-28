@@ -11,7 +11,7 @@ import Testing
 @Suite struct WorldBuildingTests {
     /// A small tile near the Rhine, the one the web app is tested with.
     private static let cell = BuildingCell(BuildingSets.built.sets[0], 1320, 1630)
-    private static func tile() throws -> Data { try Data(contentsOf: RepoFiles.root.appendingPathComponent("tools/fixtures/swissbuildings3d-sb3_0-11-1320-1630.b3dm")) }
+    private static func tile() throws -> Data { try Data(contentsOf: RepoFiles.root.appendingPathComponent("shared/fixtures/swissbuildings3d-sb3_0-11-1320-1630.b3dm")) }
 
     @Test func aTileBecomesBuildings() throws {
         let file = try BuildingFile(Self.tile()), made = try BuildingMesh(file, origin: Self.cell.middle)
@@ -40,7 +40,7 @@ import Testing
     /// The covered bridge over the Rhine at Bad Säckingen, in a tile without a single height of the ground: its walls went down into the river as far as the lower joint, and its roof was twisted, for only its lowest corners went with them.
     @Test func aCoveredBridgeDoesNotReachDownIntoTheRiver() throws {
         let set = BuildingSets.built.sets[0], cell = BuildingCell(set, 955, 1789)
-        let data = try RepoFiles.data("ios/SantiagoTests/Fixtures/covered-bridge.b3dm"), file = try BuildingFile(data)
+        let data = try RepoFiles.data("apps/ios/SantiagoTests/Fixtures/covered-bridge.b3dm"), file = try BuildingFile(data)
         #expect(file.table.kind == ["Bruecke gedeckt", "Bruecke gedeckt"] && file.table.ground.allSatisfy { $0 == nil })
         let made = try BuildingMesh(file, origin: cell.middle), m = try #require(made)
         #expect(m.infos.count == 2 && m.infos.allSatisfy { $0.flags & BuildingInfo.floats != 0 && $0.top - $0.foot < 9 })
@@ -58,7 +58,7 @@ import Testing
     /// A covered bridge that is filed as an ordinary house: walls that end over the water were taken for walls that stand higher up on a slope, and went 12 m down. On the list only the lowest corners do. And a house that is not on it is the same with it and without.
     @Test func aBridgeFiledAsAHouseHangsNoWallsIntoTheRiver() throws {
         let set = BuildingSets.built.sets[0], bridge = BuildingCell(set, 955, 1789).middle
-        var data = try RepoFiles.data("ios/SantiagoTests/Fixtures/covered-bridge.b3dm")
+        var data = try RepoFiles.data("apps/ios/SantiagoTests/Fixtures/covered-bridge.b3dm")
         while let r = data.range(of: Data("Bruecke gedeckt".utf8)) { data.replaceSubrange(r, with: Data("Gebaeude Einzel".utf8)) }
         let file = try BuildingFile(data)
         #expect(file.table.kind == ["Gebaeude Einzel", "Gebaeude Einzel"])
@@ -71,7 +71,7 @@ import Testing
         #expect(hung.feet > 0 && hung.feet < plain.feet, "\(plain.feet) corners go down, \(hung.feet) of them on the list")
         #expect(other.all.vertices == plain.all.vertices && other.all.indices == plain.all.indices)
         for (name, x, y) in [("roofs-of-their-own", 221, 878), ("silos", 1236, 1123)] {
-            let house = try BuildingFile(RepoFiles.data("ios/SantiagoTests/Fixtures/\(name).b3dm")), at = BuildingCell(set, x, y).middle
+            let house = try BuildingFile(RepoFiles.data("apps/ios/SantiagoTests/Fixtures/\(name).b3dm")), at = BuildingCell(set, x, y).middle
             let made = try BuildingMesh(house, origin: at), bare = try BuildingMesh(house, origin: at, hung: [])
             let with = try #require(made), without = try #require(bare)
             #expect(with.vertices == without.vertices, "\(name)")
@@ -86,7 +86,7 @@ import Testing
         let set = BuildingSets.built.sets[0]
         var open = 0, roofs = 0, walls = 0, silos = 0
         for (name, x, y) in [("open-roof-flat", 620, 1122), ("open-roof-gable", 635, 1163), ("roofs-of-their-own", 221, 878), ("silos", 1236, 1123)] {
-            let file = try BuildingFile(RepoFiles.data("ios/SantiagoTests/Fixtures/\(name).b3dm")), table = file.table
+            let file = try BuildingFile(RepoFiles.data("apps/ios/SantiagoTests/Fixtures/\(name).b3dm")), table = file.table
             let m = try #require(try BuildingMesh(file, origin: BuildingCell(set, x, y).middle)), p = try #require(m.parts.first)
             try #require(m.parts.count == 1 && m.infos.count == table.kind.count)
             var feet = [Int](repeating: 0, count: m.infos.count), low = [Float](repeating: .infinity, count: m.infos.count)
@@ -144,7 +144,7 @@ import Testing
 
         // Wide (> 500 m) sb2_0 fixture pinned against the same `6fc6dc282` baseline (deterministic face pass).
         // (It holds roads and one line of a railway or cableway, no houses, and is in neither set the app asks. Its mesh is as in the baseline but for that line, solid 0: it has no wall, and so no feet any more.)
-        let wideData = try Data(contentsOf: RepoFiles.root.appendingPathComponent("tools/fixtures/swissbuildings3d-sb2_0-9-388-299.b3dm"))
+        let wideData = try Data(contentsOf: RepoFiles.root.appendingPathComponent("shared/fixtures/swissbuildings3d-sb2_0-9-388-299.b3dm"))
         let wideCell = BuildingCell(BuildingSets.built.sets[1], 388, 299)
         let wideFile = try BuildingFile(wideData)
         var wideFileBytes = Data()
@@ -418,7 +418,7 @@ import Testing
         #expect(some.count == 3 && some.contains(5) && some.contains(256) && some.contains(0x0A1B_2C3D_4E5F))
         #expect(!some.contains(0) && !some.contains(6) && !some.contains(.max))
         // The app's own list is sorted, or the search would miss some.
-        let data = try Data(contentsOf: RepoFiles.root.appendingPathComponent("ios/Santiago/Resources/Data/Map/station-buildings.bin")), all = StationBuildings(data)
+        let data = try Data(contentsOf: RepoFiles.root.appendingPathComponent("apps/ios/Santiago/Resources/Data/Map/station-buildings.bin")), all = StationBuildings(data)
         #expect(all.count > 2000)
         let keys = stride(from: 0, to: data.count, by: 6).map { i in data[i..<i + 6].reduce(UInt64(0)) { $0 << 8 | UInt64($1) } }
         #expect(keys.allSatisfy(all.contains))

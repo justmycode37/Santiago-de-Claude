@@ -9,7 +9,7 @@ It is used wherever there is room for it: not on devices with under 4 GB of memo
 week with it open, on slow connections or with data saving. `?engine=browser` and `?engine=server` decide for a visit,
 `kanteInBrowser: false` in `config.js` switches it off for everybody. It needs both of:
 
-- the program in the site: `kante/client/build.sh` before `npm run build` (`pages.yml` does so);
+- the program in the site: `engine/client/build.sh` before `npm run build` (`pages.yml` does so);
 - its files on the engine's server: `kante client --data DATA --out DATA/client` (`KANTE_CLIENT=1` in the host's
   `config.env`), 0.8 GB for each release.
 
@@ -36,7 +36,7 @@ asked again, so an answer never rests on a piece that is not there. Searches in 
 the next (`raptor/src/memo.rs`), and walks round a place for later questions (`ReachCache::move_to`).
 
 Most of it happens before a trip is asked for: `prepare` loads and works out what is round the traveller and round the
-first place in the list of a search (`src/app/ahead.ts`).
+first place in the list of a search (`apps/web/src/app/ahead.ts`).
 
 | Files, by feed 20261219 | |
 | --- | --- |
@@ -56,12 +56,12 @@ start, up to 360 MB after dozens of them.
 
 ```sh
 rustup target add wasm32-unknown-unknown
-cargo install wasm-bindgen-cli --locked --version "$(kante/client/build.sh --wants)"
-kante/client/build.sh                                   # → kante/client/program/ (not in git)
-kante client --data kante/data --out kante/data/client  # after `kante build`
-kante serve --data kante/data
-node kante/client/two.mjs …                             # compares a server with the files (see its first lines)
+cargo install wasm-bindgen-cli --locked --version "$(engine/client/build.sh --wants)"
+engine/client/build.sh                                   # → engine/client/program/ (not in git)
+kante client --data engine/data --out engine/data/client  # after `kante build`
+kante serve --data engine/data
+node engine/client/two.mjs …                             # compares a server with the files (see its first lines)
 ```
 
 `delays.mjs` writes a feed with made-up delays, cancellations, platforms and extra trains to compare with.
-`tools/test_engine_browser.mts` tests who answers when.
+`apps/web/tests/test_engine_browser.mts` tests who answers when.

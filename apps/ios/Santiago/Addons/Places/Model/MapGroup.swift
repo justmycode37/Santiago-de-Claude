@@ -1,6 +1,6 @@
 import Foundation
 
-/// A switch under "Events and places" in Settings (src/map-layers.ts GROUPS): `events` is the community events, the
+/// A switch under "Events and places" in Settings (apps/web/src/map-layers.ts GROUPS): `events` is the community events, the
 /// others are groups of places. The raw values are the web app's keys, which `Settings.mapHidden` keeps.
 nonisolated enum MapGroup: String, CaseIterable, Identifiable, Sendable {
     case events, toilets, water, health, help, food, shops, money, rest, access
@@ -93,7 +93,7 @@ extension Settings {
     }
 }
 
-/// Glyph names of the web app's icon set (src/map-layers.ts GLYPHS) → SF Symbols. (Its star, for sights, is none here: a star saves a place.)
+/// Glyph names of the web app's icon set (apps/web/src/map-layers.ts GLYPHS) → SF Symbols. (Its star, for sights, is none here: a star saves a place.)
 nonisolated enum PlaceGlyph {
     static func symbol(_ glyph: String) -> String {
         table[glyph] ?? "mappin"
@@ -116,7 +116,7 @@ nonisolated enum PlaceGlyph {
     ]
 }
 
-/// Why "Events and places" is on and the map shows none, in this order (src/app/overlays.ts `toggleOverlays`).
+/// Why "Events and places" is on and the map shows none, in this order (apps/web/src/app/overlays.ts `toggleOverlays`).
 nonisolated enum OverlayHint: Equatable {
     /// A trip is on show, which has the map to itself.
     case trip

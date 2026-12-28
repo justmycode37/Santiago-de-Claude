@@ -733,7 +733,7 @@ class StationArchitectureTest {
     private fun stationsDir(): File? {
         var d: File? = File("").absoluteFile
         while (d != null) {
-            for (sub in listOf("stations3d", "public/stations3d", "app/src/main/assets/public/stations3d")) {
+            for (sub in listOf("data/stations3d", "public/stations3d", "app/src/main/assets/public/stations3d")) {
                 val f = File(d, sub)
                 if (File(f, "bern.js").isFile && File(f, "bern.solid.js").isFile) return f
             }

@@ -72,7 +72,7 @@ extension View {
 }
 
 /// The standard fare with and without the Half Fare Travelcard; with trip history on the price paid, to be kept with the trip on this device
-/// (`tripForm` of src/extensions/fares/index.ts).
+/// (`tripForm` of apps/web/src/extensions/fares/index.ts).
 private struct FareSheet: View {
     let trip: FareSubject
     let id: String

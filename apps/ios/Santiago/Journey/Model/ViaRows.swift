@@ -5,7 +5,7 @@ nonisolated extension JourneyVia {
     struct Row: Identifiable, Equatable { var id: String, i: Int, via: JourneyVia }
 }
 
-/// The trip's vias as a list that is changed by hand: one more, another in its place, another order (`putVia`, `viaRowOf` of src/app/trip-ends.ts).
+/// The trip's vias as a list that is changed by hand: one more, another in its place, another order (`putVia`, `viaRowOf` of apps/web/src/app/trip-ends.ts).
 nonisolated extension [JourneyVia] {
     var rows: [JourneyVia.Row] {
         var seen: [JourneyEnd: Int] = [:]

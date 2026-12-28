@@ -10,7 +10,7 @@ import kotlin.math.min
 /** A position in degrees. */
 data class LngLat(val lon: Double, val lat: Double)
 
-/** Metres in a degree of latitude, as src/extensions/ski/route.ts counts them. */
+/** Metres in a degree of latitude, as apps/web/src/extensions/ski/route.ts counts them. */
 internal const val M_PER_DEG = 111_195.0
 
 /** Flat-earth distance in metres: exact enough over a ski area and fast. */

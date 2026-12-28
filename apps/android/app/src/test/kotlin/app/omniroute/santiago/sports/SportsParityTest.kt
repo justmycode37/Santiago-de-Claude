@@ -15,11 +15,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 
-/** The repository's own data (ski/, mtb/ at its root, as tools/build_ski.py and build_mtb.py write them); null when not there. */
+/** The repository's own data (data/ski/, data/mtb/, as tools/build_ski.py and build_mtb.py write them); null when not there. */
 private fun realFile(path: String): File? {
     var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
     while (dir != null) {
-        val f = File(dir, path)
+        val f = File(dir, "data/$path")
         if (f.isFile) return f
         dir = dir.parentFile
     }

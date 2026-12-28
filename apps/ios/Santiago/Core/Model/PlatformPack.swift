@@ -28,7 +28,7 @@ nonisolated struct PlatformStop: Identifiable, Hashable, Sendable {
     var id: Int { uic }
 }
 
-/// Every stop of Switzerland with its edges, in the web app's packed form ("PLF2", src/platform-pack.ts): columns that are
+/// Every stop of Switzerland with its edges, in the web app's packed form ("PLF2", apps/web/src/platform-pack.ts): columns that are
 /// read as they are, a stop made only when it is asked for.
 nonisolated final class PlatformPack: Sendable {
     /// The day of the data (atlas.app.sbb.ch).
@@ -221,7 +221,7 @@ nonisolated final class PlatformPack: Sendable {
         return 2 * 6_371_008.8 * asin(min(1, sqrt(h)))
     }
 
-    /// The comparable form of an edge's name (src/util.ts): "Gleis 7" → "7", "7A-D" → "7", "Kante H" → "H", "K 1" → "K1".
+    /// The comparable form of an edge's name (apps/web/src/util.ts): "Gleis 7" → "7", "7A-D" → "7", "Kante H" → "H", "K 1" → "K1".
     static func platformKey(_ p: String?) -> String {
         let s = (p ?? "").uppercased().replacing(#/^(?:GLEIS|GL\.|KANTE|QUAI|VOIE|BINARIO|STEG|PERRON)\s*/#, with: "")
             .trimmingCharacters(in: .whitespaces)

@@ -1,4 +1,4 @@
-"""python -m unittest kit.test_kit (from ios/scripts/landmarks): roofs close, solids look outwards, a file reads back as it was written."""
+"""python -m unittest kit.test_kit (from apps/ios/scripts/landmarks): roofs close, solids look outwards, a file reads back as it was written."""
 import io, json, sys, tempfile, unittest, urllib.error
 from unittest import mock
 from pathlib import Path

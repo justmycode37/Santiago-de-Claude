@@ -1,6 +1,6 @@
 import Foundation
 
-/// Which lifts are open, from LiftRadar (it reads infosnow), and about how long the wait is (src/extensions/ski/route.ts).
+/// Which lifts are open, from LiftRadar (it reads infosnow), and about how long the wait is (apps/web/src/extensions/ski/route.ts).
 nonisolated enum LiftRadar {
     static let home = URL(string: "https://liftradar.eu/")!
     /// Older than this, a state is not told; asked again after an hour, or five minutes after a failure (s).

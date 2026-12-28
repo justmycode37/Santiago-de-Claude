@@ -22,7 +22,7 @@ java {
     sourceCompatibility = JavaVersion.VERSION_17
     targetCompatibility = JavaVersion.VERSION_17
 }
-def source = rootProject.file('../kante/proto/kante/v1/engine.proto')
+def source = rootProject.file('../../engine/proto/kante/v1/engine.proto')
 def session = file('src/main/proto/session.proto')
 def generatedDir = layout.buildDirectory.dir('generated/kante')
 def protoc = configurations.compilerBinary

@@ -2,7 +2,7 @@
 import XCTest
 @testable import Santiago
 
-/// `searchPlaces` of src/app/search-places.ts: the places of the map's own tiles.
+/// `searchPlaces` of apps/web/src/app/search-places.ts: the places of the map's own tiles.
 final class BundledPlacesTests: XCTestCase {
     let here = LatLon(lat: 46.948, lon: 7.4474)
     let tiles = FakeTiles()

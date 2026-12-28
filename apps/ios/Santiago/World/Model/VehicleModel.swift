@@ -18,8 +18,8 @@ nonisolated struct VehicleCorner: BitwiseCopyable, Equatable, Sendable {
     var u: UInt16, v: UInt16
 }
 
-/// A kind of vehicle with its cars, modelled by hand (`ios/scripts/vehicles`): shapes in two levels, and what is painted on them. The format is in
-/// `ios/docs/vehicles.md`. Reading the head costs little; the rest is unpacked by `page` and `levels`, off the main thread.
+/// A kind of vehicle with its cars, modelled by hand (`apps/ios/scripts/vehicles`): shapes in two levels, and what is painted on them. The format is in
+/// `apps/ios/docs/vehicles.md`. Reading the head costs little; the rest is unpacked by `page` and `levels`, off the main thread.
 nonisolated struct VehicleModel: Sendable {
     enum Failure: Error { case notAVehicle, damaged }
 

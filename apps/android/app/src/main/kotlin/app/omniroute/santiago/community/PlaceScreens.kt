@@ -250,7 +250,7 @@ internal fun fallbackCard(place: Place): PlaceCard {
     )
 }
 
-/** A place's full card inside the community sheet, matching web `.pl-body` (`src/app/map-places.ts`). */
+/** A place's full card inside the community sheet, matching web `.pl-body` (`apps/web/src/app/map-places.ts`). */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun PlaceDetail(card: PlaceCard, onBack: () -> Unit, onDirections: () -> Unit, onOpenUrl: (String) -> Unit) {

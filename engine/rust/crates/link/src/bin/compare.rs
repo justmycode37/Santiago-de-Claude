@@ -1,4 +1,4 @@
-//! Comparing two builds of the engine on the same raw data (`kante/tools/compare`).
+//! Comparing two builds of the engine on the same raw data (`engine/tools/compare`).
 use anyhow::{bail, Context, Result};
 use kante_core::geo::{planar, CellGrid, LatLon};
 use kante_core::*;

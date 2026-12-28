@@ -1,7 +1,7 @@
 import CoreLocation
 import Foundation
 
-// What the card of a vehicle says about it (src/app/vehicle-follow.ts `frame`, `elsewhere`), and the camera on it.
+// What the card of a vehicle says about it (apps/web/src/app/vehicle-follow.ts `frame`, `elsewhere`), and the camera on it.
 
 nonisolated enum VehicleStatus {
     enum Failure: Sendable { case off, down, refused }

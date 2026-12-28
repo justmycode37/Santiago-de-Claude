@@ -21,7 +21,7 @@ import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
 
 /**
- * Reminders that come with the screen off or the app out of sight (src/app/trip-reminders.ts): an alarm at a time,
+ * Reminders that come with the screen off or the app out of sight (apps/web/src/app/trip-reminders.ts): an alarm at a time,
  * then a notification (RemindReceiver). A page cannot wake itself at a set time.
  *  - schedule({ id, at, title, body, ask? }): at `at` (ms since 1970), the notification `id` (one of an id at a time:
  *    a new one moves it). Asks for the notifications permission first (Android 13 and later), unless `ask` is false
@@ -43,7 +43,7 @@ import com.getcapacitor.annotation.PermissionCallback;
 public class RemindPlugin extends Plugin {
     static final String CHANNEL = "trips";
     static final String CHANNEL_LIVE = "trip-live";
-    /** The ongoing notification's id (the reminders' are 1 and 100 on: src/app/trip-reminders.ts). */
+    /** The ongoing notification's id (the reminders' are 1 and 100 on: apps/web/src/app/trip-reminders.ts). */
     static final int ONGOING_ID = 900;
     /** The ongoing notification's "Stop following" (RemindReceiver). */
     static final String ACTION_STOP = "app.omniroute.santiago.STOP_FOLLOWING";
@@ -114,7 +114,7 @@ public class RemindPlugin extends Plugin {
     static boolean stopFollowing() {
         RemindPlugin p = live;
         if (p == null || pageDead || p.getBridge() == null) return false;
-        // (kept until the page listens, when it is still starting: src/app/trip-reminders.ts start(). On the plugins'
+        // (kept until the page listens, when it is still starting: apps/web/src/app/trip-reminders.ts start(). On the plugins'
         // thread, where the page's listeners are added: Capacitor's lists of them are not shared safely between threads.)
         p.execute(() -> { if (live == p && !pageDead) p.notifyListeners("stopFollowing", new JSObject(), true); });
         return true;

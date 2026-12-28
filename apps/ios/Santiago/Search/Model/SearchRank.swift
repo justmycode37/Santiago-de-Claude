@@ -1,7 +1,7 @@
 import Foundation
 
-/// One list from the sources, and a small pull towards what is near you: `nudgeNearYou` in src/places.ts, `combineResults`
-/// in src/app/search-places.ts.
+/// One list from the sources, and a small pull towards what is near you: `nudgeNearYou` in apps/web/src/places.ts, `combineResults`
+/// in apps/web/src/app/search-places.ts.
 nonisolated enum SearchRank {
     // MARK: Near you
 

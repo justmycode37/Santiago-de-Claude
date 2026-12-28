@@ -1,5 +1,5 @@
 // The rails or the lane a vehicle lies on, from its rear on past its front as far as it needs to brake: where two of them come together, one has to wait for the other.
-// The iPhone app's VehicleTrack.swift. Pure: tools/test_look_models.mts
+// The iPhone app's VehicleTrack.swift. Pure: tests/test_look_models.mts
 import { clamp, segAt } from '../geo.ts';
 type V2 = [number, number];
 /** A stretch of one on which another is too near: where that begins and ends, metres along it, and where along the other it begins (`there`). `deep`: they would lie in each other, not only touch.

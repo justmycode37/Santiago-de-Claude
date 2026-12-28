@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The trip on its card at the top of the screen (src/app/trip-ends.ts): where from, by which stops, where to, and under it when,
+/// The trip on its card at the top of the screen (apps/web/src/app/trip-ends.ts): where from, by which stops, where to, and under it when,
 /// the stops on the way and the options. Every change plans again. What it opens is presented by the sheet (`TripSheets`).
 ///
 /// The same on the timetable's page, where the ends are on a card, and on glass over the map (`TripCard`).

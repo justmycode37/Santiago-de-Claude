@@ -8,7 +8,7 @@ import Testing
 
 /// The openings of covered bridges: their file, and the faces they are drawn as.
 struct BridgeMouthTests {
-    static let whole = (try? RepoFiles.data("ios/Santiago/Resources/Data/Map/bridge-mouths.txt")).map { BridgeMouths(String(decoding: $0, as: UTF8.self)) }
+    static let whole = (try? RepoFiles.data("apps/ios/Santiago/Resources/Data/Map/bridge-mouths.txt")).map { BridgeMouths(String(decoding: $0, as: UTF8.self)) }
 
     @Test func aLineReadsBack() throws {
         let m = BridgeMouths("7.4282275 46.9733576 486.62 205.5 4.67 2.32,4.20,4.10,1.07 0 4DEC9C32\n8.3108800 47.4727600 359.60 69.0 5.00 4.20 38 77159FC9\n")
@@ -42,7 +42,7 @@ struct BridgeMouthTests {
     /// A landmark stands in place of its houses: an opening would hang before it in the air.
     @Test func noneIsWhereALandmarkStands() throws {
         struct File: Decodable { struct One: Decodable { var replaces: [String]? }; var landmarks: [One] }
-        let gone = Set(try JSONDecoder().decode(File.self, from: RepoFiles.data("ios/Santiago/Resources/Landmarks/landmarks.json")).landmarks.flatMap { $0.replaces ?? [] }.compactMap { UInt32($0.dropFirst(3).prefix(8), radix: 16) })
+        let gone = Set(try JSONDecoder().decode(File.self, from: RepoFiles.data("apps/ios/Santiago/Resources/Landmarks/landmarks.json")).landmarks.flatMap { $0.replaces ?? [] }.compactMap { UInt32($0.dropFirst(3).prefix(8), radix: 16) })
         #expect(gone.count > 250)
         let all = try #require(Self.whole).all
         #expect(all.filter { gone.contains($0.house) || $0.house == 0xFFE549D1 }.map(\.house) == [])

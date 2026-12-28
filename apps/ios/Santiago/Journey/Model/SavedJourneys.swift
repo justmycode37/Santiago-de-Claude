@@ -1,6 +1,6 @@
 import Foundation
 
-/// A journey kept for later (src/saved-places.ts): what it is, and when it leaves and arrives (Unix seconds).
+/// A journey kept for later (apps/web/src/saved-places.ts): what it is, and when it leaves and arrives (Unix seconds).
 nonisolated struct SavedJourney: Identifiable, Hashable, Codable, Sendable {
     var id: String
     var j: SharedJourney

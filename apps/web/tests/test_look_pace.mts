@@ -1,5 +1,5 @@
 // When the new look asks for what stands on the map in 3D: once the map is seen, or the page over it has what it shows and rests.
-//   node --experimental-test-module-mocks tools/test_look_pace.mts
+//   node --experimental-test-module-mocks apps/web/tests/test_look_pace.mts
 import { deepEq, eq, finish, group, testAsync } from './test-util.mts';
 const g = globalThis as unknown as Record<string, unknown>;
 type Pace = typeof import('../src/app/map13-pace.ts');

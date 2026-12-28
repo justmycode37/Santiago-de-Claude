@@ -6,7 +6,7 @@ A Swiss community event map and public transport journey planner. Team project f
 
 ## Features
 
-- **Journey planner & live tracking**: Plans Swiss public transport and walking trips via the team's [Kante engine](kante/README.md) ([details](docs/journeys.md)) with route alternatives, a route from the tram or bus you are already on ([details](docs/journeys.md#already-on-board-srcappsheet-contentts)), exact train platforms (Gleis) and bus/tram stop edges (Kante), live vehicle tracking, delay/platform updates, GPS route following with the map turned the way you face ([details](docs/journeys.md#which-way-you-face-and-the-map-following-you)), and SBB ticket links.
+- **Journey planner & live tracking**: Plans Swiss public transport and walking trips via the team's [Kante engine](engine/README.md) ([details](docs/journeys.md)) with route alternatives, a route from the tram or bus you are already on ([details](docs/journeys.md#already-on-board-appswebsrcappsheet-contentts)), exact train platforms (Gleis) and bus/tram stop edges (Kante), live vehicle tracking, delay/platform updates, GPS route following with the map turned the way you face ([details](docs/journeys.md#which-way-you-face-and-the-map-following-you)), and SBB ticket links.
 - **Less outside**: a switch for cold or wet days that picks the journey with the least time waiting and walking outside, for little more time, and says how many minutes each journey keeps you outside ([details](docs/less-outside.md)).
 - **3D station navigation** (add-on): Interactive 3D models of 235 stations (the largest in Switzerland and most of canton Zürich; listed in [docs/station3d-solid.md](docs/station3d-solid.md)) shown as one building at true heights, with the indoor transfer route step by step, a play-through of the walk and the step following your position ([details](docs/station3d-solid.md)), and the trains, trams and buses you board or leave as holograms at the platform: the coach chosen for the shortest walk at both ends, its classes, and how full it will be ([details](docs/train-formation.md)).
 - **Tilted map**: Double-tap to tilt: the land in 3D (hills, valleys, mountains), every building with its real roof (train stations among them), your walk through stations at its floors' heights, live vehicles in 3D on the land and trains and rides under it in tunnels, and an icon at each end of road tunnels ([details](docs/map-terrain.md)).
@@ -31,50 +31,50 @@ npm install
 npm run dev
 ```
 
-Open `http://localhost:8000`. `npm run dev` builds the site into `dist/`, serves it and rebuilds when you save a file. The code is TypeScript in `src/`; see [docs/development.md](docs/development.md) for the layout, the build and the checks.
+Open `http://localhost:8000`. `npm run dev` builds the site into `dist/`, serves it and rebuilds when you save a file. The code is TypeScript in `apps/web/src/`; see [docs/development.md](docs/development.md) for the layout, the build and the checks.
 
 For testing on a phone, run `python3 tools/serve.py` next to it (serves `dist/` gzipped and cached) behind HTTPS (e.g. `tailscale serve`) so GPS, camera, and compass work.
 
 ### Optional configuration
 
-Copy `config.example.js` to `config.js` (gitignored) to point `kanteUrl` at a local Kante engine instead of `https://kante.omniroute.app` (or pass `?kante=http://127.0.0.1:8080` / `?kante=off` in the URL).
+Copy `apps/web/config.example.js` to `config.js` (gitignored) to point `kanteUrl` at a local Kante engine instead of `https://kante.omniroute.app` (or pass `?kante=http://127.0.0.1:8080` / `?kante=off` in the URL).
 
 ## Rebuilding data
 
-- **Platforms & stop edges (`platforms.js`)** from opentransportdata.swiss ATLAS + OSM floor levels, stop poles and road directions (`tools/extract_osm_stops.py` first; see [docs/stop-positions.md](docs/stop-positions.md)):
+- **Platforms & stop edges (`data/stops/platforms.js`)** from opentransportdata.swiss ATLAS + OSM floor levels, stop poles and road directions (`tools/extract_osm_stops.py` first; see [docs/stop-positions.md](docs/stop-positions.md)):
   ```bash
   python3 tools/build_platforms.py
   ```
-- **Line colours (`src/line-color-data.ts`)** from OpenStreetMap, ATLAS and the timetable (see [docs/line-colours.md](docs/line-colours.md)):
+- **Line colours (`apps/web/src/line-color-data.ts`)** from OpenStreetMap, ATLAS and the timetable (see [docs/line-colours.md](docs/line-colours.md)):
   ```bash
   node tools/build-line-colors.mts
   ```
-- **Places & amenities (`map-places/`)** from `data/` (see [docs/places-data.md](docs/places-data.md)):
+- **Places & amenities (`data/map-places/`)** from `data/` (see [docs/places-data.md](docs/places-data.md)):
   ```bash
   node tools/build-map-places.mts
   ```
-- **3D station models (`stations3d/`)** from OSM + ATLAS, and the cantons' cadastral survey for the first-person walls (requires `pip install shapely pyproj`):
+- **3D station models (`data/stations3d/`)** from OSM + ATLAS, and the cantons' cadastral survey for the first-person walls (requires `pip install shapely pyproj`):
   ```bash
   python3 tools/build_station3d.py
   python3 tools/station3d_av.py all
   python3 tools/station3d_clear.py zurich   # per station: keeps the walking graph out of wells, lift shafts and walls
   ```
-- **Stations' buildings (`data/station-buildings.json`)**, the swisstopo buildings the tilted map shades as a station's (requires `pip install DracoPy shapely numpy`; see [docs/map-terrain.md](docs/map-terrain.md)):
+- **Stations' buildings (`data/map/station-buildings.json`)**, the swisstopo buildings the tilted map shades as a station's (requires `pip install DracoPy shapely numpy`; see [docs/map-terrain.md](docs/map-terrain.md)):
   ```bash
   python3 tools/build_station_buildings.py
   ```
-- **Stop scan database (`stop-images/`)** from GTFS + open photo sources (requires `pip install onnxruntime pillow numpy osmium shapely`; optional `MAPILLARY_TOKEN`):
+- **Stop scan database (`data/stop-images/`)** from GTFS + open photo sources (requires `pip install onnxruntime pillow numpy osmium shapely`; optional `MAPILLARY_TOKEN`):
   ```bash
   python3 tools/build_stop_images.py --area bern     # or --all --fast --resume
   python3 tools/build_stop_images.py --gtfs GTFS.zip # lines & destinations per stop edge
   ```
-- **Walking network** — part of the Kante engine's data, built from OpenStreetMap and swisstopo's building address register by `kante build` (see [kante/README.md](kante/README.md) and [docs/walking-routes.md](docs/walking-routes.md)).
+- **Walking network** — part of the Kante engine's data, built from OpenStreetMap and swisstopo's building address register by `kante build` (see [engine/README.md](engine/README.md) and [docs/walking-routes.md](docs/walking-routes.md)).
 
 ## Other components
 
-- [Android app](android/README.md) — Native journey planner, the bundled Classic map and [feature coverage](docs/android-parity.md).
-- [`ios/`](ios/README.md) — Santiago, the app rewritten natively for iPhone in Swift (SwiftUI, MapLibre, Metal) as an Xcode project.
-- [`kante/`](kante/README.md) & [`deploy/`](deploy/README.md) — Rust journey planner and live-tracking engine ([live API docs](kante/docs/LIVE-API.md)) and server deployment setup.
+- [Android app](apps/android/README.md) — Native journey planner, the bundled Classic map and [feature coverage](docs/android-parity.md).
+- [`apps/ios/`](apps/ios/README.md) — Santiago, the app rewritten natively for iPhone in Swift (SwiftUI, MapLibre, Metal) as an Xcode project.
+- [`engine/`](engine/README.md) & [`deploy/`](deploy/README.md) — Rust journey planner and live-tracking engine ([live API docs](engine/docs/LIVE-API.md)) and server deployment setup.
 - [`docs/`](docs/places-data.md) — Detailed documentation for place and amenity datasets.
-- [`archive/`](archive/README.md) — Earlier experiments, benchmarks, research notes, the pitch film and slides, with links to older snapshots.
+- [`archive/`](https://github.com/justmycode37/Santiago-de-Claude/blob/491dfc228b0b6141003b685bd9db367be5494287/archive/README.md) — Earlier experiments, benchmarks, research notes, the pitch film and slides, with links to older snapshots.
 - [`.github/workflows/pages.yml`](.github/workflows/pages.yml) — Builds the site, runs the type checks and tests on every pull request and push, and publishes it to GitHub Pages from `main`.

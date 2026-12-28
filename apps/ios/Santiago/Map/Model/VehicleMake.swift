@@ -47,7 +47,7 @@ nonisolated final class VehicleMakes {
     }
 }
 
-/// How large a line's vehicles are (src/live.ts `makeOf`): the parts they bend between, for drawing them true to size.
+/// How large a line's vehicles are (apps/web/src/live.ts `makeOf`): the parts they bend between, for drawing them true to size.
 nonisolated struct VehicleMake: Hashable, Sendable {
     /// Metres of each part, from the rear.
     var parts: [Double]
@@ -87,7 +87,7 @@ nonisolated struct VehicleMake: Hashable, Sendable {
 
     private struct Fleet { var op: String; var lines: String?; var spans: [Double]; var width: Double; var cabs: Int; var doors: [Double] = [] }
 
-    /// Trams by operator and line (the operators' data sheets, linked in src/live.ts).
+    /// Trams by operator and line (the operators' data sheets, linked in apps/web/src/live.ts).
     private static let trams: [Fleet] = [
         Fleet(op: "basler verkehrs-?betriebe|^BVB$", lines: "^(15|16)$", spans: [6.89, 6.62, 4.61, 6.62, 6.89], width: 2.3, cabs: 1, doors: [2.08, 8.49, 11.91, 19.72, 23.14, 29.55]),
         Fleet(op: "basler verkehrs-?betriebe|^BVB$", spans: [6.89, 6.62, 4.61, 6.62, 4.61, 6.62, 6.89], width: 2.3, cabs: 1, doors: [2.08, 8.49, 11.91, 19.72, 23.14, 30.95, 34.37, 40.78]),

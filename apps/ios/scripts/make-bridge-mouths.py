@@ -8,7 +8,7 @@ swissBUILDINGS3D has a covered bridge ("Bruecke gedeckt") as a closed box: its r
   - where the way runs straight on to an opening at the other end the distance to that is written, too: one sees through.
 The same for the few ordinary houses in `ALSO`. Left out: houses a landmark stands for, what goes on in a tunnel or lies at a tunnel's front (`tunnels.bin`), ways along a wall, and what `CLOSED` says.
 
-Usage: python ios/scripts/make-bridge-mouths.py [cache folder] [--table file]      (with the Python of `landmarks/`; a minute, or some more when the houses have to be fetched)
+Usage: python apps/ios/scripts/make-bridge-mouths.py [cache folder] [--table file]      (with the Python of `landmarks/`; a minute, or some more when the houses have to be fetched)
 """
 import argparse, collections, inspect, json, math, pathlib, sys, time, urllib.error
 from concurrent.futures import ThreadPoolExecutor

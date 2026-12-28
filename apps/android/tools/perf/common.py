@@ -19,12 +19,13 @@ DEFAULT_ADB = os.path.join(
 )
 # The checkout that keeps the shared lock, the results and the Python venv. In a worktree, name the main one.
 MAIN_CHECKOUT = os.environ.get("SANTIAGO_CHECKOUT") or os.path.abspath(
-    os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..")
+    os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "..")
 )
-HEAVY_PY = os.path.join(MAIN_CHECKOUT, "android", "build", "perf-opt", "heavy.py")
-DEFAULT_RESULTS_DIR = os.path.join(MAIN_CHECKOUT, "android", "build", "perf-opt", "results")
+HEAVY_PY = os.path.join(MAIN_CHECKOUT, "apps", "android", "build", "perf-opt", "heavy.py")
+DEFAULT_RESULTS_DIR = os.path.join(MAIN_CHECKOUT, "apps", "android", "build", "perf-opt", "results")
 DEFAULT_APK = os.path.join(
     MAIN_CHECKOUT,
+    "apps",
     "android",
     "build",
     "deliveries",

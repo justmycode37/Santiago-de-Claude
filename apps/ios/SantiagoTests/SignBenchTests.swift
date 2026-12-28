@@ -6,7 +6,7 @@ import XCTest
 
 /// How many of the web's 162 photos of stop signs (tools/scan-ocr-bench) Vision reads well enough for Scan to recognise the stop. Runs only
 /// with the photos (`node tools/scan-ocr-bench/bench.mts --fetch`), on the Mac:
-///   SIGN_PHOTOS=tools/cache/scan-ocr-bench/images ios/scripts/test-logic.sh -c release -Xswiftc -enable-testing --filter SignBenchTests
+///   SIGN_PHOTOS=tools/cache/scan-ocr-bench/images apps/ios/scripts/test-logic.sh -c release -Xswiftc -enable-testing --filter SignBenchTests
 final class SignBenchTests: XCTestCase {
     private struct Bench: Decodable { let photos: [Photo] }
     private struct Photo: Decodable { let id: String, uic: String, gps: [Double], region: String, sign: String }

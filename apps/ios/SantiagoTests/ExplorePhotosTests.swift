@@ -521,7 +521,7 @@ final class ExplorePhotosTests: XCTestCase {
 
     /// White words can be read on every kind's colour, and the symbol leaves them their room.
     func testAPlaceWithoutAPhotoHasTheLookOfItsKind() {
-        let d = ExploreData { name in try? Data(contentsOf: RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Explore/\(name).json")) }, kinds = Set(d.trips.map(\.kind))
+        let d = ExploreData { name in try? Data(contentsOf: RepoFiles.root.appending(path: "apps/ios/Santiago/Resources/Data/Explore/\(name).json")) }, kinds = Set(d.trips.map(\.kind))
         XCTAssertGreaterThan(kinds.count, 5)
         XCTAssertEqual(suggestion("trip:a", .sight(kind: "bridge")).plainLook, PlainLook(kind: "bridge"))
         XCTAssertNil(suggestion("ski:a", .lifts(open: nil, all: 3)).plainLook, "that has an example")

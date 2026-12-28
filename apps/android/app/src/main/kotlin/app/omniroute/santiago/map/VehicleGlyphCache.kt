@@ -19,7 +19,7 @@ internal class CachedVehicleSprite(
 
 /**
  * Byte-bounded, thread-safe sprite cache for vehicle mode badges and headsign halos.
- * Mirrors src/app/sprites.ts vehicleSprite() and src/app/live-vehicles.ts headsignImage():
+ * Mirrors src/app/sprites.ts vehicleSprite() and apps/web/src/app/live-vehicles.ts headsignImage():
  * rasterizes once into a compact ARGB_8888 bitmap (so shadows, glyphs and text outlines are
  * never recomputed per frame), keeps RAM bounded on low-memory devices, and clears on [trim].
  */

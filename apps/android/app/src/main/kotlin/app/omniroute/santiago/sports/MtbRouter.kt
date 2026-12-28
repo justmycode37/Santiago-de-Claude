@@ -6,7 +6,7 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * The mountain biking router (src/extensions/mtb/route.ts, docs/mtb.md): the quickest way from one point of a bike area
+ * The mountain biking router (apps/web/src/extensions/mtb/route.ts, docs/mtb.md): the quickest way from one point of a bike area
  * to another, along its trails and up its lifts, for the rider's speed and climbing rate and the hardest trails they ride.
  *
  * Trails go both ways unless one way; the two ends of a lift are vertices (no getting on or off halfway; gondolas, cable

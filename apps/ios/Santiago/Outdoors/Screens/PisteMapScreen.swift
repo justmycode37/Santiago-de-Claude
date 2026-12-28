@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// The lift company's piste map over the whole screen: to move, to zoom, with a dot where you are (src/extensions/ski/index.ts `openMap`).
+/// The lift company's piste map over the whole screen: to move, to zoom, with a dot where you are (apps/web/src/extensions/ski/index.ts `openMap`).
 struct PisteMapScreen: View {
     let area: SportAreaInfo
     let map: PisteMap

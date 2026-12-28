@@ -1,5 +1,5 @@
 // The new look's journey (?look=13): its place beside the app's own sheet, heights, the way on the map, a line's colour, the calendar file, its styles.
-//   node --experimental-test-module-mocks tools/test_look_trip.mts
+//   node --experimental-test-module-mocks apps/web/tests/test_look_trip.mts
 import fs from 'node:fs';
 import path from 'node:path';
 import { lineColorOf } from '../src/line-colors.ts';
@@ -8,15 +8,16 @@ import { calendarFile, fold } from '../src/shell/trip-calendar.ts';
 import { tripHeights } from '../src/shell/trip-heights.ts';
 import { nextWay } from '../src/shell/trip-next.ts';
 import { TRIP } from '../src/shell/trip-seam.ts';
-import { ROOT, SRC_URL, anyProxy, assert, deepEq, eq, fakeEl, finish, group, loadMod, test, testAsync, tick, withGlobals, withMocks, type MockSpec } from './test-util.mts';
+import { ROOT, SRC_URL, WEB, anyProxy, assert, deepEq, eq, fakeEl, finish, group, loadMod, test, testAsync, tick, withGlobals, withMocks, type MockSpec } from './test-util.mts';
 const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8');
-const all = (dir: string): string[] => fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? all(`${dir}/${e.name}`) : e.name.endsWith('.ts') ? [`${dir}/${e.name}`] : []));
+const source = (f: string) => fs.readFileSync(path.join(WEB, f), 'utf8'); // (the web app's own: src/…)
+const all = (dir: string): string[] => fs.readdirSync(path.join(WEB, dir), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? all(`${dir}/${e.name}`) : e.name.endsWith('.ts') ? [`${dir}/${e.name}`] : []));
 
 group('Beside the app');
 test('without the switch nothing of it is there: the seam is empty, and only the shell loads the page', () => {
   eq(TRIP.look, null);
   const own = /from '(?:\.\.?\/)+(?:shell\/)?trip(?:-foot|-calendar|-heights)?\.ts'/;
-  deepEq(all('src').filter((f) => !f.startsWith('src/shell/') && own.test(read(f))), []);
+  deepEq(all('src').filter((f) => !f.startsWith('src/shell/') && own.test(source(f))), []);
 });
 
 group('The sheet');
@@ -33,14 +34,14 @@ group('On the map');
 test('a line without a colour of its own is petrol in the new look, and only there', () => {
   deepEq([lineColorOf('x', ['1'], 'calm').bg, lineColorOf('x', ['1'], 'calm').dline], ['#176B87', '#65B5CE']);
   eq(lineColorOf('x', ['1'], 'sbb').bg, '#EB0000');
-  assert(read('src/app/journey-steps.ts').includes("lookIs13() ? 'calm' :"), 'only with the switch');
+  assert(read('apps/web/src/app/journey-steps.ts').includes("lookIs13() ? 'calm' :"), 'only with the switch');
 });
 
 group('The trip on one line');
 /** Everything the given files import, as stand-ins, but for the modules of `real` and what `own` says. */
 function standIns(files: string[], real: string[], own: Record<string, Record<string, unknown>>): MockSpec[] {
   const names = new Map<string, Record<string, unknown>>();
-  for (const f of files) for (const [, list, from] of read(f).matchAll(/^import \{([^}]*)\} from '(\.[^']*)';/gm)) {
+  for (const f of files) for (const [, list, from] of source(f).matchAll(/^import \{([^}]*)\} from '(\.[^']*)';/gm)) {
     const at = path.posix.join(path.posix.dirname(f), from).replace(/^src\//, '');
     if (real.includes(at)) continue;
     const m = names.get(at) ?? names.set(at, {}).get(at)!;
@@ -86,7 +87,7 @@ test('the first journey after it; else the last before it; what is there too lat
 
 group('Signs');
 test('"Platform 3 A–C" is never broken: the guide shows it in one piece, and only in the new look', () => {
-  const css = read('trip.css'), line = read('src/app/live-line.ts');
+  const css = read('apps/web/styles/trip.css'), line = read('apps/web/src/app/live-line.ts');
   eq(/\.trip-sign \{[^}]*white-space: nowrap/.test(css), true);
   const looks = line.split('\n').filter((l) => l.includes('TRIP.look') && l.includes('steer(') && /boardingSign\(|\bsign\b/.test(l));
   eq(looks.length > 0 && looks.every((l) => l.includes('whole(')), true);
@@ -245,7 +246,7 @@ test('what the Android app opens again: the followed journey, wherever it was op
     ['plan trip follow', 'plan trip follow', 'plan trip follow']);
   eq(kept('page', 'plan', 'trip-map', 'trip', 'journey-map', 'follow', 'trip-away'), 'plan trip follow', 'followed from the map');
   deepEq([kept('home', 'plan', 'trip', 'step', 'journey-sheet'), kept('page', 'settings', 'language'), kept('popup', 'settings'), kept('page'), kept()], ['home plan trip', 'settings language', '', '', '']);
-  eq(/RESUME_KEY\.set/.test(read('src/main.ts')) && /const out = resumable\(/.test(read('src/main.ts')), true);
+  eq(/RESUME_KEY\.set/.test(read('apps/web/src/main.ts')) && /const out = resumable\(/.test(read('apps/web/src/main.ts')), true);
 });
 
 group('Reloaded, and asked once');
@@ -303,7 +304,7 @@ test('a tab with layers of the frame waits for it; any other opens at once', () 
   const state = (...ks: string[]) => ({ layers: { pos: 1, floor: 0, layers: ks.map((k) => ({ k, id: k })) } });
   deepEq([state('plan', 'trip-map'), state('plan', 'trip', 'follow', 'trip-away'), state('page')].map(needsFrame), [true, true, true]);
   deepEq([state('plan', 'trip', 'follow'), state(), null, {}, { layers: 1 }].map(needsFrame), [false, false, false, false, false]);
-  assert(/needsFrame\(history\.state\) \? void frame\.then\(openLayers\) : openLayers\(\)/.test(read('src/main.ts')));
+  assert(/needsFrame\(history\.state\) \? void frame\.then\(openLayers\) : openLayers\(\)/.test(read('apps/web/src/main.ts')));
 });
 await testAsync('"no" to ending the followed journey is the last word: from Explore, a kept journey and a ski day', async () => {
   let planned = 0;
@@ -317,7 +318,7 @@ await testAsync('"no" to ending the followed journey is the last word: from Expl
     });
   });
   eq(planned, 0);
-  assert(/if \(!\(j \? openSaved\(s\) : setStart\(from\) && showDestinationJourney\([^;]*\)\)\) return;/.test(read('src/extensions/ski/day-sheet.ts')), 'ski day');
+  assert(/if \(!\(j \? openSaved\(s\) : setStart\(from\) && showDestinationJourney\([^;]*\)\)\) return;/.test(read('apps/web/src/extensions/ski/day-sheet.ts')), 'ski day');
 });
 
 group('In the calendar');
@@ -339,13 +340,13 @@ function parts(sel: string) {
   return out;
 }
 test('trip.css: every rule belongs to the look, colours come from shell.css', () => {
-  const css = read('trip.css').replace(/\/\*[\s\S]*?\*\//g, '').replace(/url\("[^"]*"\)/g, 'url()');
+  const css = read('apps/web/styles/trip.css').replace(/\/\*[\s\S]*?\*\//g, '').replace(/url\("[^"]*"\)/g, 'url()');
   for (const [, sel] of css.matchAll(/(?:^|[{}])\s*([^{}@]+)\{/g)) for (const one of parts(sel)) assert(one.trim().startsWith(':root[data-look]'), one.trim());
   const plain = [...css.matchAll(/#[0-9a-f]{3,8}\b(?=[^{}]*[;}])/gi)].map((m) => m[0].toUpperCase()).filter((c) => !['#FFFFFF', '#000'].includes(c));
   deepEq(plain, [], 'colours of its own');
 });
 test('each new text is in all three languages', () => {
   const texts = ['Show on the map', 'Back', 'Start journey', 'Starts at {1}', 'Next at {1}', 'Other journeys', 'Find another way', 'Add to calendar', 'Recenter', 'Stop following', 'Show full journey', 'You have arrived', 'Join this trip', 'More journey options'];
-  for (const l of ['de', 'fr', 'it']) { const d = JSON.parse(read(`src/i18n/${l}.json`)) as Record<string, string>; deepEq(texts.filter((t) => !d[t]), [], l); }
+  for (const l of ['de', 'fr', 'it']) { const d = JSON.parse(read(`shared/i18n/${l}.json`)) as Record<string, string>; deepEq(texts.filter((t) => !d[t]), [], l); }
 });
 finish('look_trip');

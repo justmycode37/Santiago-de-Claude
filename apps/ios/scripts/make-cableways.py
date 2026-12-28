@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Makes `Resources/Data/Map/cableways.bin`: every cableway of Switzerland for the 3D map, with its supports, how high the rope is on each and how far it hangs between them.
-What it is made from and how good it is: `ios/docs/cableways.md`. `CablewayFile` in the app reads it, `prove-cableways.py` checks it.
+What it is made from and how good it is: `apps/ios/docs/cableways.md`. `CablewayFile` in the app reads it, `prove-cableways.py` checks it.
 
-Usage: ~/Library/Caches/santiago-landmarks/venv/bin/python ios/scripts/make-cableways.py [--only "Titlis,Eiger Express"]      (numpy, scipy)"""
+Usage: ~/Library/Caches/santiago-landmarks/venv/bin/python apps/ios/scripts/make-cableways.py [--only "Titlis,Eiger Express"]      (numpy, scipy)"""
 import argparse, collections, json, math, pathlib, pickle, zlib
 import numpy as np
 from scipy.spatial import cKDTree
@@ -10,7 +10,7 @@ import cableway_file, cableway_fit, cableway_scan
 import cableway_sources as src
 from cableway_file import LEAN
 
-OUT, FACTS = src.ROOT / "ios/Santiago/Resources/Data/Map/cableways.bin", src.ROOT / "ios/scripts/cableway-facts.json"
+OUT, FACTS = src.ROOT / "apps/ios/Santiago/Resources/Data/Map/cableways.bin", src.ROOT / "apps/ios/scripts/cableway-facts.json"
 KINDS = TRAM, GONDOLA, CHAIR, MIXED, FUNITEL, DRAG, GOODS = range(7)
 KIND_NAMES = "tram gondola chair mixed funitel drag goods".split()
 SPOTS = STATION, TUBE, LATTICE, PORTAL, ROCK, BEND = range(6)

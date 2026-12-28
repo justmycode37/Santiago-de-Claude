@@ -3,7 +3,7 @@ import CoreLocation
 import XCTest
 @testable import Santiago
 
-/// What the sheet and the list say (src/app/sheet-content.ts).
+/// What the sheet and the list say (apps/web/src/app/sheet-content.ts).
 final class JourneySheetTests: XCTestCase {
     private let bern = "st:Parentch:1:sloid:7000", olten = "st:Parentch:1:sloid:218", aarau = "st:Parentch:1:sloid:2113", zurich = "st:Parentch:1:sloid:3000"
     private func north(_ metres: Double) -> CLLocationCoordinate2D { .init(latitude: 46.95 + metres / 111_195, longitude: 7.44) }

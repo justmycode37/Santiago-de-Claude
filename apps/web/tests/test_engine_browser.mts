@@ -1,4 +1,4 @@
-// Who answers a question when the engine also runs in the browser: src/engine-rpc.ts, src/engine.ts.
+// Who answers a question when the engine also runs in the browser: apps/web/src/engine-rpc.ts, apps/web/src/engine.ts.
 import { mock } from 'node:test';
 import { create, fromBinary, toBinary } from '@bufbuild/protobuf';
 import { Code } from '@connectrpc/connect';

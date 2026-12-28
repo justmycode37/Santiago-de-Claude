@@ -2,7 +2,7 @@
 import XCTest
 @testable import Santiago
 
-/// The saved journeys on the Now page: which are shown and where, what one says, and when its live times are asked for. The web's cases are the same (tools/test_look_now_saved.mts).
+/// The saved journeys on the Now page: which are shown and where, what one says, and when its live times are asked for. The web's cases are the same (apps/web/tests/test_look_now_saved.mts).
 final class SavedCardTests: XCTestCase {
     /// 14:05 on a Sunday, Swiss time.
     private let t = Date(kante: 0).addingTimeInterval(1_798_376_700).timeIntervalSince1970, min = 60.0, h = 3600.0

@@ -1,4 +1,4 @@
-// Builds the site into dist/: node scripts/build.mts [--release [--no-config] | --pack-platforms | --icons]
+// Builds the site into apps/web/dist/: node apps/web/scripts/build.mts [--release [--no-config] | --pack-platforms | --icons]
 // (--no-config: the pages name no config.js, as none is published; without it one can be put into dist/ after the build)
 import fs from 'node:fs';
 import path from 'node:path';
@@ -13,13 +13,17 @@ import { hfFile } from '../src/util.ts';
 import { buildingKey } from '../src/building-tiles.ts';
 import { stillHtml, stillWords } from '../src/shell/still.ts';
 import { LOOK_FILES, LOOK_STYLES, STATION_INDEX } from '../src/sw/names.ts';
-export const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
-export const DIST = path.join(ROOT, 'dist');
-export const SRC = path.join(ROOT, 'src');
-export const STATIC_DIRS = [
-  'icons', 'event-images', 'stop-images', 'stations3d', 'models',
-  'map-places', 'bridges', 'ski', 'mtb', 'profile-website', 'preview', 'explore', 'vehicles3d', 'landmarks3d',
-];
+export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..'), WEB = path.join(ROOT, 'apps/web');
+export const DIST = path.join(WEB, 'dist');
+export const SRC = path.join(WEB, 'src');
+/** The folders that are served as they are: the address they have on the website, which the installed apps use too, and where each is here. */
+export const STATIC_DIRS: Record<string, string> = {
+  ...Object.fromEntries(['icons', 'profile-website', 'preview'].map((d) => [d, d])),
+  ...Object.fromEntries(['event-images', 'stop-images', 'stations3d', 'models', 'map-places', 'bridges', 'ski', 'mtb', 'explore', 'vehicles3d', 'landmarks3d'].map((d) => [d, `data/${d}`])),
+};
+/** The files that are served from the top, by address, and where each is here. */
+const topFiles = () => new Map(([['', /\.(js|webmanifest)$/], ['styles', /\.css$/], ['data/events', /\.js$/], ['data/stops', /\.js$/]] as const)
+  .flatMap(([dir, re]) => fs.readdirSync(at(dir)).filter((f) => re.test(f)).map((f): [string, string] => [f, dir ? `${dir}/${f}` : f])));
 const ENTRIES = ['src/main.ts', 'src/pages/scan-bench.ts', 'src/pages/station3d-solid.page.ts'];
 const OTHER_ENTRIES = ENTRIES.filter((e) => e !== 'src/main.ts');
 // Core startup modules shared across main, shell/frame, map, and deferred chunks.
@@ -39,9 +43,10 @@ const WORKERS = {
   lines: 'src/app/lines-worker.ts', buildings: 'src/app/buildings-worker.ts',
   engine: 'src/engine-worker.ts', platforms: 'src/app/platforms-worker.ts', models: 'src/app/models-worker.ts', ppocr: 'src/ppocr-worker.ts', yolox: 'src/yolox-worker.ts',
 } as const;
-const at = (rel: string) => path.join(ROOT, rel), outPath = (rel: string) => path.join(DIST, rel);
-/** The engine's program for the browser (kante/client/build.sh). Without it the app only asks the server. */
-const PROGRAM = 'kante/client/program/kante_client', hasProgram = fs.existsSync(at(`${PROGRAM}_bg.wasm`));
+/** A path of ours: the shared folders from the top of the repository, the rest from the web app's own. */
+const at = (rel: string) => path.join(/^(data|shared|engine|node_modules)\//.test(rel) ? ROOT : WEB, rel), outPath = (rel: string) => path.join(DIST, rel);
+/** The engine's program for the browser (engine/client/build.sh). Without it the app only asks the server. */
+const PROGRAM = 'engine/client/program/kante_client', hasProgram = fs.existsSync(at(`${PROGRAM}_bg.wasm`));
 const readText = (rel: string) => fs.readFileSync(at(rel), 'utf8'), readBin = (rel: string) => fs.readFileSync(at(rel));
 const asText = (c: string | Uint8Array) => (typeof c === 'string' ? c : Buffer.from(c).toString('utf8'));
 const ensureDir = (p: string) => fs.mkdirSync(p, { recursive: true });
@@ -66,16 +71,16 @@ const notReleased = (file: string) => /-dev\.html$/.test(file) || file === 'conf
 // (the last: the address the pages name it by, which buildPage() replaces by its name by content)
 const NAMED_DATA: [string, string, string[], ((release: boolean) => Buffer)?, string?][] = [
   // The new look's stylesheets, in the order in which their rules count (src/inline/look-css.ts)
-  ...([['look-shell.css', '__LOOK_SHELL__', ['shell.css']], ['look-pages.css', '__LOOK_PAGES__', ['search13.css', 'map13.css', 'now.css', 'explore.css', 'trip.css']], ['app-rest.css', '__APP_REST__', ['app-rest.css', 'travel.css']]] as const)
+  ...([['look-shell.css', '__LOOK_SHELL__', ['styles/shell.css']], ['look-pages.css', '__LOOK_PAGES__', ['styles/search13.css', 'styles/map13.css', 'styles/now.css', 'styles/explore.css', 'styles/trip.css']], ['app-rest.css', '__APP_REST__', ['styles/app-rest.css', 'styles/travel.css']]] as const)
     .map(([name, def, from]): [string, string, string[], (release: boolean) => Buffer] => [name, def, [...from], (release) => ((css) => Buffer.from(release ? minifyCss(css) : css))(from.map(readText).join('\n'))]),
-  ['platforms.bin', '__PLATFORMS__', ['platforms.js', 'src/platform-pack.ts'], platformsBin],
-  ['shelter.js', '__SHELTER__', ['shelter.js']],
+  ['platforms.bin', '__PLATFORMS__', ['data/stops/platforms.js', 'src/platform-pack.ts'], platformsBin],
+  ['shelter.js', '__SHELTER__', ['data/stops/shelter.js']],
   ['draco-decoder.js', '__DRACO_JS__', ['node_modules/draco3d/draco_decoder_nodejs.js']],
   ['draco-decoder.wasm', '__DRACO_WASM__', ['node_modules/draco3d/draco_decoder.wasm']],
   ...(hasProgram ? [['kante.wasm', '__KANTE_WASM__', [`${PROGRAM}_bg.wasm`]] as [string, string, string[]]] : []),
-  ['station-buildings.bin', '__STATION_BUILDINGS__', ['data/station-buildings.json'], stationBuildingsBin],
-  ['station-index.js', '__STATION_INDEX__', ['stations3d/index.js'], undefined, 'stations3d/index.js'],
-  ['station-layout-index.js', '__STATION_LAYOUT_INDEX__', ['stations3d/layouts/index.js'], undefined, 'stations3d/layouts/index.js'],
+  ['station-buildings.bin', '__STATION_BUILDINGS__', ['data/map/station-buildings.json'], stationBuildingsBin],
+  ['station-index.js', '__STATION_INDEX__', ['data/stations3d/index.js'], undefined, 'stations3d/index.js'],
+  ['station-layout-index.js', '__STATION_LAYOUT_INDEX__', ['data/stations3d/layouts/index.js'], undefined, 'stations3d/layouts/index.js'],
 ];
 /** The new look's parts that a start without a connection needs as well (docs/look-13.md): the service worker keeps them with the page's own files. */
 // (asked for by src/inline/look.ts as the page is read: frame's full MapLibre-free graph + map13 & engine-rpc entry chunks)
@@ -89,11 +94,11 @@ const fromNamed = (file: string) => NAMED_DATA.some(([, , from]) => from.include
 const dirFiles = (rel: string, re: RegExp) =>
   (fs.existsSync(at(rel)) ? fs.readdirSync(at(rel)).filter((f) => re.test(f)).sort().map((f) => `${rel}/${f}`) : []);
 const NAMED_DIRS: [string, string, () => string[], (files: string[]) => Map<string, string>][] = [
-  ['stations3d/layouts', '__STATION_LAYOUTS__', () => dirFiles('stations3d/layouts', /^\d{5}\.json$/), (files) => new Map(files.flatMap((f) => {
+  ['stations3d/layouts', '__STATION_LAYOUTS__', () => dirFiles('data/stations3d/layouts', /^\d{5}\.json$/), (files) => new Map(files.flatMap((f) => {
     const pack = JSON.parse(readText(f)) as { stations: Record<string, unknown> };
     return Object.keys(pack.stations).map((uic): [string, string] => [uic + '.json', stationLayoutFile(pack, uic)]);
   }))],
-  ['i18n', '__I18N__', () => dirFiles('src/i18n', /^[a-z]{2}\.json$/),
+  ['i18n', '__I18N__', () => dirFiles('shared/i18n', /^[a-z]{2}\.json$/),
     (files) => new Map(files.map((f) => [path.basename(f), JSON.stringify(JSON.parse(readText(f)))]))],
 ];
 const output = (release: boolean) => ({ target: 'esnext', charset: 'utf8', logLevel: 'silent', minify: release } as const);
@@ -138,13 +143,13 @@ export async function bundle(
 
   // Pass 1: bundle core shared modules (and their entire static transitive closure) into one chunks/core-<hash>.js.
   const coreClosureRes = buildSync({
-    ...output(release), absWorkingDir: ROOT, entryPoints: CORE_FILES, bundle: true, splitting: true, format: 'esm',
-    outdir: path.join(DIST, '.core-probe'), outbase: ROOT, metafile: true, write: false, define: defs,
+    ...output(release), absWorkingDir: WEB, entryPoints: CORE_FILES, bundle: true, splitting: true, format: 'esm',
+    outdir: path.join(DIST, '.core-probe'), outbase: WEB, metafile: true, write: false, define: defs,
   });
   const coreAll = [...new Set([...CORE_FILES, ...Object.keys(coreClosureRes.metafile.inputs).filter((f) => f.startsWith('src/'))])];
   const coreProbe = buildSync({
-    ...output(release), absWorkingDir: ROOT, entryPoints: coreAll, bundle: true, splitting: true, format: 'esm',
-    outdir: path.join(DIST, '.core-probe'), outbase: ROOT, metafile: true, write: false, define: defs,
+    ...output(release), absWorkingDir: WEB, entryPoints: coreAll, bundle: true, splitting: true, format: 'esm',
+    outdir: path.join(DIST, '.core-probe'), outbase: WEB, metafile: true, write: false, define: defs,
   });
   const coreExports = new Map<string, string[]>();
   for (const out of Object.values(coreProbe.metafile.outputs)) if (out.entryPoint) coreExports.set(out.entryPoint, out.exports);
@@ -152,7 +157,7 @@ export async function bundle(
   const coreAliases = new Map<string, { prefix: string; exports: string[] }>();
   const coreEntryLines: string[] = [];
   coreAll.forEach((f, i) => {
-    const ex = coreExports.get(f) || [], abs = path.resolve(ROOT, f);
+    const ex = coreExports.get(f) || [], abs = path.resolve(WEB, f);
     if (ex.every((n) => !directClaimed.has(n))) {
       directFiles.add(abs);
       for (const n of ex) directClaimed.add(n);
@@ -164,8 +169,8 @@ export async function bundle(
     }
   });
   const coreRes = buildSync({
-    ...output(release), absWorkingDir: ROOT,
-    stdin: { contents: coreEntryLines.join('\n'), resolveDir: ROOT, loader: 'ts', sourcefile: 'core.ts' },
+    ...output(release), absWorkingDir: WEB,
+    stdin: { contents: coreEntryLines.join('\n'), resolveDir: WEB, loader: 'ts', sourcefile: 'core.ts' },
     bundle: true, format: 'esm', outdir: DIST, entryNames: 'chunks/core-[hash]', sourcemap: true,
     metafile: true, write: false, define: defs,
   });
@@ -192,14 +197,14 @@ export async function bundle(
 
   // Pass 2a: main app bundle referencing chunks/core-<hash>.js.
   const mainRes = await buildAsync({
-    ...output(release), absWorkingDir: ROOT, entryPoints: ['src/main.ts'], bundle: true, splitting: true, format: 'esm',
+    ...output(release), absWorkingDir: WEB, entryPoints: ['src/main.ts'], bundle: true, splitting: true, format: 'esm',
     outdir: DIST, outbase: SRC, entryNames: '[dir]/[name]-[hash]', chunkNames: 'chunks/[name]-[hash]', sourcemap: true,
     external: [...EXTERNAL, standIn, CORE_STANDIN], alias: { ...ALIAS, 'maplibre-gl': standIn }, metafile: true, write: false,
     define: defs, plugins: [corePlugin],
   });
   // Pass 2b: standalone tool/dev pages (kept separate so they never fragment main's chunks).
   const otherRes = buildSync({
-    ...output(release), absWorkingDir: ROOT, entryPoints: OTHER_ENTRIES, bundle: true, splitting: true, format: 'esm',
+    ...output(release), absWorkingDir: WEB, entryPoints: OTHER_ENTRIES, bundle: true, splitting: true, format: 'esm',
     outdir: DIST, outbase: SRC, entryNames: '[dir]/[name]-[hash]', chunkNames: 'chunks/[name]-[hash]', sourcemap: true,
     external: [...EXTERNAL, standIn], alias: { ...ALIAS, 'maplibre-gl': standIn }, metafile: true, write: false,
     define: defs,
@@ -246,7 +251,7 @@ export async function bundle(
         if (out.entryPoint === 'src/main.ts') {
           if (!/setAttribute\(\s*["'`]data-started["'`]/.test(res.outputFiles.find((f) => f.path === at(file))!.text))
             throw new Error('src/main.ts does not set data-started on <html>: src/inline/start-guard.ts would say the page could not start');
-          checkInputs(out.entryPoint, inputs, /^(src\/gen\/kante\/v1\/engine_pb\.js|node_modules\/@(bufbuild\/protobuf|connectrpc\/connect(-web)?)\/)/,
+          checkInputs(out.entryPoint, inputs, /^(src\/gen\/kante\/v1\/engine_pb\.js|(\.\.\/)*node_modules\/@(bufbuild\/protobuf|connectrpc\/connect(-web)?)\/)/,
             'imports the engine\'s client as it starts (src/engine-rpc.ts loads it later)');
           checkInputs(out.entryPoint, inputs, /^src\/station-route\.ts$/, 'imports the station router as it starts (src/station3d.ts loads it later)');
         }
@@ -323,7 +328,7 @@ function checkLoads(files: esbuild.OutputFile[], made: Set<string>, release: boo
 }
 const START_GUARD = 'src/inline/start-guard.ts';
 const classicScript = (release: boolean, source: string, name?: string, define: Record<string, string> = {}) => buildSync({
-  ...output(release), absWorkingDir: ROOT, entryPoints: [source], bundle: true, format: 'iife',
+  ...output(release), absWorkingDir: WEB, entryPoints: [source], bundle: true, format: 'iife',
   // (what tells an old browser that it is too old has to be read by it)
   ...(source === START_GUARD && { target: 'es2015' }),
   external: EXTERNAL, alias: { ...ALIAS, 'kante-program': at(hasProgram ? `${PROGRAM}.js` : 'src/types/no-program.js') }, write: false, define, tsconfigRaw: { compilerOptions: { alwaysStrict: false } },
@@ -411,7 +416,7 @@ function buildPage(
 }
 /** The new look's first picture and its words (src/inline/still.ts). */
 const stillParts = () => ({ __LOOK_STILL__: JSON.stringify(stillHtml()),
-  __LOOK_STILL_WORDS__: JSON.stringify({ en: stillWords({}), ...Object.fromEntries(['de', 'fr', 'it'].map((l) => [l, stillWords(JSON.parse(readText(`src/i18n/${l}.json`)))])) }) });
+  __LOOK_STILL_WORDS__: JSON.stringify({ en: stillWords({}), ...Object.fromEntries(['de', 'fr', 'it'].map((l) => [l, stillWords(JSON.parse(readText(`shared/i18n/${l}.json`)))])) }) });
 /** The files of these parts that the page itself does not name. */
 function partFiles(built: Built, parts: string[]): string[] {
   const own = new Set(built.get('src/main.ts')!.imports);
@@ -452,10 +457,10 @@ function copyDir(from: string, to: string): void {
   for (const e of fs.readdirSync(from, { withFileTypes: true })) (e.isDirectory() ? copyDir : copy)(path.join(from, e.name), path.join(to, e.name));
 }
 export function copyStatic(release: boolean): void {
-  for (const f of fs.readdirSync(ROOT).filter((f) => /\.(css|js|webmanifest)$/.test(f) && !(release && notReleased(f)) && !fromNamed(f)))
-    if (release && f.endsWith('.css')) fs.writeFileSync(outPath(f), minifyCss(readText(f)) + '\n');
-    else copy(at(f), outPath(f));
-  for (const d of STATIC_DIRS) copyDir(at(d), outPath(d));
+  for (const [f, from] of topFiles()) if (!(release && notReleased(f)) && !fromNamed(from))
+    if (release && f.endsWith('.css')) fs.writeFileSync(outPath(f), minifyCss(readText(from)) + '\n');
+    else copy(at(from), outPath(f));
+  for (const [d, from] of Object.entries(STATIC_DIRS)) copyDir(at(from), outPath(d));
   ensureDir(outPath('demo'));
   for (const f of DEMO) copy(at(f), outPath(f));
 }
@@ -465,7 +470,7 @@ export function platformsBin(): Buffer {
   return execFileSync(process.execPath, [fileURLToPath(import.meta.url), '--pack-platforms'], { maxBuffer: 1 << 26 });
 }
 export function stationBuildingsBin(): Buffer {
-  const ids = Object.values(JSON.parse(readText('data/station-buildings.json')).stations as Record<string, string[]>).flat();
+  const ids = Object.values(JSON.parse(readText('data/map/station-buildings.json')).stations as Record<string, string[]>).flat();
   const keys = [...new Set(ids.map((id) => buildingKey(id)).filter((k) => k > 0))].sort((a, b) => a - b);
   return Buffer.from(new Float64Array(keys).buffer);
 }
@@ -507,7 +512,7 @@ export async function makeScripts(release: boolean, config = true): Promise<Made
     built.set(source, { file, imports: [] });
     return made;
   });
-  const pages = [...fs.readdirSync(ROOT).filter((f) => f.endsWith('.html') && !(release && notReleased(f))), 'demo/index.html'];
+  const pages = [...fs.readdirSync(WEB).filter((f) => f.endsWith('.html') && !(release && notReleased(f))), 'demo/index.html'];
   const made = [
     ...scripts, ...libs, ...data.made, ...Object.values(wk).flatMap((w) => w.made), ...classic, ...sw.made,
     ...pages.map((p) => buildPage(release, config, p, built, { ...data.define, __PLATFORMS_WORKER__: JSON.stringify(wk.platforms.file) }, dirs)),
@@ -521,8 +526,9 @@ export async function makeScripts(release: boolean, config = true): Promise<Made
 }
 export function published(file: string, made: Set<string>): boolean {
   if (made.has(file) || DEMO.includes(file)) return true;
-  if (!file.includes('/')) return /\.(css|js|webmanifest)$/.test(file) && !notReleased(file) && !fromNamed(file) && fs.existsSync(at(file));
-  return STATIC_DIRS.some((d) => file.startsWith(d + '/')) && !!fs.statSync(at(file), { throwIfNoEntry: false })?.isFile();
+  const top = topFiles().get(file), dir = Object.keys(STATIC_DIRS).find((d) => file.startsWith(d + '/'));
+  if (top) return !notReleased(file) && !fromNamed(top);
+  return !!dir && !!fs.statSync(at(STATIC_DIRS[dir] + file.slice(dir.length)), { throwIfNoEntry: false })?.isFile();
 }
 function checkPublished(made: Made[], config: boolean): void {
   const files = new Set(made.map((m) => m.file));
@@ -574,7 +580,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   if (process.argv.includes('--pack-platforms')) {
     const { packPlatforms } = await import('../src/platform-pack.ts');
     const sandbox = { window: {} as { PLATFORM_DATA?: PlatformData } };
-    vm.runInNewContext(readText('platforms.js'), sandbox);
+    vm.runInNewContext(readText('data/stops/platforms.js'), sandbox);
     process.stdout.write(zlib.gzipSync(packPlatforms(sandbox.window.PLATFORM_DATA!), { level: 9 }));
   } else if (process.argv.includes('--icons')) {
     const dir = at('icons'), svg = readText('icons/icon.svg'), square = svg.replace(' rx="112"', '');
@@ -587,7 +593,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const release = process.argv.includes('--release'), started = Date.now();
     try {
       await build({ release, clean: true, config: !process.argv.includes('--no-config') });
-      console.log(`dist/ built in ${Date.now() - started} ms${release ? ' (release)' : ''}`);
+      console.log(`apps/web/dist/ built in ${Date.now() - started} ms${release ? ' (release)' : ''}`);
     } catch (e) {
       console.error(e instanceof Error ? e.message : e);
       process.exit(1);

@@ -1,6 +1,6 @@
 import Foundation
 
-// What a journey says besides its times (src/app/journey-notes.ts, src/app/leeway.ts, docs/journeys.md "What a
+// What a journey says besides its times (apps/web/src/app/journey-notes.ts, apps/web/src/app/leeway.ts, docs/journeys.md "What a
 // journey says"): the engine's alerts, cancelled rides, tight changes, what is on a walk (steps, escalators, lifts),
 // boarding without steps, the official change time, frequency-based rides, a vehicle that goes on as another line.
 // Each fact is said once, where it matters, and nothing is said when there is nothing to say. Plain English in, no
@@ -22,7 +22,7 @@ nonisolated struct ChangeSpare: Sendable, Equatable {
 nonisolated extension JourneyRide {
     /// The change to `next` still fits the engine's own walk (`walkS`; nil: it has none for it): both platforms are the planned ones, and the time
     /// between the trains as they now run (`roomS`, less a stay) is not a minute shorter than that walk. None at all is too little for any walk. With too
-    /// little time by our own walk it is then tight, not missed (`isAsPlanned` in src/app/journey-notes.ts).
+    /// little time by our own walk it is then tight, not missed (`isAsPlanned` in apps/web/src/app/journey-notes.ts).
     func isAsPlanned(to next: JourneyRide, roomS: Double, walkS: Double?) -> Bool {
         guard let walkS, roomS > 0, walkS - roomS < 60 else { return false }
         return QuayText.changedFrom(to) == nil && QuayText.changedFrom(next.from) == nil
@@ -189,7 +189,7 @@ nonisolated enum JourneyNotes {
         ride.continuations.map { "\(String(localized: "Stay on board, it goes on as")) \(ShownLine($0.line, to: $0.headsign).label) → \($0.headsign)" }
     }
 
-    // MARK: The leeway (src/app/leeway.ts)
+    // MARK: The leeway (apps/web/src/app/leeway.ts)
 
     /// Another way to do a ride, as a row shows it.
     struct Way: Sendable {

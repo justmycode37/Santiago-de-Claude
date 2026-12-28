@@ -2,7 +2,7 @@
 // it, unless one side took it out and the other left it as it was; each language of a text likewise (both sides wrote it
 // differently: ours). Run it while the merge stands, then `git add` is done for the files it settled:
 //
-//   git merge origin/native-ios-dev ; node ios/scripts/merge-strings.mjs
+//   git merge origin/native-ios-dev ; node apps/ios/scripts/merge-strings.mjs
 //
 // Afterwards `scripts/dev.sh build && node scripts/build-string-catalog.mjs` takes out what the merged code no longer has.
 import { execFileSync } from "node:child_process";
@@ -10,7 +10,7 @@ import { writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
+const root = join(dirname(fileURLToPath(import.meta.url)), "../../..");
 const git = (...a) => execFileSync("git", a, { cwd: root, encoding: "utf8", maxBuffer: 1 << 28, stdio: ["ignore", "pipe", "ignore"] });
 const stage = (n, file) => { try { return JSON.parse(git("show", `:${n}:${file}`)); } catch { return null; } };
 const isObject = (x) => x && typeof x === "object" && !Array.isArray(x), eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -38,9 +38,9 @@ const sorted = (o) => Object.entries(o).sort(([a], [b]) => (a < b ? -1 : 1));
 const byKey = (list) => Object.fromEntries((list ?? []).map((e) => [e.key, e]));
 
 for (const [file, read, write] of [
-  ["ios/Santiago/Resources/Localizable.xcstrings", (d) => d?.strings ?? {},
+  ["apps/ios/Santiago/Resources/Localizable.xcstrings", (d) => d?.strings ?? {},
     (s) => JSON.stringify({ sourceLanguage: "en", strings: Object.fromEntries(sorted(s)), version: "1.0" }, null, 2) + "\n"],
-  ["ios/Santiago/Resources/Data/Strings/app-strings.json", byKey,
+  ["apps/ios/Santiago/Resources/Data/Strings/app-strings.json", byKey,
     (s) => "[\n" + sorted(s).map(([, e]) => JSON.stringify(e)).join(",\n") + "\n]\n"],
 ]) {
   if (!git("ls-files", "-u", "--", file).trim()) continue;

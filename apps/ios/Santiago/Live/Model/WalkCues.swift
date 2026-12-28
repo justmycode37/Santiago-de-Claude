@@ -1,7 +1,7 @@
 import CoreLocation
 import Foundation
 
-// The first steps of a walk (src/walk-start.ts): which end of the bus to head for when getting off, and that it goes straight on.
+// The first steps of a walk (apps/web/src/walk-start.ts): which end of the bus to head for when getting off, and that it goes straight on.
 // Both say nothing unless the stop's own record, the way and the fixes leave no doubt.
 
 nonisolated enum WalkCues {

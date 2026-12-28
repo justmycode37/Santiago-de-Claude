@@ -2,7 +2,7 @@
 //
 //   scripts/dev.sh build && node scripts/build-string-catalog.mjs
 //       every text of the last build goes into Localizable.xcstrings (German, French and Italian filled from
-//       src/i18n/*.json), what the code no longer has goes out, and app-strings.json (what the other languages are
+//       shared/i18n/*.json), what the code no longer has goes out, and app-strings.json (what the other languages are
 //       translated from, Settings/Language/) is written. Says how many are still untranslated.
 //   node scripts/build-string-catalog.mjs --missing [de]
 //       the untranslated ones as JSON, to fill in
@@ -34,7 +34,7 @@ const args = process.argv.slice(2), read = (p) => JSON.parse(readFileSync(p, "ut
 const filesIn = (dir, ending) => readdirSync(dir, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(ending)).map((f) => join(dir, f));
 const catalog = read(CATALOG);
 
-const web = Object.fromEntries(LANGS.map((l) => [l, read(join(ios, `../src/i18n/${l}.json`))]));
+const web = Object.fromEntries(LANGS.map((l) => [l, read(join(ios, `../../shared/i18n/${l}.json`))]));
 /** French with the space it has before ? ! : ; and inside « », one that does not break the line. */
 const spaced = (s) => s.replace(/\s*([?!;»])(?!\p{L})|\s*(:)(?=\s|$)/gu, "\u00a0$1$2").replace(/«\s*/g, "«\u00a0");
 const fromWeb = (l, s) => {

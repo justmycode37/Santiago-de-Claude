@@ -60,7 +60,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 // The visual components of place cards and bundled map-place popups (toilets, fountains, pharmacies, ...),
-// aligned with the web app's `.pl-body` (src/app/map-places.ts) and `.ps-*` (src/app/place-sheet.ts) design.
+// aligned with the web app's `.pl-body` (apps/web/src/app/map-places.ts) and `.ps-*` (apps/web/src/app/place-sheet.ts) design.
 // Photos are loaded only on explicit user action so no third-party request ever leaves the device unasked.
 
 private val photoHttp by lazy {
@@ -323,7 +323,7 @@ internal fun HoursEntry(openingHours: String, state: OpenState?, now: LocalDateT
 }
 
 /**
- * Web-faithful bundled map-place / public toilet popup (`src/app/map-places.ts` `openPlace()` + `index.html` `.pl-body`):
+ * Web-faithful bundled map-place / public toilet popup (`apps/web/src/app/map-places.ts` `openPlace()` + `index.html` `.pl-body`):
  * - `.pf-head`: circular group-colored icon badge (`.pl-dot` with stroked SVG glyph) + title/subtitle + compact actions
  * - `.pl-tags`: rounded neutral tag pills (`Free`, `Fee CHF 1.00`, `Wheelchair accessible`, `Wheelchair toilet`, `Eurokey`, `Baby changing`, ...)
  * - `.pl-rows`: hairline-separated rows with small uppercase label + value (clickable full-row `tel:` / `https:` links)

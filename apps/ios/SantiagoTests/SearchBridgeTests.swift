@@ -25,7 +25,7 @@ final class SearchBridgeTests: XCTestCase {
         XCTAssertEqual(on.newcomer.last?.query, "immigration office")
     }
 
-    /// src/extensions/events/index.ts: "Language courses" is there while the add-on is on.
+    /// apps/web/src/extensions/events/index.ts: "Language courses" is there while the add-on is on.
     func testLanguageCoursesNeedTheEventsAddOn() {
         XCTAssertEqual(SearchCategories.forYou(newcomer: true, events: false).newcomer.map(\.key), ["offices"])
         XCTAssertNil(SearchCategories.forText("sprachkurs", events: false))

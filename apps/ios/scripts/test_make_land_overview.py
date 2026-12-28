@@ -1,4 +1,4 @@
-"""python3 -m unittest discover -s ios/scripts -p 'test_make_*.py' — without a network."""
+"""python3 -m unittest discover -s apps/ios/scripts -p 'test_make_*.py' — without a network."""
 import importlib.util, json, pathlib, tempfile, unittest
 
 spec = importlib.util.spec_from_file_location("overview", pathlib.Path(__file__).with_name("make-land-overview.py"))

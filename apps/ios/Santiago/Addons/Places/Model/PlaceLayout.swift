@@ -3,7 +3,7 @@ import Foundation
 
 /// How many places the map draws, and which: about the same number of icons on screen at every zoom.
 /// Where icons would crowd, the higher-ranked ones are placed first and the rest appear as you zoom in
-/// (src/extensions/places/index.ts).
+/// (apps/web/src/extensions/places/index.ts).
 nonisolated enum PlaceLayout {
     /// Places show from this zoom (the web map's, `MapZoom`).
     static let minZoom = 12.5

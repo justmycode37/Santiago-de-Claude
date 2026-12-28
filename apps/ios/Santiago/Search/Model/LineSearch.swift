@@ -1,7 +1,7 @@
 import Foundation
 
-/// "Bus 10", "S1", "IC 8" typed into the search: the line's vehicles that are on the way nearby (src/live.ts `lineQuery`,
-/// `groupLines`; the rows of src/app/search-pins.ts).
+/// "Bus 10", "S1", "IC 8" typed into the search: the line's vehicles that are on the way nearby (apps/web/src/live.ts `lineQuery`,
+/// `groupLines`; the rows of apps/web/src/app/search-pins.ts).
 nonisolated enum LineSearch {
     enum Mode: Sendable { case tram, bus, rail, boat }
 

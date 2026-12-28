@@ -19,7 +19,7 @@ import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
 
-/** Localized words for active-ride vehicle labels and tap honesty hints, matching src/app/tracking.ts. */
+/** Localized words for active-ride vehicle labels and tap honesty hints, matching apps/web/src/app/tracking.ts. */
 internal data class FollowMarkerText(
     val train: String = "Train",
     val tram: String = "Tram",
@@ -122,8 +122,8 @@ private fun maxGlideForMode(mode: Mode): Double = when (mode) {
 }
 
 /**
- * Pure web-parity marker resolver matching src/app/tracking.ts updateNowMarker(),
- * src/app/location.ts userMarker, and index.html `.user-dot` / `.route-now` / `.route-veh`.
+ * Pure web-parity marker resolver matching apps/web/src/app/tracking.ts updateNowMarker(),
+ * apps/web/src/app/location.ts userMarker, and index.html `.user-dot` / `.route-now` / `.route-veh`.
  *
  * - Outside Follow (`follow == null`): renders the normal GPS dot from `userLocation`/`heading`/`accuracy`.
  * - During Follow with fresh GPS (`follow.gps || follow.accuracyM != null`): renders the solid GPS dot

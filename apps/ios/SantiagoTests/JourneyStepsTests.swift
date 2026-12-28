@@ -3,7 +3,7 @@ import CoreLocation
 import XCTest
 @testable import Santiago
 
-/// The journey as steps, its live times, changes, platforms and via (src/app/journey-steps.ts, live-engine.ts).
+/// The journey as steps, its live times, changes, platforms and via (apps/web/src/app/journey-steps.ts, live-engine.ts).
 final class JourneyStepsTests: XCTestCase {
     private let here = CLLocationCoordinate2D(latitude: 46.95, longitude: 7.44)
     private func north(_ metres: Double) -> CLLocationCoordinate2D { .init(latitude: here.latitude + metres / 111_195, longitude: here.longitude) }
@@ -316,7 +316,7 @@ final class JourneyStepsTests: XCTestCase {
         l.applyLiveTimes(now: later.timeIntervalSince1970)
         XCTAssertEqual(l.end, t(83))
         XCTAssertNil(l.stale(now: later, offline: false))
-        // heard after its arrival it is there, and nothing gets old; it is asked for until two minutes after that (case 37 of tools/test_walkrefine.mts)
+        // heard after its arrival it is there, and nothing gets old; it is asked for until two minutes after that (case 37 of apps/web/tests/test_walkrefine.mts)
         for (heard, asked) in [(t(81), ["s3"]), (t(82) + 30, [])] {
             l.apply(trip(j, 1) { $0[$0.count - 1].arr += 600 }, ride: 1, leg: 0, at: Date(timeIntervalSince1970: heard))
             XCTAssertNil(l.stale(now: Date(timeIntervalSince1970: t(84)), offline: true))

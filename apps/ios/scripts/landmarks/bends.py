@@ -1,7 +1,7 @@
 """How the street, the path or the track runs on behind a bridge's end: bends.json, {landmark: {"piece/end": radians it turns there in a metre, to the left}}, for the ends at which going on in
 the bend of the bridge's own last metres would be beside it. `make.py` hands it to the app with the ends of the decks (`kit/ends.py`).
 
-Usage: python ios/scripts/landmarks/bends.py folder       (the one of make-bridges.py, with the lines of swissTLM3D)"""
+Usage: python apps/ios/scripts/landmarks/bends.py folder       (the one of make-bridges.py, with the lines of swissTLM3D)"""
 import json, sys
 import numpy as np
 from kit import bridge, ends, frame as fr

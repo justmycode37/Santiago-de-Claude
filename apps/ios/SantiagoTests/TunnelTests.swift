@@ -8,7 +8,7 @@ import Testing
 
 /// The mouths of tunnels: their file, the land that opens for them, and what is built of them.
 struct TunnelTests {
-    static let whole: TunnelIndex? = (try? RepoFiles.data("ios/Santiago/Resources/Data/Map/tunnels.bin")).flatMap(TunnelFile.init).map(TunnelIndex.init)
+    static let whole: TunnelIndex? = (try? RepoFiles.data("apps/ios/Santiago/Resources/Data/Map/tunnels.bin")).flatMap(TunnelFile.init).map(TunnelIndex.init)
 
     /// A front as `make-tunnels.py` writes it, places in metres round its middle, which way in is the north.
     struct Front {
@@ -97,7 +97,7 @@ struct TunnelTests {
 
     /// Kept land and painted ground go by this number: the same for the same bytes, whether the file was read or not, another as soon as one of them is.
     @Test func theFileHasANumber() throws {
-        let data = try RepoFiles.data("ios/Santiago/Resources/Data/Map/tunnels.bin"), own = TunnelFile.fingerprint(of: data)
+        let data = try RepoFiles.data("apps/ios/Santiago/Resources/Data/Map/tunnels.bin"), own = TunnelFile.fingerprint(of: data)
         #expect(try #require(Self.whole).file.fingerprint == own && TunnelFile.fingerprint(of: data.dropLast()) != own && TunnelFile.fingerprint(of: data.dropFirst()) != own)
         #expect(ProcessInfo.processInfo.environment["SANTIAGO_RESOURCES"] == nil || TunnelFile.appFingerprint == own)
         func version(_ tunnels: UInt64) -> Int { LandStore.cacheVersion(day: 1, version: "v", meshVersion: 1, build: "1", cuts: [], tunnels: tunnels) }
@@ -1419,7 +1419,7 @@ struct TunnelTests {
     @Test func noVehicleDrivesThroughACeiling() throws {
         struct List: Decodable { struct Car: Decodable { let id: String, width: Double, height: Double }; let cars: [Car] }
         struct Fleet: Decodable { struct Formation: Decodable { let cars: [[Int]] }; struct Rule: Decodable { let mode: [String]?, use: [String] }; let formations: [String: Formation], rules: [Rule] }
-        let cars = try JSONDecoder().decode(List.self, from: try RepoFiles.data("ios/Santiago/Resources/Vehicles/vehicles.json")).cars, fleet = try JSONDecoder().decode(Fleet.self, from: try RepoFiles.data("ios/Santiago/Resources/Vehicles/fleet.json"))
+        let cars = try JSONDecoder().decode(List.self, from: try RepoFiles.data("apps/ios/Santiago/Resources/Vehicles/vehicles.json")).cars, fleet = try JSONDecoder().decode(Fleet.self, from: try RepoFiles.data("apps/ios/Santiago/Resources/Vehicles/fleet.json"))
         /// The cars of all that runs as one of these; what no rule says the kind of is a train.
         func some(_ modes: Set<String>) -> [List.Car] {
             let names = Set(fleet.rules.filter { !modes.isDisjoint(with: $0.mode ?? ["rail"]) }.flatMap(\.use))
@@ -2147,7 +2147,7 @@ struct TunnelTests {
     @MainActor @Test func pictures() async throws {
         let environment = ProcessInfo.processInfo.environment
         guard let list = environment["TUNNEL_LOOK"], let folder = environment["TUNNEL_SHOTS"] else { return }
-        let resources = RepoFiles.root.appending(path: "ios/Santiago/Resources")
+        let resources = RepoFiles.root.appending(path: "apps/ios/Santiago/Resources")
         GroundDrawing.folder = resources.appending(path: "Data/Map")
         let feed = TileFeed(folder: URL.cachesDirectory.appending(path: "santiago-tunnels/world")), part = TunnelPart()
         let p = try #require(await WorldPicture(size: CGSize(width: 402, height: 560), scale: 2, feed: feed) { r in

@@ -5,16 +5,16 @@ A station of a line of the timetable gets one where no house of the survey is wi
 Once the survey has the house the hall is gone with the next run; `prove-cableways.py` fails until then.
 The outline is measured by OpenStreetMap's people, the land is swisstopo's, the rope is the file's; how far the roof is above the rope nobody measured: it is as usual at the stations the survey has.
 
-Usage: ~/Library/Caches/santiago-stations/venv/bin/python ios/scripts/make-cableway-halls.py      (numpy, shapely, pyproj, DracoPy)"""
+Usage: ~/Library/Caches/santiago-stations/venv/bin/python apps/ios/scripts/make-cableway-halls.py      (numpy, shapely, pyproj, DracoPy)"""
 import json, math, sys, urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 import numpy as np, shapely
 from shapely import affinity
 import cableway_file, cableway_sources as src
-sys.path.insert(0, str(src.ROOT / "ios/scripts/world-stations"))
+sys.path.insert(0, str(src.ROOT / "apps/ios/scripts/world-stations"))
 import buildings as survey
 
-DATA = src.ROOT / "ios/Santiago/Resources/Data/Map"
+DATA = src.ROOT / "apps/ios/Santiago/Resources/Data/Map"
 TRAM, GONDOLA, CHAIR, MIXED, FUNITEL = range(5)
 AWAY, NEAR, LEAST, LARGE = 6.0, 3.5, 60.0, 250.0  # metres to a house, metres to the outline, m²: of an outline that counts, and of a large one
 # Metres from the rope to the highest point of the house round its end, in the middle of the 568 such stations of the timetable (150 cable cars' small ones: 2.8 to 6.2 at half of them; 214 gondolas' large ones: 1.9 to 4.6).

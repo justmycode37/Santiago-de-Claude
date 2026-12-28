@@ -1,7 +1,7 @@
 import Foundation
 
 // The list of journeys and the sheet's head (`optionRow`, `buildChain`, `firstAction`, `listBody` of
-// src/app/sheet-content.ts).
+// apps/web/src/app/sheet-content.ts).
 
 /// A journey's rides, longer walks and via, one after the other.
 nonisolated struct JourneyChain: Hashable, Sendable {

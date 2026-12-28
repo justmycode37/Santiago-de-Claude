@@ -28,7 +28,7 @@ nonisolated extension SearchEngine {
     var hasPictures: Bool { has("search-pictures") }
 }
 
-/// The app's engine client for the search, with the web client's rest after a failure (src/engine.ts `available`).
+/// The app's engine client for the search, with the web client's rest after a failure (apps/web/src/engine.ts `available`).
 nonisolated final class LiveSearchEngine: SearchEngine, @unchecked Sendable {
     static let restS = 30.0
     private let client: KanteClient

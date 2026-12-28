@@ -1,6 +1,6 @@
 import Foundation
 
-/// The team's engine as it runs in the app: the server's own answering code (kante/engine/crates/client) over those parts of the timetable and the map
+/// The team's engine as it runs in the app: the server's own answering code (engine/rust/crates/client) over those parts of the timetable and the map
 /// that a question needs. Used by one at a time (`LocalEngine`).
 nonisolated protocol EngineCore: AnyObject {
     func ask(_ method: String, _ request: Data) -> EngineReply

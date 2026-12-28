@@ -1034,7 +1034,7 @@ import Testing
     /// `GroundMaker` caches rendered map pages on disk (LZ4) and unpacks them on a subsequent offline visit without fetching or decoding vector tiles.
     @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) @MainActor func groundMakerUnpacksCachedPagesWithoutVectorTiles() async throws {
         let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
-        GroundDrawing.folder = RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map")
+        GroundDrawing.folder = RepoFiles.root.appending(path: "apps/ios/Santiago/Resources/Data/Map")
         let folder = FileManager.default.temporaryDirectory.appending(path: "ground-cache-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
 
@@ -1133,7 +1133,7 @@ import Testing
     /// `prepare()` never reads style JSON files or computes bridge/cut fingerprints on the main thread: versions are precomputed off-main in `LandPart.build()` and `BridgeFile.init()`.
     @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) @MainActor func prepareUsesPrecomputedCacheVersionsWithoutReadingFiles() async throws {
         let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
-        GroundDrawing.folder = RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map")
+        GroundDrawing.folder = RepoFiles.root.appending(path: "apps/ios/Santiago/Resources/Data/Map")
 
         // 1. Precompute hashes off-main via `resolvedStyleHashes()`.
         let precomputed = await GroundMaker.resolvedStyleHashes()
@@ -1260,7 +1260,7 @@ import Testing
     /// `GroundMaker` honours `isBusy` (deferring look/ask to the next frame), shares the bridge-free coarse page shelf below `BridgePart.level` even while `decks == nil` (`awaitsDecks`), deletes corrupt LZ4 pages, and clears `cacheMissed` once repacked.
     @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) @MainActor func groundMakerHonoursIsBusyCoarseDeckShelfAndCorruptLZ4() async throws {
         let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
-        GroundDrawing.folder = RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map")
+        GroundDrawing.folder = RepoFiles.root.appending(path: "apps/ios/Santiago/Resources/Data/Map")
         let folder = FileManager.default.temporaryDirectory.appending(path: "ground-busy-decks-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
 
@@ -1510,7 +1510,7 @@ import Testing
     /// Streaming land tiles on consecutive frames must not starve `GroundPicture`/`GroundMaker` from asking for `base` and `relief` vector tiles.
     @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) @MainActor func streamingLandNeverStarvesGroundVectorAsks() async throws {
         let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
-        GroundDrawing.folder = RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map")
+        GroundDrawing.folder = RepoFiles.root.appending(path: "apps/ios/Santiago/Resources/Data/Map")
         let folder = FileManager.default.temporaryDirectory.appending(path: "land-ground-busy-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
 
@@ -1582,7 +1582,7 @@ import Testing
         // 2. End-to-end Metal blit: multiple ready pages upload in ONE frame, and skipping `before()` releases all taken layers cleanly.
         let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
         let queue = try #require(device.makeCommandQueue())
-        GroundDrawing.folder = RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map")
+        GroundDrawing.folder = RepoFiles.root.appending(path: "apps/ios/Santiago/Resources/Data/Map")
         let folder = FileManager.default.temporaryDirectory.appending(path: "ground-multi-blit-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
         let minimalPbf = Data([0x1a, 0x0b, 0x0a, 0x09]) + Data("landcover".utf8)
@@ -1645,7 +1645,7 @@ import Testing
     @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) @MainActor func groundPictureColdHeightsResolveWithoutZ19StrainExplosion() async throws {
         let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
         let queue = try #require(device.makeCommandQueue())
-        GroundDrawing.folder = RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map")
+        GroundDrawing.folder = RepoFiles.root.appending(path: "apps/ios/Santiago/Resources/Data/Map")
         let folder = FileManager.default.temporaryDirectory.appending(path: "ground-cold-heights-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
         let feed = TileFeed(folder: folder, fetch: { _ in (Data(), 404) })
@@ -1668,7 +1668,7 @@ import Testing
         #expect(picture.pages.wanted <= 50, "empty store wanted count exploded: \(picture.pages.wanted)")
 
         // Load bundled z6..z9 overview around Lauterbrunnen and check frames 2..4: cold height burst must resolve within a couple of frames without z19 explosion or strain spike.
-        let ovPath = RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map/land-overview.bin")
+        let ovPath = RepoFiles.root.appending(path: "apps/ios/Santiago/Resources/Data/Map/land-overview.bin")
         let ov = try #require(LandOverview(try Data(contentsOf: ovPath)))
         let key9 = LandGrid.key(9, lauterbrunnen)
         var chain: [TileKey] = []
@@ -1698,7 +1698,7 @@ import Testing
     @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) @MainActor func groundPictureColdHeightsAlwaysMakeProgressEvenWhenBudgetIsZero() async throws {
         let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
         let queue = try #require(device.makeCommandQueue())
-        GroundDrawing.folder = RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map")
+        GroundDrawing.folder = RepoFiles.root.appending(path: "apps/ios/Santiago/Resources/Data/Map")
         let folder = FileManager.default.temporaryDirectory.appending(path: "ground-height-progress-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
         let feed = TileFeed(folder: folder, fetch: { _ in (Data(), 404) })
@@ -1710,7 +1710,7 @@ import Testing
         picture.heightPrepBudget = 0 // Simulate every frame already past the burst time budget.
 
         let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
-        let ovPath = RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map/land-overview.bin")
+        let ovPath = RepoFiles.root.appending(path: "apps/ios/Santiago/Resources/Data/Map/land-overview.bin")
         let ov = try #require(LandOverview(try Data(contentsOf: ovPath)))
         var chain: [TileKey] = [], cur = LandGrid.key(9, bern)
         while cur.level >= LandTree.first { chain.append(cur); cur = LandGrid.parent(cur) }
@@ -1746,12 +1746,12 @@ import Testing
     @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) @MainActor func groundPictureWarmSheetAttachBurstsNonRealStandInHeights() async throws {
         let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
         let queue = try #require(device.makeCommandQueue())
-        GroundDrawing.folder = RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map")
+        GroundDrawing.folder = RepoFiles.root.appending(path: "apps/ios/Santiago/Resources/Data/Map")
         let folder = FileManager.default.temporaryDirectory.appending(path: "ground-warm-burst-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
 
         let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
-        let ovPath = RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map/land-overview.bin")
+        let ovPath = RepoFiles.root.appending(path: "apps/ios/Santiago/Resources/Data/Map/land-overview.bin")
         let ov = try #require(LandOverview(try Data(contentsOf: ovPath)))
         var chain: [TileKey] = [], cur = LandGrid.key(9, bern)
         while cur.level >= LandTree.first { chain.append(cur); cur = LandGrid.parent(cur) }
@@ -1833,7 +1833,7 @@ import Testing
     @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) @MainActor func groundPictureMountainStandInAvoidsCullingAndRefreshesOnShiftChange() async throws {
         let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
         let queue = try #require(device.makeCommandQueue())
-        GroundDrawing.folder = RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map")
+        GroundDrawing.folder = RepoFiles.root.appending(path: "apps/ios/Santiago/Resources/Data/Map")
         let folder = FileManager.default.temporaryDirectory.appending(path: "ground-mtn-standin-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
 
@@ -1891,7 +1891,7 @@ import Testing
     @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) @MainActor func groundPictureAnotherRootFirstDoesNotPoisonHeights() async throws {
         let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
         let queue = try #require(device.makeCommandQueue())
-        GroundDrawing.folder = RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map")
+        GroundDrawing.folder = RepoFiles.root.appending(path: "apps/ios/Santiago/Resources/Data/Map")
         let folder = FileManager.default.temporaryDirectory.appending(path: "ground-other-root-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
 
@@ -1923,7 +1923,7 @@ import Testing
         }
 
         // 2. Now Zürich's real z6..z9 overview arrives and `shift` updates to Zürich's real elevation.
-        let ovPath = RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map/land-overview.bin")
+        let ovPath = RepoFiles.root.appending(path: "apps/ios/Santiago/Resources/Data/Map/land-overview.bin")
         let ov = try #require(LandOverview(try Data(contentsOf: ovPath)))
         var chain: [TileKey] = [], cur = LandGrid.key(9, zurich)
         while cur.level >= LandTree.first { chain.append(cur); cur = LandGrid.parent(cur) }
@@ -1950,7 +1950,7 @@ import Testing
     @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) @MainActor func groundPictureWaitsForGPUCompletionBeforeAdaptingBatchLimit() async throws {
         let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
         let queue = try #require(device.makeCommandQueue())
-        GroundDrawing.folder = RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map")
+        GroundDrawing.folder = RepoFiles.root.appending(path: "apps/ios/Santiago/Resources/Data/Map")
         let folder = FileManager.default.temporaryDirectory.appending(path: "ground-batch-ring-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
 
@@ -2074,7 +2074,7 @@ import Testing
     @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) @MainActor func landPartFrameOneFlushesGroundVectorAsksOnShelfReady() async throws {
         let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
         let queue = try #require(device.makeCommandQueue())
-        GroundDrawing.folder = RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map")
+        GroundDrawing.folder = RepoFiles.root.appending(path: "apps/ios/Santiago/Resources/Data/Map")
         let folder = FileManager.default.temporaryDirectory.appending(path: "ground-frame1-flush-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
 
@@ -2583,7 +2583,7 @@ import Testing
     @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) @MainActor func groundMakerPendingScanInvalidatesOnLookSwitchAndCameraMove() async throws {
         let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
         let queue = try #require(device.makeCommandQueue())
-        GroundDrawing.folder = RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map")
+        GroundDrawing.folder = RepoFiles.root.appending(path: "apps/ios/Santiago/Resources/Data/Map")
         let folder = FileManager.default.temporaryDirectory.appending(path: "ground-scan-inval-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
 
@@ -2671,7 +2671,7 @@ import Testing
     @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) @MainActor func treePartWaitsForLandHeightBeforeQueuingTrees() async throws {
         let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
         let queue = try #require(device.makeCommandQueue())
-        GroundDrawing.folder = RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map")
+        GroundDrawing.folder = RepoFiles.root.appending(path: "apps/ios/Santiago/Resources/Data/Map")
         let folder = FileManager.default.temporaryDirectory.appending(path: "tree-wait-land-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
 
@@ -2738,7 +2738,7 @@ import Testing
     @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) @MainActor func landPartSuppressesBareGroundFlagWhileFlatSightCoversGround() async throws {
         let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
         let queue = try #require(device.makeCommandQueue())
-        GroundDrawing.folder = RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map")
+        GroundDrawing.folder = RepoFiles.root.appending(path: "apps/ios/Santiago/Resources/Data/Map")
         let folder = FileManager.default.temporaryDirectory.appending(path: "land-sight-bare-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
 
@@ -3135,7 +3135,7 @@ import Testing
     @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) @MainActor func landPartEssentialColumnMatchesRendererIsClearWithRaisedEye() async throws {
         let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
         let queue = try #require(device.makeCommandQueue())
-        GroundDrawing.folder = RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map")
+        GroundDrawing.folder = RepoFiles.root.appending(path: "apps/ios/Santiago/Resources/Data/Map")
         let folder = FileManager.default.temporaryDirectory.appending(path: "ess-raised-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
 

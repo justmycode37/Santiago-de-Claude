@@ -1,7 +1,7 @@
 import CoreLocation
 import Foundation
 
-// A journey as it is told to others, and kept for when there is no signal (src/app/journey-actions.ts).
+// A journey as it is told to others, and kept for when there is no signal (apps/web/src/app/journey-actions.ts).
 
 nonisolated extension JourneyTimeline {
     private func clock(_ t: Double?) -> String { t.map { SwissTime.clock(UInt32(max(0, $0))) } ?? "--:--" }

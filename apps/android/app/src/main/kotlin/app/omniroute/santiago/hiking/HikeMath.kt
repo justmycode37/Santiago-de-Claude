@@ -785,7 +785,7 @@ fun formatDuration(min: Int): String {
     }
 }
 
-/** Great-circle distance in km between two hike points on the 6,371 km sphere (matches `src/geo.ts`). */
+/** Great-circle distance in km between two hike points on the 6,371 km sphere (matches `apps/web/src/geo.ts`). */
 fun distKm(a: HikePoint, b: HikePoint): Double {
     val dLat = (b.lat - a.lat) * DEG_TO_RAD
     val dLon = (b.lon - a.lon) * DEG_TO_RAD

@@ -1,7 +1,7 @@
 import CoreLocation
 import Foundation
 
-// "Walk uphill", "Walk downhill" at the start of a walk (`hillStart` of src/walk-start.ts, `walkingGrade` of src/app/tracking.ts): said only where the land on both sides of them, and the
+// "Walk uphill", "Walk downhill" at the start of a walk (`hillStart` of apps/web/src/walk-start.ts, `walkingGrade` of apps/web/src/app/tracking.ts): said only where the land on both sides of them, and the
 // streets there, leave no doubt. That is seldom, one steep start in ten; measured on 720 starts in four towns it was never wrong (docs/live.md).
 
 nonisolated extension WalkCues {

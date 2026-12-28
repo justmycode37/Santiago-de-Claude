@@ -3,7 +3,7 @@ package app.omniroute.santiago.places
 import java.net.URI
 import java.util.Locale
 
-// What the place sheet shows of a place, as the web's card (src/app/place-sheet.ts) does: its kind, distance and
+// What the place sheet shows of a place, as the web's card (apps/web/src/app/place-sheet.ts) does: its kind, distance and
 // address; open state and the week; a photo or the brand's logo with its attribution; phone, website and wheelchair
 // access. Every part the data does not have is left out. Nothing here loads anything or touches the UI.
 

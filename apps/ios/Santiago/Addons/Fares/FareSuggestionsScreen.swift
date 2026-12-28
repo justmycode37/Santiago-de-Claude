@@ -2,7 +2,7 @@ import Charts
 import SwiftUI
 
 /// Fare suggestions: from the trips confirmed in the last 30 days, which tickets or travelcard would pay off, what the trips
-/// cost day by day, and the way to the travel profile and the trips (src/extensions/fares/index.ts `openSuggestions`).
+/// cost day by day, and the way to the travel profile and the trips (apps/web/src/extensions/fares/index.ts `openSuggestions`).
 struct FareSuggestionsScreen: View {
     @Environment(FareStore.self) private var fares
 

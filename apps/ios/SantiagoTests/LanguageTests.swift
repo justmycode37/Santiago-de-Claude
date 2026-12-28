@@ -3,7 +3,7 @@ import Testing
 @testable import Santiago
 
 // LOGIC_TEST
-// The rules of src/translate.ts and src/names.ts: which languages there are, what goes to the translator and what comes back.
+// The rules of apps/web/src/translate.ts and apps/web/src/names.ts: which languages there are, what goes to the translator and what comes back.
 struct LanguageTests {
     // MARK: Languages
 

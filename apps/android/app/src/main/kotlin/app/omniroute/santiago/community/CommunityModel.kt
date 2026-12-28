@@ -13,7 +13,7 @@ private const val WHITE = 0xFFFFFFFFL
 
 /**
  * The kinds of community event, with the colour, glyph and name the web app gives them
- * (src/extensions/events/index.ts CATEGORIES and GLYPHS). Colours are ARGB; glyphs are SVG path data
+ * (apps/web/src/extensions/events/index.ts CATEGORIES and GLYPHS). Colours are ARGB; glyphs are SVG path data
  * on a 24×24 grid, stroked.
  */
 enum class EventKind(val key: String, val label: String, val fill: Long, val ink: Long, val glyph: String) {
@@ -77,7 +77,7 @@ internal fun parseThrough(text: String?): Long? {
 
 private fun JSONObject.text(name: String): String? = optString(name, "").takeIf { it.isNotEmpty() }
 
-/** Reads <assets>/community/events.json (android/tools/community.mjs); a record that does not make sense is left out. */
+/** Reads <assets>/community/events.json (apps/android/tools/community.mjs); a record that does not make sense is left out. */
 internal fun parseEvents(json: String): List<CommunityEvent> {
     val list = JSONObject(json).optJSONArray("events") ?: return emptyList()
     val out = ArrayList<CommunityEvent>(list.length())

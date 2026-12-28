@@ -400,7 +400,7 @@ test('outsideOf walks/waits/refuge/changes, pickLessOutside, shelter.js & cache 
   const risky = jrn([w(60, 60, ['']), r(q1, 120, 600), w(600, 60, ['']), r(q4, 660, 1300)]), safe = jrn([w(60, 60, ['']), r(q1, 120, 600), w(600, 60, ['']), r(q3, 840, 1360)]);
   const a1 = jrn([w(300, 600, ['', '']), r(q4, 900, 1500)]), a2 = jrn([w(120, 120, ['']), r(q1, 240, 1500)]);
   const q = shelterOf('10 0:1751r43,i,1:1o42;5 A:1:2u;8500000 r'), page = { window: {} as { SHELTER_DATA?: { s: string } } };
-  vm.runInNewContext(fs.readFileSync(new URL('../shelter.js', import.meta.url), 'utf8'), page);
+  vm.runInNewContext(fs.readFileSync(new URL('../../../data/stops/shelter.js', import.meta.url), 'utf8'), page);
   const all = shelterOf(page.window.SHELTER_DATA!.s), pts = page.window.SHELTER_DATA!.s.split(';').reduce((n, line) => n + line.split(',').length, 0);
   const j = jrn([w(0, 120, ['']), r('5000:0:1', 3720, 4500)]), before = outside(j), after = (setShelter({ '5000:0:1': ['roof', 90] }), outside(j));
   assert(a.spans.length === 2 && a.spans[0].cover === 'roof' && a.spans[1].cover === 'open' && w1.waits.length === 1 && w1.waits[0].cover === 'roof'

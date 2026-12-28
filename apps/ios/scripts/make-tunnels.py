@@ -6,7 +6,7 @@ and how high and how wide it is, comes from swisstopo's land as the app draws it
 
 The file is told in `write`; `TunnelFile` in the app reads it. Checked by `prove-tunnels.py`.
 
-Usage: python ios/scripts/make-tunnels.py --cache folder       (numpy, scipy; the folder is that of `make-bridges.py`, or 150 MB of lines are loaded into it; the land round the mouths is some 200 MB, asked for once)
+Usage: python apps/ios/scripts/make-tunnels.py --cache folder       (numpy, scipy; the folder is that of `make-bridges.py`, or 150 MB of lines are loaded into it; the land round the mouths is some 200 MB, asked for once)
 """
 import argparse, collections, math, pathlib, struct, sys, zlib
 import numpy as np
@@ -15,8 +15,8 @@ import swiss_lines, swiss_mesh, tunnel_file, tunnel_galleries
 from bridge_gaps import APART
 from swiss_land import degrees
 
-ROOT = pathlib.Path(__file__).resolve().parents[2]
-OUT = ROOT / "ios/Santiago/Resources/Data/Map/tunnels.bin"
+ROOT = pathlib.Path(__file__).resolve().parents[3]
+OUT = ROOT / "apps/ios/Santiago/Resources/Data/Map/tunnels.bin"
 COVERED = ["Tunnel", "Galerie", "Unterfuehrung"]
 # What goes in.
 RAIL, NARROW, MOTORWAY, ROAD, LANE, PATH = range(6)

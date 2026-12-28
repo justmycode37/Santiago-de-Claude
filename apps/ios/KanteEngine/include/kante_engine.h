@@ -1,5 +1,5 @@
 // The team's engine as a library: the server's own answering code over those parts of the timetable and the map that a
-// question needs (kante/engine/crates/client, src/ffi.rs). One engine is used by one thread at a time.
+// question needs (engine/rust/crates/client, src/ffi.rs). One engine is used by one thread at a time.
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
@@ -23,7 +23,7 @@ KanteReply kante_new(const uint8_t *base, size_t len, size_t threads, KanteHandl
 void kante_free(KanteHandle *);
 /// Which timetable it is: live data of another one is refused.
 uint64_t kante_trips(const KanteHandle *);
-/// `method`: of the API (kante/proto), or "Prepare" with a PlanRequest: works out ahead what a trip from or to its places needs.
+/// `method`: of the API (engine/proto), or "Prepare" with a PlanRequest: works out ahead what a trip from or to its places needs.
 KanteReply kante_ask(KanteHandle *, const char *method, const uint8_t *request, size_t len);
 /// A file that was missing. `data` null: there is no such file.
 KanteReply kante_add(KanteHandle *, const char *name, const uint8_t *data, size_t len);

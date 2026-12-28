@@ -56,7 +56,7 @@ Everything is in the app; nothing is asked of anybody to choose. `scripts/build-
 | Historic towns | the federal inventory of townscapes worth protecting (ISOS, Federal Office of Culture) | its towns and small towns |
 | Viewpoints, parks, bridges, fountains | the places of the search | those without opening hours that two Wikipedias or more write about (bridges and fountains: three), no towers; how high up one walks to a viewpoint |
 
-Run the script again when the web app's data is renewed: `node ios/scripts/build-explore-data.mjs [the GeoPackage, already downloaded]`, or only parts of it: `… trips sights`.
+Run the script again when the web app's data is renewed: `node apps/ios/scripts/build-explore-data.mjs [the GeoPackage, already downloaded]`, or only parts of it: `… trips sights`.
 
 ### The inventory of townscapes: source and terms
 

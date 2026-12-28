@@ -285,7 +285,7 @@ class StationMeshTest {
     }
 
     @Test fun actualStationAssetsSupplyRealRoofsAndOnlyExplicitUndergroundLevels() {
-        val dir = listOf("build/santiagoAssets/public", "../../dist", "../dist", "dist")
+        val dir = listOf("build/santiagoAssets/public", "../../web/dist", "../web/dist")
             .map(::File).firstOrNull { File(it, "stations3d/exterior/index.json").isFile }
         assumeTrue("Generate the web assets for this integration check", dir != null)
         val entries = dir!!.listFiles()!!

@@ -4,7 +4,7 @@ then what is given of: structure, whether that stands over the deck, whether it 
 few the width of every opening, one after the other from the western end (`spans`).
 Only figures are taken, no text. A page without a place, or that says nothing of how the bridge is built, is left out.
 
-Usage: python ios/scripts/make-known-bridges.py [--cache folder]        (asks slowly, for Wikipedia refuses quick ones: some 3 minutes)
+Usage: python apps/ios/scripts/make-known-bridges.py [--cache folder]        (asks slowly, for Wikipedia refuses quick ones: some 3 minutes)
 """
 import argparse, collections, json, pathlib, re, time, urllib.error, urllib.parse, urllib.request
 

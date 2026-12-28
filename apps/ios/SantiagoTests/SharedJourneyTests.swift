@@ -3,7 +3,7 @@ import Foundation
 import XCTest
 @testable import Santiago
 
-/// Ported from tools/test_shared_journey.mts and the saved journeys of tools/test_places_storage.mts.
+/// Ported from apps/web/tests/test_shared_journey.mts and the saved journeys of apps/web/tests/test_places_storage.mts.
 final class SharedJourneyTests: XCTestCase {
     private let rides = "1.TA.91-8-B-j26-1.1.H|2026-12-02|3|5 1.TA.31-6-j26-1.12.R|2026-12-02|14|22"
     private let at = 1_796_252_380 // 2 December 2026, 22:59:40 UTC

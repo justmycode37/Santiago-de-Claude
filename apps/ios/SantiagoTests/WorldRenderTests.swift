@@ -345,7 +345,7 @@ import Testing
 
     /// No room for a real tile of land and one of houses: on a map that stands still both come once there is some. Flat, after a while, nothing of them is kept.
     @MainActor @Test func realPartsComeOnceThereIsRoom() async throws {
-        let cell = BuildingCell(BuildingSets.built.sets[0], 1320, 1630), houses = try Data(contentsOf: RepoFiles.root.appendingPathComponent("tools/fixtures/swissbuildings3d-sb3_0-11-1320-1630.b3dm"))
+        let cell = BuildingCell(BuildingSets.built.sets[0], 1320, 1630), houses = try Data(contentsOf: RepoFiles.root.appendingPathComponent("shared/fixtures/swissbuildings3d-sb3_0-11-1320-1630.b3dm"))
         let ground = LandTests.tile(4, low: 200, high: 340) { _, _ in 300 }, folder = FileManager.default.temporaryDirectory.appending(path: "room-\(UUID())")
         defer { try? FileManager.default.removeItem(at: folder) }
         let feed = TileFeed(folder: folder, fetch: { url in
@@ -378,7 +378,7 @@ import Testing
 
     /// Roofs on posts are drawn once more for what stands under them, and only while there is a vehicle.
     @MainActor @Test func openRoofsAreDrawnOnceMoreForVehiclesOnly() async throws {
-        let cell = BuildingCell(BuildingSets.built.sets[0], 1320, 1630), houses = try Data(contentsOf: RepoFiles.root.appendingPathComponent("tools/fixtures/swissbuildings3d-sb3_0-11-1320-1630.b3dm"))
+        let cell = BuildingCell(BuildingSets.built.sets[0], 1320, 1630), houses = try Data(contentsOf: RepoFiles.root.appendingPathComponent("shared/fixtures/swissbuildings3d-sb3_0-11-1320-1630.b3dm"))
         let folder = FileManager.default.temporaryDirectory.appending(path: "roofs-\(UUID())"), buildings = BuildingPart(sets: .built)
         defer { try? FileManager.default.removeItem(at: folder) }
         let feed = TileFeed(folder: folder, fetch: { url in url.path.hasSuffix("/1320/1630.b3dm") ? (houses, 200) : url.path.hasSuffix(".b3dm") ? (Data(), 404) : (Data(), 200) })
@@ -401,7 +401,7 @@ import Testing
 
     /// On a map that lies flat a roof is still above the floor of its house: else all of the old town of Bern flickered, best seen in dark, while 3D was left.
     @MainActor @Test func aRoofStaysOverItsFloorOnAFlatMap() async throws {
-        let cell = BuildingCell(BuildingSets.built.sets[0], 1320, 1630), houses = try Data(contentsOf: RepoFiles.root.appendingPathComponent("tools/fixtures/swissbuildings3d-sb3_0-11-1320-1630.b3dm"))
+        let cell = BuildingCell(BuildingSets.built.sets[0], 1320, 1630), houses = try Data(contentsOf: RepoFiles.root.appendingPathComponent("shared/fixtures/swissbuildings3d-sb3_0-11-1320-1630.b3dm"))
         let folder = FileManager.default.temporaryDirectory.appending(path: "floors-\(UUID())"), buildings = BuildingPart(sets: .built)
         defer { try? FileManager.default.removeItem(at: folder) }
         let feed = TileFeed(folder: folder, fetch: { url in url.path.hasSuffix("/1320/1630.b3dm") ? (houses, 200) : url.path.hasSuffix(".b3dm") ? (Data(), 404) : (Data(), 200) })

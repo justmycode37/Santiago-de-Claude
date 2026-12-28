@@ -1,23 +1,23 @@
 # Vehicles
 
 The trains, trams, buses and the rest that the app's map shows, drawn by hand from published data: real lengths, the shape of the front, windows and doors where they are, and the operator's colours.
-Python builds one file per type (`Santiago/Resources/Vehicles/<id>.svm`) and two lists: `vehicles.json` (all cars) and `fleet.json` (which run where). How the app draws them: `ios/docs/vehicles.md`.
+Python builds one file per type (`Santiago/Resources/Vehicles/<id>.svm`) and two lists: `vehicles.json` (all cars) and `fleet.json` (which run where). How the app draws them: `apps/ios/docs/vehicles.md`.
 
 ```
-PY=$(ios/scripts/vehicles/setup.sh)
-$PY ios/scripts/vehicles/make.py sbb-rabe511 --quick      # builds what has this in its name, and the lists
-$PY ios/scripts/vehicles/look.py rabe511-6 --out /tmp/a.png    # draws it with the app's own shaders
-$PY ios/scripts/vehicles/look.py rabe511-6 --side --out /tmp/b.png   # only the side, long
-$PY ios/scripts/vehicles/look.py others-stoos/car --slope 90 --out /tmp/d.png   # on a track that climbs by 90 in 100
-$PY ios/scripts/vehicles/look.py zvb-solo post-solo --row --out /tmp/c.png   # several beside each other
-$PY ios/scripts/vehicles/make.py --fleet                  # only the lists, checked against the timetable
+PY=$(apps/ios/scripts/vehicles/setup.sh)
+$PY apps/ios/scripts/vehicles/make.py sbb-rabe511 --quick      # builds what has this in its name, and the lists
+$PY apps/ios/scripts/vehicles/look.py rabe511-6 --out /tmp/a.png    # draws it with the app's own shaders
+$PY apps/ios/scripts/vehicles/look.py rabe511-6 --side --out /tmp/b.png   # only the side, long
+$PY apps/ios/scripts/vehicles/look.py others-stoos/car --slope 90 --out /tmp/d.png   # on a track that climbs by 90 in 100
+$PY apps/ios/scripts/vehicles/look.py zvb-solo post-solo --row --out /tmp/c.png   # several beside each other
+$PY apps/ios/scripts/vehicles/make.py --fleet                  # only the lists, checked against the timetable
 ```
 
 Both take turns: only one of them runs on a Mac at a time ("waiting for its turn" is no error). What is committed is made without `--quick`, all of it at once on GitHub (about 10 minutes):
 
 ```
 gh workflow run iOS --ref <branch> -f only=vehicles       # then, with the run's number:
-rm ios/Santiago/Resources/Vehicles/*; gh run download <number> -n vehicles -D ios/Santiago/Resources/Vehicles
+rm apps/ios/Santiago/Resources/Vehicles/*; gh run download <number> -n vehicles -D apps/ios/Santiago/Resources/Vehicles
 ```
 
 ## A vehicle
@@ -63,4 +63,4 @@ def kiss(v):
 - `rules`: `op`, `mode` (rail tram metro funicular rack cable boat bus), `cat` (IC IR RE S R EC ICE TGV RJX NJ …), `line` (the bare number: "3" for IC3), `in` (a region: circles of latitude, longitude, km); what is left out fits everything. `use`: a formation, a list, or each with how likely it is; a trip always gets the same one. The rule that says the most wins: line, then region, then category, then mode. Two that say the same are an error.
 - A rule without `op` is for operators nobody has listed: only the neutral vehicles of `models/neutral.py`, never another operator's colours.
 
-`film.py` makes the few trains the tour's film stands close to, much finer, for that alone (`ios/docs/tour.md`); the app's files are not touched by it.
+`film.py` makes the few trains the tour's film stands close to, much finer, for that alone (`apps/ios/docs/tour.md`); the app's files are not touched by it.

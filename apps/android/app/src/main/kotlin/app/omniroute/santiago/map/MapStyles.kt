@@ -28,7 +28,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-/** swisstopo supplies a single light style. The night palette follows src/map-style.ts. */
+/** swisstopo supplies a single light style. The night palette follows apps/web/src/map-style.ts. */
 internal enum class BaseMap(val styleName: String) {
     DAY("lightbasemap"), NIGHT("lightbasemap"), AERIAL("imagerybasemap");
 

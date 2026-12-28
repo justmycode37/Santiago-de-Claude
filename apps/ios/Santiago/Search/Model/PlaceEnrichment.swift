@@ -2,7 +2,7 @@ import Foundation
 
 /// What OpenStreetMap's API and Wikidata add to a place found by name: its website, opening hours, phone, a photo and
 /// how well known it is (OpenStreetMap has no ratings, so that stands in for one). The port of enrich() and
-/// wikidataImages() in src/places.ts.
+/// wikidataImages() in apps/web/src/places.ts.
 nonisolated enum PlaceEnrichment {
     // MARK: Wikidata pictures
 

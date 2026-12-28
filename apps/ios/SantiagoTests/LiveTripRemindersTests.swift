@@ -3,7 +3,7 @@ import CoreLocation
 import XCTest
 @testable import Santiago
 
-/// What the phone says while the app is out of sight (tools/test_app_journey.mts, trip-reminders).
+/// What the phone says while the app is out of sight (apps/web/tests/test_app_journey.mts, trip-reminders).
 final class LiveTripRemindersTests: XCTestCase {
     private typealias T = Town
     private func at(_ e: Double, _ n: Double) -> CLLocationCoordinate2D { Town.at(e, n) }

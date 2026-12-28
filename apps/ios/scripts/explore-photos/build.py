@@ -2,7 +2,7 @@
 choice.json: { "activities": { kind: [Choice…] }, "places": { "<file>/<id>": Choice or { "winter": Choice, "summer": Choice } } }
 Choice: { "commons": title without "File:", "at": [x, y] the subject in the whole photo (0…1), "crop": [left, top, width] of the 4:5 part (0…1 of the
 photo's width and height; left out: worked out from "at"), "line", "lineSource", "season", "bundled" }
-Usage (macOS, Python 3 with Pillow): python3 ios/scripts/explore-photos/build.py, look at sheets/, then take.py brings them into the app"""
+Usage (macOS, Python 3 with Pillow): python3 apps/ios/scripts/explore-photos/build.py, look at sheets/, then take.py brings them into the app"""
 import hashlib, json, re, subprocess, sys
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont, ImageOps

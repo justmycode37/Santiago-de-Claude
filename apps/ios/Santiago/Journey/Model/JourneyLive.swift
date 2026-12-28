@@ -1,7 +1,7 @@
 import CoreLocation
 import Foundation
 
-// What the live data changes on a journey (src/app/live-engine.ts, ride-trouble.ts, routing.ts and the places of
+// What the live data changes on a journey (apps/web/src/app/live-engine.ts, ride-trouble.ts, routing.ts and the places of
 // journey-steps.ts): which trips to ask for, a ride cancelled or your stop left out, the news to say, walks to route
 // again, and where the traveller is on the via's stay.
 

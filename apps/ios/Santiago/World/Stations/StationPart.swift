@@ -2,7 +2,7 @@ import CoreLocation
 import Metal
 import simd
 
-/// All railway stations as solid things: `ios/docs/world-stations.md`.
+/// All railway stations as solid things: `apps/ios/docs/world-stations.md`.
 final class StationPart: WorldPart, WorldRails {
     /// One station on the graphics chip.
     private final class Standing {

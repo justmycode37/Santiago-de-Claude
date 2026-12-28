@@ -42,7 +42,7 @@ class BernAccessTest {
     )
     private val model by lazy {
         val file = generateSequence(File("").absoluteFile) { it.parentFile }
-            .map { File(it, "stations3d/bern.js") }.first { it.isFile }
+            .map { File(it, "data/stations3d/bern.js") }.first { it.isFile }
         Station3D.parseModel(StationScript.parse(file.readText()))
     }
 

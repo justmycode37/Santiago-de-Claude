@@ -1,7 +1,7 @@
 import CoreLocation
 import Foundation
 
-// A journey as the app keeps it (`Journey` of src/engine-journey.ts): the engine's journey with its legs laid out as
+// A journey as the app keeps it (`Journey` of apps/web/src/engine-journey.ts): the engine's journey with its legs laid out as
 // the trip is shown. Rides you stay seated on while the vehicle goes on as another trip are one ride; a change at the
 // very same boarding point has no walk. Times are Unix seconds, as the engine sends them.
 

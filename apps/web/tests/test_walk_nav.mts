@@ -1,6 +1,6 @@
 // GPS walk navigation tests: off-route rerouting, coarse GPS, missed-bus gating, replan, guessed walk
 // ends (approxStart/approxEnd) with golden parity, arrival hysteresis, loops, tunnels, forecasts & walk-start.
-//   node --experimental-test-module-mocks tools/test_walk_nav.mts   (GOLDEN=1 to print golden JSON)
+//   node --experimental-test-module-mocks apps/web/tests/test_walk_nav.mts   (GOLDEN=1 to print golden JSON)
 import fs from 'node:fs';
 import { clone, create, fromJson, type JsonValue, type MessageInitShape } from '@bufbuild/protobuf';
 import { DrawnLines, railPortals, rideTunnelParts } from '../src/live-lines.ts';
@@ -399,7 +399,7 @@ follow = () => TR.trackJourney();
 clock += 3600 * 1000;
 
 // --- Part A: Walk rerouting (16 scenarios) ---
-group('Walk rerouting (src/app/walk-reroute.ts)');
+group('Walk rerouting (apps/web/src/app/walk-reroute.ts)');
 await testAsync('1-16: noise, parallel street, approxStart, down/cooldown, stale, change, coarse GPS, missed & replan', async () => {
   useRunOrWait = true;
   const Q = at(300, 0), R0 = at(300, -500), PIN = at(300, -520), qQ = quay('q', Q, 'Bern, Zytglogge'), qR = quay('r', R0, 'Bern, Kornhausplatz');
@@ -1093,7 +1093,7 @@ await testAsync('1-16: noise, parallel street, approxStart, down/cooldown, stale
 });
 
 // --- Part B: Walk tracking with guessed ends, arrival, loops & tunnels ---
-group('Walk tracking (src/app/tracking.ts & live-line.ts)');
+group('Walk tracking (apps/web/src/app/tracking.ts & live-line.ts)');
 await testAsync('guessed tails, arrival hysteresis, Zytglogge tram, loops, coarse GPS, tunnels & extra journeys', async () => {
   useRunOrWait = false;
   busTrip = null;
@@ -1646,7 +1646,7 @@ await testAsync('a change at the same platform: at the next train already, howev
   assert(/^1\d\d m to Zürich HB/.test(said()), `the next platform, by the stairs: back to them (${said()})`);
 });
 
-group('Walk start cues (src/walk-start.ts)');
+group('Walk start cues (apps/web/src/walk-start.ts)');
 test('busExit, continuingStraight & hillStart', () => {
   const origin: LngLat = [7.43223, 46.9376], north = (m: number) => offset(origin, 0, m);
   const edge = { ll: origin, level: null, ref: 'B', key: 'B', bearing: 359, recordedBearing: true };

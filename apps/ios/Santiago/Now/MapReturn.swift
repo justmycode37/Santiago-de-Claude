@@ -1,7 +1,7 @@
 import CoreLocation
 
 /// The map as it was before a departure's vehicle was opened: back from it the camera returns there, unless the traveller has moved
-/// the map themselves meanwhile (the web's `keepUnder()` in src/app/platforms.ts and `S.previous` in src/app/home.ts).
+/// the map themselves meanwhile (the web's `keepUnder()` in apps/web/src/app/platforms.ts and `S.previous` in apps/web/src/app/home.ts).
 final class MapReturn {
     private let map: MapModel
     private var kept: (vehicle: String, view: MapViewport, follow: MapFollow)?

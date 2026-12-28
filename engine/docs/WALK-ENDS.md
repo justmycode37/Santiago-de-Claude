@@ -96,14 +96,14 @@ A walk asked again from where someone is on the move (the app's reroute) can say
 came as up to 60 s longer (`TURN_BACK_S`; nothing up to 100° off the heading, all of it from 145°, in between by the
 cosine), measured where the way first leaves that circle: from the walker along their own street, by a point of its
 line a little beyond the circle (a bend counts as the street goes), else by the node it gets to (`Heading`, `route_between` in
-`engine/crates/walk/src/search.rs`, on the drawn walk's searches only: `End::heading`, `walk_within`). The walk's
+`rust/crates/walk/src/search.rs`, on the drawn walk's searches only: `End::heading`, `walk_within`). The walk's
 time and metres never change, and the quickest walk (`quickest_between`, which `limitS` falls back on) ignores it, so
 a walk to a ride that only turning round makes in time is still found. Where the walk goes after those 25 m is not
 looked at: going on round a block to a place behind the walker is not turning back. A boarding point (`quay`) as
 `from` ignores it. A way that leaves forward, comes back within 25 m of the walker and then leaves behind
 them counts as turning back. Tests: `a_walk_set_out_one_way_goes_on_rather_than_turning_back`,
 `turning_back_onto_the_same_way_counts_too`, `which_way_a_bending_street_sets_out_is_where_it_goes_at_first`
-(`engine/crates/walk/src/tests.rs`).
+(`rust/crates/walk/src/tests.rs`).
 
 ## Doors (`kante build`, `doors.bin`)
 
@@ -147,6 +147,6 @@ all on one layer; on several layers they stay apart, unlevelled.
 
 ## Measured against `main`
 
-`kante/tools/compare` builds nothing itself: build both engines from the same raw data, start them, and run it (its
+`engine/tools/compare` builds nothing itself: build both engines from the same raw data, start them, and run it (its
 README). The numbers for this change are in the pull request that made it. Whether a walk is the one a person would
-take is measured on the reference walks (`kante/tools/refwalks`).
+take is measured on the reference walks (`engine/tools/refwalks`).

@@ -4,7 +4,7 @@ import XCTest
 @testable import Santiago
 
 /// A stop's board: which boarding point each departure is at, what is kept of it, and what is asked for
-/// (src/engine-departures.ts, tools/test_engine_journeys.mts).
+/// (apps/web/src/engine-departures.ts, apps/web/tests/test_engine_journeys.mts).
 final class DepartureBoardTests: XCTestCase {
     private let a = CLLocationCoordinate2D(latitude: 46.95, longitude: 7.44), b = CLLocationCoordinate2D(latitude: 46.95, longitude: 7.4404)
     private var stop: BoardStop { BoardStop(edges: [.init(key: "A", coordinate: a), .init(key: "B", coordinate: b)]) }

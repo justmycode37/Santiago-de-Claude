@@ -1,6 +1,6 @@
 import Foundation
 
-/// The app's clock (src/now.ts): every feature asks `AppClock.now` instead of `Date()`. It is the phone's own clock, unless a
+/// The app's clock (apps/web/src/now.ts): every feature asks `AppClock.now` instead of `Date()`. It is the phone's own clock, unless a
 /// tester runs the app at another time (Settings › Developer mode › "Test: another time") or the phone's clock is off by more
 /// than 20 s against the engine's, which it then follows.
 ///

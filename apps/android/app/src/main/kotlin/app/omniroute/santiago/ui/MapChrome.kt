@@ -110,7 +110,7 @@ import app.omniroute.santiago.R
 import app.omniroute.santiago.tracking.FollowState
 import kotlin.math.abs
 
-/** Pure rule matching src/app/follow-cam.ts showNorth() (line 177). */
+/** Pure rule matching apps/web/src/app/follow-cam.ts showNorth() (line 177). */
 internal fun shouldShowNorthButton(
     bearing: Double,
     tilt: Double,

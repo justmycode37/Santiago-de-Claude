@@ -2,7 +2,7 @@ import Foundation
 import Synchronization
 
 /// Who answers a question where the engine also runs in the app: the app first, the server beside it when that takes long, and each of them where the
-/// other cannot (src/engine-rpc.ts in the web app).
+/// other cannot (apps/web/src/engine-rpc.ts in the web app).
 nonisolated final class EngineSides: Sendable {
     let local: LocalEngine
     private struct State { var downAt = -Double.infinity, slow = 0, restsTill = -Double.infinity, isAlone = false }

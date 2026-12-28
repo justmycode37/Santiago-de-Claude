@@ -2,7 +2,7 @@
 import XCTest
 @testable import Santiago
 
-/// "sharedPlace, sharedIn" of tools/test_places_storage.mts, on the Swift port.
+/// "sharedPlace, sharedIn" of apps/web/tests/test_places_storage.mts, on the Swift port.
 final class SharedPlaceTests: XCTestCase {
     typealias Shared = SharedPlace.Shared
     private func t(_ s: String) -> Shared { Shared(text: s) }

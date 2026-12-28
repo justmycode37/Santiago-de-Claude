@@ -48,7 +48,7 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
-/** Exact web pin drag constants from src/app/pins.ts and index.html. */
+/** Exact web pin drag constants from apps/web/src/app/pins.ts and index.html. */
 internal const val PIN_DRAG_SLOP_DP = 8f
 internal const val PIN_DRAG_TOUCH_LIFT_DP = 52f
 internal const val PIN_DRAG_CARD_MARGIN_DP = 6f
@@ -73,16 +73,16 @@ internal data class PinDragState(
     val canDrop: Boolean get() = dropPointInRoot != null
 }
 
-/** Matches src/app/pins.ts: finger/stylus lifts 52dp above pointer; mouse stays at 0dp. */
+/** Matches apps/web/src/app/pins.ts: finger/stylus lifts 52dp above pointer; mouse stays at 0dp. */
 internal fun pinDragLiftPx(pointerType: PointerType, density: Float): Float =
     if (pointerType == PointerType.Mouse) 0f else PIN_DRAG_TOUCH_LIFT_DP * density
 
-/** Matches src/app/pins.ts: Math.hypot(x - x0, y - y0) >= 8. */
+/** Matches apps/web/src/app/pins.ts: Math.hypot(x - x0, y - y0) >= 8. */
 internal fun exceedsPinDragSlop(start: Offset, current: Offset, slopPx: Float): Boolean =
     hypot(current.x - start.x, current.y - start.y) >= slopPx
 
 /**
- * Matches src/app/pins.ts pinDropPoint().
+ * Matches apps/web/src/app/pins.ts pinDropPoint().
  * Returns the tip coordinate in root space when valid, or null when outside the map viewport,
  * over/above the planner card (with 6dp margin), or over/below an open sheet.
  */
@@ -122,7 +122,7 @@ internal fun computePinDropPoint(
 }
 
 /**
- * Matches src/app/pins.ts panAtEdge().
+ * Matches apps/web/src/app/pins.ts panAtEdge().
  * Returns the per-60Hz-frame camera pan delta in pixels (+x pans right/east, +y pans down/south),
  * or [Offset.Zero] when the pin cannot drop or is away from the 56dp edge zones.
  * Bottom edge tracks raw finger Y while top edge tracks lifted tip Y, matching web feel.

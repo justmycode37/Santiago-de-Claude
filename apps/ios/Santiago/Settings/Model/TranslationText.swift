@@ -10,8 +10,8 @@ nonisolated struct AppString: Codable, Hashable, Sendable {
     var other: String?
 }
 
-/// What of the app's sentences goes to the translator, and how its answer becomes a string of the app (src/translate.ts,
-/// src/names.ts). Only the sentences themselves are asked, before anything is filled in: a name, an address or what was
+/// What of the app's sentences goes to the translator, and how its answer becomes a string of the app (apps/web/src/translate.ts,
+/// apps/web/src/names.ts). Only the sentences themselves are asked, before anything is filled in: a name, an address or what was
 /// typed is never in them. The places of what is filled in, and the numbers, go as {1}, {2} … and must come back.
 nonisolated enum TranslationText {
     struct Masked: Equatable, Sendable {

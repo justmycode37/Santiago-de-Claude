@@ -3,7 +3,7 @@ import Foundation
 import Observation
 
 /// A ski or bike add-on at work: the areas in view for the map, the way asked for, your pace, and for skis the lifts' states and
-/// the piste maps (src/extensions/sport-area.ts). One for each add-on; it does nothing until the add-on is on.
+/// the piste maps (apps/web/src/extensions/sport-area.ts). One for each add-on; it does nothing until the add-on is on.
 @Observable
 final class SportStore {
     let sport: Sport

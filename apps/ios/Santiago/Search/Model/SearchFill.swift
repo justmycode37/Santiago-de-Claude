@@ -1,6 +1,6 @@
 import Foundation
 
-/// The arrow at the end of a row fills its name into the search box, to type on from there (src/places.ts, "Suggestion fill
+/// The arrow at the end of a row fills its name into the search box, to type on from there (apps/web/src/places.ts, "Suggestion fill
 /// helpers").
 nonisolated enum SearchFill {
     private static let houseNumber = Rx(#"^(.*\S)\s+([0-9]+(?:\s?(?:bis|ter|quater)|[a-z])?(?:\s*[./,-]\s*[0-9]*[a-z]?)*)\z"#, ignoringCase: true)

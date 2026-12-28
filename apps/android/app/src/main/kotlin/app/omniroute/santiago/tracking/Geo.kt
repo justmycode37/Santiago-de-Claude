@@ -18,7 +18,7 @@ internal data class SegFoot(val d: Double, val t: Double)
 /** The nearest place of a line to a point: metres off it, and km along the line. */
 internal data class LineFoot(val d: Double, val km: Double)
 
-/** The geometry of src/geo.ts, enough for tracking: distances in km or m, bearings clockwise from north. */
+/** The geometry of apps/web/src/geo.ts, enough for tracking: distances in km or m, bearings clockwise from north. */
 internal object Geo {
     private const val EARTH_KM = 6371.0088
     private const val RAD = PI / 180

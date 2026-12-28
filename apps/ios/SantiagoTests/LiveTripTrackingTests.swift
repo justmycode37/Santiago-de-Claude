@@ -3,7 +3,7 @@ import CoreLocation
 import XCTest
 @testable import Santiago
 
-/// Walk tracking of tools/test_walk_nav.mts, part B: guessed tails, arrival, loops, coarse GPS, tunnels, platforms and stops left out.
+/// Walk tracking of apps/web/tests/test_walk_nav.mts, part B: guessed tails, arrival, loops, coarse GPS, tunnels, platforms and stops left out.
 final class LiveTripTrackingTests: XCTestCase {
     private typealias T = Town
     private func at(_ e: Double, _ n: Double) -> CLLocationCoordinate2D { Town.at(e, n) }

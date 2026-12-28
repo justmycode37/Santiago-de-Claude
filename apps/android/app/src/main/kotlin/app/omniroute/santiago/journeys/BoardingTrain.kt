@@ -16,7 +16,7 @@ import kante.v1.Occupancy
 import kante.v1.Quay
 
 // What the inline boarding strip (BoardingStrip.kt) asks for, without UI: the train boarded at the start of a ride
-// (web: trainAtRide(st, 'board') in src/app/station-walk.ts) and when it asks again by itself.
+// (web: trainAtRide(st, 'board') in apps/web/src/app/station-walk.ts) and when it asks again by itself.
 
 /**
  * Where the journey sheet's coach orders come from, with the traveller's class and wheelchair need for the coach it

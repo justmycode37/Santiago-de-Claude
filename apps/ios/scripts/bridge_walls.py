@@ -6,7 +6,7 @@ import numpy as np
 import bridge_sources
 from swiss_land import degrees, metres
 
-sys.path.append(str(pathlib.Path(__file__).resolve().parents[2] / "tools"))
+sys.path.append(str(pathlib.Path(__file__).resolve().parents[3] / "tools"))
 import tool_lib
 from build_bridges import features
 

@@ -1,4 +1,4 @@
-"""Offline unit tests for android/tools/perf/ parsers and comparison logic (no device needed)."""
+"""Offline unit tests for apps/android/tools/perf/ parsers and comparison logic (no device needed)."""
 import json
 import os
 import sys

@@ -44,7 +44,7 @@ import kotlin.math.roundToInt
 
 /**
  * MapLibre-backed controller for category and "See on map" search result pins, mirroring web
- * `.place-pin` (`src/app/search-pins.ts`, `index.html`):
+ * `.place-pin` (`apps/web/src/app/search-pins.ts`, `index.html`):
  * - 28dp category disc with matching 15dp stroked SVG glyph (`SearchVisuals.placeBadge`), 2dp border
  *   ring (`#fff` light/satellite, `#1c1c1e` dark), drop shadow, and soft radial selection halo.
  * - 11.5dp localised single-line semi-bold title (`120dp` max width with ellipsis) with crisp contrast

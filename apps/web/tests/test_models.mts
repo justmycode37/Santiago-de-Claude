@@ -1,5 +1,5 @@
-// The vehicles and landmarks for the browser (tools/convert-ios-models.py, docs/models-3d.md): reads every file with src/app/model-format.ts.
-//   node tools/test_models.mts [folder that holds vehicles3d/ and landmarks3d/]
+// The vehicles and landmarks for the browser (tools/convert-ios-models.py, docs/models-3d.md): reads every file with apps/web/src/app/model-format.ts.
+//   node apps/web/tests/test_models.mts [folder that holds vehicles3d/ and landmarks3d/]
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -9,7 +9,7 @@ import {
 } from '../src/app/model-format.ts';
 import { ROOT, assert, eq, finish, group, near, testAsync } from './test-util.mts';
 
-const HOME = path.resolve(process.argv[2] ?? ROOT);
+const HOME = path.resolve(process.argv[2] ?? path.join(ROOT, 'data'));
 const read = (name: string) => fs.readFileSync(path.join(HOME, name));
 const json = <T,>(name: string): T => JSON.parse(read(name).toString()) as T;
 const hash = (b: Uint8Array) => crypto.createHash('sha256').update(b).digest('hex').slice(0, 16);

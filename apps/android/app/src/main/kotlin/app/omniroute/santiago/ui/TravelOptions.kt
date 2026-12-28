@@ -20,7 +20,7 @@ import app.omniroute.santiago.stations.trf
 import app.omniroute.santiago.storage.*
 import kotlin.math.abs
 
-/** Stroked 24×24 wheelchair glyph matching `src/map-layers.ts` (`wheelchair`). */
+/** Stroked 24×24 wheelchair glyph matching `apps/web/src/map-layers.ts` (`wheelchair`). */
 private const val WHEELCHAIR_ICON_PATH =
     "M8.4 4.5a1.6 1.6 0 1 0 3.2 0a1.6 1.6 0 1 0-3.2 0M10 8v6h5.5l2.5 5M10 10.8h4.5M7.3 12.2a5 5 0 1 0 5.9 7"
 

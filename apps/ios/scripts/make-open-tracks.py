@@ -7,7 +7,7 @@ metres of it and turned by less than TURN degrees; and AROUND metres before and 
 
 The file: one encoded polyline (latitude first, precision 6) a line.
 
-Usage: python3 ios/scripts/make-open-tracks.py       (some 10 s)
+Usage: python3 apps/ios/scripts/make-open-tracks.py       (some 10 s)
 """
 import collections, math, zlib
 from itertools import accumulate

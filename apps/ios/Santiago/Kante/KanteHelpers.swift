@@ -2,7 +2,7 @@ import CoreLocation
 import Foundation
 import Synchronization
 
-/// Helpers that turn the engine's messages into what the app uses (src/kante-api.ts and src/polyline.ts in the web
+/// Helpers that turn the engine's messages into what the app uses (apps/web/src/kante-api.ts and apps/web/src/polyline.ts in the web
 /// app). Positions in the API are degrees × 10⁷; paths are Google encoded polylines, latitude first, at precision 7
 /// (a vehicle's way between two stops, `HopWay.path`, at precision 5).
 

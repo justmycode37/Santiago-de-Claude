@@ -3,7 +3,7 @@ import CoreLocation
 import XCTest
 @testable import Santiago
 
-/// Several vias on one trip (group 29 of tools/test_via_plan.mts): each is found where the journey has it, with its own walk and stay.
+/// Several vias on one trip (group 29 of apps/web/tests/test_via_plan.mts): each is found where the journey has it, with its own walk and stay.
 final class SeveralViasTests: XCTestCase {
     private typealias T = Town
     private let t0 = Town.noon

@@ -3,7 +3,7 @@ import Testing
 @testable import Santiago
 
 // LOGIC_TEST
-// The cases of tools/test_clock.mts for the page clock (src/now.ts).
+// The cases of apps/web/tests/test_clock.mts for the page clock (apps/web/src/now.ts).
 struct ClockTests {
     /// A clock whose sources a test moves by hand.
     nonisolated final class Hands: @unchecked Sendable {
@@ -126,7 +126,7 @@ struct ClockTests {
         #expect(abs(clock.seconds - (hands.wall + 600)) < 1)
     }
 
-    /// src/engine.ts: a simulated time goes with what depends on the time, unless the question has its own.
+    /// apps/web/src/engine.ts: a simulated time goes with what depends on the time, unless the question has its own.
     @Test func theEngineIsAskedForTheSimulatedTime() {
         #expect(EngineTime.at(42, Kante_V1_DeparturesRequest()).time == 42)
         #expect(EngineTime.at(42, Kante_V1_DeparturesRequest.with { $0.time = 7 }).time == 7)

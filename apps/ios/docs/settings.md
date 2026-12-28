@@ -1,6 +1,6 @@
 # Settings, language, privacy, the clock
 
-Port of `src/settings*.ts`, `walk-pace.ts`, `translate.ts`, `now.ts`, and the privacy notice. Code: `Santiago/Settings`,
+Port of `apps/web/src/settings*.ts`, `walk-pace.ts`, `translate.ts`, `now.ts`, and the privacy notice. Code: `Santiago/Settings`,
 `Core/AppText.swift`, `Core/Model/AppClock.swift`, `Core/SettingsStore.swift`. Add-ons, events and fares: [addons.md](addons.md);
 the tour: [tour.md](tour.md).
 
@@ -81,7 +81,7 @@ are fetched when chosen. A change shows at once, without a restart.
 - `TranslationText.tidy`: Hebrew loses the vowel points Google writes over single words, and an empty answer counts as none.
 
 `node scripts/build-string-catalog.mjs` after a build takes every text of the code into the catalog, fills German, French and Italian
-from `src/i18n/*.json`, and writes `app-strings.json`. `--missing` lists what is untranslated, `--add file.json` takes it back.
+from `shared/i18n/*.json`, and writes `app-strings.json`. `--missing` lists what is untranslated, `--add file.json` takes it back.
 
 German says Sie, in Swiss spelling (ss) with the web's Billett, Velo, Lift and Gleis, and with Add-on and Anlass (the web says Erweiterung
 and Event). French says vous and has a space (one that does not break the line) before ? ! : ; and inside « ». Italian says tu ("Tocca la mappa"), also where the web has the

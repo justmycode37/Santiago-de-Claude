@@ -1,7 +1,7 @@
 import CoreLocation
 import Foundation
 
-// Ways to get on a friend's trains from another start (src/join-trip.ts): each stop of their rides, the latest way
+// Ways to get on a friend's trains from another start (apps/web/src/join-trip.ts): each stop of their rides, the latest way
 // there, and their rides from then on.
 
 /// Where and when both are on the same vehicle.

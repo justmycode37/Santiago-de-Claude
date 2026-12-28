@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// What a stop's card has in its middle, as on the web (src/app/platforms.ts): the stops beside it and the next departures as a table,
+/// What a stop's card has in its middle, as on the web (apps/web/src/app/platforms.ts): the stops beside it and the next departures as a table,
 /// asked again every half minute while the card is looked at.
 struct StopCardBoard: View {
     let stop: AppPlace

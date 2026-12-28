@@ -106,7 +106,7 @@ internal fun delayMinutesRound(expectedSec: Long?, aimedSec: Long?, live: Boolea
 }
 
 /**
- * Comparable platform/edge key (port of `src/util.ts` `platformKey()`).
+ * Comparable platform/edge key (port of `apps/web/src/util.ts` `platformKey()`).
  * Examples: `"7A-D"` -> `"7"`, `"Kante H"` -> `"H"`, `"Gleis 12"` -> `"12"`, `"–"` -> `""`.
  */
 internal fun platformKey(raw: String?): String {
@@ -265,7 +265,7 @@ internal fun callExpectedDepSec(call: StopCall): Long? = when {
 }
 
 /**
- * Vehicle position advanced to [nowSec] (port of `src/live.ts` `advance()`).
+ * Vehicle position advanced to [nowSec] (port of `apps/web/src/live.ts` `advance()`).
  */
 internal data class AdvancedPosition(
     val state: PositionState,

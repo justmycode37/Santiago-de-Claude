@@ -1,7 +1,7 @@
 package app.omniroute.santiago.sports
 
 /**
- * The ski router (src/extensions/ski/route.ts, docs/ski.md): the quickest way from one point of a ski area to another, down
+ * The ski router (apps/web/src/extensions/ski/route.ts, docs/ski.md): the quickest way from one point of a ski area to another, down
  * its runs and up its lifts, for the skier's speed and the hardest runs they take.
  *
  * The graph: every vertex of a run (runs are drawn downhill, so one way unless the data says both) and the two ends of a

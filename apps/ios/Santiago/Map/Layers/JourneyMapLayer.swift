@@ -1,7 +1,7 @@
 import CoreLocation
 import SwiftUI
 
-/// The chosen journey on the map (src/app/journey-map.ts): rides along their rails and roads in the colour the line is
+/// The chosen journey on the map (apps/web/src/app/journey-map.ts): rides along their rails and roads in the colour the line is
 /// known by, walks as dots, their stops, the platform where each ride is boarded, a pin at the end. It is drawn while the sheet
 /// shows the journeys, a journey or its tracking; the step the traveller looks at keeps its colour and the others fade, and
 /// so does what lies behind them on the way.

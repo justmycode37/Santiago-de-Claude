@@ -3,7 +3,7 @@ import CoreLocation
 import XCTest
 @testable import Santiago
 
-/// Joining a friend's trip from another start (src/join-trip.ts, tools/test_engine_journeys.mts).
+/// Joining a friend's trip from another start (apps/web/src/join-trip.ts, apps/web/tests/test_engine_journeys.mts).
 final class JoinTripTests: XCTestCase {
     private let t = 1_796_025_600, stops = 40
     private let home = CLLocationCoordinate2D(latitude: 46.5, longitude: 7), dest = JourneyEnd(title: "End", latitude: 47.2, longitude: 7.5)

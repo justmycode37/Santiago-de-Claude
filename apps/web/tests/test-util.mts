@@ -1,4 +1,4 @@
-// Shared test harness, module-mock helpers, storage/station stubs, and Kante protobuf fixture builders for tools/test_*.mts.
+// Shared test harness, module-mock helpers, storage/station stubs, and Kante protobuf fixture builders for the tests beside it.
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
@@ -14,7 +14,8 @@ import {
   HopWaySchema, LegSchema, MotionSchema, OnwardSchema, QuaySchema, RideLegSchema, StopCallSchema, WalkSchema,
 } from '../src/gen/kante/v1/engine_pb.js';
 
-export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+/** The top of the repository, and the web app's own folder. */
+export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..'), WEB = path.join(ROOT, 'apps/web');
 export const SRC_URL = new URL('../src/', import.meta.url);
 export const APP_URL = new URL('../src/app/', import.meta.url);
 export const nothing = () => {};
@@ -54,7 +55,7 @@ const failTest = (name: string, e: unknown) => {
   failures.push(name);
   console.log(`  FAIL  ${name}\n        ${(e as Error).message.split('\n').join('\n        ')}`);
 };
-/** TEST_PART=1/4 (scripts/parallel.mts): only every fourth test() or testAsync() of the file, from the first on. Without it, all. */
+/** TEST_PART=1/4 (tools/parallel.mts): only every fourth test() or testAsync() of the file, from the first on. Without it, all. */
 const [part, parts] = (process.env.TEST_PART ?? '1/1').split('/').map(Number);
 if (![part, parts].every(Number.isInteger) || part < 1 || part > parts) throw new Error(`TEST_PART=${process.env.TEST_PART}: not a part`);
 let asked = 0;
@@ -197,7 +198,7 @@ export function loadStation(file: string, key = file.replace(/\.js$/, '')): Stat
   const g = globalThis as unknown as { window?: typeof globalThis; STATION3D?: Record<string, StationModel> };
   if (!g.window) g.window = globalThis;
   if (!loadedFiles.has(file)) {
-    vm.runInThisContext(fs.readFileSync(path.join(ROOT, 'stations3d', file), 'utf8'), { filename: file });
+    vm.runInThisContext(fs.readFileSync(path.join(ROOT, 'data/stations3d', file), 'utf8'), { filename: file });
     loadedFiles.add(file);
   }
   return g.STATION3D![key];

@@ -1,6 +1,6 @@
 import UIKit
 
-/// The pictures of the vehicles seen from above (src/app/live-vehicles.ts `drawVehicle`): each part drawn once per size and
+/// The pictures of the vehicles seen from above (apps/web/src/app/live-vehicles.ts `drawVehicle`): each part drawn once per size and
 /// colour, then only moved and turned.
 enum VehicleArt {
     struct Car: Hashable {

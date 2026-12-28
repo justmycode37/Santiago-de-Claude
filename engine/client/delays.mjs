@@ -3,7 +3,7 @@
 import { createClient } from '@connectrpc/connect';
 import { createGrpcWebTransport } from '@connectrpc/connect-web';
 import { writeFile } from 'node:fs/promises';
-import { Engine } from '../../src/gen/kante/v1/engine_pb.js';
+import { Engine } from '../../apps/web/src/gen/kante/v1/engine_pb.js';
 import { rng, TOWNS } from './cases.mjs';
 const [url, out, hours = '20', seed = '1'] = process.argv.slice(2);
 const c = createClient(Engine, createGrpcWebTransport({ baseUrl: url, useBinaryFormat: true }));

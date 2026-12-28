@@ -5,15 +5,15 @@ import java.util.Locale
 /**
  * What a native screen hands to the classic (web) map when "Web version" is tapped: one of the addresses the web app
  * itself reads as it opens. Every target here is an address the web already has a reader for (its layers' readAddress,
- * src/layers.ts), so the page opens it as a link would: each layer gets its own history entry, Back closes them one at
+ * apps/web/src/layers.ts), so the page opens it as a link would: each layer gets its own history entry, Back closes them one at
  * a time and then returns to native (WebActivity), and an add-on that is off is offered on Settings › Add-ons and
- * opened once it is switched on (src/extensions/runtime.ts offerLinkOwner). Nothing is evaluated as script and nothing
+ * opened once it is switched on (apps/web/src/extensions/runtime.ts offerLinkOwner). Nothing is evaluated as script and nothing
  * leaves the phone: the fragment is only the start path of the local page (https://localhost/#…).
  *
- *  - [Hikes]        → `#hikes`                         hiking add-on: the list   (src/extensions/hiking/index.ts)
+ *  - [Hikes]        → `#hikes`                         hiking add-on: the list   (apps/web/src/extensions/hiking/index.ts)
  *  - [Hike]         → `#hike/<id>`                     hiking add-on: that card; an id the web does not know opens
  *                                                       the list instead
- *  - [Event]        → `#event/<id>`                    events add-on: that event's page (src/extensions/events)
+ *  - [Event]        → `#event/<id>`                    events add-on: that event's page (apps/web/src/extensions/events)
  *  - [Board]        → `#go=board&id=<UIC>`             core: that stop's departures (src/app/board-widget.ts)
  *  - [Destination]  → `#go=share&title=…&text=geo:…`   core: a pin there and the trip to it (src/shared-place.ts,
  *                                                       app/pins.ts dropPin). It replaces a journey on the web map.
@@ -27,7 +27,7 @@ sealed interface ClassicTarget {
     data object Hikes : ClassicTarget
     /** `s:<SchweizMobil feature id>` or `g:<imported GPX id>` (HikingModels.Hike.id). */
     data class Hike(val id: String) : ClassicTarget
-    /** CommunityEvent.id (the same catalogue as the web's events add-on, android/tools/community.mjs). */
+    /** CommunityEvent.id (the same catalogue as the web's events add-on, apps/android/tools/community.mjs). */
     data class Event(val id: String) : ClassicTarget
     /** A stop's 7-digit UIC number. */
     data class Board(val uic: String) : ClassicTarget

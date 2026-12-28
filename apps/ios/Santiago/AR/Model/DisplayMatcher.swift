@@ -152,7 +152,7 @@ nonisolated struct BoardMatch: Sendable {
 }
 
 /// Closed-set reading of a vehicle's display: the text is compared with the services that can actually stop here, and a
-/// service only wins when it explains the glyphs clearly better than every other one (src/arcore.ts `match`).
+/// service only wins when it explains the glyphs clearly better than every other one (apps/web/src/arcore.ts `match`).
 nonisolated enum DisplayMatcher {
     static let destinationAccept = 0.8
     static let destinationAcceptWithLine = 0.7

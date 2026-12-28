@@ -1,6 +1,6 @@
 import Foundation
 
-/// The languages the app can be shown in (src/translate.ts): English, German, French and Italian are the app's own, from
+/// The languages the app can be shown in (apps/web/src/translate.ts): English, German, French and Italian are the app's own, from
 /// the string catalog; the other 245 are Google Translate's, and `Settings.language` keeps its code of one.
 nonisolated struct AppLanguage: Hashable, Identifiable, Sendable {
     /// Google Translate's code.

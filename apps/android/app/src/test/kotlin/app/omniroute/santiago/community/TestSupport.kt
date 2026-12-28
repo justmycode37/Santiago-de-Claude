@@ -20,20 +20,20 @@ internal class MemoryValues : KeyValues {
     override fun put(key: String, value: String) { map[key] = value }
 }
 
-/** The repository's own files (the checkout above android/app), or null when the tests run somewhere else. */
+/** The repository's own files (the checkout above apps/android/app), or null when the tests run somewhere else. */
 internal fun repoRoot(): File? {
     var dir: File? = File("").absoluteFile
     repeat(5) {
-        if (dir != null && File(dir, "map-places/index.json").isFile) return dir
+        if (dir != null && File(dir, "data/map-places/index.json").isFile) return dir
         dir = dir?.parentFile
     }
     return null
 }
 
-/** public/… of the checkout: map-places/ is read from where the web app has it. */
+/** public/… of the checkout: map-places/ is read from data/, where the website has it from too. */
 internal class RepoAssets(private val root: File) : AssetSource {
     override fun open(path: String): InputStream {
-        val file = File(root, path.removePrefix("public/"))
+        val file = File(root, "data/" + path.removePrefix("public/"))
         return file.inputStream()
     }
 }

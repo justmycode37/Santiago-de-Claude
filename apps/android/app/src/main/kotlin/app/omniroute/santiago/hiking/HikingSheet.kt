@@ -117,7 +117,7 @@ internal fun hikingViewTransition(
 }
 
 /**
- * Native Android hiking add-on sheet mirroring `docs/hiking.md`, `hiking.css`, and `src/extensions/hiking/`:
+ * Native Android hiking add-on sheet mirroring `docs/hiking.md`, `hiking.css`, and `apps/web/src/extensions/hiking/`:
  * - Browse Switzerland's signed hiking routes (`ch.astra.wanderland`) in the current map [bounds]
  *   or by name search via swisstopo's `geo.admin.ch` API.
  * - Inspect a trail's distance, climb, DIN 33466 walking time, and interactive elevation profile

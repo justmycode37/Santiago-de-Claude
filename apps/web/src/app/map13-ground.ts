@@ -1,5 +1,5 @@
-// The new look's ground (?look=13): swisstopo's light base map in the iPhone app's colours, as ios/scripts/build-map-style.mjs makes it,
-// but made here from the style that was fetched anyway. Its table is ios/…/ground-colours.json; tools/test_look_map.mts compares the two.
+// The new look's ground (?look=13): swisstopo's light base map in the iPhone app's colours, as apps/ios/scripts/build-map-style.mjs makes it,
+// but made here from the style that was fetched anyway. Its table is apps/ios/…/ground-colours.json; tests/test_look_map.mts compares the two.
 import { markable } from './map13-twins.ts';
 import type { FilterSpecification, LayerSpecification, StyleSpecification } from 'maplibre-gl';
 import { remapColors } from '../map-style.ts';

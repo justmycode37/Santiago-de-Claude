@@ -2,14 +2,14 @@
 import XCTest
 @testable import Santiago
 
-/// Which valley station, and which journey there, against the web's cases (tools/test_extensions.mts, "Ski day").
+/// Which valley station, and which journey there, against the web's cases (apps/web/tests/test_extensions.mts, "Ski day").
 final class OutdoorsSkiDayTests: XCTestCase {
     private static let verbier = "4-vallees-verbier-la-tzoumaz-nendaz-veysonnaz-thyon"
 
     /// An area as the site has it.
     private func real(_ id: String) throws -> SportArea {
-        let repo = URL(filePath: #filePath).resolvingSymlinksInPath().deletingLastPathComponent().appending(path: "../..").standardized
-        return try SportParsing.area(Data(contentsOf: repo.appending(path: "ski/\(id).json")), id: id, sport: .ski)
+        let repo = URL(filePath: #filePath).resolvingSymlinksInPath().deletingLastPathComponent().appending(path: "../../..").standardized
+        return try SportParsing.area(Data(contentsOf: repo.appending(path: "data/ski/\(id).json")), id: id, sport: .ski)
     }
     private func names(_ id: String, max: Int = SkiDay.maxPlans) throws -> [String] { SkiDay.valleys(try real(id), max: max) { _ in nil }.map { $0.name ?? "" } }
 

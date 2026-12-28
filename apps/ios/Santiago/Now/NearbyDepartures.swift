@@ -31,7 +31,7 @@ extension StopDirectory {
     func nearestStops(to c: CLLocationCoordinate2D, count: Int) async -> [NearbyStop] { await nearestStops(to: c, count: count, within: NearbyDepartures.nearM) }
 }
 
-/// The departures of the three stops nearest to you (src/app/home.ts): the next vehicle of each line and direction, four a stop, asked
+/// The departures of the three stops nearest to you (apps/web/src/app/home.ts): the next vehicle of each line and direction, four a stop, asked
 /// again every 30 s while on show, in Low Power Mode every minute. The page is drawn again only for an answer that says something else.
 @Observable
 final class NearbyDepartures {

@@ -3,7 +3,7 @@
 what runs on them cross a valley at their real height, without a connection too.
 
 From swisstopo's swissTLM3D (3D tiles): of each piece the middle line with its height, its width, its kind and the first half of its UUID (by which a landmark says
-that it stands for it, `replaces`). The tiles lack 3,000 bridges, and where the survey calls the road below an underpass it has none at all: both come from its own lines (`bridge_gaps.py`). How a bridge is built (`bridge:structure` of OpenStreetMap) comes from the web's `bridges/`, by the piece's number;
+that it stands for it, `replaces`). The tiles lack 3,000 bridges, and where the survey calls the road below an underpass it has none at all: both come from its own lines (`bridge_gaps.py`). How a bridge is built (`bridge:structure` of OpenStreetMap) comes from the web's `data/bridges/`, by the piece's number;
 where that says nothing, a bridge that is of stone for Wikidata is one of arches.
 Pieces that run side by side at one height (two tracks, a road and its pavements) lie on one body: its middle line, and how far it reaches to either side.
 
@@ -11,12 +11,12 @@ What holds them, piers above all, is the cadastral survey's where that is open, 
 
 The file: `bridge_file.py`; `BridgeFile` in the app reads it. Checked by `prove-bridges.py`.
 
-Usage: python ios/scripts/make-bridges.py --cache folder       (numpy, scipy, DracoPy; the first time 160 MB of tiles and, of 800 MB of lines, another 150 MB are put into the folder)
+Usage: python apps/ios/scripts/make-bridges.py --cache folder       (numpy, scipy, DracoPy; the first time 160 MB of tiles and, of 800 MB of lines, another 150 MB are put into the folder)
 """
 import argparse, collections, functools, glob, inspect, json, math, pathlib, struct, sys, time, urllib.parse, zlib
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 
-ROOT = pathlib.Path(__file__).resolve().parents[2]
+ROOT = pathlib.Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "tools"))
 import numpy as np
 import tool_lib
@@ -26,7 +26,7 @@ from bridge_file import deltas, varints
 from swiss_land import crossed, degrees, heading, land, metres, strip, surface, things
 from build_bridges import BASE, KEEP, TileFetch, deck_line, features, kind, local_proj, match_structure, nearest_on, simplify, structure, tile_leaves, top_surface, trim, width
 
-OUT = ROOT / "ios/Santiago/Resources/Data/Map/bridges.bin"
+OUT = ROOT / "apps/ios/Santiago/Resources/Data/Map/bridges.bin"
 BOX = (5.9, 45.8, 10.5, 47.9)
 # (a dam is no bridge: a railway between two of them that the land's model has too low, `bridge_gaps.BETWEEN`; nor is a ramp, the way behind an abutment, `bridge_ends.py`)
 STRUCTURES = [None, "beam", "arch", "truss", "suspension", "cable-stayed", "dam", "ramp"]
@@ -51,13 +51,13 @@ IN_A_MODEL = dict.fromkeys((0xC1A208F5, 0x2A2E1D0B, 0x15E98ED1, 0x6445EA93, 0xD3
 # The bridges a landmark's model stands for keep the very line that model was laid on (`landmarks/kit/bridge.py` read it from the app's file of 25 December 2026), else its trains would run some decimetres over or beside its deck.
 # (So do six measured for a model in the laser scan's points: the gangway of the old bridge at Reichenau, the hanging bridges at Randa and at the Trift glacier, and the Polybahn, three pieces.)
 # (Not the walks of Grandfey and of the SBB's viaduct over the Sitter: the models have them as high as the laser scan.) Whoever makes a model anew on the lines of today takes its pieces out of the table.
-MODELLED = {int(i, 16): np.array(l) for i, l in json.loads((ROOT / "ios/scripts/bridge-marks.json").read_text()).items()}
+MODELLED = {int(i, 16): np.array(l) for i, l in json.loads((ROOT / "apps/ios/scripts/bridge-marks.json").read_text()).items()}
 # What became of each hanging end the land comes up to: piece, end, its place in the survey (LV95), metres it is led on (0: left), and its kind or the word why not. `prove-bridges.py` reads it.
-ENDS, KIND_NAMES = ROOT / "ios/scripts/bridge-ends.json", ["rail", "narrow", "motorway", "road", "lane", "path", "stairs", "tram"]
+ENDS, KIND_NAMES = ROOT / "apps/ios/scripts/bridge-ends.json", ["rail", "narrow", "motorway", "road", "lane", "path", "stairs", "tram"]
 # The ways that hang over the land without a deck, and the word why: what they are, id, place (LV95), metres long and high at the most. `prove-bridges.py --gaps` reads it.
-GAPS = ROOT / "ios/scripts/bridge-gaps.json"
+GAPS = ROOT / "apps/ios/scripts/bridge-gaps.json"
 # What is published of how some three hundred of them are built (`make-known-bridges.py`).
-KNOWN = ROOT / "ios/scripts/bridges-known.json"
+KNOWN = ROOT / "apps/ios/scripts/bridges-known.json"
 GAP, GAP_ON_DAM, STEP, HIGH, TURN = 3.0, 6.0, 4.0, 2.0, math.cos(math.radians(30))
 # One that lies on a body stays on it over a slot of up to so many metres, and leaves it when it is further away for longer than so many.
 LEAVES, AWAY = 5.0, 12
@@ -253,7 +253,7 @@ def with_lines(found, rail, road):
 
 
 def of_osm(all_, known, cache):
-    """`known`, and how those are built the web's `bridges/` do not have, as OpenStreetMap says (`bridge:structure`)."""
+    """`known`, and how those are built the web's `data/bridges/` do not have, as OpenStreetMap says (`bridge:structure`)."""
     ways = []
     for e in bridge_sources.kept(pathlib.Path(cache) / "osm.pickle", OSM, lambda: bridge_sources.ask(bridge_sources.OVERPASS, urllib.parse.urlencode({"data": OSM}).encode())["elements"]):
         if (s := structure(e["tags"].get("bridge:structure"))) and len(e.get("geometry", [])) > 1:
@@ -277,7 +277,7 @@ NEW = 100_000_000
 
 def structures():
     out = {}
-    for f in glob.glob(str(ROOT / "bridges/*-*-*.json")):
+    for f in glob.glob(str(ROOT / "data/bridges/*-*-*.json")):
         for b in json.loads(pathlib.Path(f).read_bytes())["bridges"]:
             if "s" in b:
                 out[b["i"]] = STRUCTURES.index(b["s"])

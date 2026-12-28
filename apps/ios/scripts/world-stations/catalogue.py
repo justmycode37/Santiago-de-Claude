@@ -6,7 +6,7 @@ from pyproj import Transformer
 from shapely import STRtree
 from sources import SRC
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = Path(__file__).resolve().parents[4]
 to_lv95 = Transformer.from_crs(4326, 2056, always_xy=True).transform
 to_lonlat = Transformer.from_crs(2056, 4326, always_xy=True).transform
 
@@ -19,7 +19,7 @@ def kept(make):
     """The result is written down beside the sources until this file or they change."""
     @functools.lru_cache(1)
     def out():
-        f = SRC / f'{make.__name__}.pickle'; new = max(p.stat().st_mtime for p in (Path(__file__), ROOT / 'platforms.js', SRC / 'tlm/TLM_EISENBAHN.dbf'))
+        f = SRC / f'{make.__name__}.pickle'; new = max(p.stat().st_mtime for p in (Path(__file__), ROOT / 'data/stops/platforms.js', SRC / 'tlm/TLM_EISENBAHN.dbf'))
         if f.exists() and f.stat().st_mtime > new: return pickle.loads(f.read_bytes())
         v = make(); t = f.with_suffix(f'.{os.getpid()}'); t.write_bytes(pickle.dumps(v)); t.rename(f)
         return v
@@ -54,7 +54,7 @@ def trams():
 
 def stops():
     """{number: (name, kind, places)}: railway stops of the app's own list, funiculars and metros of ATLAS."""
-    t = (ROOT / 'platforms.js').read_text(); every = json.JSONDecoder().raw_decode(t[t.index('{'):])[0]['stops']; out = {}
+    t = (ROOT / 'data/stops/platforms.js').read_text(); every = json.JSONDecoder().raw_decode(t[t.index('{'):])[0]['stops']; out = {}
     for u, v in every.items():
         if v[1] == 't': out[u] = (v[0], 'rail', [(*to_lv95(e[0] / 1e5, e[1] / 1e5), e[2] if len(e) > 2 and e[2] else '') for e in v[2]])
     for r in csv.DictReader(open(SRC / 'sbb/haltestelle-haltekante.csv', encoding='utf-8-sig'), delimiter=';'):

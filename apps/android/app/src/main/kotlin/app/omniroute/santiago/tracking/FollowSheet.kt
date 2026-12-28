@@ -130,7 +130,7 @@ internal fun FollowState.hasFreshTimes(): Boolean = liveAtMs != null && !offline
 
 /**
  * The bottom sheet of a journey being followed, aligned with Santiago mobile web (`.kj` sheet tokens,
- * `src/app/live-line.ts` live header cues, `.ride-note` vehicle switch offer, `.tl` Swiss timeline, and
+ * `apps/web/src/app/live-line.ts` live header cues, `.ride-note` vehicle switch offer, `.tl` Swiss timeline, and
  * `.actionbar` controls). The top `JourneyProgressPill` already carries overall trip progress and times,
  * so this sheet avoids duplicate progress bars and duplicate instruction cards while keeping the live
  * next action legible across all three detents (`low`, `mid`, `full`), tall font scales, Swiss locales,

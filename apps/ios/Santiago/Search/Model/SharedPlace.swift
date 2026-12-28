@@ -2,7 +2,7 @@ import Foundation
 
 /// A place that comes from another app: a link of Google Maps, Apple Maps, OpenStreetMap or OsmAnd, a `geo:` address,
 /// coordinates in a text, or an address written on one line or two. The port of `sharedPlace()` in
-/// src/shared-journey.ts. Pure code: the app reads links with it, and a share extension can.
+/// apps/web/src/shared-journey.ts. Pure code: the app reads links with it, and a share extension can.
 nonisolated struct SharedPlace: Equatable, Sendable {
     /// Where it is, when the text or link says so.
     var at: LatLon?
@@ -131,7 +131,7 @@ private nonisolated struct LineAddress {
     }
 }
 
-/// The patterns, as in src/shared-journey.ts.
+/// The patterns, as in apps/web/src/shared-journey.ts.
 private nonisolated enum P {
     static let num = #"(-?[0-9]{1,3}(?:\.[0-9]+)?)"#, dec = #"(-?[0-9]{1,3}\.[0-9]+)"#
     /// A coordinate ends here: "12.50,13.20+CHF" is a price.

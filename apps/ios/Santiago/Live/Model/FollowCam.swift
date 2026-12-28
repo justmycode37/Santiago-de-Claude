@@ -1,12 +1,12 @@
 import CoreLocation
 import Foundation
 
-// Which way you face, and the map following you (src/app/heading.ts, src/app/follow-cam.ts, docs/journeys.md "Which way you face, and
+// Which way you face, and the map following you (apps/web/src/app/heading.ts, apps/web/src/app/follow-cam.ts, docs/journeys.md "Which way you face, and
 // the map following you"). After Start, the camera keeps your blue dot in the free part of the map, looking ahead, tilted, and turned so
 // that up on the screen is the way you face: on foot the compass (drawn towards the direction you walk), on a ride the way the track or
 // road goes where you are, else the direction GPS says you go. It moves only when that changes enough to see.
 
-/// The direction you go from the GPS fixes (src/app/heading.ts `noteFix`): measured over up to 30 s between fixes as accurate as 30 m,
+/// The direction you go from the GPS fixes (apps/web/src/app/heading.ts `noteFix`): measured over up to 30 s between fixes as accurate as 30 m,
 /// at least 8 m apart; the phone's course from 1 m/s. It stays until a newer one, or until a fix says you stand (under 0.5 m/s).
 nonisolated struct CourseTracker: Sendable {
     static let need = CourseNeed(withinMs: 30_000, maxAcc: 30, minM: 8, courseMinV: 1)

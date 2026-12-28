@@ -2,7 +2,7 @@ package app.omniroute.santiago.sports
 
 /**
  * The journey list's Ski down / Ride down and Ski there / Ride there rows, the part that reads journeys (journey-rows.ts and
- * the downRow() / thereRow() of src/extensions/ski/index.ts and mtb/index.ts): which sport may offer one, which journey of a
+ * the downRow() / thereRow() of apps/web/src/extensions/ski/index.ts and mtb/index.ts): which sport may offer one, which journey of a
  * list it names, and whether it wins. Journeys come in as [Conn] (SportsConnections.kt reads Kante's), so this stays plain
  * Kotlin and is tested on the JVM.
  */

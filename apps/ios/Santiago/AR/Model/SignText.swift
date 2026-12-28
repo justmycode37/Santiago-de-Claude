@@ -25,7 +25,7 @@ nonisolated struct SignWord: Hashable, Sendable {
     var confidence: Double
 }
 
-/// What was read on a picture as words with their places (src/stopvision.ts `layoutOf`).
+/// What was read on a picture as words with their places (apps/web/src/stopvision.ts `layoutOf`).
 nonisolated struct SignLayout: Sendable {
     var words: [SignWord]
     var lines: [[SignWord]]
@@ -66,8 +66,8 @@ nonisolated struct SignLayout: Sendable {
     }
 }
 
-/// Reading a stop sign: where a stop's name is written among the words read, the sign plate around it (src/stopvision.ts), and the
-/// platform or bay it names (src/signloc.ts `parse`).
+/// Reading a stop sign: where a stop's name is written among the words read, the sign plate around it (apps/web/src/stopvision.ts), and the
+/// platform or bay it names (apps/web/src/signloc.ts `parse`).
 nonisolated enum SignText {
     /// Lower case, no accents, only letters and digits: "Zürich, Schützengasse" → "zurich schutzengasse".
     static func norm(_ s: String?) -> String { fold(s) { ($0 >= "a" && $0 <= "z") || ($0 >= "0" && $0 <= "9") } }
@@ -168,7 +168,7 @@ nonisolated enum SignText {
         return PixelBox(x0: box.x0 - h * 0.35, y0: box.y0 - h * 0.3, x1: box.x1 + h * 0.35, y1: box.y1 + h * 0.3)
     }
 
-    // MARK: Platforms and bays (src/signloc.ts)
+    // MARK: Platforms and bays (apps/web/src/signloc.ts)
 
     struct Parse: Equatable, Sendable {
         var text: String

@@ -2,7 +2,7 @@
 import XCTest
 @testable import Santiago
 
-/// The ski router, against the web's cases (tools/test_extensions.mts).
+/// The ski router, against the web's cases (apps/web/tests/test_extensions.mts).
 final class OutdoorsSkiRouterTests: XCTestCase {
     let V = Out.p(8, 46), S = Out.p(8, 46.018), H = Out.p(8.012, 46.009), M = Out.p(8, 46.009), top = Out.p(8, 46.0178)
     static func east(_ t: Double) -> SportPoint { Out.p(8.012, 46.018 - t * 0.018) }

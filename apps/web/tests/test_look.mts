@@ -1,6 +1,6 @@
 // Which look the page has, and the new one's frame: it is on for everyone, and with ?look=old nothing of it is there;
 // pages, sizes, the room for the map, and the colours in one place.
-//   node tools/test_look.mts
+//   node apps/web/tests/test_look.mts
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
@@ -58,10 +58,10 @@ test('src/inline/look.ts: with ?look=old the page is the one before: no attribut
   eq(storage.getItem('look'), '13');
   deepEq(open('', storage), there);
   eq(open('?look=old', null).look, undefined, 'storage blocked: for this visit');
-  deepEq(open('', memStorage(), 'light', { lookLost: '' }), none, 'a copy without the look\'s files (src/sw/sw.ts)');
+  deepEq(open('', memStorage(), 'light', { lookLost: '' }), none, 'a copy without the look\'s files (apps/web/src/sw/sw.ts)');
 });
 test("the browser's bars have the page's own colour from the first moment, light and dark", () => {
-  const css = read('shell.css'), pages = [...css.matchAll(/--l-page: (#\w+);/g)].map((m) => m[1]);
+  const css = read('apps/web/styles/shell.css'), pages = [...css.matchAll(/--l-page: (#\w+);/g)].map((m) => m[1]);
   deepEq([open('', null).bar[0], open('', null, 'dark').bar[0]], pages);
 });
 test('the live vehicles: on for who is new, as they were for who has settings, and back with the old look', () => {
@@ -83,10 +83,10 @@ test('its styles are written into the page where they belong, before anything is
   };
   deepEq([written('13', 'lookShell'), written('13', 'lookPages')], FILES.slice(0, 2).map((f) => [`<link rel="stylesheet" href="${f}">`]));
   deepEq([written(undefined, 'lookShell'), written(undefined, 'lookPages')], [[], []]);
-  const html = read('index.html'), at = (s: string) => { const i = html.indexOf(s); assert(i > 0, s); return i; };
+  const html = read('apps/web/index.html'), at = (s: string) => { const i = html.indexOf(s); assert(i > 0, s); return i; };
   assert(at('src/inline/look.ts') < at('rel="stylesheet"') && at('src/inline/look.ts') < at('rel="modulepreload"'), 'the look before the first stylesheet, which its script would wait for');
   assert(at('look-css.ts id="lookShell"') < at('<style>') && at('href="travel.css"') < at('look-css.ts id="lookPages"') && at('look-css.ts id="lookPages"') < at('<body>'), 'the frame before the page\'s own rules, the pages after them');
-  const late = fs.readdirSync(path.join(ROOT, 'src/shell')).map((f) => `src/shell/${f}`).concat('src/explore/index.ts').filter((f) => /rel: 'stylesheet'/.test(read(f)));
+  const late = fs.readdirSync(path.join(ROOT, 'apps/web/src/shell')).map((f) => `apps/web/src/shell/${f}`).concat('apps/web/src/explore/index.ts').filter((f) => /rel: 'stylesheet'/.test(read(f)));
   deepEq(late, [], 'no part brings its styles after its content');
 });
 await testAsync('the release names them by content, and lists for the service worker what a start without a connection needs', async () => {
@@ -116,12 +116,12 @@ await testAsync('without its styles the page is the old one for the visit, not h
   for (const half of [chrome, safari]) deepEq([await asks(half), half.dataset.look], [[false, true], undefined]);
 });
 test('the page itself names nothing of the new look but the switch, and main.ts starts the frame only with it', () => {
-  const html = read('index.html');
+  const html = read('apps/web/index.html');
   assert(!/data-look|shell\.css|look-shell/.test(html), 'index.html');
-  assert(/look13 \? undefined : home\.start\(\)/.test(read('src/main.ts')) && /look13 \? startFrame\(\) : null/.test(read('src/main.ts')), 'main.ts');
+  assert(/look13 \? undefined : home\.start\(\)/.test(read('apps/web/src/main.ts')) && /look13 \? startFrame\(\) : null/.test(read('apps/web/src/main.ts')), 'main.ts');
 });
 test('shell.css: each rule needs the switch, and the colours are in the first blocks only', () => {
-  const css = read('shell.css').replace(/\/\*[\s\S]*?\*\//g, ''), selectors = [...css.matchAll(/(?:^|[{}])\s*([^{}@]+)\{/g)].map((m) => m[1].trim());
+  const css = read('apps/web/styles/shell.css').replace(/\/\*[\s\S]*?\*\//g, ''), selectors = [...css.matchAll(/(?:^|[{}])\s*([^{}@]+)\{/g)].map((m) => m[1].trim());
   assert(selectors.length > 100, 'read');
   for (const s of selectors) {
     // (commas inside :is() do not part selectors)
@@ -155,7 +155,7 @@ test('it does not where something else comes: the old look, the desktop, a link,
 });
 test('nothing in it can be tapped or read out, and the frame takes it away', () => {
   assert(stillHtml().startsWith('<div class="look-shell look-still" aria-hidden="true" inert>') && !/<button|<a |id=/.test(stillHtml()), 'inert');
-  assert(read('src/shell/frame.ts').includes("querySelector('.look-still')?.remove()"), 'frame.ts');
+  assert(read('apps/web/src/shell/frame.ts').includes("querySelector('.look-still')?.remove()"), 'frame.ts');
 });
 
 group('The frame');
@@ -171,7 +171,7 @@ test('sizes, pages and the room they leave of the map', () => {
   deepEq(spaceOf('folded', 'map'), { sheet: 508, side: 48, foot: 0 });
   deepEq(spaceOf('narrow', 'map'), { sheet: 508, side: 124, foot: 0 });
   deepEq([1000, 1083, 1084, 1440].map(foldsAtFirst), [true, true, false, false]);
-  const css = read('shell.css');
+  const css = read('apps/web/styles/shell.css');
   for (const side of ['open', 'folded', 'narrow'] as const) assert(css.includes(`[data-look][data-sidebar="${side}"] { --content-left: ${contentLeft(side)}px; }`), side);
   deepEq(spaceOf(null, 'map'), { sheet: 444, side: 48, foot: 160 });
 });

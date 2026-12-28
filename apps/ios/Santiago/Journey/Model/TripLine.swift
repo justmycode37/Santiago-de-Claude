@@ -1,7 +1,7 @@
 import CoreGraphics
 import Foundation
 
-/// A trip as one slim line, for the bar at the top while it is under way (`barLayout` of src/app/pill.ts): its rides and what lies
+/// A trip as one slim line, for the bar at the top while it is under way (`barLayout` of apps/web/src/app/pill.ts): its rides and what lies
 /// between them, each as long as it takes, but never too short to be seen.
 nonisolated struct TripLine: Equatable, Sendable {
     struct Part: Equatable, Sendable {

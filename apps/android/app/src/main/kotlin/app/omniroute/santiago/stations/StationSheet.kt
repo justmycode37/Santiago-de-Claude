@@ -288,7 +288,7 @@ internal fun StationIconPillButton(
 }
 
 /**
- * Floating top header mirroring `.stv-top` in `src/station-view.ts` and `station-view.css`:
+ * Floating top header mirroring `.stv-top` in `apps/web/src/station-view.ts` and `station-view.css`:
  * - 44dp close circle on the left;
  * - floating station card with title, single authoritative route summary (`190 m · 2 min · 1 changement d'étage`),
  *   and compact indoor position indicator (`.stv-you`);

@@ -72,7 +72,7 @@ internal class VehicleHull(val detail: Int, val rear: Boolean, val front: Boolea
     }
 }
 
-/** Move a colour towards black (factor <= 1) or white (factor > 1), matching src/app/live-vehicles.ts shade(). */
+/** Move a colour towards black (factor <= 1) or white (factor > 1), matching apps/web/src/app/live-vehicles.ts shade(). */
 internal fun shadeVehicle(rgb: Int, factor: Float): Int {
     fun channel(shift: Int): Int {
         val c = (rgb ushr shift) and 255

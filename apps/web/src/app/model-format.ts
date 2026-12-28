@@ -113,7 +113,7 @@ export async function vehicleShape(file: VehicleFile, car: number, level: number
   return { corners: new Uint8Array(words.buffer), numbers };
 }
 
-/** In the file each place and each look (material, tone, normal) is there once, in the order in which the corners use them (ios/docs/landmarks.md, "The file"). */
+/** In the file each place and each look (material, tone, normal) is there once, in the order in which the corners use them (apps/ios/docs/landmarks.md, "The file"). */
 export async function landmarkShape(file: LandmarkFile, level: number): Promise<Shape> {
   const l = file.levels[level], n = l.corners, raw = await unpack(file.body, l, 5 * n + 6 * l.places + 3 * l.changes + 5 * l.looks + 3 * l.numbers);
   let at = 0;

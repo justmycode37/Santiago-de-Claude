@@ -1,7 +1,7 @@
 import CoreLocation
 import Foundation
 
-/// Which vehicles run on which line, and what they are made of: the operators' own trains, trams and buses (`ios/scripts/vehicles/fleet`, docs/vehicles.md).
+/// Which vehicles run on which line, and what they are made of: the operators' own trains, trams and buses (`apps/ios/scripts/vehicles/fleet`, docs/vehicles.md).
 /// What is not known gets a neutral vehicle of its kind, never another operator's.
 nonisolated struct VehicleRoster: Sendable {
     /// One car as it is modelled; its place in `cars` is the number the world knows it by.

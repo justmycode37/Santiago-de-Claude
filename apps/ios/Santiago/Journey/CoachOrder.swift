@@ -1,8 +1,8 @@
 import Foundation
 import Observation
 
-// The coaches of a train where it is boarded and how full it will be (src/train-formation.ts, `boardingStrip` of
-// src/app/sheet-content.ts): the engine's formation, else transport.opendata.ch's of the trip.
+// The coaches of a train where it is boarded and how full it will be (apps/web/src/train-formation.ts, `boardingStrip` of
+// apps/web/src/app/sheet-content.ts): the engine's formation, else transport.opendata.ch's of the trip.
 
 /// Which train, and where it is boarded and left.
 nonisolated struct CoachQuery: Hashable, Sendable {

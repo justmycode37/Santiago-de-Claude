@@ -17,12 +17,12 @@ From the repository root, with `ANDROID_HOME` pointing to that SDK, run
 
 ```sh
 npm ci
-npm ci --prefix android-web
-cd android-web
+npm ci --prefix apps/android-web
+cd apps/android-web
 ./gradlew :app:testDebugUnitTest :app:assembleRelease
 ```
 
-Gradle rebuilds the site in `dist/` without local configuration and copies the app
+Gradle rebuilds the site in `apps/web/dist/` without local configuration and copies the app
 assets into the APK. The Robolectric tests cover startup, bridge registration and
 journey links. For phone testing, check location permissions, Back, tilted map
 rendering, camera capture and reminders on the device.
@@ -34,7 +34,7 @@ Keep signing credentials outside the repository.
 
 ## Web updates
 
-The main branch's Pages job runs `node android-web/assets.mjs --publish` on the
+The main branch's Pages job runs `node apps/android-web/assets.mjs --publish` on the
 finished site. It creates deterministic ZIPs under `android-v1/`, signs the list
 of SHA-256 digests and publication time, and publishes it as `latest.json`.
 The repository's Actions secret `SANTIAGO_OTA_KEY` holds a dedicated P-256 PEM

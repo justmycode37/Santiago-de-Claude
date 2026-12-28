@@ -31,7 +31,7 @@ import com.getcapacitor.annotation.CapacitorPlugin;
  *  - shortcuts(): the last places or trips you went to, on the app's icon (a long press) beside Home, Work and Departures
  *    (res/xml/shortcuts.xml), from the page's search history (src/app/recent-shortcuts.ts)
  *  - openSettings(): Android's page for this app, where its permissions are (a toast's "Settings" when location or
- *    notifications are off for it: src/toast.ts)
+ *    notifications are off for it: apps/web/src/toast.ts)
  *  - pinBoard(), boardSeen(): the departures widget (BoardWidget.java) of a stop's card (src/app/board-widget.ts)
  */
 @CapacitorPlugin(name = "AppBridge")

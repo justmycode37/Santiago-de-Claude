@@ -2,7 +2,7 @@ import CoreLocation
 import Foundation
 import Observation
 
-// "Adjust to how I walk" (src/walk-pace.ts): with it on, the app measures how fast you walk from the location fixes it gets
+// "Adjust to how I walk" (apps/web/src/walk-pace.ts): with it on, the app measures how fast you walk from the location fixes it gets
 // anyway while it is open. At the next start it moves the walking speed to the stop of the slider (Slow … Fast) that fits
 // your usual pace and says so in a notice. Privacy: all that is kept is each stretch's day, length and duration, on this
 // device. No positions are kept and nothing is sent anywhere. Turning the setting off deletes it.
@@ -228,7 +228,7 @@ final class WalkPace {
     }
 
     /// The settings went from `old` to `new`, wherever that was done: switched off, or a speed set by hand, deletes what was
-    /// measured (src/walk-pace.ts). The speed the check or the testing tools set is theirs.
+    /// measured (apps/web/src/walk-pace.ts). The speed the check or the testing tools set is theirs.
     func settingsChanged(from old: Settings, to new: Settings) {
         guard (old.autoSpeed && !new.autoSpeed) || old.walkKmh != new.walkKmh else { return }
         if new.walkKmh == ownSpeed, new.autoSpeed { ownSpeed = nil; return }

@@ -1,5 +1,5 @@
 // The new look's frame does not load (a poor connection, an update): the page says so until it does.
-//   node --experimental-test-module-mocks tools/test_look_start.mts
+//   node --experimental-test-module-mocks apps/web/tests/test_look_start.mts
 import { mock } from 'node:test';
 import { LoadError } from '../src/lazy.ts';
 import { deepEq, eq, finish, group, test } from './test-util.mts';

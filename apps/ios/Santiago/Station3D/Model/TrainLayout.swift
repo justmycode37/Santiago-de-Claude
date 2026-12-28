@@ -1,6 +1,6 @@
 import Foundation
 
-/// Where a train stands at a platform of a station model (src/train-layout.ts): each coach on the track as a stretch
+/// Where a train stands at a platform of a station model (apps/web/src/train-layout.ts): each coach on the track as a stretch
 /// along the platform, from the sectors the formation gives each coach and the platform's sectors in the model. The
 /// formation says which sectors a coach is in, not where in them, so the coaches are laid end to end at their real
 /// lengths and the whole train is slid along to where it fits the sectors best. Without coaches, the stretch of the

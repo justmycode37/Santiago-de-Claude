@@ -2,7 +2,7 @@
 
 Runs 9 scenarios (or a named subset) under the shared heavy.py lock (held per scenario,
 not for the whole suite), analyzes traces offline, prints one summary table, and writes JSON
-under android/build/perf-opt/results/<label>/.
+under apps/android/build/perf-opt/results/<label>/.
 
 Also supports A/B mode (--ab-apk-a / --ab-apk-b) that alternates APKs (A, B, A, B) on the
 same emulator for named scenarios so time-of-day live-vehicle drift is balanced.

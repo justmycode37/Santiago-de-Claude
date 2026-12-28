@@ -1,5 +1,5 @@
-// How calmly the map goes with a vehicle, from the file the scene "vehicle-trace" writes (ios/Santiago/Live/VehicleTrace.swift):
-//   node ios/scripts/vehicle-trace.mjs file.csv
+// How calmly the map goes with a vehicle, from the file the scene "vehicle-trace" writes (apps/ios/Santiago/Live/VehicleTrace.swift):
+//   node apps/ios/scripts/vehicle-trace.mjs file.csv
 // For each part of the scene, in points: how far the train is drawn from where it was a frame before (while it is followed it should stay), how much
 // that changes from one frame to the next (a jolt), how far it wanders altogether, and the same of the ground.
 import fs from 'node:fs';

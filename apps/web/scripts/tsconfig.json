@@ -1,5 +1,5 @@
 {
-  // The build scripts. Node runs them as they are (node scripts/build.mts), so only erasable syntax here too.
+  // The build scripts. Node runs them as they are (node apps/web/scripts/build.mts), so only erasable syntax here too.
   "compilerOptions": {
     "target": "es2023",
     "lib": ["es2023"],

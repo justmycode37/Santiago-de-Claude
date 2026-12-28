@@ -17,8 +17,8 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 
 // Exact 24×24 stroke glyphs and line-contrast helpers mirrored from
-// src/app/platforms.ts (GO_SVG, pf-pl-ic), src/app/board-widget.ts (ICON),
-// src/app/sheet.ts (KICON), and src/line-colors.ts (edge / dedge / line / dline).
+// apps/web/src/app/platforms.ts (GO_SVG, pf-pl-ic), src/app/board-widget.ts (ICON),
+// apps/web/src/app/sheet.ts (KICON), and apps/web/src/line-colors.ts (edge / dedge / line / dline).
 
 private const val EDGE_LIGHT_BG = 0xFFFFFF
 private const val EDGE_DARK_BG = 0x16191E
@@ -53,7 +53,7 @@ private fun mixHexRgb(a: Int, b: Int, fraction: Double): Color {
 }
 
 /**
- * Matches `edge` / `dedge` in `src/line-colors.ts`: returns an inset 1dp outline color
+ * Matches `edge` / `dedge` in `apps/web/src/line-colors.ts`: returns an inset 1dp outline color
  * only when a badge's background would otherwise blend into the sheet surface
  * (e.g. Zürich's white bus badges on light, or near-black badges on dark).
  */
@@ -69,7 +69,7 @@ internal fun boardBadgeEdgeColor(colors: LineColors, isDark: Boolean): Color? {
 }
 
 /**
- * Matches `--Lbar` (`--ll` / `--ldl`) in `index.html` and `src/line-colors.ts`:
+ * Matches `--Lbar` (`--ll` / `--ldl`) in `index.html` and `apps/web/src/line-colors.ts`:
  * contrast-adjusted stroke color for drawing a line's rail on light or dark sheets.
  */
 internal fun boardLineStrokeColor(line: Line?, headsign: String, isDark: Boolean): Color {
@@ -78,7 +78,7 @@ internal fun boardLineStrokeColor(line: Line?, headsign: String, isDark: Boolean
 }
 
 /**
- * Matches `chainIcon()` in `src/app/sheet.ts`: named rail categories (`IC 8`, `S3`, `IR 15`)
+ * Matches `chainIcon()` in `apps/web/src/app/sheet.ts`: named rail categories (`IC 8`, `S3`, `IR 15`)
  * identify themselves as trains; bare numbers (`9`, `12`, `31`) keep their mode icon when requested.
  */
 internal fun showBoardModeIcon(line: Line?, label: String): Boolean {
@@ -152,7 +152,7 @@ internal object BoardIcons {
         close()
     }
 
-    /** Matches `GO_SVG` in `src/app/platforms.ts` (the turn-right directions arrow). */
+    /** Matches `GO_SVG` in `apps/web/src/app/platforms.ts` (the turn-right directions arrow). */
     val Directions: ImageVector by lazy {
         strokeIcon("board_directions", autoMirror = true) {
             strokePath(width = 2.3f) {
@@ -180,7 +180,7 @@ internal object BoardIcons {
         }
     }
 
-    /** Matches `KICON.cube` in `src/app/sheet.ts` (3D station / platform view). */
+    /** Matches `KICON.cube` in `apps/web/src/app/sheet.ts` (3D station / platform view). */
     val Cube: ImageVector by lazy {
         strokeIcon("board_cube") {
             strokePath(width = 2f) {
@@ -213,7 +213,7 @@ internal object BoardIcons {
         }
     }
 
-    /** Matches `KICON.refresh` in `src/app/sheet.ts`. */
+    /** Matches `KICON.refresh` in `apps/web/src/app/sheet.ts`. */
     val Refresh: ImageVector by lazy {
         strokeIcon("board_refresh") {
             strokePath(width = 2f) {
@@ -224,7 +224,7 @@ internal object BoardIcons {
         }
     }
 
-    /** Matches `KICON.close` in `src/app/sheet.ts`. */
+    /** Matches `KICON.close` in `apps/web/src/app/sheet.ts`. */
     val Close: ImageVector by lazy {
         strokeIcon("board_close") {
             strokePath(width = 2.1f) {
@@ -234,7 +234,7 @@ internal object BoardIcons {
         }
     }
 
-    /** Matches `KICON.check` in `src/app/sheet.ts`. */
+    /** Matches `KICON.check` in `apps/web/src/app/sheet.ts`. */
     val Check: ImageVector by lazy {
         strokeIcon("board_check") {
             strokePath(width = 2.3f) {
@@ -243,7 +243,7 @@ internal object BoardIcons {
         }
     }
 
-    /** Matches `KICON.right` in `src/app/sheet.ts`. */
+    /** Matches `KICON.right` in `apps/web/src/app/sheet.ts`. */
     val Right: ImageVector by lazy {
         strokeIcon("board_right", autoMirror = true) {
             strokePath(width = 2.1f) {
@@ -252,7 +252,7 @@ internal object BoardIcons {
         }
     }
 
-    /** Matches `KICON.clock` in `src/app/sheet.ts`. */
+    /** Matches `KICON.clock` in `apps/web/src/app/sheet.ts`. */
     val Clock: ImageVector by lazy {
         strokeIcon("board_clock") {
             strokePath(width = 2f) {
@@ -262,7 +262,7 @@ internal object BoardIcons {
         }
     }
 
-    /** Matches `KICON.info` in `src/app/sheet.ts`. */
+    /** Matches `KICON.info` in `apps/web/src/app/sheet.ts`. */
     val Info: ImageVector by lazy {
         strokeIcon("board_info") {
             strokePath(width = 2f) {
@@ -295,7 +295,7 @@ internal object BoardIcons {
         }
     }
 
-    /** Matches `KICON.rail` in `src/app/sheet.ts`. */
+    /** Matches `KICON.rail` in `apps/web/src/app/sheet.ts`. */
     val Rail: ImageVector by lazy {
         strokeIcon("board_rail") {
             strokePath(width = 2f) {
@@ -311,7 +311,7 @@ internal object BoardIcons {
         }
     }
 
-    /** Matches `KICON.tram` in `src/app/sheet.ts`. */
+    /** Matches `KICON.tram` in `apps/web/src/app/sheet.ts`. */
     val Tram: ImageVector by lazy {
         strokeIcon("board_tram") {
             strokePath(width = 2f) {
@@ -329,7 +329,7 @@ internal object BoardIcons {
         }
     }
 
-    /** Matches `KICON.bus` in `src/app/sheet.ts`. */
+    /** Matches `KICON.bus` in `apps/web/src/app/sheet.ts`. */
     val Bus: ImageVector by lazy {
         strokeIcon("board_bus") {
             strokePath(width = 2f) {
@@ -345,7 +345,7 @@ internal object BoardIcons {
         }
     }
 
-    /** Matches `KICON.boat` in `src/app/sheet.ts`. */
+    /** Matches `KICON.boat` in `apps/web/src/app/sheet.ts`. */
     val Boat: ImageVector by lazy {
         strokeIcon("board_boat") {
             strokePath(width = 2f) {
@@ -361,7 +361,7 @@ internal object BoardIcons {
         }
     }
 
-    /** Matches `KICON.cable` in `src/app/sheet.ts`. */
+    /** Matches `KICON.cable` in `apps/web/src/app/sheet.ts`. */
     val Cable: ImageVector by lazy {
         strokeIcon("board_cable") {
             strokePath(width = 2f) {

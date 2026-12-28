@@ -27,7 +27,7 @@ indoors and in a vehicle 0; `rain` counts roofs 0.1 and underground 0; `open-onl
 ## Running it
 
 ```bash
-cd kante/engine && cargo build --release -p kante-server -p kante-link --bin kante --bin shelter
+cd engine/rust && cargo build --release -p kante-server -p kante-link --bin kante --bin shelter
 target/release/kante build --data DATA && target/release/kante serve --data DATA --port 18093 --app none &
 target/release/shelter DATA > STUDY/shelter.csv
 cd ../tools/outside

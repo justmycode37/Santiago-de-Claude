@@ -1,6 +1,6 @@
 // The page Now of the new look (docs/look-13.md): which places get a card and in what order, what a card says, when it is asked again, pins, swipes and
 // the boards nearby. The cases are those of the iPhone app's NowModelTests, HereLookTests, NearbyBoardTests, MinuteTicksTests and LastWayTests.
-//   node tools/test_look_now.mts
+//   node apps/web/tests/test_look_now.mts
 import fs from 'node:fs';
 import path from 'node:path';
 import type { BoardDeparture } from '../src/engine-departures.ts';
@@ -318,7 +318,7 @@ await testAsync('when to leave, with what and from where; none that cannot be ma
 
 group('The page\'s own files');
 test('now.css: every rule only with the switch, and its colours are the frame\'s', () => {
-  const css = fs.readFileSync(path.join(ROOT, 'now.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const css = fs.readFileSync(path.join(ROOT, 'apps/web/styles/now.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
   const rules = [...css.matchAll(/([^{};]+)\{[^{}]*\}/g)].map((m) => m[1].trim()).filter((s) => !/^(from|to|@)/.test(s));
   assert(rules.length > 40, String(rules.length));
   for (const r of rules) for (const part of r.split(/,(?![^(]*\))/)) assert(part.trim().startsWith(':root[data-look]'), part);
@@ -329,7 +329,7 @@ test('its words are in all three languages', () => {
     'Show what leaves near you', 'Your location shows the stops around you and starts journeys there.', 'Choose where from', 'Search for a stop or a place instead.', 'Add Home and Work', 'Don’t show this again', 'No stops near you', 'No connection',
     'removed', 'is no longer pinned', 'Leave in {1} min', 'Time to leave', 'Last way home', 'From here', 'Departures as of {1}', 'No connection · departures as of {1}'];
   for (const l of ['de', 'fr', 'it']) {
-    const all = JSON.parse(fs.readFileSync(path.join(ROOT, `src/i18n/${l}.json`), 'utf8')) as Record<string, string>;
+    const all = JSON.parse(fs.readFileSync(path.join(ROOT, `shared/i18n/${l}.json`), 'utf8')) as Record<string, string>;
     deepEq(words.filter((w) => !all[w]), [], l);
   }
 });

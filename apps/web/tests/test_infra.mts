@@ -21,7 +21,7 @@ import { nearbyServices } from '../src/engine-departures.ts';
 import { rideStopLabel, stopZoom } from '../src/geo.ts';
 import { serve } from '../scripts/dev.mts';
 import { bundle, platformsBin } from '../scripts/build.mts';
-import { ROOT, SRC_URL, assert, deepEq, eq, finish, group, loadMod, test, testAsync, tick, withGlobals, withMocks } from './test-util.mts';
+import { ROOT, SRC_URL, WEB, assert, deepEq, eq, finish, group, loadMod, test, testAsync, tick, withGlobals, withMocks } from './test-util.mts';
 
 const throws = (fn: () => void) => {
   try {
@@ -227,7 +227,7 @@ await testAsync('announce: part-by-part translation, timeout fallback & missing 
 group('Binary & tile data formats');
 test('platforms.bin pack/unpack, PlatformIndex parity, determinism & gunzip', () => {
   const sandbox = { window: {} as { PLATFORM_DATA?: PlatformData } };
-  vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'platforms.js'), 'utf8'), sandbox);
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'data/stops/platforms.js'), 'utf8'), sandbox);
   const data = sandbox.window.PLATFORM_DATA!, packed = packPlatforms(data), pack = unpackPlatforms(packed)!, stops = Object.entries(data.stops);
   const edges = stops.reduce((n, [, [, , es]]) => n + es.length, 0), MODES: Record<string, string> = { t: 'train', m: 'tram', b: 'bus', s: 'boat', c: 'cable' };
   const edgesOf = (raw: PlatformData['stops'][string][2]) => Array.from(raw, ([x, y, ref = '', bearing = null, level = null, src]) =>
@@ -278,7 +278,7 @@ test('map-places columnar tiles roundtrip and repository tile integrity', () => 
   const file = tileFile('abc', rows), badRows = [[7.1234567, 46, 0, 0], [7.1, 46, 0, 0, {}], [7.1, 46, 0, 0, { a: undefined }], [7.1, 46, 0], [7.1, 46, 0, null]];
   const muts: ((f: MapPlaceTileFile) => void)[] = [(f) => f.y.pop(), (f) => f.n.pop(), (f) => f.c[1]--, (f) => f.c[1]++, (f) => f.c.pop(),
     (f) => (f.d.a![0][1] = 99), (f) => (f.d.a![0][1] = 0), (f) => f.d.a![1].pop()];
-  const dir = path.join(ROOT, 'map-places'), index = JSON.parse(fs.readFileSync(path.join(dir, 'index.json'), 'utf8')) as MapPlacesIndex;
+  const dir = path.join(ROOT, 'data/map-places'), index = JSON.parse(fs.readFileSync(path.join(dir, 'index.json'), 'utf8')) as MapPlacesIndex;
   deepEq([rowsOfTile(JSON.parse(JSON.stringify(file))), file.c.join(), file.d.a, rowsOfTile(tileFile('abc', []))],
     [rows, '3,3,0,1,7,1', [[0, 3], ['Bahnhofplatz 10, 3011 Bern', 'Weg 1']], []]);
   assert(badRows.every((r) => throws(() => tileFile('abc', [r as MapPlaceRow]))) && rowsOfTile({ v: 'abc', rows } as unknown as MapPlaceTileFile) === null
@@ -297,13 +297,13 @@ test('external host allowlist, i18n dictionaries & bar-targets', () => {
     + 'www.swisstopo.admin.ch mapterhorn.com commons.wikimedia.org creativecommons.org api.panoramax.xyz www.mapillary.com github.com www.sbb.ch www.stadt-zuerich.ch '
     + 'www.stadlerrail.com www.bvb.ch www.bernmobil.ch sbv-fsa.ch www.vd.ch www.tpg.ch www.t-l.ch www.speakout-zueri.ch www.sob.ch www.blt.ch gz-zh.ch aoz.ch maplibre.org'
   ).split(' '));
-  const srcDir = path.join(ROOT, 'src'), found = new Set<string>();
+  const srcDir = path.join(ROOT, 'apps/web/src'), found = new Set<string>();
   const srcFiles = fs.readdirSync(srcDir, { recursive: true, encoding: 'utf8' }).filter((f) => /\.(ts|mts)$/.test(f) && !/^gen[\\/]/.test(f));
-  const files = [...srcFiles.map((f) => path.join(srcDir, f)), ...fs.readdirSync(ROOT).filter((f) => f.endsWith('.html')).map((f) => path.join(ROOT, f))];
+  const files = [...srcFiles.map((f) => path.join(srcDir, f)), ...fs.readdirSync(WEB).filter((f) => f.endsWith('.html')).map((f) => path.join(WEB, f))];
   for (const f of files) for (const m of fs.readFileSync(f, 'utf8').matchAll(/https?:\/\/([a-z0-9.-]+\.[a-z]{2,})/gi)) found.add(m[1].toLowerCase());
   const unlisted = [...found].filter((h) => !ALLOWED.has(h)), stale = [...ALLOWED].filter((h) => !found.has(h));
   const LANGS = ['de', 'fr', 'it'] as const, holes = (s: string) => (s.match(/\{\d+\}/g) || []).sort().join();
-  const dicts = Object.fromEntries(LANGS.map((l) => [l, JSON.parse(fs.readFileSync(path.join(ROOT, 'src/i18n', `${l}.json`), 'utf8'))])) as Record<
+  const dicts = Object.fromEntries(LANGS.map((l) => [l, JSON.parse(fs.readFileSync(path.join(ROOT, 'shared/i18n', `${l}.json`), 'utf8'))])) as Record<
     typeof LANGS[number], Record<string, string>>;
   assert(!unlisted.length && !stale.length, `hosts mismatch: unlisted=${unlisted.join()} stale=${stale.join()}`);
   assert(LANGS.every((l) => Object.entries(dicts[l]).every(([en, t]) => typeof t === 'string' && t.trim() && holes(en) === holes(t))
@@ -397,7 +397,7 @@ test('osm_pbf.py Overpass batch, multi-extract, box_geom & api_map (when osmium+
   const python = process.env.PYTHON ?? (process.platform === 'win32' ? 'python' : 'python3');
   if (spawnSync(python, ['-c', 'import osmium, shapely'], { stdio: 'ignore' }).status !== 0) return;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'osm-pbf-test-')), pbf = path.join(dir, 't.osm.pbf'), pbf2 = path.join(dir, 'u.osm.pbf');
-  const tools = fileURLToPath(new URL('.', import.meta.url));
+  const tools = fileURLToPath(new URL('../../../tools/', import.meta.url));
   const pyOut = (args: string[], input?: string) =>
     JSON.parse(execFileSync(python, args, { input, stdio: [input ? 'pipe' : 'ignore', 'pipe', 'ignore'], maxBuffer: 1 << 26 }).toString());
   try {

@@ -1,5 +1,5 @@
 // Run A's (`main`'s) walk code on B's graph for `compare explain` stdin lines.
-// Copy into main as kante/engine/crates/walk/examples/probe.rs:
+// Copy into main as engine/rust/crates/walk/examples/probe.rs:
 //   cargo run --release -p kante-walk --example probe -- <B's walkgraph.bin> < explained.jsonl
 use kante_core::*;
 use kante_walk::*;

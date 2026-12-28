@@ -562,7 +562,7 @@ internal class FleetContinuity {
     }
 }
 
-/** Mutable per-vehicle glided motion state (`src/live.ts` `KanteShownVehicle`), updated in place. */
+/** Mutable per-vehicle glided motion state (`apps/web/src/live.ts` `KanteShownVehicle`), updated in place. */
 internal class ShownState(
     var rec: FleetHop,
     var f: Double = 0.0,
@@ -605,7 +605,7 @@ private fun wayKindMask(mode: Mode): Int = when (mode) {
 }
 
 /**
- * Frame-to-frame vehicle continuity and queue spacing (`src/live.ts` `showVehicle` and
+ * Frame-to-frame vehicle continuity and queue spacing (`apps/web/src/live.ts` `showVehicle` and
  * `src/live-layout.ts` `VehicleLayout`). Retained across [VehicleDrawing] swaps so vehicles
  * never snap on stream updates and never stack on top of one another at the same platform.
  *
@@ -798,7 +798,7 @@ internal class FleetLayout {
     }
 
     /**
-     * Advance one vehicle's glided position to `(tNow, nowMs)` (`src/live.ts` `showVehicle`).
+     * Advance one vehicle's glided position to `(tNow, nowMs)` (`apps/web/src/live.ts` `showVehicle`).
      * Never moves backwards along a trip's path and closes moderate answer gaps over ~3 seconds,
      * unless [reducedMotion] is enabled—in which case it snaps directly to the honest route-following
      * position without easing.

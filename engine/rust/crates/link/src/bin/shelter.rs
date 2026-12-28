@@ -1,4 +1,4 @@
-//! Boarding-point shelter classification and nearest indoor refuge CSV (`kante/tools/outside`).
+//! Boarding-point shelter classification and nearest indoor refuge CSV (`engine/tools/outside`).
 //! usage: shelter <data dir> > shelter.csv
 use anyhow::{Context, Result};
 use kante_core::geo::{planar, BBox, CellGrid, LatLon};

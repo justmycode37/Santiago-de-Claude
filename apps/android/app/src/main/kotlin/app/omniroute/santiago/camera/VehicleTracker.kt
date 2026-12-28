@@ -197,7 +197,7 @@ private fun splitDisplay(items: List<Reading>, detection: Detection, board: Depa
 }
 
 private fun jumps(before: ViewBox, after: ViewBox, elapsed: Long): Boolean {
-    // From the same labelled passes as AR_LIMITS in src/artrack.ts.
+    // From the same labelled passes as AR_LIMITS in apps/web/src/artrack.ts.
     val index = (elapsed / 200L).toInt().coerceIn(1, 5) - 1
     fun ratio(a: Float, b: Float) = max(a, b) / min(a, b)
     return ratio(before.width, after.width) > widthLimit[index] ||

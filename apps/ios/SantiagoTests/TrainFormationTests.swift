@@ -2,7 +2,7 @@
 import XCTest
 @testable import Santiago
 
-/// Formations, the choice of coaches and where the answers come from (tools/test_page_formation.mts of the web app).
+/// Formations, the choice of coaches and where the answers come from (apps/web/tests/test_page_formation.mts of the web app).
 final class TrainFormationTests: XCTestCase {
     private typealias F = TrainFormation
     private let bern = "8507000", olten = "8500218", zurich = "8503000", basel = "8500010", thun = "8507100", spiez = "8507483"

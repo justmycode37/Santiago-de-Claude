@@ -1,5 +1,5 @@
 // ---- Noticing a new version of the app: the page's script is named by its content (main-<hash>.js), so a server whose
-//      page names another script has a newer build. Pure, so that tools/test_app_update.mts can test it; the service
+//      page names another script has a newer build. Pure, so that tests/test_app_update.mts can test it; the service
 //      worker (src/sw/sw.ts) tells a tab started offline the same way. ----
 
 /** A page's build: the name of its script (main-<hash>.js), which differs from one build to the next ('' if none). */
@@ -19,7 +19,7 @@ export function updateCheckDue(hiddenAt: number | null, now: number, following: 
   return hiddenAt !== null && !following && now - hiddenAt >= CHECK_AFTER_HIDDEN_MS;
 }
 
-/** What watchForNewVersion() needs of the page (a fake in tools/test_app_update.mts). */
+/** What watchForNewVersion() needs of the page (a fake in tests/test_app_update.mts). */
 export interface UpdateWatchEnv {
   /** The running build (buildOf() of its script): '' without one (a dev server), then nothing is watched. */
   running: string;

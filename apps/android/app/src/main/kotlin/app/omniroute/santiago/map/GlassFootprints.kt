@@ -11,7 +11,7 @@ import kotlin.math.min
 /**
  * Atomic (version, footprints) snapshot handed from [CityLayer] to [CityBuildingsRenderer]
  * via [CityShared], matching web `glassFootprints()` (`src/app/station-ghost.ts`) and `placeBases()`
- * (`src/app/buildings.ts`).
+ * (`apps/web/src/app/buildings.ts`).
  */
 internal class GlassSnapshot(
     val version: Int,

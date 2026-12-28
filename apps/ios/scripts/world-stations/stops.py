@@ -202,7 +202,7 @@ def bake():
     for (a, b), s in sorted(cells.items()):
         m = ((a + .5) * CELL, (b + .5) * CELL); f = sst.Frame(*m); p = np.concatenate([r for q in s['platforms'] for r in q['rings']] + [q['mesh'][0] for q in s['bodies']] + [l['xyz'] for l in s['decks']] + [np.array([t[1:4] for t in s['things']]).reshape(-1, 3)])
         rows.append((len(rows), f.lon, f.lat, 0., float(np.hypot(*(p[:, :2] - m).T).max()) + 6, -4., 6., sst.pack(s, f, 0.)))
-    out = ROOT / 'ios/Santiago/Resources/Stations/stops.bin'
+    out = ROOT / 'apps/ios/Santiago/Resources/Stations/stops.bin'
     if out.exists() and len(rows) < .95 * (had := int.from_bytes(out.read_bytes()[8:12], 'little')): sys.exit(f'only {len(rows)} squares, the app has {had}: nothing written')
     sst.write(out, rows, [], int(time.strftime('%Y%m%d')))
     n = collections.Counter(t[0] for t in T); print(len(rows), 'squares,', out.stat().st_size, 'bytes;', len(P), 'platforms,', len(D), 'landing stages,', n[SHELTER] + len(B), 'shelters,', n[POLE], 'poles,', n[BENCH], 'benches,', n[MACHINE], 'machines;', round(time.time() - began), 's')

@@ -18,8 +18,8 @@ import java.io.File
 
 /**
  * The swissBUILDINGS3D decoder's bounds on hostile input (sizes, counts, offsets, node graphs) and its cooperative
- * cancellation, plus the real cells: tools/fixtures and, when present, the scratch cells in
- * android/build/buildings-extra/data (with draco3d's decoding of each, *.ref.json).
+ * cancellation, plus the real cells: shared/fixtures and, when present, the scratch cells in
+ * apps/android/build/buildings-extra/data (with draco3d's decoding of each, *.ref.json).
  */
 class BuildingDecodeLimitsTest {
     // ---------- inputs
@@ -33,10 +33,10 @@ class BuildingDecodeLimitsTest {
         return null
     }
 
-    private fun fixture(): ByteArray? = findUp("tools/fixtures/swissbuildings3d-sb3_0-11-1320-1630.b3dm")?.readBytes()
+    private fun fixture(): ByteArray? = findUp("shared/fixtures/swissbuildings3d-sb3_0-11-1320-1630.b3dm")?.readBytes()
 
     private fun scratchCells(): List<Pair<File, File>> {
-        val dir = findUp("android/build/buildings-extra/data", "build/buildings-extra/data", "data/sb3_0-11-1329-1610.ref.json")
+        val dir = findUp("apps/android/build/buildings-extra/data", "build/buildings-extra/data", "data/sb3_0-11-1329-1610.ref.json")
             ?.let { if (it.isFile) it.parentFile else it } ?: return emptyList()
         return dir.listFiles { f -> f.name.endsWith(".b3dm") }.orEmpty().sortedBy { it.name }
             .mapNotNull { b -> File(dir, b.name.removeSuffix(".b3dm") + ".ref.json").takeIf { it.isFile }?.let { b to it } }

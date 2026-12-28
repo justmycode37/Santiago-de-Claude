@@ -8,7 +8,7 @@ import kotlin.math.min
 import kotlin.math.sqrt
 
 /**
- * Your position from the GPS fixes, steadier where they are coarse: the port of src/gps-filter.ts. A fix as precise as
+ * Your position from the GPS fixes, steadier where they are coarse: the port of apps/web/src/gps-filter.ts. A fix as precise as
  * GOOD_M or better is taken as it is. A coarser one (a street canyon, inside a train or building, a network fix) is
  * blended with where you were: the coarser it is next to how sure that still is, the less it moves you. How sure where
  * you were is fades with the time since and with how fast you were going; how sure the result is never goes below FLOOR
@@ -131,7 +131,7 @@ internal class GpsFilter {
  * How fast you go (m/s), from fixes (oldest first, the newest last): the phone's own speed with the newest where it gives
  * one, else the straight line that fits the fixes best (its slope, less what their scatter alone could make of it:
  * standing is no speed); with fewer than 4 fixes over 3 s the way from the one before the newest (less both accuracies).
- * null: too few fixes to tell. Port of speedOf() in src/gps-filter.ts.
+ * null: too few fixes to tell. Port of speedOf() in apps/web/src/gps-filter.ts.
  */
 internal fun speedOf(r: List<Fix>): Double? {
     val n = r.size

@@ -1,4 +1,4 @@
-"""The file of all stations, `stations.bin`: written here, read by `World/Model/Stations/StationFile.swift`. The format is in `ios/docs/world-stations.md`."""
+"""The file of all stations, `stations.bin`: written here, read by `World/Model/Stations/StationFile.swift`. The format is in `apps/ios/docs/world-stations.md`."""
 import math, struct, zlib
 import numpy as np
 import mapbox_earcut

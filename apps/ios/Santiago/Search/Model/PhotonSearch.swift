@@ -2,7 +2,7 @@ import CoreLocation
 import Foundation
 
 /// Photon (photon.komoot.io, OpenStreetMap): the places the search falls back on while the engine has no search by kind
-/// (`PlaceSearch`), and how OpenStreetMap's kinds of place are called. The port of that part of src/places.ts.
+/// (`PlaceSearch`), and how OpenStreetMap's kinds of place are called. The port of that part of apps/web/src/places.ts.
 nonisolated enum PhotonSearch {
     // MARK: Response
 

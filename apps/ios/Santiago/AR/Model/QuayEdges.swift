@@ -1,6 +1,6 @@
 import Foundation
 
-/// Which of a stop's edges each of the engine's quays is (src/engine-departures.ts `edgesOfQuays`): by name, else by place.
+/// Which of a stop's edges each of the engine's quays is (apps/web/src/engine-departures.ts `edgesOfQuays`): by name, else by place.
 nonisolated enum QuayEdges {
     static func map(_ st: PlatformStop, _ quays: [Kante_V1_Quay]) -> [String: [Int]] {
         var out: [String: [Int]] = [:], named: [(key: String, quays: [Kante_V1_Quay])] = [], loose: [Kante_V1_Quay] = []

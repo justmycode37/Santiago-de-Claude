@@ -461,7 +461,7 @@ class GlassFootprintsTest {
     }
 
     @Test fun realBernAndZurichAssetsHideStationBuildingsAndKeepAdjacentCityBlocks() {
-        val dir = listOf("build/santiagoAssets/public", "android/app/build/santiagoAssets/public", "../../dist", "../dist", "dist")
+        val dir = listOf("build/santiagoAssets/public", "apps/android/app/build/santiagoAssets/public", "apps/web/dist")
             .mapNotNull(::repoFile)
             .firstOrNull { File(it, "stations3d/exterior/index.json").isFile }
         assumeTrue("Station assets not generated locally", dir != null)
@@ -495,7 +495,7 @@ class GlassFootprintsTest {
         assertFalse("Heiliggeistkirche / Spitalgasse", bernAt(135.0, -35.0))
 
         // Real Bern adjacent tile (Bubenbergplatz / Burgerspital / Schweizerhof, 6 buildings) if cached locally.
-        repoFile("android/build/buildings-extra/data/sb3_0-11-630-1166.b3dm")?.let { bernTileFile ->
+        repoFile("apps/android/build/buildings-extra/data/sb3_0-11-630-1166.b3dm")?.let { bernTileFile ->
             val cell = BuildingCell(sb3Dataset, 630, 1166)
             val decoded = CellBuildings.of(B3dm.parse(bernTileFile.readBytes()), worldFrame)
             val oLon = (cell.west + cell.east) * 0.5
@@ -509,7 +509,7 @@ class GlassFootprintsTest {
         // Real Zürich HB main hall tile (1 building in 5 disconnected pieces) if cached locally.
         val zurich = assets.load("zurich")!!
         val zurichFp = GlassFootprints.of(listOf(zurich))
-        repoFile("android/build/buildings-extra/data/sb3_0-11-1329-1610.b3dm")?.let { zhTileFile ->
+        repoFile("apps/android/build/buildings-extra/data/sb3_0-11-1329-1610.b3dm")?.let { zhTileFile ->
             val cell = BuildingCell(sb3Dataset, 1329, 1610)
             val decoded = CellBuildings.of(B3dm.parse(zhTileFile.readBytes()), worldFrame)
             val oLon = (cell.west + cell.east) * 0.5

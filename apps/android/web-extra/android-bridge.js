@@ -1,6 +1,6 @@
 // The APK's WebView lacks a few things Chrome gives the web app: the share sheet (navigator.share), keeping the screen
 // on (navigator.wakeLock) and a status bar in the page's colour. This fills them in through the AppBridge plugin
-// (android/.../AppBridgePlugin.java). sync-web.mjs copies it into www/ and loads it first thing in index.html; the
+// (apps/android/.../AppBridgePlugin.java). sync-web.mjs copies it into www/ and loads it first thing in index.html; the
 // app itself is unchanged and uses the same web APIs as in Chrome.
 (function () {
   var plugin = function () { return window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.AppBridge; };
@@ -59,7 +59,7 @@
     })();
   } catch (e) { }
 
-  // The bars in the page's theme-color (src/theme.ts changes it with dark mode and over sheets)
+  // The bars in the page's theme-color (apps/web/src/theme.ts changes it with dark mode and over sheets)
   var last = '';
   var paint = function () {
     var m = document.querySelector('meta[name="theme-color"]');

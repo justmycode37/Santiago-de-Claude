@@ -1,4 +1,4 @@
-// Which of its shapes a car is drawn with (ios/Santiago/World/Traffic/TrafficPart.swift). Pure: tools/test_look_models.mts
+// Which of its shapes a car is drawn with (apps/ios/Santiago/World/Traffic/TrafficPart.swift). Pure: tests/test_look_models.mts
 /** From how large in the picture on something has a finer shape: from larger on while there are too many of them, and as before once there is clearly room, a little in each frame.
  *  So a full station gets simpler without anything changing its shape at once. */
 export class Reach {

@@ -71,13 +71,13 @@ internal fun computeFollowLayoutPolicy(
     )
 }
 
-/** Run-or-wait spare indicator matching `src/live.ts` `runOrWait()` & `src/app/live-line.ts` `hurry()`. */
+/** Run-or-wait spare indicator matching `apps/web/src/live.ts` `runOrWait()` & `apps/web/src/app/live-line.ts` `hurry()`. */
 internal enum class HurryLevel { OK, TIGHT, LATE }
 
 internal data class HurryCue(val text: String, val level: HurryLevel)
 
 /**
- * Offline-safe word & template resolver for web dictionary keys (`src/i18n/{de,fr,it}.json`)
+ * Offline-safe word & template resolver for web dictionary keys (`shared/i18n/{de,fr,it}.json`)
  * that may also be queried before asset bundles mount in cold-start or JVM tests.
  */
 internal fun followWord(english: String, language: String, tr: (String) -> String): String {
@@ -207,7 +207,7 @@ internal fun computeHurryCue(
     language: String,
     tr: (String) -> String,
 ): HurryCue? {
-    // Matches web `src/app/live-line.ts`: live hurry pace is GPS-only (never shown from timetable
+    // Matches web `apps/web/src/app/live-line.ts`: live hurry pace is GPS-only (never shown from timetable
     // estimates or before an upcoming trip starts, where `legEndMs` includes future pre-departure wait).
     if (!state.gps || state.upcoming || state.arrived || state.needsRerouteAction()) return null
     val leg = state.journey.legsList.getOrNull(state.legIndex) ?: return null

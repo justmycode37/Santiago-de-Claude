@@ -2,7 +2,7 @@
 import XCTest
 @testable import Santiago
 
-/// "PlaceSearch: Photon, OSM API, Kante engine, Wikidata photos …" of tools/test_places_storage.mts.
+/// "PlaceSearch: Photon, OSM API, Kante engine, Wikidata photos …" of apps/web/tests/test_places_storage.mts.
 final class PlaceSearchTests: XCTestCase {
     let center = LatLon(lat: 46.948, lon: 7.4474), origin = LatLon(lat: 46.95, lon: 7.44)
     let engine = FakeEngine(), web = FakeWeb([

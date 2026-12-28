@@ -17,7 +17,7 @@ final class CablewayLandPart: WorldPart, WorldGround {
     var version: Int { 0 }
 
     init(_ name: String) throws {
-        let data = try RepoFiles.data("ios/SantiagoTests/Fixtures/tower-\(name).bin")
+        let data = try RepoFiles.data("apps/ios/SantiagoTests/Fixtures/tower-\(name).bin")
         func place(_ at: Int) -> Double { Double(data.withUnsafeBytes { Int32(littleEndian: $0.loadUnaligned(fromByteOffset: at, as: Int32.self)) }) / 5e5 }
         let level = (0..<Self.side * Self.side).map { i in Double(data.withUnsafeBytes { UInt16(littleEndian: $0.loadUnaligned(fromByteOffset: 8 + 2 * i, as: UInt16.self)) }) / 10 }
         middle = CLLocationCoordinate2D(latitude: place(4), longitude: place(0))

@@ -132,7 +132,7 @@ class MapChromeTest {
         assertEquals(0.5f, barPullProgress(200f, 168f, 64f), 0.001f)
         assertEquals(1f, barPullProgress(200f, 100f, 64f), 0.001f)
 
-        // Tap outcomes (src/app/menu.ts & src/app/map-bar.ts)
+        // Tap outcomes (src/app/menu.ts & apps/web/src/app/map-bar.ts)
         assertEquals(
             BarTapOutcome.SelectView(satellite = true, closeSettings = true),
             resolveBarTap(MapBarTab.Satellite, satellite = false, settingsOpen = false, topicsOpen = false),

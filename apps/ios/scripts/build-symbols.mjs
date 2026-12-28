@@ -1,7 +1,7 @@
 // Draws the app's own symbols into the asset catalogue: a house with round corners and a round door, outline and filled, as SF Symbols
 // templates. So it has the weights of the system's symbols, grows with the text and turns into another as they do. Three weights are
 // drawn, with the same points in each; the system works out those between them.
-//   node ios/scripts/build-symbols.mjs
+//   node apps/ios/scripts/build-symbols.mjs
 import { mkdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 

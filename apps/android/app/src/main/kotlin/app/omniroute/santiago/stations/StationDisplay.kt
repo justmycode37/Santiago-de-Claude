@@ -12,7 +12,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-/** Resting detents of the floating station sheet, mirroring `Snap` in `src/station-view.ts`. */
+/** Resting detents of the floating station sheet, mirroring `Snap` in `apps/web/src/station-view.ts`. */
 internal enum class StationSheetSnap {
     PEEK, HALF, FULL;
 
@@ -94,7 +94,7 @@ internal data class RailFloorItem(
 
 /**
  * Selects the floors shown in the right-hand floor rail, ordered from highest to lowest, mirroring `floorsRail` in
- * `src/station-view.ts`: when a route is active on a multi-storey complex, prioritizes the route's floors (plus any
+ * `apps/web/src/station-view.ts`: when a route is active on a multi-storey complex, prioritizes the route's floors (plus any
  * focused, active-context, or indoor-detected floor) so relevant floors are always immediately reachable without
  * scrolling past unused upper terraces.
  */
@@ -142,7 +142,7 @@ internal fun selectRailFloors(
 
 /**
  * Builds 3D floor labels placed at the outer west-most corner of each floor's largest slab (falling back to floor/platform
- * areas when slabs are absent), mirroring `.sx-level` in `src/station3d-solid.ts` so stacked floors read clearly.
+ * areas when slabs are absent), mirroring `.sx-level` in `apps/web/src/station3d-solid.ts` so stacked floors read clearly.
  */
 internal fun buildFloorSlabLabels(
     model: Station3D.Model,
@@ -1087,7 +1087,7 @@ internal fun computeSheetMaxHeightDp(
 
 /**
  * Fraction of the viewport height reserved at the bottom when framing the 3D camera, mirroring `view.setInsets` in
- * `src/station-view.ts` (`Math.min(bottom, R.height * 0.5)`). Side-docked horizontal sheets leave the right canvas open.
+ * `apps/web/src/station-view.ts` (`Math.min(bottom, R.height * 0.5)`). Side-docked horizontal sheets leave the right canvas open.
  */
 internal fun computeCameraBottomShare(
     viewportWidthPx: Float,
@@ -1166,7 +1166,7 @@ internal fun computeCameraViewportInsets(
 }
 
 /**
- * Frame-0 offline fallback for station UI keys sourced from `src/i18n/{de,fr,it}.json`, so station controls never
+ * Frame-0 offline fallback for station UI keys sourced from `shared/i18n/{de,fr,it}.json`, so station controls never
  * flash English while bundled JSON assets are still loading on IO (or in isolated JVM Compose UI tests).
  */
 private val STATION_WEB_STRINGS: Map<String, Triple<String, String, String>> = mapOf(

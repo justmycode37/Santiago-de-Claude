@@ -1,14 +1,14 @@
-// The message of a page that cannot start (src/start-failure.ts, shown by src/inline/start-guard.ts): which one, in
+// The message of a page that cannot start (apps/web/src/start-failure.ts, shown by apps/web/src/inline/start-guard.ts): which one, in
 // which language, and when none, and that the page's script runs to its end before DOMContentLoaded (no top-level
 // await). Offline; exit code 1 on any failure.
 //
-//   node tools/test_start_failure.mts
+//   node apps/web/tests/test_start_failure.mts
 import esbuild from 'esbuild';
 import vm from 'node:vm';
 import { inlineScript } from '../scripts/build.mts';
 import { MESSAGES, failureFor, messageLanguage } from '../src/start-failure.ts';
 import type { Failure, MessageLanguage } from '../src/start-failure.ts';
-import { ROOT, check, finish, settle } from './test-util.mts';
+import { WEB, check, finish, settle } from './test-util.mts';
 
 const state = (webgl2: boolean, started: boolean, recovering = false, shown: Failure | null = null, modern = true) => ({ modern, webgl2, started, recovering, shown });
 
@@ -20,7 +20,7 @@ check(failureFor(state(true, true), 'ready') === null, 'started by DOMContentLoa
 check(failureFor(state(true, false), 'ready') === 'crashed', 'not started by DOMContentLoaded: "Something went wrong"');
 check(failureFor(state(true, false, true), 'ready') === null, 'not started, but updated.ts may reload: nothing yet');
 check(failureFor(state(true, false), 'gave-up') === 'crashed', 'updated.ts gave up on a script that did not load: "Something went wrong"');
-check(failureFor(state(true, true), 'gave-up') === null, 'updated.ts gave up on a file loaded after the start (src/engine.ts): nothing');
+check(failureFor(state(true, true), 'gave-up') === null, 'updated.ts gave up on a file loaded after the start (apps/web/src/engine.ts): nothing');
 check(failureFor(state(false, false, false, 'no-webgl'), 'ready') === null, 'the WebGL message shown: it stays, no second one');
 check(failureFor(state(true, false, false, 'crashed'), 'gave-up') === null, '"Something went wrong" shown: no second one');
 
@@ -28,7 +28,7 @@ check(failureFor(state(true, false, false, 'crashed'), 'gave-up') === null, '"So
 // it imports (MapLibre too) would let the event come before data-started. esbuild refuses one in an IIFE.
 const iife = (() => {
   try {
-    esbuild.buildSync({ absWorkingDir: ROOT, entryPoints: ['src/main.ts'], bundle: true, format: 'iife', write: false, logLevel: 'silent', external: ['three', 'three/addons/*'] });
+    esbuild.buildSync({ absWorkingDir: WEB, entryPoints: ['src/main.ts'], bundle: true, format: 'iife', write: false, logLevel: 'silent', external: ['three', 'three/addons/*'] });
     return null;
   } catch (e) { return (e as Error).message; }
 })();

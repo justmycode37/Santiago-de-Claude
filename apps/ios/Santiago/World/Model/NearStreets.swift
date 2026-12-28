@@ -1,7 +1,7 @@
 import CoreLocation
 import Foundation
 
-/// The streets round a place, from swisstopo's map tile it lies in (`streets` of src/app/tracking.ts).
+/// The streets round a place, from swisstopo's map tile it lies in (`streets` of apps/web/src/app/tracking.ts).
 nonisolated enum NearStreets {
     /// So near to the tile's edge streets may be missing: nothing is said there.
     static let edge = 42.0

@@ -8,7 +8,7 @@
 // For information on using the generated types, please see the documentation:
 //   https://github.com/apple/swift-protobuf/
 
-/// Kante engine gRPC/gRPC-Web API contract (kante/proto/README.md).
+/// Kante engine gRPC/gRPC-Web API contract (engine/proto/README.md).
 
 import SwiftProtobuf
 

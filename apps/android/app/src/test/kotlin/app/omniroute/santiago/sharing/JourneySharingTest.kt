@@ -49,7 +49,7 @@ class JourneySharingTest {
         TimeZone.setDefault(originalTimeZone)
     }
 
-    // Exact fixture from tools/test_shared_journey.mts
+    // Exact fixture from apps/web/tests/test_shared_journey.mts
     private val fixtureAtSec = Instant.parse("2026-12-02T22:59:40Z").epochSecond // 23:59:40 in Europe/Zurich
     private val fixtureRides =
         "1.TA.91-8-B-j26-1.1.H|2026-12-02|3|5 1.TA.31-6-j26-1.12.R|2026-12-02|14|22"
@@ -641,7 +641,7 @@ class JourneySharingTest {
             sharedQuery(fullArr),
         )
 
-        // Shifted queries from tools/test_shared_journey.mts (10 min earlier for dep, 30 min later for arr)
+        // Shifted queries from apps/web/tests/test_shared_journey.mts (10 min earlier for dep, 30 min later for arr)
         assertEquals(
             SharedQuery(false, "2026-12-02", "23:49", Instant.parse("2026-12-02T22:49:00Z").epochSecond),
             sharedQuery(full, shiftMinutes = 10),

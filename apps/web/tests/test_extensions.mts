@@ -463,10 +463,10 @@ test('MTB tracking, history storage/sanitization, measured prefs, area overlap &
     pk([A, B], [], [9, 47], [8.002, 46.01])], [40, 6, 100, 2000, 'A your position 1', null, null, 'A top 1', 'B top 0', null, 'A top 0']);
 });
 
-if (fs.existsSync('mtb/areas.json')) {
+if (fs.existsSync('data/mtb/areas.json')) {
   test('real mtb/ areas: routing, walk bounds, options, place boxes, lift-trail joins', () => {
     const len = (c: ExtLL[]) => c.reduce((s, p, i) => (i ? s + SC.distM(c[i - 1], p) : 0), 0);
-    const { all, boxes } = checkRealAreas<MtbArea>('mtb', len, (d, a, b) => MTB.mtbRoute(d, a, b, MTB.DEFAULT_PREFS),
+    const { all, boxes } = checkRealAreas<MtbArea>('data/mtb', len, (d, a, b) => MTB.mtbRoute(d, a, b, MTB.DEFAULT_PREFS),
       (d, a, b) => MTB.mtbRouteOptions(d, a, b, MTB.DEFAULT_PREFS.kmh, MTB.DEFAULT_PREFS.climb), 2 * SC.REACH_M + SC.JOIN_M + 1);
     const seg = (p: ExtLL, a: number[], b: number[]) => {
       const kx = Math.cos((p[1] * Math.PI) / 180) * 111_195, ax = (a[0] - p[0]) * kx, ay = (a[1] - p[1]) * 111_195;
@@ -625,7 +625,7 @@ test('Ski router, waits, tracking, Ski down/there, piste maps, overlap & pickAre
 });
 
 test('Ski day: which valley station, and which journey there', () => {
-  const real = (id: string) => JSON.parse(fs.readFileSync(`ski/${id}.json`, 'utf8')) as SkiArea, names = (id: string, max?: number) => DAY.valleys(real(id), () => null, max).map((v) => v.name);
+  const real = (id: string) => JSON.parse(fs.readFileSync(`data/ski/${id}.json`, 'utf8')) as SkiArea, names = (id: string, max?: number) => DAY.valleys(real(id), () => null, max).map((v) => v.name);
   const adel = names('adelboden-lenk', 99), foot = (id: string, re: RegExp) => real(id).lifts.find((l) => re.test(l.n || ''))!.c[0];
   assert(adel[0] === 'Oey-Bergläger' && !adel.some((n) => /Tschenten/.test(n)) && names('adelboden-lenk').length <= DAY.MAX_PLANS, `Adelboden: ${adel}`);
   // (a village's walk between two lifts, and a side that reaches 39% of the area, are not cut off)
@@ -659,8 +659,8 @@ test('Ski day: which valley station, and which journey there', () => {
 });
 
 test('Ski day: the search finds an area by its name, however typed, and by its villages', () => {
-  const areas = JSON.parse(fs.readFileSync('ski/areas.json', 'utf8')) as { id: string; n: string; b: SC.Box }[];
-  const P = new Function('window', `${fs.readFileSync('platforms.js', 'utf8')};return window.PLATFORM_DATA`)({}) as { stops: Record<string, [string, string, [number, number][]]> };
+  const areas = JSON.parse(fs.readFileSync('data/ski/areas.json', 'utf8')) as { id: string; n: string; b: SC.Box }[];
+  const P = new Function('window', `${fs.readFileSync('data/stops/platforms.js', 'utf8')};return window.PLATFORM_DATA`)({}) as { stops: Record<string, [string, string, [number, number][]]> };
   const stops = Object.values(P.stops).map(([n, , e]) => ({ n: DAY.plain(n), at: e.map(([x, y]) => [x / 1e5, y / 1e5] as ExtLL) })), find = (q: string, s = stops) => DAY.findAreas(areas, q, s).map((a) => a.id);
   for (const [q, ...want] of [
     ['Davos', 'parsenn', 'jakobshorn', 'rinerhorn', 'pischa'], ['Klosters', 'parsenn', 'madrisa'], ['St. Moritz', 'corviglia-corvatsch-furtschellas', 'st-moritz-zuoz'], ['st moritz', 'corviglia-corvatsch-furtschellas', 'st-moritz-zuoz'],
@@ -781,7 +781,7 @@ test('Ski busyness: lift matching, resorts, waits, freshness & TTL', () => {
   [[0, 1, 2, 3, -1, -1], 0, -1, 0, -1, 0, -1, 0, [2, 2, 2], -1, ['adelboden'], ['zermatt', 'near'],
     noon + SKI.RADAR_TTL, Date.parse('2026-12-12T11:30:00Z'), noon + SKI.RADAR_TTL, noon + SKI.RETRY_MS]);
   // (a lift by its brand, beside one of the same two ends: the first Matterhorn Express, not the ones further up; the old cable car stays closed, the station does not)
-  const real = (JSON.parse(fs.readFileSync('ski/zermatt-breuil-cervinia.json', 'utf8')) as SkiArea), furi = [theirs[0], { ...theirs[1], status: 'closed' }], m = SKI.matchLifts(real.lifts, furi);
+  const real = (JSON.parse(fs.readFileSync('data/ski/zermatt-breuil-cervinia.json', 'utf8')) as SkiArea), furi = [theirs[0], { ...theirs[1], status: 'closed' }], m = SKI.matchLifts(real.lifts, furi);
   const nth = (n: string) => real.lifts.findIndex((l) => l.n === n), open = m.map((j) => (j < 0 ? null : furi[j].status === 'open')), old = nth('Zermatt - Furi');
   eq([['Matterhorn Express 1', 'Matterhorn Express 2', 'Matterhorn Express 3', 'Matterhorn Express 4', 'Zermatt - Furi'].map((n) => m[nth(n)]), DAY.shutAt(real, { lift: old, name: '', ll: real.lifts[old].c[0], km: 1, lifts: [] }, open)],
     [[0, -1, -1, -1, 1], false], 'Zermatt - Furi');
@@ -795,12 +795,12 @@ test('Ski busyness: lift matching, resorts, waits, freshness & TTL', () => {
     && !SKI.isFresh('2026-12-11T13:40:00+01:00', noon) && !SKI.isFresh(undefined, noon) && !SKI.isFresh('soon', noon));
 });
 
-if (fs.existsSync('ski/areas.json')) {
+if (fs.existsSync('data/ski/areas.json')) {
   test('real ski/ areas & ski/maps.json validation', () => {
-    const { all, boxes } = checkRealAreas<SkiArea>('ski', (c) => c.length, (d, a, b) => SKI.skiRoute(d, a, b, SKI.DEFAULT_PREFS),
+    const { all, boxes } = checkRealAreas<SkiArea>('data/ski', (c) => c.length, (d, a, b) => SKI.skiRoute(d, a, b, SKI.DEFAULT_PREFS),
       (d, a, b) => SKI.skiRouteOptions(d, a, b, SKI.DEFAULT_PREFS.kmh), 2 * SC.REACH_M + SC.JOIN_M + 1);
     assert(![...all].flatMap(([id, d]) => d.places.filter((p) => SKI.areasAt(boxes, all, p.c, SC.REACH_M / 111_195)[0]?.id !== id)).length);
-    const maps: Record<string, AreaMaps> = JSON.parse(fs.readFileSync('ski/maps.json', 'utf8'));
+    const maps: Record<string, AreaMaps> = JSON.parse(fs.readFileSync('data/ski/maps.json', 'utf8'));
     const known = (id: string) => ((d) => [...d.lifts, ...d.pistes].flatMap((l) => l.c).concat(d.places.map((p) => p.c)).map(String))(all.get(id)!);
     for (const [id, entry] of Object.entries(maps)) {
       const list = [entry].flat();
@@ -1116,7 +1116,7 @@ test('a hike: the heights ahead, either way', () => {
 const python = process.env.PYTHON ?? (process.platform === 'win32' ? 'python' : 'python3');
 if (spawnSync(python, ['-c', 'import osmium'], { stdio: 'ignore' }).status === 0) {
   group('Python build_mtb.py & build_ski.py');
-  const toolsDir = fileURLToPath(new URL('.', import.meta.url));
+  const toolsDir = fileURLToPath(new URL('../../../tools/', import.meta.url));
   const runPy = <T,>(prefix: string, script: string): T => {
     const dir = fs.mkdtempSync(join(tmpdir(), prefix));
     try {

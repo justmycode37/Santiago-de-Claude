@@ -71,7 +71,7 @@ internal data class StopFormationView(
     val missing: FormationMissing?,
 )
 
-// Matches src/train-formation.ts EVU mapping. Austrian ÖBB is excluded BEFORE SBB
+// Matches apps/web/src/train-formation.ts EVU mapping. Austrian ÖBB is excluded BEFORE SBB
 // because both names contain "Bundesbahnen".
 private val EVU_PATTERNS: List<Pair<Regex, String?>> = listOf(
     Regex("Oensingen|\\bOeBB\\b") to "OeBB",
@@ -162,7 +162,7 @@ private fun coachKindOf(v: FormationVehicle): CoachKind {
 
 /**
  * Parses the coaches standing at stop [uic] in formation order (faithful port of `parseFormation`
- * in `src/train-formation.ts`, including `within` part bounds, GTW `unitEvn` disambiguation,
+ * in `apps/web/src/train-formation.ts`, including `within` part bounds, GTW `unitEvn` disambiguation,
  * arriving/leaving filtering, split goals, and `formations_stop_based` short kinds).
  */
 internal fun parseFormation(
@@ -352,7 +352,7 @@ internal fun extractStopFormation(
 
 /**
  * Chooses recommended coach indices for the traveller's class and wheelchair need
- * (port of `coachesFor` in `src/train-formation.ts`).
+ * (port of `coachesFor` in `apps/web/src/train-formation.ts`).
  */
 internal fun coachesFor(
     coaches: List<TrainCoach>,

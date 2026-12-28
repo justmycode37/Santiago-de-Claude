@@ -1,7 +1,7 @@
 import CoreLocation
 import Foundation
 
-// A journey laid end to end for following it (src/app/tracking.ts `stepLine`, `tripLayout`, `guessedKm`, `snapBoth`): each step
+// A journey laid end to end for following it (apps/web/src/app/tracking.ts `stepLine`, `tripLayout`, `guessedKm`, `snapBoth`): each step
 // with its line, measured along its length, and where a position is on it.
 
 /// A part of a walk that is behind the traveller, from before it was asked again from where they were.

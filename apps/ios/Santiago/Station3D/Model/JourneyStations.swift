@@ -2,7 +2,7 @@ import CoreLocation
 import Foundation
 
 /// The station views of a journey: which walks and changes can be shown in 3D, with both ends, the trains there and the
-/// trains before and after them (src/app/station-walk.ts, src/extensions/station-3d/index.ts).
+/// trains before and after them (apps/web/src/app/station-walk.ts, apps/web/src/extensions/station-3d/index.ts).
 ///
 ///     let stations = JourneyStations(timeline, user: here, destination: app.to?.coordinate)
 ///     if let r = stations.request(forStep: i) { … }          // the "3D view" button of a walk or a change

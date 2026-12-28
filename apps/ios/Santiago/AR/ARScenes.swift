@@ -79,7 +79,7 @@ enum ARScenes {
 
     /// The picture named, that of the bench, or a drawn sign.
     private static func picture(_ file: String, _ id: String) -> UIImage {
-        let cache = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appending(path: "../../../tools/cache/scan-ocr-bench/images/\(id).jpg").standardizedFileURL.path
+        let cache = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appending(path: "../../../../tools/cache/scan-ocr-bench/images/\(id).jpg").standardizedFileURL.path
         return UIImage(contentsOfFile: file.isEmpty ? cache : file) ?? drawn("Neugut", "12 Bahnhof Stettbach")
     }
 

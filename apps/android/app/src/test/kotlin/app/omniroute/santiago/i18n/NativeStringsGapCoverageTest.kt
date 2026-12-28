@@ -34,7 +34,7 @@ class NativeStringsGapCoverageTest {
                 "Vous voyez les événements correspondant à chaque option activée, et les cours de langue avec « Nouveau en Suisse ». Si tout est désactivé, vous voyez tous les événements.",
                 "Vedi gli eventi che corrispondono a ogni opzione attiva e, con «Nuovo in Svizzera», i corsi di lingua. Con tutto disattivato vedi tutti gli eventi.",
             ),
-            // Search verbs (it matches src/i18n/it.json)
+            // Search verbs (it matches shared/i18n/it.json)
             "See" to Triple("Anzeigen", "Voir", "Vedi"),
             "Show" to Triple("Anzeigen", "Afficher", "Mostra"),
             // Journeys, leeway alternatives, delay speech, ride block (partial web matches preserved)
@@ -230,12 +230,12 @@ class NativeStringsGapCoverageTest {
 
         // Exact parity with the web dictionaries so switching from immediate offline to loaded web assets never shifts text.
         val root = generateSequence(File(System.getProperty("user.dir") ?: ".").absoluteFile) { it.parentFile }
-            .firstOrNull { File(it, "src/i18n/de.json").isFile }
+            .firstOrNull { File(it, "shared/i18n/de.json").isFile }
         if (root != null) {
             for (lang in languages) {
-                val web = JSONObject(File(root, "src/i18n/$lang.json").readText(Charsets.UTF_8))
+                val web = JSONObject(File(root, "shared/i18n/$lang.json").readText(Charsets.UTF_8))
                 assertEquals(
-                    "Balanced [$lang] must match src/i18n/$lang.json",
+                    "Balanced [$lang] must match shared/i18n/$lang.json",
                     web.getString("Balanced"),
                     TranslationAssets.immediateOfflineDictionary(lang)["Balanced"],
                 )

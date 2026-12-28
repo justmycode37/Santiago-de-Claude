@@ -16,7 +16,7 @@ import kotlin.math.sqrt
 import kotlin.math.tan
 
 /**
- * The clock of a play-through, as the web view times it (`buildTimeline` in src/station3d-solid.ts): each step that
+ * The clock of a play-through, as the web view times it (`buildTimeline` in apps/web/src/station3d-solid.ts): each step that
  * moves gets a duration from the router's seconds, sped up and capped so a long walk does not drag — around the model
  * about six times walking pace (1.2 … 9 s a walk, 2.5 … 5 s a stair, escalator, ramp or lift), in first person 3.5 times
  * (1.5 … 30 s, 3 … 14 s). Within a step the walker goes by 3D metres (a lift ride by its height), starting and stopping
@@ -318,7 +318,7 @@ object StationFirstPerson {
 
 /**
  * First-person smoothed, corridor-centered, wall-cleared walk path, mirroring `buildSmooth`, `centre`, and
- * `clearOfWalls` in `src/station3d-solid.ts` while keeping true obstacles and `along` distances intact:
+ * `clearOfWalls` in `apps/web/src/station3d-solid.ts` while keeping true obstacles and `along` distances intact:
  * - samples walks every 0.5 m and smooths sharp OSM vertices/zig-zags over ±2.5 m within each floor's walk;
  * - moves wall-hugging paths into the open middle of passages (up to [OPEN_M] off bounding walls/pillars/rooms);
  * - keeps at least [CLEAR_M] off obstacles without cutting across any wall that the raw route went around;

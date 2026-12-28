@@ -27,7 +27,7 @@ nonisolated struct MapVehicle: Identifiable, Sendable {
     }
 }
 
-/// Where the vehicles are shown, frame by frame (src/live.ts `VehicleLayout`): each moves on along its way, lies along it
+/// Where the vehicles are shown, frame by frame (apps/web/src/live.ts `VehicleLayout`): each moves on along its way, lies along it
 /// part by part, and keeps behind the one ahead on the same track or lane (the times two are placed by are not as exact as
 /// their length is long).
 nonisolated final class VehicleLayout {
@@ -485,7 +485,7 @@ nonisolated final class VehicleLayout {
     }
 }
 
-/// How the vehicles look at a zoom (src/app/live-vehicles.ts).
+/// How the vehicles look at a zoom (apps/web/src/app/live-vehicles.ts).
 nonisolated enum VehicleLook {
     static let minZoom = 14.0
     /// How strongly they are drawn while the map is zoomed out past `minZoom`, 0…1.

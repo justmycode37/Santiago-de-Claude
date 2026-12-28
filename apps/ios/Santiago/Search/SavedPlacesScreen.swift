@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Your saved places: Home, Work, the starred ones in your order, and saved journeys. Opened from Settings and from the search
-/// (src/app/saved-places-ui.ts, "Saved places" in Settings). What is removed can be brought back for a few seconds.
+/// (apps/web/src/app/saved-places-ui.ts, "Saved places" in Settings). What is removed can be brought back for a few seconds.
 struct SavedPlacesScreen: View {
     @Environment(SearchStore.self) private var search
     @Environment(\.dynamicTypeSize) private var typeSize

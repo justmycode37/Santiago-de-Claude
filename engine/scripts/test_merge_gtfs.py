@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""merge-gtfs.py on two tiny feeds: python3 -I kante/scripts/test_merge_gtfs.py"""
+"""merge-gtfs.py on two tiny feeds: python3 -I engine/scripts/test_merge_gtfs.py"""
 import csv, io, pathlib, subprocess, sys, tempfile, zipfile
 
 MERGE = pathlib.Path(__file__).with_name("merge-gtfs.py")

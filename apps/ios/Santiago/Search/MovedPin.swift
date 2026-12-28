@@ -9,7 +9,7 @@ struct MovedPin: Equatable {
     var isAsking = false
 }
 
-/// "Hold a pin and move it" (`dropPin` of src/app/pins.ts).
+/// "Hold a pin and move it" (`dropPin` of apps/web/src/app/pins.ts).
 extension SearchStore {
     /// The trip's pin was let go there: its place is set, by the name of what stands there if that comes soon, and the journeys are planned again. False, and
     /// said so: it cannot be there.

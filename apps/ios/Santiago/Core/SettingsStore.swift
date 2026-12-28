@@ -26,7 +26,7 @@ enum TransportMode: String, Codable, CaseIterable, Sendable, Identifiable {
     }
 }
 
-/// The settings, saved on the device (src/settings-store.ts in the web app).
+/// The settings, saved on the device (apps/web/src/settings-store.ts in the web app).
 struct Settings: Codable, Equatable, Sendable {
     var stepFree = false
     var fewerStairs = false
@@ -130,7 +130,7 @@ struct Settings: Codable, Equatable, Sendable {
         speedPresets.min { abs($0.kmh - kmh) < abs($1.kmh - kmh) }!
     }
 
-    /// The settings as journeys use them (`effective()` in src/settings.ts): a wheelchair means step-free, step-free
+    /// The settings as journeys use them (`effective()` in apps/web/src/settings.ts): a wheelchair means step-free, step-free
     /// means fewer stairs and no escalators, avoiding hills walks the flatter way at changes and ignoring them never does.
     var effective: Settings {
         var e = self

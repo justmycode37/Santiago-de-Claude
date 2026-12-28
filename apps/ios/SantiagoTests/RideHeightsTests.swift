@@ -41,9 +41,9 @@ nonisolated struct RideHeightsTests {
         }
     }
     static let world: World? = try? {
-        let data = "ios/Santiago/Resources/", text = String(decoding: try RepoFiles.data(data + "Data/Map/rail-tunnels.txt"), as: UTF8.self)
+        let data = "apps/ios/Santiago/Resources/", text = String(decoding: try RepoFiles.data(data + "Data/Map/rail-tunnels.txt"), as: UTF8.self)
         guard let tracks = RailTracks(try RepoFiles.data(data + "Data/Map/rails.bin")), let bridges = BridgeFile(try RepoFiles.data(data + "Data/Map/bridges.bin")) else { return nil }
-        var w = World(fixture: try RepoFiles.json("ios/SantiagoTests/Fixtures/ride-heights.json"), tracks: tracks, tunnels: RailTunnels(text: text), text: text, bridges: BridgeIndex(bridges),
+        var w = World(fixture: try RepoFiles.json("apps/ios/SantiagoTests/Fixtures/ride-heights.json"), tracks: tracks, tunnels: RailTunnels(text: text), text: text, bridges: BridgeIndex(bridges),
                       stations: try StationFile(RepoFiles.data(data + "Stations/stations.bin")))
         for way in w.fixture.ways {
             guard let t = RideTrack(EncodedPath(way.path), .bus, nil), let packed = Data(base64Encoded: way.land), let raw = try? (packed as NSData).decompressed(using: .zlib) as Data else { return nil }
@@ -257,7 +257,7 @@ nonisolated struct RideHeightsTests {
 
     /// Which places of a bus's way lie more than 30 cm beside the drawn road that carries it there: the timetable's way, 1.7 m to the right, and pulled onto the deck. All of the bus counts, 2.55 m.
     private static func hanging(_ way: [(Double, Double)], land: Double) throws -> (before: Int, after: Int, aside: [Double]) {
-        let bridges = BridgeIndex(try #require(BridgeFile(try RepoFiles.data("ios/Santiago/Resources/Data/Map/bridges.bin"))))
+        let bridges = BridgeIndex(try #require(BridgeFile(try RepoFiles.data("apps/ios/Santiago/Resources/Data/Map/bridges.bin"))))
         let line = LiveLine(TrackSide(right: TrackSide.lane).lay(way.map { CLLocationCoordinate2D(latitude: $0.0, longitude: $0.1) }))
         let t = try #require(RideTrack(line, .bus, nil))
         let g = RideGround(land: { _ in (land, 0.4) }, rails: { _ in nil }, decks: { p, toward, mode, add in WorldRides.decks(bridges, p, toward, mode, land: { _ in land }, add) }, road: { bridges.road(at: $0, toward: $1, height: $2) })
@@ -508,7 +508,7 @@ nonisolated struct RideHeightsTests {
     /// The lines of the trains and their heights ask for the survey each for itself: it is read once and lies in memory once, and goes with the last who has it.
     @Test func theSurveyIsInMemoryOnce() async throws {
         actor Reads { var n = 0; func add() { n += 1 } }
-        let reads = Reads(), file = try RepoFiles.data("ios/Santiago/Resources/Data/Map/rails.bin")
+        let reads = Reads(), file = try RepoFiles.data("apps/ios/Santiago/Resources/Data/Map/rails.bin")
         let (gate, open) = AsyncStream.makeStream(of: Void.self)
         let shared = RailTracks.Shared { await reads.add(); for await _ in gate {}; return RailTracks(file) }
         // (all three run on the actor, in this order: what is asked for is read only once both wait for it. What a task gives is kept as long as the task)
@@ -538,7 +538,7 @@ nonisolated struct RideHeightsTests {
 
     /// A file that is cut off or damaged anywhere is none, and no crash.
     @Test func aDamagedFileOfTracksIsNone() throws {
-        let file = try RepoFiles.data("ios/Santiago/Resources/Data/Map/rails.bin")
+        let file = try RepoFiles.data("apps/ios/Santiago/Resources/Data/Map/rails.bin")
         #expect(try #require(RailTracks(file)).count > 50_000)
         #expect(RailTracks(Data()) == nil && RailTracks(file.prefix(100_000)) == nil && RailTracks(file.dropLast(4)) == nil)
         // 5,000 lines of a million points each: more than there are, and more than a number holds

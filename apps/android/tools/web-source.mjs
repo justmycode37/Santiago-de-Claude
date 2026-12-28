@@ -16,7 +16,7 @@ const read = (text) => {
 
 /**
  * @param {string} root the repository
- * @param {string} file the module, such as src/places.ts
+ * @param {string} file the module, such as apps/web/src/places.ts
  * @param {string} name its constant
  */
 export function webValue(root, file, name) {

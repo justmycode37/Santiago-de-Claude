@@ -6,7 +6,7 @@ import Testing
 struct JourneyMapPartsTests {
     private func c(_ lon: Double, _ lat: Double) -> CLLocationCoordinate2D { .init(latitude: lat, longitude: lon) }
 
-    /// tools/test_infra.mts "stopZoom"
+    /// apps/web/tests/test_infra.mts "stopZoom"
     @Test func stopsAppearOnceTheyHaveRoom() {
         let tram = [c(8.554, 47.377), c(8.552, 47.375), c(8.549, 47.377)], rail = [c(8.54, 47.378), c(8.05, 47.39), c(7.44, 46.948)]
         #expect(JourneyMapParts.stopZoom(rail, 0) <= 7)
@@ -17,7 +17,7 @@ struct JourneyMapPartsTests {
         #expect(JourneyMapParts.stopZoom([tram[0]], 0) == 0)
     }
 
-    /// tools/test_infra.mts "rideStopLabel"
+    /// apps/web/tests/test_infra.mts "rideStopLabel"
     @Test(arguments: [
         ("Zürich, ETH", "Zürich, Voltastrasse", "Zürich, Platte", "Platte"),
         ("Zürich, ETH", "Zürich, Voltastrasse", "Zürich, Voltastrasse", "Voltastrasse"),

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Compiles the app's sources for the iOS Simulator with SwiftPM, without Xcode's simulator runtime installed:
 # a quick check while `xcodebuild` cannot build (it needs the iOS platform from Xcode › Settings › Components).
-# The full build and the tests are `xcodebuild -scheme Santiago test` in ios/. What belongs to the app is as project.yml has it.
+# The full build and the tests are `xcodebuild -scheme Santiago test` in apps/ios/. What belongs to the app is as project.yml has it.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 work="${TMPDIR:-/tmp}/santiago-typecheck-$(echo "$here" | shasum | cut -c1-8)"

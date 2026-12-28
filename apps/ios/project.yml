@@ -1,4 +1,4 @@
-# The Xcode project is generated from this file: `cd ios && xcodegen`. Santiago.xcodeproj is committed too, so Xcode
+# The Xcode project is generated from this file: `cd apps/ios && xcodegen`. Santiago.xcodeproj is committed too, so Xcode
 # opens without XcodeGen. Source folders are synced folders: a new .swift file in Santiago/ is part of the app without
 # touching the project file.
 name: Santiago

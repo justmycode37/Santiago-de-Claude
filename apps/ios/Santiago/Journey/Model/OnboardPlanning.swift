@@ -1,7 +1,7 @@
 import CoreLocation
 import Foundation
 
-// A journey from on board the vehicle the traveller is on (`onboard`, `rideFrom` of src/engine-journey.ts).
+// A journey from on board the vehicle the traveller is on (`onboard`, `rideFrom` of apps/web/src/engine-journey.ts).
 nonisolated extension JourneyPlanning {
     /// The ride `leg` of `trip`, boarded at the call `seq` instead; as it is where the trip does not have it so.
     static func ride(_ leg: Kante_V1_RideLeg, of trip: Kante_V1_Trip, from seq: UInt32) -> Kante_V1_RideLeg {

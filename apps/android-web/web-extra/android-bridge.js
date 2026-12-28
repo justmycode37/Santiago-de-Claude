@@ -61,7 +61,7 @@ window.APP_CONFIG = { appUrl: 'https://justmycode37.github.io/Santiago-de-Claude
     })();
   } catch (e) { }
 
-  // The bars in the page's theme-color (src/theme.ts changes it with dark mode and over sheets)
+  // The bars in the page's theme-color (apps/web/src/theme.ts changes it with dark mode and over sheets)
   var last = '';
   var paint = function () {
     var m = document.querySelector('meta[name="theme-color"]');

@@ -1,7 +1,7 @@
 import CoreLocation
 import Foundation
 
-/// A day on skis: which valley station to go to, and which journey there (src/extensions/ski/day.ts).
+/// A day on skis: which valley station to go to, and which journey there (apps/web/src/extensions/ski/day.ts).
 nonisolated enum SkiDay {
     /// A lift's valley station worth going to.
     struct Valley: Hashable, Sendable, Identifiable {

@@ -1,7 +1,7 @@
 import CoreLocation
 import Foundation
 
-// Where a vehicle on the map is at a moment (src/live.ts, `hopFrac`, `wayShare`, `hopAt`, `showVehicle`). Switzerland
+// Where a vehicle on the map is at a moment (apps/web/src/live.ts, `hopFrac`, `wayShare`, `hopAt`, `showVehicle`). Switzerland
 // publishes no live GPS positions of vehicles: the engine places each one from stop times. An answer says which hop a
 // vehicle is on (the boarding points of two stops, its way on the rails and roads between them, the times it leaves and
 // reaches them, how it speeds up and brakes) and how far along it is at the answer's time. This moves it on from there,

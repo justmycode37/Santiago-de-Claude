@@ -12,7 +12,7 @@ struct LevelNumberTests {
 
     /// Each railway platform the planner knows the level of, at every station with a model (its answers of 27 December 2026).
     @Test func thePlannerAndTheModelsSayTheSameOfEveryPlatform() throws {
-        let all: Planner = try RepoFiles.json("ios/SantiagoTests/Fixtures/planner-levels.json")
+        let all: Planner = try RepoFiles.json("apps/ios/SantiagoTests/Fixtures/planner-levels.json")
         var n = 0
         for (key, stops) in all.stations {
             let m = try LevelTests.model(key).0

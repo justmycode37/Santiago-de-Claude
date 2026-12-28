@@ -120,7 +120,7 @@ cannot_cut() { # self-contained: extracted by deploy/test_deploy.sh
   echo "warning: $1: walks abroad have no ways" >&2
 }
 border() { # self-contained (with cannot_cut): extracted by deploy/test_deploy.sh
-  local bin=${KANTE_BIN:-$(command -v kante || echo engine/target/release/kante)} tmp r name out lockfd deadline left why=
+  local bin=${KANTE_BIN:-$(command -v kante || echo rust/target/release/kante)} tmp r name out lockfd deadline left why=
   [[ -x $bin ]] || why="no kante binary ($bin) to cut the countries around with"
   [[ -n $why || -s "$RAW"/gtfs/gtfs.zip ]] || why="no timetable ($RAW/gtfs/gtfs.zip) to cut the countries around by"
   if [[ -n $why ]]; then
@@ -160,7 +160,7 @@ border() { # self-contained (with cannot_cut): extracted by deploy/test_deploy.s
   exec {lockfd}>&-
 }
 fetch_wikidata() {
-  local bin=${KANTE_BIN:-engine/target/release/kante} pbf=$RAW/osm/switzerland-latest.osm.pbf lockfd list why=
+  local bin=${KANTE_BIN:-rust/target/release/kante} pbf=$RAW/osm/switzerland-latest.osm.pbf lockfd list why=
   [[ -x $bin || ! -x $bin.exe ]] || bin=$bin.exe
   [[ -x $bin ]] || why="no engine at $bin to list the Wikidata items (cargo build --release, or KANTE_BIN): no pictures fetched"
   [[ -n $why || -s $pbf ]] || why="no $pbf: no Wikidata items to fetch"

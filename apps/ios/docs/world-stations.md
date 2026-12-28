@@ -12,13 +12,13 @@ the meshes off the main thread when a station comes near. What lies under a big 
 
 | Thing | Source, checked 23 December 2026 |
 |---|---|
-| Which stops there are | ATLAS through `platforms.js` (1,801 railway stops) and data.sbb.ch (140 funiculars, 28 metro stops) |
-| Platform outlines | swissTLM3D 2026: 2,793 surveyed platforms. They lie 0.11 m (median) and 0.45 m (90 %) from SBB's own kerbs, measured at 20,000 points. Where it has none (some 100 stops): `stations3d/`, then OpenStreetMap |
+| Which stops there are | ATLAS through `data/stops/platforms.js` (1,801 railway stops) and data.sbb.ch (140 funiculars, 28 metro stops) |
+| Platform outlines | swissTLM3D 2026: 2,793 surveyed platforms. They lie 0.11 m (median) and 0.45 m (90 %) from SBB's own kerbs, measured at 20,000 points. Where it has none (some 100 stops): `data/stations3d/`, then OpenStreetMap |
 | Platform height | swissALTI3D 0.5 m: it holds the platforms themselves, mostly also under roofs. Read off every few metres along the platform and smoothed, so it follows the slope of the line |
 | Kerb over the rail | data.sbb.ch `21196_behig-haltekantepunkt`: P55, P35 … for each metre of 500,000 m of kerb; elsewhere measured, platform against track bed |
 | Tracks | swissTLM3D: the axis of every track, with gauge, bridge, tunnel, rack; heights measured |
-| Roofs, halls, station buildings | swissBUILDINGS3D, the ids in `data/station-buildings.json` |
-| Stairs, escalators, ramps, lifts, footbridges, underpasses | `stations3d/` (235 stations with real floors), `stations3d/layouts/` for the rest |
+| Roofs, halls, station buildings | swissBUILDINGS3D, the ids in `data/map/station-buildings.json` |
+| Stairs, escalators, ramps, lifts, footbridges, underpasses | `data/stations3d/` (235 stations with real floors), `data/stations3d/layouts/` for the rest |
 | Clocks, sector signs, ticket machines | data.sbb.ch. Platform numbers: ATLAS and the kerbs |
 | Masts, benches, shelters | OpenStreetMap |
 
@@ -94,7 +94,7 @@ A platform for buses is none of the railway's, as the one in the street below th
 
 ## Making the files anew
 
-In `ios/scripts/world-stations/`, everything kept under `~/Library/Caches/santiago-stations` (1.5 GB at most; the country's OpenStreetMap file, 550 MB, is deleted after use):
+In `apps/ios/scripts/world-stations/`, everything kept under `~/Library/Caches/santiago-stations` (1.5 GB at most; the country's OpenStreetMap file, 550 MB, is deleted after use):
 
 ```bash
 python="$(./setup.sh)"                 # once: a Python 3.12 with requirements.txt, by uv or venv

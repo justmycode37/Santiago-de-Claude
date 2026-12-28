@@ -1,13 +1,13 @@
-// The new look's search, timetable and keys (src/shell/search-*.ts, keys.ts, search13.css): what a key does, the arrows in the list,
+// The new look's search, timetable and keys (apps/web/src/shell/search-*.ts, keys.ts, search13.css): what a key does, the arrows in the list,
 // what a connection says of when to leave, the pins' drawing, and that no rule of the stylesheet reaches the page without the switch.
-//   node tools/test_look_search.mts
+//   node apps/web/tests/test_look_search.mts
 import fs from 'node:fs';
 import path from 'node:path';
-import { ROOT, assert, deepEq, eq, finish, group, test } from './test-util.mts';
+import { ROOT, WEB, assert, deepEq, eq, finish, group, test } from './test-util.mts';
 const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8');
 // (these files are parts of the page: their pure functions are taken out of the source, without the page)
 const cut = async <T,>(file: string, from: RegExp, names: string, before = ''): Promise<T> => {
-  const found = [...read(file).matchAll(from)].map((m) => m[0]).join('\n');
+  const found = [...fs.readFileSync(path.join(WEB, file), 'utf8').matchAll(from)].map((m) => m[0]).join('\n');
   const { stripTypeScriptTypes } = await import('node:module');
   return new Function(`${before}\n${stripTypeScriptTypes(found.replace(/^export /gm, ''))}\nreturn ${names};`)() as T;
 };
@@ -61,7 +61,7 @@ test('focusAim: the heading once something is chosen, never the destination; els
   eq(focusAim({ row: true, field: null, chosen: false }), 'row', 'back from a journey');
 });
 test('a field with the focus: the ring is the whole row’s, inside its own height and the card’s corners', () => {
-  const css = read('search13.css');
+  const css = read('apps/web/styles/search13.css');
   assert(/\.look-end-go:focus-visible \{ outline: none; \}/.test(css), 'not round the words alone');
   const ring = css.match(/\.look-end:has\(\.look-end-go:focus-visible\)::after \{([^}]*)\}/)?.[1] ?? '';
   assert(/inset: [1-9]/.test(ring) && /border-radius: var\(--corner-/.test(ring) && /pointer-events: none/.test(ring), `the row's: ${ring}`);
@@ -69,7 +69,7 @@ test('a field with the focus: the ring is the whole row’s, inside its own heig
 
 group('Stylesheet and words');
 test('search13.css: each rule needs the switch, colours are the frame’s, and only the new look loads it', () => {
-  const css = read('search13.css').replace(/\/\*[\s\S]*?\*\//g, '').replace(/url\("[^"]*"\)/g, 'url()'), rules = [...css.matchAll(/(?:^|[{}])\s*([^{}@]+)\{/g)].map((m) => m[1].trim()).filter((s) => !/^(from|to|\d)/.test(s));
+  const css = read('apps/web/styles/search13.css').replace(/\/\*[\s\S]*?\*\//g, '').replace(/url\("[^"]*"\)/g, 'url()'), rules = [...css.matchAll(/(?:^|[{}])\s*([^{}@]+)\{/g)].map((m) => m[1].trim()).filter((s) => !/^(from|to|\d)/.test(s));
   assert(rules.length > 100, 'read');
   for (const s of rules) {
     let depth = 0, one = '';
@@ -82,13 +82,13 @@ test('search13.css: each rule needs the switch, colours are the frame’s, and o
     for (const part of [...parts, one]) assert(part.trim().startsWith(':root[data-look]'), part.trim());
   }
   deepEq((css.match(/#[\da-f]{3,8}\b/gi) ?? []).filter((c) => !/^#(FFFFFF|000)$/i.test(c)), [], 'a colour of its own');
-  assert(!/search13\.css/.test(read('index.html')) && !/search13\.css/.test(read('src/main.ts')), 'not without the switch');
+  assert(!/search13\.css/.test(read('apps/web/index.html')) && !/search13\.css/.test(read('apps/web/src/main.ts')), 'not without the switch');
 });
 test('the words of the search and the keys are there in German, French and Italian', () => {
   const words = ['Starting point', 'Stop, place or address', 'Search a start', 'Close the search', 'When', 'Last connection', 'Later journeys', 'Show on the map', 'Keyboard', 'Now, Map, Explore', 'Through the list', 'One step back',
     'This overview', 'Board {1}', '{1} journeys found, the first at {2}', 'Platform {1}, changed from {2}', 'Pick a destination above.', 'No stay', 'Less outside', 'Set home', 'Set work', 'More', 'Earlier'];
   for (const l of ['de', 'fr', 'it']) {
-    const raw = read(`src/i18n/${l}.json`), have = JSON.parse(raw) as Record<string, string>;
+    const raw = read(`shared/i18n/${l}.json`), have = JSON.parse(raw) as Record<string, string>;
     for (const w of words) assert(have[w], `${l}: ${w}`);
     for (const w of words) eq(raw.split(`\n${JSON.stringify(w)}: `).length, 2, `${l}: once: ${w}`);
   }

@@ -27,7 +27,7 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * Full-app acceptance coverage for Settings -> [GlassAppearanceEditor] wiring over the live map pill.
- * Add `-PsantiagoScreens` to emit PNGs under `android/app/build/reports/screens/appearance_*.png`.
+ * Add `-PsantiagoScreens` to emit PNGs under `apps/android/app/build/reports/screens/appearance_*.png`.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")

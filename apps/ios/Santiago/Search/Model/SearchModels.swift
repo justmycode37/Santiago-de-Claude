@@ -6,7 +6,7 @@ nonisolated struct SearchIcon: Hashable, Sendable {
     var symbol: String
 }
 
-/// Which icon a result gets (the web's KIND table in src/app/search.ts); a kind without one is `.other`.
+/// Which icon a result gets (the web's KIND table in apps/web/src/app/search.ts); a kind without one is `.other`.
 nonisolated enum SearchKind: String, Codable, Sendable, CaseIterable {
     case address, city, postcode, mountain, water, building, station, nature
     case food, cafe, bar, shop, health, money, toilet, drink, bed, sport, other

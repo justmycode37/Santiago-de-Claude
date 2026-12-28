@@ -44,7 +44,7 @@ internal data class Track(
 internal data class TimedPlace(override val i: Int, override val kmIn: Double, val ended: Boolean = false) : Place(i, kmIn)
 
 /**
- * Follows a journey by GPS: the port of trackOnce() in src/app/tracking.ts. Each fix is snapped onto the trip's lines
+ * Follows a journey by GPS: the port of trackOnce() in apps/web/src/app/tracking.ts. Each fix is snapped onto the trip's lines
  * within the reach of where you were (at the top speed of the step you were on); somewhere else on the trip is only
  * believed after three fixes agree on it. Leaving the route takes two fixes beyond the tolerance (coarse GPS: three over
  * 8 s); arriving counts within 25 m of the end along the line, or with the fix itself at the destination. Pure: no

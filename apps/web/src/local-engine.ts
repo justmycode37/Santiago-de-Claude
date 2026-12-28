@@ -1,5 +1,5 @@
-// The engine in the browser (kante/engine/crates/client): loads what a question needs, and asks again until nothing is
-// missing. Runs in a worker (engine-worker.ts), and in node for the comparisons (kante/client/).
+// The engine in the browser (engine/rust/crates/client): loads what a question needs, and asks again until nothing is
+// missing. Runs in a worker (engine-worker.ts), and in node for the comparisons (engine/client/).
 export interface Program {
   new (base: Uint8Array): {
     ask(method: string, request: Uint8Array): { done?: Uint8Array; wants?: string[]; code?: string; message?: string; free(): void };

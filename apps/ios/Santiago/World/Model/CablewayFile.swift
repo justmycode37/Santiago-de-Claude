@@ -3,7 +3,7 @@ import Foundation
 import simd
 
 /// Every cableway of Switzerland with its supports, how high the rope is on each and how far it hangs between them, in the app
-/// (`ios/scripts/make-cableways.py` makes the file and `docs/cableways.md` tells from what): for the ropes and masts that are drawn, and for the height of what hangs on them.
+/// (`apps/ios/scripts/make-cableways.py` makes the file and `docs/cableways.md` tells from what): for the ropes and masts that are drawn, and for the height of what hangs on them.
 nonisolated struct CablewayFile: Sendable {
     /// What runs on it.
     enum Kind: UInt8, Sendable {

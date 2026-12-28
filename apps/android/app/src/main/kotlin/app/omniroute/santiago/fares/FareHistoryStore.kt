@@ -224,7 +224,7 @@ internal class FareHistoryStore(
 
     /**
      * Most recent past saved fare for the exact directed station pair (`from` -> `to`),
-     * matching `routeFare` in `src/pricing-history.ts`. Used only as an informational hint,
+     * matching `routeFare` in `apps/web/src/pricing-history.ts`. Used only as an informational hint,
      * never assumed as a confirmed fare for a new trip.
      */
     fun routeFare(

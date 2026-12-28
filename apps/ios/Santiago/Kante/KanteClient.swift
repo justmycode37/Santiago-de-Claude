@@ -1,8 +1,8 @@
 import Foundation
 import SwiftProtobuf
 
-/// Client for the Kante engine (kante/ in this repository): the team's journey planner with exact boarding points,
-/// a multi-level walking network and live data. It speaks the engine's protobuf API (kante/proto/kante/v1/engine.proto,
+/// Client for the Kante engine (engine/ in this repository): the team's journey planner with exact boarding points,
+/// a multi-level walking network and live data. It speaks the engine's protobuf API (engine/proto/kante/v1/engine.proto,
 /// generated into Kante/Generated/engine.pb.swift) over gRPC-Web, the same transport the web app uses.
 ///
 /// Every call returns the engine's answer or throws a `KanteError`: `.off` (no engine configured), `.down` (no answer,

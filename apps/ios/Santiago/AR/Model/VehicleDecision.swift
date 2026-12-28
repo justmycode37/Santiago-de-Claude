@@ -47,7 +47,7 @@ nonisolated struct VehicleDecision: Sendable {
 }
 
 /// One vehicle's display in one picture, and the decision over the last two seconds of pictures: VehicleTextRules and
-/// VehicleServiceMatcher of src/arcore.ts (`read`, `decide`).
+/// VehicleServiceMatcher of apps/web/src/arcore.ts (`read`, `decide`).
 nonisolated enum VehicleReader {
     static let closed = ["ausser betrieb", "außer betrieb", "nicht einsteigen", "dienstfahrt", "extrafahrt",
                          "out of service", "not in service", "depot", "garage"].map(DisplayText.normalize)

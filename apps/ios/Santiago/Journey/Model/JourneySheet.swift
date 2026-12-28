@@ -1,7 +1,7 @@
 import CoreLocation
 import Foundation
 
-// What the journey sheet says (src/app/sheet-content.ts, docs/journeys.md): each step as a value with its words, times
+// What the journey sheet says (apps/web/src/app/sheet-content.ts, docs/journeys.md): each step as a value with its words, times
 // and notes, ready for a view to lay out. No view decides what is said.
 
 /// What the words depend on besides the journey.

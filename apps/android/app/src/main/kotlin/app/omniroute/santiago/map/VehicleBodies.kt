@@ -3,7 +3,7 @@ package app.omniroute.santiago.map
 import kante.v1.Line
 import kante.v1.Mode
 
-/** The map's symbolic cab profiles, from src/app/live-vehicles.ts. */
+/** The map's symbolic cab profiles, from apps/web/src/app/live-vehicles.ts. */
 internal enum class VehicleDesign(val height: Double, val nose: Double, val tipWidth: Double, val tipTop: Double) {
     TRAIN(4.1, 2.6, 0.7, 0.45),
     TRAM(3.4, 1.1, 0.8, 0.72),

@@ -4,7 +4,7 @@ import XCTest
 @testable import Santiago
 
 /// Replays the display bench (tools/display-bench: labelled Bern video passes, per-frame OCR) through the Swift matcher,
-/// frame by frame with a sliding 2 s window, as tools/test_ar.mts does for the web's arcore.ts "as on a phone", and
+/// frame by frame with a sliding 2 s window, as apps/web/tests/test_ar.mts does for the web's arcore.ts "as on a phone", and
 /// checks it gives the same numbers. Skipped when the repository's tools/ folder is not reachable (on a device).
 final class DisplayBenchTests: XCTestCase {
     private struct OCR: Decodable { let frames: [Frame] }
@@ -106,7 +106,7 @@ final class DisplayBenchTests: XCTestCase {
         XCTAssertEqual(n.wrongAccepted, 0, "no wrong vehicle accepted")
         XCTAssertEqual(n.flaggedRight, 0, "no right vehicle flagged as wrong")
         XCTAssertEqual(n.namedWrong, 0)
-        // tools/test_ar.mts, mode "phone"
+        // apps/web/tests/test_ar.mts, mode "phone"
         XCTAssertEqual(n.accepted, 70)
         XCTAssertEqual(n.positives, 111)
         XCTAssertEqual(n.flagged, 226)

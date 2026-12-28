@@ -2,7 +2,7 @@
 import XCTest
 @testable import Santiago
 
-/// The trip as a slim line (src/app/pill.ts `barLayout`).
+/// The trip as a slim line (apps/web/src/app/pill.ts `barLayout`).
 final class TripLineTests: XCTestCase {
     private let ic = ShownLine(category: "IC", number: "8", operator: "SBB"), s3 = ShownLine(category: "S", number: "3", operator: "SBB")
 

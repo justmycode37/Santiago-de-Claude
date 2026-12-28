@@ -1,6 +1,6 @@
 // "Good for today" of the new look's page Explore: what is suggested, when and to whom, as in the iPhone app (its ExploreTests.swift, case by case); the words, the lists,
 // the photos and the shade under white words on them.
-//   node tools/test_look_explore.mts
+//   node apps/web/tests/test_look_explore.mts
 import fs from 'node:fs';
 import path from 'node:path';
 import { FILES, NO_DATA, ends, hikeTitle, invitation, readData, type Area, type Data, type Hike, type Trip } from '../src/explore/data.ts';
@@ -614,7 +614,7 @@ test('names one looks forward to', () => {
 });
 
 group('The files');
-const read = (f: string) => JSON.parse(fs.readFileSync(path.join(ROOT, 'explore', f + '.json'), 'utf8')), real = readData(Object.fromEntries(FILES.map((f) => [f, read(f)]))), photos = read('photos') as Photos;
+const read = (f: string) => JSON.parse(fs.readFileSync(path.join(ROOT, 'data/explore', f + '.json'), 'utf8')), real = readData(Object.fromEntries(FILES.map((f) => [f, read(f)]))), photos = read('photos') as Photos;
 test('the lists are the iPhone app’s, in Switzerland, with a name each', () => {
   deepEq([real.ski.length > 200, real.mtb.length > 100, real.hikes.length > 900, real.trips.length > 400], [true, true, true, true]);
   for (const kind of ['town', 'viewpoint', 'park', 'bridge', 'fountain']) assert(real.trips.some((t) => t.isOutside && t.kind === kind), kind);
@@ -648,9 +648,9 @@ test('the lists: the nearest first, by words, by village and without hyphens', (
 
 group('In German, French and Italian');
 test('every text of the page is in the app’s own words', () => {
-  // (as src/translate.ts asks for them: numbers as {1}, {2}; what is only a number and a unit stays)
+  // (as apps/web/src/translate.ts asks for them: numbers as {1}, {2}; what is only a number and a unit stays)
   const asked = new Set<string>(), add = (t: string) => { let n = 0; const key = t.trim().replace(/(?<![\p{L}\d{])\d+(?:[.,:'’]\d+)*(?![\p{L}\d])/gu, () => `{${++n}}`); if (/\p{L}/u.test(key.replace(/\{\d+\}/g, '').replace(/(?<!\p{L})(?:m|km|min|h)(?!\p{L})/gu, ''))) asked.add(key); };
-  for (const f of ['index', 'cover', 'idea', 'list', 'open', 'poster', 'words']) for (const [, t] of fs.readFileSync(path.join(ROOT, `src/explore/${f}.ts`), 'utf8').replace(/^\s*(\/\/|\/\*).*$/gm, '').matchAll(/'((?:Example photo: |Photo: |[A-Z][a-z]+)[^'\n]*)'/g)) if (!/^(Arrow|Escape|Enter|Sunday )/.test(t)) add(t);
+  for (const f of ['index', 'cover', 'idea', 'list', 'open', 'poster', 'words']) for (const [, t] of fs.readFileSync(path.join(ROOT, `apps/web/src/explore/${f}.ts`), 'utf8').replace(/^\s*(\/\/|\/\*).*$/gm, '').matchAll(/'((?:Example photo: |Photo: |[A-Z][a-z]+)[^'\n]*)'/g)) if (!/^(Arrow|Escape|Enter|Sunday )/.test(t)) add(t);
   for (const now of [winter, summer]) for (const kinds of KINDS) for (const day of [undefined, now + DAY]) for (const s of choose(question({ now, here: bern, data: real, kinds: new Set([kinds]) }), 30))
     for (const travel of [null, ...[40, 60, 95].flatMap((m) => [took(m, now, 'bus', now), took(m, now), took(m, now, null)])]) for (const line of [kicker({ ...s, day }, now), facts(s, now), nameOf(s), [noteOf(s)], lineOf(s, undefined, real, now, 'de'), ...Object.values(promise({ ...s, travel }, now) ?? {}).map((x) => [x ?? ''])]) for (const p of line) if (typeof p === 'string') add(p);
   for (let m = 0; m < 12; m++) add(snowNote(Date.UTC(2027, m, 15)) ?? '');
@@ -658,7 +658,7 @@ test('every text of the page is in the app’s own words', () => {
   for (const n of [1, 2]) for (const p of facts(one({ is: 'lifts', open: n, all: n }), winter)) add(p as string);
   assert(asked.size > 100, `${asked.size}`);
   for (const l of ['de', 'fr', 'it']) {
-    const own = JSON.parse(fs.readFileSync(path.join(ROOT, `src/i18n/${l}.json`), 'utf8')) as Record<string, string>;
+    const own = JSON.parse(fs.readFileSync(path.join(ROOT, `shared/i18n/${l}.json`), 'utf8')) as Record<string, string>;
     deepEq([...asked].filter((k) => !own[k]), [], l);
     for (const k of asked) eq(sorted(own[k].match(/\{\d\}/g) ?? []).join(), sorted(k.match(/\{\d\}/g) ?? []).join(), `${l}: ${k}`);
   }
@@ -668,10 +668,10 @@ group('The photos');
 const each = [...Object.values(photos.activities), ...Object.values(photos.places)].flat();
 test('each says whose it is, under a free licence, and its files are here; together at most 12 MB', () => {
   for (const p of each) assert(p.author && /^(CC0|CC BY(-SA)? \d\.\d|Public domain)/i.test(p.licence) && /^https:\/\/(creativecommons\.org|commons\.wikimedia\.org)\//.test(p.licenceURL) && /^https:\/\/commons\.wikimedia\.org\//.test(pageOf(p)), `${p.name}: ${p.licence} ${p.licenceURL} ${pageOf(p)}`);
-  const files = new Set(fs.readdirSync(path.join(ROOT, 'explore/photos'))), used = new Set<string>();
+  const files = new Set(fs.readdirSync(path.join(ROOT, 'data/explore/photos'))), used = new Set<string>();
   for (const p of each.filter((x) => x.bundled)) for (const s of [...sourcesOf(p, true).sources.map((x) => x.srcset), sourcesOf(p, true).src].flatMap((x) => x.split(', ')).map((x) => x.split(' ')[0])) if (!s.startsWith('https:')) used.add(path.basename(s));
   same(files, used, 'none missing, none too many');
-  assert([...files].reduce((n, f) => n + fs.statSync(path.join(ROOT, 'explore/photos', f)).size, 0) < 12e6);
+  assert([...files].reduce((n, f) => n + fs.statSync(path.join(ROOT, 'data/explore/photos', f)).size, 0) < 12e6);
   eq(credits(photos).length, new Set(each.map(pageOf)).size);
   for (const p of each) assert(p.focus.every((v) => v >= 0 && v <= 1) && /^#[0-9a-f]{6}$/i.test(p.tone) && commonsAt(p, 500).startsWith('https://thumb.wikimedia.org/wikipedia/commons/thumb/'), p.name);
 });

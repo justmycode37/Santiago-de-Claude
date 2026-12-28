@@ -16,7 +16,7 @@ nonisolated enum PlacesSource {
 }
 
 /// The places of the map (toilets, drinking water, health, help …): loads the index and, on demand, the tiles in and
-/// around the visible region, keeps them on disk, and works out which to draw. The web app's `src/app/map-places.ts`.
+/// around the visible region, keeps them on disk, and works out which to draw. The web app's `apps/web/src/app/map-places.ts`.
 @Observable
 final class PlacesStore {
     /// The places the map draws now.

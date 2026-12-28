@@ -171,7 +171,7 @@ internal class CityView {
     }
 }
 
-/** When the detailed buildings stand and how: the web app's rules (src/app/buildings.ts), shared with the terrain view. */
+/** When the detailed buildings stand and how: the web app's rules (apps/web/src/app/buildings.ts), shared with the terrain view. */
 internal object DetailedRules {
     /** A cell that comes this near the map's middle (a share of the radius) rises out of the ground; farther ones only fade in. */
     const val RISE_WITHIN = 0.3

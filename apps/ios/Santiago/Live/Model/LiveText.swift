@@ -1,6 +1,6 @@
 import Foundation
 
-// What live data says, in words (src/live.ts `liveText`, `runOrWait`, `liveInfoOf`, `isLive`, `depMeasured`): saying honestly how
+// What live data says, in words (apps/web/src/live.ts `liveText`, `runOrWait`, `liveInfoOf`, `isLive`, `depMeasured`): saying honestly how
 // a position or a time was worked out, and whether to run or wait.
 
 nonisolated enum LiveText {

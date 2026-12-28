@@ -85,7 +85,7 @@ private fun normalize(value: String): String =
         .replace(marks, "").replace(separators, " ").trim()
 
 /**
- * Reader for the web build's PLF2 file (src/platform-pack.ts). Keep dense columns for the
+ * Reader for the web build's PLF2 file (apps/web/src/platform-pack.ts). Keep dense columns for the
  * 52,000 edges. Materialise protobuf objects for the few results that leave this class only.
  */
 internal class Platforms private constructor(

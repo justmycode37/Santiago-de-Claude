@@ -15,7 +15,7 @@ struct LevelWordsTests {
         let t = made.withLock { m in
             if let t = m["\(key) \(cell)"] { return t }
             let t = Task.detached { () throws -> LevelScene? in
-                let (m, s) = if let uic = StationLayout.uic(ofKey: key) { try StationLayout.decode(RepoFiles.data("stations3d/\(StationLayout.pack(ofUic: uic))"), uic: uic) } else { try LevelTests.model(key) }
+                let (m, s) = if let uic = StationLayout.uic(ofKey: key) { try StationLayout.decode(RepoFiles.data("data/stations3d/\(StationLayout.pack(ofUic: uic))"), uic: uic) } else { try LevelTests.model(key) }
                 return LevelScene(m, s, stations: LevelTests.stations, cell: cell, land: { _ in 400 })
             }
             m["\(key) \(cell)"] = t

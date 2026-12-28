@@ -1143,7 +1143,7 @@ final class ExploreTests: XCTestCase {
 
     // MARK: The files
 
-    private static let real = ExploreData { name in try? Data(contentsOf: RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Explore/\(name).json")) }
+    private static let real = ExploreData { name in try? Data(contentsOf: RepoFiles.root.appending(path: "apps/ios/Santiago/Resources/Data/Explore/\(name).json")) }
 
     func testTheAppsOwnData() {
         let d = Self.real

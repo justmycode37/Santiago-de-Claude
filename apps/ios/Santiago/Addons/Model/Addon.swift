@@ -1,7 +1,7 @@
 import AVFoundation
 import SwiftUI
 
-/// The add-ons Santiago has (src/extensions/ in the web app). The fundamentals — the map, search, journeys, live data,
+/// The add-ons Santiago has (apps/web/src/extensions/ in the web app). The fundamentals — the map, search, journeys, live data,
 /// walking routes, Settings — are always there; an add-on is a feature the traveller gets, switches off and removes.
 enum Addon: String, CaseIterable, Codable, Identifiable, Sendable {
     /// Raw values are the web app's add-on ids.

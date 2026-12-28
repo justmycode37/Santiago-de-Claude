@@ -3,7 +3,7 @@ import CoreLocation
 import Foundation
 @testable import Santiago
 
-/// Made-up areas and fixes for the ski, bike and hiking tests (the web's tools/test_extensions.mts).
+/// Made-up areas and fixes for the ski, bike and hiking tests (the web's apps/web/tests/test_extensions.mts).
 enum Out {
     nonisolated static let degree = 1 / 111_195.0
     /// A metre to the east at 46° north.

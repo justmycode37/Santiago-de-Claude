@@ -3,16 +3,17 @@
 Asks two running engines — A, the reference (usually `main`), and B, the change — the same questions on national
 samples and summarises where they differ. Both must be built from the same raw data.
 
-The scripts ask the engines over their protobuf API (kante/proto) through `kante/tools/kante_client.py`, and
+The scripts ask the engines over their protobuf API (engine/proto) through `engine/tools/kante_client.py`, and
 need `google.protobuf`: python3-protobuf, or `uv run --with protobuf python3 …`. Both engines must serve it.
 
 ```bash
-# A: main (any build that serves the protobuf API, which has Reach)
+# A: main (any build that serves the protobuf API, which has Reach). Its engine is in kante/engine/, as before the new folder layout;
+# for a commit after it: engine/rust/ in all the paths of A
 git worktree add /tmp/kante-main origin/main
 (cd /tmp/kante-main/kante/engine && cargo build --release -p kante-server)
 # both builds from the same raw data (data dirs whose raw/ link to one place)
 /tmp/kante-main/kante/engine/target/release/kante build --data /tmp/data-a --force
-kante/engine/target/release/kante build --data /tmp/data-b --force
+engine/rust/target/release/kante build --data /tmp/data-b --force
 # serve them
 .../kante serve --data /tmp/data-a --port 8091 &
 .../kante serve --data /tmp/data-b --port 8092 &
@@ -20,13 +21,13 @@ kante/engine/target/release/kante build --data /tmp/data-b --force
 # stations by id, 12 % off the network (more than 50 m from any way), 8 % near the border; a walk from each to an
 # address 100 m – 2.5 km away; 4 800 trips from any of them to an address 3 – 60 km away, each at an hour from
 # 05:00 to 23:00 and in one of the three profiles)
-cd kante/engine && cargo build --release -p kante-link --bin compare
+cd engine/rust && cargo build --release -p kante-link --bin compare
 target/release/compare sample /tmp/data-b 24000 7 > /tmp/samples.json
 # ask both
 python3 ../tools/compare/compare.py diff --a http://127.0.0.1:8091 --b http://127.0.0.1:8092 \
   --samples /tmp/samples.json --data-a /tmp/data-a --data-b /tmp/data-b --bin target/release/compare --out /tmp/cmp
 # A's own search code on B's graph, for the lost stops (--main-probe): built in A's worktree
-cp kante/tools/compare/main-probe.rs /tmp/kante-main/kante/engine/crates/walk/examples/probe.rs
+cp ../tools/compare/main-probe.rs /tmp/kante-main/kante/engine/crates/walk/examples/probe.rs
 (cd /tmp/kante-main/kante/engine && cargo build --release -p kante-walk --example probe)
 # (then add --main-probe /tmp/kante-main/kante/engine/target/release/examples/probe to the compare.py line above)
 # every pair of ways a lift of A joins, checked in B; and the lift edges in one graph and not the other
@@ -61,7 +62,7 @@ time; and any error or timeout (not the answer that no stop is within walking di
 it counts on its own). Plans are asked departing and arriving by, with their earlier and later pages.
 
 ```bash
-python3 kante/tools/compare/compare.py audit --engine http://127.0.0.1:8092 --data /tmp/data-b --bin target/release/compare \
+python3 engine/tools/compare/compare.py audit --engine http://127.0.0.1:8092 --data /tmp/data-b --bin target/release/compare \
   --seed 1 [--points 5000 --trips 1000] [--out /tmp/audit-1]
 ```
 
@@ -78,15 +79,15 @@ answer missed.
 ```bash
 # 400 trips between stations of the feed (any two, one of them a large station, or two within 60 km), on a weekday,
 # a Saturday and a Sunday; --points asks from and to a point 50–600 m beside each station, as the app does
-python3 kante/tools/compare/compare.py fastest sample --gtfs kante/data/raw/gtfs/gtfs.zip --engine http://127.0.0.1:8092 \
+python3 engine/tools/compare/compare.py fastest sample --gtfs engine/data/raw/gtfs/gtfs.zip --engine http://127.0.0.1:8092 \
   --trips 400 --out /tmp/trips.json [--points]
 # the same trips on another build, or with other routing options (SBB's answers are kept)
-python3 kante/tools/compare/compare.py fastest rerun --in /tmp/trips.json --engine http://127.0.0.1:8091 --out /tmp/trips-a.json \
+python3 engine/tools/compare/compare.py fastest rerun --in /tmp/trips.json --engine http://127.0.0.1:8091 --out /tmp/trips-a.json \
   [--set maxWalkMin=40]
 # every trip where SBB arrives more than five minutes earlier, with both journeys
-python3 kante/tools/compare/compare.py fastest report --in /tmp/trips.json --legs
+python3 engine/tools/compare/compare.py fastest report --in /tmp/trips.json --legs
 # the engine against itself (exits 1 if a later question finds an earlier arrival)
-python3 kante/tools/compare/compare.py fastest later --in /tmp/trips.json --engine http://127.0.0.1:8092
+python3 engine/tools/compare/compare.py fastest later --in /tmp/trips.json --engine http://127.0.0.1:8092
 ```
 
 Not every trip SBB wins is a journey the engine should have found. SBB lets you change in the timetable's minimum
@@ -111,15 +112,15 @@ asks SBB's formation service (a key, and only for today and the next days).
 
 ```bash
 # the set (only for new data): samples, then the requests that need ids from answers made from one engine's answers
-kante/engine/target/release/compare sample <data dir> 1500 7 > /tmp/samples.json
-uv run --with protobuf python -I kante/tools/compare/compare.py requests --samples /tmp/samples.json \
-  --engine http://127.0.0.1:8211 --seed 1 --out kante/tools/compare/same-requests.jsonl
+engine/rust/target/release/compare sample <data dir> 1500 7 > /tmp/samples.json
+uv run --with protobuf python -I engine/tools/compare/compare.py requests --samples /tmp/samples.json \
+  --engine http://127.0.0.1:8211 --seed 1 --out engine/tools/compare/same-requests.jsonl
 # A against B: diffs.jsonl (both answers and every path that differs), summary.json; exits 1 on any difference
-uv run --with protobuf python -I kante/tools/compare/compare.py same --a http://127.0.0.1:8211 --b http://127.0.0.1:8212 \
-  --requests kante/tools/compare/same-requests.jsonl --out /tmp/same [--repeat 3] [--only Plan,GetTrip] [--ignore-build]
+uv run --with protobuf python -I engine/tools/compare/compare.py same --a http://127.0.0.1:8211 --b http://127.0.0.1:8212 \
+  --requests engine/tools/compare/same-requests.jsonl --out /tmp/same [--repeat 3] [--only Plan,GetTrip] [--ignore-build]
 # one engine's latency
-uv run --with protobuf python -I kante/tools/compare/compare.py same --a http://127.0.0.1:8211 \
-  --requests kante/tools/compare/same-requests.jsonl --out /tmp/lat --only-latency --repeat 3
+uv run --with protobuf python -I engine/tools/compare/compare.py same --a http://127.0.0.1:8211 \
+  --requests engine/tools/compare/same-requests.jsonl --out /tmp/lat --only-latency --repeat 3
 ```
 
 Latency is from sending a request to the last byte of its answer, asked one at a time (`--threads 1`, the default)

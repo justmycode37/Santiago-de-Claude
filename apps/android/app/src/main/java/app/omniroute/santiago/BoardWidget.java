@@ -48,7 +48,7 @@ import org.json.JSONObject;
  * its name and the engine's address. A widget placed from a stop's card gets that stop (pinBoard: ACTION_PINNED with
  * the widget's id); one added from the launcher's list gets the stop whose card was opened last (boardSeen).
  *
- * It asks the Kante engine itself, as the page does: a gRPC-Web call of Engine/Departures (kante/proto/kante/v1/
+ * It asks the Kante engine itself, as the page does: a gRPC-Web call of Engine/Departures (engine/proto/kante/v1/
  * engine.proto), read with a few lines of protobuf here rather than a library. Widgets of the same stop share one
  * ask, and the stops are asked side by side, all within DEADLINE_MS. It asks again about once its first departure has
  * left (between 3 and 20 minutes on; after a failed ask in 3, 6, 12 minutes), by an alarm that does not wake the phone:
@@ -506,7 +506,7 @@ public class BoardWidget extends AppWidgetProvider {
 
     // ------------------------------------------------------------------------------------------------ the engine
 
-    /** Engine/Departures for a station: a gRPC-Web call, binary protobuf (as the page's src/engine-rpc.ts makes it).
+    /** Engine/Departures for a station: a gRPC-Web call, binary protobuf (as the page's apps/web/src/engine-rpc.ts makes it).
      *  Throws Refused when the engine says no to it (as the page's engine.ts counts a refusal). */
     static List<Dep> fetch(String engine, String station) throws Exception {
         if (!engine.matches("https?://[^\\s]+") || station.isEmpty()) throw new IllegalArgumentException("no engine or stop");
@@ -684,16 +684,16 @@ public class BoardWidget extends AppWidgetProvider {
             return d;
         }
 
-        /** A platform's name as it compares (the page's src/util.ts platformKey()): "7A-D" → "7", "Kante H" → "H". */
+        /** A platform's name as it compares (the page's apps/web/src/util.ts platformKey()): "7A-D" → "7", "Kante H" → "H". */
         static String platformKey(String p) {
             String s = p.toUpperCase(Locale.ROOT).replaceFirst("^(GLEIS|GL\\.|KANTE|QUAI|VOIE|BINARIO|STEG|PERRON)\\s*", "").trim();
             Matcher m = Pattern.compile("^\\d+").matcher(s);
             return m.find() ? m.group() : s.replaceAll("[^0-9A-Z]", "");
         }
 
-        /** A line's badge as the page reads it: src/engine-departures.ts toBoard() makes the line shown (a train's
+        /** A line's badge as the page reads it: apps/web/src/engine-departures.ts toBoard() makes the line shown (a train's
          *  "S7" → S + 7, one without a line number by its train number; a bus or tram keeps its name), and
-         *  src/app/journey-steps.ts lineLabel() reads it ("000063" → "63", "?" no number, the category upper-cased). */
+         *  apps/web/src/app/journey-steps.ts lineLabel() reads it ("000063" → "63", "?" no number, the category upper-cased). */
         static String lineLabel(String name, String cat, String number, int mode) {
             boolean road = mode == 2 || mode == 3; // MODE_TRAM, MODE_BUS
             String rest = !road && !cat.isEmpty() && name.toUpperCase(Locale.ROOT).startsWith(cat.toUpperCase(Locale.ROOT)) ? name.substring(cat.length()).trim() : name;

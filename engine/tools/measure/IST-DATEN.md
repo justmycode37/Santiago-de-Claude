@@ -137,7 +137,7 @@ engine's stations (7.5 k of 53.8 k pairs). Since format v3 the script keys each 
 0.33 MB (dwell) gzipped. The engine uses the dwell profile only for buses, trams and other non-rail vehicles.
 
 For the later station-keyed hourly replay and the profiles now used by the engine, see
-[How close that puts it](../../kante/docs/LIVE-API.md#how-close-that-puts-it).
+[How close that puts it](../../docs/LIVE-API.md#how-close-that-puts-it).
 
 ## Original recommendation
 

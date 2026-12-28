@@ -4,7 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** Formats are the exact strings `kante/engine/crates/walk/src/steps.rs` produces. */
+/** Formats are the exact strings `engine/rust/crates/walk` produces. */
 class WalkDirectionsTest {
     private fun de(s: String) = translateDirection(s, "de")
     private fun fr(s: String) = translateDirection(s, "fr")

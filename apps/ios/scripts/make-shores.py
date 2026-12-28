@@ -7,7 +7,7 @@ Where nothing says for certain that it is a wall (banks, steps, landing places, 
 
 Only shores near houses are looked at. The lines: `shore_lines.py`; what is a wall: `shore_walls.py`; the file: `shore_file.py`.
 
-Usage: python ios/scripts/make-shores.py --cache folder [--out file] [--some 0.1]       (numpy, scipy, shapely; the folder gets some 500 MB, each file asked for once, no more than eight a second)
+Usage: python apps/ios/scripts/make-shores.py --cache folder [--out file] [--some 0.1]       (numpy, scipy, shapely; the folder gets some 500 MB, each file asked for once, no more than eight a second)
 """
 import argparse, collections, json, math, pathlib, sys, time
 from concurrent.futures import ThreadPoolExecutor
@@ -20,8 +20,8 @@ from shapely.ops import unary_union
 import bridge_file, shore_file, shore_lines, shore_walls, swiss_mesh, tunnel_file
 from swiss_land import degrees, metres
 
-ROOT = pathlib.Path(__file__).resolve().parents[2]
-OUT = ROOT / "ios/Santiago/Resources/Data/Map/shores.bin"
+ROOT = pathlib.Path(__file__).resolve().parents[3]
+OUT = ROOT / "apps/ios/Santiago/Resources/Data/Map/shores.bin"
 BRIDGES, TUNNELS = OUT.with_name("bridges.bin"), OUT.with_name("tunnels.bin")
 COUNTRY = (5.94, 45.81, 10.50, 47.82)
 # The level of the overview, and of the land that is measured: a finer one has the same quays.

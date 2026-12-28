@@ -1,6 +1,6 @@
 import Foundation
 
-/// The kind of an event, which gives it its colour, glyph and name (src/extensions/events/index.ts CATEGORIES).
+/// The kind of an event, which gives it its colour, glyph and name (apps/web/src/extensions/events/index.ts CATEGORIES).
 nonisolated enum EventKind: String, Codable, CaseIterable, Sendable {
     case language, food, legal, jobs, workshop, community, sport, kids, health
 
@@ -33,7 +33,7 @@ nonisolated enum EventKind: String, Codable, CaseIterable, Sendable {
     }
 }
 
-/// One event on one date (series are flattened in the bundled JSON by ios/scripts/build-events-json.mjs).
+/// One event on one date (series are flattened in the bundled JSON by apps/ios/scripts/build-events-json.mjs).
 nonisolated struct CommunityEvent: Codable, Identifiable, Hashable, Sendable {
     var id: String
     var cat: EventKind

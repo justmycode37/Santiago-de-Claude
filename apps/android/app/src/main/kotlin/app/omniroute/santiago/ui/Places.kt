@@ -617,7 +617,7 @@ internal fun PlaceSheet(model: Planner, place: Place, modifier: Modifier = Modif
 
 /**
  * Fast-path sheet for bundled map places (`pl:<group>:<lon>:<lat>` — public toilets, drinking water,
- * pharmacies, etc.), restoring the web's `.pl-body` popup design (`src/app/map-places.ts` `openPlace()`).
+ * pharmacies, etc.), restoring the web's `.pl-body` popup design (`apps/web/src/app/map-places.ts` `openPlace()`).
  *
  * Renders on Frame 0 from the lock-free `PlaceStore` cache when warm, or immediately from the tapped
  * `Place` pin when cold (enriching off-thread on `Dispatchers.IO`), with zero GPS recomposition churn
@@ -695,7 +695,7 @@ private fun BundledMapPlaceSheet(model: Planner, place: Place, modifier: Modifie
 }
 
 /**
- * General place card (`src/app/place-sheet.ts` `.ps-*`): search POIs, addresses, dropped pins.
+ * General place card (`apps/web/src/app/place-sheet.ts` `.ps-*`): search POIs, addresses, dropped pins.
  * Isolates GPS distance and opening-hours clock ticks so neither triggers whole-sheet recompositions.
  */
 @OptIn(ExperimentalLayoutApi::class)

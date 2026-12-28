@@ -2,7 +2,7 @@
 import XCTest
 @testable import Santiago
 
-/// tools/test_search_rank.mts and the combining of the sources (src/app/search-places.ts).
+/// tools/test_search_rank.mts and the combining of the sources (apps/web/src/app/search-places.ts).
 final class SearchRankTests: XCTestCase {
     let bern = LatLon(lat: 46.9488, lon: 7.4391), zurich = LatLon(lat: 47.3782, lon: 8.5402), geneva = LatLon(lat: 46.2102, lon: 6.1424)
     func near(_ km: Double) -> LatLon { LatLon(lat: bern.lat + km / 111.2, lon: bern.lon) }

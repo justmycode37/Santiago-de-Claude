@@ -11,7 +11,7 @@ struct StepFocus: Equatable {
 /// Where a list goes to show a step.
 nonisolated struct StepAnchor: Hashable { var step: Int }
 
-/// The journey from top to bottom (`buildBody` of src/app/sheet-content.ts): places, walks, changes and rides on one rail, with their
+/// The journey from top to bottom (`buildBody` of apps/web/src/app/sheet-content.ts): places, walks, changes and rides on one rail, with their
 /// live times and platforms. What is long is folded.
 struct JourneyStepsView: View {
     let timeline: JourneyTimeline

@@ -126,7 +126,7 @@ final class WalkPaceTests: XCTestCase {
         XCTAssertNil(defaults.data(forKey: WalkPace.key))
     }
 
-    /// src/walk-pace.ts: whoever changes the speed or switches it off, what was measured goes; the check's own change keeps it.
+    /// apps/web/src/walk-pace.ts: whoever changes the speed or switches it off, what was measured goes; the check's own change keeps it.
     func testAChangeOfTheSettingsDeletesWhatWasMeasured() {
         var on = Settings()
         on.autoSpeed = true

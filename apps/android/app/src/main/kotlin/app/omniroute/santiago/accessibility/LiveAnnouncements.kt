@@ -30,7 +30,7 @@ import kante.v1.Journey
 import kotlinx.coroutines.delay
 
 /**
- * What a screen reader is told of the live data of the journey open or followed (src/app/live-say.ts, src/announce.ts):
+ * What a screen reader is told of the live data of the journey open or followed (src/app/live-say.ts, apps/web/src/announce.ts):
  * a ride now 2 min or more later or earlier than last said, a platform that has changed, a ride cancelled. Said once,
  * politely, in the app's language.
  *

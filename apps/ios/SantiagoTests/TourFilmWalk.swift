@@ -38,7 +38,7 @@ nonisolated struct FilmAxis: Sendable {
     /// The sign of the platform.
     let sign: any MTLTexture
 
-    static func model(_ w: FilmWalk) throws -> Station3D.Model { try StationScriptPayload.decode(Station3D.Model.self, from: RepoFiles.data("stations3d/\(w.station).js")) }
+    static func model(_ w: FilmWalk) throws -> Station3D.Model { try StationScriptPayload.decode(Station3D.Model.self, from: RepoFiles.data("data/stations3d/\(w.station).js")) }
 
     /// How high the street, or a platform, is.
     private static func top(_ w: FilmWalk, _ along: Double) -> Double { let t = min(1, max(0, (along + 25) / 20)); return w.street + (w.top - w.street) * t * t * (3 - 2 * t) }

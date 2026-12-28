@@ -13,7 +13,7 @@ engine is at https://kante.omniroute.app.
 
 | Path | What |
 |---|---|
-| `engine/crates/` | The engine. `docs/ARCHITECTURE.md` explains the crates |
+| `rust/crates/` | The engine. `docs/ARCHITECTURE.md` explains the crates |
 | `scripts/fetch-data.sh` | Downloads the timetable, the stop registry, OpenStreetMap Switzerland, the building address register and the occupancy forecast (about 1 GB); `--elevation` swisstopo's terrain model, for hills (its URL: the build keeps the heights the walks read, some 400 MB) |
 | `scripts/plan.py` | Plans a trip from the command line |
 
@@ -25,18 +25,18 @@ Vehicles are placed on their own line's tracks and roads, laid onto OpenStreetMa
 Needs Rust, about 6 GB of disk and 5 GB of memory.
 
 ```sh
-cd kante
+cd engine
 scripts/fetch-data.sh                                   # → data/raw
 scripts/fetch-data.sh --elevation                       # optional: hills (without it walks are timed as if flat)
-(cd engine && cargo build --release -p kante-server)
+(cd rust && cargo build --release -p kante-server)
 scripts/fetch-data.sh --border                          # optional: Liechtenstein and the countries around, cut by the binary (docs/CROSS-BORDER.md)
 scripts/fetch-data.sh --wikidata                        # optional: photos and logos for search results (slow: ~50 min)
-engine/target/release/kante build --data data           # data/raw → data/built, under a minute
-engine/target/release/kante serve --data data --port 8080 --app none
+rust/target/release/kante build --data data           # data/raw → data/built, under a minute
+rust/target/release/kante serve --data data --port 8080 --app none
 scripts/plan.py "Zürich HB" "Ostermundigen, Rüti" 2026-11-23T08:00 steps=1
 ```
 
-`--app <dir>` serves the app's `dist/` beside the API (`--app none`: the API only). A page address falls back to
+`--app <dir>` serves the app's `apps/web/dist/` beside the API (`--app none`: the API only). A page address falls back to
 `index.html`; a file that is not there is a 404, so the app's add-ons and other parts loaded on demand can tell an
 updated app from a failed download ([docs/extensions.md](../docs/extensions.md#the-kante-engine)).
 
@@ -58,7 +58,7 @@ Train Formation Service, opens `GetFormation` (a train's coaches, passed on from
 service; see `../docs/train-formation.md`).
 
 Learned travel times (optional): `data/profiles/hop.csv.gz` and `dwell.csv.gz`, made by
-`python3 -I livemap/measure/ist_daten_hops.py --days 15 --cache DIR --write-profile` (files
+`python3 -I engine/tools/measure/ist_daten_hops.py --days 15 --cache DIR --write-profile` (files
 `profile_hop.csv.gz` and `profile_dwell.csv.gz`). The hosted engine rebuilds them weekly (`deploy/deploy.sh --refresh-data`).
 
 Occupancy forecast (optional): `data/occupancy/occupancy.zip`, opentransportdata.swiss's daily

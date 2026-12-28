@@ -1,9 +1,9 @@
 #!/bin/bash
-# Builds the team's engine (kante/engine/crates/client) as a library for the iPhone and its simulator: ios/KanteEngine/KanteEngine.xcframework.
+# Builds the team's engine (engine/rust/crates/client) as a library for the iPhone and its simulator: apps/ios/KanteEngine/KanteEngine.xcframework.
 # Without it the app goes without an engine of its own (docs/engine.md). Needs Rust (rustup.rs).
-#   ios/scripts/build-engine.sh
+#   apps/ios/scripts/build-engine.sh
 set -euo pipefail
-here="$(cd "$(dirname "$0")/.." && pwd)" engine="$(cd "$(dirname "$0")/../../kante/engine" && pwd)" out="$here/KanteEngine" name=KanteEngine.xcframework
+here="$(cd "$(dirname "$0")/.." && pwd)" engine="$(cd "$(dirname "$0")/../../../engine/rust" && pwd)" out="$here/KanteEngine" name=KanteEngine.xcframework
 command -v cargo > /dev/null || . "$HOME/.cargo/env"
 export IPHONEOS_DEPLOYMENT_TARGET=26.0
 built="${CARGO_TARGET_DIR:-$engine/target}"

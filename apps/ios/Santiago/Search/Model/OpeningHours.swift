@@ -1,7 +1,7 @@
 import Foundation
 
 /// OpenStreetMap's `opening_hours`, the common part of it: whether a place is open now, and until when. A port of
-/// src/opening-hours.ts, which documents what is understood: '24/7', rules separated by ';' (a later rule replaces an
+/// apps/web/src/opening-hours.ts, which documents what is understood: '24/7', rules separated by ';' (a later rule replaces an
 /// earlier one for the days it names) or by ',' before a day (it adds), days (Mo-Fr, Sa,Su, PH, PH -1 day, none = every day) and
 /// times (08:00-12:00,13:30-18:00, past midnight as 18:00-02:00) or 'off'/'closed'. Anything else (months, weeks,
 /// sunrise, open ends …) gives nil and the card shows the hours as mapped without saying open or closed.

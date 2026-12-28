@@ -1,7 +1,7 @@
 import CoreLocation
 import Foundation
 
-/// What the board of a stop, or of one of its boarding points, lists (`draw` of src/app/platforms.ts).
+/// What the board of a stop, or of one of its boarding points, lists (`draw` of apps/web/src/app/platforms.ts).
 nonisolated struct DepartureList: Sendable {
     struct Row: Identifiable, Sendable {
         var id: String

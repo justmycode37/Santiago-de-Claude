@@ -1,6 +1,6 @@
 // Shared journey links (#s=, #r=, #journey=), protobuf roundtrip & Swiss time query tests; must pass in any timezone.
-//   node tools/test_shared_journey.mts
-//   TZ=America/New_York node tools/test_shared_journey.mts
+//   node apps/web/tests/test_shared_journey.mts
+//   TZ=America/New_York node apps/web/tests/test_shared_journey.mts
 import { create, fromBinary, toBinary } from '@bufbuild/protobuf';
 import { Mode } from '../src/kante-api.ts';
 import { SharedJourneySchema } from '../src/gen/kante/v1/engine_pb.js';

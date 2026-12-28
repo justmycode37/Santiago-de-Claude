@@ -2,6 +2,6 @@
 data/
 
 # Build output
-engine/target*/
+rust/target*/
 client/program/
 client/.program.*/

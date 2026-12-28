@@ -3,7 +3,7 @@ import CoreLocation
 import XCTest
 @testable import Santiago
 
-/// GPX files, against the web's cases (tools/test_extensions.mts).
+/// GPX files, against the web's cases (apps/web/tests/test_extensions.mts).
 final class OutdoorsGpxTests: XCTestCase {
     private let two = #"<trkpt lat="47" lon="8"/><trkpt lat="47.01" lon="8.01"/>"#
     private func gpx(_ body: String) -> Gpx? { Gpx(text: "<gpx>\(body)</gpx>") }

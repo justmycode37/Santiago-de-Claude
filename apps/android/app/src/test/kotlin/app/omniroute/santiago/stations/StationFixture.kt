@@ -1,6 +1,6 @@
 package app.omniroute.santiago.stations
 
-/** The made-up station of stations3d/_fixture.js as the data script the builder would write (as ios/scripts/station3d-fixture.mjs makes it), for the router tests. */
+/** The made-up station of stations3d/_fixture.js as the data script the builder would write (as apps/ios/scripts/station3d-fixture.mjs makes it), for the router tests. */
 internal object StationFixture {
     const val SCRIPT = """
 // A made-up station (stations3d/_fixture.js) for tests.

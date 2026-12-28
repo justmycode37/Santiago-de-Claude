@@ -30,7 +30,7 @@ dependencies {
 }
 
 def webAssets = tasks.register('webAssets', Exec) {
-    workingDir rootDir.parentFile
-    commandLine 'node', 'android-web/assets.mjs'
+    workingDir rootDir.parentFile.parentFile
+    commandLine 'node', 'apps/android-web/assets.mjs'
 }
 tasks.named('preBuild').configure { dependsOn webAssets }

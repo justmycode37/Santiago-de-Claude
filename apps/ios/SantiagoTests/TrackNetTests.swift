@@ -15,8 +15,8 @@ nonisolated struct TrackNetTests {
     }
     struct World: Sendable { var tracks: RailTracks, net: TrackNet, hops: [(name: String, hop: VehicleHop)] }
     static let world: World? = try? {
-        guard let tracks = RailTracks(try RepoFiles.data("ios/Santiago/Resources/Data/Map/rails.bin")) else { return nil }
-        let f: Fixture = try RepoFiles.json("ios/SantiagoTests/Fixtures/bern-rides.json")
+        guard let tracks = RailTracks(try RepoFiles.data("apps/ios/Santiago/Resources/Data/Map/rails.bin")) else { return nil }
+        let f: Fixture = try RepoFiles.json("apps/ios/SantiagoTests/Fixtures/bern-rides.json")
         func at(_ p: [Double]) -> CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: p[0], longitude: p[1]) }
         func way(_ w: Fixture.Way?) -> HopWayData? { w.map { HopWayData(path: f.ways[$0.path], start: $0.start, end: $0.end) } }
         return World(tracks: tracks, net: TrackNet(tracks), hops: f.rides.map { r in

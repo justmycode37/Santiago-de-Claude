@@ -8,7 +8,7 @@ as swisstopo has it ("quantized-mesh" with normals), packed with raw deflate. `L
 The folder with the newest day is read from the service. It says 403 both for "no such tile" and for "not now": the first is only believed while a file of
 that folder is to be had, and nothing is written with fewer tiles than there are known to be.
 
-Usage: ios/scripts/make-land-overview.py [--last 9] [--cache folder]
+Usage: apps/ios/scripts/make-land-overview.py [--last 9] [--cache folder]
 """
 import argparse, gzip, json, pathlib, re, struct, sys, time, urllib.error, urllib.request, zlib
 

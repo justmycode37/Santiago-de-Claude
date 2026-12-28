@@ -322,12 +322,12 @@ class MapPlacePopupTest {
         var dir: File? = File("").absoluteFile
         var root: File? = null
         repeat(5) {
-            if (root == null && dir != null && File(dir, "map-places/index.json").isFile) root = dir
+            if (root == null && dir != null && File(dir, "data/map-places/index.json").isFile) root = dir
             dir = dir?.parentFile
         }
         assumeNotNull(root)
 
-        val store = PlaceStore(AssetSource { path -> File(root!!, path.removePrefix("public/")).inputStream() })
+        val store = PlaceStore(AssetSource { path -> File(root!!, "data/" + path.removePrefix("public/")).inputStream() })
         val bernBox = GeoBox.around(46.9489, 7.4391, 0.5)
         val toilet = store.placesIn(bernBox).firstOrNull { it.category.group == "toilets" }
         assertNotNull("Expected at least one toilet in central Bern", toilet)
@@ -434,17 +434,17 @@ class MapPlacePopupTest {
         var dir: File? = File("").absoluteFile
         var root: File? = null
         repeat(5) {
-            if (root == null && dir != null && File(dir, "map-places/index.json").isFile) root = dir
+            if (root == null && dir != null && File(dir, "data/map-places/index.json").isFile) root = dir
             dir = dir?.parentFile
         }
         assumeNotNull(root)
-        val bernFile = File(root!!, "map-places/6-476-3004.c.json")
+        val bernFile = File(root!!, "data/map-places/6-476-3004.c.json")
         assumeNotNull(if (bernFile.isFile) bernFile else null)
 
         val opens = AtomicInteger(0)
         val store = PlaceStore(AssetSource { path ->
             opens.incrementAndGet()
-            File(root!!, path.removePrefix("public/")).inputStream()
+            File(root!!, "data/" + path.removePrefix("public/")).inputStream()
         })
         val idx = store.index()!!
         val rows = store.tile("6-476-3004")!!

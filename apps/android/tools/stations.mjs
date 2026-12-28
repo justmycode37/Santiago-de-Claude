@@ -1,5 +1,5 @@
 // The parts of the train stations the tilted map draws as glass (map/StationAssets.kt), which the website no longer
-// has (its stations are swisstopo's buildings): the surveyed roofs in android/stations3d/exterior/ (its README says how
+// has (its stations are swisstopo's buildings): the surveyed roofs in apps/android/stations3d/exterior/ (its README says how
 // they were made), and of each hand-made model (stations3d/<key>.js) its roofs and the rings of its floors at and above
 // the street, as station-ghosts/<key>.json, so that a tilt need not read the whole model.
 import fs from 'node:fs';
@@ -8,10 +8,10 @@ import vm from 'node:vm';
 
 /** @param {string} root the repository @param {string} output the APK's public/ */
 export function bundleStations(root, output) {
-  fs.cpSync(path.join(root, 'android/stations3d/exterior'), path.join(output, 'stations3d/exterior'), {
+  fs.cpSync(path.join(root, 'apps/android/stations3d/exterior'), path.join(output, 'stations3d/exterior'), {
     recursive: true, filter: source => !source.endsWith('.md'),
   });
-  const models = path.join(root, 'stations3d'), ghosts = path.join(output, 'station-ghosts');
+  const models = path.join(root, 'data/stations3d'), ghosts = path.join(output, 'station-ghosts');
   fs.mkdirSync(ghosts, { recursive: true });
   const { STATION3D_INDEX: index } = run(path.join(models, 'index.js'));
   for (const key of new Set(Object.values(index))) {

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Builds a model: models/<id>.py → ios/Santiago/Resources/Landmarks/<id>.slm, and tells what is wrong with it.
+"""Builds a model: models/<id>.py → apps/ios/Santiago/Resources/Landmarks/<id>.slm, and tells what is wrong with it.
 
   make.py <id> [<id> …] [--quick]   --quick: only the near level, no shade and no checks, for a first look (not for the app)
 A model's script has build(b), called for each level of detail (b.lod 0, 1, 2) in the building's own frame (`axis` in landmarks.json)."""

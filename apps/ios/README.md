@@ -10,7 +10,7 @@ server everything.
 | Folder | What it is |
 |---|---|
 | `Santiago/App` | Entry point, shared state, the frame with the pages, tabs and side menu ([layout](docs/layout.md)) |
-| `Santiago/Kante`, `KanteEngine` | The engine: its client (`Generated/` is made from `kante/proto`, see below), and [the engine in the app itself](docs/engine.md) |
+| `Santiago/Kante`, `KanteEngine` | The engine: its client (`Generated/` is made from `engine/proto`, see below), and [the engine in the app itself](docs/engine.md) |
 | `Santiago/Core`, `Design` | Settings, location, places, the colour palette |
 | `Santiago/Now`, `Explore`, `Map`, `Search`, `Journey`, `Live`, `Addons`, `Settings`, `Onboarding`, `Station3D`, `AR` | The features |
 | `Santiago/Outside`, `SantiagoShared`, `SantiagoWidgets`, `SantiagoShare` | What stands outside the app: links, Siri, widgets, controls, the share sheet |
@@ -21,8 +21,8 @@ Checks without the iOS Simulator: `scripts/typecheck.sh` compiles the app for it
 `scripts/test-ar-bench.sh` run the unit tests on the Mac. With the
 simulator installed: `xcodebuild -scheme Santiago test`.
 
-Regenerate the engine's Swift code after a change to `kante/proto/kante/v1/engine.proto`:
+Regenerate the engine's Swift code after a change to `engine/proto/kante/v1/engine.proto`:
 
 ```bash
-cd kante/proto && ../../node_modules/.bin/buf generate --template ../../ios/buf.gen.swift.yaml
+cd engine/proto && ../../node_modules/.bin/buf generate --template ../../apps/ios/buf.gen.swift.yaml
 ```

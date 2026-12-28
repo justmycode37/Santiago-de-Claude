@@ -1,7 +1,7 @@
 import CoreLocation
 import Foundation
 
-// Following a journey by GPS (src/app/tracking.ts): each fix is put on the trip's lines, going forward and not boarding
+// Following a journey by GPS (apps/web/src/app/tracking.ts): each fix is put on the trip's lines, going forward and not boarding
 // before the vehicle has left, and says whether the traveller is on the way, off it, has missed a ride or has arrived. How
 // far they can have got since the last fix is limited by how fast the step they were on can go. All pure: `TrackingStore`
 // brings the fixes, the clock and the engine's answers.

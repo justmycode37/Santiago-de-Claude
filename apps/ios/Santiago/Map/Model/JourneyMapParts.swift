@@ -1,7 +1,7 @@
 import CoreLocation
 import Foundation
 
-/// The chosen journey as things to draw (src/app/journey-map.ts, `stepFeatures` of journey-steps.ts): which lines, stops
+/// The chosen journey as things to draw (apps/web/src/app/journey-map.ts, `stepFeatures` of journey-steps.ts): which lines, stops
 /// and signs, from which zoom. How they look is `JourneyMapLayer`'s.
 nonisolated struct JourneyMapParts: Sendable {
     struct Line: Sendable, Equatable, Identifiable {

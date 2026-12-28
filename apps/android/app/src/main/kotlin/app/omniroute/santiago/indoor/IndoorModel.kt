@@ -16,7 +16,7 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * The station model as the indoor filter needs it (port of `INDOORLOC.Model`, src/indoorloc.ts): the walking graph
+ * The station model as the indoor filter needs it (port of `INDOORLOC.Model`, apps/web/src/indoorloc.ts): the walking graph
  * with each node's floor and height, stairs / escalators / lifts / ramps between floors, a spatial index of the
  * edges, and the landmarks a sign can name. Closed edges are left out for [day].
  *

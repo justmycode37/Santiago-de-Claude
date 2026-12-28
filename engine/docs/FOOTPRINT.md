@@ -13,7 +13,7 @@ map and building register of the same day for both engines), measured on Thursda
   While serving it logs both every 20 s, with what the searches keep as working memory (`scratch:`).
 - **What a cache holds.** `KANTE_ARRAYS=1 kante serve` prints a line per array read in place (`ARRAY`, the file's
   size, the array's offset, its bytes, its element type), in the order of the struct's fields.
-- **Answers and speed.** `kante/tools/compare/compare.py same` asks two engines the fixed request set
+- **Answers and speed.** `engine/tools/compare/compare.py same` asks two engines the fixed request set
   `same-requests.jsonl` (2,170 requests: Search, Reverse, Plan, PlanWalk, Reach, Departures, Due, GetTrip, Vehicles,
   Identify, Match, GetMeta) and lists every answer that differs, with latency per method.
 - **Cold and warm.** On Linux (WSL2, Ubuntu, 16 cores, NVMe), both engines built as the host builds them

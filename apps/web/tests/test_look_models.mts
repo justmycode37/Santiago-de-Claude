@@ -1,5 +1,5 @@
 // The vehicles and landmarks on the new look's map (docs/models-3d.md): which vehicle runs where, which shape it is drawn with, how it keeps out of others' way.
-//   node tools/test_look_models.mts
+//   node apps/web/tests/test_look_models.mts
 import fs from 'node:fs';
 import path from 'node:path';
 import { Fleet, lineNumber, type FleetCar, type FleetTable } from '../src/app/fleet.ts';
@@ -16,7 +16,7 @@ import { KANTE_LIVE, lengthOf, makeOf, type LayoutVehicle } from '../src/live.ts
 import { C, ROOT, assert, deepEq, eq, finish, group, near, test, testAsync, way } from './test-util.mts';
 const json = <T,>(p: string) => JSON.parse(fs.readFileSync(path.join(ROOT, p), 'utf8')) as T;
 const BERN: LngLat = [7.44, 46.95], ZURICH: LngLat = [8.54, 47.378];
-const cars = json<{ cars: FleetCar[] }>('vehicles3d/vehicles.json').cars, table = json<FleetTable>('vehicles3d/fleet.json');
+const cars = json<{ cars: FleetCar[] }>('data/vehicles3d/vehicles.json').cars, table = json<FleetTable>('data/vehicles3d/fleet.json');
 const fleet = () => new Fleet(cars, table), SBB = 'Schweizerische Bundesbahnen SBB', BERNMOBIL = 'Städtische Verkehrsbetriebe Bern';
 
 group('Which vehicle');
@@ -132,7 +132,7 @@ test('a train that comes up to one that stands stops behind it, without a jump',
 
 group('Bridges among the landmarks');
 await testAsync('the way over a landmark\'s bridge is as high as its roadway, and nothing beside it', async () => {
-  const index = json<LandmarkIndex>('landmarks3d/index.json'), entry = index.landmarks.find((l) => l.id === 'kirchenfeldbruecke')!, raw = fs.readFileSync(path.join(ROOT, 'landmarks3d/kirchenfeldbruecke.bin'));
+  const index = json<LandmarkIndex>('data/landmarks3d/index.json'), entry = index.landmarks.find((l) => l.id === 'kirchenfeldbruecke')!, raw = fs.readFileSync(path.join(ROOT, 'data/landmarks3d/kirchenfeldbruecke.bin'));
   assert(entry.bridge);
   const file = openLandmark(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer), shape: Shape = await landmarkShape(file, file.levels.length - 1);
   const ways = index.materials.flatMap((m, i) => (/road|rail|way|asphalt|pav|track|deck/i.test(m.name) ? [i] : [])), deck = deckOf(file, shape, ways)!, high = [...deck.z].filter((z) => !Number.isNaN(z));

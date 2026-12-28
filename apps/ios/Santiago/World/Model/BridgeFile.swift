@@ -2,7 +2,7 @@ import CoreLocation
 import Foundation
 import simd
 
-/// The decks of all bridges of Switzerland, in the app (`ios/scripts/make-bridges.py` makes the file from swisstopo's swissTLM3D and tells what is in it): for the
+/// The decks of all bridges of Switzerland, in the app (`apps/ios/scripts/make-bridges.py` makes the file from swisstopo's swissTLM3D and tells what is in it): for the
 /// bridges that are drawn, and for the height of what runs on them, with or without a connection.
 nonisolated struct BridgeFile: Sendable {
     /// What runs on it.

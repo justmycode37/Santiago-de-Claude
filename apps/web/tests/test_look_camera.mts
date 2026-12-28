@@ -1,5 +1,5 @@
-// The new look's camera (src/app/map13-camera.ts) on a map that only notes what it is told: following a vehicle goes on, and stays in 3D.
-//   node --experimental-test-module-mocks tools/test_look_camera.mts
+// The new look's camera (apps/web/src/app/map13-camera.ts) on a map that only notes what it is told: following a vehicle goes on, and stays in 3D.
+//   node --experimental-test-module-mocks apps/web/tests/test_look_camera.mts
 import { assert, deepEq, eq, fakeModule, finish, group, loadMod, test, testAsync } from './test-util.mts';
 
 type To = { zoom?: number; pitch?: number; center?: [number, number] };

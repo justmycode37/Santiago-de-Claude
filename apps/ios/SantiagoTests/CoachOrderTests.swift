@@ -1,7 +1,7 @@
 import XCTest
 @testable import Santiago
 
-/// The coaches of a train at its platform (src/train-formation.ts): the second service's answers, and what is said without them.
+/// The coaches of a train at its platform (apps/web/src/train-formation.ts): the second service's answers, and what is said without them.
 final class CoachOrderTests: XCTestCase {
     private func answer(_ json: String, status: Int = 200) -> CoachOrder.Found { CoachOrderModel.read(Data(json.utf8), status: status) }
 

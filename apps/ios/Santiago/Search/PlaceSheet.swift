@@ -2,7 +2,7 @@ import MapKit
 import SwiftUI
 import Translation
 
-/// A place's card in the sheet, laid out as Santiago's on the web (src/app/place-sheet.ts `renderCard`, src/app/platforms.ts): its
+/// A place's card in the sheet, laid out as Santiago's on the web (apps/web/src/app/place-sheet.ts `renderCard`, apps/web/src/app/platforms.ts): its
 /// name, and its kind with a small symbol; a stop's neighbours and next departures, else hours, photo, address and the rest; at the bottom one filled
 /// button, "Directions", and the other ways on as round ones beside it.
 struct PlaceSheet: View {

@@ -1,7 +1,7 @@
 # How the native app is built
 
 Santiago for iPhone, written in Swift for iOS 26: SwiftUI, MapLibre, SceneKit, ARKit, Vision, Core ML, ActivityKit and
-WidgetKit, over the team's Kante engine. There is no web view. The web app (`src/`, `docs/`) is the specification: the
+WidgetKit, over the team's Kante engine. There is no web view. The web app (`apps/web/src/`, `docs/`) is the specification: the
 same features, words, numbers and thresholds, shown the way an Apple app would show them.
 
 ## Parts
@@ -11,7 +11,7 @@ same features, words, numbers and thresholds, shown the way an Apple app would s
 | `Santiago/App` | Entry point, `AppModel`, the frame (`Shell/`: pages, tabs, strip, side menu, [layout.md](layout.md)), `DebugScene` |
 | `Santiago/Design` | Palette, Liquid Glass controls, rows, headers: every screen is made of these |
 | `Santiago/Core` | Settings, location, clock, places, networking and disk cache shared by features |
-| `Santiago/Kante` | The engine: its client (`Generated/` comes from `kante/proto`) and [the engine in the app](engine.md) |
+| `Santiago/Kante` | The engine: its client (`Generated/` comes from `engine/proto`) and [the engine in the app](engine.md) |
 | `Santiago/Map` | The map (MapLibre), its model, the layer protocol, the base layers |
 | `Santiago/<Feature>` | `Model/` (pure logic, `nonisolated`, no UI, tested), a store (`@Observable`), screens, its map layers |
 | `SantiagoTests`, `SantiagoUITests` | Swift Testing / XCTest unit tests; UI tests that walk through the app |
@@ -26,7 +26,7 @@ Rules:
   run while the app is in the background or their screen is away.
 - **Data** the web app ships (stations, places, ski and bike areas, stops) comes from the deployed site
   (`https://justmycode37.github.io/Santiago-de-Claude/`) on demand, through the shared disk cache; what is needed at the
-  first start or offline is in `Resources/Data/`, made by a script in `ios/scripts/`. Everything from outside is
+  first start or offline is in `Resources/Data/`, made by a script in `apps/ios/scripts/`. Everything from outside is
   untrusted: sizes, numbers and URLs are checked before use, and a failure is said in the screen, with a way to try again.
 - **What is kept on the device** cannot be read between a restart of the iPhone and its first unlock, and iOS may start the app in that time
   (Live Activity, a widget's button, location). `UserDefaults` then says "nothing there", and who believes it writes over the real data.
@@ -108,7 +108,7 @@ photographs it. Every screen a feature adds gets a scene.
 ## Working on it
 
 ```bash
-cd ios
+cd apps/ios
 scripts/dev.sh build                 # errors and warnings only; the build must stay free of warnings
 scripts/dev.sh test                  # all unit tests in the simulator
 scripts/test-logic.sh                # the pure logic on the Mac, seconds

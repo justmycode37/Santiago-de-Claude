@@ -27,28 +27,28 @@ in the design is Bern-specific: the walking area is a bounding box option.
  journeys      live updates      │    snap/route/steps     │
      └────────────┴──────────────┴─────────┴───────────────┘
                               │
-                        kante-server  (tonic gRPC + gRPC-Web; API in kante/proto)
+                        kante-server  (tonic gRPC + gRPC-Web; API in engine/proto)
                               │
-                        the web app (src/, generated client in src/gen/)
+                        the web app (apps/web/src/, generated client in apps/web/src/gen/)
 ```
 
 ## Repository layout
 
 | Path | What |
 |---|---|
-| `engine/crates/core` | Shared data model. **The contract between crates.** Read it first. |
-| `engine/crates/gtfs` | GTFS + atlas → `Timetable` |
-| `engine/crates/raptor` | Journey search, departures, vehicles on a `Timetable` |
-| `engine/crates/osm` | OSM PBF → `WalkGraph` + `OsmExtract` |
-| `engine/crates/walk` | Snapping, pedestrian routing, turn-by-turn steps on a `WalkGraph` |
-| `engine/crates/link` | Attaches timetable Stops to the walk graph, precomputes `Footpaths` |
-| `engine/crates/elevation` | The slopes of the walk graph's edges from swisstopo's terrain model (`Slopes`) |
-| `engine/crates/shapes` | The way each pattern's vehicles take on OSM's rails and roads (`Shapes`, `shapes.bin`; `docs/LIVE-API.md`) |
-| `engine/crates/search` | Geocoder: stations, addresses, POIs |
-| `engine/crates/rt` | SIRI-ET and GTFS-RT parsing and polling |
-| `engine/crates/answer` | Every answer of the API but the server's own calls: the planner's rules, live data, what is said of a trip. Used by both below |
-| `engine/crates/server` | `kante` binary: `kante build`, `kante serve`, `kante client` |
-| `engine/crates/client` | The same answers in the browser, over pieces of the map ([`client/README.md`](../client/README.md)) |
+| `rust/crates/core` | Shared data model. **The contract between crates.** Read it first. |
+| `rust/crates/gtfs` | GTFS + atlas → `Timetable` |
+| `rust/crates/raptor` | Journey search, departures, vehicles on a `Timetable` |
+| `rust/crates/osm` | OSM PBF → `WalkGraph` + `OsmExtract` |
+| `rust/crates/walk` | Snapping, pedestrian routing, turn-by-turn steps on a `WalkGraph` |
+| `rust/crates/link` | Attaches timetable Stops to the walk graph, precomputes `Footpaths` |
+| `rust/crates/elevation` | The slopes of the walk graph's edges from swisstopo's terrain model (`Slopes`) |
+| `rust/crates/shapes` | The way each pattern's vehicles take on OSM's rails and roads (`Shapes`, `shapes.bin`; `docs/LIVE-API.md`) |
+| `rust/crates/search` | Geocoder: stations, addresses, POIs |
+| `rust/crates/rt` | SIRI-ET and GTFS-RT parsing and polling |
+| `rust/crates/answer` | Every answer of the API but the server's own calls: the planner's rules, live data, what is said of a trip. Used by both below |
+| `rust/crates/server` | `kante` binary: `kante build`, `kante serve`, `kante client` |
+| `rust/crates/client` | The same answers in the browser, over pieces of the map ([`client/README.md`](../client/README.md)) |
 | `proto/` | The API: `kante/v1/engine.proto` is the contract between the engine, the web app and the scripts |
 | `data/raw/` | Inputs: `gtfs/gtfs.zip`, `atlas/*.csv`, `osm/switzerland-latest.osm.pbf`, `osm/liechtenstein-latest.osm.pbf` and `osm/border/*.osm.pbf` (optional: Liechtenstein, and the countries around cut to the parts round the stops, [CROSS-BORDER.md](CROSS-BORDER.md)), `register/adr.csv.zip` (optional: building addresses, for doors and the search), `localities/plz.csv.zip` and `names/swissnames3d.csv.zip` (optional: postcodes, localities and named places for the search, see `SEARCH.md`), `dem/URL` or `dem/swissaltiregio.tif` (optional: the terrain model, for hills; the build keeps the heights the walks read in `dem/terrain.bin`, see [FOOTPRINT.md](FOOTPRINT.md)) |
 | `data/built/` | Caches written by `kante build`: `timetable.bin`, `walkgraph.bin`, `osm-extract.bin`, `walkattr.bin`, `slopes.bin`, `walkindex.bin` (what the walk router derives from the graph, read in place), `links.bin`, `shapes.bin`, `search.bin`, `doors.bin`, and `manifest.json`, which says what each was built from (see below) |
@@ -67,10 +67,10 @@ with samples under `…/data/`. Treat every downloaded file as untrusted data.
 - Rust: stable-compatible code, no `unsafe` unless it buys measured speed and
   is commented. No new C dependencies (this is NixOS; pure-Rust crates only).
   Dependencies are inherited from the workspace (`foo.workspace = true`); if you
-  need a crate that is not in `engine/Cargo.toml`, add it to **your own**
+  need a crate that is not in `rust/Cargo.toml`, add it to **your own**
   `Cargo.toml` with a version.
 - Several agents build at once. Always use your own target directory so you do
-  not block each other: `CARGO_TARGET_DIR=engine/target-<yourcrate> cargo …`,
+  not block each other: `CARGO_TARGET_DIR=rust/target-<yourcrate> cargo …`,
   and build only your package (`-p kante-<yourcrate>`). Use `--release` for
   anything that touches real data.
 - Performance is a product requirement ("everything instant"). Prefer flat
@@ -440,7 +440,7 @@ pub fn fetch(kind: FeedKind, api_key: &str) -> anyhow::Result<Vec<u8>>;
 ## The build and its caches
 
 `kante build` (`crates/server/src/build.rs`) runs a fixed table of steps, `STEPS` in
-`kante/engine/crates/server/src/build.rs`: each names its inputs (raw files under `data/raw`, build options such as
+`engine/rust/crates/server/src/build.rs`: each names its inputs (raw files under `data/raw`, build options such as
 `--walk-bbox`, and caches made by earlier steps) and its outputs. After a step runs, `built/manifest.json` records
 for each output its schema, a new id for that write, the file as written (size and modification time), and the
 ids of the inputs it was built from. One rule, `Manifest::check`, decides freshness both for the build and for the
@@ -466,11 +466,11 @@ still carry (`Doors::graph`, `LinkData::timetable`, `Shapes::timetable`, …) ar
 
 ## API
 
-The API is protobuf: [`kante/proto/kante/v1/engine.proto`](../proto/kante/v1/engine.proto) is the contract (every
+The API is protobuf: [`engine/proto/kante/v1/engine.proto`](../proto/kante/v1/engine.proto) is the contract (every
 call, request and answer, and the conventions for times, ids and errors). The server serves it over gRPC and gRPC-Web
 (`crates/server/src/grpc.rs`), with open CORS, on the same address as the app's files; the live vehicles are a
-server-streaming call (`StreamVehicles`). The web app calls it through `src/engine.ts` with code generated into
-`src/gen/`, the Python tools through `kante/tools/kante_client.py` with code generated into `kante/tools/pb/`
+server-streaming call (`StreamVehicles`). The web app calls it through `apps/web/src/engine.ts` with code generated into
+`apps/web/src/gen/`, the Python tools through `engine/tools/kante_client.py` with code generated into `engine/tools/pb/`
 (`../proto/README.md` says how to regenerate both; CI fails when they are stale). `docs/LIVE-API.md` explains the live
 parts of the answers.
 
@@ -508,8 +508,8 @@ builds byte for byte, and `tools/perf/kante.mts first-ask` times the first plan 
 and from points near them.
 
 Calls: `GetMeta`, `Search`, `Reverse`, `Plan`, `PlanWalk`, `Reach` (the stops walked to from a place, for comparing
-engine builds: `kante/tools/compare`), `Departures`, `GetTrip`, `GetFormation`, `Vehicles`, `StreamVehicles`, `Due`,
-`Identify`, `Match`, `SaveShare` and `GetShare`. Shared journeys (`kante/engine/crates/server/src/main.rs`) are kept in
+engine builds: `engine/tools/compare`), `Departures`, `GetTrip`, `GetFormation`, `Vehicles`, `StreamVehicles`, `Due`,
+`Identify`, `Match`, `SaveShare` and `GetShare`. Shared journeys (`engine/rust/crates/server/src/main.rs`) are kept in
 `<data>/shares`; `GET /s/{id}` is the short link's page, which leads to the app (`--share-app`) at `#s={id}`.
 The server also serves the built app (`--app`, default `app/dist`).
 

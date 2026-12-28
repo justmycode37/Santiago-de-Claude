@@ -1,12 +1,12 @@
 # The engine in the app
 
-The team's engine (Kante) also runs in the app: the server's own answering code (`kante/engine/crates/answer`), compiled for the iPhone. It answers from
+The team's engine (Kante) also runs in the app: the server's own answering code (`engine/rust/crates/answer`), compiled for the iPhone. It answers from
 those parts of the timetable and the map that a question needs. The web app does the same in the browser
-([`kante/client/README.md`](../../kante/client/README.md), which also says what the files are and how a server offers them).
+([`engine/client/README.md`](../../../engine/client/README.md), which also says what the files are and how a server offers them).
 
 | | |
 |---|---|
-| `KanteEngine/` | The library as a Swift package: `include/kante_engine.h` is its interface (`kante/engine/crates/client/src/ffi.rs`) |
+| `KanteEngine/` | The library as a Swift package: `include/kante_engine.h` is its interface (`engine/rust/crates/client/src/ffi.rs`) |
 | `Santiago/Kante/EngineLibrary.swift` | The library in Swift, and where its files are kept (`Caches/Kante`) |
 | `Santiago/Kante/LocalEngine.swift` | Loads what is missing, keeps it, fetches the live data; one question after the other |
 | `Santiago/Kante/EngineSides.swift` | Who answers: the app or the server |
@@ -15,11 +15,11 @@ those parts of the timetable and the map that a question needs. The web app does
 ## Building it
 
 ```bash
-ios/scripts/build-engine.sh
+apps/ios/scripts/build-engine.sh
 ```
 
 makes `KanteEngine/KanteEngine.xcframework` (not in git; needs [Rust](https://rustup.rs), about two minutes the first time). Do it again after a change to
-`kante/engine`. **Without it the app is built all the same, and asks the server everything.**
+`engine/rust`. **Without it the app is built all the same, and asks the server everything.**
 
 ## Who answers
 

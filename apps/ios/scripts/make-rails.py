@@ -9,7 +9,7 @@ The file: "SNRL", a version, how long it is unpacked, then packed with raw defla
 points of each line, its kind (a byte: 1 bridge, 2 under the ground, 4 in or under a building, 8 a tram's, 16 with a rack, 32 a funicular), then of all points longitude and latitude in
 millionths of a degree and the height in steps of 5 cm, each as the difference to the one before.
 
-Usage: "$(world-stations/setup.sh)" ios/scripts/make-rails.py       (some 20 s)
+Usage: "$(world-stations/setup.sh)" apps/ios/scripts/make-rails.py       (some 20 s)
 """
 import collections, struct, sys, zlib
 from pathlib import Path

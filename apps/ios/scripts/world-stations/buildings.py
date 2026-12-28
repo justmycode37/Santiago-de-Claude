@@ -140,7 +140,7 @@ def load(key):
 
 
 def known():
-    return {i for v in json.loads((ROOT / 'data/station-buildings.json').read_text())['stations'].values() for i in v}
+    return {i for v in json.loads((ROOT / 'data/map/station-buildings.json').read_text())['stations'].values() for i in v}
 
 
 if __name__ == '__main__':

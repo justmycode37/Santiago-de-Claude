@@ -6,7 +6,7 @@ import Testing
 
 nonisolated extension CablewayFile {
     /// All of Switzerland, read once for all tests.
-    static let whole = (try? RepoFiles.data("ios/Santiago/Resources/Data/Map/cableways.bin")).flatMap { CablewayFile($0) }
+    static let whole = (try? RepoFiles.data("apps/ios/Santiago/Resources/Data/Map/cableways.bin")).flatMap { CablewayFile($0) }
 }
 
 /// The cableways in the app: the file itself, and that a damaged one is none.
@@ -83,7 +83,7 @@ struct CablewayFileTests {
 
     /// Cut off anywhere, or with a wrong byte: no file, or one whose numbers can be; never a crash.
     @Test func aDamagedFileIsNone() throws {
-        let whole = try RepoFiles.data("ios/Santiago/Resources/Data/Map/cableways.bin")
+        let whole = try RepoFiles.data("apps/ios/Santiago/Resources/Data/Map/cableways.bin")
         #expect(CablewayFile(Data()) == nil && CablewayFile(Data("SNCW".utf8)) == nil && CablewayFile(Data("SNBR".utf8) + whole.dropFirst(4)) == nil)
         for n in stride(from: 13, to: whole.count, by: whole.count / 40) { #expect(CablewayFile(whole.prefix(n)) == nil) }
         // (the same bytes unpacked, one wrong at a time, so that it is the reader that has to see it; the same ones at each run)
@@ -101,7 +101,7 @@ struct CablewayFileTests {
 
     /// A file made to break the reader: each column of numbers in turn full of the greatest, or the least, that there can be. None may be calculated with until it is too much for a whole number.
     @Test func numbersThatCannotBeAreNone() throws {
-        let raw = try Self.unpacked(RepoFiles.data("ios/Santiago/Resources/Data/Map/cableways.bin"))
+        let raw = try Self.unpacked(RepoFiles.data("apps/ios/Santiago/Resources/Data/Map/cableways.bin"))
         var columns: [Data] = [], at = 8
         while at + 4 <= raw.count {
             let n = (0..<4).reduce(0) { $0 | Int(raw[raw.startIndex + at + $1]) << (8 * $1) }

@@ -4,7 +4,7 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { openEngine } from '../../src/local-engine.ts';
+import { openEngine } from '../../apps/web/src/local-engine.ts';
 
 export async function local(files, wasm, url) {
   const program = await import(pathToFileURL(resolve(wasm, 'kante_client.js')));

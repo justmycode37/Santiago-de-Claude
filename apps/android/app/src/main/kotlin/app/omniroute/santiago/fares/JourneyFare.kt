@@ -79,8 +79,8 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
-// ---- The fare of the journey on show, in the journey's footer: `fareRow` (src/app/journey-actions.ts) and the fare
-//      optimizer's `tripForm` (src/extensions/fares/index.ts).
+// ---- The fare of the journey on show, in the journey's footer: `fareRow` (apps/web/src/app/journey-actions.ts) and the fare
+//      optimizer's `tripForm` (apps/web/src/extensions/fares/index.ts).
 //      Trip history off: the public 2nd-class price at the traveller's rate, only when there is an SBB ticket link,
 //      and nothing at all while it loads or when none is known. Trip history on: a row with the price (live, else
 //      the one saved for the route) that opens a form to confirm the trip into the trip history. A trip is kept only
@@ -644,7 +644,7 @@ private fun TripFareForm(
     }
 }
 
-/** Settings › Tickets and travelcards: the Half Fare switch, the rate a journey's price shows (src/settings.ts). */
+/** Settings › Tickets and travelcards: the Half Fare switch, the rate a journey's price shows (apps/web/src/settings.ts). */
 @Composable
 fun HalfFareSetting(modifier: Modifier = Modifier) {
     val context = LocalContext.current

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""wikidata-pictures.py without the network: python3 -I kante/scripts/test_wikidata_pictures.py"""
+"""wikidata-pictures.py without the network: python3 -I engine/scripts/test_wikidata_pictures.py"""
 import datetime, importlib.util, pathlib, tempfile
 
 spec = importlib.util.spec_from_file_location("wikidata_pictures", pathlib.Path(__file__).with_name("wikidata-pictures.py"))

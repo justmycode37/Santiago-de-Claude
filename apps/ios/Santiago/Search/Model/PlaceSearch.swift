@@ -29,7 +29,7 @@ nonisolated extension GeoBox {
 }
 
 /// Places by name or kind: the engine's own when it can (its tags search), else Photon, OpenStreetMap's API and Wikidata
-/// (src/places.ts `PlaceSearch`).
+/// (apps/web/src/places.ts `PlaceSearch`).
 nonisolated struct PlaceSearch: Sendable {
     var engine: any SearchEngine
     var web: SearchWeb = .live

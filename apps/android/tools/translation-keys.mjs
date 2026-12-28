@@ -5,7 +5,7 @@
 //   bundleTranslationKeys('/abs/path/to/repo', '/abs/path/to/android/app/build/santiagoAssets');
 //
 // Only compile-time English UI strings extracted from our Kotlin sources (`tr("literal")`, UI label wrappers, and
-// static UI label tables) and the curated web translation keys (`src/i18n/*.json`, `src/places.ts` categories) enter
+// static UI label tables) and the curated web translation keys (`shared/i18n/*.json`, `apps/web/src/places.ts` categories) enter
 // this file. Interpolated Kotlin templates, URLs, identifiers, SVG path data, stop/place datasets, and dynamic text
 // are strictly excluded so the Android client can enforce a static allowlist before any network translation call.
 import fs from 'node:fs';
@@ -783,7 +783,7 @@ function listKotlinFiles(dir) {
 }
 
 function readCategoryLabels(root) {
-  return webValue(root, 'src/places.ts', 'CATEGORIES').map(c => c.label).filter(isAllowlistedUiKey).map(s => s.trim());
+  return webValue(root, 'apps/web/src/places.ts', 'CATEGORIES').map(c => c.label).filter(isAllowlistedUiKey).map(s => s.trim());
 }
 
 /**
@@ -794,7 +794,7 @@ export function collectTranslationKeys(root) {
   if (!path.isAbsolute(root)) throw new Error('translation-keys: root must be an absolute path');
 
   const dictKeys = new Set();
-  const i18nDir = path.join(root, 'src', 'i18n');
+  const i18nDir = path.join(root, 'shared', 'i18n');
   for (const lang of ['de', 'fr', 'it']) {
     const file = path.join(i18nDir, `${lang}.json`);
     if (!fs.existsSync(file)) throw new Error(`translation-keys: missing ${file}`);
@@ -806,7 +806,7 @@ export function collectTranslationKeys(root) {
   for (const label of readCategoryLabels(root)) dictKeys.add(label);
 
   const kotlinKeys = new Set();
-  const kotlinRoot = path.join(root, 'android', 'app', 'src', 'main', 'kotlin');
+  const kotlinRoot = path.join(root, 'apps/android', 'app', 'src', 'main', 'kotlin');
   const ktFiles = listKotlinFiles(kotlinRoot);
   if (ktFiles.length === 0) throw new Error(`translation-keys: no Kotlin files found under ${kotlinRoot}`);
   for (const literals of extractKotlinLiteralsFromSources(ktFiles.map(file => fs.readFileSync(file, 'utf8')))) {
@@ -852,7 +852,7 @@ export function bundleTranslationKeys(root, assets) {
   };
 }
 
-/** Fixtures for the extraction rules: `node android/tools/translation-keys.mjs --self-test` exits 1 on a failure. */
+/** Fixtures for the extraction rules: `node apps/android/tools/translation-keys.mjs --self-test` exits 1 on a failure. */
 export function selfTest() {
   const cases = [
     ['if branches, not the condition', 'Text(tr(if (mode == "walk") "Walk there" else "Ride there"))', ['Ride there', 'Walk there']],

@@ -1,4 +1,4 @@
-"""python -m unittest kit.test_bridge (from ios/scripts/landmarks): a bridge's deck lies on the survey's line, its parts look outwards, and the check finds what stands on the land."""
+"""python -m unittest kit.test_bridge (from apps/ios/scripts/landmarks): a bridge's deck lies on the survey's line, its parts look outwards, and the check finds what stands on the land."""
 import tempfile, unittest
 from pathlib import Path
 import numpy as np

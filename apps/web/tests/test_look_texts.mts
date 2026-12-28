@@ -1,10 +1,10 @@
-// The words of the new look (?look=13): the dictionaries of src/i18n, and what src/phrases.ts puts together from them.
+// The words of the new look (?look=13): the dictionaries of shared/i18n, and what apps/web/src/phrases.ts puts together from them.
 import { readdirSync, readFileSync } from 'node:fs';
 import { phrases } from '../src/phrases.ts';
 
 let passed = 0, failed = 0;
 const ok = (what: string, good: boolean, more: unknown = '') => { good ? passed++ : failed++; if (!good) console.log(`  FAIL  ${what} ${typeof more === 'string' ? more : JSON.stringify(more)}`); };
-const LANGS = ['de', 'fr', 'it'] as const, raw = LANGS.map((l) => readFileSync(new URL(`../src/i18n/${l}.json`, import.meta.url), 'utf8'));
+const LANGS = ['de', 'fr', 'it'] as const, raw = LANGS.map((l) => readFileSync(new URL(`../../../shared/i18n/${l}.json`, import.meta.url), 'utf8'));
 const own = raw.map((r) => JSON.parse(r) as Record<string, string>);
 const slots = (t: string) => [...new Set(t.match(/\{[a-g\d]+\}/g) ?? [])].sort().join('');
 
@@ -38,7 +38,7 @@ says('Nobody wrote words for this', null, null, null);
 says('Change at the corner of nowhere, 3 min', null, null, null); // (never half translated)
 
 console.log('3. Readable');
-const css = (f: string) => readFileSync(new URL(`../${f}.css`, import.meta.url), 'utf8'), shell = css('shell');
+const css = (f: string) => readFileSync(new URL(`../styles/${f}.css`, import.meta.url), 'utf8'), shell = css('shell');
 /** What a grey with some see-through gives on a ground, against that ground (WCAG). */
 const contrast = (ink: number[], ground: string) => {
   const g = [1, 3, 5].map((i) => parseInt(ground.slice(i, i + 2), 16)), f = g.map((v, i) => ink[i] * ink[3] + v * (1 - ink[3]));
@@ -54,7 +54,7 @@ for (const f of ['shell', 'now', 'search13', 'explore', 'trip', 'map13']) {
   ok(`${f}.css: letters grow with the browser's own size (rem, not px)`, px.length === 0, px);
 }
 
-console.log('4. No text of src/shell without words');
+console.log('4. No text of apps/web/src/shell without words');
 /** A sentence or a word in quotes; a beginning ("As of ") counts when a key begins so. The names on the keys of a keyboard stay. */
 const KEYS = /^(?:Del|Esc|Backspace|Enter|Tab|Home|End|Space|Escape|(?:Arrow|Page)\w*)$/;
 const wordless = (src: string) => [...src.replace(/^\s*(?:\/\/|\/?\*|import ).*$/gm, '').replace(/\s\/\/ .*$/gm, '').replace(/console\.\w+\([^)]*\)/g, '').matchAll(/'((?:[^'\\\n]|\\.)*)'/g)]

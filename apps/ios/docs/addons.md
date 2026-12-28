@@ -1,6 +1,6 @@
 # Add-ons, community events, fare optimizer
 
-Port of `src/extensions/` (host, page, `events/`, `fares/`). Code: `Santiago/Addons`. Places on the map: below; AR, 3D stations and the outdoor add-ons have pages of their own.
+Port of `apps/web/src/extensions/` (host, page, `events/`, `fares/`). Code: `Santiago/Addons`. Places on the map: below; AR, 3D stations and the outdoor add-ons have pages of their own.
 
 ## Add-ons
 
@@ -15,8 +15,8 @@ app already, so adding downloads nothing: the web's "Downloading…", "Try again
 
 ## Community events
 
-`scripts/build-events-json.mjs` writes `Resources/Data/Events/community-events.json` from the web's `bern-events.js`,
-`community-programmes.js`, `swiss-workshops.js` and the listings in `events/index.ts`: run it when those change.
+`scripts/build-events-json.mjs` writes `Resources/Data/Events/community-events.json` from the web's `data/events/bern-events.js`,
+`data/events/community-programmes.js`, `data/events/swiss-workshops.js` and the listings in `events/index.ts`: run it when those change.
 
 - `Model/EventDates.swift` reads the dates out of the listings' words: when one starts and when it is over.
 - `Model/EventPhrases.swift`: our own words about price, registration, who may come and the rhythm ("Tuesdays in even-numbered weeks") in
@@ -30,7 +30,7 @@ app already, so adding downloads nothing: the web's "Downloading…", "Try again
 
 ## Places on the map
 
-`PlacesStore` loads the web app's `map-places/` tiles for the part of the map in view, keeps them in memory and on disk, and
+`PlacesStore` loads the web app's `data/map-places/` tiles for the part of the map in view, keeps them in memory and on disk, and
 `PlaceLayout` thins them by zoom. An index with a rank outside 0 to 1000 (there are 1 to 5) is not used. Groups are switched in `MapLayersScreen` (`settings.mapHidden`).
 
 ## Fare optimizer

@@ -53,8 +53,8 @@ import app.omniroute.santiago.ui.santiagoColors
 import kante.v1.Place
 
 /**
- * Stroked 24×24 SVG glyphs mirrored from `index.html`, `src/extensions/events/index.ts`,
- * and `src/app/place-sheet.ts`.
+ * Stroked 24×24 SVG glyphs mirrored from `index.html`, `apps/web/src/extensions/events/index.ts`,
+ * and `apps/web/src/app/place-sheet.ts`.
  */
 internal object CommunityGlyphs {
     const val BackChevron = "M15 5l-7 7 7 7"

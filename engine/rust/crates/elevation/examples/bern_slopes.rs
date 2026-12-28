@@ -1,4 +1,4 @@
-//! Compares the terrain model's grades with the City of Bern's street slopes (`data/street-slopes.geojson`):
+//! Compares the terrain model's grades with the City of Bern's street slopes (`data/map/street-slopes.geojson`):
 //! `cargo run --release -p kante-elevation --example bern_slopes -- DEM GEOJSON`.
 use kante_core::LatLon;
 use kante_elevation::dem::{wgs84_to_lv95, Dem, Terrain};

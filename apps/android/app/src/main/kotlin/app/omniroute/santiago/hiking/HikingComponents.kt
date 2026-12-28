@@ -98,7 +98,7 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
- * Exact 24×24 stroked SVG glyphs from `src/extensions/hiking/index.ts`, `manifest.ts`, and `.kj` place sheets.
+ * Exact 24×24 stroked SVG glyphs from `apps/web/src/extensions/hiking/index.ts`, `manifest.ts`, and `.kj` place sheets.
  */
 internal object HikingGlyphs {
     const val Hike = "M2.5 19.5l6.5-11 4.5 7 2.5-3.5 5.5 7.5zM9 8.5V3.5l3.5 1.5L9 6.5"
@@ -1060,7 +1060,7 @@ private fun ScrubReadoutBadge(
     }
 }
 
-/** Web `hike-ends` map marker style (`src/extensions/hiking/index.ts`): hollow rose ring for Start, filled rose disc for End. */
+/** Web `hike-ends` map marker style (`apps/web/src/extensions/hiking/index.ts`): hollow rose ring for Start, filled rose disc for End. */
 @Composable
 internal fun TrailEndpointMarker(
     isEnd: Boolean,

@@ -1,4 +1,4 @@
-// Kante engine gRPC/gRPC-Web API contract (kante/proto/README.md).
+// Kante engine gRPC/gRPC-Web API contract (engine/proto/README.md).
 syntax = "proto3";
 package kante.v1;
 service Engine {

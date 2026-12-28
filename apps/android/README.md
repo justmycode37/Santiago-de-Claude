@@ -3,7 +3,7 @@
 The launcher opens a Kotlin and Jetpack Compose journey planner. The map uses MapLibre
 Native with OpenGL ES. The station and terrain viewers render their own geometry.
 The same APK includes the Classic web app. Use **Open web version** to switch to
-Classic, then use Android Back to return. See the [feature and upgrade guide](../docs/android-parity.md).
+Classic, then use Android Back to return. See the [feature and upgrade guide](../../docs/android-parity.md).
 
 ## Install an update
 
@@ -28,10 +28,10 @@ following in PowerShell.
 
 ```powershell
 npm ci
-npm ci --prefix android
-node scripts/build.mts --release
-node android/tools/assets.mjs
-Set-Location android
+npm ci --prefix apps/android
+node apps/web/scripts/build.mts --release
+node apps/android/tools/assets.mjs
+Set-Location apps\android
 .\gradlew.bat :app:testDebugUnitTest :app:assembleDebug
 ```
 
@@ -43,7 +43,7 @@ Keep developer keys and APKs out of Git.
 
 ## Santiago Test
 
-A second app beside the normal one, with an engine of your own ([deploy/README.md](../deploy/README.md)). From `android/`:
+A second app beside the normal one, with an engine of your own ([deploy/README.md](../../deploy/README.md)). From `apps/android/`:
 
 ```powershell
 .\gradlew.bat :app:assembleOwn "-PsantiagoEngine=https://my-engine.example:8480"
@@ -67,10 +67,10 @@ except the short links of its own engine.
 - `app/src/test/` contains JVM and Robolectric tests. Adding `-PsantiagoScreens`
   to the test command writes Compose captures under `app/build/reports/screens/`.
   The GL surfaces, camera and platform location providers still need device checks.
-- [Performance and battery](../docs/android-performance.md) explains what may draw when, and how to
+- [Performance and battery](../../docs/android-performance.md) explains what may draw when, and how to
   measure a change.
-- From the repository root run `node android/tools/audit-native-i18n.mjs --strict`,
-  `node android/tools/translation-keys.mjs --self-test` and
-  `node android/tools/test-classic-handoff.mjs` for the cross-platform checks.
-- [`.github/workflows/android.yml`](../.github/workflows/android.yml) runs all of this and builds the APK on every pull
+- From the repository root run `node apps/android/tools/audit-native-i18n.mjs --strict`,
+  `node apps/android/tools/translation-keys.mjs --self-test` and
+  `node apps/android/tools/test-classic-handoff.mjs` for the cross-platform checks.
+- [`.github/workflows/android.yml`](../../.github/workflows/android.yml) runs all of this and builds the APK on every pull
   request that changes this folder or what it reads of the website (`tools/web-source.mjs`, `tools/stations.mjs`).

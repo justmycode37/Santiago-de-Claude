@@ -1,6 +1,6 @@
 import Foundation
 
-/// The words both add-ons use: of lifts, runs, trails, places and ways (src/extensions/sport-area.ts, ski/index.ts, mtb/index.ts).
+/// The words both add-ons use: of lifts, runs, trails, places and ways (apps/web/src/extensions/sport-area.ts, ski/index.ts, mtb/index.ts).
 nonisolated extension Sport {
     /// "Ski route", "Bike route".
     var routeTitle: String { self == .ski ? String(localized: "Ski route") : String(localized: "Bike route") }

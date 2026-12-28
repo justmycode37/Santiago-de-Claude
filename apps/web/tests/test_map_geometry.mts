@@ -114,7 +114,7 @@ test('synthetic building meshes, flat floor on slope, wallFeet rules', () => {
 });
 
 await testAsync('real swissBUILDINGS3D 3.0 b3dm cell decoded with Draco', async () => {
-  const raw = fs.readFileSync(new URL('./fixtures/swissbuildings3d-sb3_0-11-1320-1630.b3dm', import.meta.url));
+  const raw = fs.readFileSync(new URL('../../../shared/fixtures/swissbuildings3d-sb3_0-11-1320-1630.b3dm', import.meta.url));
   const tile = BT.parseB3dm(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer), prims = BT.dracoPrimitives(tile);
   assert(tile.batchLength === 3 && tile.rtc.every((v) => Math.abs(v) > 1e5) && prims.length >= 1 && prims.every((p) => p.data.length > 0 && p.batchId != null));
   eq(tile.batch.OBJEKTART, ['Offenes Gebaeude', 'Gebaeude Einzelhaus', 'Gebaeude Einzelhaus']);

@@ -23,7 +23,7 @@ pub use finite::Finite;
 pub use state::App;
 pub use status::Status;
 
-/// The API's wire types, generated from `kante/proto/kante/v1/engine.proto`.
+/// The API's wire types, generated from `engine/proto/kante/v1/engine.proto`.
 pub mod pb {
     #![allow(clippy::all, clippy::pedantic)]
     include!(concat!(env!("OUT_DIR"), "/kante.v1.rs"));

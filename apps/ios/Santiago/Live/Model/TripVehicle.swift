@@ -1,7 +1,7 @@
 import CoreLocation
 import Foundation
 
-// Where the vehicle of a ride is, from the engine's answer for its trip (src/live.ts `advance`, `rideKm`; src/app/tracking.ts
+// Where the vehicle of a ride is, from the engine's answer for its trip (apps/web/src/live.ts `advance`, `rideKm`; apps/web/src/app/tracking.ts
 // `vehicleState`, `rideGone`): the position GetTrip gives is moved on to now, going on at the pace of its dep→arr; a vehicle standing
 // at a stop past its departure is moved on towards the next stop it serves, marked `stepped` (that departure was not measured). Laid
 // onto the ride's line as km. Without the engine's position the ride's live stop times place it.

@@ -1,7 +1,7 @@
 import Foundation
 
-/// What a line is called and shown as, without any UI: its category, number and operator (src/line-colors.ts,
-/// the line helpers of src/app/journey-steps.ts and `lineOf` of src/engine-journey.ts).
+/// What a line is called and shown as, without any UI: its category, number and operator (apps/web/src/line-colors.ts,
+/// the line helpers of apps/web/src/app/journey-steps.ts and `lineOf` of apps/web/src/engine-journey.ts).
 nonisolated struct ShownLine: Hashable, Sendable {
     var name: String
     var category: String
@@ -74,7 +74,7 @@ nonisolated struct LineColor: Hashable, Sendable {
 
 /// Line colours: a line is shown in the colour it is known by (Bern's tram 9 yellow, Zürich's tram 10 pink), by
 /// operator and line number from `journey-line-colors.json` (made from the web app's table by
-/// ios/scripts/build-journey-data.mjs; docs/line-colours.md). A line without one is petrol, whatever its kind (on the web
+/// apps/ios/scripts/build-journey-data.mjs; docs/line-colours.md). A line without one is petrol, whatever its kind (on the web
 /// long-distance trains are rose and the rest navy).
 nonisolated enum LineColors {
     // MARK: - Lookup
@@ -166,7 +166,7 @@ nonisolated enum LineColors {
         return ""
     }
 
-    // MARK: - Colour maths (src/line-colors.ts)
+    // MARK: - Colour maths (apps/web/src/line-colors.ts)
 
     static let white: UInt32 = 0xFFFFFF, ink: UInt32 = 0x14161A, night: UInt32 = 0x16191E
     /// For lines without a colour of their own: the accent's blue, dark enough for white words.

@@ -1,7 +1,7 @@
-// The map's ground: swisstopo's light base map (the web app's, src/map-style.ts) in the app's own colours, light and dark,
+// The map's ground: swisstopo's light base map (the web app's, apps/web/src/map-style.ts) in the app's own colours, light and dark,
 // and its satellite map.
 //
-//   node ios/scripts/build-map-style.mjs
+//   node apps/ios/scripts/build-map-style.mjs
 //       fetches swisstopo's style and writes Santiago/Resources/Data/Map/ground-light.json, ground-dark.json and
 //       ground-satellite.json
 //
@@ -56,7 +56,7 @@ const PAINT = {
   poi_rank1: soft, poi_rank2: soft, peaks_rank1: peak, peaks_rank2: peak, place_other: soft, aerodrome_label: label, place_town_village: label, place_city: label,
   park_label: soft, area_name_massif_label: soft, place_country: soft,
 };
-// (the web hides these in the dark: src/map-style.ts, hiddenInDark)
+// (the web hides these in the dark: apps/web/src/map-style.ts, hiddenInDark)
 const DAY_ONLY = /^(hillshade|scree|hachure|pattern_landcover|contour_line)/;
 // Swisstopo's rings of the towns and signs of the roads are made for light ground: for the dark the app draws them (Map/MapPictures.swift).
 const DRAWN = /"((?:(?:dot|circle)_)*circle_dark_grey_\d+|dot_dark_grey_\d+|box_white_grey_casing_\{ref_length\})"/g;

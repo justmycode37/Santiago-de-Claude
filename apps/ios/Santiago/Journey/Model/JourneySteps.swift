@@ -1,7 +1,7 @@
 import CoreLocation
 import Foundation
 
-// The journey as steps (src/app/journey-steps.ts): walks, changes, rides and the arrival, each with its times as the
+// The journey as steps (apps/web/src/app/journey-steps.ts): walks, changes, rides and the arrival, each with its times as the
 // live data has them. Times are Unix seconds. Steps name a ride by its number among the journey's rides.
 
 /// Where the traveller is on the trip: the step, and how many km into its line.

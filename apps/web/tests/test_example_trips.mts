@@ -1,9 +1,9 @@
 // What the website shows of the example trips (shared/example-trips), which the iPhone and the Android app must show the same way: each has a test that reads
-// the same files (ios/SantiagoTests/ExampleTripsTests.swift, android ExampleTripsTest.kt). What to do when it fails: shared/example-trips/README.md.
-//   node --experimental-test-module-mocks tools/test_example_trips.mts
+// the same files (apps/ios/SantiagoTests/ExampleTripsTests.swift, android ExampleTripsTest.kt). What to do when it fails: shared/example-trips/README.md.
+//   node --experimental-test-module-mocks apps/web/tests/test_example_trips.mts
 import fs from 'node:fs';
 import path from 'node:path';
-import { FOLDER, differences, known, knownOnes, names, read, rulesOf, shown, stored } from './example-trips/shown.mts';
+import { FOLDER, differences, known, knownOnes, names, read, rulesOf, shown, stored } from '../../../tools/example-trips/shown.mts';
 import { assert, deepEq, finish, group, test, testAsync } from './test-util.mts';
 
 const all = names(), made = JSON.parse(fs.readFileSync(path.join(FOLDER, 'made.json'), 'utf8')) as { examples: string[] };

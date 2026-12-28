@@ -1,6 +1,6 @@
 import Foundation
 
-/// A spot on the map as a stop on the way: "Via here" on a dropped pin's card (src/app/pins.ts `pinMenuItems`), and "Pick a spot on the map" for the trip under way.
+/// A spot on the map as a stop on the way: "Via here" on a dropped pin's card (apps/web/src/app/pins.ts `pinMenuItems`), and "Pick a spot on the map" for the trip under way.
 extension TrackingStore {
     /// The spot would be a stop of the trip under way, unless another one is planned right under its card.
     private var viaIsUnderWay: Bool {

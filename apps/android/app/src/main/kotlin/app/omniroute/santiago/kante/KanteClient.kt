@@ -32,7 +32,7 @@ internal fun usesEngineClock(baseUrl: String, customHttp: Boolean): Boolean =
     !customHttp && baseUrl.trimEnd('/') == ENGINE
 
 /**
- * Native client for kante/proto/kante/v1/engine.proto. The public endpoint speaks binary
+ * Native client for engine/proto/kante/v1/engine.proto. The public endpoint speaks binary
  * gRPC-Web. Requests carry places and journeys, so don't follow redirects, save cookies or
  * cache responses. The engine address is app configuration, never a value from a shared link.
  */

@@ -23,7 +23,7 @@ protocol VehicleSource: AnyObject {
     func vehicleTapped(_ id: String)
 }
 
-/// The vehicles (src/app/live-vehicles.ts): from zoom 14 a badge each, from 15 each part true to size along its way, with
+/// The vehicles (apps/web/src/app/live-vehicles.ts): from zoom 14 a badge each, from 15 each part true to size along its way, with
 /// the badge above, from 16 the line's name and from 17 where it goes. Drawn as Core Animation layers that are only moved:
 /// one display link, which runs while vehicles are known and the map is seen. In 3D the parts are the world's to draw (`Traffic`), and only badges
 /// and signs are layers.

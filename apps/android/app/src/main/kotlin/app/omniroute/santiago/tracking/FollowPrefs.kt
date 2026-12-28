@@ -73,7 +73,7 @@ internal object TimetableAlerts {
     /**
      * Before each ride still ahead reaches your stop (not the rides behind you, nor once you have arrived, nor one that is
      * cancelled): its alert at 2 min before, by the live times as last heard. Port of scheduleStops() in
-     * src/app/trip-reminders.ts. `fromLeg`: the leg you are on.
+     * apps/web/src/app/trip-reminders.ts. `fromLeg`: the leg you are on.
      */
     fun stopAlerts(m: TripModel, fromLeg: Int, arrived: Boolean, now: Long, tr: (String) -> String = { it }): List<TimedAlert> =
         remaining(m, fromLeg, arrived, now, tr).filter { it.atMs > now }

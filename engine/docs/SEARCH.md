@@ -5,7 +5,7 @@ built into `data/built/search.bin`) for stations and stops, streets and house nu
 OpenStreetMap and swisstopo. A place can be a town, a restaurant, a shop, a museum, a mountain or something similar.
 `near` ranks nearer results first among equal matches; `limit` is 1–30 (default 10; up to 40 with `tags`). `within`
 keeps only results inside a box. How matching and ranking work is described at the top of
-`engine/crates/search/src/lib.rs`. `Reverse` names what is at a point (below).
+`rust/crates/search/src/lib.rs`. `Reverse` names what is at a point (below).
 
 ## Finding places
 
@@ -63,7 +63,7 @@ and post boxes without a name are not in the index.
 ## Addresses, postcodes and named places
 
 Besides OpenStreetMap, the index reads three optional swisstopo inputs in `data/raw` (`scripts/fetch-data.sh`
-fetches them; `kante/engine/crates/search/src/sources.rs` reads them). The build works without any of them.
+fetches them; `engine/rust/crates/search/src/sources.rs` reads them). The build works without any of them.
 
 | Input | File | Gives | GetMeta feature |
 |---|---|---|---|
@@ -96,7 +96,7 @@ another geocoder until then.
 
 ## What a result carries
 
-A `Place` in `SearchResponse.results` (kante/proto/kante/v1/engine.proto), in protobuf's text form:
+A `Place` in `SearchResponse.results` (engine/proto/kante/v1/engine.proto), in protobuf's text form:
 
 ```text
 results {
@@ -124,7 +124,7 @@ results {
 ```
 
 `prominence` is ten times the score the app gave a category's places from OpenStreetMap's API and Wikidata (`enrich`
-in `src/places.ts`), at most 100: 3 for a Wikidata item, 2 for a photo, 1.5 for a website, 1 for opening hours, 0.4
+in `apps/web/src/places.ts`), at most 100: 3 for a Wikidata item, 2 for a photo, 1.5 for a website, 1 for opening hours, 0.4
 a hotel star and 0.1 a tag (at most 25), so a tenth of it ranks a list as that score did (`cats::prominence`).
 
 `image` is a Wikimedia Commons file (`image=File:…`, `wikimedia_commons=File:…` or a Commons page URL), scaled to
@@ -138,7 +138,7 @@ one with its target's pictures), so that a place without `image` or `logo` has n
 them as they are and does not call Wikidata. On an engine without it (the file is missing some, as after a first
 build without `KANTE_WIKIDATA_UA`, or the build log's "… items wanted not in it") the app looks up the `wikidata`
 photo, or else the `brand_wikidata` (`brandWikidata` in TypeScript) logo, for what is missing (`fillPhotos` in
-`src/app/search-places.ts`, `enrich()` in `src/places.ts` for lists of a kind).
+`apps/web/src/app/search-places.ts`, `enrich()` in `apps/web/src/places.ts` for lists of a kind).
 
 ### Icon keys
 

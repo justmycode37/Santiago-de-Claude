@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The journey planner's sheet: the trip, and the journeys the engine offers for it (docs/journeys.md, src/app/sheet-content.ts).
+/// The journey planner's sheet: the trip, and the journeys the engine offers for it (docs/journeys.md, apps/web/src/app/sheet-content.ts).
 /// Tapping a journey chooses it (the map draws it) and opens its steps.
 struct JourneysScreen: View {
     /// On a page of its own rather than over the map: the trip's ends are on it too.

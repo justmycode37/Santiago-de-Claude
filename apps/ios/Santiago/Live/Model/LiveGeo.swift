@@ -1,7 +1,7 @@
 import CoreLocation
 import Foundation
 
-/// Plane geometry on the map for following a trip (src/geo.ts): distances, bearings and a line measured along its length.
+/// Plane geometry on the map for following a trip (apps/web/src/geo.ts): distances, bearings and a line measured along its length.
 /// One Earth, a sphere of 6371 km: everything flat measures a degree of latitude as `mPerDeg` and a degree of longitude
 /// as that times cos(lat). Over the few kilometres this is used for, that is within 0.3 % of the ellipsoid.
 nonisolated enum LiveGeo {

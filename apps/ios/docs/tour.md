@@ -44,7 +44,7 @@ nothing plays that cannot be stopped. With Reduce Motion and where the film cann
 **Making it again**, when the world, the vehicles or the look of the map have changed:
 
 ```
-ios/scripts/tour-film.sh [shot …]
+apps/ios/scripts/tour-film.sh [shot …]
 ```
 
 `scripts/tour-film.json` says where each camera is, second by second: metres along a track, to its right and above it. `TourFilmTests` (it does nothing without a plan) draws every picture with `WorldRenderer`, all

@@ -8,7 +8,7 @@ enum MapPick: Equatable {
     case underWay
 }
 
-/// The places you keep: stars, and Home and Work being set by a search or a tap on the map (src/app/saved-places-ui.ts).
+/// The places you keep: stars, and Home and Work being set by a search or a tap on the map (apps/web/src/app/saved-places-ui.ts).
 extension SearchStore {
     static var cannotChange: String { String(localized: "Could not change your saved places on this device.") }
 

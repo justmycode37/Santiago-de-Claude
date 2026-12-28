@@ -2,7 +2,7 @@ package app.omniroute.santiago.i18n
 
 /**
  * Bundled, deterministic offline German, French and Italian text for native screens that is not in the web
- * dictionaries (`src/i18n/<lang>.json`). Purely static English UI keys: no network, no paid service, no user content.
+ * dictionaries (`shared/i18n/<lang>.json`). Purely static English UI keys: no network, no paid service, no user content.
  *
  * Precedence when a dictionary is built (`TranslationAssets`): web JSON asset > [SUPPLEMENTARY_OFFLINE_WORDS] > this.
  */

@@ -6,16 +6,16 @@ place, how high the rope lies on it, and how far it hangs to the next one. `Cabl
 ```sh
 PY=~/Library/Caches/santiago-landmarks/venv/bin/python      # numpy, scipy (docs/landmarks.md sets it up)
 PY2=~/Library/Caches/santiago-stations/venv/bin/python      # the same, and what reads swisstopo's houses (docs/world-stations.md)
-$PY ios/scripts/make-cableways.py                            # makes the file; asks each source once and keeps it in ~/Library/Caches/santiago-cableways
-$PY2 ios/scripts/make-cableway-halls.py                      # then the halls the survey does not have yet; asks OpenStreetMap once
-$PY2 ios/scripts/prove-cableways.py                          # checks both; --all lists every line that is off
+$PY apps/ios/scripts/make-cableways.py                            # makes the file; asks each source once and keeps it in ~/Library/Caches/santiago-cableways
+$PY2 apps/ios/scripts/make-cableway-halls.py                      # then the halls the survey does not have yet; asks OpenStreetMap once
+$PY2 apps/ios/scripts/prove-cableways.py                          # checks both; --all lists every line that is off
 ```
 
 The laser scan comes first, in two steps:
 
 ```sh
-$PY ios/scripts/cableway_scan.py --part 1/8                  # … 8/8: reads some 270 GB as they come and keeps the 100 MB round the ropes, in …/santiago-cableways/scan
-$PY ios/scripts/cableway_scan.py --drags                     # 13 squares round the 8 drag lifts that OpenStreetMap does not have, in …/santiago-cableways/scan-drags
+$PY apps/ios/scripts/cableway_scan.py --part 1/8                  # … 8/8: reads some 270 GB as they come and keeps the 100 MB round the ropes, in …/santiago-cableways/scan
+$PY apps/ios/scripts/cableway_scan.py --drags                     # 13 squares round the 8 drag lifts that OpenStreetMap does not have, in …/santiago-cableways/scan-drags
 ```
 
 In eight parts on GitHub's machines the first took minutes; on a laptop it takes hours. Without its files every rope gets the usual values. Without the second one `make-cableways.py` stops, as it could not tell which of those lifts still stand.

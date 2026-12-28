@@ -5,7 +5,7 @@ package app.omniroute.santiago.i18n
  * map chrome, travel options, saved places and journeys, planner messages and system actions.
  *
  * One entry per line: `English || Deutsch || Français || Italiano`. English is the exact static key passed to `tr(...)`
- * (numbers appear as `{1}`, `{2}` and must survive in every language). Terminology follows the files under `src/i18n/`:
+ * (numbers appear as `{1}`, `{2}` and must survive in every language). Terminology follows the files under `shared/i18n/`:
  * Gleis/voie/binario, Verbindung/trajet/viaggio, Velo, Fussweg, Billett, Kante/quai/corsia.
  * Parsed by [NativeOfflineDictionary]; never contains user, stop, line or place names.
  */

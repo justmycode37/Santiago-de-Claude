@@ -2,7 +2,7 @@
 import XCTest
 @testable import Santiago
 
-/// Your spot on a piste map, against the web's cases (tools/test_extensions.mts).
+/// Your spot on a piste map, against the web's cases (apps/web/tests/test_extensions.mts).
 final class OutdoorsPisteMapTests: XCTestCase {
     private func affine(_ p: SportPoint) -> CGPoint {
         CGPoint(x: 1000 + (p.lon - 8) * 20_000 - (p.lat - 46) * 3000, y: 800 - (p.lat - 46) * 25_000 + (p.lon - 8) * 2000)

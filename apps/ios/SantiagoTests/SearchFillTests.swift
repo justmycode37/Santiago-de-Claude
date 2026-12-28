@@ -2,7 +2,7 @@
 import XCTest
 @testable import Santiago
 
-/// The tables of tools/test_places_storage.mts for the search's small rules.
+/// The tables of apps/web/tests/test_places_storage.mts for the search's small rules.
 final class SearchFillTests: XCTestCase {
     func testWhatTheArrowFillsIn() {
         let rows: [(String, String, String, SearchKind)] = [

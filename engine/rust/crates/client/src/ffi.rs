@@ -1,4 +1,4 @@
-//! The engine as a C library, for the iPhone app: `ios/KanteEngine/include/kante_engine.h` says how it is used.
+//! The engine as a C library, for the iPhone app: `apps/ios/KanteEngine/include/kante_engine.h` says how it is used.
 //! One engine is used by one thread at a time; what it works out in parallel runs on threads of its own.
 use crate::{Answer, Engine, FORMAT};
 use kante_answer::status::Code;

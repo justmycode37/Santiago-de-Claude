@@ -1,6 +1,6 @@
 #!/bin/bash
 # Extracts all 3D world shaders from the app's Swift sources and compiles them into `.metallib` packs for both
-# `iphoneos` and `iphonesimulator` under `ios/Santiago/Resources/Shaders/`.
+# `iphoneos` and `iphonesimulator` under `apps/ios/Santiago/Resources/Shaders/`.
 # Needs the Xcode Metal toolchain (run on GitHub Actions via `gh workflow run iOS --ref <branch> -f only=shaders`
 # on Macs that do not have it installed).
 set -euo pipefail

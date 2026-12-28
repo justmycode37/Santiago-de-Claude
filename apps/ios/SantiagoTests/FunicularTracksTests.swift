@@ -8,7 +8,7 @@ import Testing
 /// The two cars of a funicular on their own tracks, with Zürich's Polybahn as the hard one: out of a building, over a street on a bridge, a loop half way (the engine's ways of 26 December 2026).
 struct FunicularTracksTests {
     nonisolated static let up = "gfd`Hgycs@AeBIqBEYk@uC", down = "ehd`Hoeds@j@tCDXHpB@dB"
-    nonisolated static func all() throws -> FunicularTracks { FunicularTracks(text: String(decoding: try RepoFiles.data("ios/Santiago/Resources/Data/Map/funiculars.txt"), as: UTF8.self)) }
+    nonisolated static func all() throws -> FunicularTracks { FunicularTracks(text: String(decoding: try RepoFiles.data("apps/ios/Santiago/Resources/Data/Map/funiculars.txt"), as: UTF8.self)) }
     private nonisolated static func way(_ text: String, _ f: FunicularTracks) -> LiveLine {
         LiveLine(TrackSide(passes: true).lay(Polyline.decode(text, precision: Polyline.hopPrecision), on: f))
     }

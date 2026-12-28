@@ -69,7 +69,7 @@ actor SignReader {
     static let sharpEnough = 30.0
 
     /// How much the brightness changes from point to point, on a picture 160 points wide: the variance of its Laplacian
-    /// (src/stopvision.ts `sharpness`).
+    /// (apps/web/src/stopvision.ts `sharpness`).
     private func sharpness(_ p: CIImage) -> Double {
         let w = 160, h = min(640, Int((160 * p.extent.height / p.extent.width).rounded()))
         guard h > 2 else { return 0 }

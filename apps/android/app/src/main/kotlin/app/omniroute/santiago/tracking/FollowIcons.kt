@@ -12,7 +12,7 @@ import app.omniroute.santiago.journeys.KIcons
 import kante.v1.WalkStepKind
 
 /**
- * 24x24 stroke-2 rounded-cap/join Follow guidance vector glyphs matching `src/app/sheet.ts` (`KICON`),
+ * 24x24 stroke-2 rounded-cap/join Follow guidance vector glyphs matching `apps/web/src/app/sheet.ts` (`KICON`),
  * extending [KIcons] with `refresh` and directional walk/level manoeuvre glyphs.
  * Literal map turn glyphs (`TurnLeft`, `TurnRight`, etc.) keep `autoMirror = false` so physical
  * left/right directions never invert in RTL locales.
@@ -46,7 +46,7 @@ internal object FollowIcons {
         )
     }
 
-    /** Exact `KICON.refresh` (`src/app/sheet.ts`: `M19.5 12a7.5 7.5 0 11-2.4-5.5M19.5 4.5v4h-4`). */
+    /** Exact `KICON.refresh` (`apps/web/src/app/sheet.ts`: `M19.5 12a7.5 7.5 0 11-2.4-5.5M19.5 4.5v4h-4`). */
     val Refresh: ImageVector by lazy {
         strokeIcon("k_follow_refresh") {
             strokePath {

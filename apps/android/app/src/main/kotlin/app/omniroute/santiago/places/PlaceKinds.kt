@@ -213,7 +213,7 @@ private val STATION_MODES = mapOf(
     "Ferry" to Triple("Fähre", "Bac", "Traghetto"),
 )
 
-// Web map-place / toilet popup tags and row labels (src/app/map-places.ts openPlace), in de-CH, fr and it.
+// Web map-place / toilet popup tags and row labels (apps/web/src/app/map-places.ts openPlace), in de-CH, fr and it.
 private val PLACE_UI_WORDS = mapOf(
     "Free" to Triple("Gratis", "Gratuit", "Gratuito"),
     "Fee" to Triple("Gebühr", "Payant", "A pagamento"),

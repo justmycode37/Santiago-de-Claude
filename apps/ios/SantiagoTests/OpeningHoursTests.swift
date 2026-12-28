@@ -2,7 +2,7 @@
 import XCTest
 @testable import Santiago
 
-/// The cases of tools/test_places_storage.mts, run on the Swift port of src/opening-hours.ts.
+/// The cases of apps/web/tests/test_places_storage.mts, run on the Swift port of apps/web/src/opening-hours.ts.
 final class OpeningHoursTests: XCTestCase {
     typealias Wall = OpeningHours.WallClock
 

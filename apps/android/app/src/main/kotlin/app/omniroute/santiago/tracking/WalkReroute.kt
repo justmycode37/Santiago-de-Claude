@@ -5,7 +5,7 @@ import kotlin.math.max
 import kotlin.math.roundToLong
 
 /**
- * A walk rerouted from where you are: the port of src/app/walk-reroute.ts. On a walk the engine routed, fixes clearly
+ * A walk rerouted from where you are: the port of apps/web/src/app/walk-reroute.ts. On a walk the engine routed, fixes clearly
  * off its way (several in a row, some seconds apart; more on coarse GPS) ask the engine for the walk again from where
  * you are, as a navigation app reroutes. While that is being made sure of or asked for, "Off the route" waits. The
  * engine decides whether you are on a way at all: an answer that starts with a guess or found no way is not taken (you

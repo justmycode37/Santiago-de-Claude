@@ -544,7 +544,7 @@ struct VehicleLayoutTests {
 
     /// The Forchbahn runs on the tram's tracks over the S-Bahn's tunnel at Stadelhofen, trains into Zürich's hall over the through line, and at Aarau over the tunnel of the fast ones.
     @Test func trainsInTheOpenOverATunnel() throws {
-        func file(_ name: String) throws -> String { String(decoding: try RepoFiles.data("ios/Santiago/Resources/Data/Map/\(name).txt"), as: UTF8.self) }
+        func file(_ name: String) throws -> String { String(decoding: try RepoFiles.data("apps/ios/Santiago/Resources/Data/Map/\(name).txt"), as: UTF8.self) }
         let t = RailTunnels(text: try file("rail-tunnels"), open: try file("open-tracks")), all = RailTunnels(text: try file("rail-tunnels"))
         for (name, way) in [("S18, Stadelhofen", "sua`Hshfs@q@fAe@dAWx@a@zBSv@mC`J"), ("EC, Zürich HB", "osd`Hogbs@oBvKa@xAeArC[lAa@zB"), ("S25, Zürich HB", "osd`Hogbs@oBvKYfAq@lBq@nC_@rB"),
                             ("IC5, Aarau", "ate`H_d~o@zA`Fn@fBz@|B~AvDpBzD"), ("IR35, Aarau", "ete`Hed~o@~AfFjBdFl@zAp@zA|BlE")] {

@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-/// The trips kept for fare suggestions and the travel profile (src/pricing-history.ts), on the device. Trips are kept only
+/// The trips kept for fare suggestions and the travel profile (apps/web/src/pricing-history.ts), on the device. Trips are kept only
 /// while the Fare optimizer add-on is on and its Trip history switch too (`keeping`); what is kept stays when it is off,
 /// and Settings can clear it then.
 @Observable

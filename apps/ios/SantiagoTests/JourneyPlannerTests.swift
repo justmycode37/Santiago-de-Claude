@@ -3,7 +3,7 @@ import CoreLocation
 import XCTest
 @testable import Santiago
 
-/// Vias, the rides of a link, pages and planning from on board (tools/test_engine_journeys.mts, tools/test_via_plan.mts).
+/// Vias, the rides of a link, pages and planning from on board (apps/web/tests/test_engine_journeys.mts, apps/web/tests/test_via_plan.mts).
 final class JourneyPlannerTests: XCTestCase {
     private let bern = CLLocationCoordinate2D(latitude: 46.948, longitude: 7.439), zurich = CLLocationCoordinate2D(latitude: 47.378, longitude: 8.54)
     private let pin = JourneyVia(place: JourneyEnd(title: "Pin", latitude: 47, longitude: 7.5, kanteID: "poi:1"), stayS: 900)

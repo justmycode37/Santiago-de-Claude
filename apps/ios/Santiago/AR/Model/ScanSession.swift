@@ -37,7 +37,7 @@ nonisolated struct ScanDeparture: Identifiable, Sendable {
 }
 
 /// Scan: which stop the camera looks at, which of its edges, and on which side of the road the traveller is, from the words read
-/// on signs, GPS, the compass and reference photos. A port of the web app's src/stopvision.ts, rules and numbers alike; it says
+/// on signs, GPS, the compass and reference photos. A port of the web app's apps/web/src/stopvision.ts, rules and numbers alike; it says
 /// "Recognised" only from a read, distinctive name. No camera and no views in here; times are seconds.
 final class ScanSession {
     final class Candidate {
@@ -120,7 +120,7 @@ final class ScanSession {
     }
     enum How { case sign, photo }
 
-    // MARK: Constants (src/stopvision.ts)
+    // MARK: Constants (apps/web/src/stopvision.ts)
 
     static let photoMin = 0.6, photoMargin = 0.05, photoFrames = 3
     static let readFreshS = 12.0, edgeFreshS = 20.0, conflictFreshS = 15.0

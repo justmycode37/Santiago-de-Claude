@@ -24,7 +24,7 @@ struct HistoryOff: View {
     }
 }
 
-/// Everything the search remembers on this device, its switch and the way to clear it (src/app/search-history-ui.ts).
+/// Everything the search remembers on this device, its switch and the way to clear it (apps/web/src/app/search-history-ui.ts).
 struct SearchHistoryScreen: View {
     @Environment(SettingsStore.self) private var settings
     @Environment(SearchStore.self) private var search

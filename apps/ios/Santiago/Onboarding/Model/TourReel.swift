@@ -1,6 +1,6 @@
 import Foundation
 
-/// The tour's film, made beforehand (`ios/scripts/tour-film.sh`, docs/tour.md): several places of the country that go over into each other round and round, and then the trip to
+/// The tour's film, made beforehand (`apps/ios/scripts/tour-film.sh`, docs/tour.md): several places of the country that go over into each other round and round, and then the trip to
 /// Zürich, in one file one after the other.
 nonisolated enum TourShot: String, CaseIterable, Sendable {
     /// The first page's; on foot to the platform; the train comes into Zürich HB; the station.

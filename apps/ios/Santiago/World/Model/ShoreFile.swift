@@ -2,7 +2,7 @@ import CoreLocation
 import Foundation
 import simd
 
-/// The quays of Switzerland, in the app (`ios/scripts/make-shores.py` makes the file from swisstopo's vector map and its land, `shore_file.py` tells what is in it): where the water that is painted on the land ends at a wall.
+/// The quays of Switzerland, in the app (`apps/ios/scripts/make-shores.py` makes the file from swisstopo's vector map and its land, `shore_file.py` tells what is in it): where the water that is painted on the land ends at a wall.
 /// The land's mesh knows a quay only as a row of teeth, up to some metres before or behind the painted edge. Banks, steps and landing places are not in it: that land stays as it is.
 nonisolated struct ShoreFile: Sendable {
     /// A place on the painted edge, 16 bytes: there are some hundred thousand of them.

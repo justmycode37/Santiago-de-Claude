@@ -1,6 +1,6 @@
 import Foundation
 
-/// The coarse levels of all of Switzerland's land, in the app (`ios/scripts/make-land-overview.py` makes the file): the first frame has mountains, with or
+/// The coarse levels of all of Switzerland's land, in the app (`apps/ios/scripts/make-land-overview.py` makes the file): the first frame has mountains, with or
 /// without a connection. The tiles are as swisstopo has them, packed.
 nonisolated struct LandOverview: Sendable {
     private let data: Data

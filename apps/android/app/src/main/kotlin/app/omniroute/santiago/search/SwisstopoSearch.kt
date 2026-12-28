@@ -20,7 +20,7 @@ import org.json.JSONObject
 
 // swisstopo's location search (api3.geo.admin.ch SearchServer), asked only after a tap on "Search with swisstopo" while
 // the engine is out. Only the typed text goes: no position, no trip start, no saved label, no history. The web
-// counterpart: searchSwisstopo() and parseResult() in src/app/search-places.ts and search.ts.
+// counterpart: searchSwisstopo() and parseResult() in apps/web/src/app/search-places.ts and search.ts.
 
 internal const val SWISSTOPO_HOST = "api3.geo.admin.ch"
 private const val SWISSTOPO_PATH = "/rest/services/api/SearchServer"

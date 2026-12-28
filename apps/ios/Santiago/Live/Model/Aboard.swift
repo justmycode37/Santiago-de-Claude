@@ -1,7 +1,7 @@
 import CoreLocation
 import Foundation
 
-/// The vehicle the traveller is on, to plan on from it (`aboardNow` of src/app/tracking.ts).
+/// The vehicle the traveller is on, to plan on from it (`aboardNow` of apps/web/src/app/tracking.ts).
 nonisolated struct Aboard: Sendable {
     var leg: Kante_V1_RideLeg
     /// The stop it passed last, and by their numbers in its trip that one and the next.
@@ -31,7 +31,7 @@ nonisolated extension TripFollower {
     }
 
     /// The vehicle to go on from with another way: not one that is cancelled, nor, unless a position has shown them on it, one that leaves out the
-    /// stop where they were to get on (`rideOn` of src/app/live-line.ts).
+    /// stop where they were to get on (`rideOn` of apps/web/src/app/live-line.ts).
     func ridesOn(now: Double) -> Aboard? {
         guard let on = aboard(now: now), let n = trip.rides.firstIndex(where: { r in r.legs.contains { $0.tripID == on.leg.tripID && $0.serviceDate == on.leg.serviceDate } }) else { return nil }
         let trouble = trip.rides[n].trouble(aboard: riding.contains(n))

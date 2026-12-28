@@ -1,4 +1,4 @@
-# buf (https://buf.build): lints the API's .proto (`npx buf lint kante/proto`) and generates the TypeScript client
+# buf (https://buf.build): lints the API's .proto (`npx buf lint engine/proto`) and generates the TypeScript client
 # (buf.gen.yaml). The RPCs take and give the domain's messages (a Trip, a Walk) rather than one wrapper per call.
 version: v2
 lint:

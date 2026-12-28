@@ -271,7 +271,7 @@ private fun FareChoiceChip(
 
 /**
  * Native fare optimizer and optional local trip history screen, mirroring
- * `src/extensions/fares/`, `src/pricing-history.ts`, and `src/app/journey-actions.ts`.
+ * `apps/web/src/extensions/fares/`, `apps/web/src/pricing-history.ts`, and `apps/web/src/app/journey-actions.ts`.
  */
 @Composable
 fun FaresScreen(

@@ -9,7 +9,7 @@ import kotlin.math.min
 import kotlin.math.sqrt
 
 /**
- * Signs as position evidence, a port of `SIGNLOC` (src/signloc.ts). Text read from a sign (one OCR result, or typed)
+ * Signs as position evidence, a port of `SIGNLOC` (apps/web/src/signloc.ts). Text read from a sign (one OCR result, or typed)
  * is matched against the station model and turned into candidate places with a strength that says how much the
  * sign really tells about where you stand:
  *

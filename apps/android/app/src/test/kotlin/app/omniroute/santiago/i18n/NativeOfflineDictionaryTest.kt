@@ -193,13 +193,13 @@ class NativeOfflineDictionaryTest {
     fun nativeEntriesMatchTheWebDictionaryWhereBothExist() {
         // The web JSON replaces native words once it has loaded: a different text would visibly change on screen.
         val root = generateSequence(File(System.getProperty("user.dir") ?: ".").absoluteFile) { it.parentFile }
-            .firstOrNull { File(it, "src/i18n/de.json").isFile } ?: return
+            .firstOrNull { File(it, "shared/i18n/de.json").isFile } ?: return
         for (lang in languages) {
-            val web = JSONObject(File(root, "src/i18n/$lang.json").readText(Charsets.UTF_8))
+            val web = JSONObject(File(root, "shared/i18n/$lang.json").readText(Charsets.UTF_8))
             val differing = NativeOfflineDictionary.rows.filter { row ->
                 web.has(row.english) && web.optString(row.english) != row.forLanguage(lang)
             }.map { it.english }
-            assertTrue("$lang: native rows differ from src/i18n/$lang.json: $differing", differing.isEmpty())
+            assertTrue("$lang: native rows differ from shared/i18n/$lang.json: $differing", differing.isEmpty())
         }
     }
 
@@ -262,15 +262,15 @@ class NativeOfflineDictionaryTest {
     @Test
     fun repositoryLiteralsAreMostlyCoveredByWebAndNativeDictionaries() {
         val root = generateSequence(File(System.getProperty("user.dir") ?: ".").absoluteFile) { it.parentFile }
-            .firstOrNull { File(it, "src/i18n/de.json").isFile && File(it, "android/app/src/main/kotlin").isDirectory }
+            .firstOrNull { File(it, "shared/i18n/de.json").isFile && File(it, "apps/android/app/src/main/kotlin").isDirectory }
             ?: return
         val web = languages.associateWith { lang ->
-            val obj = JSONObject(File(root, "src/i18n/$lang.json").readText(Charsets.UTF_8))
+            val obj = JSONObject(File(root, "shared/i18n/$lang.json").readText(Charsets.UTF_8))
             obj.keys().asSequence().toSet()
         }
         // Plain `tr("literal")` calls only (no interpolation, no escapes) from every native source outside the i18n package.
         val literal = Regex("""\btr\("([^"\\$]+)"\)""")
-        val sources = File(root, "android/app/src/main/kotlin").walkTopDown()
+        val sources = File(root, "apps/android/app/src/main/kotlin").walkTopDown()
             .filter { it.isFile && it.extension == "kt" && !it.path.replace('\\', '/').contains("/santiago/i18n/") }
         val keys = sources.flatMap { file -> literal.findAll(file.readText(Charsets.UTF_8)).map { it.groupValues[1] } }
             .filter { TranslateRules.isSafeStaticKey(it) && !TranslateRules.isUnitsOrCodeOnly(it) }

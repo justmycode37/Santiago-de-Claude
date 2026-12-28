@@ -2,7 +2,7 @@ import Compression
 import Foundation
 import os
 
-/// Bundled tile-availability index for Switzerland (`Resources/Data/Map/world-index.bin`, built by `ios/scripts/make-world-index.py`).
+/// Bundled tile-availability index for Switzerland (`Resources/Data/Map/world-index.bin`, built by `apps/ios/scripts/make-world-index.py`).
 /// Tells the 3D world in O(1) which building, tree, and terrain tiles actually exist on swisstopo's servers so missing tiles are never requested.
 nonisolated final class WorldIndex: Sendable {
     private enum Kind: UInt32 { case sb3 = 1, sb2 = 2, trees = 3, land = 4 }

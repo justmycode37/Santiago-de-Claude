@@ -16,7 +16,7 @@ import kotlin.math.sin
 /**
  * The indoor filter, sign matcher and session on the made-up station of stations3d/_fixture.js (levels −1 underpass,
  * 0 platforms, 1 overpass; platform 1 has sectors A, B, C at x = −40, 0, 40). Reference values follow
- * src/indoorloc.ts and src/signloc.ts; random walks use fixed seeds.
+ * apps/web/src/indoorloc.ts and apps/web/src/signloc.ts; random walks use fixed seeds.
  */
 class IndoorTest {
     private val raw: Station3D.Model by lazy { Station3D.parseModel(StationScript.parse(StationFixture.SCRIPT)) }

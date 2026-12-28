@@ -16,7 +16,7 @@ Format ("SNWI", v1, little-endian):
         UInt32[w*h*8 + 1]: rect index offsets for each (bucket * 8 + (level - 11)), level in 11..18
         Rect[totalRects]: 4 x UInt32 (startX, startY, endX, endY), inclusive
 
-Usage: ios/scripts/make-world-index.py
+Usage: apps/ios/scripts/make-world-index.py
 """
 import concurrent.futures
 import gzip

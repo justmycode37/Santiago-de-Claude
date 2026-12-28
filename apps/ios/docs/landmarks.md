@@ -32,7 +32,7 @@ Close up a landmark must be clearly better than swisstopo's own model of it, als
 ## Set up
 
 ```sh
-cd ios/scripts/landmarks
+cd apps/ios/scripts/landmarks
 PY=$(./setup.sh)                       # Python with its packages, once for all, outside the repository
 lk() { lockf -k "${TMPDIR:-/tmp}/santiago-landmarks.lock" nice "$@"; }   # one build at a time: lk $PY make.py <id>, lk $PY check.py <id>
 $PY fetch.py <id>                      # or --group 3; measured data for each landmark in landmarks.json
@@ -129,7 +129,7 @@ The best known bridges are landmarks, too (group 8), each better than the bridge
   arch, a haunch), `pier`, `tower`, `shaft` (a leg that leans), `beam`, `stick`, `rail`, `mast`. `AXIS = [0, 1]` in the model measures along the middle of two tracks.
 - `SUPPORTS = (24.5, 71.0, …)` in the model: where the bridge stands on the land, in metres along it. `check.py` looks for what really stands on the land in the model: every one of these within 0.75 m, and nothing else between the first and the last of them. A support goes all the way down: 20 cm over the land there has to be something solid, too. (Before and behind them the bridge comes to the land. Where an end lies on the ground, less than 1.5 m over it, one cannot look through under it: there the model's block has to reach half a metre into the land.)
 - `OFF_LINE = {"1C110C85": (0.4, "the reason")}`: where a way of the survey is measurably wrong, the deck may lie this many metres off it; `None` instead of the metres leaves the way out. Better is a right line:
-  `ios/scripts/bridge-marks.json` puts a measured one in the place of the survey's, and then the trains and walkers go there, too.
+  `apps/ios/scripts/bridge-marks.json` puts a measured one in the place of the survey's, and then the trains and walkers go there, too.
 - What is no part of the bridge is left out of its tops and counted in what `check.py` prints: a vehicle on the road or the track, wires over tracks, what lies on a stay and within 0.5 m of the model's, a building beside it
   (class 6 in the scan) and what fewer than eight points show (a lamp, a post). Masts and guard rails, which swisstopo's scans mark by themselves since 2024 (classes 15 and 27), count like the rest. Where trolleybus or tram wires hang over the road, `WIRES = "the reason"` leaves them out of the distance to the scan, too.
 - `m.flat = {1: 0}`: way 1 is drawn at the height of way 0 (tram tracks that lie in the road). `AXIS = '0+1'`: two pieces that go on into each other are one line.

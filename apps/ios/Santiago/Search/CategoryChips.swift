@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// What the empty search offers: the departures of the nearest stop, "Restaurants", "Hotels", "Supermarkets" …; for newcomers, town
-/// halls & migration offices and language courses come first (src/app/categories.ts). As many beside each other as there is room for.
+/// halls & migration offices and language courses come first (apps/web/src/app/categories.ts). As many beside each other as there is room for.
 struct CategoryChips: View {
     @Environment(AppModel.self) private var app
     @Environment(SearchStore.self) private var search

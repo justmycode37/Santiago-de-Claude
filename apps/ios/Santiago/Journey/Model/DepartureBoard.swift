@@ -1,7 +1,7 @@
 import CoreLocation
 import Foundation
 
-/// A stop's departure board (src/engine-departures.ts): the engine's departures, soonest first, each with its line as
+/// A stop's departure board (apps/web/src/engine-departures.ts): the engine's departures, soonest first, each with its line as
 /// the badges read it, the platform it leaves from and how late it is.
 nonisolated struct BoardDeparture: Identifiable, Sendable {
     var id: String
@@ -167,7 +167,7 @@ nonisolated struct BoardTurn: Equatable {
     }
 }
 
-/// Loads a stop's board and keeps it a minute (src/engine-departures.ts). The call is handed in, so the tests answer it.
+/// Loads a stop's board and keeps it a minute (apps/web/src/engine-departures.ts). The call is handed in, so the tests answer it.
 actor DepartureBoardLoader {
     private let ask: @Sendable (Kante_V1_DeparturesRequest) async throws -> Kante_V1_DeparturesResponse
     private let now: @Sendable () -> Date

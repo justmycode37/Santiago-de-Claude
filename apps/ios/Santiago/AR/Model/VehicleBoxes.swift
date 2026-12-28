@@ -1,6 +1,6 @@
 import Foundation
 
-/// The vehicle detector's numbers as boxes (src/ppocr.ts `yoloxDecode`): YOLOX-tiny on a 416 × 416 picture with the photo at its
+/// The vehicle detector's numbers as boxes (apps/web/src/ppocr.ts `yoloxDecode`): YOLOX-tiny on a 416 × 416 picture with the photo at its
 /// top left. One row per place it looks at: box centre x and y, width, height (pixels of that picture), how sure it is of an object, and how
 /// much it is a bus, a train (trams too), or the likeliest of COCO's other 78 classes.
 nonisolated enum VehicleBoxes {

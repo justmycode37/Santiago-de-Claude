@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-/// Which lifts are open, asked of LiftRadar only while "Lift busyness" is on (src/extensions/ski/index.ts `liftStatus`), or about the one area
+/// Which lifts are open, asked of LiftRadar only while "Lift busyness" is on (apps/web/src/extensions/ski/index.ts `liftStatus`), or about the one area
 /// whose lifts were asked for in Ski day. Else no request leaves the phone; switched off, what was known is forgotten.
 @Observable
 final class LiftStates {

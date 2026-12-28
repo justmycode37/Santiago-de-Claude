@@ -1,7 +1,7 @@
 import CoreLocation
 import Foundation
 
-// A journey as a link or a saved entry holds it (src/shared-journey.ts): both ends, the vias, the time asked for and
+// A journey as a link or a saved entry holds it (apps/web/src/shared-journey.ts): both ends, the vias, the time asked for and
 // the exact rides, so it can be found again. Everything read from outside goes through `validated()`.
 
 /// One end of a trip, or its via: what it is called and where it is.
@@ -36,7 +36,7 @@ nonisolated struct JourneyEnd: Hashable, Codable, Sendable {
         return OutsideModel.distanceM(coordinate, o.coordinate) < 25
     }
 
-    /// Less than about 10 m apart (`near` of src/saved-places.ts).
+    /// Less than about 10 m apart (`near` of apps/web/src/saved-places.ts).
     func isNear(_ o: JourneyEnd) -> Bool { abs(latitude - o.latitude) < 1e-4 && abs(longitude - o.longitude) < 1e-4 }
 
     var ref: Kante_V1_PlaceRef {

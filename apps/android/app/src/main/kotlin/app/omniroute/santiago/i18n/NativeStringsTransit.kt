@@ -173,7 +173,7 @@ near the way there || nahe am Weg dorthin || près du chemin pour y aller || vic
 platform || Gleis || voie || binario
 """
 
-    /** Newer trip, formation and indoor-position strings, plus French gaps in `src/i18n/fr.json` (German and Italian match the web files). */
+    /** Newer trip, formation and indoor-position strings, plus French gaps in `shared/i18n/fr.json` (German and Italian match the web files). */
     const val RECENT: String = """
 # Formation, 3D platform, indoor position
 Schematic walls || Schematische Wände || Murs schématiques || Pareti schematiche

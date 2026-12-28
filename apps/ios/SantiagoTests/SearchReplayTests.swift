@@ -138,11 +138,11 @@ final class SearchReplayTests: XCTestCase {
             guard let a = answers[Self.webKey(url)] else { throw SearchHTTP.Failure(status: 599) }
             return a
         }
-        let all = r.cats == nil ? try Tiles(folder: Self.folder.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("map-places")) : nil
+        let all = r.cats == nil ? try Tiles(folder: Self.folder.appendingPathComponent("../../../data/map-places").standardizedFileURL) : nil
         XCTAssertFalse(r.cases.isEmpty)
         struct Pack: Decodable { var stops: [String: Recording.Stop] }
         let stops = try r.stops ?? {
-            let js = try String(contentsOf: Self.folder.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("platforms.js"), encoding: .utf8)
+            let js = try String(contentsOf: Self.folder.appendingPathComponent("../../../data/stops/platforms.js").standardizedFileURL, encoding: .utf8)
             let line = try XCTUnwrap(js.split(separator: "\n").first { $0.hasPrefix("window.PLATFORM_DATA = ") })
             return try JSONDecoder().decode(Pack.self, from: Data(line.dropFirst("window.PLATFORM_DATA = ".count).reversed().drop { $0 == ";" }.reversed().map(String.init).joined().utf8)).stops
         }()

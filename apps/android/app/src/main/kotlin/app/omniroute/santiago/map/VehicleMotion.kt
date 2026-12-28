@@ -25,7 +25,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
-/** Kante's time fraction becomes distance after acceleration and braking (src/live.ts wayShare). */
+/** Kante's time fraction becomes distance after acceleration and braking (apps/web/src/live.ts wayShare). */
 internal fun wayShare(m: Motion, duration: Double, fraction: Double): Double {
     val f = if (fraction.isFinite()) fraction.coerceIn(0.0, 1.0) else 0.0
     if (m.lenM <= 0 || m.accel <= 0 || m.brake <= 0 || duration <= 0 || m.cruise <= 0) return f
@@ -69,7 +69,7 @@ internal class Track(val points: List<Coord>, val way: HopWay) {
         return if (width > 0) length * ((share - a) / width).coerceIn(0.0, 1.0) else 0.0
     }
 
-    /** Metres of clipped path remaining beyond whole-hop distance [share] (src/live.ts wayLeft). */
+    /** Metres of clipped path remaining beyond whole-hop distance [share] (apps/web/src/live.ts wayLeft). */
     fun remainingMetres(share: Double): Double {
         val a = spanStart
         val b = spanEnd
@@ -117,7 +117,7 @@ internal class Track(val points: List<Coord>, val way: HopWay) {
 
 /**
  * Immutable hop descriptor pre-built per [VehicleMotion] update so frame-rate `hopAt` and
- * `showVehicle` steps allocate nothing while matching `src/live.ts`.
+ * `showVehicle` steps allocate nothing while matching `apps/web/src/live.ts`.
  */
 internal class FleetHop(
     val owner: VehicleMotion,
@@ -171,7 +171,7 @@ internal class FleetHop(
 
     fun rateAt(tNow: Double): Double = max(0.0, shareAt(tNow + 1.0) - shareAt(tNow))
 
-    /** Keep an earlier answer's way geometry while adopting this answer's times, motion and onward hop (src/live.ts keepWay). */
+    /** Keep an earlier answer's way geometry while adopting this answer's times, motion and onward hop (apps/web/src/live.ts keepWay). */
     fun withKeptTrack(kept: Track): FleetHop {
         if (kept === track) return this
         if (cachedKeptSource === kept) return requireNotNull(cachedKeptHop)
@@ -435,7 +435,7 @@ internal class VehicleMotion(
 
     internal fun approachFor(hop: FleetHop): PlatformApproach? = if (hop.onwardPhase) there else here
 
-    /** Active hop at [tNow] on the engine clock without per-frame allocation (src/live.ts hopAt). */
+    /** Active hop at [tNow] on the engine clock without per-frame allocation (apps/web/src/live.ts hopAt). */
     internal fun hopAt(tNow: Double): FleetHop {
         val onward = onwardHop
         if (onward == null || (!atStop && tNow < arrival)) return initialHop

@@ -4,14 +4,14 @@
 `cableways.bin` has the land in the middle of a mast's foot. A tower's legs stand up to 14 m apart, on steep land one of them many metres lower than another. A leg is a straight line down from the tower's head, as `CablewayMesh.lattice` has it
 (`legs` here says the same); where it meets swisstopo's land first, that is its foot. Run it after `make-cableways.py`; `prove-cableways.py` looks at each leg again.
 
-Usage: ios/scripts/make-cableway-feet.py      (numpy)"""
+Usage: apps/ios/scripts/make-cableway-feet.py      (numpy)"""
 import math, sys
 from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 import cableway_file, cableway_sources as src
 from swiss_land import degrees
 
-FILE = src.ROOT / "ios/Santiago/Resources/Data/Map/cableway-feet.txt"
+FILE = src.ROOT / "apps/ios/Santiago/Resources/Data/Map/cableway-feet.txt"
 CORNERS = [(-1, -1), (1, -1), (1, 1), (-1, 1)]
 UP, DOWN, STEP = 24, 48, 4  # metres from the land in the middle in which a leg's foot is looked for
 MOST = 22  # metres two legs of one tower end apart at most (Gant - Hohtälli: 21.5): more is a tower over the edge of a cliff, whose foot is in the wrong place

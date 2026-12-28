@@ -1,6 +1,6 @@
-// Swiss time (src/swiss-time.ts) and page clock (src/now.ts) tests; must pass in any timezone.
-//   node tools/test_clock.mts
-//   TZ=America/New_York node tools/test_clock.mts
+// Swiss time (apps/web/src/swiss-time.ts) and page clock (apps/web/src/now.ts) tests; must pass in any timezone.
+//   node apps/web/tests/test_clock.mts
+//   TZ=America/New_York node apps/web/tests/test_clock.mts
 import { checkSwissRules, fromSwiss, nextDay, swissDate, swissDayLabel, swissHm, swissParts, swissWallDate } from '../src/swiss-time.ts';
 import { SKEW_MIN_MS, makeClock, parseClock } from '../src/now.ts';
 import { useBackend } from '../src/store.ts';

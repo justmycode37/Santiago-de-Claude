@@ -1,7 +1,7 @@
 # Journeys, journey detail and departures (native)
 
-The SwiftUI port of the web app's journey planner (`src/engine-journey.ts`, `src/app/*`, [docs/journeys.md](../../docs/journeys.md),
-[docs/less-outside.md](../../docs/less-outside.md), [docs/line-colours.md](../../docs/line-colours.md)). Everything comes from the
+The SwiftUI port of the web app's journey planner (`apps/web/src/engine-journey.ts`, `apps/web/src/app/*`, [docs/journeys.md](../../../docs/journeys.md),
+[docs/less-outside.md](../../../docs/less-outside.md), [docs/line-colours.md](../../../docs/line-colours.md)). Everything comes from the
 Kante engine's `Plan` and `Departures` calls (`Kante/KanteClient.swift`).
 
 ## Layout (`Santiago/Journey/`)
@@ -106,11 +106,11 @@ The model, by what it answers:
 - While `isReadingLink`, nothing is planned until the link's record is there or the traveller picks a destination.
 - **What to do first** on a journey's head (`Views/FirstActionRow.swift`): "Leave in 48 min" stays on one line, the platform under it, "Remind me" at the right; without that button the platform stands at the other end. As the letters grow the button goes under both.
 - **A journey that cannot be made** says why in the place of "Leave in 5 min", in red: "Cancelled", "S1 no longer stops at Thun", "Not enough time to change at Olten · IC 5 leaves at 12:04"
-  (`firstAction`, `JourneyTimeline.lostChange`; the web says it in its head too, src/app/live-line.ts). Its row has the time in place of "Leave in 5 min" beside the red reason, no card of Now
+  (`firstAction`, `JourneyTimeline.lostChange`; the web says it in its head too, apps/web/src/app/live-line.ts). Its row has the time in place of "Leave in 5 min" beside the red reason, no card of Now
   counts down to it (`NowOption`), and no reminder to leave is offered. "Start journey" stays in •••, except where a ride is cancelled. A tight change that can be made changes none of this,
   nor does a journey from on board: following it offers "Replan". A change with too little time is lost only if it does not fit the engine's own walk either: the live time between the trains is at least a minute shorter than that walk, or there is none at all,
   another platform, a walk from where the traveller is now (also late on the way to a via), or no walk of the engine's to go by. Else it is only our own walk that takes some seconds longer,
-  and head, row and step say "Tight connection" (`JourneyRide.isAsPlanned`, as on the web: [What a journey says](../../docs/journeys.md)).
+  and head, row and step say "Tight connection" (`JourneyRide.isAsPlanned`, as on the web: [What a journey says](../../../docs/journeys.md)).
 - Such a journey has "Next at 04:08" in Start's place, unless it is followed or its first ride has left (`needsAnother`; Start then leads to the trip and its "Replan"): of the list what leaves after now and whose rides and changes all work, the first after this one, else the last before it
   ("Next at 05:12 tomorrow" on another day; what is too late for "arrive by" comes last; `JourneyListModel.next`, nothing is asked for to draw it). Where the list has none it is "Other
   journeys": back to the list, which asks for later ones, and for "arrive by" for earlier ones first (`findOthers`). A cancellation stays until a newer answer says otherwise,
@@ -134,11 +134,11 @@ The model, by what it answers:
 - `app.planTripAgain()` after anything the trip's card changed: from a journey it goes back to the list, whose journeys are other ones now.
 - `LineBadge(line)` and `LineColors.color(for:)` anywhere a line is named.
 - `SheetRoute.station3D(uic)` is opened with the stop's **UIC number** ("8507000"); `StationModels.model(for:)` says which stops
-  have a model (the web's `stations3d/index.js`).
+  have a model (the web's `data/stations3d/index.js`).
 
 ## Walks through the 3D stations
 
-As on the web (`refineJourney` in `src/app/routing.ts`), a walk or a change that starts or ends inside a station with a 3D model goes the model's own way: its floors,
+As on the web (`refineJourney` in `apps/web/src/app/routing.ts`), a walk or a change that starts or ends inside a station with a 3D model goes the model's own way: its floors,
 stairs, escalators and lifts, from coach to coach, with its line on the map. `Model/StationWay` asks for it (`StationAsk`) and puts the streets the engine
 knows to its doors; `JourneyStore.walkThroughStations` does so in the background, the chosen journey first, and the list never waits for it. Until then, and wherever
 the model has no way, the engine's walk stands. A followed trip has it as well, also where it comes after the start ([live.md](live.md)).
@@ -204,7 +204,7 @@ is a tap away. Names that stand for a place in stored trips ("Your location", "M
 
 ## Data and scripts
 
-`ios/scripts/build-journey-data.mjs` turns the web app's `line-color-data.ts`, `shelter.js` and `stations3d/index.js` into the JSON
+`apps/ios/scripts/build-journey-data.mjs` turns the web app's `line-color-data.ts`, `data/stops/shelter.js` and `data/stations3d/index.js` into the JSON
 under `Resources/Data/Journey/` (about 460 kB). Run it again when those change.
 
 ## Scenes
@@ -216,6 +216,6 @@ For `scripts/dev.sh shot` (a trip is `from>to`, or `from>via+30>to` with 30 minu
 
 ## Tests
 
-`ios/scripts/test-logic.sh` runs the tests that carry `// LOGIC_TEST` (everything in `Model/`) on the Mac with SwiftPM: it compiles `Kante/`, `Core/AppPlace.swift` and every feature's `Model/` folder, no
-simulator needed. `ios/scripts/dev.sh test` runs them too, with `CoachOrderTests` and `JourneyStoreTests`, which has the whole store with an engine that
+`apps/ios/scripts/test-logic.sh` runs the tests that carry `// LOGIC_TEST` (everything in `Model/`) on the Mac with SwiftPM: it compiles `Kante/`, `Core/AppPlace.swift` and every feature's `Model/` folder, no
+simulator needed. `apps/ios/scripts/dev.sh test` runs them too, with `CoachOrderTests` and `JourneyStoreTests`, which has the whole store with an engine that
 answers from the test.

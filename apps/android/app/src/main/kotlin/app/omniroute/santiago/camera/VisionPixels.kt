@@ -42,7 +42,7 @@ internal enum class Prep { DETECT_TEXT, READ_TEXT, DETECT_VEHICLE, PHOTO }
 /**
  * Sampling tables are per axis, not per output pixel. For small, distant displays use
  * OpenCV's cubic kernel. When shrinking, integrate adjacent pixels instead of sampling
- * single dots of an LED grid. See src/ppocr.ts and src/yolox.ts.
+ * single dots of an LED grid. See apps/web/src/ppocr.ts and src/yolox.ts.
  */
 private class Axis(start: Float, span: Float, count: Int, maxIndex: Int, stride: Int) {
     private val step = span / count

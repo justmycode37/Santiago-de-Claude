@@ -25,7 +25,7 @@ there is "absent" to the build manifest; adding or refreshing one rebuilds what 
 
 ## The cut
 
-`kante clip` (`kante/engine/crates/osm/src/lib.rs`, `kante_osm::clip`) reads one Geofabrik region and writes the part a walk can
+`kante clip` (`engine/rust/crates/osm/src/lib.rs`, `kante_osm::clip`) reads one Geofabrik region and writes the part a walk can
 use: round each stop of the timetable a disc, and in it:
 
 - every way a walk, a platform, a door or a vehicle's line uses (highways, railways, platforms, indoor ways,
@@ -51,7 +51,7 @@ and Nord-Est; Luxembourg. A timetable that starts serving a new region abroad ne
 
 `scripts/fetch-data.sh` fetches Liechtenstein with Switzerland, and each region about once a month (a cut younger
 than 30 days is kept): download (4.7 GB for all, one at a time), cut by the `kante` binary (`$KANTE_BIN`, else on the
-`PATH`, else `engine/target/release/kante`), keep only the cut (375 MB for all, the largest Rhône-Alpes at 88 MB).
+`PATH`, else `rust/target/release/kante`), keep only the cut (375 MB for all, the largest Rhône-Alpes at 88 MB).
 `--border` does only that. A region that cannot be fetched or cut keeps the cut there is. On the host, `deploy.sh`
 runs it before each build with the release's own binary (so a new host or a release from before these inputs
 fetches them), and `deploy.sh --refresh-data` with the running one. There, with `KANTE_REQUIRE_BORDER=1`, a cut that cannot be
@@ -89,6 +89,6 @@ from a pin near Saint-Louis), in one the engine's is 2.6 times OSRM's (219 m aga
 
 The 12 walks left without a path were at two pins 261 m and 675 m from any way (a field near Dornbirn, Lake Constance
 off Lochau), past the snap's 250 m. An end like that now walks to the nearest way within 1 km by a guessed line, and
-one on a piece of the network no stop is on also to the rest (`kante/docs/WALK-ENDS.md`, "Off an island"): in the
+one on a piece of the network no stop is on also to the rest (`engine/docs/WALK-ENDS.md`, "Off an island"): in the
 same samples no walk is left without a path, and the app no longer asks OSRM for one once GetMeta lists `walks-abroad`, which the engine does when its walking
 network was built with the maps in `raw/osm/border` (`docs/walking-routes.md`).

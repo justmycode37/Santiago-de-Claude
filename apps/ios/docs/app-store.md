@@ -19,10 +19,10 @@ something new.
 3. In Xcode choose *Any iOS Device (arm64)*, then *Product* › *Archive*, then *Distribute App* › *App Store Connect*.
 4. Raise `CURRENT_PROJECT_VERSION` in `project.yml` for every upload (`MARKETING_VERSION` for a new version), then
    `scripts/dev.sh gen`.
-5. Run `ios/scripts/shaders/check.sh` (exit 0 when every current 3D shader is in the pack with matching options and no stale files; also called by `scripts/dev.sh archive`). If any library is missing or stale, rebuild on GitHub with one dispatch on `native-ios-dev` — it compiles both `iphoneos` and `iphonesimulator` packs for iOS 26.0, commits the new pack back to the branch, and uploads it as an artifact:
-   `gh workflow run iOS --ref native-ios-dev -f only=shaders` (`ios/scripts/shaders/README.md`).
+5. Run `apps/ios/scripts/shaders/check.sh` (exit 0 when every current 3D shader is in the pack with matching options and no stale files; also called by `scripts/dev.sh archive`). If any library is missing or stale, rebuild on GitHub with one dispatch on `native-ios-dev` — it compiles both `iphoneos` and `iphonesimulator` packs for iOS 26.0, commits the new pack back to the branch, and uploads it as an artifact:
+   `gh workflow run iOS --ref native-ios-dev -f only=shaders` (`apps/ios/scripts/shaders/README.md`).
 
-6. Run `ios/scripts/dev.sh starts`: it builds the app like the release (optimised) for the simulator, starts it five times in Bern with Home and Work saved and once in the
+6. Run `apps/ios/scripts/dev.sh starts`: it builds the app like the release (optimised) for the simulator, starts it five times in Bern with Home and Work saved and once in the
    mountains, and exits non-zero if it is gone after 15 seconds. The tests run in a debug build and don't show a fault that only the optimiser makes: on 27 December 2026 the app
    crashed a second after every start in a town, with all tests green.
 

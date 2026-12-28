@@ -1,7 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The hikes: yours, and swisstopo's signed routes on the map or by name (src/extensions/hiking/index.ts).
+/// The hikes: yours, and swisstopo's signed routes on the map or by name (apps/web/src/extensions/hiking/index.ts).
 struct HikesScreen: View {
     @Environment(AppModel.self) private var app
     @Environment(Outdoors.self) private var outdoors

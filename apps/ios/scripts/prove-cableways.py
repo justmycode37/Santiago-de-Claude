@@ -2,7 +2,7 @@
 """Checks `Resources/Data/Map/cableways.bin`, as `make-cableways.py` has written it: that it reads back whole; that every rope clears the land and the houses on its whole way with what hangs on it; that no support is lower or
 higher than there are; that no hall of `make-cableway-halls.py` stands where swissBUILDINGS3D has a house by now; that each leg of a tower has its foot on the land (`make-cableway-feet.py`); that lengths, heights and numbers of supports are the BAV's; that every ride of a cableway in the timetable finds its line; and that known ones are as published (`cableway-facts.json`, with the sources).
 
-Usage: ~/Library/Caches/santiago-stations/venv/bin/python ios/scripts/prove-cableways.py [--all]      (--all: every line that is off, not only the worst; that Python also reads the houses)"""
+Usage: ~/Library/Caches/santiago-stations/venv/bin/python apps/ios/scripts/prove-cableways.py [--all]      (--all: every line that is off, not only the worst; that Python also reads the houses)"""
 import argparse, collections, importlib, json, math, sys
 import numpy as np
 from scipy.spatial import cKDTree
@@ -11,7 +11,7 @@ import cableway_sources as src
 from cableway_file import read
 from swiss_land import metres
 
-FILE, FACTS = src.ROOT / "ios/Santiago/Resources/Data/Map/cableways.bin", src.ROOT / "ios/scripts/cableway-facts.json"
+FILE, FACTS = src.ROOT / "apps/ios/Santiago/Resources/Data/Map/cableways.bin", src.ROOT / "apps/ios/scripts/cableway-facts.json"
 KINDS, SPOTS = "tram gondola chair mixed funitel drag goods".split(), "station tube lattice portal rock bend".split()
 TRAM, GONDOLA, CHAIR, MIXED, FUNITEL, DRAG, GOODS = range(7)
 BEND = 5

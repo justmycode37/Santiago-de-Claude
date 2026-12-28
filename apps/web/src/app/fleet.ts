@@ -1,5 +1,5 @@
-// Which vehicles run on which line, and what they are made of (vehicles3d/fleet.json, vehicles.json; ios/docs/vehicles.md, VehicleRoster.swift).
-// What is not known gets a neutral vehicle of its kind, never another operator's. Pure: tools/test_look_models.mts
+// Which vehicles run on which line, and what they are made of (vehicles3d/fleet.json, vehicles.json; apps/ios/docs/vehicles.md, VehicleRoster.swift).
+// What is not known gets a neutral vehicle of its kind, never another operator's. Pure: tests/test_look_models.mts
 import { Mode, type Line } from '../kante-api.ts';
 import { makeOf, type Look, type Make } from '../live.ts';
 import { distKm } from '../geo.ts';

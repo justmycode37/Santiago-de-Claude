@@ -1,7 +1,7 @@
 import CoreLocation
 import Foundation
 
-// A walk rerouted from where you are (src/app/walk-reroute.ts, docs/walking-routes.md "Leaving the walk's way"). Following a
+// A walk rerouted from where you are (apps/web/src/app/walk-reroute.ts, docs/walking-routes.md "Leaving the walk's way"). Following a
 // journey by GPS on a walk (to the first stop, a change, to the destination): when you leave the walk's way for another way that
 // leads to the same place, the engine is asked for the walk again from where you are (`PlanWalk`), and the walk is drawn and timed
 // along that, as a navigation app reroutes. GPS noise does not do it: only fixes clearly off the way, several in a row and some
@@ -330,7 +330,7 @@ nonisolated extension TripFollower {
     func stationAsk(_ i: Int, prefs: (_ day: String?) -> StationRouter.Prefs) -> StationAsk? {
         JourneyStations(trip, startIsChosen: startsElsewhere, destination: destination).ask(forStep: i, options: options.plan, prefs: prefs)
     }
-    /// The stations' own ways for walks of the trip (`refineStep` of src/app/routing.ts): found only after the start, or anew for a platform
+    /// The stations' own ways for walks of the trip (`refineStep` of apps/web/src/app/routing.ts): found only after the start, or anew for a platform
     /// that has moved. A walk that is another one since it was asked for keeps what it has. Returns those that took theirs.
     @discardableResult
     mutating func took(_ ways: [(step: Int, ask: StationAsk, way: StationWay)], prefs: (_ day: String?) -> StationRouter.Prefs, watch: inout WalkWatch, now: Double) -> Set<Int> {

@@ -2,7 +2,7 @@ import CoreLocation
 import Foundation
 
 // Where a journey changes, starts or ends at a via anyway, the via is said on that stop's own row, never in one beside it
-// (src/app/via-host.ts does the same).
+// (apps/web/src/app/via-host.ts does the same).
 
 nonisolated extension JourneyEnd {
     /// What the timetable and the maps call a town's main station, beside the town's name: "Zürich HB", "Zürich, Bahnhofquai/HB",

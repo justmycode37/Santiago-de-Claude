@@ -1,7 +1,7 @@
 import CoreLocation
 import Foundation
 
-// Walks and changes inside the stations that have a 3D model go the model's own way (`stationWalk` of src/app/routing.ts): floors, stairs,
+// Walks and changes inside the stations that have a 3D model go the model's own way (`stationWalk` of apps/web/src/app/routing.ts): floors, stairs,
 // escalators and lifts, from the coach to the platform, at the traveller's pace. The street up to the station stays the engine's.
 
 /// What is asked for one walk of a journey: the same question has the same answer.

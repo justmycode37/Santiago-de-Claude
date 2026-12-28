@@ -1,4 +1,4 @@
-//! Generates the gRPC service from `kante/proto` (tonic; protox compiles the `.proto` in Rust, so the build needs no
+//! Generates the gRPC service from `engine/proto` (tonic; protox compiles the `.proto` in Rust, so the build needs no
 //! `protoc`). The code lands in OUT_DIR and is included by `src/grpc.rs`; its messages are those of `kante-answer`.
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {

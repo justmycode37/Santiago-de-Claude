@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// A vehicle (src/app/live-vehicles.ts popup, vehicle-follow.ts): its line and where it goes, what is known of where it is, how late and
+/// A vehicle (apps/web/src/app/live-vehicles.ts popup, vehicle-follow.ts): its line and where it goes, what is known of where it is, how late and
 /// how full it is, and the stops it still calls at. The camera goes along with it at once; once a finger has moved the map, "Follow" brings it
 /// back. Which one it is stays at the top, whatever is scrolled, with the arrow that leaves it.
 struct VehicleCardScreen: View {

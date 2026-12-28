@@ -3,7 +3,7 @@ import CoreLocation
 import XCTest
 @testable import Santiago
 
-/// The 3D stations' own ways on a trip that is followed already (`refineStep` of src/app/routing.ts), on the made-up station of `StationWayTests`.
+/// The 3D stations' own ways on a trip that is followed already (`refineStep` of apps/web/src/app/routing.ts), on the made-up station of `StationWayTests`.
 final class LiveStationWalkTests: XCTestCase {
     private let stations = StationWalks(load: { try StationWayTests.madeUp($0) })
     private let bern = CLLocationCoordinate2D(latitude: 46.9488, longitude: 7.4391)

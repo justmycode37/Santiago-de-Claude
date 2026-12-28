@@ -7,18 +7,18 @@ import simd
 import Testing
 @testable import Santiago
 
-/// The stations: from their file to what the graphics chip gets. `ios/scripts/world-stations/look.sh` draws pictures with it.
+/// The stations: from their file to what the graphics chip gets. `apps/ios/scripts/world-stations/look.sh` draws pictures with it.
 @Suite(.serialized) struct StationTests {
     private static let environment = ProcessInfo.processInfo.environment
     private static var file: StationFile? {
         get throws {
-            let url = environment["STATIONS"].map { URL(fileURLWithPath: $0) } ?? RepoFiles.root.appendingPathComponent("ios/Santiago/Resources/Stations/stations.bin")
+            let url = environment["STATIONS"].map { URL(fileURLWithPath: $0) } ?? RepoFiles.root.appendingPathComponent("apps/ios/Santiago/Resources/Stations/stations.bin")
             return FileManager.default.fileExists(atPath: url.path) ? try StationFile(Data(contentsOf: url)) : nil
         }
     }
 
     /// Those of trams, buses and boats.
-    private static var stops: StationFile? { try? StationFile(Data(contentsOf: RepoFiles.root.appendingPathComponent("ios/Santiago/Resources/Stations/stops.bin"))) }
+    private static var stops: StationFile? { try? StationFile(Data(contentsOf: RepoFiles.root.appendingPathComponent("apps/ios/Santiago/Resources/Stations/stops.bin"))) }
 
     @MainActor private static var feed: TileFeed { TileFeed(folder: URL.cachesDirectory.appending(path: "santiago-stations/world")) }
 
@@ -203,7 +203,7 @@ import Testing
 
     /// The Polybahn's bridge has its rails itself: the station's own track there, with the grey bridge under it, is a piece that goes when the landmark comes, and it is the only one.
     @Test func aLandmarksBridgeHasItsOwnRails() throws {
-        let file = try #require(try Self.file), index = try LandmarkIndex(Data(contentsOf: RepoFiles.root.appendingPathComponent("ios/Santiago/Resources/Landmarks/landmarks.json")))
+        let file = try #require(try Self.file), index = try LandmarkIndex(Data(contentsOf: RepoFiles.root.appendingPathComponent("apps/ios/Santiago/Resources/Landmarks/landmarks.json")))
         let one = try #require(index.landmarks.first { $0.id == "polybahn" }), key = BuildingMesh.key(try #require(one.replaces.first)), rails = Double(try #require(one.rails))
         #expect(index.landmarks.filter { $0.rails != nil }.count == 1)
         var found = 0
@@ -393,8 +393,8 @@ import Testing
     /// `STATION_LOOK`: "name light|dark Station_name,zoom,pitch,bearing,metres east,metres north,metres it is panned there from the west (else it jumps)", one a line, or latitude/longitude for the name; into the folder `STATION_SHOTS`. `STATION_WITHOUT=trees` tells what is a tree.
     @Test @MainActor func pictures() async throws {
         guard let list = Self.environment["STATION_LOOK"], let folder = Self.environment["STATION_SHOTS"], let file = try Self.file else { return }
-        let resources = RepoFiles.root.appending(path: "ios/Santiago/Resources")
-        GroundDrawing.folder = RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map")
+        let resources = RepoFiles.root.appending(path: "apps/ios/Santiago/Resources")
+        GroundDrawing.folder = RepoFiles.root.appending(path: "apps/ios/Santiago/Resources/Data/Map")
         var places: [String: CLLocationCoordinate2D] = [:]
         for i in file.rows.indices { places[try file.plan(i).name.replacingOccurrences(of: " ", with: "_")] = file.rows[i].place }
         let feed = Self.feed

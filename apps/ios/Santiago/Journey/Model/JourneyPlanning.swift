@@ -2,7 +2,7 @@ import CoreLocation
 import Foundation
 
 // What the app makes of the engine's answer to a Plan (`offers`, `pick`, `prune`, `plans` and `more` of
-// src/engine-journey.ts): which journeys are worth showing, which one first, and the earlier / later pages. The
+// apps/web/src/engine-journey.ts): which journeys are worth showing, which one first, and the earlier / later pages. The
 // engine times everything with the traveller's settings; nothing is retimed or filtered by them afterwards.
 //
 // An engine with the feature "choose" says all of that itself (`chosen`, `adding(_:chosen:)`), alike for every app: its
@@ -367,7 +367,7 @@ nonisolated extension JourneyPlanning {
     }
 }
 
-/// Asks the engine for journeys (`plans`, `more`, `ask` of src/engine-journey.ts). The calls are handed in, so the
+/// Asks the engine for journeys (`plans`, `more`, `ask` of apps/web/src/engine-journey.ts). The calls are handed in, so the
 /// tests answer them.
 nonisolated struct JourneyPlanner: Sendable {
     var plan: @Sendable (Kante_V1_PlanRequest) async throws -> Kante_V1_PlanResponse

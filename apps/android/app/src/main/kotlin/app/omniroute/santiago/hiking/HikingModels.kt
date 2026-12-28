@@ -78,7 +78,7 @@ data class SplitTitle(
     val stretch: String,
 )
 
-/** Trail highlight color matching `src/extensions/hiking/index.ts` and `hiking.css`. */
+/** Trail highlight color matching `apps/web/src/extensions/hiking/index.ts` and `hiking.css`. */
 const val HIKE_TRAIL_COLOR = "#C55A82"
 
 /** Swiss hiking signpost green (Pantone 368 C, `#4AAC24`). */

@@ -5,7 +5,7 @@ From the app's own `rails.bin` (swisstopo's swissTLM3D, see make-rails.py; run t
 loop's right track, its left one, and the track after it, as encoded polylines (precision 6) with spaces between. After those a line for every funicular, with a loop or without: its lower end and its
 upper one, so that the flat map, which knows no heights, has their cars the right way round, too.
 
-Usage: python3 ios/scripts/make-funiculars.py       (a second)
+Usage: python3 apps/ios/scripts/make-funiculars.py       (a second)
 """
 import math, struct, zlib
 from collections import defaultdict

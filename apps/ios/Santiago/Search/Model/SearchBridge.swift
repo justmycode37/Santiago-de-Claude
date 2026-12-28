@@ -43,7 +43,7 @@ nonisolated extension SearchResult {
 }
 
 extension AppPlace {
-    /// Whether it is where the other is, too: a trip needs two different ends (src/geo.ts `sameEnds`).
+    /// Whether it is where the other is, too: a trip needs two different ends (apps/web/src/geo.ts `sameEnds`).
     func isSameEnd(as o: AppPlace?) -> Bool {
         guard let o else { return false }
         if let a = kanteID, let b = o.kanteID, a == b || (a.hasPrefix("st:") && b.hasPrefix("st:")) { return a == b }

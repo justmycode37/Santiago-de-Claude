@@ -1,7 +1,7 @@
 import CoreLocation
 import Foundation
 
-/// The last sensible connection from one place to another on the evening of a day (src/last-connection.ts, docs/journeys.md).
+/// The last sensible connection from one place to another on the evening of a day (apps/web/src/last-connection.ts, docs/journeys.md).
 nonisolated struct LastConnection: Sendable {
     /// nil where none leaves that day.
     var last: Journey?

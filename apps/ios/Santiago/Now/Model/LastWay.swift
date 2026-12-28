@@ -1,7 +1,7 @@
 import CoreLocation
 import Foundation
 
-// The last way home of the evening (src/app/last-way-home.ts): when it is asked for, what the line says, and when it is told. Unix seconds, in the app's clock.
+// The last way home of the evening (apps/web/src/app/last-way-home.ts): when it is asked for, what the line says, and when it is told. Unix seconds, in the app's clock.
 
 /// The last connection home, as it was last heard of.
 nonisolated struct LastWay: Codable, Equatable, Sendable {

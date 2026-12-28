@@ -3,7 +3,7 @@ import MapKit
 import SwiftUI
 
 /// Places shown on the map as a list with pins: a category's best ones, the places a typed search found, one place's card, and
-/// a pin dropped by hand (src/app/categories.ts, search-pins.ts, pins.ts).
+/// a pin dropped by hand (apps/web/src/app/categories.ts, search-pins.ts, pins.ts).
 extension SearchStore {
     // MARK: The pin of a card
 
@@ -163,7 +163,7 @@ extension SearchStore {
 
     // MARK: The map
 
-    /// Moves the map to a place, only when it is not in the part you see (src/app/place-sheet.ts `reveal`).
+    /// Moves the map to a place, only when it is not in the part you see (apps/web/src/app/place-sheet.ts `reveal`).
     func reveal(_ at: LatLon) {
         app?.map.reveal(at.coordinate, zoom: 15.5)
     }

@@ -1,6 +1,6 @@
 import Foundation
 
-// What the phone says while the app is out of sight (src/app/trip-reminders.ts): time to leave, get off at the next stop, a ride
+// What the phone says while the app is out of sight (apps/web/src/app/trip-reminders.ts): time to leave, get off at the next stop, a ride
 // cancelled, a stop left out or another platform. This works out which notification is due when and what it says;
 // `ReminderCenter` hands them to iOS. The alarms are booked ahead, so they come even when the app gets no time to run; what
 // the app hears while it follows the trip moves them.

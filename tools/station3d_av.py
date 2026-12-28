@@ -9,7 +9,7 @@ from shapely.ops import unary_union
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from tool_lib import ROOT, atomic_write, http_get, lines_of, local_proj, polys_of, read_js, rnd2 as rnd, write_js
 
-OUT_DIR, DATA_DIR = os.path.join(ROOT, 'stations3d'), os.path.join(ROOT, 'tools', 'station3d_data')
+OUT_DIR, DATA_DIR = os.path.join(ROOT, 'data/stations3d'), os.path.join(ROOT, 'tools', 'station3d_data')
 WFS = 'https://geodienste.ch/db/av_0/deu'
 SBB_API = 'https://data.sbb.ch/api/explore/v2.1/catalog/datasets/{}/exports/json'
 SBB_BEHIG = 'https://data.sbb.ch/api/explore/v2.1/catalog/datasets/21196_behig-haltekantepunkt/exports/json?where='
@@ -151,7 +151,7 @@ def save_cached(key, objs):
     os.makedirs(os.path.dirname(cache_path(key)), exist_ok=True)
     fc = {'type': 'FeatureCollection',
           'note': f'Amtliche Vermessung (Einzelobjekte, layer SOSF) via geodienste.ch, {time.strftime("%Y-%m-%d")}, '
-                  f'in the local metres of stations3d/{key}.js (x east, y north). Credit: {CREDIT[CANTON[key]]}.',
+                  f'in the local metres of data/stations3d/{key}.js (x east, y north). Credit: {CREDIT[CANTON[key]]}.',
           'features': [{'type': 'Feature', 'properties': {'kind': o['kind'], 'art': o['art']},
                         'geometry': {'type': 'Polygon', 'coordinates': o['rings']}} for o in objs]}
     json.dump(fc, open(cache_path(key), 'w', encoding='utf-8'), ensure_ascii=False, separators=(',', ':'))

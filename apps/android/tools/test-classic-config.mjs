@@ -1,6 +1,6 @@
 // What the pages of Classic find in APP_CONFIG: the app's scripts run in the order index.html loads them. After
-// `npm run assets` in android/; with an engine's address also "Santiago Test"'s, after :app:ownEngineConfig.
-// Run: node android/tools/test-classic-config.mjs [https://host:port]
+// `npm run assets` in apps/android/; with an engine's address also "Santiago Test"'s, after :app:ownEngineConfig.
+// Run: node apps/android/tools/test-classic-config.mjs [https://host:port]
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';

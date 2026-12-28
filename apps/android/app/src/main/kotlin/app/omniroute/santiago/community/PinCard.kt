@@ -177,7 +177,7 @@ internal const val PIN_CARD_SCROLL_CUE_TAG = "pinCardScrollCue"
 
 /**
  * The compact card of a pin the person tapped on the map, shown over the map as it is: the same card, size, wording and
- * actions as the web map's popup of a place (toilet, water, pharmacy…: src/app/map-places.ts openPlace) and its card of
+ * actions as the web map's popup of a place (toilet, water, pharmacy…: apps/web/src/app/map-places.ts openPlace) and its card of
  * an event, drawn at once and without touching the pins or the list.
  *
  * Nothing waits: the first frame is made from what is in memory (the tile the pin came from is nearly always loaded), a

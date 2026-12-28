@@ -1,7 +1,7 @@
 // A change with too little time is missed only if it does not fit the engine's own walk either, by a minute, or at another platform, or for a
-// traveller who is on another way or late. Else it is tight: only our own model's walk takes longer (`isAsPlanned`, `spareLevel` in src/app/journey-notes.ts, JourneyNotes.swift). Asked of everything that says it:
+// traveller who is on another way or late. Else it is tight: only our own model's walk takes longer (`isAsPlanned`, `spareLevel` in apps/web/src/app/journey-notes.ts, JourneyNotes.swift). Asked of everything that says it:
 // the notes, the step, the sheet, the list's rows, Now, and the live line with its "Replan".
-//   node --experimental-test-module-mocks tools/test_planned_change.mts
+//   node --experimental-test-module-mocks apps/web/tests/test_planned_change.mts
 import { create } from '@bufbuild/protobuf';
 import { LiveState, Mode, WalkKind, coord, type Leg, type Quay } from '../src/kante-api.ts';
 import { LegSchema, PlanResponseSchema, RideLegSchema } from '../src/gen/kante/v1/engine_pb.js';

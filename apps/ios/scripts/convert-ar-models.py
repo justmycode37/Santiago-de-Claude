@@ -4,25 +4,25 @@
   uv venv -p 3.12 /tmp/ar-models && uv pip install -p /tmp/ar-models/bin/python torch==2.7.0 torchvision==0.22.0 coremltools==9.0 \
       onnx==1.24.0 onnx2torch==1.5.15 onnxruntime==1.32.0 numpy==2.5.5 pillow==13.0.0 transformers==4.57.6 huggingface-hub==0.36.2 \
       scikit-learn==1.10.0
-  /tmp/ar-models/bin/python ios/scripts/convert-ar-models.py WORK [--check PHOTOS]
+  /tmp/ar-models/bin/python apps/ios/scripts/convert-ar-models.py WORK [--check PHOTOS]
 
 WORK: a folder outside the repository for the downloads. PHOTOS: a folder of street photos (.jpg) to compare with the ONNX originals on.
-What was measured: ios/docs/ar.md.
+What was measured: apps/ios/docs/ar.md.
 
 VehicleDetector.mlpackage   Megvii's YOLOX-tiny (COCO, Apache-2.0), weights in 8-bit palettes. In: a 416 x 416 picture (BGR 0-255, the
                             photo at the top left, the rest grey 114). Out: 3549 x 8 numbers: box centre and size in the picture's
                             pixels, objectness, and how much it is a bus, a train, any other class.
 StopPhotos.mlpackage        Meta's DINOv2 ViT-S/14 (Apache-2.0), weights in 6-bit palettes. In: the middle square of a photo at
-                            224 x 224 (RGB). Out: the 128 numbers stop-images/ keeps of each photo (the class token and the mean
-                            patch, then the PCA of stop-images/index.js).
+                            224 x 224 (RGB). Out: the 128 numbers data/stop-images/ keeps of each photo (the class token and the mean
+                            patch, then the PCA of data/stop-images/index.js).
 """
 import argparse, base64, glob, hashlib, json, pathlib, shutil, sys, urllib.request
 import numpy as np, torch, onnxruntime as ort, coremltools as ct
 import coremltools.optimize.coreml as cto
 from PIL import Image
 
-ROOT = pathlib.Path(__file__).resolve().parents[2]
-OUT = ROOT / 'ios/Santiago/Resources/Models'
+ROOT = pathlib.Path(__file__).resolve().parents[3]
+OUT = ROOT / 'apps/ios/Santiago/Resources/Models'
 YOLOX = ('https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_tiny.onnx',
          '427cc366d34e27ff7a03e2899b5e3671425c262ea2291f88bb942bc1cc70b0f7')
 DINO = ('https://huggingface.co/onnx-community/dinov2-small/resolve/8b1f705a3a7f6f062f6bdd21986c1583d3ef105d/onnx/model.onnx',
@@ -53,7 +53,7 @@ def fetch(spec, work):
 
 
 def index():
-    t = (ROOT / 'stop-images/index.js').read_text()
+    t = (ROOT / 'data/stop-images/index.js').read_text()
     return json.loads(t[t.index('=') + 1:].rstrip().rstrip(';'))
 
 
@@ -139,7 +139,7 @@ def overlap(a, b):
     return i / ((a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - i)
 
 
-def boxes(xy, wh, obj, vehicle, best):  # as yoloxDecode of src/ppocr.ts
+def boxes(xy, wh, obj, vehicle, best):  # as yoloxDecode of apps/web/src/ppocr.ts
     s = obj * vehicle
     ok = np.flatnonzero((obj >= .3) & (s >= .3) & best)
     b, kept = np.concatenate((xy - wh / 2, xy + wh / 2), 1), []
@@ -188,7 +188,7 @@ def main():
     detector = package(Vehicles(yolox), SIDE, ct.colorlayout.BGR, 'boxes', np.float16, 8,
                        ('Megvii', 'Apache License 2.0', 'YOLOX-tiny (COCO), release 0.1.1rc0: buses, trams and trains in a picture. Weights in 8-bit palettes.'))
     descriptor = package(Photos(idx), 224, ct.colorlayout.RGB, 'descriptor', np.float32, 6,
-                         ('Meta AI', 'Apache License 2.0', 'DINOv2 ViT-S/14 with the PCA of stop-images/index.js: 128 numbers of a photo. Weights in 6-bit palettes.'))
+                         ('Meta AI', 'Apache License 2.0', 'DINOv2 ViT-S/14 with the PCA of data/stop-images/index.js: 128 numbers of a photo. Weights in 6-bit palettes.'))
     OUT.mkdir(parents=True, exist_ok=True)
     for ml, name in ((detector, 'VehicleDetector'), (descriptor, 'StopPhotos')):
         shutil.rmtree(OUT / f'{name}.mlpackage', ignore_errors=True)

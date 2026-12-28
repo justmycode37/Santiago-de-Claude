@@ -2789,7 +2789,7 @@ struct BridgeTests {
     /// What the towns with the most bridges cost: all within 1,500 m and the long ones within 6 km, which is as far as they are drawn, their parapets, railings and roads on the land as far as those are.
     /// That is all round, more than any picture has; and at the worst, as one has just flown in from all sides: then what is up to 3 km away has all of it, too. (The world draws 700,000 triangles at most.)
     @Test(arguments: [("Zürich HB", 47.3787, 8.5390), ("Bern", 46.9489, 7.4391), ("Basel", 47.5474, 7.5896)]) func theTownsStayLight(name: String, lat: Double, lon: Double) throws {
-        let i = BridgeIndex(try #require(BridgeFile(try RepoFiles.data("ios/Santiago/Resources/Data/Map/bridges.bin")))), at = LocalFrame(CLLocationCoordinate2D(latitude: lat, longitude: lon))
+        let i = BridgeIndex(try #require(BridgeFile(try RepoFiles.data("apps/ios/Santiago/Resources/Data/Map/bridges.bin")))), at = LocalFrame(CLLocationCoordinate2D(latitude: lat, longitude: lon))
         var n = [Int](repeating: 0, count: BridgeMesh.Layer.allCases.count), far = 0, bytes = 0, more = 0
         for (k, c) in i.cells {
             let dx = max(0, max(c.rect.west - at.x, at.x - c.rect.east)) / at.metre, dy = max(0, max(c.rect.north - at.y, at.y - c.rect.south)) / at.metre, away = (dx * dx + dy * dy).squareRoot()

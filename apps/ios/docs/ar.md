@@ -1,6 +1,6 @@
 # AR camera and Scan (iOS)
 
-The native form of the web app's AR camera ([docs/ar.md](../../docs/ar.md)) and Scan ([docs/scan.md](../../docs/scan.md)), with the same
+The native form of the web app's AR camera ([docs/ar.md](../../../docs/ar.md)) and Scan ([docs/scan.md](../../../docs/scan.md)), with the same
 rules, numbers and words. Code: `Santiago/AR/`. With the AR add-on on: a journey's **AR** button (guidance), or the camera button on the
 map (Scan).
 
@@ -9,8 +9,8 @@ map (Scan).
 | `ARScreen`, `ScanCard` | The screens: the picture, the marks on it, glass at the top and bottom, the page when the camera is not allowed |
 | `ARGuidanceStore` | The state: phases, who reads which picture, what is shown |
 | `Camera/` | `ARCameraView` (ARKit), `PlainCameraView` (where ARKit does not run), `ModelEyes` (the three readers, each an actor) |
-| `Model/VehicleTracker`, `VehicleDecision`, `DisplayMatcher`, `DisplayText` | `src/artrack.ts`, `src/arcore.ts` |
-| `Model/ScanSession`, `ScanSheet`, `SignText`, `StopImages`, `QuayEdges` | `src/stopvision.ts`, `src/signloc.ts`, `src/engine-departures.ts` |
+| `Model/VehicleTracker`, `VehicleDecision`, `DisplayMatcher`, `DisplayText` | `apps/web/src/artrack.ts`, `apps/web/src/arcore.ts` |
+| `Model/ScanSession`, `ScanSheet`, `SignText`, `StopImages`, `QuayEdges` | `apps/web/src/stopvision.ts`, `apps/web/src/signloc.ts`, `apps/web/src/engine-departures.ts` |
 | `Model/ARGuidanceContext`, `JourneyContext`, `TripPhase` | The journey as the camera needs it, and where on it the traveller is |
 
 ## Two modes
@@ -66,10 +66,10 @@ credit.
 | Package | Size | From | Licence |
 |---|---|---|---|
 | `VehicleDetector` | 5.0 MB, 8-bit palettes | YOLOX-tiny (COCO), release 0.1.1rc0, © Megvii | Apache 2.0 |
-| `StopPhotos` | 16 MB, 6-bit palettes | DINOv2 ViT-S/14, © Meta; with the PCA of `stop-images/index.js` | Apache 2.0 |
+| `StopPhotos` | 16 MB, 6-bit palettes | DINOv2 ViT-S/14, © Meta; with the PCA of `data/stop-images/index.js` | Apache 2.0 |
 
 For the acknowledgements, as the licence asks (Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0; its text for YOLOX is in
-`models/yolox/LICENSE`; neither project has a NOTICE file of its own to pass on):
+`data/models/yolox/LICENSE`; neither project has a NOTICE file of its own to pass on):
 
 - **YOLOX-tiny**, YOLOX 0.1.1rc0, Copyright (c) 2021-2022 Megvii Inc. https://github.com/Megvii-BaseDetection/YOLOX, file `yolox_tiny.onnx`,
   SHA-256 `427cc366d34e27ff7a03e2899b5e3671425c262ea2291f88bb942bc1cc70b0f7`. Changed: converted to Core ML; the boxes are worked out in the model and
@@ -86,10 +86,10 @@ Both are in the app, so Scan works without a download the site would first have 
 - **Signs**, the web's 162 photos (`tools/scan-ocr-bench`): Vision gives Scan the right stop from 119, never a wrong one; PP-OCR 106. The
   settings were chosen on the same photos: German, French and Italian together, no minimum height, no language correction. Names of the
   stops around as custom words need that correction and made it worse (62 of 92 against 68).
-- **Displays**: Vision reads both pictures of `tools/fixtures/ppocr-display-*` without a mistake. The videos of `tools/display-bench` are not
+- **Displays**: Vision reads both pictures of `shared/fixtures/ppocr-display-*` without a mistake. The videos of `tools/display-bench` are not
   kept, so Vision could not be compared on them; the matcher gives the web's numbers there (70/111 and 24/35, none wrong).
 
-A model made again on new `stop-images/` needs the script to run again (the PCA is part of it).
+A model made again on new `data/stop-images/` needs the script to run again (the PCA is part of it).
 
 ## Look and access
 
@@ -99,11 +99,11 @@ accent. The page forces the dark look, so text is white on dark glass over any p
 found and a stop recognised are felt (haptics) and said by VoiceOver, as are a change of phase and every short message. The torch is in the top bar.
 
 Developer mode adds a line with sizes and times and, in debug builds, **Save last 10 s**: the web's `ar-capture/1` file
-([field test](../../docs/ar-field-test.md)), to put into `tools/ar-replays/`. It holds no pictures.
+([field test](../../../docs/ar-field-test.md)), to put into `tools/ar-replays/`. It holds no pictures.
 
 ## Tests and pictures
 
-- `scripts/test-logic.sh` runs the rules on the Mac. `VehicleReplayTests` goes through every scenario of `tools/test_ar.mts` and compares each
+- `scripts/test-logic.sh` runs the rules on the Mac. `VehicleReplayTests` goes through every scenario of `apps/web/tests/test_ar.mts` and compares each
   label with the web's (`scripts/ar-replay-fixture.mjs` records them); `ScanSessionTests` does so for the 162 signs
   (`scripts/scan-fixture.mjs`). `scripts/test-ar-bench.sh` replays the display bench and all 162 signs with the
   optimiser on (a debug build skips the first and reads every fifth of the second); `SignBenchTests` reads the photos with Vision.

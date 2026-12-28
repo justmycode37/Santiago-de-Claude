@@ -111,7 +111,7 @@ private val NEAR_END = Regex(
         "vicino a me|qui vicino|nelle vicinanze|piu vicin[oaie]|vicino)$",
 )
 
-/** "open now" in English, German, French and Italian (src/places.ts OPEN_NOW). */
+/** "open now" in English, German, French and Italian (apps/web/src/places.ts OPEN_NOW). */
 private val OPEN_NOW = Regex(
     "(?:^|\\s)(?:open now|opened now|open right now|jetzt offen|jetzt geoffnet|offen jetzt|geoffnet jetzt|" +
         "ouvert maintenant|ouvert en ce moment|aperto ora|aperto adesso)(?=\\s|$)|\\s(?:geoffnet|offen|ouvert|aperto)$",

@@ -2,8 +2,8 @@ import CoreLocation
 import Foundation
 
 // "Less outside": how long a journey keeps you outside, and which journey to show first when that matters
-// (src/outside.ts, docs/less-outside.md; the weights and the chances of missing a change are those measured in
-// kante/tools/outside/RESULTS.md).
+// (apps/web/src/outside.ts, docs/less-outside.md; the weights and the chances of missing a change are those measured in
+// engine/tools/outside/RESULTS.md).
 //
 // A journey is outside where it walks in the open or under a roof (arcades, the roof of a stop), and where it waits at
 // a stop that is open or roofed. Walking indoors or underground, riding, and waiting in the vehicle that already
@@ -105,7 +105,7 @@ nonisolated struct Shelter: Sendable {
         self.init(packed: try JSONDecoder().decode(File.self, from: json).s)
     }
 
-    /// The web's packed form (`shelterOf` of src/outside.ts): "10 0:1751r43,0:19o62;3 …": per stop the step from the
+    /// The web's packed form (`shelterOf` of apps/web/src/outside.ts): "10 0:1751r43,0:19o62;3 …": per stop the step from the
     /// number before, then its boarding points with a letter for the cover and the seconds to an indoor space.
     init(packed: String) {
         var out: [String: (Cover, Double?)] = [:]

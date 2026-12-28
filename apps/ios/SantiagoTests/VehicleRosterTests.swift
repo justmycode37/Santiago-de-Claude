@@ -47,7 +47,7 @@ nonisolated struct VehicleRosterTests {
 
     /// Nearly all trips of the timetable have the vehicle of their own operator.
     @Test func theTimetablesOperatorsHaveTheirOwn() throws {
-        let fleet = try #require(Self.fleet), all: [String: [String: Int]] = try RepoFiles.json("ios/scripts/vehicles/operators.json")
+        let fleet = try #require(Self.fleet), all: [String: [String: Int]] = try RepoFiles.json("apps/ios/scripts/vehicles/operators.json")
         for (kind, mode, least) in [("rail", Kante_V1_Mode.rail, 0.97), ("tram", .tram, 0.97), ("metro", .metro, 0.97), ("bus", .bus, 0.85)] {
             let ops = try #require(all[kind]), total = ops.values.reduce(0, +)
             let own = ops.filter { op, _ in

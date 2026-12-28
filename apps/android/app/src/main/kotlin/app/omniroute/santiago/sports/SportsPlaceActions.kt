@@ -1,7 +1,7 @@
 package app.omniroute.santiago.sports
 
 /**
- * The ski and mountain bike buttons of an ordinary place card and of a long press on the map (src/extensions/ski/index.ts and
+ * The ski and mountain bike buttons of an ordinary place card and of a long press on the map (apps/web/src/extensions/ski/index.ts and
  * mtb/index.ts, `place.actions` and `map.press`), as the native place card offers them.
  *
  *  - A place card (a search result, a hut, a lift station) inside an area's box, widened by REACH_M: "Ski route" / "Bike route",

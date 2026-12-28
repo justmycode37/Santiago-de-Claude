@@ -5,7 +5,7 @@ import XCTest
 /// The engine's walking directions, taken apart and put together again. (Without the app's strings files each part is its
 /// English, so a sentence that is understood comes back as it was.)
 final class WalkWordsTests: XCTestCase {
-    /// One sentence at least for every form the engine writes (`build` of kante/engine/crates/walk/src/lib.rs).
+    /// One sentence at least for every form the engine writes (`build` of engine/rust/crates/walk/src/lib.rs).
     private let said = [
         // the start
         "Head north-east", "Start on level −1, heading west", "Start on level −1",
@@ -56,7 +56,7 @@ final class WalkWordsTests: XCTestCase {
 
     /// Every word the engine has for a direction is in the sentences above: a new one there is one to add here.
     func testTheEngineSaysNothingElse() throws {
-        let source = try String(contentsOf: Self.ios.appending(path: "../kante/engine/crates/walk/src/lib.rs"), encoding: .utf8)
+        let source = try String(contentsOf: Self.ios.appending(path: "../../engine/rust/crates/walk/src/lib.rs"), encoding: .utf8)
         let start = try XCTUnwrap(source.range(of: "let depart = match")), end = try XCTUnwrap(source.range(of: "let arrive = if", range: start.upperBound..<source.endIndex))
         let all = (said + saidOtherwise.keys + [oneStep]).joined(separator: "\n").lowercased()
         var checked = 0

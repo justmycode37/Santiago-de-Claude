@@ -1,7 +1,7 @@
 import Foundation
 
 /// How text read off a vehicle's display (or a stop sign) is normalised and compared, without a dictionary: OCR text is
-/// never rewritten, only folded to comparable words. A port of the web app's `src/arcore.ts` (DisplayText), itself a
+/// never rewritten, only folded to comparable words. A port of the web app's `apps/web/src/arcore.ts` (DisplayText), itself a
 /// port of the archived RightSide app's matcher; same rules and constants, so the display bench gives the same numbers.
 nonisolated enum DisplayText {
     static let abbreviations: [String: String] = [

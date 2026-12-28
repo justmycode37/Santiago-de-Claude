@@ -40,7 +40,7 @@ private const val TAG = "CityLayer"
 
 /**
  * Everything that stands on the tilted map, drawn inside MapLibre's own frame as one style layer: swissBUILDINGS3D in
- * detail (docs/map-terrain.md, "Buildings in 3D"; the web app's src/app/buildings.ts), the glass stations and the
+ * detail (docs/map-terrain.md, "Buildings in 3D"; the web app's apps/web/src/app/buildings.ts), the glass stations and the
  * raised walk. MapLibre calls the layer while it draws the map, with the matrix of that very frame, so what stands
  * cannot lag behind the ground it stands on, and the map's names are drawn over it by the layers above.
  *

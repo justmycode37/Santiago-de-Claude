@@ -1,6 +1,6 @@
 // Test that ski, mtb, and 3D stations add-ons never send stop/place/station names to Google Translate
-// (src/translate.ts), and keep names intact for screen readers (tools/test-util.mts namesKept).
-//   node --experimental-test-module-mocks tools/test_addon_names.mts
+// (apps/web/src/translate.ts), and keep names intact for screen readers (apps/web/tests/test-util.mts namesKept).
+//   node --experimental-test-module-mocks apps/web/tests/test_addon_names.mts
 import { create, type MessageInitShape } from '@bufbuild/protobuf';
 import { LiveState, Mode, WalkKind, coord, type Leg, type Quay } from '../src/kante-api.ts';
 import { LegSchema, PlanResponseSchema, RideLegSchema } from '../src/gen/kante/v1/engine_pb.js';

@@ -3,13 +3,13 @@ import CoreLocation
 import XCTest
 @testable import Santiago
 
-/// What Ski day asks for, and what its page says of the answers (src/extensions/ski/day-sheet.ts).
+/// What Ski day asks for, and what its page says of the answers (apps/web/src/extensions/ski/day-sheet.ts).
 @MainActor
 final class OutdoorsSkiDayStoreTests: XCTestCase {
     private static let id = "hoch-ybrig"
     private static let area: SportArea = {
-        let repo = URL(filePath: #filePath).resolvingSymlinksInPath().deletingLastPathComponent().appending(path: "../..").standardized
-        return try! SportParsing.area(Data(contentsOf: repo.appending(path: "ski/\(id).json")), id: id, sport: .ski)
+        let repo = URL(filePath: #filePath).resolvingSymlinksInPath().deletingLastPathComponent().appending(path: "../../..").standardized
+        return try! SportParsing.area(Data(contentsOf: repo.appending(path: "data/ski/\(id).json")), id: id, sport: .ski)
     }()
     /// The stations that are compared.
     private static let stations = SkiDay.valleys(area) { _ in nil }

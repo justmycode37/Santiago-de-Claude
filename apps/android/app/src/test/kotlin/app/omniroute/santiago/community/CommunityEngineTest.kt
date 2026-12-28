@@ -241,7 +241,7 @@ class CommunityEngineTest {
             System.getenv("COMMUNITY_EVENTS_JSON")?.let { File(it) },
             File("build/santiagoAssets/community/events.json"),
             File("app/build/santiagoAssets/community/events.json"),
-            File("android/app/build/santiagoAssets/community/events.json"),
+            File("apps/android/app/build/santiagoAssets/community/events.json"),
         ).firstOrNull { it.isFile }
         assumeNotNull(file)
         val events = parseEvents(file!!.readText())
@@ -253,7 +253,7 @@ class CommunityEngineTest {
         assertTrue(visible.none { it.tags.contains("newcomers") })
         val real = repoRoot()
         if (real != null) {
-            val missing = events.mapNotNull { it.image }.filter { !File(real, it).isFile }
+            val missing = events.mapNotNull { it.image }.filter { !File(real, "data/$it").isFile }
             assertEquals("pictures that are not in the checkout", emptyList<String>(), missing)
         }
     }

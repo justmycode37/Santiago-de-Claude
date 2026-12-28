@@ -74,7 +74,7 @@ import org.robolectric.annotation.GraphicsMode
  * RTL, dark mode, wide side-sheet, and opt-in Liquid Glass states.
  *
  * Run fast behavioral assertions with `:app:testDebugUnitTest --tests "*.PhoneExperienceTest"`.
- * Add `-PsantiagoScreens` to emit fresh PNGs under `android/app/build/reports/screens/ux_*.png`.
+ * Add `-PsantiagoScreens` to emit fresh PNGs under `apps/android/app/build/reports/screens/ux_*.png`.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")

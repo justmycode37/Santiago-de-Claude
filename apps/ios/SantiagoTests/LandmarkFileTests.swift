@@ -85,7 +85,7 @@ struct LandmarkFileTests {
         #expect(over > 10)
     }
 
-    /// Ways that do not lie on their model's deck: how far off they may be (nil: not compared), and why. The scripts say more (`OFF_LINE` in `ios/scripts/landmarks/models/`).
+    /// Ways that do not lie on their model's deck: how far off they may be (nil: not compared), and why. The scripts say more (`OFF_LINE` in `apps/ios/scripts/landmarks/models/`).
     private nonisolated static let offTheirDeck: [UInt32: (most: Double?, why: String)] = [
         0xDEE0E08F: (0.17, "Kornhaus: the road, over the tracks that lie in it"), 0x9727AB40: (0.06, "Kornhaus: its last piece"), 0xE2464736: (0.07, "Mittlere Brücke: a track, over its road"), 0x908B9B19: (0.07, "Mittlere Brücke: the other one"),
         0xE9625E97: (0.13, "Wettstein: the road, under the tracks that lie in it"), 0x82E8C3DD: (0.13, "Wettstein: its second piece"),
@@ -133,7 +133,7 @@ struct LandmarkFileTests {
         let bridges = try #require(BridgeTests.whole), list = try #require(Self.index), ends = list.ends, pieces = Dictionary(bridges.file.pieces.indices.map { (bridges.file.pieces[$0].id, $0) }) { a, _ in a }
         var before = SIMD2<Double>.zero, after = SIMD2<Double>.zero, count = 0, none = 0, with: Set<String> = []
         for e in list.landmarks where e.bridge == true {
-            #expect(e.ends?.isEmpty == false, "\(e.id): the app does not know where its deck ends, which would be a straight cut: make the list anew (`make.index()`, ios/docs/landmarks.md)")
+            #expect(e.ends?.isEmpty == false, "\(e.id): the app does not know where its deck ends, which would be a straight cut: make the list anew (`make.index()`, apps/ios/docs/landmarks.md)")
             let f = try LandmarkFile(file(e.id)), s = LandmarkFile.stretch(latitude: f.origin.latitude), frame = LocalFrame(f.origin), top = try Top(f)
             for end in e.ends ?? [] {
                 let id = try #require(UInt32(end.piece, radix: 16)), n = try #require(pieces[id]), p = bridges.file.pieces[n]
@@ -207,7 +207,7 @@ struct LandmarkFileTests {
                         if abs(off) > abs(worst.off) { worst = (off, at) }
                         compared += 1
                     }
-                    #expect(abs(worst.off) <= most, "\(e.id): the deck lies \(worst.off) m over \(name), \(Int(worst.at)) m along it, at most \(most): make the model anew (ios/docs/landmarks.md, Bridges)")
+                    #expect(abs(worst.off) <= most, "\(e.id): the deck lies \(worst.off) m over \(name), \(Int(worst.at)) m along it, at most \(most): make the model anew (apps/ios/docs/landmarks.md, Bridges)")
                 }
             }
         }

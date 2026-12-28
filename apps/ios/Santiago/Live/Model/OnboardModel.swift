@@ -1,7 +1,7 @@
 import CoreLocation
 import Foundation
 
-// "Already on board?" (src/app/pill.ts candidateOf, src/app/sheet-content.ts findOnboard / walkFirst / nextStop): the trips around you
+// "Already on board?" (apps/web/src/app/pill.ts candidateOf, apps/web/src/app/sheet-content.ts findOnboard / walkFirst / nextStop): the trips around you
 // as candidates for `RideDetect.rank`, and what the picking list says. Pure.
 
 nonisolated enum OnboardModel {

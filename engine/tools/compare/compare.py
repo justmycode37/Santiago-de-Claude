@@ -303,7 +303,7 @@ def cmd_audit(args):
         seen_, fk = set(), lambda v: json.dumps([v['body'].get('from'), v['body'].get('to')], sort_keys=True)
         out_ = [v for v in vs if len(seen_) < n and (k := fk(v)) not in seen_ and not seen_.add(k)]
         return out_ + [v for v in vs if v not in out_][:n - len(out_)]
-    curl = lambda v: (f"npx -y @bufbuild/buf@1.76.0 curl --schema kante/proto --protocol grpcweb -d "
+    curl = lambda v: (f"npx -y @bufbuild/buf@1.76.0 curl --schema engine/proto --protocol grpcweb -d "
                       f"'{to_json(message(getattr(pb, m.input_type.name), v['body']), indent=None)}' {eng}/kante.v1.Engine/{v['endpoint']}"
                       if (m := SERVICE.methods_by_name.get(v['endpoint'])) else '(no request to replay)')
     out, t0 = Path(args.out or f'audit-{args.seed}'), time.time()
@@ -680,7 +680,7 @@ station_uic = lambda sloid, fb=None: (str(8500000 + int(p[1].split(':')[0]))
                                       if len(p := (sloid or '').split('sloid:')) == 2 and p[1].split(':')[0].isdigit() else fb)
 @functools.lru_cache(1)
 def _hops():
-    spec = importlib.util.spec_from_file_location('ist_daten_hops', Path(__file__).resolve().parents[3] / 'livemap/measure/ist_daten_hops.py')
+    spec = importlib.util.spec_from_file_location('ist_daten_hops', Path(__file__).resolve().parents[3] / 'engine/tools/measure/ist_daten_hops.py')
     spec.loader.exec_module(m := importlib.util.module_from_spec(spec))
     return m
 def _unix(s):

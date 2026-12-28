@@ -110,7 +110,7 @@ internal object SearchFill {
 private fun Category.keeps(place: Place) =
     place.hasPos() && (names == null || place.category == "Town hall" || names.containsMatchIn(place.name))
 
-/** Open places first, then places with unknown hours; known-closed places are omitted (src/places.ts openFirst()). */
+/** Open places first, then places with unknown hours; known-closed places are omitted (apps/web/src/places.ts openFirst()). */
 internal fun filterOpenFirst(places: List<Place>, now: LocalDateTime): List<Place> {
     if (places.isEmpty()) return places
     val open = ArrayList<Place>(places.size)

@@ -23,7 +23,7 @@ internal fun displayMappedHours(hours: String, language: String): String {
     return dayToken.replace(hours) { names.getOrNull(dayCodes.indexOf(it.value)) ?: it.value }
 }
 
-/** What a place's card shows (src/app/map-places.ts openPlace). */
+/** What a place's card shows (apps/web/src/app/map-places.ts openPlace). */
 internal data class PlaceCard(
     val title: String,
     /** The kind of place, under a name; null when the title is the kind itself. */

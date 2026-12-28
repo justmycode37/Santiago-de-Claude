@@ -17,7 +17,7 @@ private const val TAG = "TerrainBuildings"
 
 /** When buildings stand, and how many: the web app's rules, smaller budgets on a phone low on memory. */
 internal object BuildingRules {
-    /** Same two smooth ramps as risen() and ramp() in src/app/{buildings,terrain}.ts. */
+    /** Same two smooth ramps as risen() and ramp() in apps/web/src/app/{buildings,terrain}.ts. */
     fun visibility(zoom: Double, pitchDeg: Double): Float {
         fun ramp(value: Double): Double {
             val t = value.coerceIn(0.0, 1.0)

@@ -5,7 +5,7 @@ import app.omniroute.santiago.storage.paces
 import kotlin.math.abs
 
 /**
- * The introduction for a first visit, as on the web (docs/onboarding.md, src/onboarding.ts): a welcome page, the demo,
+ * The introduction for a first visit, as on the web (docs/onboarding.md, apps/web/src/onboarding.ts): a welcome page, the demo,
  * two questions (walking speed, access needs), then the map. Pure: no Compose, no Android. Every answer is written
  * straight into the settings by the caller; nothing here is kept on its own.
  */
@@ -78,10 +78,10 @@ internal object IntroChoices {
         (if (kmh % 1.0 == 0.0) kmh.toLong().toString() else kmh.toString()) + " km/h"
 }
 
-/** Optional 24×24 SVG circle element accompanying an access-need stroked path (`src/onboarding.ts`, NEEDS). */
+/** Optional 24×24 SVG circle element accompanying an access-need stroked path (`apps/web/src/onboarding.ts`, NEEDS). */
 internal data class NeedCircle(val cx: Float, val cy: Float, val r: Float, val filled: Boolean)
 
-/** The access needs asked for: switches of Settings › Walking and accessibility (`src/onboarding.ts`, NEEDS). */
+/** The access needs asked for: switches of Settings › Walking and accessibility (`apps/web/src/onboarding.ts`, NEEDS). */
 internal enum class Need(
     val title: String,
     val note: String,

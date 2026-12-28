@@ -28,7 +28,7 @@ private val LEADING_ZEROS = Regex("^0+(?=\\d)")
 
 /**
  * Optional, strictly user-triggered public station-pair fare lookup matching `quoteTicket`
- * and `matchFareConnection` in `src/app/journey-actions.ts`.
+ * and `matchFareConnection` in `apps/web/src/app/journey-actions.ts`.
  *
  * Queries `transport.opendata.ch/v1/connections` with only the transit boarding/alighting
  * station UICs and timetabled departure date/time, verifies an exact single-connection match

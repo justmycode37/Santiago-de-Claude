@@ -10,7 +10,7 @@
 // engine.js, the engine's one client, reads it.
 //
 // The browser answers journeys, walks, departures and trips itself where it can, with the engine's files and live data
-// (kante/client/README.md); the engine answers the rest. kanteInBrowser: false leaves all of them to the engine, as
+// (engine/client/README.md); the engine answers the rest. kanteInBrowser: false leaves all of them to the engine, as
 // ?engine=server does for one visit.
 //
 // appUrl: the address this copy of the app is published at, used for the links it shares (a shared journey). Only

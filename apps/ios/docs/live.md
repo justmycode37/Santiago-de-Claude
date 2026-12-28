@@ -1,7 +1,7 @@
 # While you travel: following a journey, vehicles, reminders, the Live Activity
 
-The web app is the spec (`src/app/tracking.ts`, `live-line.ts`, `ride-detect.ts`, `ride-trouble.ts`, `walk-reroute.ts`, `follow-cam.ts`,
-`trip-reminders.ts`, `onboard.ts`; [docs/journeys.md](../../docs/journeys.md), [docs/walking-routes.md](../../docs/walking-routes.md)): its rules, words and
+The web app is the spec (`apps/web/src/app/tracking.ts`, `live-line.ts`, `ride-detect.ts`, `ride-trouble.ts`, `walk-reroute.ts`, `follow-cam.ts`,
+`trip-reminders.ts`, `onboard.ts`; [docs/journeys.md](../../../docs/journeys.md), [docs/walking-routes.md](../../../docs/walking-routes.md)): its rules, words and
 thresholds, named alike in the Swift tuning enums.
 
 | Where | What |
@@ -27,7 +27,7 @@ the model, which may still have to be downloaded, then it has the engine's until
 A walk rerouted from where they are stays that one, and so does any that has changed since it was asked for.
 
 Whoever gets off a long train further along the platform than its line ends is on the way (`TripFollower.onArrivalPlatform`), as on the web
-(`src/app/arrival-platform.ts`): up to 200 m straight on from the line's end, beside it as far as a position may be off a walk (45 m with good GPS), for five minutes or until they have gone down their walk. The engine is
+(`apps/web/src/app/arrival-platform.ts`): up to 200 m straight on from the line's end, beside it as far as a position may be off a walk (45 m with good GPS), for five minutes or until they have gone down their walk. The engine is
 asked for the way from where they stand; until it answers, or without an answer, the metres along the platform are added to the walk. Where the next train leaves from the same platform (the walk stays on it,
 without stairs, and 50 m of it are left at most) they are at it already, and nothing is asked. Trains only. The
 platform's own length is not known: the known edges are single points.
@@ -78,7 +78,7 @@ Awake is not busy: out of sight and before its last half an hour, the trip is lo
 **The screen** stays on from five minutes before the start, while they walk, wait, change and are soon to get off (`keepsScreenOn`). On a ride with more than three minutes to go the phone locks as
 it always does; in Low Power Mode also while they wait.
 
-**On another vehicle of the planned line** (`RideWatch`, the rules of [journeys.md](../../docs/journeys.md), "Another vehicle than planned") that stops at the same stops from where they board to where
+**On another vehicle of the planned line** (`RideWatch`, the rules of [journeys.md](../../../docs/journeys.md), "Another vehicle than planned") that stops at the same stops from where they board to where
 they get off, the ride goes by that one's own times and platforms from then on (`JourneyRide.on`, `JourneyTimeline.ride(_:with:at:)`): arrival, step rows, alarm, Live Activity, widgets, "Replan" and
 what is kept for after the app was ended. It is not asked, only said once. Its trip was asked for to tell the vehicle, and takes the planned one's place in the live times. With a change to come the way
 on from it is planned once, and offered where it arrives at least a minute earlier. Until the vehicle is told for sure, and out of sight, where no vehicles are asked for, the planned times stay.
@@ -206,11 +206,11 @@ free. A pan or a turn of the map ends that, a pinch does not; "Follow" at the he
 does not have it, the camera glides after where its times put it. From far away it flies there first (`VehicleApproach`). Nothing is felt by itself.
 
 `dev.sh shot vehicle-trace out.png --wait 45 -- -santiago.trace /path/file.csv` follows a real train while its card goes down and up, and writes where
-it and the ground are in each frame; `node ios/scripts/vehicle-trace.mjs file.csv` says how much that jumps.
+it and the ground are in each frame; `node apps/ios/scripts/vehicle-trace.mjs file.csv` says how much that jumps.
 
 ## Uphill or downhill
 
-In the first 12 m of a walk that begins steeply, at a good position, the sheet says "Walk uphill" or "Walk downhill" in place of where to, which comes second (`WalkCues.hill`, the web's rule and numbers: src/walk-start.ts).
+In the first 12 m of a walk that begins steeply, at a good position, the sheet says "Walk uphill" or "Walk downhill" in place of where to, which comes second (`WalkCues.hill`, the web's rule and numbers: apps/web/src/walk-start.ts).
 It takes the land and the map tile the 3D map has loaded for its picture (`WorldMap.hill`): nothing is asked of the network for it, and without them nothing is said. The land has to be there from level 16 on, and the tile, some 5 to 10
 seconds after the map has come to the place. The streets are looked at as well: at a crossing, a bridge or a stairway nothing is said, nor within 42 m of the tile's edge.
 
@@ -225,7 +225,7 @@ steep starts (8 % and more over 30 m).
 - After the app was ended on the way the journey is offered again; on the web the tab has to stay open.
 - The blue dot stays where GPS has it (`Map/WhereYouAre`); the web puts it on the way.
 - "Walk uphill", "Walk downhill" (below) is said in the app only, not on the lock screen, and not where the map started in 2D: there is no land then.
-- The floor in a station ([docs/indoor-positioning.md](../../docs/indoor-positioning.md)) is not followed; the web does not show it either.
+- The floor in a station ([docs/indoor-positioning.md](../../../docs/indoor-positioning.md)) is not followed; the web does not show it either.
 
 ## Looking at it
 

@@ -3,7 +3,7 @@ import Foundation
 
 // Getting off a long train: its line ends at one point of the platform, the walk starts there, and the coach may stand 150 m further along.
 // Whoever is on that platform is on the way (`TripFollower.toPlatform` has the same for the platform a ride leaves from), as on the web
-// (src/app/arrival-platform.ts).
+// (apps/web/src/app/arrival-platform.ts).
 
 nonisolated extension TrackTuning {
     /// So far (km) past the end of its line a train's platform is taken to go on, and so near (km) its axis a walk is still on the platform.

@@ -147,7 +147,7 @@ class DeckIndexTest {
     // ---- With the repository's real bridges (skipped where bridges/ is not found) ----
 
     private val data: File? = generateSequence(File(System.getProperty("user.dir") ?: ".").absoluteFile) { it.parentFile }
-        .map { File(it, "bridges") }.firstOrNull { File(it, "index.json").isFile && File(it.parentFile, "src/bridge-decks.ts").isFile }
+        .map { File(it, "data/bridges") }.firstOrNull { File(it, "index.json").isFile }
 
     private class Flat(val lon0: Double, val lat0: Double) : BridgeFrame {
         val kx = cos(lat0 * PI / 180) * M_PER_DEG

@@ -3,8 +3,8 @@ import CoreLocation
 import XCTest
 @testable import Santiago
 
-/// Sharing, keeping and finding a journey again, and its fare (src/app/journey-actions.ts, `startJourney` of
-/// src/app/pill.ts, tools/test_via_plan.mts, tools/test_app_journey.mts).
+/// Sharing, keeping and finding a journey again, and its fare (apps/web/src/app/journey-actions.ts, `startJourney` of
+/// apps/web/src/app/pill.ts, apps/web/tests/test_via_plan.mts, apps/web/tests/test_app_journey.mts).
 final class JourneyShareTests: XCTestCase {
     private let me = JourneyEnd(title: "Your location", latitude: 46.94, longitude: 7.43), home = JourneyEnd(title: "Home", latitude: 47.38, longitude: 8.55)
 
@@ -132,7 +132,7 @@ final class JourneyShareTests: XCTestCase {
         XCTAssertEqual(pages, ["", "l"])
     }
 
-    // MARK: Opened again (tools/test_via_plan.mts, group 31)
+    // MARK: Opened again (apps/web/tests/test_via_plan.mts, group 31)
 
     /// Among the engine's own choice too: its pages know of the one that joined.
     func testOneThatJoinsTheEnginesChoiceStaysOnItsPages() async throws {

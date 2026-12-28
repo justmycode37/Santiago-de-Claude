@@ -33,7 +33,7 @@ data class TranslationSnapshot(
 )
 
 /**
- * Pure, testable localization engine matching `src/translate.ts`:
+ * Pure, testable localization engine matching `apps/web/src/translate.ts`:
  * - `"en"`: identity, zero IO/network.
  * - German, French and Italian use the bundled dictionaries and Swiss terminology offline.
  * - Other `languages.json` codes: opt-in limited OkHttp Google Translate fallback strictly for static bundled UI keys,
@@ -327,7 +327,7 @@ class TranslationEngine(
         TranslateRules.formatTemplate(pattern, ::translate, *args)
 
     /**
-     * Asynchronous lookup for non-Compose messages/announcements (`src/translate.ts` `APP_LANG.say`).
+     * Asynchronous lookup for non-Compose messages/announcements (`apps/web/src/translate.ts` `APP_LANG.say`).
      * Delivers synchronously when English, offline (`de`/`fr`/`it` loaded), cached, or non-allowlisted.
      */
     suspend fun translateAsync(english: String, timeoutMs: Long = 2500L): String {
@@ -357,7 +357,7 @@ class TranslationEngine(
         return TranslateRules.resolveTranslation(english, mutableState.value.words) ?: english
     }
 
-    /** Callback helper matching `APP_LANG.say(text, cb)` in `src/translate.ts`. */
+    /** Callback helper matching `APP_LANG.say(text, cb)` in `apps/web/src/translate.ts`. */
     fun say(english: String, callback: (String) -> Unit) {
         val snap = mutableState.value
         if (english.isEmpty() || snap.language == "en") {
@@ -682,12 +682,12 @@ object AppLocalization {
     suspend fun messageAsync(context: Context, english: String, timeoutMs: Long = 2500L): String =
         engine(context).translateAsync(english, timeoutMs)
 
-    /** Callback translator matching `APP_LANG.say(text, cb)` in `src/translate.ts`. */
+    /** Callback translator matching `APP_LANG.say(text, cb)` in `apps/web/src/translate.ts`. */
     fun say(context: Context, english: String, callback: (String) -> Unit) {
         engine(context).say(english, callback)
     }
 
-    /** Picks the best language offered by a backend service (`src/translate.ts` `APP_LANG.pick`). */
+    /** Picks the best language offered by a backend service (`apps/web/src/translate.ts` `APP_LANG.pick`). */
     fun pick(offered: Collection<String>, fallback: String = "en"): String =
         pickServiceLanguage(language, offered, fallback)
 }

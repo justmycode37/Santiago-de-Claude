@@ -6,7 +6,7 @@ import UIKit
 
 /// The journey planner's state: the journeys the engine offers from `app.origin` to `app.to`, the one the traveller
 /// has chosen, and the time they asked for. Other features read `journeys`, `selected` and `journey(id:)`, and call
-/// `plan()` after changing the trip's ends (`startJourney` of src/app/pill.ts, src/app/journey-nav.ts, live-engine.ts).
+/// `plan()` after changing the trip's ends (`startJourney` of apps/web/src/app/pill.ts, apps/web/src/app/journey-nav.ts, live-engine.ts).
 @Observable
 final class JourneyStore {
     typealias TimeQuery = JourneyTimeQuery
@@ -29,7 +29,7 @@ final class JourneyStore {
     /// Something to say for a moment.
     struct Notice: Equatable, Identifiable { var id: Int; var text: String }
 
-    /// Getting onto a friend's trains (docs/journeys.md, src/join-trip.ts).
+    /// Getting onto a friend's trains (docs/journeys.md, apps/web/src/join-trip.ts).
     struct Join {
         var friend: Journey
         /// What to go back to.
@@ -312,7 +312,7 @@ final class JourneyStore {
     /// The followed trip takes the names too.
     @ObservationIgnored var pinNamed: () -> Void = {}
 
-    /// The pin has its name wherever the page has it, and nothing is planned again for that (`nameVia` of src/app/pins.ts). (Only what a journey says of
+    /// The pin has its name wherever the page has it, and nothing is planned again for that (`nameVia` of apps/web/src/app/pins.ts). (Only what a journey says of
     /// its destination stays: its reminder is known by that.)
     func name(_ pin: JourneyEnd, _ title: String) {
         pinNames[pin] = title
@@ -1356,7 +1356,7 @@ final class JourneyStore {
         (app.from, app.to, via, query) = (s.from.place, s.to.place, s.via, s.query())
     }
 
-    /// The journey on show, to be found again: with the trip's own ends, also while an add-on covers a part of it (`trip()` of src/app/state.ts).
+    /// The journey on show, to be found again: with the trip's own ends, also while an add-on covers a part of it (`trip()` of apps/web/src/app/state.ts).
     /// - Parameter followed: the trip it is for. The page may be on another one, whose time and options are none of its.
     private func shown(_ t: JourneyTimeline, of followed: FollowedTrip? = nil) -> SharedJourney {
         if let followed, journey(id: t.journey.id) == nil {

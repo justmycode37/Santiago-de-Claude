@@ -369,7 +369,7 @@ final class ShellHostTests: XCTestCase {
         // a new cover belongs into `hasCover`, and here: all that the shell presents
         var presented = Set<String>()
         for file in ["App/Shell/Covers.swift", "Journey/Views/TripEditor.swift"] {
-            let source = try String(contentsOf: RepoFiles.root.appending(path: "ios/Santiago/\(file)"), encoding: .utf8)
+            let source = try String(contentsOf: RepoFiles.root.appending(path: "apps/ios/Santiago/\(file)"), encoding: .utf8)
             for m in source.matches(of: #/(?:sheet|fullScreenCover)\((?:isPresented|item): [^,\n]*?\.?(\w+)\.only\(isOn\)/#) { presented.insert(String(m.1)) }
         }
         XCTAssertEqual(presented, Set(covers.keys))

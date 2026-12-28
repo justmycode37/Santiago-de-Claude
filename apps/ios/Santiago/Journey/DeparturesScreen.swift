@@ -2,7 +2,7 @@ import CoreLocation
 import Observation
 import SwiftUI
 
-/// A stop's departures, asked of the engine every 30 seconds while the screen is open (`openPlatform` of src/app/platforms.ts).
+/// A stop's departures, asked of the engine every 30 seconds while the screen is open (`openPlatform` of apps/web/src/app/platforms.ts).
 @Observable
 final class DeparturesModel {
     enum Phase: Equatable { case loading, loaded, failed(String) }

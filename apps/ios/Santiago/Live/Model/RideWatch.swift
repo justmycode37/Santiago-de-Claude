@@ -1,7 +1,7 @@
 import CoreLocation
 import Foundation
 
-// "Looks like you're on the 12 to Bern" (src/app/pill.ts `checkRide`, docs/journeys.md "Another vehicle than planned"): while a
+// "Looks like you're on the 12 to Bern" (apps/web/src/app/pill.ts `checkRide`, docs/journeys.md "Another vehicle than planned"): while a
 // journey is followed, the fixes are matched against its own rides and against the trips around the traveller. On another one for
 // sure, the way on from it is planned, and offered where it makes sense. Another vehicle of the planned line, with the same stops, is not
 // asked about: the ride goes by its times at once. The state only: `TrackingStore` asks the engine.

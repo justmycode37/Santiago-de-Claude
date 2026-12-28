@@ -25,7 +25,7 @@ nonisolated struct LatLon: Hashable, Codable, Sendable {
     var inSwitzerland: Bool { lat > 45.7 && lat < 47.9 && lon > 5.8 && lon < 10.6 }
 }
 
-/// Text helpers the search shares (src/app/search-places.ts, src/search-history.ts).
+/// Text helpers the search shares (apps/web/src/app/search-places.ts, apps/web/src/search-history.ts).
 nonisolated enum Folding {
     /// Lower case, without accents, ß as ss, spaces collapsed: what two spellings of a name are compared by.
     static func fold(_ s: String) -> String {
@@ -86,13 +86,13 @@ nonisolated enum Distance {
     private static func tenths(_ m: Double) -> String { String(format: "%.1f km", (m / 100 + 0.5).rounded(.down) / 10) }
     private static func tens(_ m: Double) -> Int { Int((m / 10 + 0.5).rounded(.down)) * 10 }
 
-    /// The place search's words (src/places.ts `formatDistance`): "120 m", "1.4 km", "12 km".
+    /// The place search's words (apps/web/src/places.ts `formatDistance`): "120 m", "1.4 km", "12 km".
     static func place(_ m: Double) -> String {
         if m < 950 { return "\(max(10, tens(m))) m" }
         if m < 9950 { return tenths(m) }
         return "\(Int((m / 1000 + 0.5).rounded(.down))) km"
     }
 
-    /// The other rows' (src/util.ts `fmtDist`): "850 m", "1.2 km" (to 10 m, at least 10 m).
+    /// The other rows' (apps/web/src/util.ts `fmtDist`): "850 m", "1.2 km" (to 10 m, at least 10 m).
     static func engine(_ m: Double) -> String { tens(m) >= 1000 ? tenths(m) : "\(max(10, tens(m))) m" }
 }
