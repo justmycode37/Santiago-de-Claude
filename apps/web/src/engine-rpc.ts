@@ -273,7 +273,10 @@ function withLocal(
           if (stop?.aborted || !ready || !(late.signal.aborted || gone(e))) throw e;
           // (formations are fetched elsewhere by the server: that they are not to be had says nothing of itself)
           if (thereMs) downAt = performance.now();
-          const a = here ? ((await asked) ?? (isServers ? null : await local(true, 60e3))) : null;
+          // (not of the next worker what this one ended over)
+          const at = worker,
+            mine = here && (await asked),
+            a = mine || (here && !isServers && ready && worker === at ? await local(true, 60e3) : null);
           if (a) return a;
           if (method.name === 'GetMeta' && meta)
             return ((metaKept = true), answer(toBinary(MetaSchema, without(meta))));

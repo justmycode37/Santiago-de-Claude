@@ -366,6 +366,19 @@ await testAsync(
     deepEq([took()[1], (await client.getMeta({})).validFrom], ['Departures', '2026-12-13']);
   },
 );
+await testAsync('what the browser ended over is not asked of the next one, nor of none', () =>
+  stillTime(async (pass) => {
+    for (const end of [{ type: 'broke' }, { type: 'off', why: 'no memory', isSoon: false }] as const) {
+      const { st, client, took, say } = both(() => null);
+      st.server = 'gone';
+      const p = code(client.departures({ at: { case: 'station', value: 'st:1' } }));
+      await pass(600);
+      say(end);
+      eq(await p, 'Unknown', end.type);
+      deepEq(took(), ['Departures', 'Departures']);
+    }
+  }),
+);
 await testAsync('what only the server can answer is not asked of the browser twice', async () => {
   const { st, client, took } = both(() => ({ elsewhere: true }));
   st.server = 'gone';
