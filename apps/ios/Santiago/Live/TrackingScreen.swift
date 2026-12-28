@@ -415,7 +415,7 @@ private struct TripButtons: View {
                 Button("Replan", systemImage: "arrow.triangle.2.circlepath") { tracking.replan() }
                     .disabled(tracking.isReplanning)
             }
-            if !tracking.isArrived, app.journeys.features.contains("via") {
+            if !tracking.isArrived {
                 Button(
                     trip.via == nil || tracking.viasAhead().vias.isEmpty ? "Add a via stop" : "Change the via stops",
                     systemImage: "mappin.and.ellipse"

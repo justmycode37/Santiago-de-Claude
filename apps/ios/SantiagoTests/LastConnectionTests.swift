@@ -13,7 +13,7 @@ final class LastConnectionTests: XCTestCase {
         }
         func plan(_ r: Kante_V1_PlanRequest) -> Kante_V1_PlanResponse {
             asked.append(r)
-            return asked.count <= all.count ? all[asked.count - 1] : .with { $0.earlier = "e" }
+            return Fx.chosen(asked.count <= all.count ? all[asked.count - 1] : .with { $0.earlier = "e" }, for: r)
         }
     }
     private struct Night: Equatable { var last: String?; var walk: String?; var asks: Int }

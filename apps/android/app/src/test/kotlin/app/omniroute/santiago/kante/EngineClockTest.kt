@@ -1,5 +1,6 @@
 package app.omniroute.santiago.kante
 
+import java.net.URI
 import kante.v1.DueRequest
 import kante.v1.DueResponse
 import kante.v1.IdentifyRequest
@@ -24,18 +25,19 @@ class EngineClockTest {
 
     @Test
     fun onlyTheBuiltInTrustedClientMayCorrectTransitTime() {
-        val url = "https://kante.omniroute.app"
+        val url = ENGINE
+        val host = URI(ENGINE).host
         assertTrue(usesEngineClock(url, false))
         assertTrue(usesEngineClock(url + "/", false))
         assertFalse(usesEngineClock(url, true))
         for (other in
             listOf(
-                "http://kante.omniroute.app",
-                "https://kante.omniroute.app.evil.test",
-                "https://kante.omniroute.app@localhost",
+                url.replace("https:", "http:"),
+                "https://$host.evil.test",
+                "https://$host@localhost",
                 "https://example.invalid",
                 url + "/proxy",
-                url + ":8080",
+                "https://$host:8481",
                 url + "?q=1",
             )) assertFalse(usesEngineClock(other, false))
     }

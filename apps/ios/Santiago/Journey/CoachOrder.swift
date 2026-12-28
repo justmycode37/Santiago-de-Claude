@@ -235,12 +235,12 @@ final class CoachOrderModel {
 
     private static var kept: [CoachQuery: (order: CoachOrder, until: Date)] = [:]
 
-    func run(_ q: CoachQuery, engineHasCrowd: Bool) async {
+    func run(_ q: CoachQuery) async {
         if let hit = Self.kept[q], hit.until > AppClock.now { order = hit.order; retrying = false; return }
         order = nil
         var tries = 0
         while !Task.isCancelled {
-            let got = await Self.load(q, engineHasCrowd: engineHasCrowd), now = AppClock.now
+            let got = await Self.load(q), now = AppClock.now
             if Task.isCancelled { return }
             retrying = got.retries(now: now) && tries < Self.retryS.count
             order = got
@@ -260,16 +260,17 @@ final class CoachOrderModel {
         }
     }
 
-    @concurrent private nonisolated static func load(_ q: CoachQuery, engineHasCrowd: Bool) async -> CoachOrder {
+    @concurrent private nonisolated static func load(_ q: CoachQuery) async -> CoachOrder {
         async let found = formation(q)
-        async let crowd = crowding(q, engineHasCrowd: engineHasCrowd)
+        async let crowd = crowding(q)
         var out = await CoachOrder(found, for: q)
         (out.crowd, out.crowdFailed) = await crowd
         return out
     }
 
-    private nonisolated static func crowding(_ q: CoachQuery, engineHasCrowd: Bool) async -> (TrainCrowd?, Bool) {
-        if engineHasCrowd, let crowd = q.crowd { return (crowd, false) }
+    /// The engine's word; the station board of transport.opendata.ch where the engine has none for this train.
+    private nonisolated static func crowding(_ q: CoachQuery) async -> (TrainCrowd?, Bool) {
+        if let crowd = q.crowd { return (crowd, false) }
         guard let dep = q.departure, !q.uic.isEmpty else { return (nil, false) }
         do { return (
             try await TrainFormationStore.shared

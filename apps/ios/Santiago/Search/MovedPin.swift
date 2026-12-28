@@ -79,7 +79,7 @@ extension TrackingStore {
         return switch end {
         case .from: app.to != nil && journeys.detour?.from == nil
         case .to: app.to != nil && journeys.detour?.to == nil
-        case .via: takesViaPlace
+        case .via: true
         }
     }
 

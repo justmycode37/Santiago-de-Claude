@@ -5,7 +5,7 @@ import { showToast } from '../toast.ts';
 import { LAYERS } from '../layers.ts';
 import { ONBOARDING_KEY } from '../onboarding-key.ts';
 import { askedFor, startWhen } from './start-time.ts';
-type Extra = Pick<ExtensionManifest, 'requires' | 'kante' | 'assets' | 'links'>;
+type Extra = Pick<ExtensionManifest, 'requires' | 'engine' | 'assets' | 'links'>;
 const ext = (
   id: string,
   name: string,
@@ -25,7 +25,7 @@ const CATALOG: readonly ExtensionManifest[] = [
     () => load(import.meta.url, () => import('./station-3d/index.ts')),
     {
       requires: { webgl: true },
-      kante: { uses: [{ feature: 'formation', for: 'the train’s coaches and how full they are' }] },
+      engine: 'the train’s coaches and how full they are',
     },
   ),
   ext(
@@ -40,7 +40,7 @@ const CATALOG: readonly ExtensionManifest[] = [
     () => load(import.meta.url, () => import('./ar/index.ts')),
     {
       requires: { camera: true },
-      kante: { uses: [{ feature: 'due', for: 'which vehicles are about to stop, to tell yours from the others' }] },
+      engine: 'which vehicles are about to stop, to tell yours from the others',
     },
   ),
   ext(
@@ -160,7 +160,6 @@ export const EXTENSIONS = createHost({
   catalog: [...CATALOG],
   existingDevice: () => ONBOARDING_KEY.get() === 'done',
   kante: KANTE,
-  onKanteMeta: (fn) => KANTE.onMeta(fn),
   downloadAssets,
   attachAssets,
   layers: LAYERS,

@@ -2,8 +2,6 @@ package app.omniroute.santiago.transfers
 
 import app.omniroute.santiago.journeys.arrival
 import app.omniroute.santiago.journeys.departure
-import app.omniroute.santiago.journeys.engineSeconds
-import app.omniroute.santiago.journeys.isAsPlanned
 import kante.v1.AlertKind
 import kante.v1.AlertSeverity
 import kante.v1.Journey
@@ -35,13 +33,15 @@ internal data class TimedWalk(
 
 /**
  * A first walk still ends at the planned time at the platform. A change and a final walk start at live arrival. The UI
- * shows actual seconds to spare, while Kante's slack_s additionally reserves the requested transfer margin.
+ * shows actual seconds to spare, while Kante's slack_s additionally reserves the requested transfer margin. [stands]:
+ * the engine says that the change is as planned.
  */
 internal fun StationPath.timed(
     original: Walk,
     before: StopCall?,
     after: StopCall?,
     options: PlanOptions,
+    stands: Boolean = true,
 ): TimedWalk? {
     val unknown = walk.directionsUnavailable
     val start =
@@ -75,12 +75,7 @@ internal fun StationPath.timed(
         if (original.hasDoor()) result.setDoor(original.door)
         result.setNoStepFreeDoor(original.noStepFreeDoor)
     }
-    val engineS = original.engineSeconds
-    // (also of a walk not known now: the platform may move back)
-    if (transfer && engineS != walk.durationS) result.setEngineS(engineS ?: -1)
-    if (original.hasOfferedArr()) result.setOfferedArr(original.offeredArr).setOfferedLeadS(original.offeredLeadS)
-    val asPlanned =
-        transfer && spare != null && before != null && isAsPlanned(before, after, spare + walk.durationS, engineS)
+    val asPlanned = transfer && spare != null && before != null && spare + walk.durationS > 0 && stands
     return TimedWalk(result.build(), spare, notice, asPlanned = asPlanned)
 }
 

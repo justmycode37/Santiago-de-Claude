@@ -617,7 +617,7 @@ nonisolated struct TripFollower: Sendable {
     func isAtVia(_ been: Int, amongOthers: Bool = false, now: Double) -> Bool {
         guard let all = trip.via?.all, all.count > 1 || amongOthers, all.indices.contains(been),
               all[been].place.station == nil, hasPosition(now: now), let position else { return false }
-        return OutsideModel.distanceM(position, all[been].place.coordinate) < Self.atViaM
+        return GuidanceMath.distance(position, all[been].place.coordinate) < Self.atViaM
     }
 
     // MARK: Live times

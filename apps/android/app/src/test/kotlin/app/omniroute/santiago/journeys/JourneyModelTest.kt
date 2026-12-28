@@ -3,10 +3,12 @@ package app.omniroute.santiago.journeys
 import java.time.Instant
 import kante.v1.AlertKind
 import kante.v1.AlertSeverity
+import kante.v1.ChangeLevel
 import kante.v1.ChangeStop
 import kante.v1.Compass
 import kante.v1.Journey
 import kante.v1.JourneyAlert
+import kante.v1.JourneySaid
 import kante.v1.Leg
 import kante.v1.OtherRide
 import kante.v1.OtherWalk
@@ -16,6 +18,7 @@ import kante.v1.Quay
 import kante.v1.QuayAccess
 import kante.v1.QuaySide
 import kante.v1.RideLeg
+import kante.v1.SaidChange
 import kante.v1.SideOf
 import kante.v1.StopCall
 import kante.v1.Via
@@ -40,7 +43,7 @@ class JourneyModelTest {
 
     @Test
     fun tightTimesNeverRoundUpAndHalfLevelsSurvive() {
-        assertEquals("< 1 min", duration(22))
+        assertEquals("1 min", duration(22))
         assertEquals("1 h 05 min", duration(3900))
         assertEquals("2 h", duration(7200))
         assertEquals("55 s", exactDuration(55))
@@ -171,10 +174,11 @@ class JourneyModelTest {
                 .toBuilder()
                 .addAlerts(JourneyAlert.newBuilder().setKind(AlertKind.ALERT_KIND_MISSED_CONNECTION).setLeg(1))
                 .build()
+                .changesSaid(stand = room >= 140)
         assertFalse(warned(140).missed)
         assertTrue(warned(100).missed)
-        // Of another change the way is not known: the warning is not about that one.
-        fun two(leg: Int) =
+        // Of the last change the way is not known: there it is the engine's word alone.
+        fun two(last: ChangeLevel) =
             trip(
                     "two",
                     ride("a", 0, 600),
@@ -184,16 +188,23 @@ class JourneyModelTest {
                     ride("c", 1500, 1900),
                 )
                 .toBuilder()
-                .addAlerts(JourneyAlert.newBuilder().setKind(AlertKind.ALERT_KIND_MISSED_CONNECTION).setLeg(leg))
+                .addAlerts(JourneyAlert.newBuilder().setKind(AlertKind.ALERT_KIND_MISSED_CONNECTION).setLeg(1))
+                .setSaid(
+                    JourneySaid.newBuilder()
+                        .addChanges(SaidChange.newBuilder().setSpareS(0))
+                        .addChanges(SaidChange.newBuilder().setLevel(last)),
+                )
                 .build()
-        assertTrue(transfers(two(1).parts()).last().missingPath)
-        assertFalse(two(1).missed)
-        assertTrue(two(3).missed)
+        fun last(level: ChangeLevel) = transfers(two(level).parts()).last()
+        assertTrue(last(ChangeLevel.CHANGE_LEVEL_OK).missingPath)
+        assertFalse(two(ChangeLevel.CHANGE_LEVEL_OK).missed)
+        assertEquals(SpareLevel.TIGHT, last(ChangeLevel.CHANGE_LEVEL_TIGHT).level())
+        assertTrue(two(ChangeLevel.CHANGE_LEVEL_MISSED).missed)
     }
 
     @Test
-    fun aWalkThroughAPlaceKeepsItsOwnRule() {
-        fun late(kind: WalkKind) =
+    fun someSecondsTooShortAreMissedOnlyByTheEnginesWord() {
+        fun late(kind: WalkKind, stands: Boolean) =
             transfers(
                     trip(
                             "via",
@@ -204,12 +215,54 @@ class JourneyModelTest {
                             },
                             ride("b", 700, 1200),
                         )
+                        .changesSaid(stands)
                         .parts(),
                 )
                 .single()
-        assertEquals(-20, late(WalkKind.WALK_KIND_TRANSFER).spare)
-        assertFalse("only some seconds", late(WalkKind.WALK_KIND_TRANSFER).missed)
-        assertTrue("too late for the ride on from the place", late(WalkKind.WALK_KIND_TO_VIA).missed)
+        assertEquals(-20, late(WalkKind.WALK_KIND_TRANSFER, true).spare)
+        assertFalse(late(WalkKind.WALK_KIND_TRANSFER, true).missed)
+        assertTrue("too late for the ride on from the place", late(WalkKind.WALK_KIND_TO_VIA, false).missed)
+    }
+
+    /** 60 s are left. By way of a place one stays at, the engine holds that for enough; else not. */
+    @Test
+    fun aChangeIsTightFromWhereTheEngineSays() {
+        fun change(tightOverS: Int, marginS: Int) =
+            transfers(
+                    trip("tight", ride("a", 0, 600), walk(600, 100), ride("b", 760, 1200))
+                        .toBuilder()
+                        .setSaid(
+                            JourneySaid.newBuilder()
+                                .addChanges(SaidChange.newBuilder().setSpareS(60).setTightOverS(tightOverS)),
+                        )
+                        .build()
+                        .parts(),
+                )
+                .single()
+                .level(marginS)
+        assertEquals(SpareLevel.TIGHT, change(40, 0))
+        assertEquals(SpareLevel.OK, change(160, 0))
+        assertEquals("less than one wants for each change", SpareLevel.TIGHT, change(160, 61))
+    }
+
+    @Test
+    fun arrivalAndDelayAreTheEngines() {
+        val steps = trip("steps", ride("a", 0, 610), walk(610, 20))
+        fun said(free: Int?) =
+            steps
+                .toBuilder()
+                .setSaid(
+                    JourneySaid.newBuilder().setArrive(T + 610).apply { if (free != null) setFreeAt(T + free) },
+                )
+                .build()
+        assertEquals("some steps are no walk", T + 610, said(null).shownArr)
+        assertEquals(Math.floorDiv(T + 660, 60) * 60, said(610).shownArr)
+        val longer = said(null).held().toBuilder().setLegs(1, walk(610, 170)).setArr(T + 780).build()
+        assertEquals("but a longer way as we measured it", Math.floorDiv(T + 810, 60) * 60, longer.shownArr)
+        val live = ride("a", 60, 600) { setFrom(from.toBuilder().setAimedDep(T + 60).setLive(true)) }
+        val known = trip("late", live)
+        assertEquals("on time", 0, known.startDelay())
+        assertNull("nothing said yet", known.toBuilder().clearSaid().build().startDelay())
     }
 
     @Test
@@ -380,7 +433,14 @@ class JourneyModelTest {
         val first =
             ride("A", 60, 500) {
                 setFrom(
-                    testCall("Station", 1, dep = 60).toBuilder().setPlannedLabel("5").setLive(true).setAimedDep(T),
+                    testCall("Station", 1, dep = 60)
+                        .toBuilder()
+                        .setPlannedLabel("5")
+                        .setLive(true)
+                        .setAimedDep(T)
+                        .apply {
+                            setQuay(quay.toBuilder().setLabel("6"))
+                        },
                 )
             }
         val access = warning(0, "Entrance closed")

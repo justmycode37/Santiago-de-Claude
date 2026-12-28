@@ -120,10 +120,18 @@ class PhoneExperienceTest {
     }
 
     private fun awaitDeparture(headsign: String) {
-        val matcher = boardDepartureRowMatcher(headsign, label("Follow vehicle"))
+        val follow = label("Follow vehicle")
+        val row = boardDepartureRowMatcher(headsign, follow)
+        val button = boardFollowButtonMatcher(headsign, follow)
         ui.waitUntil(10_000) {
             Shadows.shadowOf(Looper.getMainLooper()).idle()
-            ui.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()
+            // The row enters semantics while the board can still clip the follow button.
+            // Wait for the full measured control, then check its actual touch target below.
+            val node = ui.onAllNodes(button).fetchSemanticsNodes().singleOrNull()
+            node != null &&
+                node.size.height > 0 &&
+                node.boundsInRoot.height >= node.size.height - 0.5f &&
+                ui.onAllNodes(row).fetchSemanticsNodes().isNotEmpty()
         }
         ui.waitForIdle()
     }

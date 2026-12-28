@@ -41,17 +41,16 @@ the tests, builds an optimized APK with the local signing key, checks the previo
 APK and writes a checksum and machine-readable metadata alongside the result.
 Keep developer keys and APKs out of Git.
 
-## Santiago Test
+## Another server
 
-A second app beside the normal one, with an engine of your own ([deploy/README.md](../../deploy/README.md)). From `apps/android/`:
+The app asks the server named in [`shared/server.json`](../../shared/server.json). A developer can point a debug build at another one
+([deploy/README.md](../../deploy/README.md)), from `apps/android/`:
 
 ```powershell
-.\gradlew.bat :app:assembleOwn "-PsantiagoEngine=https://my-engine.example:8480"
+.\gradlew.bat :app:assembleDebug "-PsantiagoEngine=https://my-engine.example:8480"
 ```
 
-The APK is in `app/build/outputs/apk/own/`. Its app id is `app.omniroute.santiago.test`, it is signed with the local debug key,
-and Classic asks the same engine. Only this build type reads the address. Links to shared journeys stay with the normal app,
-except the short links of its own engine.
+Classic and the short links of that server go with it. Release builds do not read the property.
 
 ## The engine in the app
 

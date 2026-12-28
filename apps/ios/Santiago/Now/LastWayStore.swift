@@ -29,7 +29,6 @@ final class LastWayStore {
     @ObservationIgnored private let search: SearchStore
     @ObservationIgnored private let reminders: ReminderCenter
     @ObservationIgnored private let engine: JourneyEngine
-    @ObservationIgnored private let shelter: @Sendable () -> Shelter
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private let online: () -> Bool
     @ObservationIgnored private let place: () -> Place
@@ -53,14 +52,13 @@ final class LastWayStore {
         search: SearchStore,
         live: LiveServices,
         engine: JourneyEngine? = nil,
-        shelter: @autoclosure @escaping @Sendable () -> Shelter = .bundled,
         now: @escaping () -> Date = { AppClock.now },
         online: (() -> Bool)? = nil,
         place: (() -> Place)? = nil,
         goal: (() -> LatLon?)? = nil,
         say: ((String) -> Void)? = nil
     ) {
-        (self.app, self.search, self.shelter, self.now, reminders) = (app, search, shelter, now, live.reminders)
+        (self.app, self.search, self.now, reminders) = (app, search, now, live.reminders)
         self.engine = engine ?? JourneyEngine(app.kante)
         self.online = online ?? { [weak app] in app?.journeys.isOnline ?? true }
         self.place = place ?? { [weak app, tracking = live.tracking] in
@@ -217,16 +215,14 @@ final class LastWayStore {
             now: s
         ) else { return }
         guard online() else { self[keyPath: slot].answered(turn, .failed(isDown: true)); return }
-        let planner = engine.plan, id = home.p.kanteID, most = settings.maxWalkMin * 60
-        Task { [shelter, weak self] in
+        let planner = JourneyPlanner(plan: engine.plan), id = home.p.kanteID, most = settings.maxWalkMin * 60
+        Task { [weak self] in
             let answer: LastWayAsks.Answer
             do {
-                let found = try await Self.find(
-                    planner,
-                    { shelter() },
-                    from: from,
-                    to: to,
-                    id: id,
+                let found = try await planner.lastConnection(
+                    from: from.coordinate,
+                    to: to.coordinate,
+                    toKanteID: id,
                     date: date,
                     options: settings.planOptions,
                     lessOutside: settings.lessOutside
@@ -241,26 +237,6 @@ final class LastWayStore {
             } catch { answer = .failed(isDown: (error as? KanteError)?.reason == .down) }
             if self?[keyPath: slot].answered(turn, answer) == true { then() }
         }
-    }
-    /// (beside the main thread: the shelter is read from the disk the first time)
-    @concurrent private nonisolated static func find(
-        _ plan: @escaping @Sendable (Kante_V1_PlanRequest) async throws -> Kante_V1_PlanResponse,
-        _ shelter: @Sendable () -> Shelter,
-        from: LatLon,
-        to: LatLon,
-        id: String?,
-        date: String,
-        options: Kante_V1_PlanOptions,
-        lessOutside: Bool
-    ) async throws -> LastConnection {
-        try await JourneyPlanner(plan: plan, shelter: shelter()).lastConnection(
-            from: from.coordinate,
-            to: to.coordinate,
-            toKanteID: id,
-            date: date,
-            options: options,
-            lessOutside: lessOutside
-        )
     }
 
     // MARK: Opening it

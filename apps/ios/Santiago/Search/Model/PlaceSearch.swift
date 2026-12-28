@@ -30,7 +30,7 @@ nonisolated extension GeoBox {
     }
 }
 
-/// Places by name or kind: the engine's own when it can (its tags search), else Photon, OpenStreetMap's API and Wikidata
+/// Places by name or kind: the engine's own, and while the server is away those of Photon, OpenStreetMap's API and Wikidata
 /// (apps/web/src/places.ts `PlaceSearch`).
 nonisolated struct PlaceSearch: Sendable {
     var engine: any SearchEngine
@@ -131,7 +131,7 @@ nonisolated struct PlaceSearch: Sendable {
         if q.utf16.count < 2 { return PlaceAnswer(category: nil, openNow: openNow, results: []) }
         let cat = PlaceCategory.match(q)
         var list: [SearchResult]?
-        if await engine.can("search-tags") {
+        if engine.isAvailable, !engine.isAlone {
             list = await Within.seconds(Self.engineWaitS) {
                 if let cat { return try? await engineNearby(
                     cat,
@@ -309,7 +309,7 @@ nonisolated struct PlaceSearch: Sendable {
     /// What stands at a point, for a pin on the map: the place it is on, else the nearest address ("Kramgasse 12"), "Near …"
     /// when that is some way off; nil when nothing is known there.
     @concurrent func reverse(_ at: LatLon) async throws -> String? {
-        if await engine.can("reverse-poi") {
+        if engine.isAvailable {
             var req = Kante_V1_ReverseRequest()
             req.pos = Kante_V1_Coord(at.coordinate)
             if let p = try? await engine.reverse(req), p.hasDistM {

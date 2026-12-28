@@ -4,6 +4,8 @@
 #
 #   scripts/dev.sh build                       compile; prints errors and warnings only
 #   scripts/dev.sh test [-only-testing:SantiagoTests/JourneyTests …]   (first takes the app and what it saved off the simulator)
+#   scripts/dev.sh test-all [quick [file …]]   the tests that need the simulator (the others: test-logic.sh), in parts, to the end: a part that hangs is stopped and named,
+#       what failed is tried once more alone. quick: of those that tap through the app only the few in `taps`, and those in the files named
 #   scripts/dev.sh shot <scene> <out.png> [--memory] [--dark] [--wait 8] [--loc 46.949,7.439] [--text XXXL] [--lang de] [--calm] [--contrast] [--phone SE] [--full] [--film 30] [-- -key value …]
 #       runs the built app in a scene (App/DebugScene.swift: "home", "journeys:Bern>Zürich HB" …) and takes a picture
 #       --calm: Reduce Motion and Reduce Transparency are on for this picture; --contrast: Increase Contrast is
@@ -39,8 +41,10 @@ device() { # the simulator of slot $1 ("A SE": the small one of slot A), made wh
 }
 summary() { grep -E "error:|warning:|BUILD|TEST (SUCCEEDED|FAILED)|Executed|✘|failed on|Test Case.*failed" | grep -vE "appintentsmetadataprocessor|IDERunDestination|sandbox-exec" | sort -u | head -${1:-60}; }
 in_slot() { # runs "$0 $@" with a free simulator in $SLOT
-  local s
+  local s n=0
   while :; do
+    n=$((n + 1))
+    [ $((n % 30)) != 0 ] || echo "waits for a simulator $(date +%T)"
     for s in A B; do
       if mkdir "$locks/sim-$s" 2>/dev/null; then
         echo $$ >"$locks/sim-$s/pid"
@@ -64,7 +68,15 @@ built() {
     echo "THE BUILD FAILED" >&2; exit 1
   fi
 }
-xcb() { lockf -k "$locks/build" xcodebuild -project "$here/Santiago.xcodeproj" -scheme Santiago -derivedDataPath "$dd" -jobs 8 "$@" 2>&1; }
+xcb() { # (says every minute that it waits: a silent one is taken for one that hangs)
+  local ok
+  while :; do
+    lockf -kst 60 "$locks/build" xcodebuild -project "$here/Santiago.xcodeproj" -scheme Santiago -derivedDataPath "$dd" -jobs 8 "$@" 2>&1
+    ok=$?
+    [ $ok = 75 ] || return $ok # (lockf's word for a taken one)
+    echo "waits for another build $(date +%T)"
+  done
+}
 
 limit() { perl -e 'alarm shift; exec @ARGV' "$@"; } # limit <seconds> command …: a hung simulator must not hold the others up
 up() {                                              # boots simulator $1
@@ -94,7 +106,7 @@ run_tests() { # run_tests <simulator> <log> <last: 1|> <xcodebuild arguments…>
   local id=$1 log=$2 last=$3 from start=$SECONDS by= begun= why= began='^Test Case .* started|^◇ Test '; shift 3
   from=$(date '+%F %T')
   # (one test of Swift Testing at a time: side by side they saw each other's language)
-  TEST_RUNNER_SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH=1 limit 900 xcodebuild "$@" >"$log" 2>&1 &
+  TEST_RUNNER_SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH=1 limit "${TESTS_LIMIT:-900}" xcodebuild "$@" >"$log" 2>&1 &
   tests=$!
   while [ -z "$last" ] && kill -0 $tests 2>/dev/null; do
     [ -n "$by" ] || by=$(opened_by "$id" "$from")
@@ -119,10 +131,32 @@ run_tests() { # run_tests <simulator> <log> <last: 1|> <xcodebuild arguments…>
     sleep 3
   done
   wait $tests
+  ended=$?
   tests=
   # (or the system would not start the app a second time so soon: xcodebuild has given up by itself)
   [ -z "$last" ] && ! grep -qaE "$began" "$log" && grep -qa "Failed to install or launch the test runner" "$log" || return 0
   echo "the tests could not be started: once more" >&2; return 75
+}
+# (the log leaves out some of Swift Testing's failures, such as a test that took too long: the result file has them all)
+results() { # results <result file> <how many there are at least> [file for the names of what failed]: what failed and how many passed
+  # False when one failed, when some of them did not run, or when xcodebuild itself did not end well ($ended).
+  xcrun xcresulttool get test-results tests --path "$1" >"$1.json" 2>/dev/null
+  xcrun xcresulttool get test-results summary --path "$1" 2>/dev/null | python3 -c '
+import json, sys
+def cases(n): return (n.get("nodeType") == "Test Case") + sum(map(cases, n.get("children", [])))
+try: d, ran = json.load(sys.stdin), sum(map(cases, json.load(open(sys.argv[1]))["testNodes"]))
+except ValueError: sys.exit("INCOMPLETE: no result, see the log")
+failed = d.get("testFailures", [])
+for f in failed: print("FAILED:", f.get("targetName", ""), f.get("testIdentifierString") or f.get("testName"), "|", f.get("failureText", "")[:300])
+print(d["result"] + ":", d["passedTests"], "passed,", d["failedTests"], "failed,", d["skippedTests"], "skipped,", d.get("expectedFailures", 0), "known issues,", ran, "of", sys.argv[2])
+names = {(f.get("targetName"), f.get("testIdentifierString")) for f in failed}
+if len(sys.argv) > 4:
+    with open(sys.argv[4], "a") as out:
+        for n in sorted(n for n in names if all(n)): print("/".join(n), file=out)
+# (xcodebuild ends with 65 when a test failed; a parameterized test counts once, however many values it is given)
+if ran < int(sys.argv[2]) or not all(map(all, names)) or sys.argv[3] != ("65" if d["failedTests"] else "0"):
+    sys.exit("INCOMPLETE: %d of %s tests ran, xcodebuild ended with %s" % (ran, sys.argv[2], sys.argv[3]))
+sys.exit(d["failedTests"] > 0)' "$1.json" "$2" "${ended:-1}" ${3+"$3"} 2>&1
 }
 
 cmd="${1:-}"
@@ -218,16 +252,125 @@ print(json.dumps({"v": 1, "items": [at("home", "Länggassstrasse 12", 46.9527, 7
         -resultBundlePath "$result" -test-timeouts-enabled YES -default-test-execution-time-allowance 60 "$@" test-without-building
       [ $? = 75 ] || break
     done
-    # (the log leaves out some of Swift Testing's failures, such as a test that took too long: the result file has them all)
-    xcrun xcresulttool get test-results summary --path "$result" 2>/dev/null | python3 -c '
-import json, sys
-try: d = json.load(sys.stdin)
-except ValueError: sys.exit("no result, see the log")
-for f in d.get("testFailures", []): print("FAILED:", f.get("targetName", ""), f.get("testIdentifierString") or f.get("testName"), "|", f.get("failureText", "")[:300])
-print(d["result"] + ":", d["passedTests"], "passed,", d["failedTests"], "failed,", d["skippedTests"], "skipped,", d.get("expectedFailures", 0), "known issues")
-sys.exit(d["failedTests"] > 0 or d["passedTests"] == 0)'
+    results "$result" 1
     ok=$?
     [ $ok = 0 ] || echo "log: $dd/last-test.log"; exit $ok
+    ;;
+  test-all) # in parts, since one run of all of them says nothing when it hangs
+    # What everybody does, one of each: search and plan, the pages, the cards, the menu, the timetable, a trip under way, a place, the first start.
+    taps="SearchRowTests/testATapOnTheNamePlansTheTrip PagesTests/testThePageInFrontTakesTheTapsAndTheOthersStayAsTheyWere
+      NowSwipeTests/testTheBinStandsAndALongSwipeDeletes NowSwipeTests/testTheMenuComesFromTheEdgeAlsoOverACard
+      TimetableTests/testAPickedDestinationIsPlannedAndTheArrowBackEndsTheTrip SheetPullTests/testPulledUpItIsAtTheStepUnderWay
+      OpenPlaceTests/testAPlaceFarAwayIsShownAboveItsCard TourUITests/testItComesByItselfOnTheFirstStartOnly"
+    parts="$dd/parts"
+    rm -rf "$parts"
+    mkdir -p "$parts"
+    # The app's tests in one part, those that tap through it (each starts it anew) in parts of 6: a suite stays whole. Which there are is read from the
+    # sources: to have Xcode list them takes two minutes.
+    taps=$taps python3 - "$parts" "$here" "$@" <<'PY' || exit
+import glob, os, re, sys
+out, here, how = sys.argv[1], sys.argv[2], sys.argv[3:]
+def suites(name):  # {suite: how many tests}
+    text = open(name, encoding="utf8").read()
+    found = re.split(r"^(?!\s).*\b(?:class|struct|extension) (\w+Tests)\b", text, flags=re.M)
+    tests = {}
+    for suite, body in zip(found[1::2], found[2::2]): tests[suite] = tests.get(suite, 0) + len(re.findall(r"^\s*(?:@\w+ )*(?:func test\w*\(|@Test\b)", body, re.M))
+    return {s: n for s, n in tests.items() if n}
+def files(target): return sorted(glob.glob(f"{here}/{target}/*.swift"))
+app = {}
+for f in files("SantiagoTests"):
+    if not re.search(r"^// LOGIC_TEST$", open(f, encoding="utf8").read(), re.M): app.update(suites(f))
+taps = {}
+for f in files("SantiagoUITests"):
+    if not how or os.path.basename(f) in how[1:]: taps.update(suites(f))
+if how:
+    for t in os.environ["taps"].split():
+        suite, test = t.split("/")
+        if f"func {test}(" not in open(f"{here}/SantiagoUITests/{suite}.swift", encoding="utf8").read(): sys.exit(f"there is no {t} any more")
+        if suite not in taps: taps[t] = 1
+parts, n = [("SantiagoTests", app)], 99
+for s in sorted(taps):
+    if n + taps[s] > 6: parts.append(("SantiagoUITests", {})); n = 0
+    parts[-1][1][s] = taps[s]; n += taps[s]
+for i, (target, p) in enumerate(parts, 1):
+    open(f"{out}/{i:02}.tests", "w").write("".join(f"-only-testing:{target}/{s}\n" for s in p)); open(f"{out}/{i:02}.count", "w").write(str(sum(p.values())))
+print(sum(app.values()) + sum(taps.values()), "tests in", len(parts), "parts")
+PY
+    # (optimised, as the app people get: it is quicker by far under a test. What was compiled once is not again, on whichever branch)
+    xcb -destination 'generic/platform=iOS Simulator' ARCHS=arm64 ONLY_ACTIVE_ARCH=NO SWIFT_OPTIMIZATION_LEVEL=-O COMPILATION_CACHE_ENABLE_CACHING=YES build-for-testing >"$parts/build.log"
+    ok=$?
+    summary <"$parts/build.log"
+    built $ok
+    echo "built $(date +%T)"
+    plan=$(ls -t "$dd"/Build/Products/*.xctestrun | head -1)
+    phone() { # takes a free simulator
+      in_slot
+      id=$(device $SLOT)
+      up "$id"
+      tests=
+      trap '[ -z "$tests" ] || kill $tests 2>/dev/null; rm -rf "$locks/sim-$SLOT"' EXIT
+      echo "$id" >>"$parts/simulator"
+    }
+    part() { # part <name>: the tests of <name>.tests; its result and the names of what failed go to <name>.failed
+      local name=$1 last only=() out="$parts/$1.xcresult"
+      while IFS= read -r t; do only+=("$t"); done <"$parts/$name.tests"
+      : >"$parts/$name.failed"
+      for last in "" 1; do
+        rm -rf "$out"
+        emptied "$id" || {
+          echo "the app cannot be installed" >&2; exit 3
+        }
+        TESTS_LIMIT=1800 run_tests "$id" "$parts/$name.log" "$last" -xctestrun "$plan" -destination "id=$id" -resultBundlePath "$out" -parallel-testing-enabled NO \
+          -test-timeouts-enabled YES -default-test-execution-time-allowance 180 "${only[@]}" test-without-building
+        [ $? = 75 ] || break
+      done
+      results "$out" "$(cat "$parts/$name.count")" "$parts/$name.failed" | tee "$parts/$name.result"
+      last=${PIPESTATUS[0]}
+      rm -rf "$out"
+      return $last
+    }
+    # Two simulators, each takes the next part that nobody has: the tests mostly wait for a screen to come to rest, and leave the Mac idle.
+    lane() {
+      local bad=0 f name
+      phone
+      for f in "$parts"/[0-9]*.tests; do
+        name=$(basename "$f" .tests)
+        mkdir "$parts/$name.taken" 2>/dev/null || continue
+        # (a run that had to make way goes on where it was: SANTIAGO_PASSED is the file with what this commit has passed)
+        ! grep -qxF "$(shasum <"$f")" "${SANTIAGO_PASSED:-/dev/null}" || continue
+        echo "part $name $(date +%T)"
+        part "$name" && {
+          shasum <"$f" >>"${SANTIAGO_PASSED:-/dev/null}"; continue
+        }
+        # (what did not run has no name to try once more)
+        [ -s "$parts/$name.failed" ] && ! grep -q "^INCOMPLETE" "$parts/$name.result" || {
+          echo "PART $name STOPPED at: $(grep -aE '^Test Case .* started|^◇ Test ' "$parts/$name.log" | tail -1 | cut -c1-200)"
+          bad=1
+        }
+      done
+      return $bad
+    }
+    # (the second only once process $SANTIAGO_AFTER, the logic's tests, is done: with those beside it a Mac with 8 GB came to a standstill)
+    (
+      while kill -0 "${SANTIAGO_AFTER:-0}" 2>/dev/null && [ -n "${SANTIAGO_AFTER:-}" ]; do sleep 2; done
+      lane
+    ) &
+    other=$!
+    (lane)
+    bad=$?
+    wait $other || bad=1
+    cat "$parts"/[0-9]*.failed | sort -u | sed 's/^/-only-testing:/' >"$parts/again.tests"
+    if [ -s "$parts/again.tests" ]; then
+      wc -l <"$parts/again.tests" >"$parts/again.count"
+      phone
+      echo "once more, alone: $(wc -l <"$parts/again.tests" | tr -d ' ') $(date +%T)"
+      part again || {
+        bad=1
+        [ -s "$parts/again.failed" ] || sed 's/^-only-testing://' "$parts/again.tests" >"$parts/again.failed"
+      }
+      sed 's/^-only-testing://' "$parts/again.tests" | grep -vxFf "$parts/again.failed" | sed 's/^/SHAKY, passed the second time: /'
+    fi
+    [ $bad = 0 ] && echo "ALL PASSED" || echo "NOT ALL PASSED, logs: $parts"; exit $bad
     ;;
   shot)
     scene="$1"

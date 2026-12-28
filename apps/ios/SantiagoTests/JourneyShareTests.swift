@@ -144,7 +144,7 @@ final class JourneyShareTests: XCTestCase {
             self.answer = answer
         }
         func plan(_ r: Kante_V1_PlanRequest) throws -> Kante_V1_PlanResponse {
-            asked.append(r); return try answer(r)
+            asked.append(r); return Fx.chosen(try answer(r), for: r)
         }
         nonisolated var planner: JourneyPlanner { JourneyPlanner(plan: { try await self.plan($0) }) }
     }

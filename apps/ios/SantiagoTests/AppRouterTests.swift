@@ -13,7 +13,7 @@ final class AppRouterTests: XCTestCase {
         app = AppModel(settings: SettingsStore(defaults: defaults), kante: KanteClient(baseURL: nil))
         search = SearchStore(history: SearchHistory(defaults: defaults), saved: SavedPlaces(defaults: defaults),
                              places: PlaceSearch(
-                                 engine: FakeEngine([]),
+                                 engine: FakeEngine(),
                                  web: FakeWeb().web,
                                  memory: AnswerMemory(),
                                  pictures: WikidataMemory()

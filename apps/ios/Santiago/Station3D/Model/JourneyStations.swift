@@ -30,7 +30,7 @@ nonisolated struct JourneyStations: Sendable {
     private func km(_ a: CLLocationCoordinate2D,
                     _ b: CLLocationCoordinate2D) -> Double
     {
-        OutsideModel.distanceM(a, b) / 1000
+        GuidanceMath.distance(a, b) / 1000
     }
     private static func key(_ c: Kante_V1_StopCall) -> String? {
         Station3DCatalog.modelKey(for: c.uic)
@@ -306,7 +306,7 @@ nonisolated struct JourneyStations: Sendable {
         guard let first = p.first else { return nil }
         var to: CLLocationCoordinate2D?, run = 0.0
         for (a, b) in zip(p, p.dropFirst()) {
-            let d = OutsideModel.distanceM(a, b)
+            let d = GuidanceMath.distance(a, b)
             if d > 0, run + d >= m {
                 let k = (m - run) / d
                 to = .init(
@@ -317,7 +317,7 @@ nonisolated struct JourneyStations: Sendable {
             }
             run += d; to = b
         }
-        guard let to, OutsideModel.distanceM(first, to) >= 1e-6 else { return nil }
+        guard let to, GuidanceMath.distance(first, to) >= 1e-6 else { return nil }
         return (LiveGeo.bearing(first, to) + (atEnd ? 180 : 0)).truncatingRemainder(dividingBy: 360)
     }
 

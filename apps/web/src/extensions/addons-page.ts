@@ -3,7 +3,7 @@ import { h, kBtn } from '../app/sheet.ts';
 import { EXTENSIONS } from './runtime.ts';
 import { KANTE } from '../engine.ts';
 import { showToast } from '../toast.ts';
-import { attrs, setIcon, type ExtensionInfo, type KanteUseState } from './host.ts';
+import { attrs, setIcon, type ExtensionInfo } from './host.ts';
 const [settingsPage, row, rowValue, page, back, onGroup, onHead, getGroup, getHead, kanteNote] = [
   'settingsPage',
   'setAddonsBtn',
@@ -20,20 +20,9 @@ const main = settingsPage.querySelector<HTMLElement>('.set-inner')!;
 const preferences = new Map(
   Array.from(page.querySelectorAll<HTMLElement>('[data-addon-prefs]'), (g) => [g.dataset.addonPrefs!, g] as const),
 );
-const KANTE_WORD: Record<KanteUseState, string> = {
-  on: 'this engine has it',
-  missing: 'this engine doesn’t have it',
-  unknown: 'waiting for the engine',
-  off: 'the engine is off for this page',
-};
 const STATUS_NOTE: Partial<Record<ExtensionInfo['status'], string>> = {
   downloading: 'Downloading…',
   starting: 'Starting…',
-};
-const PLAIN_NOTE = {
-  failed: 'Could not start this add-on.',
-  blocked: 'Currently unavailable.',
-  waiting: 'Connecting…',
 };
 const act = (p: Promise<void>, failed: string) =>
   p.catch((e: unknown) =>
@@ -75,43 +64,22 @@ function card(x: ExtensionInfo): HTMLElement {
   const about = attrs(Object.assign(mk('summary', undefined, 'About this add-on'), { id: `addonA-${m.id}` }), {
     'aria-labelledby': `addonA-${m.id} ${title.id}`,
   });
-  const uses = [
-    ...(m.kante?.needs || []).map((u) => ({ ...u, needed: true })),
-    ...(m.kante?.uses || []).map((u) => ({ ...u, needed: false })),
-  ];
   const note =
-    !developerMode() && x.status in PLAIN_NOTE
-      ? PLAIN_NOTE[x.status as keyof typeof PLAIN_NOTE]
-      : x.note || STATUS_NOTE[x.status];
-  const bad = x.status === 'failed' || x.status === 'blocked' || x.status === 'unsupported';
+    !developerMode() && x.status === 'failed' ? 'Could not start this add-on.' : x.note || STATUS_NOTE[x.status];
+  const bad = x.status === 'failed' || x.status === 'unsupported';
   return attrs(
     h(
       'div',
       'addon',
       h('div', 'addon-top', setIcon(m.icon), h('span', 'set-text', title, mk('small', undefined, m.summary)), ctrl),
       h('details', 'addon-about', about, mk('p', undefined, m.description)),
-      uses.length
-        ? attrs(
-            h(
-              'ul',
-              'addon-kante',
-              ...uses.map((u) =>
-                ((state) =>
-                  attrs(
-                    mk('li', undefined, `Kante engine${u.needed ? ' (needed)' : ''}: ${u.for} — ${KANTE_WORD[state]}`),
-                    { 'data-state': state },
-                  ))(EXTENSIONS.kanteState(u.feature)),
-              ),
-            ),
-            { 'data-dev-only': '' },
-          )
-        : null,
+      m.engine ? attrs(mk('p', 'addon-kante', `Kante engine: ${m.engine}`), { 'data-dev-only': '' }) : null,
       note ? attrs(mk('p', bad ? 'addon-note bad' : 'addon-note', note), { role: 'status' }) : null,
       x.installed
         ? h(
             'div',
             'addon-acts',
-            x.status === 'failed' || x.status === 'blocked'
+            x.status === 'failed'
               ? actBtn('retry', 'addon-act', 'Try again', () =>
                   act(EXTENSIONS.retry(m.id), `${m.name} could not be started.`),
                 )

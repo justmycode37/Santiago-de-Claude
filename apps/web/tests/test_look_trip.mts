@@ -99,6 +99,7 @@ await testAsync(
       [
         'app/journey-steps.ts',
         'app/journey-notes.ts',
+        'said.ts',
         'util.ts',
         'geo.ts',
         'line-colors.ts',
@@ -145,6 +146,70 @@ await testAsync(
     );
   },
 );
+
+group('The foot');
+await testAsync('a button stays from the press to its click, which a finger sends later than a mouse', async () => {
+  const on = new Map<string, () => void>(),
+    listen = (t: string, f: () => void) => void on.set(t, f);
+  const el = (cls = '') =>
+    fakeEl({ classList: { contains: (c: string) => cls.split(' ').includes(c), add() {}, replace() {} } });
+  const jFoot = fakeEl({
+    addEventListener: listen,
+    contains: () => false,
+    replaceChildren: (...x: unknown[]) => void (jFoot.children = x.filter(Boolean) as typeof jFoot.children),
+  });
+  Object.defineProperty(jFoot, 'lastElementChild', { get: () => jFoot.children.at(-1) });
+  Object.defineProperty(jFoot, 'firstElementChild', { get: () => jFoot.children[0] });
+  const journey = { conn: { parts: [] }, list: false, overview: true, query: {} };
+  let version = 1;
+  const mocks = standIns(['src/shell/trip-foot.ts'], [], {
+    'app/journey-map.ts': { jFoot },
+    'app/state.ts': { journey },
+    'app/sheet.ts': { h: (_t: string, cls: string) => el(cls), kBtn: (cls: string) => el(cls), kIcon: () => el() },
+    'app/journey-actions.ts': { ticketLink: () => null, fareRow: () => ({ row: el(), form: el() }) },
+    'app/saved-places-ui.ts': { saveButton: () => el(), refreshSave() {} },
+    'app/sheet-content.ts': { canJoin: () => false },
+    'app/location.ts': { gpsOn: () => false },
+    'engine.ts': { KANTE: { has: () => false } },
+    'pricing-history.ts': { PRICING_HISTORY: { keeping: () => false, onChange() {} } },
+    'extensions/slots.ts': {
+      SLOTS: {
+        get version() {
+          return version;
+        },
+      },
+    },
+  });
+  await withGlobals({ document: { activeElement: null }, addEventListener: listen }, () =>
+    withMocks(mocks, async () => {
+      const foot = await loadMod('trip-foot.ts', new URL('shell/', SRC_URL)),
+        draw = () => foot.drawFoot({ following: false, trouble: false, arrived: false }),
+        row = () => jFoot.children.at(-1),
+        wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+      foot.startFoot(draw);
+      draw();
+      const first = row();
+      eq(jFoot.children.length, 2, 'the fare stands before the buttons');
+      draw();
+      assert(row() === first, 'nothing new: the same buttons');
+      on.get('pointerdown')!();
+      version++; // (something new comes while it is pressed)
+      on.get('pointerup')!();
+      await wait(50);
+      assert(row() === first, 'still there for the click');
+      on.get('click')!();
+      await wait(20);
+      assert(row() !== first, 'drawn anew after it');
+      // A finger that slides off sends no click
+      const second = row();
+      on.get('pointerdown')!();
+      version++;
+      on.get('pointercancel')!();
+      await wait(350);
+      assert(row() !== second, 'drawn anew without a click');
+    }),
+  );
+});
 
 group('In the place of a train that does not run');
 test('the first journey after it; else the last before it; what is there too late comes last', () => {

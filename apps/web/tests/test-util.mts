@@ -26,12 +26,16 @@ import {
   type WalkPointSchema,
 } from '../src/kante-api.ts';
 import {
+  ChangeLevel,
   HopWaySchema,
+  JourneySaidSchema,
   LegSchema,
   MotionSchema,
   OnwardSchema,
   QuaySchema,
   RideLegSchema,
+  type SaidChangeSchema,
+  type SaidRideSchema,
   StopCallSchema,
   WalkSchema,
 } from '../src/gen/kante/v1/engine_pb.js';
@@ -123,6 +127,30 @@ export const fakeModule = (file: string, exports: Record<string, unknown>, base:
   mock.module(new URL(file, base).href, mockOpts(exports));
 export const fakePkg = (name: string, exports: Record<string, unknown>) => mock.module(name, mockOpts(exports));
 export const loadMod = (file: string, base: URL = APP_URL) => import(new URL(file, base).href);
+type Of<S extends Parameters<typeof create>[0]> = Exclude<MessageInitShape<S>, { $typeName: string }>;
+/** What the engine says of a journey, given by hand: it runs, with time enough at every change, but for `more` and what is given of its rides and its changes. */
+export async function sayer() {
+  const { hear } = await loadMod('said.ts', SRC_URL);
+  return <J extends { parts: readonly { type?: string }[]; t0?: number }>(
+    conn: J,
+    more: Of<typeof JourneySaidSchema> = {},
+    rides: readonly Of<typeof SaidRideSchema>[] = [],
+    changes: readonly Of<typeof SaidChangeSchema>[] = [],
+  ): J => {
+    const n = conn.parts.filter((p) => p.type === 'ride').length,
+      list = <T, U>(m: number, f: (k: number) => T, xs: readonly U[]) =>
+        Array.from({ length: Math.max(0, m) }, (_, k) => ({ ...f(k), ...xs[k] }));
+    return hear(
+      conn,
+      create(JourneySaidSchema, {
+        leave: Math.round((conn.t0 ?? 1000) / 1000),
+        rides: list(n, (k) => ({ firstLeg: k, lastLeg: k, board: {}, alight: {} }), rides),
+        changes: list(n - 1, () => ({ level: ChangeLevel.OK, spareS: 600, missedOverS: 700 }), changes),
+        ...more,
+      }),
+    );
+  };
+}
 export type MockSpec = readonly [string, Record<string, unknown>, (URL | 'pkg')?];
 export async function withMocks(specs: readonly MockSpec[], fn: () => Promise<void>) {
   const handles = specs.map(([file, exp, base]) =>
@@ -350,6 +378,37 @@ export const pbWalk = (
     noStepFreeDoor: f.noStepFreeDoor,
     lifts: f.lifts,
   });
+interface Asked {
+  via?: unknown;
+  choose?: {
+    shown?: { offers: { id: string; dep: number }[]; best?: string; wanted?: string };
+    wanted?: { rides: string };
+  };
+}
+interface Answered {
+  journeys: { id: string; dep: number; arr: number; legs: Leg[] }[];
+  walkOnly?: { id: string };
+  choice?: unknown;
+}
+const ridesIn = (j: { legs: Leg[] }) =>
+  j.legs
+    .flatMap(({ kind: { case: is, value: v } }) =>
+      is === 'ride' ? [`${v.tripId}|${v.serviceDate}|${v.from?.seq}|${v.to?.seq}`] : [],
+    )
+    .join(' ');
+/** `answer` with a choice, as every answer of the engine to `ask` has one: all its journeys by departure (and those shown before), the first one there
+ *  as the best. */
+export function chosen<T extends object | null>(answer: T, ask: Asked = {}): T {
+  const a = answer as unknown as Answered | null;
+  if (!a || a.choice) return answer;
+  const { shown, wanted: want } = ask.choose ?? {},
+    quickest = a.journeys.reduce<Answered['journeys'][0] | null>((x, y) => (x && x.arr <= y.arr ? x : y), null),
+    wanted = shown?.wanted ?? (want && a.journeys.find((j) => ridesIn(j) === want.rides)?.id),
+    offers = [...(shown?.offers ?? []), ...a.journeys.map(({ id, dep }) => ({ id, dep }))].sort(
+      (x, y) => x.dep - y.dep,
+    );
+  return { ...answer, choice: { offers, best: wanted ?? shown?.best ?? quickest?.id ?? a.walkOnly?.id, wanted } };
+}
 export const quayAt = (id: string, pos: LngLat, label: string, level = 0, station = 'st:8507000'): Quay =>
   create(QuaySchema, {
     id,

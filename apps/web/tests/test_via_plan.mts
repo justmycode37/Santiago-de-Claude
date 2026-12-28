@@ -25,6 +25,7 @@ import {
   WalkSchema,
 } from '../src/gen/kante/v1/engine_pb.js';
 import {
+  chosen,
   APP_URL,
   SRC_URL,
   check,
@@ -37,6 +38,7 @@ import {
   group,
   loadMod,
   nothing,
+  sayer,
 } from './test-util.mts';
 
 type LngLat = [number, number];
@@ -160,7 +162,6 @@ const any: unknown = new Proxy(function () {}, {
 });
 const REAL = new Set(
   [
-    'choose-here.ts',
     'app/pill.ts',
     'app/tracking.ts',
     'app/journey-steps.ts',
@@ -186,6 +187,7 @@ const REAL = new Set(
     'app/ride-detect.ts',
     'app/ride-trouble.ts',
     'app/journey-notes.ts',
+    'said.ts',
     'app/via-host.ts',
     'search-history.ts',
     'store.ts',
@@ -194,10 +196,7 @@ const REAL = new Set(
 
 let clock = Math.floor(Date.now() / 60000) * 60000,
   renders = 0,
-  metaKnown = true,
-  metaComes = false,
-  askedBeforeMeta = 0,
-  features = ['via', 'via_place'];
+  metaKnown = true;
 Date.now = () => clock;
 let answer: object | ((b: never) => object) | null = null;
 let refuseVia: boolean | ((b: { options?: { walkSpeed?: number; maxWalkMin?: number } }) => boolean) = false;
@@ -264,8 +263,7 @@ const given: Record<string, Record<string, unknown>> = {
       onMeta: nothing,
       base: 'https://engine.test',
       ok: () => metaKnown,
-      ready: async () => (metaComes && ((askedBeforeMeta = bodies.length), (metaKnown = true)), null),
-      has: (f: string) => metaKnown && features.includes(f),
+      ready: async () => null,
       plan: async (b: PlanBody) => {
         bodies.push(structuredClone(b));
         if (
@@ -276,21 +274,19 @@ const given: Record<string, Record<string, unknown>> = {
             reason: 'refused',
             code: 3,
           });
-        return typeof answer === 'function' ? answer(b as never) : answer;
+        return chosen(await (typeof answer === 'function' ? answer(b as never) : answer), b as never);
       },
       failure: (e: { reason?: string } | null) => e?.reason ?? null,
       available: () => true,
       vehicles: async () => (vehiclesAsked++, around),
       trip: async () => (tripsAsked++, trip),
+      liveTrip: async () => (tripsAsked++, trip),
+      refresh: async () => null,
       uicOf: () => null,
       walk: () => Promise.reject(new Error('down')),
     },
   },
-  '../outside.ts': {
-    loadShelter: async () => null,
-    outside: () => ({ cost: 0 }),
-    pickLessOutside: (_l: unknown, best: unknown) => best,
-  },
+  '../outside.ts': { outside: () => null },
   '../settings.ts': { SETTINGS: { prefs: () => prefs, transportations: () => [], journey: () => ({}) } },
   '../live.ts': {
     KANTE_LIVE: {
@@ -421,6 +417,7 @@ fakePkg('maplibre-gl', {
 });
 
 type Via = { title: string; lngLat: LngLat; stayS: number; kanteId?: string };
+const say = await sayer();
 const S = (await loadMod('app/state.ts', SRC_URL)) as {
   journey: {
     dest?: { title: string; lngLat: LngLat };
@@ -1008,35 +1005,15 @@ group('6-12: Shared/saved links, via left out, nearby ends & setVia');
   );
 }
 
-group('13-18: Companion/Earlier refusals, station point, valley/top, dropVia & unknown meta');
+group('13-18: refusals, Earlier too, station point, valley/top, dropVia & no answer to GetMeta yet');
 {
   const t13 = fresh();
-  prefs.lessOutside = true;
   answer = fromHere(at(203, 0), [t13]);
   resetLogs();
   const lo = await J.plans(at(203, 0), DEST, null, undefined, via());
-  prefs.lessOutside = false;
-  const ok13a =
-    bodies.length === 4 &&
-    bodies.filter((b) => b.via?.length).length === 2 &&
-    bodies.filter((b) => !b.via?.length).length === 2;
-  check(ok13a && LEFT_OUT(lo), '13a. plan & companion refused');
-
-  const dep0 = fresh();
-  prefs.lessOutside = true;
-  refuseVia = (b) => b.options?.maxWalkMin === 8;
-  answer = (b: { options?: { maxWalkMin?: number } }) =>
-    b.options?.maxWalkMin === 8 ? fromHere(O, [dep0 + 3000]) : plan([dep0]);
-  resetLogs();
-  const lo2 = (await J.plans(O, DEST, null, undefined, via())) as {
-    list: { id: string; viaLeftOut?: boolean }[];
-  } | null;
-  prefs.lessOutside = false;
-  refuseVia = false;
-  const sig13b = lo2?.list.map((j) => `${j.id}:${!!j.viaLeftOut}`).join(' ');
   check(
-    bodies.length === 3 && LEFT_OUT(lo2) && sig13b === `j${dep0}:false p${dep0 + 3000}:true`,
-    '13b. companion alone refused',
+    bodies.map((b) => !!b.via?.length).join() === 'true,false' && LEFT_OUT(lo),
+    '13a. a via too close: planned without it',
   );
 
   await planFrom(O, [fresh()], { earlier: 'e1' });
@@ -1184,23 +1161,9 @@ group('13-18: Companion/Earlier refusals, station point, valley/top, dropVia & u
   metaKnown = true;
   const hasPlace = !!(b18?.via?.[0] as { place?: object } | undefined)?.place;
   check(
-    stays(b18) === '[900]' && hasPlace && stays(bodies[0]) === '[900]' && !said.some((x) => x.includes('Via stops')),
-    '18. unknown meta still sends via',
+    stays(b18) === '[900]' && hasPlace && stays(bodies[0]) === '[900]',
+    '18. the via is sent before GetMeta has answered',
   );
-
-  metaComes = true;
-  const late = async (has: string[]) => {
-    fresh();
-    [metaKnown, features, said.length] = [false, has, 0];
-    await planFrom(O, [nowSec()]);
-    return `${askedBeforeMeta} ${bodies.map((b) => (!b.via ? 'none' : b.via[0].place ? 'place' : 'station')).join(' ')}${said.some((x) => x.includes('Via stops')) ? ' said' : ''}`;
-  };
-  const got = [await late(['via', 'via_place']), await late(['via']), await late([])].join(' | ');
-  check(
-    got === '1 place | 1 place none said | 1 place none said',
-    `19. via plan sent beside GetMeta, asked again without via if the engine has none: ${got}`,
-  );
-  [metaComes, features] = [false, ['via', 'via_place']];
 }
 
 group('24: Replan without an answer of the engine keeps the journey followed');
@@ -1918,9 +1881,10 @@ group('28: A via added on board: on from the vehicle, not from the middle of its
     return dep;
   };
   const then = (go: () => Promise<number>, change: () => void) => async () => ((dep) => (change(), dep))(await go());
-  const off = (n: number) => () => {
-      buses()[n].s.legs[0].cancelled = true;
-    },
+  /** The engine says of the ride `n` that it is cancelled, or `what`. */
+  const tell = (n: number, what: object = { cancelled: true }) =>
+      say(S.journey.conn as Parameters<typeof say>[0], {}, [...Array.from({ length: n }, () => ({})), what]),
+    off = (n: number) => () => void tell(n),
     typed = () => {
       S.searchState.tripStart = { title: 'Start', lngLat: O };
     };
@@ -1946,26 +1910,16 @@ group('28: A via added on board: on from the vehicle, not from the middle of its
       280,
       'bus',
     ],
-    ['it is cancelled', async () => ((dep) => ((bus().s.legs[0].cancelled = true), dep))(await near()), 60, [600, 100]],
-    [
-      'and once its ride would be over',
-      async () => ((dep) => ((bus().s.legs[0].cancelled = true), dep))(await near()),
-      700,
-      [600, 100],
-    ],
+    ['it is cancelled', async () => ((dep) => (tell(0), dep))(await near()), 60, [600, 100]],
+    ['and once its ride would be over', async () => ((dep) => (tell(0), dep))(await near()), 700, [600, 100]],
     [
       'it leaves out the stop',
-      async () => ((dep) => ((bus().s.from.skipped = true), dep))(await near()),
+      async () => ((dep) => (tell(0, { board: { leftOut: true } }), dep))(await near()),
       700,
       [600, 100],
     ],
     ['a ride after one that could be reached counts', two, 600, '12-0'],
-    [
-      'but not one that does not run',
-      async () => ((dep) => ((buses()[1].s.legs[0].cancelled = true), dep))(await two()),
-      600,
-      'Bern, Kornhausplatz',
-    ],
+    ['but not one that does not run', async () => ((dep) => (tell(1), dep))(await two()), 600, 'Bern, Kornhausplatz'],
     ['a start typed, and got off it', then(seenOn, typed), 700, 'Bern, Kornhausplatz'],
     ['a start typed, and it is cancelled with them on it', then(seenOn, () => (typed(), off(0)())), 150, [400, -350]],
     ['and once its ride would be over', then(seenOn, () => (typed(), off(0)())), 700, [400, -350]],
@@ -1973,6 +1927,7 @@ group('28: A via added on board: on from the vehicle, not from the middle of its
       'it leaves out the stop where they get off: the last one before',
       then(seenOn, () => {
         bus().s.to.skipped = true;
+        tell(0, { alight: { leftOut: true } });
       }),
       700,
       'Bern, Zytglogge',
@@ -1987,6 +1942,7 @@ group('28: A via added on board: on from the vehicle, not from the middle of its
       'nor where that was heard before the signal went',
       then(seenAt(false), () => {
         Object.assign(buses()[0].s.live[0], { trip: { cancelled: true } });
+        tell(0);
       }),
       600,
       [400, -100],
@@ -1994,7 +1950,7 @@ group('28: A via added on board: on from the vehicle, not from the middle of its
     [
       'nor where it leaves out their stop',
       then(seenAt(false), () => {
-        bus().s.from.skipped = true;
+        tell(0, { board: { leftOut: true } });
       }),
       600,
       [400, -100],
@@ -2164,9 +2120,7 @@ group('28: A via added on board: on from the vehicle, not from the middle of its
     '28u. on foot: from where you are; no journeys: it stays',
   );
   await board(250);
-  (
-    S.journey.steps.find((s) => s.type === 'ride') as unknown as { s: { legs: { cancelled?: boolean }[] } }
-  ).s.legs[0].cancelled = true;
+  say(S.journey.conn as Parameters<typeof say>[0], {}, [{ cancelled: true }]);
   await replan();
   check(start()?.case === 'from', '28v. it is cancelled: from where you are');
 

@@ -5,7 +5,7 @@ import XCTest
 /// A search as it is typed (`search`, `typeAhead` and the messages of apps/web/src/app/search-places.ts).
 final class SearchSessionTests: XCTestCase {
     let here = LatLon(lat: 46.948, lon: 7.4474)
-    let engine = FakeEngine(["match"]), web = FakeWeb(), tiles = FakeTiles()
+    let engine = FakeEngine(), web = FakeWeb(), tiles = FakeTiles()
     let clock = StoppedClock()
     var online = true, start: LatLon?
     private static let swiss = #"{"results":[{"attrs":{"label":"Kramgasse 12 <b>3011 Bern</b>","origin":"address","lon":7.4491,"lat":46.9479}}]}"#
@@ -46,9 +46,9 @@ final class SearchSessionTests: XCTestCase {
         s.type("kramgasse")
         XCTAssertEqual(s.message, .searching)
         await s.searchNow { false }
-        XCTAssertEqual(s.results.map(\.title), ["Kramgasse", "Kramgasse Bar", "Kramgasse 12"])
+        XCTAssertEqual(s.results.map(\.title), ["Kramgasse", "Kramgasse Bar"])
         XCTAssertFalse(s.isPartial)
-        XCTAssertEqual(s.visible.count, 3)
+        XCTAssertEqual(s.visible.count, 2)
         XCTAssertFalse(s.hasMore)
         XCTAssertEqual(s.places.map(\.title), ["Kramgasse Bar"])
         s.type("k")
@@ -87,7 +87,6 @@ final class SearchSessionTests: XCTestCase {
     /// Once another text is searched for, the one before starts no further request; what it asked for already is kept.
     func testAnOvertakenSearchAsksForNothingMore() async {
         let gate = Gate()
-        engine.features = ["search-register", "search-names", "search-tags"]
         engine.answers { r in
             if r.q == "ber" { await gate.wait(); throw KanteError(reason: .refused) }
             return [enginePlace("st:bern", "Bern", lon: 7.44, kind: .station)]
@@ -108,40 +107,29 @@ final class SearchSessionTests: XCTestCase {
         )
     }
 
+    /// The engine's places by name (30 are asked for) wait for `gate`; its rows come at once.
+    private func placesWait(for gate: Gate, places: [Kante_V1_Place] = [], rows: [Kante_V1_Place]) {
+        engine.answers { r in
+            if r.limit == 30 { await gate.wait(); return places }
+            return rows
+        }
+    }
+    private let stop = enginePlace("st:Parentch:1:sloid:7000", "Kramgasse", lon: 7.449, kind: .station)
+    private let bar = enginePlace("poi:3", "Kramgasse Bar", "Bar · Kramgasse 4, Bern", lon: 7.449)
+
     func testEnterDoesNotWaitForWhatCannotChangeTheFirstRow() async {
         let gate = Gate()
-        let answers = web.web
-        let slow = SearchWeb { url, t in
-            if url.absoluteString.contains("photon") { await gate.wait() }
-            return try await answers.get(url, t)
-        }
-        let area = SearchArea(
-            west: here.lon - 0.02,
-            south: here.lat - 0.01,
-            east: here.lon + 0.02,
-            north: here.lat + 0.01
-        )
-        func new() -> SearchSession {
-            SearchSession(
-                field: .to,
-                env: .init(
-                    places: PlaceSearch(engine: engine, web: slow, memory: AnswerMemory(), pictures: WikidataMemory()),
-                    tiles: tiles,
-                    context: { [here] in SearchContext(gps: nil, center: here, view: area, start: nil) },
-                    isOnline: { true }
-                )
-            )
-        }
-        let s = new()
+        placesWait(for: gate, rows: [stop, bar])
+        let s = session()
         s.type("kramgasse")
         let enter = Task { await s.searchNow() }
-        await clock.pass(0.25) // (the places online had their moment)
+        await clock.pass(0.25) // (the places had their moment)
         await enter.value
-        XCTAssertFalse(s.isDone, "a stop of the engine leads: the places online are still on their way")
+        XCTAssertFalse(s.isDone, "a stop leads: the places are still on their way")
         XCTAssertEqual(s.results.first?.title, "Kramgasse")
 
         // a saved place counts only when none of the results is that place: all are waited for
-        let all = new()
+        let all = session()
         var isBack = false
         all.type("kramgasse")
         Task { await all.searchNow { false }; isBack = true }
@@ -151,9 +139,9 @@ final class SearchSessionTests: XCTestCase {
         XCTAssertFalse(isBack)
 
         // a place on top: more of them may come, and are shown together on the map
-        let place = new()
+        let place = session()
         var placeIsBack = false
-        engine.answers { _ in [enginePlace("poi:3", "Kramgasse Bar", "Bar · Kramgasse 4, Bern", lon: 7.449)] }
+        placesWait(for: gate, rows: [bar])
         place.type("kramgasse bar")
         Task { await place.searchNow(); placeIsBack = true }
         await clock.pass(0.25)
@@ -165,41 +153,14 @@ final class SearchSessionTests: XCTestCase {
         XCTAssertTrue(all.isDone && place.isDone)
     }
 
-    /// Enter goes on with the engine's rows while swisstopo is still asked; its address joins the list when it comes.
-    func testAnAddressStillToComeJoinsTheRows() async {
-        let gate = Gate(), answers = web.web
-        let slow = SearchWeb { url, t in
-            if url.absoluteString.contains("geo.admin") { await gate.wait() }
-            return try await answers.get(url, t)
-        }
-        let area = SearchArea(
-            west: here.lon - 0.02,
-            south: here.lat - 0.01,
-            east: here.lon + 0.02,
-            north: here.lat + 0.01
-        )
-        let s = SearchSession(env: .init(
-            places: PlaceSearch(engine: engine, web: slow, memory: AnswerMemory(), pictures: WikidataMemory()),
-            tiles: tiles,
-            context: { [here] in SearchContext(gps: nil, center: here, view: area) }
-        ))
-        s.type("kramgasse")
-        await s.searchNow()
-        XCTAssertEqual(s.results.map(\.title), ["Kramgasse", "Kramgasse Bar"])
-        XCTAssertFalse(s.isDone)
-        await gate.open()
-        await eventually { s.isDone }
-        XCTAssertEqual(s.results.map(\.title), ["Kramgasse", "Kramgasse Bar", "Kramgasse 12"])
-    }
-
     func testEnterWaitsWhereANearerRowCouldComeFirst() async {
-        // Geneva's stop is all the engine has; the address of that name in Bern joins from swisstopo, once it answers
-        let gate = Gate(), answers = web.web
-        let slow = SearchWeb { url, t in
-            if url.absoluteString.contains("geo.admin") { await gate.wait() }
-            return try await answers.get(url, t)
-        }
-        engine.answers { _ in [enginePlace("st:1", "Kramgasse", lon: 6.14, lat: 46.2, kind: .station)] }
+        // Geneva's stop is all there is at first; the place of that name in Bern comes with the places
+        let gate = Gate()
+        placesWait(
+            for: gate,
+            places: [enginePlace("poi:4", "Kramgasse", "Bar", lon: 7.449)],
+            rows: [enginePlace("st:1", "Kramgasse", lon: 6.14, lat: 46.2, kind: .station)]
+        )
         let area = SearchArea(
             west: here.lon - 0.02,
             south: here.lat - 0.01,
@@ -207,19 +168,20 @@ final class SearchSessionTests: XCTestCase {
             north: here.lat + 0.01
         )
         let s = SearchSession(env: .init(
-            places: PlaceSearch(engine: engine, web: slow, memory: AnswerMemory(), pictures: WikidataMemory()),
+            places: PlaceSearch(engine: engine, web: web.web, memory: AnswerMemory(), pictures: WikidataMemory()),
             tiles: tiles,
             context: { [here] in SearchContext(gps: here, center: here, view: area) }
         ))
         var isBack = false
-        s.type("kramgasse 12")
+        s.type("kramgasse")
         Task { await s.searchNow(); isBack = true }
-        await eventually { s.results.first?.title == "Kramgasse" }
+        await clock.pass(0.25)
+        await eventually { s.results.first?.kanteID == "st:1" }
         await aMoment()
         XCTAssertFalse(isBack)
         await gate.open()
         await eventually { isBack }
-        XCTAssertEqual(s.results.first?.title, "Kramgasse 12")
+        XCTAssertEqual(s.results.first?.kanteID, "poi:4")
     }
 
     func testNothingFound() async {
@@ -240,7 +202,7 @@ final class SearchSessionTests: XCTestCase {
         web.answers = answers
         s.networkCameBack()
         await eventually { s.isDone }
-        XCTAssertEqual(s.results.count, 3)
+        XCTAssertEqual(s.results.count, 2)
     }
 
     func testOnlyThePlacesOfTheMap() async {
@@ -274,17 +236,16 @@ final class SearchSessionTests: XCTestCase {
         XCTAssertEqual(s.results.first?.title, "Kramgasse")
     }
 
-    func testAStopOnTheWayIsAStation() async {
+    func testAStopOnTheWayIsAnyPlace() async {
         let s = session(.via)
         await search(s, "kramgasse")
-        XCTAssertEqual(s.results.map(\.title), ["Kramgasse"])
-        XCTAssertTrue(web.asked.isEmpty)
-        engine.isDown = true
-        await search(s, "kramg")
-        XCTAssertEqual(s.message, .unavailable)
+        XCTAssertEqual(s.results.map(\.title), ["Kramgasse", "Kramgasse Bar"])
     }
 
     func testTheStreetFilledInIsLookedForInItsTown() async {
+        engine.answers { r in
+            r.q == "kramg" ? [enginePlace("ad:1", "Kramgasse 12", "3011 Bern", lon: 7.449, kind: .address)] : []
+        }
         let s = session()
         await search(s, "kramg")
         let row = s.results.last!
@@ -296,14 +257,13 @@ final class SearchSessionTests: XCTestCase {
         XCTAssertTrue(engine.asked.contains { $0.q == "Kramgasse 3 3011 Bern" })
     }
 
-    func testTheEngineWithTheRegisterReplacesSwisstopo() async {
-        engine.features = ["search-register", "search-names"]
+    func testSwisstopoIsAskedOnlyWhenTheEngineDoesNotAnswer() async {
         let s = session()
         await search(s, "kramgasse")
         XCTAssertFalse(web.has("geo.admin"))
         engine.isDown = true
         await search(s, "kramgasse 1")
-        XCTAssertTrue(web.has("geo.admin"), "asked when the engine does not answer")
+        XCTAssertTrue(web.has("geo.admin"))
     }
 
     func testAskedAheadWhileTyping() async {
@@ -320,7 +280,6 @@ final class SearchSessionTests: XCTestCase {
     }
 
     func testAPartOfTheMap() async {
-        engine.features = ["search-tags"]
         engine.answers { r in r.hasWithin && !r.tags.isEmpty ? [
             enginePlace("poi:3", "Bar A", "Bar", lon: 7.449) { $0.tag = "amenity:bar" },
             enginePlace("poi:4", "Bar B", "Bar", lon: 7.6) { $0.tag = "amenity:bar" }
@@ -337,7 +296,6 @@ final class SearchSessionTests: XCTestCase {
 
     func testTheBestPlacesOfACategory() async throws {
         let bars = try XCTUnwrap(SearchCategories.byKey("bars"))
-        engine.features = ["search-tags"]
         let near = enginePlace("poi:3", "Bar A", "Bar", lon: 7.449) { $0.tag = "amenity:bar" }
         let famous = enginePlace("poi:5", "Bar C", "Bar", lon: 7.451) { ($0.tag, $0.prominence) = ("amenity:bar", 90) }
         let outside = enginePlace("poi:4", "Bar B", "Bar", lon: 7.6) { $0.tag = "amenity:bar" }

@@ -1,11 +1,11 @@
-// A change with too little time is missed only if it does not fit the engine's own walk either, by a minute, or at another platform, or for a
-// traveller who is on another way or late. Else it is tight: only our own model's walk takes longer (`isAsPlanned`, `spareLevel` in apps/web/src/app/journey-notes.ts, JourneyNotes.swift). Asked of everything that says it:
+// A change with too little time for the walk as we measure it is missed only if the engine does not hold it for one that can be made as planned (engine/rust/crates/answer/src/said.rs),
+// or for a traveller who is on another way or late. Else it is tight (`isAsPlanned`, `spareLevel` in apps/web/src/app/journey-notes.ts, JourneyNotes.swift). Asked of everything that says it:
 // the notes, the step, the sheet, the list's rows, Now, and the live line with its "Replan".
 //   node --experimental-test-module-mocks apps/web/tests/test_planned_change.mts
 import { create } from '@bufbuild/protobuf';
 import { LiveState, Mode, WalkKind, coord, type Leg, type Quay } from '../src/kante-api.ts';
-import { LegSchema, PlanResponseSchema, RideLegSchema } from '../src/gen/kante/v1/engine_pb.js';
-import { SRC_URL, assert, eq, finish, group, loadMod, nothing, testAsync } from './test-util.mts';
+import { ChangeLevel, LegSchema, PlanResponseSchema, RideLegSchema } from '../src/gen/kante/v1/engine_pb.js';
+import { SRC_URL, assert, chosen, eq, finish, group, loadMod, nothing, sayer, testAsync } from './test-util.mts';
 import { FEl, setupTranslateDom } from './test_translate_sweep.mts';
 import { installSheetMocks, mkQuay, mkWalkLeg } from './test_translate_names.mts';
 
@@ -81,10 +81,9 @@ const { journeyEl } = installSheetMocks(body, el, {
     KANTE: {
       base: '',
       available: () => true,
-      has: () => true,
       uicOf: () => null,
       failure: () => null,
-      plan: async () => planned,
+      plan: async () => chosen(planned),
       walk: () => new Promise(nothing),
     },
   },
@@ -110,7 +109,7 @@ const JS: {
   spareOf(st: Step): { s: number; level: string };
   applyLiveTimes(steps: Step[]): void;
 } = await loadMod('journey-steps.ts');
-const N: { changeSpares(c: Conn): { level: string }[] } = await loadMod('journey-notes.ts');
+const N: { spareSaid(r: object): { s: number; level: string } | null } = await loadMod('journey-notes.ts');
 const SC: { renderSheet(): void; connBroken(c: Conn): boolean } = await loadMod('sheet-content.ts');
 const LL: { liveParts(now: number): { kind: string; parts: unknown[]; replan?: boolean } | null } =
   await loadMod('live-line.ts');
@@ -123,7 +122,7 @@ Date.now = () => clock;
 const ROOM_S = 180,
   ENGINE_S = 180,
   WALK_S = 191; // Zürich HB 41/42 to 14, 28 December 2026: the engine's walk, and the one through the station model
-const ride = (id: string, a: Quay, dep: number, b: Quay, arr: number, lateS = 0): Leg =>
+const ride = (id: string, a: Quay, dep: number, b: Quay, arr: number): Leg =>
   create(LegSchema, {
     kind: {
       case: 'ride',
@@ -134,33 +133,35 @@ const ride = (id: string, a: Quay, dep: number, b: Quay, arr: number, lateS = 0)
         headsign: 'x',
         geometry: '',
         live: LiveState.TIMETABLE,
-        from: { seq: 1, quay: a, dep: dep + lateS, aimedDep: dep, live: !!lateS },
-        to: { seq: 2, quay: b, arr: arr + lateS, aimedArr: arr, live: !!lateS },
+        from: { seq: 1, quay: a, dep, aimedDep: dep },
+        to: { seq: 2, quay: b, arr, aimedArr: arr },
       }),
     },
   });
-/** The journey, and what each of those who are asked says of its change. `engineS` null: the engine has no walk for it; `lateS`: the second
- *  train's delay as it is planned, `firstLateS` the first one's. */
-async function journey(roomS = ROOM_S, engineS: number | null = ENGINE_S, lateS = 0, firstLateS = 0) {
+const sayIt = await sayer();
+const SAID: { unsay(r: object): void } = await loadMod('said.ts', SRC_URL);
+const SHEET: { quayOf(r: { s: object }, end: 'dep' | 'arr'): { planned: string | null } } = await loadMod('sheet.ts');
+/** The engine's word for its change. `stands`: it can be made as planned. */
+const change = (spareS: number, stands: boolean, stayS = 0) => {
+  const level = spareS < 0 && !stands ? ChangeLevel.MISSED : spareS < 120 ? ChangeLevel.TIGHT : ChangeLevel.OK;
+  return [{ level, spareS, stayS, missedOverS: stands ? undefined : spareS + ENGINE_S }];
+};
+/** The journey, and what each of those who are asked says of its change: the engine plans with `engineS` for the walk, and we measure WALK_S. */
+async function journey(roomS = ROOM_S, engineS = ENGINE_S, stayS = 0) {
   clock = (T - 60) * 1000;
   S.journey.via = null;
   const q41 = mkQuay('q41', HB, 'Zürich HB', '41/42'),
     q14 = mkQuay('q14', at(150, 0), 'Zürich HB', '14'),
     dep = T + roomS;
-  const walk =
-    engineS == null
-      ? []
-      : [
-          mkWalkLeg(
-            G.lengthKm,
-            WalkKind.TRANSFER,
-            [HB, at(150, 0)],
-            { name: 'Zürich HB', pos: coord(HB), quay: q41 },
-            { name: 'Zürich HB', pos: coord(at(150, 0)), quay: q14 },
-            T + firstLateS,
-            engineS,
-          ),
-        ];
+  const walk = mkWalkLeg(
+    G.lengthKm,
+    WalkKind.TRANSFER,
+    [HB, at(150, 0)],
+    { name: 'Zürich HB', pos: coord(HB), quay: q41 },
+    { name: 'Zürich HB', pos: coord(at(150, 0)), quay: q14 },
+    T,
+    engineS,
+  );
   planned = create(PlanResponseSchema, {
     journeys: [
       {
@@ -169,18 +170,25 @@ async function journey(roomS = ROOM_S, engineS: number | null = ENGINE_S, lateS 
         arr: dep + 900,
         durationS: roomS + 1800,
         transfers: 1,
-        walkS: engineS ?? 0,
+        walkS: engineS,
         walkM: 150,
         legs: [
-          ride('S2', mkQuay('a', at(-9000, 0), 'Zürich Oerlikon', '1'), T - 900, q41, T, firstLateS),
-          ...walk,
-          ride('S9', q14, dep, mkQuay('b', at(20000, 0), 'Uster', '2'), dep + 900, lateS),
+          ride('S2', mkQuay('a', at(-9000, 0), 'Zürich Oerlikon', '1'), T - 900, q41, T),
+          walk,
+          ride('S9', q14, dep, mkQuay('b', at(20000, 0), 'Uster', '2'), dep + 900),
         ],
       },
     ],
   });
   const conn = (await J.plans(HB, { lngLat: at(20000, 0) }))!.best,
     [first, second] = conn.parts.filter((p) => p.type === 'ride') as JourneyRide[];
+  sayIt(conn, {}, [], change(roomS - engineS - stayS, true, stayS));
+  /** Its trains run so much later than planned now, and the engine says so with it. */
+  const news = (firstS: number, secondS: number, stands: boolean) => {
+    heard(first, 'arr', firstS);
+    heard(second, 'dep', secondS);
+    sayIt(conn, {}, [], change(roomS + secondS - firstS - engineS - stayS, stands, stayS));
+  };
   const says = (where: Partial<Step> = {}, before: Partial<Step> = {}) => {
     const steps = JS.buildSteps(conn, 'Uster'),
       st = steps.find((x) => x.type === 'change')!;
@@ -205,7 +213,7 @@ async function journey(roomS = ROOM_S, engineS: number | null = ENGINE_S, lateS 
     return {
       s: Math.round(JS.spareOf(st).s),
       step: JS.spareOf(st).level,
-      note: N.changeSpares(conn)[0].level,
+      note: N.spareSaid(second)?.level,
       row: row
         .querySelectorAll('.jt-flag')
         .map((e) => e.textContent)
@@ -220,7 +228,7 @@ async function journey(roomS = ROOM_S, engineS: number | null = ENGINE_S, lateS 
       replan: !!line?.replan,
     };
   };
-  return { first, second, says };
+  return { conn, news, says, unsay: () => SAID.unsay(second) };
 }
 type Said = ReturnType<Awaited<ReturnType<typeof journey>>['says']>;
 /** Everyone says the same; Now and the notes have the engine's walk, not the model's: with that one the change just works, and where the traveller is they do not know. */
@@ -260,117 +268,89 @@ const heard = (r: JourneyRide, which: 'arr' | 'dep', s: number) => {
   c.live = true;
 };
 
-group("A change with too little time: tight while the engine's own walk fits it, else missed");
+group('A change with too little time: tight while the engine holds it for one that can be made, else missed');
 await testAsync(
-  'Zürich HB 41/42 to 14, 180 s for a walk of 191 s: tight, with nothing heard, both on time, both as late',
+  'Zürich HB 41/42 to 14, 180 s for a walk of 191 s: tight, as planned and by the live times',
   async () => {
-    isTight((await journey()).says(), -11, 'nothing heard');
-    for (const late of [0, 240]) {
-      const j = await journey();
-      heard(j.first, 'arr', late);
-      heard(j.second, 'dep', late);
-      isTight(j.says(), -11, `both ${late} s late`);
-    }
     const j = await journey();
-    heard(j.first, 'arr', 0);
-    isTight(j.says(), -11, 'one of them on time');
-    heard(j.second, 'dep', 60);
+    isTight(j.says(), -11, 'nothing heard');
+    j.news(240, 240, true);
+    isTight(j.says(), -11, 'both 4 min late');
+    j.news(30, 0, true);
+    isTight(j.says(), -41, 'the first train 30 s late, and the engine says that it stands');
+    j.news(0, 60, true);
     isTight(j.says(), 49, 'more time than planned');
   },
 );
-await testAsync(
-  "some seconds less than planned are no other change: tight up to a minute less than the engine's walk takes",
-  async () => {
-    for (const s of [1, 5, 30, 59]) {
-      let j = await journey();
-      heard(j.first, 'arr', s);
-      isTight(j.says(), -11 - s, `the first train ${s} s late`);
-      j = await journey();
-      heard(j.second, 'dep', -s);
-      isTight(j.says(), -11 - s, `the second one ${s} s early`);
-    }
-    const j = await journey(ROOM_S, 120); // (the engine's walk has a minute to spare)
-    heard(j.first, 'arr', 5);
-    isTight(j.says(), -16, 'walk of 120 s, 175 s for it');
-    heard(j.first, 'arr', 119);
-    eq(j.says().step, 'tight', '61 s for it');
-    heard(j.first, 'arr', 120);
-    eq([j.says().step, j.says().broken].join(), 'missed,true', '60 s for it');
-  },
-);
-await testAsync('offered with a delay known when it was planned, 180 s for a walk of 180 s: tight', async () => {
-  const j = await journey(480, ENGINE_S, 0, 300);
-  isTight(j.says(), -11, 'as it was offered');
-  heard(j.first, 'arr', 360);
-  isMissed(j.says(), -71, 'a minute later still');
+await testAsync('the engine says that it is missed: so does everyone', async () => {
+  const j = await journey();
+  j.news(60, 0, false);
+  isMissed(j.says(), -71, 'the first train a minute late');
+  j.news(0, -60, false);
+  isMissed(j.says(), -71, 'the second one a minute early');
 });
 await testAsync(
-  "the next train leaves as the first one comes, or before: missed, however short the engine's walk is",
+  'time enough for the engine, but it is not as planned: our own walk counts, and it is missed',
   async () => {
-    for (const [late, step] of [
-      [179, 'tight'],
-      [180, 'missed'],
-      [194, 'missed'],
-    ] as const) {
-      const j = await journey(ROOM_S, 45);
-      heard(j.first, 'arr', late);
-      const got = j.says();
-      eq(
-        [got.step, got.note, got.broken].join(),
-        [step, step, step === 'missed'].join(),
-        `${ROOM_S - late} s between them`,
-      );
-    }
+    const j = await journey(ROOM_S, 170);
+    j.news(0, 0, false);
+    const got = j.says();
+    eq([got.s, got.step, got.broken, got.replan].join(), '-11,missed,true,true');
   },
 );
-await testAsync('the first train a minute late, or the second a minute early: missed', async () => {
-  for (const [who, which, s] of [
-    ['first', 'arr', 60],
-    ['second', 'dep', -60],
-  ] as const) {
+await testAsync(
+  'nothing said yet, as just after taking another train: missed only when it has left before',
+  async () => {
     const j = await journey();
-    heard(j[who], which, s);
-    isMissed(j.says(), -71, who);
-  }
-});
-await testAsync('another platform than the planned one: missed; another sector of the same one is none', async () => {
-  for (const [who, stop] of [
-    ['first', 'to'],
-    ['second', 'from'],
-  ] as const) {
-    const j = await journey(),
-      c = (j[who] as Record<'from' | 'to', Stop>)[stop];
-    c.plannedLabel = '7';
-    eq(j.says().step, 'missed', who);
-    assert(j.says().broken && j.says().replan, who);
-    c.plannedLabel = who === 'first' ? '41/42' : '14A-C';
-    isTight(j.says(), -11, `${who}, sector`);
-  }
-});
-await testAsync('offered only as the second train was late, which then makes up time: missed (A)', async () => {
-  const j = await journey(-120, ENGINE_S, 480); // (by the timetable it leaves two minutes before the first arrives)
-  eq(j.says().step, 'ok', 'as it was offered: 360 s for the walk');
-  heard(j.second, 'dep', 180);
-  isMissed(j.says(), -131, 'a minute for a walk of three, though more than by the timetable');
-});
-await testAsync('the engine has no walk for it: our own counts, and it is missed', async () => {
-  const j = await journey(ROOM_S, null),
+    j.unsay();
+    let got = j.says();
+    eq([got.s, got.step, got.broken, got.replan].join(), '-11,tight,false,false');
+    j.news(ROOM_S + 60, 0, true);
+    j.unsay();
     got = j.says();
-  eq([got.s, got.step, got.broken, got.replan].join(), '-11,missed,true,true');
+    eq([got.step, got.broken].join(), 'missed,true');
+    // (with a stay on the way too: 780 s between the trains, 600 to stay)
+    for (const [late, step] of [
+      [300, 'tight'],
+      [ROOM_S + 601, 'missed'],
+    ] as const) {
+      const stay = await journey(ROOM_S + 600, ENGINE_S, 600);
+      S.journey.via = { title: 'Zürich HB', kanteId: 'st:q14', stayS: 600 };
+      stay.news(late, 0, true);
+      stay.unsay();
+      eq(stay.says().step, step, `${late} s late`);
+    }
+  },
+);
+await testAsync('by the engine’s own walk it is what the engine says', async () => {
+  const j = await journey(),
+    own = (st: { s: number; step: string }) => [st.s, st.step].join();
+  eq(own(j.says({ walkS: ENGINE_S })), '0,tight');
+  sayIt(j.conn, {}, [], [{ level: ChangeLevel.MISSED, spareS: 45, missedOverS: 100 }]);
+  eq(own(j.says({ walkS: ENGINE_S })), '45,missed', 'and not what the times would make of it');
+});
+await testAsync('another platform is what the engine says is one', async () => {
+  const { conn } = await journey(),
+    [, second] = conn.parts.filter((p) => p.type === 'ride') as unknown as JourneyRide[],
+    planned = () => SHEET.quayOf({ s: second }, 'dep').planned;
+  second.from.plannedLabel = 'Gleis 14';
+  eq(planned(), null, 'only written in another way');
+  sayIt(conn, {}, [{}, { board: { movedFrom: '9' } }]);
+  eq(planned(), '9');
 });
 await testAsync(
-  'the traveller on another way, four minutes from the platform a minute before the train leaves: missed, heard or not (B)',
+  'the traveller on another way, four minutes from the platform a minute before the train leaves: missed, heard or not',
   async () => {
     for (const isHeard of [true, false]) {
       const j = await journey();
-      if (isHeard) heard(j.first, 'arr', 0), heard(j.second, 'dep', 0);
+      if (isHeard) j.news(0, 0, true);
       clock = (T + ROOM_S - 60) * 1000;
       isMissed(j.says({ reroute: { eta: clock + 240000, sPerM: 0.75 } }), -180, `heard: ${isHeard}`, false);
     }
   },
 );
 await testAsync('a stay on the way: as planned it is tight, too late there it is missed', async () => {
-  const j = await journey(ROOM_S + 600);
+  const j = await journey(ROOM_S + 600, ENGINE_S, 600);
   S.journey.via = { title: 'Zürich HB', kanteId: 'st:q14', stayS: 600 };
   eq([j.says().s, j.says().step].join(), '-11,tight');
   const got = j.says({ got: { at: (T + 300) * 1000, ll: at(150, 0) } });
@@ -382,8 +362,9 @@ await testAsync('a stay on the way: as planned it is tight, too late there it is
   eq([j.says().s, j.says().step].join(), '-11,tight', 'the stay before the walk');
   const riding = j.says({}, { seen: (T + 240) * 1000 });
   eq([riding.s, riding.step, riding.broken].join(), '-251,missed,true', 'the train not there yet');
-  const short = await journey();
-  S.journey.via = { title: 'Zürich HB', kanteId: 'st:q14', stayS: 600 };
-  eq([short.says().s, short.says().step].join(), '-611,missed', 'the timetable has no time for the stay');
+  const roomy = await journey(ROOM_S + 600, 150, 600);
+  S.journey.via = { title: 'Zürich HB', kanteId: 'st:q41', stayS: 600 };
+  eq(roomy.says({}, { seen: (T + 30) * 1000 }).step, 'tight', "seen 30 s late: the engine's own walk still fits");
+  eq(roomy.says({}, { seen: (T + 31) * 1000 }).step, 'missed', 'and then no more');
 });
 finish('planned_change');

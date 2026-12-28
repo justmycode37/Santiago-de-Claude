@@ -1,5 +1,6 @@
 // What a card of the page Now needs of a journey: when to leave, with what, and when you are there (NowOption.swift).
 import { runs, type Journey } from '../engine-journey.ts';
+import { saidLate, saidOf } from '../said.ts';
 import {
   buildSteps,
   endOf,
@@ -24,15 +25,14 @@ export function optionOf(j: Journey): NowOption | null {
   if (steps.some((st) => st.type === 'change' && spareOf(st).level === 'missed')) return null;
   const o = { leave: startOf(steps, j) / 1000, arrive: endOf(steps, j) / 1000, late: 0, changes: 0 };
   if (!first) return o;
-  const { label = '', plannedLabel } = first.from.quay
-      ? { ...first.from.quay, plannedLabel: first.from.plannedLabel }
-      : {},
+  const label = first.from.quay?.label ?? '',
+    was = saidOf(first)?.board?.movedFrom,
     { category, number, operator, to } = first.line;
   return {
     ...o,
     line: { category, number, operator, to: to ?? '' },
-    ...(label && { quay: { label, ...(plannedLabel && plannedLabel !== label && { planned: plannedLabel }) } }),
-    late: Math.max(0, lateMin(first.from, 'dep')),
+    ...(label && { quay: { label, ...(was && was !== label && { planned: was }) } }),
+    late: Math.max(0, saidLate(first)),
     changes: rides.length - 1,
   };
 }

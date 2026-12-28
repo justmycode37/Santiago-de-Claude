@@ -46,12 +46,15 @@
             while !engine.isReady,
                   ContinuousClock.now - start < .seconds(60) { try? await Task.sleep(for: .milliseconds(50)) }
             print("BENCH ready \(engine.isReady) after \(ms(since: start)) ms (it waits 3 s): \(memory)")
-            for (name, a, b, c, d) in trips {
-                let r = Kante_V1_PlanRequest.with {
-                    $0.from = .with { $0.pos = Kante_V1_Coord(CLLocationCoordinate2D(latitude: a, longitude: b)) }
-                    $0.to = .with { $0.pos = Kante_V1_Coord(CLLocationCoordinate2D(latitude: c, longitude: d)) }
+            func trip(_ t: (String, Double, Double, Double, Double)) -> Kante_V1_PlanRequest {
+                .with {
+                    $0.from = .with { $0.pos = Kante_V1_Coord(CLLocationCoordinate2D(latitude: t.1, longitude: t.2)) }
+                    $0.to = .with { $0.pos = Kante_V1_Coord(CLLocationCoordinate2D(latitude: t.3, longitude: t.4)) }
                     $0.options = app.settings.settings.planOptions
                 }
+            }
+            for t in trips {
+                let r = trip(t), name = t.0
                 guard let data = try? EngineTime.at(AppClock.shared.simS, r).serializedData() else { continue }
                 var t = ContinuousClock.now
                 let here = await engine.ask("Plan", data, alone: true), hereMs = ms(since: t)
@@ -72,6 +75,16 @@
             }
             try? await Task.sleep(for: .seconds(7))
             print("BENCH in a pause: \(memory)")
+            // Nobody asks for a minute: it sleeps, and the next question wakes it.
+            while engine.state == .open, ContinuousClock.now - start < .seconds(300) {
+                guard (try? await Task.sleep(for: .milliseconds(200))) != nil else { return }
+            }
+            print("BENCH asleep (\(engine.state)): \(memory)")
+            if let data = try? EngineTime.at(AppClock.shared.simS, trip(trips[0])).serializedData() {
+                let t = ContinuousClock.now
+                _ = await engine.ask("Plan", data, alone: true)
+                print("BENCH awake again, first trip after \(ms(since: t)) ms: \(memory)")
+            }
             await engine.isInFront(false)
             try? await Task.sleep(for: .seconds(1))
             print("BENCH closed: \(memory)")

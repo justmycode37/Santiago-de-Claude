@@ -132,8 +132,10 @@ final class LiveSessionTests: XCTestCase {
             )) }
             let answer: Data? = switch request.url?.lastPathComponent {
             case "Plan" where Self.hasNoPlan: nil
-            case "Plan": try? Kante_V1_PlanResponse.with { $0.journeys = Self.knowsNoWay ? [] : [Self.journey] }
-                .serializedData()
+            case "Plan": try? Fx.chosen(
+                    .with { $0.journeys = Self.knowsNoWay ? [] : [Self.journey] },
+                    for: Self.plans.last ?? .init()
+                ).serializedData()
             case "GetTrip": try? Self.trip?.serializedData()
             case "Vehicles": try? Self.vehicles?.serializedData()
             default: nil
@@ -1408,7 +1410,6 @@ final class LiveSessionTests: XCTestCase {
     /// The pins of the journey on the map: each can be moved, stands where it was let go, and VoiceOver goes on saying what it is.
     func testThePinsOfTheJourneyOnTheMapCanBeMoved() async throws {
         list("a", in: 30, walk: 600)
-        app.journeys.features = ["via", "via_place"]
         app.journeys.via = rosengarten
         app.page = .map
         app.open(.journeys)
@@ -1449,9 +1450,6 @@ final class LiveSessionTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(300))
         XCTAssertTrue(stands(), "it stays, to be moved on")
         XCTAssertEqual(pins()["start"]?.spoken, pins()["start"].map { _ in String(localized: "Starting point") })
-        // one whose engine takes only stations as a stop on the way
-        app.journeys.features = ["via"]
-        XCTAssertFalse(tracking.canMovePin(.via(0), isFollowed: false))
         app.from = app.to
         await until("the trip asks for another place: it is gone") { pins().isEmpty }
         app.map.remove(layer)
@@ -1462,7 +1460,7 @@ final class LiveSessionTests: XCTestCase {
     private func search() -> SearchStore {
         let s = SearchStore(history: SearchHistory(defaults: defaults), saved: SavedPlaces(defaults: defaults),
                             places: PlaceSearch(
-                                engine: FakeEngine([]),
+                                engine: FakeEngine(),
                                 web: FakeWeb().web,
                                 memory: AnswerMemory(),
                                 pictures: WikidataMemory()
@@ -1478,8 +1476,6 @@ final class LiveSessionTests: XCTestCase {
     func testAPinIsAStopOfTheTripUnderWay() async throws {
         try await underWay(in: -10)
         let search = search(), spot = pin(12_000)
-        XCTAssertFalse(tracking.takesVia(spot), "the engine is not known yet to plan by any place")
-        app.journeys.features = ["via", "via_place"]
         app.open(.tracking("old"))
         app.open(.place(spot))
         XCTAssertTrue(tracking.takesVia(spot))
@@ -1490,13 +1486,10 @@ final class LiveSessionTests: XCTestCase {
         await until("the way on is there") { !tracking.isReplanning }
         XCTAssertEqual(Wire.plans.last?.via.count, 1)
         XCTAssertEqual(tracking.own?.via?.all.map(\.place.title), ["Spot 12000"])
-        app.journeys.features = ["via"]
-        XCTAssertFalse(tracking.takesVia(spot), "only by stations")
     }
 
     func testAPinIsAStopOfTheTripPlannedUnderItsCard() async throws {
         let search = search(), spot = pin(12_000)
-        app.journeys.features = ["via", "via_place"]
         app.to = nil
         XCTAssertFalse(tracking.takesVia(spot), "no trip")
         fromHereToZug()

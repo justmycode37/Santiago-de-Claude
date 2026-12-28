@@ -1,7 +1,7 @@
 //! The questions of the API and their answers: what is asked is checked, and answered from the `App`.
 
 use crate::moment::Moment;
-use crate::{identify, liveapi, pb, wire, App, Status};
+use crate::{identify, liveapi, pb, said, wire, App, Status};
 use kante_core::geo::{BBox, LatLon};
 use kante_core::{time, *};
 
@@ -10,6 +10,8 @@ const TAG_LIMIT: usize = 40;
 const TAG_RADIUS_M: u32 = 1_500;
 const TAG_RADIUS_MAX_M: u32 = 25_000;
 const MAX_TAGS: usize = 24;
+/// Of all the journeys brought up to date at once.
+const MAX_HELD_LEGS: usize = 100;
 
 fn valid_lat(lat: f64) -> bool {
     lat.is_finite() && (-85.0..=85.0).contains(&lat)
@@ -192,13 +194,18 @@ fn board(
     }
 }
 
-fn trip_of(app: &App, id: String, date: &str, t: Option<Moment>) -> Result<pb::Trip, Status> {
-    let (tt, now, live_arc) = (&app.tt, t.unwrap_or_else(Moment::now).unix(), app.live_view());
+fn trip_of(
+    app: &App,
+    id: String,
+    date: &str,
+    t: Option<Moment>,
+    live: Option<&dyn LiveView>,
+) -> Result<pb::Trip, Status> {
+    let (tt, now) = (&app.tt, t.unwrap_or_else(Moment::now).unix());
     let date = time::parse_date(date).ok_or_else(|| Status::invalid_argument("date must be YYYY-MM-DD"))?;
-    let (trip_id, service_date, line, headsign, number, calls, run, live, cancelled, headway_s, extra) =
+    let (trip_id, service_date, line, headsign, number, calls, run, state, cancelled, headway_s, extra) =
         if id.starts_with("extra:") {
-            let x = live_arc
-                .as_deref()
+            let x = live
                 .and_then(|l| l.extra(&id))
                 .filter(|x| x.date == date)
                 .ok_or_else(|| Status::not_found("unknown or expired extra journey"))?;
@@ -224,7 +231,7 @@ fn trip_of(app: &App, id: String, date: &str, t: Option<Moment>) -> Result<pb::T
                     )
                 })
                 .collect::<Vec<_>>();
-            let live = if x.observed_pos >= 0 { pb::LiveState::Observed } else { pb::LiveState::Predicted };
+            let state = if x.observed_pos >= 0 { pb::LiveState::Observed } else { pb::LiveState::Predicted };
             (
                 x.id.clone(),
                 time::fmt_date(x.date),
@@ -233,7 +240,7 @@ fn trip_of(app: &App, id: String, date: &str, t: Option<Moment>) -> Result<pb::T
                 None,
                 calls,
                 run,
-                live,
+                state,
                 x.cancelled,
                 None,
                 true,
@@ -243,7 +250,7 @@ fn trip_of(app: &App, id: String, date: &str, t: Option<Moment>) -> Result<pb::T
             if !tt.trip_active(trip, date) {
                 return Err(Status::not_found("the trip does not run on that date"));
             }
-            let tl = live_arc.as_deref().and_then(|l| l.trip(date, trip));
+            let tl = live.and_then(|l| l.trip(date, trip));
             let (run, tr) = (liveapi::Run::of_trip(app, trip, date, tl), &tt.trips[trip as usize]);
             let calls: Vec<_> =
                 (0..tt.pattern_stops(tr.pattern).len()).map(|pos| app.stop_call(trip, date, pos, tl)).collect();
@@ -276,7 +283,7 @@ fn trip_of(app: &App, id: String, date: &str, t: Option<Moment>) -> Result<pb::T
         path,
         path_at,
         straight_hops,
-        live: live as i32,
+        live: state as i32,
         cancelled,
         headway_s,
         live_info: Some(liveapi::live_info(&run.facts, liveapi::feed_age(app), now)),
@@ -475,7 +482,60 @@ pub fn departures(
 }
 
 pub fn get_trip(app: &App, r: pb::TripRequest) -> Result<pb::Trip, Status> {
-    trip_of(app, r.id, &r.date, at_opt(r.t)?)
+    trip_of(app, r.id, &r.date, at_opt(r.t)?, app.live_view().as_deref())
+}
+
+/// `whole`: not found when a trip asked for is unknown here, because the server can be asked for it. Without it, the rest is answered.
+pub fn refresh(
+    _: &App,
+    mut r: pb::RefreshRequest,
+    whole: bool,
+) -> Result<impl FnOnce(&App) -> Result<pb::RefreshResponse, Status> + Send + 'static, Status> {
+    let t = at_opt(r.t)?;
+    if r.journeys.iter().map(|j| j.legs.len().max(1)).sum::<usize>() > MAX_HELD_LEGS {
+        return Err(Status::invalid_argument(format!("at most {MAX_HELD_LEGS} legs at once")));
+    }
+    // (the same trip is found again however its day is written)
+    for l in r.journeys.iter_mut().flat_map(|j| &mut j.legs) {
+        if let Some(pb::held_leg::Kind::Ride(h)) = &mut l.kind {
+            h.service_date = time::parse_date(&h.service_date).map_or_else(String::new, time::fmt_date);
+        }
+    }
+    Ok(move |app: &App| {
+        let mut r = r;
+        // (all by one state of the live data, at one moment)
+        let (live, t) = (app.live_view(), t.or_else(|| Some(Moment::now())));
+        let mut trips: Vec<pb::Trip> = Vec::new();
+        for l in r.journeys.iter().flat_map(|j| &j.legs) {
+            let Some(pb::held_leg::Kind::Ride(h)) = &l.kind else { continue };
+            if said::is_over(h) {
+                continue;
+            }
+            let is_it = |t: &pb::Trip| t.trip_id == h.trip_id && t.service_date == h.service_date;
+            if !trips.iter().any(is_it) {
+                trips.extend(trip_of(app, h.trip_id.clone(), &h.service_date, t, live.as_deref()));
+            }
+            if whole && !trips.iter().any(|t| is_it(t) && said::fits(h, t)) {
+                return Err(Status::not_found("unknown trip"));
+            }
+        }
+        for j in &mut r.journeys {
+            said::fill(j, &trips);
+        }
+        let said = r.journeys.iter().map(|j| said::held(j, &trips).unwrap_or_default()).collect();
+        let news: Vec<(&str, &str)> = r
+            .journeys
+            .iter()
+            .flat_map(|j| j.legs.iter().enumerate().map(move |(i, l)| (j, i, l)))
+            .filter_map(|(j, i, l)| match &l.kind {
+                Some(pb::held_leg::Kind::Ride(h)) => said::news(j, i, h, &trips).map(|_| h),
+                _ => None,
+            })
+            .map(|h| (h.trip_id.as_str(), h.service_date.as_str()))
+            .collect();
+        trips.retain(|t| news.contains(&(t.trip_id.as_str(), t.service_date.as_str())));
+        Ok(pb::RefreshResponse { trips, said, realtime: live.is_some() })
+    })
 }
 
 pub fn vehicles(

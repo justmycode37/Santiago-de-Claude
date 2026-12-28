@@ -1,6 +1,6 @@
-# In the repository every text has LF, whatever a computer writes; a script has it everywhere, for the shell and its formatter
-* text=auto
-*.sh text eol=lf
+# Every text has LF, in the repository and on every computer, also in what `git archive` packs: the apps split their data at "\n", and Swift reads
+# "\r\n" as one letter, so rail-tunnels.txt was one endless line that filled the memory of the Mac that ran the tests
+* text=auto eol=lf
 *.onnx binary
 apps/android*/gradlew text eol=lf
 apps/android*/gradlew.bat text eol=crlf

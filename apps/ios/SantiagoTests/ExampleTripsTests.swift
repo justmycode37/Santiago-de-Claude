@@ -3,8 +3,8 @@ import CoreLocation
 import XCTest
 @testable import Santiago
 
-/// What this app shows of the example trips that the website and the Android app must show the same way. The app asks its own question, chooses with its own code and
-/// says it in its own words; the engine's answers are the stored ones. What to do when it fails: shared/example-trips/README.md.
+/// What this app shows of the example trips that the website and the Android app must show the same way. The app asks its own question and says
+/// the answer in its own words; the engine's answers are the stored ones. What to do when it fails: shared/example-trips/README.md.
 final class ExampleTripsTests: XCTestCase {
     private static let folder = "shared/example-trips/", app = "ios"
 
@@ -69,7 +69,7 @@ final class ExampleTripsTests: XCTestCase {
             struct Later: Decodable { let now: String }
             struct Difference: Decodable { let app: String, at: String, shows: Plain }
             let now: String, from: End, to: End, via: [End]?, leave: String?, arrive: String?, settings: Settings?,
-                later: Later?, engine: String?, open: Plain?
+                later: Later?, open: Plain?
             let shows: Plain, differs: [Difference]?, own: [String: [String: Plain]]?
         }
         struct Refusal: Decodable { let code: Int, message: String }
@@ -155,7 +155,7 @@ final class ExampleTripsTests: XCTestCase {
                 message: "engine: \(refused.message)"
             ) }
             return answers[n]
-        }, shelter: .bundled, chooses: f.engine != "old")
+        })
         guard let found = try await planner.journeys(request, lessOutside: settings.lessOutside)
         else { return .map(["trips": .text("none")]) }
 
@@ -192,7 +192,6 @@ final class ExampleTripsTests: XCTestCase {
             settings.maxWalkMin,
             from.title
         )
-        c.shelter = .bundled
 
         let isWalk = found.best.id == found.walk?.id,
             best = found.list.firstIndex { $0.id == found.best.id }.map { $0 + 1 }

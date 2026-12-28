@@ -73,7 +73,7 @@ final class StationWayTests: XCTestCase {
         XCTAssertEqual(asked.count, 1, "the platform is the model's")
         XCTAssertTrue(asked[0].to.exact)
         XCTAssertFalse(asked[0].to.hasQuay)
-        XCTAssertLessThan(OutsideModel.distanceM(asked[0].from.pos.coordinate, south(300)), 0.1)
+        XCTAssertLessThan(GuidanceMath.distance(asked[0].from.pos.coordinate, south(300)), 0.1)
         XCTAssertNil(way.after)
 
         let old = try XCTUnwrap(t.steps[0].walks.last), w = way.walk(for: old), parts = try XCTUnwrap(WalkParts(w))
@@ -90,7 +90,7 @@ final class StationWayTests: XCTestCase {
         for (a, b) in zip(parts.directions.dropFirst(), way.inside.directions) {
             XCTAssertEqual(a.coordinates.count, b.coordinates.count, b.text)
             if let x = a.coordinates.first, let y = b.coordinates.first { XCTAssertLessThan(
-                OutsideModel.distanceM(x, y),
+                GuidanceMath.distance(x, y),
                 0.1,
                 b.text
             ) }
@@ -101,10 +101,7 @@ final class StationWayTests: XCTestCase {
 
     func testTheJourneyTakesIt() async throws {
         var t = timeline()
-        let found = try await way(t), way = try XCTUnwrap(found), before = OutsideModel.outside(
-            of: t.journey,
-            shelter: .empty
-        )
+        let found = try await way(t), way = try XCTUnwrap(found)
         t.takeStationWay(way, for: 0, speed: 1.3)
         t.applyLiveTimes(now: Double(Fx.noon))
         let seconds = Double(200 + way.inside.seconds)
@@ -121,11 +118,6 @@ final class StationWayTests: XCTestCase {
             Polyline.decode(try XCTUnwrap(t.journey.parts[0].walk).geometry).count,
             3,
             "the map draws it"
-        )
-        XCTAssertEqual(
-            OutsideModel.outside(of: t.journey, shelter: .empty).minutes,
-            before.minutes,
-            "the time outside is the plan's"
         )
         XCTAssertNil(try XCTUnwrap(JourneyStations(t).ask(forStep: 0, options: options) { .init(day: $0) }).whole.limitS
             .nonZero)
@@ -202,14 +194,13 @@ final class StationWayTests: XCTestCase {
         XCTAssertNotEqual(try ask(one), try ask(three))
         let a = try await way(one), b = try await way(three)
         XCTAssertGreaterThan(
-            OutsideModel
-                .distanceM(try XCTUnwrap(a?.inside.coordinates.last), try XCTUnwrap(b?.inside.coordinates.last)),
+            GuidanceMath.distance(try XCTUnwrap(a?.inside.coordinates.last), try XCTUnwrap(b?.inside.coordinates.last)),
             10
         )
         let found = try await way(timeline(platform: "9")), nine = try XCTUnwrap(found)
         XCTAssertFalse(nine.inside.endsAtPlatform)
         let end = try XCTUnwrap(Polyline.decode(nine.walk(for: one.steps[0].walks[0]).geometry).last)
-        XCTAssertLessThan(OutsideModel.distanceM(end, bern), 3)
+        XCTAssertLessThan(GuidanceMath.distance(end, bern), 3)
     }
 
     /// In another language the directions are asked for again.
