@@ -81,10 +81,27 @@ jobs:
           xcrun simctl privacy "$id" grant location app.omniroute.santiago; xcrun simctl privacy "$id" grant motion app.omniroute.santiago || true
           xcrun simctl location "$id" set 46.9490,7.4390
       - name: Test
+        # (a test run on these Macs may hang before its first test: it is begun again then, and says every few minutes how far it is)
         run: |
           set +e
-          xcodebuild -project apps/ios/Santiago.xcodeproj -scheme Santiago -derivedDataPath dd -destination "id=$SIM" -resultBundlePath tests.xcresult \
-            -test-timeouts-enabled YES -default-test-execution-time-allowance 180 test-without-building > test.txt 2>&1
+          began='^Test Case .* started|^◇ Test |^Test case .* (passed|failed)'; done='^Test Case .* (passed|failed)|^[✔✘] Test [^r]|^Test case .* (passed|failed)'
+          for try in 1 2 3; do
+            rm -rf tests.xcresult; start=$SECONDS; said=0
+            perl -e 'alarm shift; exec @ARGV' 5100 xcodebuild -project apps/ios/Santiago.xcodeproj -scheme Santiago -derivedDataPath dd -destination "id=$SIM" -resultBundlePath tests.xcresult \
+              -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 180 test-without-building > "test-$try.txt" 2>&1 &
+            pid=$!; hung=
+            while kill -0 $pid 2>/dev/null; do
+              sleep 10; s=$((SECONDS - start))
+              if [ $((s / 180)) -gt $said ]; then said=$((s / 180)); echo "$s s: $(grep -caE "$done" "test-$try.txt") tests done; $(grep -aE "$began" "test-$try.txt" | tail -1 | cut -c1-160)"; fi
+              if [ $s -gt 480 ] && ! grep -qaE "$began" "test-$try.txt"; then hung=1; kill $pid; sleep 10; kill -9 $pid 2>/dev/null; fi
+            done
+            wait $pid
+            [ -n "$hung" ] || break
+            echo "No test had begun after 8 minutes: once more"; tail -5 "test-$try.txt"
+            xcrun simctl shutdown "$SIM"; xcrun simctl boot "$SIM"; xcrun simctl bootstatus "$SIM" > /dev/null
+            xcrun simctl uninstall "$SIM" app.omniroute.santiago; xcrun simctl install "$SIM" dd/Build/Products/Debug-iphonesimulator/Santiago.app
+            xcrun simctl privacy "$SIM" grant location app.omniroute.santiago; xcrun simctl location "$SIM" set 46.9490,7.4390
+          done
           xcrun xcresulttool get test-results summary --path tests.xcresult | python3 -c '
           import json, sys
           try: d = json.load(sys.stdin)
@@ -95,7 +112,7 @@ jobs:
           { echo '### App tests'; echo '```'; cat app.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           exit $ok
       - uses: actions/upload-artifact@v4
-        if: failure()
+        if: ${{ !success() }}
         with: { name: app-logs, path: "*.txt", retention-days: 5 }
 
   pictures:
