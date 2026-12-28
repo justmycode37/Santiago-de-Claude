@@ -222,6 +222,11 @@ class PlanLiveTest {
         val said = says(300).toBuilder().clearBeThere().build()
         val reader = PlanLive({ answers(listOf(answer(train, late = 260)), said) }) { j, _ -> j }
         assertEquals(T + 300, reader.update(offer(steps), steps, opts, now, false).selected.dep)
+        // Measured here it is two minutes: one is there when the engine's few steps would have ended
+        val longer =
+            steps.held().toBuilder().setLegs(0, walk(-60, 120, WalkKind.WALK_KIND_ACCESS)).setDep(T - 60).build()
+        val shown = reader.update(offer(longer), longer, opts, now, false, force = true).selected
+        assertEquals(listOf(T + 200, T + 320), shown.getLegs(0).walk.let { listOf(it.dep, it.arr) })
     }
 
     /** One walks to a place on the way first, and is there too late for the first train. */

@@ -164,7 +164,8 @@ internal fun Journey.withFirstWalkMoved(): Journey {
     val walk = legsList.firstOrNull()?.takeIf { it.hasWalk() }?.walk ?: return this
     if (walk.kind == WalkKind.WALK_KIND_TO_VIA || walk.dep <= 0 || said.leave == 0) return this
     // (of some steps along the platform it says no more than when to set out)
-    val arrival = if (said.hasBeThere()) said.beThere else said.leave + walk.durationS
+    val steps = if (hasHeld()) held.getLegs(0).walk.durationS else walk.durationS
+    val arrival = if (said.hasBeThere()) said.beThere else said.leave + steps
     val moved = walk.toBuilder().setDep(arrival - walk.durationS).setArr(arrival)
     val departure = legsList.getOrNull(1)?.takeIf { it.hasRide() }?.ride?.from?.departure
     if (walk.hasSlackS() && departure != null) moved.slackS = departure - arrival

@@ -257,6 +257,8 @@ class JourneyModelTest {
                 .build()
         assertEquals("some steps are no walk", T + 610, said(null).shownArr)
         assertEquals(Math.floorDiv(T + 660, 60) * 60, said(610).shownArr)
+        val longer = said(null).held().toBuilder().setLegs(1, walk(610, 170)).setArr(T + 780).build()
+        assertEquals("but a longer way as we measured it", Math.floorDiv(T + 810, 60) * 60, longer.shownArr)
         val live = ride("a", 60, 600) { setFrom(from.toBuilder().setAimedDep(T + 60).setLive(true)) }
         val known = trip("late", live)
         assertEquals("on time", 0, known.startDelay())
