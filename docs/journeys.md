@@ -288,6 +288,7 @@ therefore "Tight connection" while it still fits the engine's, and missed as soo
 3. The walk is one from where the traveller is, off its way, or they are late at a via, or by now on the way to it.
 4. The engine has no walk for it: our own counts.
 
+The engine warns by the same rule, and by it leaves out a trip with a missed change while there is another (`at_change()` in `said.rs`).
 `isAsPlanned()` and `spareLevel()` in `apps/web/src/app/journey-notes.ts`, with the third in `spareOf()`, decide it, as in the iPhone app, for all that ask: the row, the
 step, the sheet, Now, the other journeys offered, and the trip under way with its "Not enough time to change" and "Replan" (`apps/web/tests/test_planned_change.mts`). The walk
 on from a via keeps its own rule: too late for its ride, it is missed.

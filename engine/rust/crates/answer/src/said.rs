@@ -6,7 +6,7 @@ use crate::pb;
 use pb::leg::Kind;
 
 /// With less than this to spare a change is tight.
-const TIGHT_S: i64 = 120;
+pub const TIGHT_S: i64 = 120;
 /// A change that was planned so stands while it lacks less than this for the walk it was planned with: one can hurry.
 const SHORT_OF_WALK_S: i64 = 60;
 /// Late is worth a word in a list from so many minutes on; early always is.
@@ -74,15 +74,14 @@ fn counts(w: &pb::Walk) -> bool {
     w.duration_s >= 30 || w.distance_m >= 10
 }
 
-/// From where one is at `arr` (`off`: the stop a ride brought one to) to the ride `after`. `stay_s`: how long one wants to be on the way.
+/// From where one is at `arr` (`off`: the stop a ride brought one to) to the ride that leaves at `on`. `stay_s`: how long one wants to be on the way.
 fn change(
     arr: Option<u32>,
     off: Option<&pb::StopCall>,
-    after: &Ride,
+    on: Option<&pb::StopCall>,
     walks: &[&pb::Walk],
     stay_s: i64,
 ) -> pb::SaidChange {
-    let on = after.legs[0].from.as_ref();
     let asked = u32::try_from(stay_s).unwrap_or(0);
     let Some((arr, dep)) = arr.zip(on.and_then(|c| c.dep)) else {
         return pb::SaidChange { stay_s: asked, ..Default::default() };
@@ -107,6 +106,12 @@ fn change(
         missed_over_s: (!stands).then(|| secs(room)),
         stay_s: asked,
     }
+}
+
+/// How tight the change from one ride to the next is.
+pub fn at_change(before: &pb::RideLeg, walk: &pb::Walk, after: &pb::RideLeg, stay_s: i64) -> pb::SaidChange {
+    let off = before.to.as_ref();
+    change(off.and_then(|c| c.arr), off, after.from.as_ref(), &[walk], stay_s)
 }
 
 /// `dep`, `arr`: when the journey begins and ends. `stays`: the seconds one wants to stay on the way, each with the leg it is before or in.
@@ -139,7 +144,7 @@ pub fn say(legs: &[pb::Leg], dep: u32, arr: u32, stays: &[(usize, i64)]) -> pb::
             let (from, to) = (two[0].last + 1, two[1].first);
             let off = two[0].legs[two[0].legs.len() - 1].to.as_ref();
             // (without the stop nothing is known, and the time is missing too)
-            change(off.and_then(|c| c.arr), off, &two[1], &between(from, to), staying(from, to))
+            change(off.and_then(|c| c.arr), off, two[1].legs[0].from.as_ref(), &between(from, to), staying(from, to))
         })
         .collect();
     let first = walk(0).filter(|w| !rides.is_empty() && w.kind() == pb::WalkKind::ToVia);
@@ -169,8 +174,15 @@ pub fn say(legs: &[pb::Leg], dep: u32, arr: u32, stays: &[(usize, i64)]) -> pb::
         },
         free_at: last.map(|l| l.1),
         late_min: late.filter(|m| !(0..LATE_MIN).contains(m)),
-        first: first
-            .map(|w| change(Some(w.arr), None, &rides[0], &between(1, rides[0].first), staying(1, rides[0].first))),
+        first: first.map(|w| {
+            change(
+                Some(w.arr),
+                None,
+                rides[0].legs[0].from.as_ref(),
+                &between(1, rides[0].first),
+                staying(1, rides[0].first),
+            )
+        }),
         rides: said,
         changes,
         stay_s: last_stay,

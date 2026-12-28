@@ -123,6 +123,18 @@ fn says_what_the_apps_show() {
                     *stored, now,
                     "{name}: the stored answers are from before a change here (npm run examples -- make)"
                 );
+                // The engine warns of a change, and leaves a journey out, by the same rule.
+                for (kind, level) in [
+                    (pb::AlertKind::MissedConnection, pb::ChangeLevel::Missed),
+                    (pb::AlertKind::TightChange, pb::ChangeLevel::Tight),
+                ] {
+                    let warned = |a: &&pb::JourneyAlert| a.kind() == kind && a.severity() != pb::AlertSeverity::Info;
+                    let (is, must) = (
+                        j.alerts.iter().filter(warned).count(),
+                        stored.changes.iter().filter(|c| c.level() == level).count(),
+                    );
+                    assert_eq!(is, must, "{name}, {}: warnings of {kind:?}", j.id);
+                }
                 // Brought up to date without any news, it says the same.
                 if j.legs.iter().any(|l| matches!(l.kind, Some(pb::leg::Kind::Ride(_)))) {
                     assert_eq!(said::held(&said::hold(j), &trips(j)).as_ref(), Some(stored), "{name}: held");

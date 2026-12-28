@@ -20,7 +20,6 @@ const LONGEST_WALK_M: f32 = 20_000.0;
 /// See `Ground`: nobody gets to read this.
 const SHORT: &str = "not all of the data is loaded yet";
 const NO_STOP: &str = "no public transport stop within walking distance of the destination";
-const TIGHT_S: i64 = 90;
 const NEAR_WALK_S: i64 = 300;
 const CHANGE_WALK_S: i64 = 120;
 const COMFORT_S: i64 = 120;
@@ -728,6 +727,12 @@ impl App {
                     *w = other;
                 }
             }
+            let level = match (i.checked_sub(1).and_then(|p| legs.get(p)), &legs[i], legs.get(i + 1)) {
+                (Some(BuiltLeg::Ride(a)), BuiltLeg::Walk(w), Some(BuiltLeg::Ride(b))) => {
+                    said::at_change(a, &w.walk, b, stay).level()
+                }
+                _ => pb::ChangeLevel::Unspecified,
+            };
             match &mut legs[i] {
                 BuiltLeg::Walk(w) => {
                     alerts.extend(unsure_alert(w, Some(i), profile));
@@ -746,17 +751,22 @@ impl App {
                             let mut warn = |sev, kind, text| alerts.push(alert(sev, kind, Some(i), text));
                             let (spare, to_name) =
                                 (nd - start - dur - stay, w.walk.to.as_ref().map_or("", |t| t.name.as_str()));
-                            if spare < 0 {
+                            if level == pb::ChangeLevel::Missed {
                                 warn(
                                     pb::AlertSeverity::Severe,
                                     pb::AlertKind::MissedConnection,
                                     format!("You will miss this change at {to_name} with the current delays"),
                                 );
-                            } else if spare < TIGHT_S {
+                            } else if level == pb::ChangeLevel::Tight {
+                                let left = if spare < 0 {
+                                    String::new()
+                                } else {
+                                    format!(": {spare} s to spare after walking")
+                                };
                                 warn(
                                     pb::AlertSeverity::Warning,
                                     pb::AlertKind::TightChange,
-                                    format!("Tight change at {to_name}: {spare} s to spare after walking"),
+                                    format!("Tight change at {to_name}{left}"),
                                 );
                             } else if let Some(off) =
                                 w.walk.official_min_s.filter(|&o| nd - start - stay < i64::from(o))
@@ -901,7 +911,7 @@ impl App {
             i64::from(o.walk.duration_s) > room
                 || o.drawn_s.is_some_and(|d| d > room && (own_time || d > i64::from(o.walk.duration_s)))
         };
-        let untight = (TIGHT_S - margin).max(0);
+        let untight = (said::TIGHT_S - margin).max(0);
         match profile.hills {
             HillsPref::Avoid => {
                 let quick = walk(HillsPref::Normal, limit);
