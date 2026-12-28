@@ -41,8 +41,8 @@ nonisolated final class EngineSides: Sendable {
         Task { await local.again(atOnce: true) }
     }
 
-    func prepare(_ request: Data) {
-        if local.isReady, !rests { Task { await local.prepare(request) } }
+    func prepare(_ request: Data, wakes: Bool) {
+        if local.isReady, !rests { Task { await local.prepare(request, wakes: wakes) } }
     }
 
     /// - Parameter isServers: better on the server while it answers (it knows more words, and a trip through several places takes many searches)

@@ -32,10 +32,11 @@ struct EngineInFront: ViewModifier {
                         saysAlone = false
                     }
                 }
-                .onChange(of: scene) { mark($1 == .active && engine.isReady) }
+                .onChange(of: scene) { mark($1 == .active && engine.state == .open) }
                 .task {
-                    for await _ in engine.opens {
-                        mark(scene == .active && engine.isReady)
+                    for await state in engine.states {
+                        mark(scene == .active && state == .open)
+                        guard state == .open else { continue }
                         app.kante.localOpened()
                         last = nil
                         if let here = app.location.location { isNear(here) }
@@ -45,10 +46,7 @@ struct EngineInFront: ViewModifier {
                 .onReceive(NotificationCenter.default
                     .publisher(for: UIApplication.didReceiveMemoryWarningNotification))
                 { _ in
-                    Task {
-                        await engine.memoryIsShort()
-                        mark(scene == .active && engine.isReady)
-                    }
+                    Task { await engine.memoryIsShort() }
                 }
                 .task { app.location.listen("engine", isNear) }
                 .task(id: search.session.results.first?.id) {
@@ -64,7 +62,7 @@ struct EngineInFront: ViewModifier {
                                 }
                             }
                         $0.options = app.settings.settings.planOptions
-                    })
+                    }, wakes: true)
                 }
         } else { content }
     }
@@ -110,6 +108,6 @@ struct EngineInFront: ViewModifier {
         app.kante.prepare(.with {
             $0.from = .with { $0.pos = Kante_V1_Coord(here.coordinate) }
             $0.options = app.settings.settings.planOptions
-        })
+        }, wakes: false)
     }
 }

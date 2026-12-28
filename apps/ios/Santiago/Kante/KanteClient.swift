@@ -150,10 +150,10 @@ nonisolated final class KanteClient: @unchecked Sendable {
         "formation-stops",
         "search-tags"
     ]
-    /// A trip from or to these places is likely to be asked for next: the engine in the app gets ready for it.
-    func prepare(_ r: Kante_V1_PlanRequest) {
+    /// A trip from or to these places is likely to be asked for next: the engine in the app gets ready for it. `wakes`: also when it is asleep.
+    func prepare(_ r: Kante_V1_PlanRequest, wakes: Bool) {
         guard let sides, let data = try? EngineTime.at(AppClock.shared.simS, r).serializedData() else { return }
-        sides.prepare(data)
+        sides.prepare(data, wakes: wakes)
     }
     func search(_ r: Kante_V1_SearchRequest) async throws -> Kante_V1_SearchResponse {
         try await unary(
