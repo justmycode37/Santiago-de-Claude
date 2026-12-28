@@ -168,6 +168,7 @@ private fun Planner.openDestination(row: Destination) {
         Topic.Bike -> {
             val request =
                 SportsTripRequest.toPlace(row.topic == Topic.Bike, LngLat(row.lon, row.lat), row.name, row.key)
+                    .copy(publicTrip = true)
             push(Panel.Addon(checkNotNull(row.topic.addon), sportsTrip = request))
         }
     }

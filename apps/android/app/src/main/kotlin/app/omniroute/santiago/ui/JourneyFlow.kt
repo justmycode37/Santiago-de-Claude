@@ -350,6 +350,7 @@ internal fun ResultsScreen(model: Planner, modifier: Modifier = Modifier) {
                     ski,
                     bike,
                     model::mountainConnection,
+                    publicTrip = model.publicSportsTrip,
                 )
             }
             JourneyResults(
