@@ -19,7 +19,8 @@ nonisolated enum RulesDoor {
     #if os(macOS) || os(Linux)
         private static let opened = Result {
             guard let path = ProcessInfo.processInfo.environment["SANTIAGO_RULES_DOOR"],
-                  FileManager.default.isExecutableFile(atPath: path) else {
+                  FileManager.default.isExecutableFile(atPath: path)
+            else {
                 throw Missing(description: "The camera's rules are Rust, and their program is not there (SANTIAGO_RULES_DOOR): "
                     + "scripts/test-logic.sh builds it with cargo (https://rustup.rs)")
             }

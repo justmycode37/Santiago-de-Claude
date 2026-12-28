@@ -471,15 +471,14 @@ final class VehicleTrackerTests: XCTestCase {
                 det: ["A": L],
                 expect: ["A": .none]
             ),
-            // (no departure ends there by the timetable: the shared rules know it for a stop of the ride itself, and name it)
-            S(0.3, "7 Kursaal", det: ["A": L], words: (0.3, ["A": ("7", "Bern Kursaal")]),
-              expect: ["A": .text(.neutral, "Display: 7 → Bern, Kursaal")]),
+            // (no departure ends there by the timetable: the shared rules know it for a stop of the ride itself, but one picture does not name it)
+            S(0.3, "7 Kursaal", det: ["A": L], words: (0.3, ["A": ("7", "Bern Kursaal")]), expect: ["A": .none]),
             S(
                 0.6,
                 "7 Detrina: names nothing",
                 det: ["A": L],
                 words: (0.6, ["A": ("7", "Detrina")]),
-                expect: ["A": .neutral]
+                expect: ["A": .none]
             ),
             S(0.9, "7 Kursaal again", det: ["A": L], words: (0.9, ["A": ("7", "Bern Kursaal")]),
               expect: ["A": .text(.red, "Not yours: 7 → Bern, Kursaal")]),

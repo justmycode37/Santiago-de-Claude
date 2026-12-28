@@ -175,7 +175,8 @@ final class ScanSessionTests: XCTestCase {
     func testAnUnsureReadIsOnlyAHint() async throws {
         let st = try aspholzStop(), s = try Self.session(at: st.edges[0].coordinate)
         s.findCandidates()
-        let small = [line("Aspholz", 0.6, 0.02)] + (0 ..< 4).map { line("Reisebüro Sonne", 0.1 + 0.1 * Double($0), 0.06) }
+        let small = [line("Aspholz", 0.6, 0.02)] + (0 ..< 4)
+            .map { line("Reisebüro Sonne", 0.1 + 0.1 * Double($0), 0.06) }
         await show(s, small, now: 1)
         s.score(1)
         let c = try XCTUnwrap(s.candidates.first { $0.uic == st.uic })

@@ -414,11 +414,12 @@ final class ScanSession {
     func edge(_ c: Candidate, _ now: Double) -> EdgeGuess? {
         let ev = evidence(c.uic)
         if let e = ev.edgeOcr,
-           fresh(ev.edgeOcrAt, Self.edgeFreshS, now) { return EdgeGuess(
-               index: e,
-               why: .platformRead,
-               maybe: ev.edgeOcrWeak
-           ) }
+           fresh(ev.edgeOcrAt, Self.edgeFreshS, now)
+        { return EdgeGuess(
+            index: e,
+            why: .platformRead,
+            maybe: ev.edgeOcrWeak
+        ) }
         if let e = ev.edgeDest, fresh(ev.edgeDestAt, Self.edgeFreshS, now) { return EdgeGuess(
             index: e,
             why: .destinationRead,

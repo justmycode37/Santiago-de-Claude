@@ -8,16 +8,13 @@ import XCTest
 /// with the photos (`node tools/scan-ocr-bench/bench.mts --fetch`), on the Mac:
 ///   SIGN_PHOTOS=tools/cache/scan-ocr-bench/images apps/ios/scripts/test-logic.sh -c release -Xswiftc -enable-testing --filter SignBenchTests
 final class SignBenchTests: XCTestCase {
-    override func setUpWithError() throws {
-        try RulesDoor.open()
-    }
-
     private struct Bench: Decodable { let photos: [Photo] }
     private struct Photo: Decodable { let id: String, uic: String, gps: [Double], region: String, sign: String }
 
     func testReadsStopSigns() async throws {
         guard let folder = ProcessInfo.processInfo.environment["SIGN_PHOTOS"]
         else { throw XCTSkip("SIGN_PHOTOS is not set") }
+        try RulesDoor.open()
         let bench: Bench = try RepoFiles.json("tools/scan-ocr-bench/manifest.json"),
             pack = try XCTUnwrap(ScanSessionTests.pack), context = CIContext()
         var right = 0, wrong: [String] = [], n = 0, took = 0.0

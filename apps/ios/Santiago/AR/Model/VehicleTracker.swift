@@ -444,7 +444,8 @@ nonisolated final class VehicleSession {
     /// Does reading r speak against what the track remembers?
     private func contradicts(_ memory: Memory, _ r: DisplayReading, _ said: VehicleDecision?) -> Bool {
         if let said { return !said.agrees(with: memory.decision) }
-        return r.ambiguous || matcher.isUnlisted(r)
+        // (a display that nothing leaving here has; text without a number is nearly always an advert or badly read: the shared rules call it unclear)
+        return r.ambiguous || (memory.decision.key != "out_of_service" && matcher.shows(r)?.shows == .unlisted)
     }
 
     /// The displays of what is due here.
@@ -636,15 +637,19 @@ nonisolated final class VehicleSession {
                 if !why.isEmpty { label(.neutral, String(localized: "Display: \(text)"), why) }
                 else { label(.green, Self.yours(ride.mode, text), d.reason) }
             case .wrong:
-                let other = d.other?.name ?? ""
-                let text = d.reason == "out_of_service" ? String(localized: "Not in service") : !other
-                    .isEmpty ? String(localized: "Not yours: \(other)") : String(localized: "Not yours")
+                let name = d.other?.name ?? ""
+                let text = d.reason == "out_of_service" ? String(localized: "Not in service") : !name
+                    .isEmpty ? String(localized: "Not yours: \(name)") : String(localized: "Not yours")
                 let listed = d.other.map { d.reason == "display_short_turn_before_alighting" || $0.displays
                     .isSubset(of: boardKey(board?.at ?? now))
                 } ?? true
                 let named = (d.other != nil && listed) || d.reason == "out_of_service" || d.reason == "display_short_turn_before_alighting"
                 let why = !fresh ? (board != nil ? "board_stale" : "no_board") : (d.frames ?? 0) < L
                     .redFrames ? "one_frame_only" : !named ? "names_nothing_listed" : ""
+                // (no departure listed ends there: one picture is too little even to name it)
+                let isGuess = why == "one_frame_only" && d.other?.displays
+                    .contains { $0.hasPrefix(DisplayMatcher.endsBefore) } == true
+                let other = isGuess ? "" : name
                 if !why.isEmpty {
                     let neutral = !other.isEmpty || d.reason == "out_of_service"
                     label(neutral ? .neutral : .none,

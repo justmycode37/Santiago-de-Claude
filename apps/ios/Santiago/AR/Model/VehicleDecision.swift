@@ -44,7 +44,7 @@ nonisolated struct VehicleDecision: Sendable {
 }
 
 /// What vehicles' displays say, against the ride you want and what else leaves here: the shared rules for one picture (`Sight`), and the decision over the
-/// last two seconds of pictures (`decide` in apps/web/src/arcore.ts).
+/// last two seconds of pictures (`decide` in apps/web/src/artrack.ts).
 nonisolated final class DisplayMatcher {
     private let sight = Sight()
     /// The ride's own display first, then the board's.
@@ -57,6 +57,8 @@ nonisolated final class DisplayMatcher {
     /// What the pictures show against these departures: each is judged again while it stays in the 2 s window.
     private var shown: [String: Sight.Shown] = [:]
 
+    /// Begins the display name of a stop of the ride itself where no departure ends by the timetable.
+    static let endsBefore = "ends|"
     static let rankedFrames = 3, consensusMin = 0.35, singleFrameMin = 0.6
 
     /// `board`: what leaves here, `ranks` how likely each is in view; `before`: the ride's stops before one gets off.
@@ -114,25 +116,12 @@ nonisolated final class DisplayMatcher {
         }
     }
 
-    /// A display that nothing leaving here has: a line's number with a name beside it. It takes back what was remembered of a vehicle, but names nothing itself.
-    /// Other text that fits nothing is nearly always an advert or badly read (on the filmed trams, twice or more in 24 of 146 passes of the right one).
-    func isUnlisted(_ r: DisplayReading) -> Bool {
-        guard shows(r)?.shows == .unlisted else { return false }
-        let texts = r.seen.texts.filter { $0.score >= 0.7 }
-        return texts.contains { $0.text.contains(#/^\s*[A-Za-z]{0,2}\s?[0-9]{1,3}[A-Za-z]?\s+\p{L}{3}/#) }
-            || texts.filter(\.isLineNumber).contains { n in texts.contains { t in
-                let h = max(t.box.h, n.box.h), gap = max(t.box.x - n.box.maxX, n.box.x - t.box.maxX)
-                return t.text.contains(#/\p{L}{3}/#) && abs(t.box.midY - n.box.midY) <= h * 0.3 && gap >= 0 && gap <= h * 2
-                    && (0.5 ... 1.8).contains(t.box.h / n.box.h)
-            } }
-    }
-
     /// One name for the displays it can be, the likeliest in view first; one destination when they all go there.
     private func other(_ s: Sight.Shown) -> OtherDisplay? {
         if s.departures.isEmpty {
             // (a stop of the ride itself, where no departure ends by the timetable)
             guard let i = s.endsBefore, before.indices.contains(i), let ride = departures.first else { return nil }
-            return OtherDisplay(name: "\(ride.line) → \(before[i])", displays: ["\(ride.line)|\(before[i])"])
+            return OtherDisplay(name: "\(ride.line) → \(before[i])", displays: [Self.endsBefore + before[i]])
         }
         var kinds: [(departure: Sight.Departure, display: String, rank: Double)] = []
         for all in s.departures {

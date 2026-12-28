@@ -3,8 +3,8 @@ import Foundation
 import XCTest
 @testable import Santiago
 
-/// Replays the display bench (tools/display-bench: labelled Bern video passes, per-frame OCR) through the display matcher,
-/// frame by frame with a sliding 2 s window, as apps/web/tests/test_ar.mts does "as on a phone". Skipped when the repository's tools/ folder is not reachable (on a device).
+/// Replays the display bench (tools/display-bench: labelled Bern video passes, per-frame OCR) through the shared rules and the decision over 2 s,
+/// frame by frame with a sliding 2 s window. A change of the rules must never accept or name a wrong vehicle; then more accepted is better. Skipped when the repository's tools/ folder is not reachable (on a device).
 final class DisplayBenchTests: XCTestCase {
     override func setUpWithError() throws {
         try RulesDoor.open()
@@ -123,28 +123,27 @@ final class DisplayBenchTests: XCTestCase {
         return n
     }
 
-    func testDevSetMatchesTheWeb() throws {
+    func testDevSet() throws {
         let n = try run("data")
         XCTAssertEqual(n.wrongAccepted, 0, "no wrong vehicle accepted")
         XCTAssertEqual(n.flaggedRight, 0, "no right vehicle flagged as wrong")
         XCTAssertEqual(n.namedWrong, 0)
-        // apps/web/tests/test_ar.mts, mode "phone"
-        XCTAssertEqual(n.accepted, 70)
+        XCTAssertEqual(n.accepted, 75)
         XCTAssertEqual(n.positives, 111)
-        XCTAssertEqual(n.flagged, 226)
-        XCTAssertEqual(n.negatives, 349)
-        XCTAssertEqual(n.namedRight, 222)
+        XCTAssertEqual(n.flagged, 238)
+        XCTAssertEqual(n.negatives, 345)
+        XCTAssertEqual(n.namedRight, 238)
     }
 
-    func testHoldoutSetMatchesTheWeb() throws {
+    func testHoldoutSet() throws {
         let n = try run("data-holdout")
         XCTAssertEqual(n.wrongAccepted, 0)
         XCTAssertEqual(n.flaggedRight, 0)
         XCTAssertEqual(n.namedWrong, 0)
-        XCTAssertEqual(n.accepted, 24)
+        XCTAssertEqual(n.accepted, 29)
         XCTAssertEqual(n.positives, 35)
-        XCTAssertEqual(n.flagged, 77)
-        XCTAssertEqual(n.negatives, 113)
-        XCTAssertEqual(n.namedRight, 73)
+        XCTAssertEqual(n.flagged, 87)
+        XCTAssertEqual(n.negatives, 112)
+        XCTAssertEqual(n.namedRight, 87)
     }
 }

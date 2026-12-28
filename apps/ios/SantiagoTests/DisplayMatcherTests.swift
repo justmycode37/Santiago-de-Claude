@@ -85,8 +85,8 @@ final class DisplayMatcherTests: XCTestCase {
         XCTAssertEqual(closed.key, "out_of_service")
         let six = frames(m, "6", "Worb Dorf", 2), advert = frames(m, "", "BAUHAUS", 2)
         XCTAssertEqual(m.decide(six, lastSeen: 0.5, now: 0.5).state, .unknown, "it has no name to say")
-        XCTAssertTrue(six.allSatisfy(m.isUnlisted))
-        XCTAssertFalse(advert.contains(where: m.isUnlisted), "no line's number beside it")
+        XCTAssertTrue(six.allSatisfy { m.shows($0)?.shows == .unlisted })
+        XCTAssertFalse(advert.contains { m.shows($0)?.shows == .unlisted }, "no line's number beside it")
     }
 
     /// With nothing else on the board, no other departure could prove a misreading wrong.
