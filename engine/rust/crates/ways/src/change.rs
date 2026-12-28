@@ -37,10 +37,17 @@ impl Change {
         let stands = !self.seen
             && match &self.said {
                 None => self.room_s + self.stay_s >= 0.,
-                Some(c) => c.missed_over_s.is_none() && c.spare_s.is_some_and(|s| self.later_s <= s.max(0.)),
+                Some(c) => {
+                    self.room_s >= 0.
+                        && c.missed_over_s.is_none()
+                        && c.spare_s.is_some_and(|s| self.later_s <= s.max(0.))
+                }
             };
         let measured = self.walk_s + self.later_s;
-        let missed = self.said.as_ref().and_then(|c| c.missed_over_s).map_or(spare < 0., |limit| measured > limit);
+        // Live calls can arrive before a new SaidChange. A departed ride is gone,
+        // and a walk that now fits cannot be missed by the previous departure.
+        let missed = self.room_s < 0.
+            || spare < 0. && self.said.as_ref().and_then(|c| c.missed_over_s).is_none_or(|limit| measured > limit);
         let tight = self.said.as_ref().and_then(|c| c.tight_over_s).map_or(spare < 120., |limit| measured > limit);
         let level = if !stands && missed {
             "missed"
@@ -75,6 +82,21 @@ mod tests {
         change.walk_s = 60.;
         assert_eq!(change.timing().level, "ok");
     }
+    #[test]
+    fn live_times_can_overtake_the_last_assessment() {
+        let mut change = Change {
+            room_s: -20.,
+            walk_s: 12.,
+            said: Some(Limits { spare_s: Some(0.), ..Default::default() }),
+            ..Default::default()
+        };
+        assert_eq!(change.timing().level, "missed");
+        change.room_s = 500.;
+        change.said.as_mut().unwrap().missed_over_s = Some(35.);
+        change.walk_s = 80.;
+        assert_eq!(change.timing().level, "ok");
+    }
+
     #[test]
     fn place_and_late_observation() {
         let mut change = Change {

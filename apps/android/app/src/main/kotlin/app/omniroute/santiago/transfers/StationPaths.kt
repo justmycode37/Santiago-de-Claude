@@ -11,6 +11,7 @@ import app.omniroute.santiago.stations.route
 import kante.v1.Coord
 import kante.v1.PlanOptions
 import kante.v1.Quay
+import kante.v1.QuayPrecision
 import kante.v1.Stairs
 import kante.v1.StopCall
 import kante.v1.Walk
@@ -61,7 +62,18 @@ internal class StationPaths(
     private val byUic: Map<String, String>,
     private val load: suspend (String) -> Station3D.Model?,
 ) {
-    private data class End(val point: Endpoint, val unnumberedUic: String? = null)
+    private data class End(val point: Endpoint, val unnumberedUic: String? = null, val spot: Coord? = null) {
+        fun inModel(model: Station3D.Model): Endpoint {
+            if (point !is Endpoint.Stop || spot == null) return point
+            return point.copy(ref = point.ref.copy(at = model.toLocal(spot.lat, spot.lon)))
+        }
+    }
+
+    // Only an actual boarding edge locates the traveller along a numbered platform.
+    private fun Quay.numbered() =
+        stationRef()?.let {
+            End(Endpoint.Stop(it), spot = pos.takeIf { hasPos() && precision == QuayPrecision.QUAY_PRECISION_EDGE })
+        }
 
     private data class Query(val key: String, val from: End, val to: End, val prefs: StationRouter.Prefs)
 
@@ -83,8 +95,8 @@ internal class StationPaths(
         val key = kb ?: ka ?: return null
         val a = from?.takeIf { ka == key }
         val b = to?.takeIf { kb == key }
-        val start = a?.stationRef()?.let { End(Endpoint.Stop(it)) }
-        val finish = b?.stationRef()?.let { End(Endpoint.Stop(it)) }
+        val start = a?.numbered()
+        val finish = b?.numbered()
         // A platform pair occurs repeatedly in a batch. A cache hit avoids
         // even loading the model, which may already have been evicted.
         if (start != null && finish != null) {
@@ -196,7 +208,8 @@ internal class StationPaths(
             }
 
     private fun resolve(model: Station3D.Model, query: Query): StationDecision? {
-        val route = StationRouter.route(model, query.from.point, query.to.point, query.prefs) ?: return null
+        val route =
+            StationRouter.route(model, query.from.inModel(model), query.to.inModel(model), query.prefs) ?: return null
         // An incomplete route can end before the actual platform, so read
         // its warning before requiring both graph endpoints to be present.
         if (
