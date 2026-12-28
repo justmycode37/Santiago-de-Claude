@@ -1327,6 +1327,13 @@ constructor(
                     searchArea,
                     here = fix?.takeIf { it.current }?.point,
                     categories = categories,
+                    // Only a view chosen by hand can leave the phone. A search keeps its
+                    // original centre even after the map follows a fix or a selected pin.
+                    publicMap = center.takeIf {
+                        mapChosen && fix == null && origin == null && destination == null &&
+                            searchNear == it && (searchArea == null || searchArea == bounds) &&
+                            library.places.none { saved -> saved.place.pos == it }
+                    },
                 )
             currentCoroutineContext().ensureActive()
             // The page can change before the frame which cancels this request.
