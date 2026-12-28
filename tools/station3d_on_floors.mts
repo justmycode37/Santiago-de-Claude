@@ -46,15 +46,23 @@ for (const key of args.filter((a) => !a.startsWith('--'))) {
   };
   const { nodes, edges } = model.graph;
   let moved = 0, most = 0, split = 0;
-  // (a lift stands where it stands)
-  const lifts = new Set(edges.flatMap((e) => (e.kind === 'elevator' ? [e.a, e.b] : [])));
+  // (stairs, escalators, ramps and lifts are drawn from these points: they stand where they stand)
+  const flights = new Set(edges.flatMap((e) => (e.kind === 'elevator' || nodes[e.a]![2] !== nodes[e.b]![2] ? [e.a, e.b] : [])));
+  const was = nodes.map(([x, y]): XY => [x, y]), shifted = new Set<number>();
   nodes.forEach(([x, y, level], i) => {
-    const to = level === 0 || lifts.has(i) || isOn(x, y, level) ? undefined : onto(x, y, level);
+    const to = level === 0 || flights.has(i) || isOn(x, y, level) ? undefined : onto(x, y, level);
     if (!to) return;
     nodes[i] = [to.at[0], to.at[1], level];
+    shifted.add(i);
     moved++;
     most = Math.max(most, to.d);
   });
+  // (as much longer or shorter as the point has moved)
+  for (const e of edges) {
+    if (e.len === undefined || !(shifted.has(e.a) || shifted.has(e.b))) continue;
+    const a = nodes[e.a]!, b = nodes[e.b]!, p = was[e.a]!, q = was[e.b]!;
+    e.len = Math.max(0, round(e.len + Math.hypot(a[0] - b[0], a[1] - b[1]) - Math.hypot(p[0] - q[0], p[1] - q[1])));
+  }
   // (round a corner of the passage: one more point where the way was furthest off)
   for (let turn = 0, last = edges.length, first = 0; turn < 3 && first < last; turn++) {
     const end = last;
