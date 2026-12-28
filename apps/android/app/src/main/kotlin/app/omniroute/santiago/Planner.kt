@@ -1907,17 +1907,21 @@ constructor(
                 .filter { it.stop.isNotEmpty() }
                 .map {
                     val dep = swissTime(it.dep)
-                    if (it.hasDepNow())
-                        AppLocalization.format(
-                            "Now leaves {1} at {2} instead of {3}",
-                            it.stop,
-                            swissTime(it.depNow),
-                            dep,
-                        )
-                    else AppLocalization.format("The {1} from {2} no longer runs.", dep, it.stop)
+                    when {
+                        !it.hasDepNow() -> AppLocalization.format("The {1} from {2} no longer runs.", dep, it.stop)
+                        it.hasLineNow() ->
+                            AppLocalization.format("The {1} from {2} is now line {3}", dep, it.stop, it.lineNow)
+                        else ->
+                            AppLocalization.format(
+                                "Now leaves {1} at {2} instead of {3}",
+                                it.stop,
+                                swissTime(it.depNow),
+                                dep,
+                            )
+                    }
                 }
         when {
-            shared.rides == null -> tell("This older link doesn't say which trains. These leave around its time.")
+            shared.rides == null -> tell("This older link doesn’t say which trains. These leave around its time.")
             changes.isNotEmpty() -> tell(changes.joinToString("\n"))
             found == null -> tell("That connection is no longer available. Here are the alternatives.")
         }
@@ -1959,20 +1963,22 @@ constructor(
         time = null
         showResults(Follow.state.value != null)
         loading = true
-        planJob = viewModelScope.launch {
-            try {
-                val trip = client.sharedTrip(said)
-                if (trip != null) return@launch openShared(trip)
-                lastLink = null
-                closeResults()
-                tell(UNREADABLE)
-            } catch (e: IOException) {
-                ensureActive()
-                planError = e.readable()
-            } finally {
-                if (isActive) loading = false
+        // (not at once: an older link needs no answer, and its plan would be there before this job)
+        planJob =
+            viewModelScope.launch(Dispatchers.Main) {
+                try {
+                    val trip = client.sharedTrip(said)
+                    if (trip != null) return@launch openShared(trip)
+                    lastLink = null
+                    closeResults()
+                    tell(UNREADABLE)
+                } catch (e: IOException) {
+                    ensureActive()
+                    planError = e.readable()
+                } finally {
+                    if (isActive) loading = false
+                }
             }
-        }
     }
 
     fun cancelPendingLink() {

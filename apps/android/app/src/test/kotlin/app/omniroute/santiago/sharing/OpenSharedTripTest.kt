@@ -209,7 +209,12 @@ class OpenSharedTripTest {
         model.settle()
         assertEquals(listOf("The ${swissTime(dep)} from Olten no longer runs."), said)
         assertEquals("next", model.active?.id)
-        assertEquals(2, plans.size)
+        effects.clear()
+        answer = offer(train("a")).wanted("a", change().setDepNow(dep).setLineNow("7"))
+        model.openLink(fragment())
+        model.settle()
+        assertEquals(listOf("The ${swissTime(dep)} from Olten is now line 7"), said)
+        assertEquals(3, plans.size)
     }
 
     @Test
@@ -267,10 +272,11 @@ class OpenSharedTripTest {
         model.openLink("r=$at~1549ulj~Olten~~Bern~~${bern.id}~7.5218~47~8.2~47")
         model.settle()
         assertEquals(listOf("Plan"), asked.toList())
+        assertNotNull("the plan has come before it is ready", model.plan)
         val plan = plans.single()
         assertEquals(dep, plan.time)
         assertTrue(!plan.choose.hasWanted())
-        assertEquals(listOf("This older link doesn't say which trains. These leave around its time."), said)
+        assertEquals(listOf("This older link doesn’t say which trains. These leave around its time."), said)
         assertEquals("a", model.active?.id)
         model.routeAgain()
         model.settle()

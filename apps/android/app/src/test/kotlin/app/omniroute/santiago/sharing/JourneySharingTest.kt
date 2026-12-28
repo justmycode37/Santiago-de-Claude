@@ -18,6 +18,7 @@ import kante.v1.PlaceKind
 import kante.v1.Quay
 import kante.v1.RideLeg
 import kante.v1.StopCall
+import kante.v1.Via
 import kante.v1.Walk
 import kante.v1.WalkKind
 import kante.v1.WalkPoint
@@ -453,6 +454,31 @@ class JourneySharingTest {
         val home = sentTrip(buildShare(target, privateStart, journey), journey)
         val goal = requireNotNull(readShareLink(requireNotNull(home.link).substringAfter('#'), at)).getJSONObject("to")
         assertFalse("where the sender is", goal.has("lat"))
+    }
+
+    @Test
+    fun aPlaceOnTheWalkToTheFirstStopKeepsTheStartAndAWalkIsSharedAtItsDeparture() {
+        fun from(journey: Journey, arriveBy: Boolean = false, vias: List<Via> = emptyList()): JSONObject {
+            val sent = sentTrip(buildShare(privateStart, target, journey, arriveBy, vias), journey)
+            return requireNotNull(readShareLink(requireNotNull(sent.link).substringAfter('#'), exampleDep))
+        }
+        val journey = testJourney()
+        val access = journey.getLegs(0).walk
+        val byCafe =
+            journey
+                .toBuilder()
+                .setLegs(0, Leg.newBuilder().setWalk(access.toBuilder().setKind(WalkKind.WALK_KIND_TO_VIA)))
+                .addLegs(1, Leg.newBuilder().setWalk(access.toBuilder().setKind(WalkKind.WALK_KIND_FROM_VIA)))
+                .build()
+        val cafe = Place.newBuilder().setName("Café").setPos(boarding).build()
+        assertTrue(from(byCafe, vias = listOf(viaOf(cafe, 600))).getJSONObject("from").has("lat"))
+        val atStop = viaOf(station(7000), 600)
+        assertTrue(from(journey, vias = listOf(atStop)).getJSONObject("from").has("lat"))
+        assertFalse(from(journey, vias = listOf(viaOf(station(218), 600))).getJSONObject("from").has("lat"))
+        val onFoot = journey.toBuilder().clearLegs().addLegs(journey.getLegs(0)).build()
+        val walk = from(onFoot, arriveBy = true)
+        assertEquals("" to onFoot.dep, walk.getString("rides") to walk.getInt("at"))
+        assertFalse(walk.optBoolean("arrive_by"))
     }
 
     private fun rideLeg(

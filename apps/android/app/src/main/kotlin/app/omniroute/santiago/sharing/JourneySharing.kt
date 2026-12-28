@@ -28,6 +28,7 @@ import kante.v1.ReverseRequest
 import kante.v1.RideLeg
 import kante.v1.StopCall
 import kante.v1.Via
+import kante.v1.WalkKind
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -187,12 +188,18 @@ internal data class SentTrip(val description: String, val link: String?)
 
 /**
  * [trip] for whoever opens it: not from where the sender is but from the stop where one boards, and likewise to the
- * stop where one gets off. No server is asked.
+ * stop where one gets off, unless a place one goes by is on that walk or is that stop. No server is asked.
  */
 internal fun sentTrip(trip: SharedTrip, journey: Journey): SentTrip {
-    val rides = journey.legsList.filter { it.hasRide() }.map { it.ride }
-    val start = rides.firstOrNull()?.from?.takeIf { trip.from.isSenders() }
-    val goal = rides.lastOrNull()?.to?.takeIf { trip.to.isSenders() }
+    fun StopCall.unlessVia(walks: List<Leg>) = takeIf {
+        walks.none { it.walk.kind == WalkKind.WALK_KIND_TO_VIA || it.walk.kind == WalkKind.WALK_KIND_FROM_VIA } &&
+            trip.vias.none { it.place.hasId() && it.place.id == quay.stationId }
+    }
+    val legs = journey.legsList
+    val first = legs.firstOrNull { it.hasRide() }?.ride?.from?.takeIf { trip.from.isSenders() }
+    val last = legs.lastOrNull { it.hasRide() }?.ride?.to?.takeIf { trip.to.isSenders() }
+    val start = first?.unlessVia(legs.takeWhile { it.hasWalk() })
+    val goal = last?.unlessVia(legs.takeLastWhile { it.hasWalk() })
     val sent = trip.copy(from = start?.station() ?: trip.from, to = goal?.station() ?: trip.to, at = journey.dep)
     val arr = if (goal == null) journey.shownArr else if (goal.hasArr()) goal.arr else goal.aimedArr
     return SentTrip(describe(journey, start?.departure ?: journey.dep, arr), sent.fragment()?.let { SITE + it })
