@@ -109,3 +109,11 @@ nonisolated struct LevelSight {
     let floor: Int
     func hides(_ c: CLLocationCoordinate2D, land: Double) -> Bool { false }
 }
+
+/// Stands in for the engine's kind of vehicle (`MapSteer.mode` in `MapDolly.swift`): no shader reads it, and the real one would bring the engine with it.
+nonisolated enum Kante_V1_Mode: Equatable, Sendable {}
+
+/// Stands in for the app's own (`WorldRides.swift`): no shader reads it, and the real one would bring the rides with it.
+extension WorldContext {
+    var carriers: Int { 0 }
+}
