@@ -129,7 +129,10 @@ nonisolated extension SharedJourney {
         }
         /// What is no longer as it was in the journey that was shared or saved; nil: it is as it was.
         static func changed(_ changes: [Kante_V1_WantedChange]) -> String? {
-            changes.isEmpty ? nil : changes.map { c in
+            // (a station that is no more has no name to say)
+            let told = changes.filter { !$0.stop.isEmpty }
+            if told.isEmpty { return changes.isEmpty ? nil : gone }
+            return told.map { c in
                 let was = SwissTime.clock(c.dep)
                 if !c.hasDepNow { return String(localized: "The \(was) from \(c.stop) no longer runs.") }
                 return c.hasLineNow

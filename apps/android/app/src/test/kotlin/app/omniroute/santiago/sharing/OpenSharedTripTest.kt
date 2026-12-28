@@ -249,6 +249,30 @@ class OpenSharedTripTest {
         assertEquals(1, plans.size)
     }
 
+    /** Android ended the app before the trains were there: the link still opens those, and no others. */
+    @Test
+    fun aLinkOutlivesTheApp() {
+        answer = offer(train("other", dep - 600), train("a")).wanted("a")
+        online = false
+        val first = planner()
+        first.openLink(fragment())
+        first.settle()
+        val places = first.snapshot()
+        val second = planner()
+        second.openShared(buildShare(olten, bern, train("a")))
+        second.settle()
+        val trains = second.snapshot()
+        online = true
+        for (state in listOf(places, trains)) {
+            plans.clear()
+            val model = planner()
+            model.restoreTask(state)
+            model.settle()
+            assertEquals("a", model.active?.id)
+            assertTrue(plans.single().choose.hasWanted())
+        }
+    }
+
     @Test
     fun aLinkThatCannotBeReadSaysSoAndPlansNothing() {
         val model = planner()

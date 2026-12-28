@@ -19,6 +19,9 @@ nonisolated extension Kante_V1_RideLeg {
         let name = (line.name.isEmpty ? line.category : line.name).filter { !$0.isWhitespace && $0 != "|" }
         return "\(from.quay.stationID)|\(from.aimedDep)|\(to.quay.stationID)|\(name)"
     }
+
+    /// The very vehicle, wherever one gets on: only for while it runs, the next timetable numbers it anew.
+    var vehicle: String { "\(tripID)@\(serviceDate)" }
 }
 
 nonisolated extension Kante_V1_StopCall {

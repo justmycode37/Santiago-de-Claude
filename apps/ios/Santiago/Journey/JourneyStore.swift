@@ -537,7 +537,7 @@ final class JourneyStore {
     private func plan(keepSelection: Bool, back: Kept?, isAutomatic: Bool = false) {
         if let link, app.to == nil {
             // (its places could not be asked for: again)
-            if isFailed { Task { await open(link: link) } }
+            if isFailed { Task { await open(link: link, isAgain: true, isAutomatic: isAutomatic) } }
             return
         }
         self.isAutomatic = isAutomatic
@@ -1438,6 +1438,11 @@ final class JourneyStore {
     /// Opens a link to a shared journey; false where it is none.
     @discardableResult
     func open(link url: URL) async -> Bool {
+        await open(link: url, isAgain: false, isAutomatic: false)
+    }
+    /// - Parameter isAgain: what they look at stays: the journeys, or another page by now
+    @discardableResult
+    private func open(link url: URL, isAgain: Bool, isAutomatic: Bool) async -> Bool {
         guard SharedJourney.isLink(url) else { return false }
         guard let trip = LinkTrip(link: url, now: now()) else { say(SharedJourney.Message.unreadable); return true }
         clear()
@@ -1445,15 +1450,16 @@ final class JourneyStore {
         (app.from, app.to, via, query) = (nil, nil, nil, TimeQuery())
         let started = generation
         link = url
-        app.path = [.journeys]
+        self.isAutomatic = isAutomatic
+        if !isAgain { app.path = [.journeys] }
         phase = .loading
         do {
             let s = try await trip.journey(engine.reverse)
             guard started == generation else { return true }
             guard let s else { noLink(); return true }
-            if trip.rides != nil { open(shared: s) } else {
+            if trip.rides != nil { open(shared: s, isAgain: isAgain, isAutomatic: isAutomatic) } else {
                 self.trip(s)
-                plan()
+                plan(keepSelection: false, back: nil, isAutomatic: isAutomatic)
                 say(SharedJourney.Message.older, nil)
             }
         } catch {
@@ -1472,12 +1478,15 @@ final class JourneyStore {
     }
 
     func open(shared s: SharedJourney) {
+        open(shared: s, isAgain: false, isAutomatic: false)
+    }
+    private func open(shared s: SharedJourney, isAgain: Bool, isAutomatic: Bool) {
         forgetLink()
         trip(s)
         shared = s
         linkKey = tripKey
-        app.path = [.journeys]
-        plan()
+        if !isAgain { app.path = [.journeys] }
+        plan(keepSelection: false, back: nil, isAutomatic: isAutomatic)
     }
 
     /// Opens a saved journey: its exact rides, or the others of its trip where they are not offered any more.

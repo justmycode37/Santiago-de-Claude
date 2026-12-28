@@ -33,6 +33,8 @@ message SessionSnapshot {
   double zoom = 21;
   double tilt = 22;
   double bearing = 23;
+  // A shared trip that is not planned yet, or what its link says while its places are asked for: as JSON.
+  string shared = 24;
 }
 
 message SessionPage {

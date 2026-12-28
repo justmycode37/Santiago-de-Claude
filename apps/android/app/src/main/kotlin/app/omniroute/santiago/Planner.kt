@@ -538,7 +538,7 @@ constructor(
         if (ready) taskStore.schedule(snapshot())
     }
 
-    private fun snapshot(): SessionSnapshot {
+    internal fun snapshot(): SessionSnapshot {
         val saved =
             SessionSnapshot.newBuilder()
                 .setKey(taskKey)
@@ -562,6 +562,7 @@ constructor(
         val result = plan
         val connection = previousConnection
         val selected = connection?.first ?: active
+        if (result == null) (lastLink ?: lastShared?.json())?.let { saved.shared = it.toString() }
         if (result != null && selected != null) {
             val index = result.journeysList.indexOfFirst { it.sameAs(selected) }
             if (index >= 0 || result.hasWalkOnly() && result.walkOnly.sameAs(selected)) {
@@ -659,7 +660,11 @@ constructor(
             val page = saved.restorePage() ?: break
             if (page == Panel.FollowRide && Follow.state.value == null) continue
             if (page == Panel.Results && plan == null) {
-                if (destination != null && (origin != null || onboard != null)) route()
+                val shared = runCatching { JSONObject(state.shared) }.getOrNull()
+                val trip = shared?.let(::readTrip)
+                if (trip != null) openShared(trip)
+                else if (shared != null) openLink(shared)
+                else if (destination != null && (origin != null || onboard != null)) route()
                 break
             }
             if (page == Panel.Details && active == null) continue

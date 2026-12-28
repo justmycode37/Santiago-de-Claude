@@ -94,6 +94,8 @@ internal data class SharedTrip(
     val rides: String?,
     val vias: List<Via> = emptyList(),
     val arriveBy: Boolean = false,
+    /** What a saved journey's card says of it, on the website too. */
+    val description: String? = null,
 )
 
 /**
@@ -120,13 +122,17 @@ internal fun buildShare(
     vias: List<Via> = emptyList(),
 ): SharedTrip =
     SharedTrip(
-        from.orOf(journey.legsList.firstOrNull(), start = true),
+        journey.boardedAt() ?: from.orOf(journey.legsList.firstOrNull(), start = true),
         to.orOf(journey.legsList.lastOrNull(), start = false),
         if (arriveBy) journey.arr else journey.dep,
         ridesOf(journey),
         vias,
         arriveBy,
     )
+
+/** Planned from on board: the stop passed last. */
+private fun Journey.boardedAt(): Place? =
+    legsList.firstOrNull()?.takeIf { it.hasRide() && it.ride.onboard }?.let { stop(it.ride.from) }
 
 /** This place on one line; what it does not say (as on board) is said by [leg], the journey's first or last. */
 private fun Place.orOf(leg: Leg?, start: Boolean): Place {
@@ -168,7 +174,10 @@ internal data class JourneyBookmark(val trip: SharedTrip, val dep: Int, val arr:
  */
 internal fun bookmarkFor(trip: SharedTrip, journey: Journey): JourneyBookmark? {
     if (trip.rides.isNullOrBlank()) return null
-    if (!trip.from.isSenders()) return JourneyBookmark(trip, journey.dep, journey.shownArr)
+    fun said(dep: Int) = describe(journey, dep, journey.shownArr)
+    if (!trip.from.isSenders()) {
+        return JourneyBookmark(trip.copy(description = said(journey.dep)), journey.dep, journey.shownArr)
+    }
     val index = journey.legsList.indexOfFirst { it.hasRide() }
     val call = journey.getLegs(index).ride.from
     val walk = journey.legsList.getOrNull(index - 1)?.walk?.to?.takeIf { it.hasPos() }
@@ -177,7 +186,7 @@ internal fun bookmarkFor(trip: SharedTrip, journey: Journey): JourneyBookmark? {
     // Leave the engine a minute to board, even if the forecast is later.
     val planned = if (call.hasAimedDep()) call.aimedDep else departure
     return JourneyBookmark(
-        trip.copy(from = from, at = if (trip.arriveBy) trip.at else planned - 60),
+        trip.copy(from = from, at = if (trip.arriveBy) trip.at else planned - 60, description = said(departure)),
         departure,
         journey.shownArr,
     )
@@ -281,6 +290,7 @@ internal fun SharedTrip.json(): JSONObject {
         .put("at", Integer.toUnsignedLong(at))
         .put("rides", rides)
         .put("via", via)
+        .put("description", description)
 }
 
 /** What [json] wrote; null for anything else, such as rides under the names of before December 2026. */
@@ -294,6 +304,7 @@ internal fun readTrip(json: JSONObject): SharedTrip? =
             json.getString("rides").takeIf(RIDES_RE::matches) ?: throw JSONException("rides"),
             vias.map { viaOf(readEnd(it), it.getInt("stayS")) }.toList(),
             json.getString("mode") == "arr",
+            json.optString("description").ifEmpty { null },
         )
     } catch (_: JSONException) {
         null

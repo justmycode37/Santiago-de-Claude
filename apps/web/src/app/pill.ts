@@ -1190,7 +1190,8 @@ export async function startJourney(
       );
     }
     const found = !!(shared && opts.shared),
-      changes = (shared && opts.changes) || [],
+      // (a station that is no more has no name to say)
+      changes = ((shared && opts.changes) || []).filter((c) => c.stop),
       gone = changes.filter((c) => c.depNow == null).map(changeText)[0];
     // (a link says no more of a line than to know it by)
     if (journey.shared && opts.shared) journey.shared = { ...journey.shared, rides: ridesOf(opts.shared) };

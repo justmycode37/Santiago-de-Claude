@@ -2,6 +2,7 @@ package app.omniroute.santiago.sharing
 
 import app.omniroute.santiago.SITE
 import app.omniroute.santiago.journeys.shownArr
+import app.omniroute.santiago.journeys.swissTime
 import app.omniroute.santiago.kante.KanteClient
 import app.omniroute.santiago.kante.Rules
 import app.omniroute.santiago.kante.SharedRules
@@ -419,8 +420,27 @@ class JourneySharingTest {
         val text = saved.trip.json().toString()
         assertFalse(text.contains("GPS") || text.contains("46.942111") || text.contains("7.422222"))
         assertEquals(original.from.pos, privateStart.pos)
+        // The website lists none without a description (saved-places.ts), and would then remove it from here too.
+        val lines = saved.trip.json().getString("description").lines()
+        assertTrue(lines[0], lines[0].startsWith("${swissTime(exampleDep + 120)} – ${swissTime(journey.arr)} · "))
+        assertEquals(2, lines.size)
+        assertEquals(saved.trip, readTrip(saved.trip.json()))
         val elsewhere = privateStart.toBuilder().setName("Map centre").setPos(coord(46.96, 7.46)).build()
         assertEquals(saved, bookmarkFor(buildShare(elsewhere, target, journey), journey))
+    }
+
+    @Test
+    fun aTripPlannedFromOnBoardStartsAtTheStopPassedLast() {
+        val ride = testJourney().legsList.last()
+        val journey =
+            Journey.newBuilder()
+                .setDep(exampleDep + 600)
+                .setArr(exampleDep + 3360)
+                .addLegs(ride.toBuilder().setRide(ride.ride.toBuilder().setOnboard(true)))
+                .build()
+        val aboard = Place.newBuilder().setName("On board IC 1 to Zürich").setPos(coord(47.2, 7.9)).build()
+        val trip = buildShare(aboard, target, journey)
+        assertEquals("Bern" to "${SLOID}7000", trip.from.name to trip.from.id)
     }
 
     @Test

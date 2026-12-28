@@ -1840,6 +1840,15 @@ final class JourneyStoreTests: XCTestCase {
         XCTAssertEqual(store.phase, .failed(JourneyTrip.Message.offline))
         XCTAssertTrue(store.canRetry)
         XCTAssertTrue(engine.plans.isEmpty)
+        // still no answer: what they look at by now stays
+        let elsewhere = try XCTUnwrap(AppPage.allCases.first { $0 != app.page })
+        let page = app.page
+        app.page = elsewhere
+        store.plan()
+        await turns()
+        XCTAssertEqual(app.page, elsewhere)
+        XCTAssertEqual(app.path, [])
+        app.page = page
         (engine.isOnline, engine.place) = (true, { "Kramgasse 12" })
         answer(Fx.direct("b", dep: 40))
         store.plan()
