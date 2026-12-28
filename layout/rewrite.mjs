@@ -5,7 +5,9 @@ import { DATA, SPLIT, moved } from './map.mjs';
 const P = path.posix;
 const DATA_TOPS = new Set([...DATA, 'icons', 'demo', 'preview', 'profile-website']);
 const CODE_TOPS = new Set(['src', 'scripts', 'tools', 'kante', 'ios', 'android', 'android-web', 'livemap', 'deploy', 'docs', 'archive', '.github']);
-const ARCHIVE = 'https://github.com/justmycode37/Santiago-de-Claude/blob/644b3f8085f3e13b8b320d97b07b563b68ccd7b4/';
+/** The commit the pages name for the archive (move.mjs looks whether it still is the right one). */
+export const ARCHIVE_AT = '644b3f8085f3e13b8b320d97b07b563b68ccd7b4';
+const ARCHIVE = `https://github.com/justmycode37/Santiago-de-Claude/blob/${ARCHIVE_AT}/`;
 
 export function rewriter(files, archiveUrl = ARCHIVE) {
   const all = [...files].sort(), set = new Set(all), dirs = new Set();
@@ -91,7 +93,7 @@ export function rewriter(files, archiveUrl = ARCHIVE) {
     body = body.replace(/((?:--prefix|working-directory:|\bcd) )(android-web|android|ios|kante\/proto|kante)(?=[\s`;&)]|$)/gm, (all_, head, d) => { const now = where(d + '/').replace(/\/$/, ''); note(d, now); return head + now; });
     return body.replace(TOKEN, (whole, dots, rest, at) => {
       const tail = /[.\-,]+$/.exec(rest)?.[0] ?? '', h = rest.slice(0, rest.length - tail.length), before = body.slice(Math.max(0, at - 60), at);
-      if (!h || h === '.') return whole;
+      if (!h || h === '.' || (h.endsWith('.html') && body[at + whole.length] === '?')) return whole; // (with a question it is an address)
       if (/#include\s*<$/.test(before) || /^kante\/v1\b/.test(h) || (/^models\/hf\b/.test(h) && /['"`]$/.test(before)) || (m.code && !dots && (/\.(kt|swift|java)$/.test(file) ? /["']$/ : /["'`]$/).test(before))) return whole;
       const back = (s) => s + tail, link = isMd && /\]\($/.test(before);
       if (dots || link) { // from the file's own folder

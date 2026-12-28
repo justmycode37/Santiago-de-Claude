@@ -12,6 +12,8 @@ const goal = (f) => { const hit = table.find(([a]) => (a.endsWith('/') ? (f + '/
 let n = 0, left = 0;
 function take(f) {
   const to = goal(f), isDir = fs.lstatSync(at(f)).isDirectory();
+  // (a linked folder at the goal, such as node_modules of another checkout, is not ours to fill)
+  if (to && fs.lstatSync(at(to), { throwIfNoEntry: false })?.isSymbolicLink()) { console.log(`stays: ${f} (${to} is a link)`); left++; return; }
   // (a folder that holds folders with other goals is gone through: kante/engine in kante)
   if (to && !tracked.has(f) && !fs.existsSync(at(to)) && !table.some(([a]) => a.startsWith(f + '/') && a !== f + '/')) {
     console.log(`${f} → ${to}`);

@@ -37,6 +37,12 @@
    "          export SANTIAGO_RESOURCES=\"$PWD/apps/ios/Santiago/Resources/Data\" TOUR_FILM_OUT=\"$PWD/shots\"\n"
   ]
  ],
+ ".gitignore": [
+  [
+   "*.apk\n",
+   "*.apk\n\n# The folders from before December 2026: what git never knew there (keys, built programs, the engine's data) may still lie in them and\n# must not be committed. layout/local.mjs moves it (docs/repository.md).\n/kante/\n/ios/\n/android/\n/android-web/\n/livemap/\n"
+  ]
+ ],
  "apps/android-web/README.md": [
   [
    "Gradle rebuilds the site in `dist/` without local configuration and copies the app\n",
@@ -69,6 +75,12 @@
   [
    "    let data = readFileSync(name === 'android-bridge.js' ? 'apps/android-web/web-extra/android-bridge.js' : join('dist', name));\n",
    "    let data = readFileSync(name === 'android-bridge.js' ? 'apps/android-web/web-extra/android-bridge.js' : join(dist, name));\n"
+  ]
+ ],
+ "apps/android/app/src/main/kotlin/app/omniroute/santiago/i18n/WalkDirections.kt": [
+  [
+   " * (`kante/engine/crates/walk/src/steps.rs`) into Swiss German, French and Italian.\n",
+   " * (`engine/rust/crates/walk`) into Swiss German, French and Italian.\n"
   ]
  ],
  "apps/android/app/src/test/kotlin/app/omniroute/santiago/bridges/BridgeTest.kt": [
@@ -117,6 +129,12 @@
   [
    "            File(repoRoot, \"apps/web/src/$path\"),\n",
    "            File(repoRoot, \"shared/$path\"),\n"
+  ]
+ ],
+ "apps/android/app/src/test/kotlin/app/omniroute/santiago/i18n/WalkDirectionsTest.kt": [
+  [
+   "/** Formats are the exact strings `kante/engine/crates/walk/src/steps.rs` produces. */\n",
+   "/** Formats are the exact strings `engine/rust/crates/walk` produces. */\n"
   ]
  ],
  "apps/android/app/src/test/kotlin/app/omniroute/santiago/map/GlassFootprintsTest.kt": [
@@ -265,6 +283,12 @@
    "const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');\n"
   ]
  ],
+ "apps/ios/README.md": [
+  [
+   "cd engine/proto && ../../node_modules/.bin/buf generate --template ../../ios/buf.gen.swift.yaml\n",
+   "cd engine/proto && ../../node_modules/.bin/buf generate --template ../../apps/ios/buf.gen.swift.yaml\n"
+  ]
+ ],
  "apps/ios/SantiagoTests/OutdoorsSkiDayStoreTests.swift": [
   [
    "        let repo = URL(filePath: #filePath).resolvingSymlinksInPath().deletingLastPathComponent().appending(path: \"../..\").standardized\n        return try! SportParsing.area(Data(contentsOf: repo.appending(path: \"ski/\\(id).json\")), id: id, sport: .ski)\n",
@@ -311,10 +335,26 @@
    "    out: ../../apps/ios/Santiago/Kante/Generated\n"
   ]
  ],
+ "apps/ios/docs/explore.md": [
+  [
+   "`Resources/Data/Explore/photos.json` says which there are (`ExplorePhotos`): of activities, and of places by the file and id of the data (\"data/ski/murren-schilthorn\"), each with author, licence, page, the point every crop keeps in\n",
+   "`Resources/Data/Explore/photos.json` says which there are (`ExplorePhotos`): of activities, and of places by the file and id of the data (\"ski/murren-schilthorn\"), each with author, licence, page, the point every crop keeps in\n"
+  ]
+ ],
+ "apps/ios/docs/landmarks.md": [
+  [
+   "5. **Write `data/models/<id>.py`** with `build(b)`; `data/models/bundeshaus.py` is the example. Look with `picture.py <id> --quick --from 215,30`.\n",
+   "5. **Write `models/<id>.py`** with `build(b)`; `models/bundeshaus.py` is the example. Look with `picture.py <id> --quick --from 215,30`.\n"
+  ],
+  [
+   "The spans and heights published for each bridge, their sources and the photos looked at are named at the top of its script in `data/models/`.\n",
+   "The spans and heights published for each bridge, their sources and the photos looked at are named at the top of its script in `models/`.\n"
+  ]
+ ],
  "apps/ios/scripts/ar-replay-fixture.mjs": [
   [
    "const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..'), tmp = path.join(root, 'tools', `_ar-replays-${process.pid}.mts`);\n",
-   "const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..'), tmp = path.join(root, 'tools', `_ar-replays-${process.pid}.mts`);\n"
+   "const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..'), tmp = path.join(root, 'apps/web/tests', `_ar-replays-${process.pid}.mts`);\n"
   ]
  ],
  "apps/ios/scripts/bridge_walls.py": [
@@ -339,6 +379,10 @@
   [
    "const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');\n",
    "const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');\n"
+  ],
+  [
+   "  return json(`${sport}/areas.json`).map(({ id, n, b }) => {\n    const d = json(`${sport}/${id}.json`), lifts = d.lifts.filter((l) => !l.j), ways = d.pistes ?? d.trails;\n",
+   "  return json(`data/${sport}/areas.json`).map(({ id, n, b }) => {\n    const d = json(`data/${sport}/${id}.json`), lifts = d.lifts.filter((l) => !l.j), ways = d.pistes ?? d.trails;\n"
   ]
  ],
  "apps/ios/scripts/build-journey-data.mjs": [
@@ -723,6 +767,10 @@
  ],
  "deploy/deploy.sh": [
   [
+   "has_fetch() { grep -q -- \"$1\" \"${2:-kante/scripts/fetch-data.sh}\" 2>/dev/null; }\n",
+   "has_fetch() { grep -q -- \"$1\" \"${2:-engine/scripts/fetch-data.sh}\" 2>/dev/null; }\n"
+  ],
+  [
    "  echo \"watching: ${BRANCH}, last commit looked at $(cut -c1-7 \"$ROOT/state/seen\" 2>/dev/null || echo none)\"\n",
    "  echo \"watching: ${BRANCH}, last commit looked at $(cut -c1-7 \"$ROOT/state/looked-at\" 2>/dev/null || echo none)\"\n"
   ],
@@ -789,6 +837,12 @@
    "ExecStart=/usr/bin/python3 -I %h/kante-host/repo/engine/tools/measure/ist_daten_hops.py archive %h/kante-host/due-archive\n"
   ]
  ],
+ "docs/ar.md": [
+  [
+   "| Vehicle outline | YOLOX-tiny with 8-bit weights (Megvii, Apache-2.0, `apps/web/src/ppocr.ts`, served from `data/models/yolox/`, 5 MB) in onnxruntime-web finds buses, trams and trains about 3× a second, from a 1080p camera, in a worker of its own (`apps/web/src/yolox-host.ts`, `apps/web/src/yolox-worker.ts`; on the page only where no worker can run it) (`?arres=max`: 4K). If it averages over 220 ms a picture on the phone (detections during which the display reader opened its models are not timed), YOLOX-nano (3.7 MB, half the time) takes over; `?ardet=nano` or `?ardet=tiny` fixes one. Tiny finds more far vehicles than nano and merges fewer side-by-side ones into one box ([ar-labels-bench.md](https://github.com/justmycode37/Santiago-de-Claude/blob/644b3f8085f3e13b8b320d97b07b563b68ccd7b4/archive/docs/ar-labels-bench.md)); both replaced COCO-SSD ([ar-reading-range.md](https://github.com/justmycode37/Santiago-de-Claude/blob/644b3f8085f3e13b8b320d97b07b563b68ccd7b4/archive/docs/ar-reading-range.md)). | Live; speed on phones not measured |\n",
+   "| Vehicle outline | YOLOX-tiny with 8-bit weights (Megvii, Apache-2.0, `apps/web/src/ppocr.ts`, served from `models/yolox/`, 5 MB) in onnxruntime-web finds buses, trams and trains about 3× a second, from a 1080p camera, in a worker of its own (`apps/web/src/yolox-host.ts`, `apps/web/src/yolox-worker.ts`; on the page only where no worker can run it) (`?arres=max`: 4K). If it averages over 220 ms a picture on the phone (detections during which the display reader opened its models are not timed), YOLOX-nano (3.7 MB, half the time) takes over; `?ardet=nano` or `?ardet=tiny` fixes one. Tiny finds more far vehicles than nano and merges fewer side-by-side ones into one box ([ar-labels-bench.md](https://github.com/justmycode37/Santiago-de-Claude/blob/644b3f8085f3e13b8b320d97b07b563b68ccd7b4/archive/docs/ar-labels-bench.md)); both replaced COCO-SSD ([ar-reading-range.md](https://github.com/justmycode37/Santiago-de-Claude/blob/644b3f8085f3e13b8b320d97b07b563b68ccd7b4/archive/docs/ar-reading-range.md)). | Live; speed on phones not measured |\n"
+  ]
+ ],
  "docs/development.md": [
   [
    "npm run dev     # builds dist/, serves http://localhost:8000, rebuilds when you save a file\nnpm run check   # check the types, and that the copies of the shared data are up to date\n",
@@ -827,12 +881,6 @@
    "(`stations3d/layouts-<hash>/<uic>.json`, `i18n-<hash>/<lang>.json`): the modules know these names through esbuild's\n"
   ]
  ],
- "docs/station3d-solid.md": [
-  [
-   "Use fresh cache paths when updating inputs. The generated database in `data/stations3d/layouts/` is available under the [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/), with data from [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), SBB Open Data and ATLAS. Each pack groups station IDs by their first five digits; the build also writes each station as a file of its own (`data/stations3d/layouts-<hash>/<uic>.json`, the same form with only that station, in a folder named by the content of all of them), and the app fetches only the stations it shows. To open a generated layout directly, use e.g. `apps/web/station3d-solid.html?key=rail-8509251` for Samedan.\n",
-   "Use fresh cache paths when updating inputs. The generated database in `data/stations3d/layouts/` is available under the [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/), with data from [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), SBB Open Data and ATLAS. Each pack groups station IDs by their first five digits; the build also writes each station as a file of its own (`stations3d/layouts-<hash>/<uic>.json`, the same form with only that station, in a folder named by the content of all of them), and the app fetches only the stations it shows. To open a generated layout directly, use e.g. `apps/web/station3d-solid.html?key=rail-8509251` for Samedan.\n"
-  ]
- ],
  "docs/stop-positions.md": [
   [
    "`apps/web/scripts/build.mts` turns it into `dist/platforms-<hash>.bin` on every build, named by its content so a page only\n",
@@ -845,6 +893,10 @@
  ],
  "engine/README.md": [
   [
+   "(cd engine && cargo build --release -p kante-server)\n",
+   "(cd rust && cargo build --release -p kante-server)\n"
+  ],
+  [
    "`--app <dir>` serves the app's `dist/` beside the API (`--app none`: the API only). A page address falls back to\n",
    "`--app <dir>` serves the app's `apps/web/dist/` beside the API (`--app none`: the API only). A page address falls back to\n"
   ]
@@ -853,12 +905,30 @@
   [
    "cd \"$(dirname \"$0\")/../engine\"\n",
    "cd \"$(dirname \"$0\")/../rust\"\n"
+  ],
+  [
+   "out=program tmp=.program.$$\n",
+   "out=../client/program tmp=../client/.program.$$\n"
+  ],
+  [
+   "rm -rf \"$out\" && mv \"$tmp\" \"$out\"\n",
+   "rm -rf \"$out\" && mv \"$tmp\" \"$out\"\n[[ -s ../client/program/kante_client_bg.wasm ]] || { echo \"no engine/client/program/kante_client_bg.wasm was made\" >&2; exit 1; }\n"
   ]
  ],
  "engine/scripts/fetch-data.sh": [
   [
    "  local bin=${KANTE_BIN:-engine/target/release/kante} pbf=$RAW/osm/switzerland-latest.osm.pbf lockfd list why=\n",
    "  local bin=${KANTE_BIN:-rust/target/release/kante} pbf=$RAW/osm/switzerland-latest.osm.pbf lockfd list why=\n"
+  ]
+ ],
+ "engine/tools/compare/README.md": [
+  [
+   "# A: main (any build that serves the protobuf API, which has Reach)\n",
+   "# A: main (any build that serves the protobuf API, which has Reach). Its engine is in kante/engine/, as before the new folder layout;\n# for a commit after it: engine/rust/ in all the paths of A\n"
+  ],
+  [
+   "cp engine/tools/compare/main-probe.rs /tmp/kante-main/kante/engine/crates/walk/examples/probe.rs\n",
+   "cp ../tools/compare/main-probe.rs /tmp/kante-main/kante/engine/crates/walk/examples/probe.rs\n"
   ]
  ],
  "engine/tools/measure/ist_daten_hops.py": [
@@ -999,6 +1069,12 @@
   [
    "    if not os.path.isfile(os.path.join(ROOT, \"apps/web/index.html\")):\n        sys.exit(\"dist/ is not built yet: run `npm install` and `npm run build` first\")\n",
    "    if not os.path.isfile(os.path.join(ROOT, \"index.html\")):\n        sys.exit(\"apps/web/dist/ is not built yet: run `npm install` and `npm run build` first\")\n"
+  ]
+ ],
+ "tools/station3d_solid.py": [
+  [
+   "             {k: {'file': f'data/stations3d/{k}.solid.js'} for k in keys})\n",
+   "             {k: {'file': f'stations3d/{k}.solid.js'} for k in keys})\n"
   ]
  ],
  "tools/tsconfig.json": [
