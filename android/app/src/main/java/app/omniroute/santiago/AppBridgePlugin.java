@@ -60,7 +60,7 @@ public class AppBridgePlugin extends Plugin {
                 // not this app itself (it takes shared text: a place, a journey's link)
                 if (Build.VERSION.SDK_INT >= 24) {
                     chooser.putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, new ComponentName[] {
-                        new ComponentName(activity.getPackageName(), activity.getPackageName() + ".MainActivity") });
+                        new ComponentName(activity, MainActivity.class) });
                 }
                 activity.startActivity(chooser);
                 call.resolve();
@@ -246,7 +246,7 @@ public class AppBridgePlugin extends Plugin {
                 String id = o.optString("id"), label = o.optString("label").trim(), link = o.optString("link");
                 if (id.isEmpty() || label.isEmpty() || !link.startsWith("#go=recent&")) continue; // (only what the page opens this way)
                 Intent open = new Intent(Intent.ACTION_VIEW, Uri.parse(WEB + link))
-                        .setClassName(ctx, ctx.getPackageName() + ".MainActivity");
+                        .setClass(ctx, MainActivity.class);
                 list.add(new ShortcutInfoCompat.Builder(ctx, "recent-" + id)
                     .setShortLabel(clip(label, 25))
                     .setLongLabel(clip(label, 60))

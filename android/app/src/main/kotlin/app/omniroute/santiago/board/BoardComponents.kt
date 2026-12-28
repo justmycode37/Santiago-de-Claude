@@ -24,6 +24,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -487,6 +488,28 @@ internal fun WheelchairBadge(
     }
 }
 
+/** The heading and the level of each class; what doesn't fit beside it goes on the next line ("1. Klasse mittel"). */
+@Composable
+internal fun CrowdingForecast(occupancy: Occupancy, modifier: Modifier = Modifier) {
+    val palette = rememberBoardPalette()
+    FlowRow(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = tr("Expected crowding"),
+            fontSize = 12.sp,
+            lineHeight = 16.sp,
+            color = palette.ink2,
+            // the meter's own description starts with this heading
+            modifier = Modifier.clearAndSetSemantics {},
+        )
+        OccupancyMeter(occupancy = occupancy)
+    }
+}
+
 /**
  * Web-faithful crowding forecast meter (`.kj .crowd-forecast`, `.kj .crowd-bars`).
  */
@@ -508,10 +531,11 @@ internal fun OccupancyMeter(
     val cls2 = tr("2nd")
     val a11y = occupancyDescription(rememberBoardWords(), occupancy).orEmpty()
 
-    Row(
+    FlowRow(
         modifier = modifier.clearAndSetSemantics { contentDescription = a11y },
-        verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 10.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
     ) {
         if (first != null && firstWord != null) {
             OccupancyClassPill(

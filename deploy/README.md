@@ -60,7 +60,7 @@ KANTE_BRANCH=my-branch ~/kante-host/repo/deploy/deploy.sh --force   # a branch, 
 - **Website:** add `?kante=http://127.0.0.1:8480` to the page's address, of the published site or of `npm run dev`.
 - **Another device:** `tailscale serve --bg --https=8480 http://127.0.0.1:8480` gives it an address that only your own devices reach. The
   website takes that one from `config.js` (`config.example.js`), an app from `defaultURL` (`KanteClient.swift`) or
-  `PRODUCTION_ENGINE` (`KanteClient.kt`).
+  its build ([android/README.md](../android/README.md), Santiago Test).
 - **Live data** needs a key of your own (above); without one there is the timetable only.
 - **The engine in the browser:** with `KANTE_CLIENT=1` in `~/kante-host/config.env` each release also gets the files with which a browser
   answers by itself (0.8 GB; [`kante/client/README.md`](../kante/client/README.md)).

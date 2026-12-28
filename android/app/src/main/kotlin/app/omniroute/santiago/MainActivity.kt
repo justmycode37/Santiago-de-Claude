@@ -424,7 +424,7 @@ class MainActivity : ComponentActivity() {
                 val send = Intent(Intent.ACTION_SEND).setType("text/plain")
                     .putExtra(Intent.EXTRA_TEXT, listOf(effect.description, effect.url).filter(String::isNotBlank).joinToString("\n"))
                 val chooser = Intent.createChooser(send, null).putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS,
-                    arrayOf(ComponentName(packageName, "$packageName.MainActivity")))
+                    arrayOf(ComponentName(this, MainActivity::class.java)))
                 runCatching { startActivity(chooser) }.onFailure { model.tell("Sharing is unavailable") }
             }
             is Effect.Follow -> {

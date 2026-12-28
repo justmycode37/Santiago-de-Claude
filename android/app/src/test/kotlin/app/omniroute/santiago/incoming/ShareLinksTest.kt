@@ -60,6 +60,14 @@ class ShareLinksTest {
         assertFalse(containsJourney(SITE + "#go=share&text=Bern"))
     }
 
+    @Test fun onlyTheEngineItselfMayHaveItsPort() {
+        val own = java.net.URI("https://engine.example:8480")
+        assertEquals("/s/Ab3dE6fG9h", approvedHttps("https://engine.example:8480/s/Ab3dE6fG9h", own)?.path)
+        assertNull(approvedHttps("https://engine.example:8481/s/Ab3dE6fG9h", own))
+        assertNull(approvedHttps("https://maps.app.goo.gl:8480/x", own))
+        assertNull(approvedHttps("https://engine.example:8480/s/Ab3dE6fG9h"))
+    }
+
     @Test fun namedPinRoundTripsWithoutCopyingOtherFields() {
         val pos = coord(47.3702167, 8.5486192)
         val label = "Museum A+B & Zürich (Ost) #1"
