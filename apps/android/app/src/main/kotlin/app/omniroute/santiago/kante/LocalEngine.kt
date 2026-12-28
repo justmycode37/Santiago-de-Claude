@@ -101,7 +101,7 @@ internal class LocalEngine(private val parts: Parts) {
     val isReady
         get() = now.value != State.Closed
 
-    /** Counts how many times it was opened. */
+    /** Counts how many times it was opened, but for when it only slept. */
     val opened: StateFlow<Int> = openings.asStateFlow()
 
     /** The app is in front: it is got ready. In the background it is given up, with its memory. */
@@ -180,10 +180,15 @@ internal class LocalEngine(private val parts: Parts) {
                 is EngineTask.Began -> waiting[task.id]?.began?.invoke()
                 is EngineTask.Said -> waiting.remove(task.id)?.answer?.complete(task.answer)
                 is EngineTask.Is -> {
+                    // (what wakes it is what it is to get ready for)
+                    if (task.state == State.Open && now.value != State.Asleep) openings.value++
                     now.value = task.state
-                    if (task.state == State.Open) openings.value++
                 }
-                is EngineTask.Tidy -> own.launch(Dispatchers.IO) { tidy(task.release) }
+                is EngineTask.Tidy -> {
+                    // (looked up now: a newer release may be on its way)
+                    val there = parts.folder.listFiles()?.toList().orEmpty()
+                    own.launch(Dispatchers.IO) { tidy(task.release, there) }
+                }
                 is EngineTask.Log -> parts.log(task.what)
                 EngineTask.Ended -> {
                     session.free()
@@ -203,7 +208,7 @@ internal class LocalEngine(private val parts: Parts) {
             val got =
                 try {
                     if (place(task.path) == null) parts.get(task.path, task.pauseMs, task.etag) else piece(task)
-                } catch (e: IOException) {
+                } catch (e: Exception) {
                     // (not which file: that tells where one is)
                     parts.log("A file did not come: ${e.javaClass.simpleName}")
                     EngineFile(0, ByteArray(0))
@@ -273,11 +278,11 @@ internal class LocalEngine(private val parts: Parts) {
      * What other servers and releases left goes, and of very many pieces of the map those not used for the longest
      * time.
      */
-    private fun tidy(release: String) {
+    private fun tidy(release: String, there: List<File>) {
         parts.folder.parentFile?.listFiles()?.forEach { if (it.name != parts.folder.name) it.deleteRecursively() }
         val stays = setOf(release, noted.name, "meta")
         val old = System.currentTimeMillis() - DAY_MS
-        parts.folder.listFiles()?.forEach {
+        there.forEach {
             // (one that is being written)
             val isNew = it.extension == "new" && it.lastModified() > old
             if (it.name !in stays && !isNew) it.deleteRecursively()

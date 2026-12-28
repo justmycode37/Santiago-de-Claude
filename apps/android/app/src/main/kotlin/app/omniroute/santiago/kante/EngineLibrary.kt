@@ -88,9 +88,9 @@ internal class EngineLibrary private constructor(private val handle: Long) : Eng
             try {
                 KanteNative.next(handle, now, said)
             } catch (_: OutOfMemoryError) {
-                // (no memory for an answer: there is none)
-                said[0] = if (said[0] in SAID..NO_LIVE) NOT_NOW else said[0]
-                ByteArray(0)
+                // (no memory for an answer: there is none; and the rest it can do without)
+                if (said[0] in SAID..NO_LIVE) return EngineTask.Said(said[2], LocalEngine.Answer.None)
+                return EngineTask.More
             }
         val (kind, code, id, ms) = said
         fun text() = String(data)
