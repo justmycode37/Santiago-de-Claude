@@ -10,8 +10,8 @@ struct PrivacyHost: Identifiable {
 }
 
 enum PrivacyNotice {
-    /// The team's own server.
-    static let server = "kante.omniroute.app"
+    /// The team's own server, by its name alone.
+    static let server = OwnServer.url.host() ?? OwnServer.address
 
     /// Asked in the ordinary use of the app.
     static let others: [PrivacyHost] = [
@@ -45,7 +45,7 @@ enum PrivacyNotice {
         ),
     ]
 
-    /// Asked only for what the server does not offer, or cannot answer in time.
+    /// Asked only when the server does not answer.
     static let fallbacks: [PrivacyHost] = [
         .init(
             name: "Photon (Komoot)",

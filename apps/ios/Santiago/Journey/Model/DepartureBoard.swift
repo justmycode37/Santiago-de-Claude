@@ -132,7 +132,7 @@ nonisolated extension DepartureBoard {
         var out: [String: [Int]] = [:], named: [String: [Kante_V1_Quay]] = [:], loose: [Kante_V1_Quay] = []
         let all = stop.edges
         func d(_ i: Int, _ q: Kante_V1_Quay) -> Double {
-            OutsideModel.distanceM(all[i].coordinate, q.pos.coordinate)
+            GuidanceMath.distance(all[i].coordinate, q.pos.coordinate)
         }
         for q in quays {
             let key = q.precision == .station ? "" : QuayText.key(q.label)
@@ -155,10 +155,10 @@ nonisolated extension DepartureBoard {
             let served = same.filter { i in qs.contains { home($0) == i } }
             for q in qs {
                 out[q.id] = same.filter { i in
-                    (served.contains(i) ? i : served.min { OutsideModel.distanceM(
+                    (served.contains(i) ? i : served.min { GuidanceMath.distance(
                         all[$0].coordinate,
                         all[i].coordinate
-                    ) < OutsideModel.distanceM(all[$1].coordinate, all[i].coordinate) }!) == home(q)
+                    ) < GuidanceMath.distance(all[$1].coordinate, all[i].coordinate) }!) == home(q)
                 }
             }
         }
@@ -256,10 +256,8 @@ actor DepartureBoardLoader {
     }
 
     /// The board of a station ("st:Parentch:1:sloid:7000"), empty where the engine does not know it. `edges`: boarding
-    /// points of `stop`, for which at least a few departures are asked for. `topUp`: the engine adds them itself.
-    func load(_ station: String, at stop: BoardStop? = nil, edges: [Int] = [],
-              topUp: Bool = false) async throws -> [BoardDeparture]
-    {
+    /// points of `stop`, for which at least a few departures are asked for.
+    func load(_ station: String, at stop: BoardStop? = nil, edges: [Int] = []) async throws -> [BoardDeparture] {
         if case .some(.none) = stationOf[station] { return [] }
         var data: Kante_V1_DeparturesResponse?
         for id in (stationOf[station] ?? nil).map({ [$0] }) ?? [
@@ -269,7 +267,7 @@ actor DepartureBoardLoader {
             var r = Kante_V1_DeparturesRequest()
             r.station = id
             r.limit = DepartureBoard.limit
-            if !edges.isEmpty, topUp { r.topUp = UInt32(DepartureBoard.few) }
+            if !edges.isEmpty { r.topUp = UInt32(DepartureBoard.few) }
             do {
                 data = try await ask(r)
                 stationOf[station] = .some(id)
@@ -283,7 +281,7 @@ actor DepartureBoardLoader {
            DepartureBoard.board(data, stop: stop).filter({ !$0.cancelled && $0.edges.contains(where: edges.contains) })
                .count < DepartureBoard.few
         {
-            await add(to: &data, stop: stop, edges: edges)
+            add(to: &data, stop: stop, edges: edges)
         }
         let board = DepartureBoard.board(data, stop: stop)
         boards[key(station, edges)] = (now(), board)
@@ -297,36 +295,13 @@ actor DepartureBoardLoader {
     }
 
     /// The next departures of the boarding points, where the whole stop's answer has too few of them.
-    private func add(to data: inout Kante_V1_DeparturesResponse, stop: BoardStop, edges: [Int]) async {
-        let own = DepartureBoard.edges(of: data.quays, at: stop).filter { $0.value.contains(where: edges.contains) }
-            .map(\.key).sorted()
-        func id(_ d: Kante_V1_Departure) -> String {
-            "\(d.tripID)|\(d.serviceDate)|\(d.seq)"
-        }
-        var have = Set(data.departures.map(id))
-        let until = now().timeIntervalSince1970 + 86400, given = Dictionary(
-            data.topUps.map { ($0.quayID, $0.departures) },
-            uniquingKeysWith: { a, _ in a }
+    private func add(to data: inout Kante_V1_DeparturesResponse, stop: BoardStop, edges: [Int]) {
+        let own = Set(
+            DepartureBoard.edges(of: data.quays, at: stop).filter { $0.value.contains(where: edges.contains) }.keys
         )
-        let ask = ask, quays = Array(own.prefix(4))
-        let answers = await withTaskGroup(of: (Int, [Kante_V1_Departure]).self) { group in
-            for (i, quay) in quays.enumerated() {
-                if let g = given[quay] { group.addTask { (i, g) }; continue }
-                group.addTask {
-                    var r = Kante_V1_DeparturesRequest()
-                    r.quay = quay
-                    r.limit = UInt32(DepartureBoard.few)
-                    return (i, (try? await ask(r))?.departures ?? [])
-                }
-            }
-            var out = [[Kante_V1_Departure]](repeating: [], count: quays.count)
-            for await (i, ds) in group { out[i] = ds }
-            return out
-        }
-        for more in answers {
-            for d in more
-                where own.contains(d.quayID) && Double(d.dep) <= until && have.insert(id(d))
-                .inserted { data.departures.append(d) }
+        let until = now().timeIntervalSince1970 + 86400
+        for more in data.topUps where own.contains(more.quayID) {
+            data.departures += more.departures.filter { Double($0.dep) <= until }
         }
     }
 }

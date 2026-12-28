@@ -1,6 +1,6 @@
 # Example trips
 
-38 trips that the website, the iPhone app and the Android app must show the same way. Each app has a test that opens every one of them and compares what it shows with
+36 trips that the website, the iPhone app and the Android app must show the same way. Each app has a test that opens every one of them and compares what it shows with
 what is written here, so a change in one app that is not made in the others is noticed at once. No server and no timetable of today is needed: the engine's answers are
 stored, and the time is fixed in each example.
 
@@ -13,10 +13,10 @@ stored, and the time is fixed in each example.
 ## What is in a folder
 
 - `example.json`: `about` in a sentence, `now` (Swiss time), `from`, `to`, `via`, `leave` or `arrive`, `settings`; `live` and `later`: made-up delays, cancellations and other
-  platforms, and what is heard later while the trip is open; `engine: "old"`: a server that does not choose, so each app does it itself; `open`: which trip is
+  platforms, and what is heard later while the trip is open; `open`: which trip is
   opened (else the best one). `shows`: **what every app must show**. `differs`: where one app is known to show something else. `own`: what only one app says.
 - `question-n.bin`, `answer-n.bin`, `news-n.bin`: what the app asks (`PlanRequest`), the engine's answer (`PlanResponse`) and its later news of a train (`Trip`), in the engine's own
-  format. `refused.json`: the engine finds no way. These are made, not written.
+  format. `fresh-1.bin`: what every trip of the answers says after that news (`RefreshResponse`, without the trains: they are the news). `refused.json`: the engine finds no way. These are made, not written.
 
 `made.json` lists the examples. `known-differences.json` lists the differences between the apps that are known, each with which app is right. A single difference stands in
 the example (`differs`: which app, `at` which place in `shows`, what it shows; `null`: nothing). One that is the same everywhere stands there as `always`: `null` means the

@@ -40,12 +40,11 @@ nonisolated extension JourneyPlanning {
     /// `lastSeq`: the call passed last; what gets off by then is no way on.
     static func onboardRequest(
         _ trip: Kante_V1_Trip,
-        lastSeq: UInt32? = nil,
+        lastSeq: UInt32,
         nextSeq: UInt32?,
         to: JourneyEnd,
         options: Kante_V1_PlanOptions,
         via: JourneyVia? = nil,
-        viaByPlace: Bool = true,
         now: Date
     ) -> Kante_V1_PlanRequest {
         var r = request(
@@ -55,8 +54,7 @@ nonisolated extension JourneyPlanning {
             at: nil,
             arriveBy: false,
             options: options,
-            via: via,
-            viaByPlace: viaByPlace
+            via: via
         )
         var on = Kante_V1_OnboardRef()
         on.tripID = trip.tripID
@@ -65,18 +63,13 @@ nonisolated extension JourneyPlanning {
            let t = next.expectedArr ?? next.expectedDep,
            Double(t) >= now.timeIntervalSince1970 - 60 { on.nextSeq = nextSeq }
         r.onboard = on
-        if let lastSeq { r.choose.afterSeq = lastSeq }
+        r.choose.afterSeq = lastSeq
         return r
     }
 
-    /// The best journey that stays on `trip`, drawn from the call passed last (`fromSeq`) and with the trip's live times.
+    /// The journey the engine chose of those that stay on `trip`, drawn from the call passed last (`fromSeq`) and with the trip's live times.
     static func onboard(_ res: Kante_V1_PlanResponse, trip: Kante_V1_Trip, tripAt: Date, fromSeq: UInt32) -> Journey? {
-        let list = offers(res, arriveBy: false, time: nil).list.filter { j in
-            guard let f = j.api.legs.first?.rideLeg else { return false }
-            return f.tripID == trip.tripID && f.serviceDate == trip.serviceDate && f.to.seq > fromSeq && !j.cancelled
-                && !j.alerts.contains { $0.kind == .missedConnection || $0.kind == .cancelled }
-        }
-        guard var api = best(list, arriveBy: false)?.api, let leg = api.legs.first?.rideLeg else { return nil }
+        guard var api = res.journeys.first, isWhole(api), let leg = api.legs.first?.rideLeg else { return nil }
         if fromSeq < leg.from.seq {
             let from = ride(leg, of: trip, from: fromSeq)
             if from.from.seq != leg.from.seq {

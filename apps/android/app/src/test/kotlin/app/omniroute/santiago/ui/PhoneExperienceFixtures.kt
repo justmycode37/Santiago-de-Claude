@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import app.omniroute.santiago.Planner
 import app.omniroute.santiago.Santiago
 import app.omniroute.santiago.i18n.AppLocalization
+import app.omniroute.santiago.journeys.chosen
 import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.kante.KanteClient
 import app.omniroute.santiago.kante.coord
@@ -288,6 +289,7 @@ internal object PhoneExperienceFixtures {
             .addJourneys(directJourney(nowSec))
             .addJourneys(transferJourney(nowSec))
             .build()
+            .chosen()
 
     fun savedJourneyShare(nowSec: Int = EngineClock.nowS().toInt()): Triple<SharedJourney, Int, Int> {
         val j = directJourney(nowSec)

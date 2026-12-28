@@ -5,7 +5,7 @@ import XCTest
 /// The search's flows across the sheet and the map: Home set by a tap on the map, a list's pins while a trip is on, what is remembered.
 final class SearchStoreTests: XCTestCase {
     private let clock = StoppedClock()
-    private let engine = FakeEngine(["reverse-poi"]), web = FakeWeb()
+    private let engine = FakeEngine(), web = FakeWeb()
     private lazy var defaults: UserDefaults = {
         let d = UserDefaults(suiteName: "search-store-tests")!
         d.removePersistentDomain(forName: "search-store-tests")
@@ -116,7 +116,6 @@ final class SearchStoreTests: XCTestCase {
 
     func testCancelledWhileTheSpotIsNamedSetsNothing() async {
         let gate = Gate()
-        engine.features = [] // (Photon is asked, and answers late)
         let slow = SearchWeb { _, _ in await gate.wait(); return Data(#"{"features":[]}"#.utf8) }
         let s = SearchStore(history: SearchHistory(defaults: defaults), saved: SavedPlaces(defaults: defaults),
                             places: PlaceSearch(
@@ -139,7 +138,6 @@ final class SearchStoreTests: XCTestCase {
 
     func testASpotWithoutAnAnswerIsStillSet() async {
         let never = Gate()
-        engine.features = []
         let s = SearchStore(history: SearchHistory(defaults: defaults), saved: SavedPlaces(defaults: defaults),
                             places: PlaceSearch(
                                 engine: engine,
@@ -158,7 +156,6 @@ final class SearchStoreTests: XCTestCase {
 
     /// A slow network: the spot is set after two seconds, and is called by its name once that is there.
     func testASpotGetsItsNameLater() async {
-        engine.features = []
         let answer = #"{"features":[{"geometry":{"coordinates":[7.4386,46.9512]},"properties":{"name":"Grosse Schanze","osm_key":"leisure","osm_value":"park"}}]}"#
         let app = app
         let ways: [(MapPick, (SearchStore) -> String?)] = [
@@ -431,7 +428,6 @@ final class SearchStoreTests: XCTestCase {
     func testALateListLeavesThemWhereTheyWent() async throws {
         let bars = try XCTUnwrap(SearchCategories.byKey("bars")),
             board = SheetRoute.departures(AppPlace.currentLocation(spot))
-        engine.features = ["search-tags"]
         for inView in [false, true] {
             let ways: [(String, () -> Void)] = [
                 ("a stop", { self.app.open(board) }),
@@ -479,7 +475,6 @@ final class SearchStoreTests: XCTestCase {
 
     /// The place opened from the list of before keeps its pin alone.
     func testALateListLeavesTheOpenCardItsPin() async throws {
-        engine.features = ["search-tags"]
         let gate = Gate(), bars = try XCTUnwrap(SearchCategories.byKey("bars"))
         engine.answers { r in await gate.wait(); return r.tags.isEmpty ? [] : [enginePlace(
             "poi:3",
@@ -662,7 +657,6 @@ final class SearchStoreTests: XCTestCase {
 
     func testAPinStarredBeforeItsNameCameStaysSaved() async {
         let gate = Gate()
-        engine.features = []
         let answer = #"{"features":[{"geometry":{"coordinates":[7.4386,46.9512]},"properties":{"name":"Grosse Schanze","osm_key":"leisure","osm_value":"park"}}]}"#
         let s = SearchStore(history: SearchHistory(defaults: defaults), saved: SavedPlaces(defaults: defaults),
                             places: PlaceSearch(

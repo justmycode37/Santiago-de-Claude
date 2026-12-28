@@ -20,9 +20,7 @@ Walks are the engine's alone. An end with no way near it, or only ways the rest 
 from, walks to the nearest way within 1 km by a guessed line (`engine/docs/WALK-ENDS.md`, "Off an island"); in
 December 2026 that left no walk without a path in samples of 1 150 plans (about 30 000 walks, in Switzerland and at
 stops abroad). When the engine still answers that it has no path at all (`approximate`: nothing within 1 km), or
-cannot be reached, the walk is a dashed straight line, timed by the engine when it answered. (Until then the app
-asked OSRM's foot profile, `routing.openstreetmap.de/routed-foot`, for a walk with no path; since December 2026 only while the engine does not list `walks-abroad` in GetMeta's
-features (it lists it when its walking network was built with the maps of the countries around): of the 18 walks with no path in those samples, the engine now routes all, within 5–15 % of OSRM's length.) A walk asked for again that gets no answer is timed as the engine times a straight line, the time to
+cannot be reached, the walk is a dashed straight line, timed by the engine when it answered. A walk asked for again that gets no answer is timed as the engine times a straight line, the time to
 spare at a change says so ("About 3 min to spare — the walk is estimated"), and it is asked again with the next live
 update.
 
@@ -103,7 +101,7 @@ Following a journey, a walk is rerouted from where you are when you take another
   station model draws or whose route is still on its way. While this is being made sure of (15 s at most, by the
   clock) and asked for, "Off the route" waits; once it is said, a retry does not take it back.
 - **What**: the engine's `PlanWalk` from your position to the walk's end (its boarding point, or the destination's
-  place), at the time it is asked and within the time until the next ride leaves; never OSRM. It sets out **the way
+  place), at the time it is asked and within the time until the next ride leaves. It sets out **the way
   you are going** (`heading`, when the GPS fixes say it: `walkCourse()` in `apps/web/src/app/location.ts`, from the
   GPS course (`courseOf()` in `apps/web/src/compass.ts`), at most 10 s old and sure to 45°): the engine counts a way that leaves the 25 m around you back
   the way you came up to 60 s longer (nothing up to 100° off your heading, all of it from 145°; route choice only,
@@ -211,10 +209,9 @@ much each way climbs, in each direction (`engine/rust/crates/elevation`; the mod
 
 The fields of a walking leg are those of `Walk` (and its request, `WalkRequest`) in `engine/proto/kante/v1/engine.proto`,
 as the generated TypeScript names them:
-`geometry`, `levels`, `steps`, `distanceM`, `durationS`, `climbM` / `descentM` and `flatter` (a change walked round a hill), and from engines that know doors `door`, `startDoor`,
+`geometry`, `levels`, `steps`, `distanceM`, `durationS`, `climbM` / `descentM` and `flatter` (a change walked round a hill), `door`, `startDoor`,
 `covered` (vertex ranges), `approxStart` / `approxEnd`, `noStepFreeDoor` and `closedM` (metres on ways closed at the
-walk's time). An engine without them still gives the
-path; the page then draws it without a door. `PlanWalk` takes, for each end, a boarding point (`quay`: its id or
+walk's time). `PlanWalk` takes, for each end, a boarding point (`quay`: its id or
 SLOID), a point taken as it is (`exact`: where a station model's paths begin) or a coordinate, and `time` (when the
 walk sets out, Unix seconds: ways closed then are avoided; without it every way is open). Ends more than 20 km apart
 as the crow flies are refused (INVALID_ARGUMENT; the page then draws the straight line).

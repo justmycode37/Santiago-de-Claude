@@ -4,30 +4,14 @@ import Foundation
 nonisolated protocol SearchEngine: Sendable {
     /// False when it is switched off, and for half a minute after it did not answer.
     var isAvailable: Bool { get }
+    /// The server does not answer, and the engine in the app does: that knows stops, addresses and names, but no places by their kind.
+    var isAlone: Bool { get }
     /// What it said of itself; nil until it has.
     var knownMeta: Kante_V1_Meta? { get }
     @discardableResult func ready() async -> Kante_V1_Meta?
     /// `quiet`: asked while typing, a failure says nothing about the engine.
     func search(_ r: Kante_V1_SearchRequest, quiet: Bool) async throws -> Kante_V1_SearchResponse
     func reverse(_ r: Kante_V1_ReverseRequest) async throws -> Kante_V1_Place
-}
-
-nonisolated extension SearchEngine {
-    func has(_ feature: String) -> Bool {
-        knownMeta?.features.contains(feature) == true
-    }
-
-    /// `has`, waiting up to a second and a half for the engine to say what it can do.
-    func can(_ feature: String) async -> Bool {
-        guard isAvailable else { return false }
-        if knownMeta == nil { _ = await Within.seconds(1.5) { await self.ready() } }
-        return has(feature)
-    }
-
-    /// The engine knows the official register of addresses and the names of the national map: swisstopo is not asked.
-    var knowsNames: Bool { isAvailable && has("search-register") && has("search-names") }
-    /// The engine's places come with their pictures: Wikidata is not asked.
-    var hasPictures: Bool { has("search-pictures") }
 }
 
 /// The app's engine client for the search, with the web client's rest after a failure (apps/web/src/engine.ts `available`).
@@ -49,6 +33,7 @@ nonisolated final class LiveSearchEngine: SearchEngine, @unchecked Sendable {
             (client.sides?.local.isReady == true || lock
                 .withLock { downAt.map { Self.now - $0 >= Self.restS } ?? true })
     }
+    var isAlone: Bool { client.sides?.isAlone == true }
     var knownMeta: Kante_V1_Meta? { client.knownMeta }
     func ready() async -> Kante_V1_Meta? {
         await client.ready()
@@ -87,7 +72,7 @@ nonisolated final class LiveSearchEngine: SearchEngine, @unchecked Sendable {
     }
 }
 
-/// The public services the search falls back on (swisstopo, Photon, OpenStreetMap, Wikidata), as one function.
+/// The public services the search falls back on while the server is away (swisstopo, Photon, OpenStreetMap, Wikidata), as one function.
 nonisolated struct SearchWeb: Sendable {
     /// The body of an answer with a status of 200 … 299.
     var get: @Sendable (_ url: URL, _ timeout: TimeInterval) async throws -> Data

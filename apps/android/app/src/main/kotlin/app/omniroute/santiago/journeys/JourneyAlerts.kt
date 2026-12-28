@@ -1,5 +1,6 @@
 package app.omniroute.santiago.journeys
 
+import app.omniroute.santiago.board.isPlatformChanged
 import app.omniroute.santiago.transfers.directionsUnavailable
 import app.omniroute.santiago.transfers.stationWarning
 import kante.v1.AlertKind
@@ -116,9 +117,8 @@ internal fun Journey.detailAlerts(parts: List<Part>, changes: List<Transfer>, tr
                     ride?.cancelled == true || !alert.hasLeg() && legsList.any { it.hasRide() && it.ride.cancelled }
                 AlertKind.ALERT_KIND_TIGHT_CHANGE ->
                     changes.any {
-                        !it.missingPath &&
-                            (!it.missed && it.spare < maxOf(120, transferMarginS) ||
-                                it.officialSeconds != null && it.gap < it.officialSeconds)
+                        it.level(transferMarginS) == SpareLevel.TIGHT ||
+                            !it.missingPath && it.officialSeconds != null && it.gap < it.officialSeconds
                     }
                 AlertKind.ALERT_KIND_MISSED_CONNECTION -> changes.any { it.missed }
                 AlertKind.ALERT_KIND_LONG_WALK -> onWalk
@@ -127,7 +127,7 @@ internal fun Journey.detailAlerts(parts: List<Part>, changes: List<Transfer>, tr
                 AlertKind.ALERT_KIND_PLATFORM_CHANGE ->
                     ride != null &&
                         listOf(ride.from, ride.to).any {
-                            it.plannedLabel.isNotBlank() && it.quay.label != it.plannedLabel
+                            isPlatformChanged(it.quay.label, it.plannedLabel)
                         }
                 else -> false
             }

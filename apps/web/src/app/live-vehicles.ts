@@ -48,7 +48,7 @@ import {
 } from './vehicle-3d.ts';
 import type { TunnelSpot } from '../bridge-decks.ts';
 import { popupLayer } from '../layers.ts';
-import { engineNow as vehNow, nowMs } from '../now.ts';
+import { CLOCK, engineNow as vehNow, nowMs } from '../now.ts';
 import { segDist } from '../geom2d.ts';
 import { lookIs13 } from '../shell/look.ts';
 import { Kept, isCovered, when3dWanted } from './map13-pace.ts';
@@ -355,7 +355,7 @@ export function vehUpdate() {
   [vehMode, vehBox] = [mode, KANTE_LIVE.padBbox(view, trips || line || one ? 0.3 : 0.35)];
   if (!KANTE_LIVE.bboxOk(vehBox)) return void (vehBox = null);
   linesForView();
-  void (KANTE!.has('stream') ? vehStream : vehPoll)(KANTE_LIVE.bboxOf(vehBox), vehReq);
+  void (CLOCK.simulated() ? vehPoll : vehStream)(KANTE_LIVE.bboxOf(vehBox), vehReq);
   paintLoop();
 }
 const vehFetchOne = oneAtATime(
@@ -393,7 +393,7 @@ async function vehStream(bbox: BBox, id: number) {
     }
     if (id !== vehReq || (ctl.signal.aborted && !stalled)) return;
     vehPoll(bbox, id);
-    if (!KANTE!.has('stream')) return;
+    if (CLOCK.simulated()) return;
     await new Promise((done) => setTimeout(done, Math.min(60000, 2000 * 2 ** Math.min(fails++, 5))));
   }
 }

@@ -32,10 +32,14 @@ struct EngineInFront: ViewModifier {
                         saysAlone = false
                     }
                 }
-                .onChange(of: scene) { mark($1 == .active && engine.isReady) }
+                .onChange(of: scene) { mark($1 == .active && engine.state == .open) }
                 .task {
-                    for await _ in engine.opens {
-                        mark(scene == .active && engine.isReady)
+                    var isAsleep = false
+                    for await state in engine.states {
+                        mark(scene == .active && state == .open)
+                        defer { isAsleep = state == .asleep }
+                        // (what wakes it is what it is to get ready for)
+                        guard state == .open, !isAsleep else { continue }
                         app.kante.localOpened()
                         last = nil
                         if let here = app.location.location { isNear(here) }
@@ -45,10 +49,7 @@ struct EngineInFront: ViewModifier {
                 .onReceive(NotificationCenter.default
                     .publisher(for: UIApplication.didReceiveMemoryWarningNotification))
                 { _ in
-                    Task {
-                        await engine.memoryIsShort()
-                        mark(scene == .active && engine.isReady)
-                    }
+                    Task { await engine.memoryIsShort() }
                 }
                 .task { app.location.listen("engine", isNear) }
                 .task(id: search.session.results.first?.id) {
@@ -64,7 +65,7 @@ struct EngineInFront: ViewModifier {
                                 }
                             }
                         $0.options = app.settings.settings.planOptions
-                    })
+                    }, wakes: true)
                 }
         } else { content }
     }
@@ -105,11 +106,11 @@ struct EngineInFront: ViewModifier {
 
     private func isNear(_ here: CLLocation) {
         guard here.speed < Self.onFootMps, last.map({ here.distance(from: $0) > Self.movedM }) ?? true,
-              app.kante.sides?.local.isReady == true else { return }
+              engine?.state == .open else { return } // (while it sleeps it does not get ready for them)
         last = here
         app.kante.prepare(.with {
             $0.from = .with { $0.pos = Kante_V1_Coord(here.coordinate) }
             $0.options = app.settings.settings.planOptions
-        })
+        }, wakes: false)
     }
 }

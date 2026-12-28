@@ -730,7 +730,7 @@ private fun Modifier.trailingFade(fadeWidth: Dp, overflowState: OverflowState): 
 internal fun ChainWalkChip(durationS: Int, over: Boolean = false, modifier: Modifier = Modifier) {
     val kj = kjColors()
     val mins = (durationS / 60.0).roundToInt()
-    val label = if (durationS in 1..59) "< 1" else if (mins < 60) mins.toString() else duration(durationS)
+    val label = if (durationS in 1..59) "1" else if (mins < 60) mins.toString() else duration(durationS)
     val spoken = phrase("Walk {1}", duration(durationS))
     val bg = if (over) kj.warnBg else kj.tonal2
     val fg = if (over) kj.warn else kj.ink
@@ -977,14 +977,13 @@ internal fun RouteBar(
             val ringFill =
                 when {
                     transfer?.missed == true -> kj.alarmBg
-                    transfer != null && !transfer.missingPath && transfer.spare < maxOf(120, transferMarginS) ->
-                        kj.warnBg
+                    transfer?.level(transferMarginS) == SpareLevel.TIGHT -> kj.warnBg
                     else -> ringSurface ?: kj.card
                 }
             val ringStroke =
                 when {
                     transfer?.missed == true -> kj.alarm
-                    transfer != null && !transfer.missingPath && transfer.spare < maxOf(120, transferMarginS) -> kj.warn
+                    transfer?.level(transferMarginS) == SpareLevel.TIGHT -> kj.warn
                     else -> kj.ink
                 }
             drawCircle(ringFill, changeRadius + changeStroke / 2f, at)

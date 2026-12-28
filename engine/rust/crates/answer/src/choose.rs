@@ -1,7 +1,7 @@
 //! Which of the journeys found are shown, in what order, and which one first: the same for every app (`Choose` in the schema). docs/journeys.md.
 
 use crate::outside::{outside, Outside};
-use crate::{pb, wire};
+use crate::{pb, said, wire};
 
 /// Less outside: what a second outside is worth in seconds of arriving later, and how much later than the quickest may be at all.
 const WORTH: f64 = 2.0;
@@ -62,20 +62,14 @@ impl Found {
             long_walk,
             outside_ms: outside.cost_ms(),
         };
-        Found {
-            missed: has_alert(&journey, pb::AlertKind::MissedConnection),
-            journey,
-            offer,
-            rides: rides_key,
-            outside,
-        }
+        Found { missed: said::missed(&journey), journey, offer, rides: rides_key, outside }
     }
     fn is_sound(&self) -> bool {
         !self.offer.cancelled && !self.missed
     }
 }
 
-/// The rides, short, for `Offer` (`ridesHash()` in apps/web/src/choose-here.ts writes the same).
+/// The rides, short, for `Offer`.
 fn rides_hash(rides: &str) -> String {
     if rides.is_empty() {
         return String::new();
@@ -224,14 +218,17 @@ pub fn choose(req: &pb::PlanRequest, mut res: pb::PlanResponse, besides: Vec<pb:
         {
             (w.dep, w.arr) = (by.saturating_sub(w.duration_s.max(0) as u32), by);
             (leg.dep, leg.arr) = (w.dep, w.arr);
+            if let Some(said) = &mut w.said {
+                (said.leave, said.arrive) = (w.dep, w.arr);
+            }
         }
         Found::new(w)
     });
 
     let longest_walk_s = wire::options(req.options.as_ref()).max_walk_min * 60.0;
     let id = |f: Option<&Found>| f.map(|f| f.offer.id.clone());
-    let mut choice = if let Some(pb::plan_request::Start::Onboard(ob)) = &req.start {
-        on_board(&mut found, ob, ask.after_seq);
+    let mut choice = if let (Some(pb::plan_request::Start::Onboard(ob)), Some(at)) = (&req.start, ask.after_seq) {
+        on_board(&mut found, ob, at);
         let best = id(cheapest(found.iter(), req.arrive_by));
         found.retain(|f| Some(&f.offer.id) == best.as_ref());
         pb::Choice { offers: Vec::new(), best, wanted: None }
@@ -277,14 +274,14 @@ pub fn choose(req: &pb::PlanRequest, mut res: pb::PlanResponse, besides: Vec<pb:
 }
 
 /// Only those that go on in the vehicle you are in, past the call you are at.
-fn on_board(found: &mut Vec<Found>, ob: &pb::OnboardRef, after_seq: Option<u32>) {
+fn on_board(found: &mut Vec<Found>, ob: &pb::OnboardRef, after_seq: u32) {
     let date = |d: &str| d.replace('-', "");
     found.retain(|f| {
         let stays = match f.journey.legs.first().and_then(|l| l.kind.as_ref()) {
             Some(pb::leg::Kind::Ride(r)) => {
                 r.trip_id == ob.trip_id
                     && date(&r.service_date) == date(&ob.service_date)
-                    && r.to.as_ref().is_some_and(|c| after_seq.is_none_or(|s| c.seq > s))
+                    && r.to.as_ref().is_some_and(|c| c.seq > after_seq)
             }
             _ => false,
         };
@@ -350,9 +347,14 @@ mod tests {
             transfers: n - 1,
             legs,
             alerts: alert
+                .filter(|_| alert != MISSED) // (that is what is said of its changes)
                 .into_iter()
                 .map(|kind| pb::JourneyAlert { kind: kind as i32, leg: Some(0), ..Default::default() })
                 .collect(),
+            said: (alert == MISSED).then(|| pb::JourneySaid {
+                changes: vec![pb::SaidChange { level: pb::ChangeLevel::Missed as i32, ..Default::default() }],
+                ..Default::default()
+            }),
             ..Default::default()
         }
     }
@@ -427,6 +429,10 @@ mod tests {
             "b",
         );
         check(&req, vec![j("a!", 300, 1000, None), j("c", 250, 1000, MISSED)], None, &["c", "a!"], "c");
+        let mut first = j("c", 250, 1000, MISSED);
+        let said = first.said.as_mut().unwrap();
+        said.first = said.changes.pop(); // (from a place on the way to the first ride)
+        check(&req, vec![first, j("b", 200, 1100, None)], None, &["b"], "b");
         check(&req, vec![j("a!", 300, 1000, None)], Some(walk(0, 9000)), &["a!"], "walk");
         check(&req, vec![j("a!", 300, 1000, None)], None, &["a!"], "a!");
         check(&req, vec![], None, &[], "");
@@ -441,9 +447,11 @@ mod tests {
         check(&req, vec![j("a", 0, 1500, LONG)], Some(walk(0, 1201)), &["a"], "walk");
         // Arriving by a time: it ends then, and the last to leave is best.
         let by = pb::PlanRequest { time: Some(5000), arrive_by: true, ..req };
-        let (_, best, _, res) =
-            answer(&by, vec![j("a", 3000, 4500, None), j("b", 3500, 4900, None)], Some(walk(100, 1200)));
+        let on_foot = pb::Journey { said: Some(pb::JourneySaid::default()), ..walk(100, 1200) };
+        let (_, best, _, res) = answer(&by, vec![j("a", 3000, 4500, None), j("b", 3500, 4900, None)], Some(on_foot));
         let w = res.walk_only.unwrap();
+        let said = w.said.as_ref().unwrap();
+        assert_eq!((said.leave, said.arrive), (w.dep, w.arr));
         assert_eq!((best.as_str(), w.dep, w.arr), ("walk", 3800, 5000));
         check(&by, vec![j("a", 3900, 4500, None), j("b", 3850, 4400, None)], Some(walk(100, 1200)), &["b", "a"], "a");
     }
@@ -597,6 +605,7 @@ mod tests {
         };
         check(&req(Some(8)), all(), None, &["a"], "a");
         check(&req(Some(9)), all(), None, &[], "");
-        check(&req(None), all(), None, &["a"], "a");
+        // Without the call one is at: all of them, as from anywhere else.
+        check(&req(None), all().split_off(2), None, &["a d!", "a e", "a"], "a");
     }
 }

@@ -8,9 +8,13 @@ import android.util.Base64
 import android.util.Log
 import app.omniroute.santiago.i18n.AppLocalization
 import app.omniroute.santiago.journeys.lineLabel
+import app.omniroute.santiago.journeys.rideKey
+import app.omniroute.santiago.journeys.saying
 import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.kante.KanteClient
 import app.omniroute.santiago.kante.KanteException
+import app.omniroute.santiago.live.askRefresh
+import app.omniroute.santiago.live.isOver
 import app.omniroute.santiago.live.networkAvailability
 import app.omniroute.santiago.live.withFirstWalkMoved
 import app.omniroute.santiago.transfers.directionsUnavailable
@@ -34,7 +38,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -594,6 +597,7 @@ object Follow {
         private fun timetableNow() = System.currentTimeMillis() + clockOffset
 
         val trips = HashMap<String, LiveTrip>()
+        private val seen = HashMap<String, Long>()
         val reroutes = HashMap<Int, Reroute>()
         private val lines = HashMap<String, List<LL>>()
         private val decode: (String) -> List<LL> = { e -> lines.getOrPut(e) { decodeLL(e) } }
@@ -1011,61 +1015,38 @@ object Follow {
                 }
             }
 
-        /** Each ride still to come (within the next 90 min) or under way, asked of GetTrip. */
+        /** The whole trip with one question, while a ride is still to come (within the next 90 min) or under way. */
         private suspend fun refresh(now: Long): Boolean {
-            val ask =
-                model.rides
-                    .filter { r ->
-                        val t1 = r.t1 ?: Long.MAX_VALUE
-                        val t0 = r.t0 ?: 0
-                        t1 + 2 * 60_000 >= now && t0 - 90 * 60_000 <= now
-                    }
-                    .distinctBy { it.leg.key }
-            if (ask.isEmpty()) {
+            if (model.rides.none { r -> !r.leg.isOver(seen) && (r.t0 ?: 0) - 90 * 60_000 <= now }) {
                 recompute()
                 return true
             }
-            var anyOk = false
-            val answers = coroutineScope {
-                ask.map { r ->
-                        async {
-                            try {
-                                kante()
-                                    .liveTrip(
-                                        TripRequest.newBuilder().setId(r.leg.tripId).setDate(r.leg.serviceDate).build(),
-                                    )
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (e: KanteException) {
-                                if (e.refused) anyOk = true // the engine answered: the trip is not (or no longer) there
-                                null
-                            } catch (e: Exception) {
-                                null
-                            }
-                        }
-                    }
-                    .awaitAll()
-            }
+            val answer =
+                try {
+                    askRefresh(listOf(journey), seen, now, kante()::refresh)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
             if (closed) return false
             val at = timetableNow()
-            answers.forEachIndexed { k, trip ->
-                if (trip != null) {
-                    trips[ask[k].leg.key] = LiveTrip(trip, at)
-                    anyOk = true
-                }
-            }
-            if (anyOk) {
-                liveAt = at
+            if (answer != null) {
+                answer.trips.forEach { (key, t) -> trips[key] = LiveTrip(t.trip, at) }
+                if (answer.realtime) liveAt = at
                 offline = false
             }
             val previous = journey
             // Who has not set out yet is told to leave later for a late train, as in the trip itself.
+            val said = answer?.said?.get(previous.rideKey())
             val source =
-                applyTrips(previous, trips).let {
-                    if ((prev?.legIndex ?: 0) == 0 && at < secs(previous.dep) && 0 !in walked)
-                        it.withFirstWalkMoved(previous)
-                    else it
-                }
+                applyTrips(previous, trips)
+                    .let { if (said != null) it.saying(said) else it }
+                    .let {
+                        if ((prev?.legIndex ?: 0) == 0 && at < secs(previous.dep) && 0 !in walked)
+                            it.withFirstWalkMoved()
+                        else it
+                    }
             if (previous !== source) {
                 val first = prev?.legIndex ?: 0
                 val safe = FollowTransfers.hideMoved(source, first, routing.options)
@@ -1076,8 +1057,9 @@ object Follow {
                 publishJourney(safe)
             } else rebuild(geometry = false)
             recompute()
-            if (previous !== source || (anyOk && transfersDue && transferJob?.isActive != true)) refreshTransfers()
-            return anyOk
+            if (previous !== source || (answer != null && transfersDue && transferJob?.isActive != true))
+                refreshTransfers()
+            return answer != null
         }
 
         /**

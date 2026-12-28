@@ -10,25 +10,34 @@ week with it open, on slow connections or with data saving. `?engine=browser` an
 `kanteInBrowser: false` in `config.js` switches it off for everybody. It needs both of:
 
 - the program in the site: `engine/client/build.sh` before `npm run build` (`pages.yml` does so);
-- its files on the engine's server: `kante client --data DATA --out DATA/client` (`KANTE_CLIENT=1` in the host's
-  `config.env`), 0.8 GB for each release.
+- its files on the engine's server: `kante client --data DATA --out DATA/client` (`deploy.sh` does it for every release), 0.8 GB for each release.
 
 Without either of them every question goes to the server, as always.
 
 ## Who answers
 
-| Question | First | Else |
-| --- | --- | --- |
-| `Plan`, `PlanWalk`, `Reach`, `Departures`, `GetTrip`, `Reverse` | browser | server, when the browser cannot; beside it when it takes long (0.9 s for a trip, 0.5 s, 0.3 s for `Reverse`): the first answer counts |
-| `Plan` through other places, `Search` | server | browser, when the server does not answer (12 s and more for such a trip, 1.8 s for a search) |
-| vehicles, `Due`, formations, camera, shared journeys | server | — |
+| Question | Asked |
+| --- | --- |
+| `Plan`, `PlanWalk`, `Reach`, `Departures`, `GetTrip`, `Reverse` | browser and server at the same time: the first good answer counts |
+| `Plan` through other places, `Search` | server; the browser when it does not answer (12 s and more for such a trip, 1.8 s for a search) |
+| vehicles, `Due`, formations, camera, shared journeys | server |
 
-When the server was first three times in a row, the browser has a rest of five minutes. A server that did not answer is
-left alone for 30 s. Live data is at most a minute old. When it cannot be had and the server does not answer either, the browser answers by the
-timetable, and the app says so once. Without a connection it can answer where the squares of the map are kept from
+- With both asked, the browser answers only with live data, at most a minute old. When the server is away, or late (7 s for a trip, 3.5 s, 1.2 s for
+  `Reverse`), the browser is asked once more, for an answer by the timetable; the app says so once. The server may still be first.
+- When one of them has no answer or says no, the other's still counts. There is an error only when neither has one.
+- For the next 30 s after it was away or late the server is asked second: after half of those times, or when the browser has no answer. (Any answer of it ends that.)
+- When the server is first, the browser stops, but what a trip needs is still loaded after the other questions, for the time without a connection.
+- A ride whose delay is known is not answered by the timetable (`liveTrip`).
+
+Without a connection the browser can answer where the squares of the map are kept from
 before; elsewhere the question fails as it does without this engine.
 
 ## How it works
+
+Every app has the engine and what goes on round it from here (`client/src/session.rs`): when it opens, rests, sleeps and closes, whose question is next,
+which files are fetched and which are no good, how old live data may be. The session does nothing by itself: the app tells it what happened and does what it
+says. In the browser that is `apps/web/src/local-engine.ts`, in a worker (`engine-worker.ts`) that has the network and the kept files. Who answers, the
+device or the server, is decided in each app (`engine-rpc.ts`): a page has none of the program in it.
 
 `ask` runs the question over what is loaded. Every look at a place on the map notes the squares it needed
 (`kante_core::Ground`). If one was missing, the answer is thrown away, the missing files are loaded and the question is
@@ -64,7 +73,7 @@ once both ends are prepared, else 0.3 s and four rounds, against 0.1 to 0.2 s on
 - A browser never takes memory back from a program. When it has grown beyond 300 MB and nothing was asked for a minute, the
   worker ends and another one takes its place, from the files that are kept (half a second). What is asked meanwhile waits for it, with the server beside it.
 - A question that needs more than 300,000 ways of the map (one trip in a hundred, mostly right across two cities) is left to the server.
-- `Engine::in_folder` (`kante_open` in C) keeps what is unpacked of the timetable in `base.kept` and maps it into memory, where it does not count as
+- `Engine::in_folder` (the phones') keeps what is unpacked of the timetable in `base.kept` and maps it into memory, where it does not count as
   the app's own. A browser has nothing of the kind.
 
 ```sh

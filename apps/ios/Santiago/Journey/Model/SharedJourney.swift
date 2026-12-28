@@ -33,7 +33,7 @@ nonisolated struct JourneyEnd: Hashable, Codable, Sendable {
     func isSame(as o: JourneyEnd) -> Bool {
         if let a = station, let b = o.station { return a == b }
         if let id = kanteID, !id.isEmpty, id == o.kanteID { return true }
-        return OutsideModel.distanceM(coordinate, o.coordinate) < 25
+        return GuidanceMath.distance(coordinate, o.coordinate) < 25
     }
 
     /// Less than about 10 m apart (`near` of apps/web/src/saved-places.ts).

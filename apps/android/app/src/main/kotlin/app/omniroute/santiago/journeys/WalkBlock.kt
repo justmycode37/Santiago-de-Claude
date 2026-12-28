@@ -46,6 +46,7 @@ import app.omniroute.santiago.ui.currentTranslationSnapshot
 import app.omniroute.santiago.ui.tr
 import kante.v1.AlertSeverity
 import kante.v1.JourneyAlert
+import kante.v1.Quay
 import kante.v1.Walk
 import kante.v1.WalkKind
 import kante.v1.WalkStep
@@ -81,20 +82,41 @@ internal val Walk.confirmedStepFree: Boolean
     get() = stepFree && !uncertain && !hasStairs && !hasEscalators && closedM == 0 && doorAccessIssue == null
 
 @Composable
-internal fun walkMetaSummary(walk: Walk, stepFree: Boolean, stationWarning: Boolean): Pair<String, Boolean> {
+internal fun walkMetaSummary(
+    walk: Walk,
+    stepFree: Boolean,
+    stationWarning: Boolean,
+    level: String? = null,
+): Pair<String, Boolean> {
     val items = mutableListOf<String>()
     if (walk.distanceM > 0) items.add(distance(walk.distanceM))
-    if (walk.climbM >= 10) items.add("↑ " + walk.climbM + " m")
-    if (walk.descentM >= 10) items.add("↓ " + walk.descentM + " m")
+    if (walk.climbM >= 10) items.add("↑ " + (walk.climbM / 5.0).roundToInt() * 5 + " m")
+    level?.let(items::add)
     if (walk.stairsUp > 0) items.add(phrase(if (walk.stairsUp == 1) "{1} step up" else "{1} steps up", walk.stairsUp))
     if (walk.stairsDown > 0)
         items.add(phrase(if (walk.stairsDown == 1) "{1} step down" else "{1} steps down", walk.stairsDown))
     if (walk.stairsUp == 0 && walk.stairsDown == 0 && walk.hasStairs) items.add(tr("Stairs"))
     if (walk.hasEscalators)
-        items.add(if (walk.escalators <= 1) tr("an escalator") else phrase("{1} escalators", walk.escalators))
+        items.add(if (walk.escalators <= 1) tr("escalator") else phrase("{1} escalators", walk.escalators))
     if (walk.lifts > 0) items.add(if (walk.lifts == 1) tr("Lift") else phrase("{1} lifts", walk.lifts))
     val stepFreeBadge = !stationWarning && walk.confirmedStepFree && (stepFree || walk.lifts > 0 || walk.hasEscalators)
     return items.joinToString(" · ") to stepFreeBadge
+}
+
+/**
+ * "down to level −3", where a walk ends on another floor than it begins: at a platform by what the engine knows of it,
+ * else on the street.
+ */
+@Composable
+private fun levelWords(before: Quay?, after: Quay?): String? {
+    val from = before?.level ?: 0f
+    val to = after?.level ?: 0f
+    val floor = formatLevel(to).replace('-', '−')
+    return when {
+        from == to -> null
+        to == 0f -> tr(if (to < from) "down to street level" else "up to street level")
+        else -> phrase(if (to < from) "down to level {1}" else "up to level {1}", floor)
+    }
 }
 
 private fun directionIcon(step: WalkStep): ImageVector =
@@ -327,6 +349,16 @@ internal fun WaitShelterLine(wait: StopWait?) {
     }
 }
 
+/** Of a change whose way is not known: only what the engine says. */
+@Composable
+private fun UnknownWayChip(change: Transfer) {
+    when (val level = change.level()) {
+        SpareLevel.MISSED -> KjSpareChip(tr("Missed connection"), level)
+        SpareLevel.TIGHT -> KjSpareChip(tr("Tight connection"), level)
+        SpareLevel.OK -> {}
+    }
+}
+
 internal data class TransferSpareUi(
     val level: SpareLevel,
     val primary: String,
@@ -339,12 +371,7 @@ internal fun rememberTransferSpare(change: Transfer, transferMarginS: Int): Tran
     val slack = change.spare
     val estimate = change.walks.any { it.walk.approximate }
     val short = transferMarginS > 0 && slack in 0 until transferMarginS
-    val level =
-        when {
-            change.missed -> SpareLevel.MISSED
-            slack < 120 || short -> SpareLevel.TIGHT
-            else -> SpareLevel.OK
-        }
+    val level = change.level(transferMarginS)
     val primary =
         when {
             // (it still fits the engine's own walk: only ours takes some seconds longer)
@@ -524,6 +551,7 @@ internal fun WalkBlock(
     actions: JourneyActions,
     start: String,
     end: String,
+    previous: Part.Ride?,
     next: Part.Ride?,
     long: Boolean,
     stepFree: Boolean,
@@ -552,15 +580,14 @@ internal fun WalkBlock(
     val title = if (isTransfer) tr("Change to") + " " + target else phrase("Walk to {1}", target)
 
     if (walk.directionsUnavailable) {
-        // Where to, and how much time there is by the way it was; not how to go there.
+        // Where to, and how much time there is by the way it was, if the engine says too that it is enough; not how to
+        // go there.
         TlWalkRow(timeLabel = duration(walk.durationS), showIcon = true) {
             Text(text = title, color = kj.ink, fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold)
-            if (change != null && change.gap < 0) {
-                KjSpareChip(tr("Missed"), SpareLevel.MISSED)
-            } else if (change != null) {
+            if (change != null && change.level(transferMarginS) == SpareLevel.OK && change.spare >= 120) {
                 val spare = rememberTransferSpare(change, transferMarginS)
                 KjSpareChip(spare.primary, spare.level, secondary = spare.secondary)
-            }
+            } else if (change != null) UnknownWayChip(change)
             if (warnings.none { it.text == PLATFORM_CHANGED }) Notice(tr("Walking directions unavailable"))
             for (alert in warnings) {
                 Notice(instructionText(alert.text), severe = alert.severity == AlertSeverity.ALERT_SEVERITY_SEVERE)
@@ -570,7 +597,11 @@ internal fun WalkBlock(
     }
 
     val spareUi = if (change != null && !change.missingPath) rememberTransferSpare(change, transferMarginS) else null
-    val (featuresText, stepFreeTag) = walkMetaSummary(walk, stepFree, warnings.any { it.stationWarning })
+    // (one of several walks of a change: where it ends is not known)
+    val level =
+        if (transfer && change == null) null
+        else levelWords((change?.before ?: previous)?.to?.quay, (change?.after ?: next)?.from?.quay)
+    val (featuresText, stepFreeTag) = walkMetaSummary(walk, stepFree, warnings.any { it.stationWarning }, level)
     val metaLine =
         listOfNotNull(
                 featuresText.takeIf { it.isNotBlank() },
@@ -935,9 +966,7 @@ internal fun TransferBlock(change: Transfer, actions: JourneyActions, wait: Stop
         } else if (subMeta.isNotBlank()) {
             Text(subMeta, color = kj.ink2, fontSize = 14.sp, lineHeight = 18.sp)
         }
-        if (change.gap < 0 && change.missingPath) {
-            KjSpareChip(tr("Missed"), SpareLevel.MISSED)
-        }
+        if (change.missingPath) UnknownWayChip(change)
         if (spareUi != null && !spareUi.easy) {
             KjSpareChip(spareUi.primary, spareUi.level, secondary = spareUi.secondary)
         }

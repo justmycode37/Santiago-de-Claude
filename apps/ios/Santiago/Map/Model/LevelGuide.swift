@@ -31,7 +31,7 @@ nonisolated struct LevelWay: Sendable, Equatable {
         var last = levels.lazy.compactMap { $0 }.first ?? 0, m = 0.0, open: Change?, all: [Change] = []
         start = last
         for i in line.indices.dropFirst() {
-            let d = OutsideModel.distanceM(line[i - 1], line[i]),
+            let d = GuidanceMath.distance(line[i - 1], line[i]),
                 l = (levels.indices.contains(i) ? levels[i] : nil) ?? last
             if l != last {
                 if var c = open, (c.end > c.start) == (l > last) { (c.to, c.end) = (m + d, l); open = c } else {

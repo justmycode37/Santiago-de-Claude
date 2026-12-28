@@ -134,10 +134,7 @@ export function updateWhenChip() {
   byId('whenText').textContent = whenWords(journey.query);
   byId('whenChip').hidden = byId('journeyPrefs').hidden = !journey.dest;
   byId('viaChip').hidden =
-    !journey.dest ||
-    viasOf(journey.via).length >= MAX_VIAS ||
-    (has('via-open') && !pointOf('via')) ||
-    !KANTE.has('via');
+    !journey.dest || viasOf(journey.via).length >= MAX_VIAS || (has('via-open') && !pointOf('via'));
 }
 const setTMode = (m: TimeMode) => (
   (tMode = m),
@@ -311,7 +308,6 @@ export function setStart(r: JourneyDest | null, fly?: boolean): boolean {
     true
   );
 }
-export const viaPlaces = () => KANTE.has('via_place');
 export const closeEmptyVia = () => void (!pointOf('via') && ((viaMore = false), showVias()));
 /** A field of the new look's search page: `at` changes that via, without it one more is added. */
 export function openField(f: SearchField, at = -1) {
@@ -459,7 +455,6 @@ export function dropVia(plan = true, n = 1) {
 export function choose(r: SearchResult, field = searchState.field) {
   haltSearch(true);
   if (field === 'via') {
-    if (!viaPlaces() && !r.kanteId?.startsWith('st:')) return;
     putVia({ title: r.title, subtitle: r.subtitle, lngLat: r.lngLat, kanteId: r.kanteId, origin: r.origin, stayS: 0 });
     return closeSearch();
   }
@@ -647,12 +642,6 @@ export function start() {
     else if (first) select(0);
   });
   on(viaStay, 'change', () => journey.via && setVia({ ...journey.via, stayS: +viaStay.value }));
-  ((fn) => (fn(), KANTE.onMeta(() => (updateWhenChip(), fn()))))(() =>
-    ((any) => (
-      ([inputs.via.placeholder, toks.via.disabled] = [any ? 'Via stop' : 'Via station', !any]),
-      attr(inputs.via, 'aria-label', any ? 'Via: search places' : 'Via: search stations')
-    ))(viaPlaces()),
-  );
   const dismissUi = () => (blurSearch(), setMenu(false));
   for (const [ev, fn] of [
     ['movestart', (e: { originalEvent?: unknown }) => (userMove = !!e.originalEvent) && dismissUi()],

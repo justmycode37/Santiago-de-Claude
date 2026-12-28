@@ -125,6 +125,12 @@ live_info {
 | `updated_at` / `age_s` | when the source last updated this trip, and how long ago |
 | `inaccurate` / `congestion` | the operator flags the forecast as unreliable / the vehicle is in a traffic jam |
 
+## `Refresh` (`journeys`, `t`)
+
+Every trip of the journeys asked for once, as `GetTrip` answers it, and what each journey says by them (`JourneySaid`). At most 100 legs at once. For a
+trip that is unknown, what the app knows of it last stands; the engine on a device answers "not found" instead, so that the server is asked. All by one state of the live
+data. See [docs/journeys.md](../../docs/journeys.md), "A trip that is open".
+
 ## `GetTrip` (`id`, `date`, `t`)
 
 A trip's calls and its way, plus:
@@ -369,11 +375,10 @@ is `then` RE4 1253 from Klosters Platz platform 3; RE13 1055 → Zernez is `then
 
 `station` may also be a UIC number. Extra journeys leaving in the same window are included.
 
-With `station` and `top_up: n` (meta feature `departures-top-up`), each of its quays with fewer than `n`
+With `station` and `top_up: n`, each of its quays with fewer than `n`
 departures on the board (not counting cancelled ones) also gets its own next ones in `top_ups`: what `Departures`
 with that `quay`, `limit: n` and the same `time` answers, less those already on the board. The app's board of one
-platform takes them from there rather than asking each quay by itself (`apps/web/src/engine-departures.ts`, `addOwn`); an
-engine without the feature ignores the field, and the app asks the quays as before.
+platform takes them from there rather than asking each quay by itself (`apps/web/src/engine-departures.ts`, `addOwn`).
 
 ## `Due` — what is about to stop here (for the camera)
 

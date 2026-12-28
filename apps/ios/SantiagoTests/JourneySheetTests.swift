@@ -481,7 +481,10 @@ final class JourneySheetTests: XCTestCase {
         )
         XCTAssertTrue(timeline { $0.legs[3].ride.from.dep = Fx.at(43); $0.legs[3].ride.from.live = true }
             .isBroken(now: 0))
-        XCTAssertNotNil(timeline().row(ctx(0) { $0.lessOutside = true }).outside)
+        let open = timeline { $0.outside.secs = 420 }
+        XCTAssertNil(open.row(ctx(0)).outside)
+        XCTAssertNotNil(open.row(ctx(0) { $0.lessOutside = true }).outside)
+        XCTAssertNil(timeline().row(ctx(0) { $0.lessOutside = true }).outside, "nobody worked it out")
     }
 
     func testAChainKeepsLongWalksAndCutsTheRest() {

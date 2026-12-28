@@ -244,7 +244,7 @@ nonisolated struct JourneyTimeline: Sendable {
                 )
                 st.t0 = there
                 st.t1 = w.minutes > 0 ? there.map { $0 + Double(w.minutes * 60) } : ride.from.planned(arrival: false)
-                let differs = OutsideModel.distanceM(off.coordinate, on.coordinate) > 15 || off.level != on.level
+                let differs = GuidanceMath.distance(off.coordinate, on.coordinate) > 15 || off.level != on.level
                 st.lines = !w.lines.isEmpty ? w.lines : differs ? [[off.coordinate, on.coordinate]] : []
                 Self.setWalk(&st)
                 steps.append(st)
@@ -283,7 +283,7 @@ nonisolated struct JourneyTimeline: Sendable {
             guard steps.indices.contains(i), let walk = steps[i].via,
                   let p = walk == .to ? steps[i].walks.last?.to : steps[i].walks.first?.from,
                   p.hasPos else { return false }
-            let far = vias.map { OutsideModel.distanceM(p.pos.coordinate, $0.place.coordinate) }
+            let far = vias.map { GuidanceMath.distance(p.pos.coordinate, $0.place.coordinate) }
             return far.allSatisfy { far[j] <= $0 }
         }
         func stopOf(_ v: JourneyVia) -> (i: Int, stop: Int?)? {
@@ -448,7 +448,7 @@ nonisolated struct JourneyTimeline: Sendable {
     func gotAt(_ st: JourneyStep) -> Double? {
         guard let g = st.got else { return nil }
         if st.kind == .ride { return g.at }
-        return st.footEnd.map { OutsideModel.distanceM(g.coordinate, $0) < 1 } == true ? g.at : nil
+        return st.footEnd.map { GuidanceMath.distance(g.coordinate, $0) < 1 } == true ? g.at : nil
     }
 
     // MARK: Changes
@@ -724,7 +724,7 @@ nonisolated struct JourneyTimeline: Sendable {
             steps[i].minutes = Int((Double(Journey.shownSeconds(leg)) / 60).rounded())
         } else {
             (steps[i].parts, steps[i].routed, steps[i].estimated) = (nil, false, true)
-            let metres = OutsideModel.distanceM(a, b) * Self.straightFactor, s = metres / max(0.1, speed)
+            let metres = GuidanceMath.distance(a, b) * Self.straightFactor, s = metres / max(0.1, speed)
             (steps[i].walkS, steps[i].minutes) = (s, Int(((metres >= 10 ? max(30, s) : s) / 60).rounded()))
         }
         // (you still have to be there when you had to: a longer walk starts earlier)

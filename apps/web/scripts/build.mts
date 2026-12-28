@@ -113,6 +113,8 @@ const readText = (rel: string) => fs.readFileSync(at(rel), 'utf8'),
   readBin = (rel: string) => fs.readFileSync(at(rel));
 const asText = (c: string | Uint8Array) => (typeof c === 'string' ? c : Buffer.from(c).toString('utf8'));
 const ensureDir = (p: string) => fs.mkdirSync(p, { recursive: true });
+/** The server's address, as src/engine.ts has it. */
+const ENGINE = (JSON.parse(readText('shared/server.json')) as { engine: string }).engine;
 const pkgVer = (p: string) => (JSON.parse(readText(`node_modules/${p}/package.json`)) as { version: string }).version;
 const MAPLIBRE_VERSION = pkgVer('maplibre-gl'),
   THREE_VERSION = pkgVer('three');
@@ -172,7 +174,6 @@ const NAMED_DATA: [string, string, string[], ((release: boolean) => Buffer)?, st
     (release) => ((css) => Buffer.from(release ? minifyCss(css) : css))(from.map(readText).join('\n')),
   ]),
   ['platforms.bin', '__PLATFORMS__', ['data/stops/platforms.js', 'src/platform-pack.ts'], platformsBin],
-  ['shelter.js', '__SHELTER__', ['data/stops/shelter.js']],
   ['draco-decoder.js', '__DRACO_JS__', ['node_modules/draco3d/draco_decoder_nodejs.js']],
   ['draco-decoder.wasm', '__DRACO_WASM__', ['node_modules/draco3d/draco_decoder.wasm']],
   ...(hasProgram ? [['kante.wasm', '__KANTE_WASM__', [`${PROGRAM}_bg.wasm`]] as [string, string, string[]]] : []),
@@ -650,6 +651,7 @@ function buildPage(
     .split(`${three}examples/jsm/`)
     .join(`${up || './'}${dirs.three}/addons/`);
   if (page === 'index.html') {
+    html = html.replace('__ENGINE__', ENGINE);
     const restCss = JSON.parse(define.__APP_REST__) as string;
     html = html.replace(
       '<link rel="stylesheet" href="travel.css" />',

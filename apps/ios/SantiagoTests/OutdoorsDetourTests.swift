@@ -14,9 +14,9 @@ final class OutdoorsDetourTests: XCTestCase {
         var now = Date(kante: Fx.noon)
         var engine: JourneyEngine {
             JourneyEngine(
-                known: { .with { $0.features = ["via", "via_place"] } },
-                ready: { .with { $0.features = ["via", "via_place"] } },
-                plan: { r in self.lock.withLock { self._asked.append(r) }; return try self.plan(r) },
+                known: { .init() },
+                ready: { .init() },
+                plan: { r in self.lock.withLock { self._asked.append(r) }; return Fx.chosen(try self.plan(r), for: r) },
                 walk: { _ in throw KanteError(reason: .down) },
                 trip: { _ in throw KanteError(reason: .down) },
                 saveShare: { _ in throw KanteError(reason: .down) },
@@ -38,7 +38,6 @@ final class OutdoorsDetourTests: XCTestCase {
         engine.plan = { _ in .with { $0.journeys = [Fx.direct("a", dep: 30), Fx.direct("b", dep: 60)] } }
         store = JourneyStore(
             app: app,
-            shelter: .empty,
             engine: engine.engine,
             stations: StationWalks(load: { _ in throw KanteError(reason: .off) }),
             defaults: defaults,
