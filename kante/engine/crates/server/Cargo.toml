@@ -8,6 +8,8 @@ name = "kante"
 path = "src/main.rs"
 
 [dependencies]
+kante-answer.workspace = true
+kante-client.workspace = true
 kante-core.workspace = true
 kante-gtfs.workspace = true
 kante-raptor.workspace = true
@@ -44,9 +46,6 @@ protox = "0.10"
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"
-# grpc.rs's tests read the schema's descriptors (every float a request can carry)
-protox = "0.10"
-prost-types = "0.14"
 
 [target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies]
 libc = "0.2"

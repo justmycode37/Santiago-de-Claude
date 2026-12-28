@@ -11,7 +11,7 @@ minutes later, on average).
 
 ## What counts as outside
 
-The engine reckons it (`kante/engine/crates/server/src/outside.rs`) and says it with each journey (`Journey.outside`), when it is asked to
+The engine reckons it (`kante/engine/crates/answer/src/outside.rs`) and says it with each journey (`Journey.outside`), when it is asked to
 choose ([journeys.md](journeys.md)); `src/outside.ts` does the same for an engine that does not yet:
 
 - **Walking**: each stretch of the engine's walk is open, under a roof (an arcade, a passage through a building),
@@ -27,7 +27,7 @@ cold does: open 1, roof ½, underground ¼, indoors and in a vehicle 0.
 
 ## The journey shown first
 
-`least_outside()` in `kante/engine/crates/server/src/choose.rs`: of the journeys arriving at most 10 minutes after the quickest (with *Arrive by*: leaving at most
+`least_outside()` in `kante/engine/crates/answer/src/choose.rs`: of the journeys arriving at most 10 minutes after the quickest (with *Arrive by*: leaving at most
 10 minutes before the latest), the least `arrival + 2 × weighted time outside`, where leaving before the quickest costs
 the minutes it is earlier, and each change adds what missing it is expected to cost: its chance of being missed by the
 time it leaves (49 % under 30 s … 3 % at 8 minutes or more, as measured) times a wait for the next vehicle (the trip's
@@ -52,7 +52,7 @@ when that one also keeps you outside no longer.
 ## Shelter data: `shelter.json`
 
 What is over each Swiss boarding point, from OpenStreetMap (137 kB: the boarding points are packed by stop into one text, see
-`tools/build_platforms.py --shelter`). The one copy is `kante/engine/crates/server/src/shelter.json`, built into the engine;
+`tools/build_platforms.py --shelter`). The one copy is `kante/engine/crates/answer/src/shelter.json`, built into the engine;
 `npm run shared` writes the iPhone app's and `shelter.js` from it.
 
 `shelter.js` is for an engine that does not choose yet: the page loads it the first time the switch is on (49 kB gzipped; `shelterOf()`

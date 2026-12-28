@@ -2759,6 +2759,7 @@
 "Later journeys could not be loaded.": "Les trajets plus tard n’ont pas pu être chargés.",
 "Offline · check times at the stop": "Hors ligne · vérifiez les horaires à l’arrêt",
 "Live times unavailable": "Horaires en temps réel indisponibles",
+"No connection to the server: times by the timetable, without delays": "Pas de connexion au serveur : heures de l’horaire, sans les retards",
 "The bike area could not be loaded. Check your connection.": "Le domaine VTT n’a pas pu être chargé. Vérifiez votre connexion.",
 "Could not reach swisstopo. Check the connection and try again.": "swisstopo est injoignable. Vérifiez la connexion et réessayez.",
 "The map for the demo could not be loaded.": "La carte de la démo n’a pas pu être chargée.",

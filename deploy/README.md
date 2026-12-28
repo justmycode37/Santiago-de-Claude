@@ -62,6 +62,8 @@ KANTE_BRANCH=my-branch ~/kante-host/repo/deploy/deploy.sh --force   # a branch, 
   website takes that one from `config.js` (`config.example.js`), an app from `defaultURL` (`KanteClient.swift`) or
   `PRODUCTION_ENGINE` (`KanteClient.kt`).
 - **Live data** needs a key of your own (above); without one there is the timetable only.
+- **The engine in the browser:** with `KANTE_CLIENT=1` in `~/kante-host/config.env` each release also gets the files with which a browser
+  answers by itself (0.8 GB; [`kante/client/README.md`](../kante/client/README.md)).
 - **WSL** stops when nothing on Windows uses it: `wsl -d Ubuntu --exec sleep infinity` keeps it running.
 
 ## What a deploy does

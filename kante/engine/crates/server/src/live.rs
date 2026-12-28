@@ -1,7 +1,7 @@
 //! Real-time feed polling (SIRI-ET + GTFS-RT), learned hop/dwell profiles, occupancy forecast,
 //! vehicle motion physics, and camera-based vehicle identification.
 
-use crate::liveapi::STALE_S;
+use kante_answer::liveapi::STALE_S;
 use crate::moment::now_unix;
 use crate::state::App;
 use crate::{pb, wire};
@@ -228,38 +228,23 @@ pub fn start(app: Arc<App>) {
     app.live.write().meta = meta_of(&app.feeds.lock(), None, None, None);
 }
 
+/// A number for what is read now that nothing read before has.
+fn version() -> u64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64) }
+
 // ------------------------------------------------------------------ learned hop & dwell profiles
 
 pub mod profiles {
     use super::{mtime, spawn_every};
     use crate::state::App;
-    use kante_core::{time, StationIdx};
-    use parking_lot::RwLock;
+    use kante_answer::profiles::{Profiles, Table, ALL_DAY, MISSING};
+    use super::version;
+    use kante_core::StationIdx;
     use rustc_hash::FxHashMap;
     use std::io::{BufRead, BufReader};
     use std::path::Path;
     use std::sync::Arc;
-    use std::time::SystemTime;
 
     const MIN_SAMPLES: u32 = 5;
-    const ALL_DAY: usize = 24;
-    const MISSING: u16 = u16::MAX;
-    type Table = FxHashMap<(StationIdx, StationIdx), [u16; ALL_DAY + 1]>;
-    pub type Shared = RwLock<Profiles>;
-
-    fn lookup(table: &Table, a: StationIdx, b: StationIdx, date: time::Date, aimed: Option<i64>) -> Option<i64> {
-        let rows = table.get(&(a, b))?;
-        let hourly = aimed.filter(|_| time::weekday(date) < 5).and_then(time::local_hour).map(|h| rows[h as usize]);
-        let secs = hourly.filter(|&s| s != MISSING).unwrap_or(rows[ALL_DAY]);
-        (secs != MISSING).then_some(i64::from(secs))
-    }
-
-    #[derive(Default)]
-    pub struct Profiles { hop: Table, dwell: Table, stamp: Option<(SystemTime, SystemTime)> }
-    impl Profiles {
-        pub fn hop(&self, a: StationIdx, b: StationIdx, date: time::Date, aimed: Option<i64>) -> Option<i64> { lookup(&self.hop, a, b, date, aimed) }
-        pub fn dwell(&self, a: StationIdx, b: StationIdx, date: time::Date, aimed: Option<i64>) -> Option<i64> { lookup(&self.dwell, a, b, date, aimed) }
-    }
 
     fn read(path: &Path, uic: &FxHashMap<u32, StationIdx>) -> std::io::Result<Table> {
         read_rows(BufReader::new(flate2::read::MultiGzDecoder::new(std::fs::File::open(path)?)), uic)
@@ -304,19 +289,18 @@ pub mod profiles {
 
     pub fn start(app: Arc<App>) {
         let dir = app.data_dir.join("profiles");
-        let (hp, dp, mut uic) = (dir.join("hop.csv.gz"), dir.join("dwell.csv.gz"), None);
+        let (hp, dp, mut uic, mut read_at) = (dir.join("hop.csv.gz"), dir.join("dwell.csv.gz"), None, None);
         spawn_every("profiles", 600, false, move || {
             if let (Some(h), Some(d)) = (mtime(&hp), mtime(&dp)) {
-                if app.profiles.read().stamp != Some((h, d)) {
+                if read_at.replace((h, d)) != Some((h, d)) {
                     let uic = uic.get_or_insert_with(|| uic_map(&app));
                     match (read(&hp, uic), read(&dp, uic)) {
                         (Ok(hop), Ok(dwell)) => {
                             eprintln!("profiles: {} hops, {} dwells", hop.len(), dwell.len());
-                            *app.profiles.write() = Profiles { hop, dwell, stamp: Some((h, d)) };
+                            *app.profiles.write() = Profiles { hop, dwell, version: version() };
                         }
                         (Err(e), _) | (_, Err(e)) => {
                             eprintln!("profiles: cannot read {}: {e}", dir.display());
-                            app.profiles.write().stamp = Some((h, d));
                         }
                     }
                 }
@@ -327,6 +311,8 @@ pub mod profiles {
     #[cfg(test)]
     mod tests {
         use super::*;
+        use kante_answer::profiles::lookup;
+        use kante_core::time;
 
         #[test]
         fn hourly_profile_uses_service_day_and_local_hour_then_pair() {
@@ -352,53 +338,12 @@ pub mod profiles {
 pub mod occupancy {
     use super::{mtime, spawn_every};
     use crate::state::App;
-    use kante_core::{time::{self, Date, Secs, DAY}, TripIdx};
-    use parking_lot::RwLock;
-    use rustc_hash::FxHashMap;
+    use kante_answer::occupancy::{Call, Forecast, Level};
+    use kante_core::time::{self, Date, DAY};
     use serde::Deserialize;
     use std::io::Read;
     use std::path::Path;
     use std::sync::Arc;
-
-    pub type Level = u8;
-    pub type Shared = RwLock<Arc<Forecast>>;
-    const SLACK_S: Secs = 20 * 60;
-
-    #[derive(Clone, Copy)]
-    struct Call { uic: u32, secs: Secs, first: Level, second: Level }
-
-    #[derive(Default)]
-    pub struct Forecast { trains: FxHashMap<(u32, Date, u32), (u32, u32)>, calls: Vec<Call>, pub days: Option<(Date, Date)> }
-
-    impl Forecast {
-        pub fn loaded(&self) -> bool { !self.trains.is_empty() }
-        pub fn at(&self, operator: u32, date: Date, number: u32, uic: u32, secs: Secs) -> Option<(Level, Level)> {
-            let mut best: Option<(Secs, Call)> = None;
-            for shift in [0, 1, -1] {
-                let Some(&(off, len)) = self.trains.get(&(operator, date + shift, number)) else { continue };
-                let want = secs - shift * DAY;
-                for c in &self.calls[off as usize..(off + len) as usize] {
-                    let d = (c.secs - want).abs();
-                    if c.uic == uic && d <= SLACK_S && best.is_none_or(|(b, _)| d < b) {
-                        best = Some((d, *c));
-                    }
-                }
-            }
-            best.map(|(_, c)| (c.first, c.second)).filter(|&(a, b)| a != 0 || b != 0)
-        }
-    }
-
-    impl App {
-        pub fn occupancy_at(&self, trip: TripIdx, date: Date, pos: usize) -> Option<(Level, Level)> {
-            let (f, stops) = (self.occupancy.read().clone(), self.trip_stops(trip));
-            if !f.loaded() || pos + 1 >= stops.len() { return None; }
-            let tt = &self.tt;
-            let number = tt.str(tt.trips[trip as usize].short_name).parse::<u32>().ok()?;
-            let operator = tt.agencies.get(tt.trip_line(trip).agency as usize)?.gtfs_id.parse::<u32>().ok()?;
-            let uic = tt.stations[self.stop_station(stops[pos]) as usize].didok;
-            (uic != 0).then(|| f.at(operator, date, number, uic, tt.dep(trip, pos))).flatten()
-        }
-    }
 
     #[derive(Deserialize)] #[serde(rename_all = "camelCase")]
     struct File { operator_ref: String, op_date: String, #[serde(default)] trains: Vec<Train> }
@@ -471,7 +416,7 @@ pub mod occupancy {
                 let (a, b) = f.days.unwrap_or_default();
                 eprintln!("occupancy: {} trains, {} sections, {} to {} ({:.1} s)",
                     f.trains.len(), f.calls.len(), time::fmt_date(a), time::fmt_date(b), t0.elapsed().as_secs_f32());
-                *app.occupancy.write() = Arc::new(f);
+                *app.occupancy.write() = Arc::new(Forecast { version: super::version(), ..f });
             }
             Err(e) => eprintln!("occupancy: cannot read {}: {e}; keeping the forecast there is", path.display()),
         }
@@ -527,381 +472,9 @@ pub mod occupancy {
 
 // ------------------------------------------------------------------ vehicle motion physics
 
-pub mod motion {
-    use kante_core::Mode;
-
-    #[derive(Clone, Copy, Debug, PartialEq)]
-    pub struct Motion { pub accel: f32, pub brake: f32, pub cruise: f32, pub vmax: f32, pub dwell: i64 }
-
-    pub const BORROW_S: i64 = 60;
-
-    pub fn of(mode: Option<Mode>, category: &str) -> Option<Motion> {
-        let long = matches!(category, "IC" | "ICE" | "ICN" | "IR" | "IRE" | "EC" | "EN" | "NJ" | "TGV" | "RJ" | "RJX" | "PE" | "EXT");
-        let m = |accel, brake, cruise, vmax, dwell| Motion { accel, brake, cruise, vmax, dwell };
-        Some(match mode? {
-            Mode::Tram => m(1.2, 1.2, 9.0, 19.5, 15), Mode::Bus | Mode::OnDemand => m(1.0, 1.1, 9.0, 22.0, 12),
-            Mode::Rail if long => m(0.5, 0.6, 30.0, 55.0, 45), Mode::Rail => m(0.9, 0.8, 18.0, 44.0, 25),
-            Mode::Metro => m(1.1, 1.1, 12.0, 22.0, 20), Mode::RackRail => m(0.5, 0.5, 7.0, 20.0, 25),
-            Mode::Funicular | Mode::Cableway => m(0.5, 0.5, 5.0, 12.0, 20), Mode::Boat => m(0.2, 0.3, 7.0, 15.0, 45),
-            Mode::Lift | Mode::Other => return None,
-        })
-    }
-
-    impl Motion {
-        fn c(&self) -> f32 { 0.5 / self.accel + 0.5 / self.brake }
-        pub fn cruise(&self, len: f32, t: f32) -> Option<f32> {
-            let (c, disc) = (self.c(), t * t - 4.0 * self.c() * len);
-            (len > 0.0 && t > 0.0 && disc >= -0.01).then(|| (t - disc.max(0.0).sqrt()) / (2.0 * c))
-        }
-        pub fn profile(&self, len: f32, t: f32) -> Option<[f32; 3]> {
-            if len <= 0.0 || t <= 0.0 { return None; }
-            match self.cruise(len, t) {
-                Some(v) if v > 0.0 && v <= self.vmax => Some([self.accel, self.brake, v]),
-                _ => {
-                    let v = len / (0.75 * t);
-                    Some([v / (0.25 * t), v / (0.25 * t), v])
-                }
-            }
-        }
-        fn least(&self, len: f32) -> i64 { (len / (0.75 * self.vmax)).ceil() as i64 }
-        fn unhurried(&self, len: f32) -> i64 {
-            let (v, c) = (0.5 * self.cruise, self.c());
-            (if len >= v * v * c { len / v + v * c } else { 2.0 * (len * c).sqrt() }).ceil() as i64
-        }
-    }
-
-    pub fn share_at(accel: f32, brake: f32, v: f32, len: f32, t: f32, tau: f32) -> f32 {
-        if len <= 0.0 || t <= 0.0 { return 1.0; }
-        let (t1, t3) = (v / accel, v / brake);
-        let d = if tau < t1 { 0.5 * accel * tau * tau }
-            else if tau < t - t3 { 0.5 * v * t1 + v * (tau - t1) }
-            else { len - 0.5 * brake * (t - tau).powi(2) };
-        (d / len).clamp(0.0, 1.0)
-    }
-
-    pub fn fit(
-        served: &mut [(usize, i64, i64)], m: &Motion, from: i64, until: i64,
-        mut len: impl FnMut(usize) -> Option<f32>, fixed_dep: impl Fn(usize) -> bool, fixed_arr: impl Fn(usize) -> bool,
-    ) {
-        let n = served.len();
-        if n < 2 { return; }
-        let lens: Vec<Option<f32>> = (0..n - 1).map(|k| (served[k + 1].1 >= from && served[k].2 <= until).then(|| len(k)).flatten()).collect();
-        for k in 0..n - 1 {
-            let Some(l) = lens[k] else { continue };
-            let mut deficit = m.least(l) - (served[k + 1].1 - served[k].2);
-            if deficit <= 0 { continue; }
-            let dwell = served[k].2 - served[k].1;
-            let room = if fixed_dep(k) || dwell > BORROW_S { 0 } else { dwell.max(0) };
-            let x = room.min((deficit + 1) / 2);
-            served[k].2 -= x;
-            deficit -= x;
-            if !fixed_arr(k + 1) {
-                let cap = if fixed_dep(k + 1) { (served[k + 1].2 - served[k + 1].1).max(0) } else { BORROW_S };
-                let y = deficit.min(cap);
-                served[k + 1].1 += y;
-                served[k + 1].2 = served[k + 1].2.max(served[k + 1].1);
-                deficit -= y;
-            }
-            served[k].2 -= (room - x).min(deficit.max(0));
-        }
-        let room = |s: &[(usize, i64, i64)], k: usize| lens[k].map_or(0, |l| (s[k + 1].1 - s[k].2 - m.least(l)).max(0));
-        for k in 1..n - 1 {
-            let short = m.dwell - (served[k].2 - served[k].1);
-            if (lens[k - 1].is_none() && lens[k].is_none()) || short <= 0 { continue; }
-            let (ra, rd) = (if fixed_arr(k) { 0 } else { room(served, k - 1) }, if fixed_dep(k) { 0 } else { room(served, k) });
-            let x = ra.min((short + 1) / 2);
-            let y = rd.min(short - x);
-            served[k].1 -= x + (ra - x).min(short - x - y);
-            served[k].2 += y;
-        }
-        for k in 0..n - 1 {
-            if let Some(l) = lens[k].filter(|_| !fixed_dep(k)) {
-                let spare = served[k + 1].1 - served[k].2 - m.unhurried(l);
-                if spare > 5 { served[k].2 += spare; }
-            }
-        }
-        for k in 1..n {
-            let least = lens[k - 1].map_or(0, |l| m.least(l));
-            if !fixed_arr(k) && served[k].1 < served[k - 1].2 + least { served[k].1 = served[k - 1].2 + least; }
-            if !fixed_dep(k) && served[k].2 < served[k].1 { served[k].2 = served[k].1; }
-        }
-    }
-
-    #[cfg(test)]
-    mod tests {
-        use super::*;
-
-        #[test]
-        fn profile_and_fit_preserve_physics() {
-            let m = of(Some(Mode::Tram), "T").unwrap();
-            let [a, b, v] = m.profile(500.0, 60.0).unwrap();
-            assert!((a, b) == (1.2, 1.2) && (share_at(a, b, v, 500.0, 60.0, 5.0) * 500.0 - 15.0).abs() < 0.1);
-            let [a, b, v] = m.profile(2000.0, 70.0).unwrap();
-            assert!(a > 1.2 && b > 1.2 && (v - 2000.0 / 52.5).abs() < 0.01);
-            for (len, t) in [(2000.0f32, 70.0f32), (500.0, 60.0), (150.0, 10.0), (400.0, 600.0)] {
-                let [a, b, v] = m.profile(len, t).unwrap();
-                assert!(share_at(a, b, v, len, t, 0.0) == 0.0 && (share_at(a, b, v, len, t, t) - 1.0).abs() < 1e-3);
-                assert!(share_at(a, b, v, len, t, 1.0) * len < 0.6 * a.max(1.0) + 0.01);
-                let mut last = 0.0;
-                for s in 0..=1000 {
-                    let x = share_at(a, b, v, len, t, t * s as f32 / 1000.0);
-                    assert!(x >= last - 1e-6 && (x - last) * len <= v * t / 1000.0 + 0.05);
-                    last = x;
-                }
-            }
-            assert!(m.profile(500.0, 41.0).unwrap()[2] <= m.vmax + 1e-3);
-
-            let run = |init: &[(usize, i64, i64)], len: f32, fd: Option<usize>, fa: Option<usize>| {
-                let mut s = init.to_vec();
-                fit(&mut s, &m, i64::MIN, i64::MAX, |_| Some(len), |k| fd == Some(k), |k| fa == Some(k));
-                s
-            };
-            let s = run(&[(0, 0, 0), (1, 120, 120), (2, 240, 240)], 400.0, None, None);
-            assert!(s[1].2 - s[1].1 >= m.dwell && s[1].1 < 120 && s[1].2 > 120);
-            let s = run(&[(0, 0, 0), (1, 120, 120), (2, 240, 240)], 400.0, None, Some(1));
-            assert!(s[1].1 == 120 && s[1].2 - s[1].1 >= m.dwell);
-            let s = run(&[(0, 0, 0), (1, 52, 52), (2, 104, 104)], 760.0, None, None);
-            assert!(s[1].1 >= 51 && s[1].2 <= 53 && s.windows(2).all(|w| w[0].2 <= w[1].1) && s.iter().all(|x| x.1 <= x.2));
-            let s = run(&[(0, 0, 60), (1, 60, 60), (2, 180, 180)], 300.0, None, None);
-            assert!(s[1].1 - s[0].2 >= m.least(300.0) && s.windows(2).all(|w| w[0].2 <= w[1].1) && s.iter().all(|x| x.1 <= x.2));
-            let s = run(&[(0, 0, 60), (1, 60, 60), (2, 180, 180)], 300.0, Some(0), None);
-            assert!(s[0].2 == 60 && s[1].1 - s[0].2 >= m.least(300.0));
-            let s = run(&[(0, 0, 0), (1, 0, 0), (2, 0, 0), (3, 0, 0), (4, 300, 300)], 450.0, None, None);
-            assert!(s.windows(2).all(|w| w[1].1 - w[0].2 >= m.least(450.0)) && s.iter().all(|x| x.1 <= x.2));
-            let s = run(&[(0, 0, 0), (1, 300, 300)], 300.0, None, None);
-            let t = (s[1].1 - s[0].2) as f32;
-            assert!(t < 100.0 && s[1].1 == 300 && 300.0 / t > 0.4 * m.cruise);
-            assert_eq!(run(&[(0, 0, 0), (1, 300, 300)], 300.0, Some(0), None)[0].2, 0);
-        }
-    }
-}
 
 // ------------------------------------------------------------------ camera vehicle identification
 
-pub mod identify {
-    use crate::liveapi::{self, norm, DueQuery, Run};
-    use crate::state::App;
-    use crate::{pb, wire};
-    use kante_core::{geo::{BBox, LatLon}, *};
-    use std::collections::HashMap;
-
-    pub const MATCH_MIN: f32 = 0.6;
-    pub const MATCH_MARGIN: f32 = 0.15;
-    pub const TEXT_AGAINST: f32 = 0.45;
-
-    pub struct IdentifyQuery {
-        pub pos: LatLon, pub t: i64, pub line: String, pub headsign: String,
-        pub bearing: Option<f32>, pub radius: f32, pub stops: Option<Vec<StopIdx>>,
-    }
-
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub enum LineEvidence { Exact, Confusable, Unseen, Contradicted }
-
-    fn confusion_key(s: &str) -> String {
-        norm(s).chars().map(|c| match c { 'o' => '0', 'i' | 'l' => '1', 's' => '5', 'b' => '8', 'z' => '2', 'g' => '6', c => c }).collect()
-    }
-
-    pub fn line_evidence(read: &str, name: &str, category: &str) -> LineEvidence {
-        let r = norm(read);
-        if r.is_empty() { return LineEvidence::Unseen; }
-        let forms = [norm(name), norm(&format!("{category}{name}"))];
-        if forms.iter().any(|f| !f.is_empty() && *f == r)
-            || (r.chars().all(|c| c.is_ascii_digit()) && forms.iter().any(|f| f.trim_start_matches(|c: char| c.is_alphabetic()) == r))
-        {
-            return LineEvidence::Exact;
-        }
-        let rk = confusion_key(read);
-        if forms.iter().any(|f| !f.is_empty() && confusion_key(f) == rk) { LineEvidence::Confusable } else { LineEvidence::Contradicted }
-    }
-
-    fn fold(w: &str) -> String {
-        w.to_lowercase().chars().map(|c| match c {
-            'ä' | 'à' | 'â' | 'á' => 'a', 'ö' | 'ô' | 'ó' | '0' => 'o', 'ü' | 'ù' | 'û' | 'ú' => 'u',
-            'é' | 'è' | 'ê' | 'ë' => 'e', 'ï' | 'î' | 'í' | '1' => 'i', 'ç' => 'c', '5' => 's', '8' => 'b', c => c,
-        }).collect()
-    }
-    fn words(s: &str) -> Vec<String> { s.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(fold).collect() }
-
-    fn similar(a: &str, b: &str) -> f32 {
-        let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
-        if a.is_empty() || b.is_empty() { return 0.0; }
-        let mut prev: Vec<usize> = (0..=b.len()).collect();
-        for (i, ca) in a.iter().enumerate() {
-            let mut cur = vec![i + 1; b.len() + 1];
-            for (j, cb) in b.iter().enumerate() {
-                cur[j + 1] = (prev[j] + (ca != cb) as usize).min(prev[j + 1] + 1).min(cur[j] + 1);
-            }
-            prev = cur;
-        }
-        1.0 - prev[b.len()] as f32 / a.len().max(b.len()) as f32
-    }
-
-    pub fn text_fit(read: &str, name: &str) -> f32 {
-        let (r, n) = (words(read), words(name));
-        if r.is_empty() || n.is_empty() { return 0.0; }
-        let best = |w: &String, among: &[String]| among.iter().map(|x| similar(w, x)).fold(0.0f32, f32::max);
-        let read_fit = r.iter().map(|w| best(w, &n)).sum::<f32>() / r.len() as f32;
-        let name_cover = n.iter().map(|w| best(w, &r)).filter(|&s| s >= 0.75).count() as f32 / n.len() as f32;
-        0.7 * read_fit + 0.3 * name_cover
-    }
-
-    pub fn angle_diff(a: f32, b: f32) -> f32 {
-        let d = (a - b).rem_euclid(360.0);
-        if d > 180.0 { 360.0 - d } else { d }
-    }
-
-    #[derive(Clone, Debug)]
-    pub struct Evidence { pub line: LineEvidence, pub text: Option<f32>, pub distance_m: f32, pub time_off_s: i64, pub bearing_diff: Option<f32> }
-
-    impl Evidence {
-        pub fn score(&self, radius: f32) -> Option<f32> {
-            if self.line == LineEvidence::Contradicted || self.bearing_diff.is_some_and(|d| d > 120.0) { return None; }
-            let line = match self.line { LineEvidence::Exact => 1.0, LineEvidence::Confusable => 0.75, _ => 0.35 };
-            let text = self.text.map(|t| ((t - 0.3) / 0.6).clamp(0.0, 1.0)).unwrap_or(0.35);
-            let place = (-(self.distance_m / radius.max(50.0))).exp() * (-(self.time_off_s.abs() as f32) / 120.0).exp();
-            let bearing = self.bearing_diff.map(|d| 1.0 - (d / 120.0).clamp(0.0, 1.0)).unwrap_or(0.5);
-            let s = 0.35 * line + 0.3 * text + 0.25 * place + 0.1 * bearing;
-            Some(if self.text.is_some_and(|t| t < TEXT_AGAINST) { s.min(MATCH_MIN - 0.05) } else { s })
-        }
-    }
-
-    pub fn admit_moving(d: f32, radius: f32, quay_named: bool) -> bool { !quay_named && d <= radius }
-
-    struct Cand {
-        trip_id: String, service_date: String, line: Option<pb::Line>, headsign: String, seq: u32,
-        quay_id: Option<String>, ev: Evidence, live_info: Option<pb::LiveInfo>, extra: bool, cancelled: bool,
-    }
-
-    fn text_of(read: &str, headsign: &str, vias: &[String]) -> Option<f32> {
-        (!words(read).is_empty()).then(|| std::iter::once(headsign).chain(vias.iter().map(String::as_str)).map(|n| text_fit(read, n)).fold(0.0f32, f32::max))
-    }
-
-    fn run_of(app: &App, live: Option<&dyn LiveView>, trip_id: &str, date: &str) -> Option<Run> {
-        let date = time::parse_date(date)?;
-        if trip_id.starts_with("extra:") { return live.and_then(|l| l.extra(trip_id)).map(Run::of_extra); }
-        let trip = app.router.find_trip(trip_id)?;
-        Some(Run::of_trip(app, trip, date, live.and_then(|l| l.trip(date, trip))))
-    }
-
-    pub fn identify(app: &App, q: &IdentifyQuery) -> pb::IdentifyResponse {
-        let (tt, live_arc, mut cands) = (&app.tt, app.live_view(), HashMap::<(String, String), Cand>::new());
-        let live = live_arc.as_deref();
-        let mut keep = |c: Cand| {
-            let key = (c.trip_id.clone(), c.service_date.clone());
-            if cands.get(&key).is_none_or(|o| c.ev.score(q.radius).unwrap_or(-1.0) > o.ev.score(q.radius).unwrap_or(-1.0)) {
-                cands.insert(key, c);
-            }
-        };
-        let make_ev = |line: &Option<pb::Line>, headsign: &str, vias: &[String], distance_m: f32, time_off_s: i64, travel: Option<f32>| {
-            let (lname, lcat) = line.as_ref().map_or(("", ""), |l| (l.name.as_str(), l.category.as_str()));
-            Evidence {
-                line: line_evidence(&q.line, lname, lcat), text: text_of(&q.headsign, headsign, vias),
-                distance_m, time_off_s, bearing_diff: q.bearing.zip(travel).map(|(a, b)| angle_diff(a, b)),
-            }
-        };
-        let stops = q.stops.clone().unwrap_or_else(|| {
-            let mut v = Vec::new();
-            app.stop_grid.around(q.pos, q.radius, |s| if tt.stops[s as usize].pos.dist_m(&q.pos) <= q.radius { v.push(s); });
-            v
-        });
-        if !stops.is_empty() {
-            for d in liveapi::due_in(app, live, &DueQuery { stops, t: q.t, before: 180, after: 300, limit: 200, to: None }).due {
-                let dist = app.stop_ids.get(&d.quay_id).map(|&s| tt.stops[s as usize].pos.dist_m(&q.pos)).unwrap_or(q.radius);
-                let (at, gone) = (d.arr.or(d.dep).map(i64::from).unwrap_or(q.t), d.dep.or(d.arr).map(i64::from).unwrap_or(q.t));
-                let time_off = if q.t < at { at - q.t } else if q.t > gone { q.t - gone } else { 0 };
-                let travel = match d.state() { pb::DueState::Approaching => d.approach_bearing.or(d.depart_bearing), _ => d.depart_bearing.or(d.approach_bearing) };
-                let ev = make_ev(&d.line, &d.headsign, &d.vias, dist, time_off, travel);
-                keep(Cand {
-                    trip_id: d.trip_id, service_date: d.service_date, line: d.line, headsign: d.headsign,
-                    seq: d.seq, quay_id: Some(d.quay_id), ev, live_info: d.live_info, extra: d.extra, cancelled: d.cancelled,
-                });
-            }
-        }
-        let moving = if q.stops.is_some() { Vec::new() } else { liveapi::vehicles_in(app, live, &BBox::around(q.pos, q.radius), q.t).vehicles };
-        for x in moving {
-            let (Some(from), Some(to)) = (x.from, x.to) else { continue };
-            let (a, b) = (from.lat_lon(), to.lat_lon());
-            let d = x.point.map_or_else(|| a.lerp(&b, x.frac), pb::Coord::lat_lon).dist_m(&q.pos);
-            if !admit_moving(d, q.radius, q.stops.is_some()) {
-                continue;
-            }
-            let travel = x.heading.or_else(|| (a.dist_m(&b) > 5.0).then(|| a.bearing_deg(&b)));
-            let vias = run_of(app, live, &x.trip_id, &x.service_date).filter(|r| !r.calls.is_empty()).map(|r| {
-                let next = x.next_seq as usize;
-                let mut out = vec![app.stop_name(r.calls[next.min(r.calls.len() - 1)].stop).to_string()];
-                out.extend(r.calls[(next + 1).min(r.calls.len())..].iter().filter(|c| !c.skipped).take(4).map(|c| app.stop_name(c.stop).to_string()));
-                out.dedup();
-                out
-            }).unwrap_or_default();
-            let ev = make_ev(&x.line, &x.headsign, &vias, d, 0, travel);
-            keep(Cand {
-                trip_id: x.trip_id, service_date: x.service_date, line: x.line, headsign: x.headsign,
-                seq: x.next_seq, quay_id: None, ev, live_info: x.live_info, extra: x.extra, cancelled: false,
-            });
-        }
-        let mut ranked: Vec<(f32, Cand)> = cands.into_values().filter(|c| !c.cancelled).filter_map(|c| c.ev.score(q.radius).map(|s| (s, c))).collect();
-        ranked.sort_by(|a, b| b.0.total_cmp(&a.0));
-        let (best, second) = (ranked.first().map_or(0.0, |r| r.0), ranked.get(1).map_or(0.0, |r| r.0));
-        let result = if ranked.is_empty() || best < 0.4 { pb::IdentifyResult::None }
-            else if best >= MATCH_MIN && best - second >= MATCH_MARGIN { pb::IdentifyResult::Match }
-            else { pb::IdentifyResult::Ambiguous };
-        let candidates = ranked.into_iter().take(5).map(|(score, c)| {
-            let downstream = run_of(app, live, &c.trip_id, &c.service_date).map(|r| {
-                r.calls.iter().enumerate().skip(c.seq as usize).filter(|(_, x)| !x.skipped).map(|(i, x)| pb::DownstreamStop {
-                    seq: i as u32, station: app.stop_name(x.stop).to_string(),
-                    quay_id: tt.stops[x.stop as usize].gtfs_id.clone(), arr: x.arr.map(wire::ts),
-                }).collect()
-            }).unwrap_or_default();
-            let line_ev = match c.ev.line {
-                LineEvidence::Exact => pb::LineEvidence::Exact, LineEvidence::Confusable => pb::LineEvidence::Confusable,
-                LineEvidence::Unseen => pb::LineEvidence::Unseen, LineEvidence::Contradicted => pb::LineEvidence::Unspecified,
-            };
-            pb::IdentifyCandidate {
-                trip_id: c.trip_id, service_date: c.service_date, score: (score * 1000.0).round() / 1000.0,
-                line: c.line, headsign: c.headsign, seq: c.seq, quay_id: c.quay_id, downstream,
-                evidence: Some(pb::IdentifyEvidence {
-                    line: line_ev as i32, text: c.ev.text.map(|t| (t * 100.0).round() / 100.0),
-                    distance_m: c.ev.distance_m.round() as u32, time_off_s: wire::secs(c.ev.time_off_s),
-                    bearing_diff: c.ev.bearing_diff.map(f32::round),
-                }),
-                live_info: c.live_info, extra: c.extra,
-            }
-        }).collect();
-        pb::IdentifyResponse {
-            t: wire::ts(q.t), result: result as i32,
-            confidence: (result == pb::IdentifyResult::Match).then(|| (best * 1000.0).round() / 1000.0), candidates,
-        }
-    }
-
-    #[cfg(test)]
-    mod tests {
-        use super::*;
-
-        #[test]
-        fn identify_evidence_and_scoring() {
-            for (read, name, cat, exp) in [
-                ("10", "10", "T", LineEvidence::Exact), ("S1", "S1", "S", LineEvidence::Exact),
-                ("S 1", "S1", "S", LineEvidence::Exact), ("1", "S1", "S", LineEvidence::Exact),
-                ("IC 8", "IC8", "IC", LineEvidence::Exact), ("1O", "10", "T", LineEvidence::Confusable),
-                ("", "10", "T", LineEvidence::Unseen), ("12", "10", "T", LineEvidence::Contradicted),
-                ("10", "S10", "S", LineEvidence::Exact), ("1", "10", "T", LineEvidence::Contradicted),
-            ] {
-                assert_eq!(line_evidence(read, name, cat), exp, "{read}/{name}");
-            }
-            assert!(text_fit("Ostermundigen Rüti", "Ostermundigen, Rüti") > 0.95 && text_fit("Ostermundigen Rut1", "Ostermundigen, Rüti") > 0.75);
-            assert!(text_fit("Bern", "Bern, Bahnhof") > 0.6 && text_fit("Bern", "Bern, Bahnhof") < text_fit("Bern Bahnhof", "Bern, Bahnhof"));
-            assert!(text_fit("Wabern", "Ostermundigen, Rüti") < 0.4);
-            assert!(admit_moving(15.0, 20.0, false) && !admit_moving(150.0, 20.0, false) && !admit_moving(5.0, 120.0, true));
-            assert_eq!((angle_diff(10.0, 350.0), angle_diff(0.0, 180.0), angle_diff(90.0, 90.0)), (20.0, 180.0, 0.0));
-            let ev = |line, text, d, b| Evidence { line, text, distance_m: d, time_off_s: 0, bearing_diff: b };
-            assert!(ev(LineEvidence::Exact, Some(0.95), 20.0, Some(10.0)).score(150.0).unwrap() >= MATCH_MIN);
-            assert_eq!(ev(LineEvidence::Exact, Some(0.2), 20.0, Some(170.0)).score(150.0), None);
-            assert!(ev(LineEvidence::Unseen, None, 20.0, None).score(150.0).unwrap() < MATCH_MIN);
-            assert_eq!(ev(LineEvidence::Contradicted, Some(1.0), 0.0, None).score(150.0), None);
-            assert!(ev(LineEvidence::Exact, Some(0.16), 5.0, None).score(150.0).unwrap() < MATCH_MIN);
-        }
-    }
-}
 
 #[cfg(test)]
 mod tests {
@@ -996,8 +569,8 @@ mod tests {
         for (age, replay, live, fresh) in [(10, false, true, true), (900, false, true, false), (2000, false, false, false), (2000, true, true, true), (-7200, false, true, true)] {
             app.feeds.lock().siri.replay = replay;
             ingest(&app, &matcher, FeedKind::SiriEt, siri_doc(&app, now - age, 300).as_bytes());
-            assert_eq!((delay(&app).is_some(), crate::liveapi::feed_age(&app).siri.is_some_and(|a| a <= STALE_S)), (live, fresh), "{age} s old, replay {replay}");
-            assert_eq!(crate::liveapi::feeds_fresh(&app), fresh);
+            assert_eq!((delay(&app).is_some(), kante_answer::liveapi::feed_age(&app).siri.is_some_and(|a| a <= STALE_S)), (live, fresh), "{age} s old, replay {replay}");
+            assert_eq!(kante_answer::liveapi::feeds_fresh(&app), fresh);
             let meta = app.live.read().meta.clone();
             assert_eq!((meta.feeds[0].updated_at, meta.updated_at.is_some()), (Some(wire::ts(now - age)), live));
         }

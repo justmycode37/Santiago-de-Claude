@@ -5,7 +5,7 @@ use crate::timetable::{Mode, PatternIdx, StationIdx, StopIdx, Timetable, TripIdx
 
 const DELAY_OVERFLOW: i16 = i16::MIN;
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 struct TripLiveExtra {
     skipped_hi: Box<[u64]>,
     quay: Box<[(u16, StopIdx)]>,
@@ -14,7 +14,7 @@ struct TripLiveExtra {
 
 /// Compact per-trip live state (56 B): interleaved `i16` `[arr, dep]` delays, 64-stop skipped
 /// bitmask, and rare boxed overflow/quay side-table.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct TripLive {
     delays: Box<[i16]>,
     skipped_lo: u64,
@@ -223,7 +223,7 @@ impl TripLive {
     pub fn has_quay_changes(&self) -> bool { !self.quay_changes().is_empty() }
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct ExtraTrip {
     pub id: String,
     pub date: Date,
@@ -239,7 +239,7 @@ pub struct ExtraTrip {
     pub congestion: bool,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct ExtraCall {
     pub station: StationIdx,
     pub stop: StopIdx,

@@ -505,7 +505,7 @@ checked in, never edited by hand, and `npm run check` fails when one is not what
 | Data | The one copy |
 |---|---|
 | line colours | `src/line-color-data.ts` |
-| what is over each boarding point | `kante/engine/crates/server/src/shelter.json` (built into the engine; `shelter.js` is a copy) |
+| what is over each boarding point | `kante/engine/crates/answer/src/shelter.json` (built into the engine; `shelter.js` is a copy) |
 | stops and platforms | `platforms.js` |
 | events | `bern-events.js`, `community-programmes.js`, `swiss-workshops.js`, the list in `src/extensions/events/index.ts` |
 | which stations have a 3D model or a layout | `stations3d/` |

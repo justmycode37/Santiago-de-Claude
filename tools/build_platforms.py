@@ -123,7 +123,7 @@ def osm_poles(st, uic, osm_grid, taken):
     return poles if len(poles) <= 6 else []
 def build_shelter(argv):
     ORDER, CODE, PFX = ['open', 'roof', 'underground', 'indoor'], {'open': 'o', 'roof': 'r', 'underground': 'u', 'indoor': 'i'}, 'ch:1:sloid:'
-    src, out = argv[0] if argv else 'shelter.csv', os.path.join(ROOT, 'kante/engine/crates/server/src/shelter.json')
+    src, out = argv[0] if argv else 'shelter.csv', os.path.join(ROOT, 'kante/engine/crates/answer/src/shelter.json')
     by, refuge = collections.defaultdict(collections.Counter), {}
     for r in csv.DictReader(open(src, encoding='utf-8')):
         if (s := r['sloid']).startswith(PFX):
