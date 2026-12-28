@@ -12,6 +12,7 @@ import {
   ll,
   lls,
   pathOf,
+  type Choice,
   type Journey as ApiJourney,
   type Leg,
   type Line,
@@ -20,9 +21,11 @@ import {
   type PlanResponse,
   type RideLeg,
   type StopCall,
+  type RefreshResponse,
   type Trip,
   type Walk,
 } from './kante-api.ts';
+import { hear, unsay } from './said.ts';
 import { SETTINGS, type TransportMode } from './settings.ts';
 import type { JourneyChangeStep, JourneyStep, JourneyWalkStep } from './app/journey-steps.ts';
 import { viasOf, type JourneyVia } from './shared-journey.ts';
@@ -30,7 +33,6 @@ import { nowMs, toNow } from './now.ts';
 import { fromSwiss, swissParts } from './swiss-time.ts';
 import { bearingDeg } from './geo.ts';
 import { shownCategory } from './line-colors.ts';
-import { besides, chooseHere, type Choose, type ChosenAnswer, type ChosenAsk, type PlainAsk } from './choose-here.ts';
 import type { ShownLine } from './engine-departures.ts';
 export type { ShownLine };
 export type { KanteRoutedWalk, KanteStraightWalk, KanteWalkParts } from './engine-walk.ts';
@@ -54,12 +56,21 @@ export interface RoutingOptions {
   modes?: Mode[];
   maxTransfers?: number;
 }
-export type PlanBody = KanteAsk<typeof PlanRequestSchema> & { options: RoutingOptions };
+/** How the engine is to choose what to show. */
+interface Choose {
+  lessOutside?: boolean;
+  asSent?: boolean;
+  wanted?: { rides: string; core?: string };
+  /** What it chose before, with the next page. */
+  shown?: Pick<Choice, 'offers' | 'best' | 'wanted'>;
+  afterSeq?: number;
+}
+type PlanAsk = Omit<KanteAsk<typeof PlanRequestSchema>, '$typeName' | 'choose'> & { choose?: Choose };
+export type PlanBody = PlanAsk & { options: RoutingOptions };
 export interface RideTripLive {
   trip?: Trip;
   at: number;
   fails: number;
-  busy?: boolean;
 }
 export interface JourneyRide {
   type: 'ride';
@@ -198,6 +209,17 @@ function applyTrip(ride: JourneyRide, n: number, trip: Trip) {
   for (const s of ride.stops)
     if (!s.skipped) for (const t of ['arr', 'dep'] as const) if (s[t] != null) s[t] = prev = Math.max(prev, s[t]!);
 }
+/** What the engine answered of the trip of leg `n`, if there is news of it (`Refresh`). */
+function take(ride: JourneyRide, n: number, answer: RefreshResponse | null | undefined, now: number): boolean {
+  const { tripId, serviceDate } = ride.legs[n],
+    trip = answer?.trips.find((t) => t.tripId === tripId && t.serviceDate === serviceDate),
+    k = ride.live[n];
+  if (!trip) return false;
+  // (without live data an arrival by the timetable says nothing of when it is over)
+  Object.assign(k, { trip, at: answer!.realtime ? now : k.at, fails: 0 });
+  applyTrip(ride, n, trip);
+  return true;
+}
 /** The leg of `ride` as `trip` makes it, another vehicle of its line that stops at the same stops from where you board to where you get off: with
  *  that one's calls, times and way. null: it is none (or the same one, or you stay seated while it goes on as another trip). */
 function legOn(ride: JourneyRide, trip: Trip): RideLeg | null {
@@ -245,6 +267,7 @@ function rideOn(ride: JourneyRide, trip: Trip, tripAt: number) {
   const leg = legOn(ride, trip);
   if (!leg) return;
   Object.assign(ride, rideOf([leg]));
+  unsay(ride);
   ride.live[0] = { trip, at: toNow(tripAt), fails: 0 };
   applyTrip(ride, 0, trip);
 }
@@ -322,7 +345,7 @@ export function journeyOf(j: ApiJourney): Journey {
     }
     arrival = Math.round(arrival / 60) * 60;
   }
-  return { ...j, parts, t0: j.dep * 1000, t1: arrival * 1000 };
+  return hear({ ...j, parts, t0: j.dep * 1000, t1: arrival * 1000 }, j.said);
 }
 const cancelled = (j: ApiJourney) => j.legs.some((l) => !!rideLeg(l)?.cancelled);
 const missed = (j: ApiJourney) => (j.alerts || []).some((a) => a.kind === AlertKind.MISSED_CONNECTION);
@@ -356,12 +379,7 @@ export function request(
     to: placeRef({ lngLat: dest.lngLat, kanteId: dest.kanteId }),
     options: routing || options(),
   };
-  if (via)
-    body.via = viasOf(via).map((v) =>
-      KANTE && (KANTE.has('via_place') || !KANTE.ok())
-        ? { place: placeRef(v), stayS: v.stayS }
-        : { station: v.kanteId || '', stayS: v.stayS },
-    );
+  if (via) body.via = viasOf(via).map((v) => ({ place: placeRef(v), stayS: v.stayS }));
   const { mode, date, time, at: atMs } = query || {};
   if (date || time) {
     const now = swissParts(nowMs()),
@@ -372,7 +390,7 @@ export function request(
   }
   return body;
 }
-export async function ask(body: KanteAsk<typeof PlanRequestSchema>): Promise<PlanResponse | null> {
+export async function ask(body: PlanAsk): Promise<PlanResponse | null> {
   if (!KANTE) throw Object.assign(new Error('engine.js not loaded'), { reason: 'off' });
   try {
     return await KANTE.plan(body);
@@ -397,15 +415,6 @@ function coreOf(j: { legs: Leg[] }) {
   while (b > a && LOCAL.has(mode(legs[b - 1]))) b--;
   return a >= b || (a === 0 && b === legs.length) ? '' : ridesOf({ legs: legs.slice(a, b) });
 }
-/** The engine's answer with its choice of what to show; an engine that makes none yet: with the one made here. */
-async function askChosen(body: ChosenAsk, listed?: Journey[]): Promise<ChosenAnswer | null> {
-  const plan = (b: PlainAsk) => ask(b as KanteAsk<typeof PlanRequestSchema>),
-    early = KANTE?.has('choose') ? null : besides({ ...body }, plan);
-  const answer = await plan(body);
-  return !answer || answer.choice
-    ? answer
-    : chooseHere(body, answer, await (early ?? besides({ ...body }, plan)), listed);
-}
 const outOf = (js: (Journey | null)[]) =>
   (
     (by) => (id: string | undefined) =>
@@ -425,18 +434,18 @@ async function plans(
     asSent: !!want?.options,
     ...(want ? { wanted: { rides: want.rides, core: want.core } } : {}),
   };
-  const res = await askChosen({ ...body, choose });
-  if (!res) return null;
+  const res = await ask({ ...body, choose }),
+    choice = res?.choice;
+  if (!choice) return null;
   const walk = res.walkOnly ? journeyOf(res.walkOnly) : null,
-    { choice } = res,
     of = outOf([...res.journeys.map(journeyOf), walk]),
-    best = of(choice!.best);
+    best = of(choice.best);
   return (
     best && {
-      list: choice!.offers.flatMap((o) => of(o.id) ?? []),
+      list: choice.offers.flatMap((o) => of(o.id) ?? []),
       walk,
       best,
-      shared: want ? of(choice!.wanted) : undefined,
+      shared: want ? of(choice.wanted) : undefined,
       via,
       earlier: !!res.earlier,
       later: !!res.later,
@@ -471,7 +480,7 @@ async function more(o: JourneyOptions | null | undefined, dir: 'earlier' | 'late
   const r = o?.request,
     page = r?.[dir];
   if (!o || !r || !page) return false;
-  const res = await askChosen({ ...r.body, page, choose: r.choose ?? {} }, o.list),
+  const res = await ask({ ...r.body, page, choose: r.choose ?? {} }),
     choice = res?.choice;
   if (choice) {
     const of = outOf([...o.list, o.walk, ...res.journeys.map(journeyOf)]);
@@ -515,6 +524,7 @@ function fromStop(j: ApiJourney, trip: Trip, fromSeq: number): ApiJourney {
     ...j,
     dep,
     durationS: j.arr - dep,
+    said: j.said && { ...j.said, leave: dep },
     legs: [{ ...j.legs[0], kind: { case: 'ride', value: ride } }, ...j.legs.slice(1)],
   };
 }
@@ -544,7 +554,7 @@ async function onboard(
       },
     },
   };
-  const first = (await askChosen({ ...body, choose: { afterSeq: fromSeq } }))?.journeys[0];
+  const first = (await ask({ ...body, choose: { afterSeq: fromSeq } }))?.journeys[0];
   if (!first) return null;
   const best = journeyOf(fromStop(first, trip, fromSeq)),
     ride = best.parts[0];
@@ -626,7 +636,7 @@ function requay(steps: JourneyStep[], changed: () => void) {
   if (moved) changed();
 }
 /** `at`: of the walks to and from a via only these (there may be several vias). */
-export const longWalks = (j: ApiJourney, at?: readonly Pick<Walk, 'dep'>[]): Set<WalkKind> =>
+const longWalks = (j: ApiJourney, at?: readonly Pick<Walk, 'dep'>[]): Set<WalkKind> =>
   new Set(
     (j.alerts || [])
       .filter((a) => a.kind === AlertKind.LONG_WALK && a.leg != null)
@@ -661,7 +671,7 @@ export const KanteJourney = {
   walkSecs: shownSecs,
   setWalk,
   routed,
-  applyTrip,
+  take,
   legOn,
   rideOn,
   requay,

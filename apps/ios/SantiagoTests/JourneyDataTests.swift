@@ -47,19 +47,6 @@ final class JourneyDataTests: XCTestCase {
         }
     }
 
-    func testThePackedShelterData() {
-        let s = Shelter(packed: "10 0:1751r43,0:19o62;3 0:Au,i5;2 bad!,1:1r")
-        XCTAssertEqual(s.covers["10:0:1751"]?.0, .roof)
-        XCTAssertEqual(s.covers["10:0:1751"]?.1, 43)
-        XCTAssertEqual(s.covers["10:0:19"]?.0, .open)
-        XCTAssertEqual(s.covers["13:0:A"]?.0, .under)
-        XCTAssertNil(s.covers["13:0:A"]?.1)
-        XCTAssertEqual(s.covers["13"]?.0, .indoor)
-        XCTAssertEqual(s.covers["15:1:1"]?.0, .roof)
-        XCTAssertEqual(s.covers.count, 5)
-        XCTAssertTrue(Shelter(packed: "").covers.isEmpty)
-    }
-
     // MARK: A train that divides
 
     private func split(
@@ -137,6 +124,5 @@ final class JourneyDataTests: XCTestCase {
     func testWhatTheEngineRefusesOutsideItsTimetable() {
         XCTAssertTrue(KanteError.status(11, message: nil).isOutsideTimetable)
         XCTAssertFalse(KanteError.status(3, message: nil).isOutsideTimetable)
-        XCTAssertFalse(KanteClient(baseURL: nil).has("via"), "unknown until the engine has said")
     }
 }

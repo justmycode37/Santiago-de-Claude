@@ -118,13 +118,6 @@ nonisolated extension PlaceSearch {
                     info[key] = found.info[key]
                 }
             }
-        } else if (info[PlaceInfo.image] ?? "").isEmpty, !engine.hasPictures {
-            if let q = info[PlaceInfo.wikidata], let url = await wikidataImages([(q, "P18")])["\(q):P18"] {
-                info[PlaceInfo.image] = url
-                info[PlaceInfo.photoIsLogo] = nil
-            } else if kept != nil, (info[PlaceInfo.logo] ?? "").isEmpty, let q = info[PlaceInfo.brandWikidata] {
-                info[PlaceInfo.logo] = await wikidataImages([(q, "P154")])["\(q):P154"]
-            }
         }
         var d = PlaceDetails.from(info: info)
         d.category = category

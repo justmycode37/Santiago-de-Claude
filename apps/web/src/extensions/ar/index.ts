@@ -92,10 +92,7 @@ const stopCamera = (camera: Promise<MediaStream>) =>
     (st) => st.getTracks().forEach((t) => t.stop()),
     () => {},
   );
-const fetchDue = (params: Parameters<typeof KANTE.due>[0]) =>
-  KANTE?.base
-    ? KANTE.ready().then((m) => (m && KANTE.has('due') ? KANTE.due(params).catch(() => null) : null))
-    : Promise.resolve(null);
+const fetchDue = (params: Parameters<typeof KANTE.due>[0]) => KANTE.due(params).catch(() => null);
 const avg = (a: number[]) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0);
 const rideId = (r: JourneyRideStep) =>
   [r.s.legs[0]?.tripId, r.s.legs[0]?.serviceDate, stopUic(r.s.from), stopUic(r.s.to)].join('|');

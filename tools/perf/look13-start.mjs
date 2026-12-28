@@ -14,7 +14,19 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { CHROME_EXE, cacheRead, cacheWrite, cli, kb, loadChromium, med, sha1, stripHeaders, wait } from './pw.mjs';
+import {
+  CHROME_EXE,
+  ENGINE,
+  cacheRead,
+  cacheWrite,
+  cli,
+  kb,
+  loadChromium,
+  med,
+  sha1,
+  stripHeaders,
+  wait,
+} from './pw.mjs';
 const SITE = 'justmycode37.github.io',
   BASE = '/Santiago-de-Claude/',
   CLOCK = Date.parse('2026-12-23T10:00+01:00'),
@@ -37,7 +49,7 @@ const HOSTS = [
   '3d.geo.admin.ch',
   'api3.geo.admin.ch',
   'tiles.mapterhorn.com',
-  'kante.omniroute.app',
+  ENGINE.hostname,
   'photon.komoot.io',
   'other.invalid',
 ];
@@ -361,7 +373,7 @@ async function servers(dir) {
     .update(new crypto.X509Certificate(tls.cert).publicKey.export({ type: 'spki', format: 'der' }))
     .digest('base64');
   return [
-    `--host-resolver-rules=${HOSTS.map((h, i) => `MAP ${h}:443 127.0.0.1:${ports[i]}`).join(',')},MAP *:443 127.0.0.1:${ports.at(-1)},EXCLUDE 127.0.0.1`,
+    `--host-resolver-rules=${HOSTS.map((h, i) => `MAP ${h}:${(h === ENGINE.hostname && ENGINE.port) || 443} 127.0.0.1:${ports[i]}`).join(',')},MAP *:443 127.0.0.1:${ports.at(-1)},EXCLUDE 127.0.0.1`,
     `--ignore-certificate-errors-spki-list=${spki}`,
   ];
 }

@@ -60,7 +60,7 @@ internal class FollowRouting(val options: PlanOptions) {
     }
 
     /** [lastSeq]: the call passed last. What gets off by then is no way on. */
-    fun fromVehicle(journey: Journey, trip: Trip, nextSeq: Int?, now: Long, lastSeq: Int? = null): PlanRequest? =
+    fun fromVehicle(journey: Journey, trip: Trip, nextSeq: Int?, now: Long, lastSeq: Int): PlanRequest? =
         plan(journey, now)
             ?.setOnboard(
                 OnboardRef.newBuilder().setTripId(trip.tripId).setServiceDate(trip.serviceDate).apply {
@@ -70,7 +70,7 @@ internal class FollowRouting(val options: PlanOptions) {
                     if (call != null && (call.arrMs() ?: call.depMs() ?: 0L) >= now - 60_000L) setNextSeq(call.seq)
                 },
             )
-            ?.apply { if (lastSeq != null) setChoose(Choose.newBuilder().setAfterSeq(lastSeq)) }
+            ?.setChoose(Choose.newBuilder().setAfterSeq(lastSeq))
             ?.build()
 
     fun walk(a: WalkRerouter.Ask, now: Long): WalkRequest =

@@ -6,20 +6,13 @@ import XCTest
 /// Stand-ins for the engine, the public services and the map's tiles.
 nonisolated final class FakeEngine: SearchEngine, @unchecked Sendable {
     private let lock = NSLock()
-    private var _meta: Kante_V1_Meta?, _down = false, _asked: [Kante_V1_SearchRequest] = [], _quiet = 0
+    private var _down = false, _alone = false, _asked: [Kante_V1_SearchRequest] = [], _quiet = 0
     private var _answer: @Sendable (Kante_V1_SearchRequest) async throws -> [Kante_V1_Place] = { _ in [] }
     private var _reverse: @Sendable (Kante_V1_ReverseRequest) -> Kante_V1_Place? = { _ in nil }
 
-    init(_ features: [String]? = []) {
-        self.features = features
-    }
-
-    /// nil: it has not said what it can do.
-    var features: [String]? {
-        get { lock.withLock { _meta?.features } }
-        set { lock.withLock { _meta = newValue.map { f in var m = Kante_V1_Meta(); m.features = f; return m } } }
-    }
     var isDown: Bool { get { lock.withLock { _down } } set { lock.withLock { _down = newValue } } }
+    /// The one in the app answers: the server is away.
+    var isAlone: Bool { get { lock.withLock { _alone } } set { lock.withLock { _alone = newValue } } }
     var asked: [Kante_V1_SearchRequest] { get { lock.withLock { _asked } } set { lock.withLock { _asked = newValue } } }
     var quietAsks: Int { lock.withLock { _quiet } }
     func answers(_ a: @escaping @Sendable (Kante_V1_SearchRequest) async throws -> [Kante_V1_Place]) {
@@ -30,7 +23,7 @@ nonisolated final class FakeEngine: SearchEngine, @unchecked Sendable {
     }
 
     var isAvailable: Bool { !isDown }
-    var knownMeta: Kante_V1_Meta? { lock.withLock { _meta } }
+    var knownMeta: Kante_V1_Meta? { .init() }
     func ready() async -> Kante_V1_Meta? {
         knownMeta
     }

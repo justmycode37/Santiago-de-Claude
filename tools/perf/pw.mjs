@@ -17,6 +17,10 @@ export const loadChromium = async () =>
     : createRequire(
         (process.env.PW || process.env.PLAYWRIGHT_DIR || `${os.homedir()}/perf-bench`).replace(/\/?$/, '/'),
       )('playwright-core').chromium;
+/** The server's address, as the page has it. */
+export const ENGINE = new URL(
+  JSON.parse(fs.readFileSync(new URL('../../shared/server.json', import.meta.url), 'utf8')).engine,
+);
 export const sha1 = (s) => crypto.createHash('sha1').update(s).digest('hex');
 export const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 export const sum = (a) => a.reduce((s, x) => s + x, 0);
@@ -82,7 +86,7 @@ export async function launchChrome({ extraArgs = [], replay = null, fallbackExe 
       : ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist']);
   const rep = replay
     ? [
-        `--host-resolver-rules=MAP *:443 127.0.0.1:${replay[0]}, EXCLUDE 127.0.0.1`,
+        `--host-resolver-rules=MAP *:443 127.0.0.1:${replay[0]}, MAP ${ENGINE.host} 127.0.0.1:${replay[0]}, EXCLUDE 127.0.0.1`,
         `--ignore-certificate-errors-spki-list=${spki(replay[1])}`,
       ]
     : [];
@@ -263,7 +267,7 @@ export async function startGzReplay(cacheDir, dir = cacheDir.replace(/\/?$/, '/'
                 value: String(value),
               })),
             });
-          else if (blockKante && /kante/.test(url))
+          else if (blockKante && url.startsWith(ENGINE.origin))
             await cdp.send('Fetch.failRequest', { requestId, errorReason: 'ConnectionRefused' });
           else await cdp.send('Fetch.continueRequest', { requestId });
         } catch {}

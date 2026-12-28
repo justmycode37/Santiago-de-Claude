@@ -1,10 +1,12 @@
 package app.omniroute.santiago.i18n
 
+import app.omniroute.santiago.kante.ENGINE
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.InputStream
+import java.net.URI
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -25,7 +27,6 @@ import okhttp3.ResponseBody.Companion.toResponseBody
 import org.json.JSONArray
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -307,7 +308,7 @@ class LocalizationPrivacyAndEngineTest {
                     "Walk to Alpenstrasse 17",
                     "Turn left onto Museumstrasse",
                     "46.94800, 7.44740",
-                    "https://kante.omniroute.app/s/AbCdEf1234",
+                    "$ENGINE/s/AbCdEf1234",
                     "secret.user@example.ch",
                     "620 m",
                     "CHF 16",
@@ -342,7 +343,7 @@ class LocalizationPrivacyAndEngineTest {
                         "Alpenstrasse",
                         "Museumstrasse",
                         "46.948",
-                        "kante.omniroute",
+                        URI(ENGINE).host,
                         "example.ch",
                     )) {
                     assertFalse("Forbidden token '$secret' leaked in '$q'", q.contains(secret, ignoreCase = true))

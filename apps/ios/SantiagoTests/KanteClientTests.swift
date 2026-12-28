@@ -10,7 +10,7 @@ final class KanteClientTests: XCTestCase {
             var isOff = false
             /// Its answers come in this many pieces, one every 40 ms; nil: a byte at a time, without end.
             var pieces: Int? = 1
-            var feature = "via"
+            var validTo = "2026-12-12"
             var asked: [String] = [], cancelled: [String] = []
             /// So many pieces were sent.
             var sent = 0
@@ -68,7 +68,7 @@ final class KanteClientTests: XCTestCase {
             }
             if method == "StreamVehicles" { return send { [update = frame(0, Data())] _ in update } }
             guard let pieces = state.pieces else { return send { _ in Data([0]) } }
-            let meta = Kante_V1_Meta.with { $0.features = [state.feature] },
+            let meta = Kante_V1_Meta.with { $0.validTo = state.validTo },
                 plan = Kante_V1_PlanResponse.with { $0.later = "p" }
             let whole = frame(
                 0,
@@ -156,21 +156,21 @@ final class KanteClientTests: XCTestCase {
         XCTAssertGreaterThan(started.duration(to: .now), .milliseconds(200), "longer than the limit of the others")
     }
 
-    // MARK: What the engine can do, and until when its timetable goes
+    // MARK: What the engine says of itself
 
     private var askedMeta: Int { wire.asked.count { $0 == "GetMeta" } }
 
     func testWhatItSaysOfItselfIsAskedAgainAfterHalfADay() async {
         let c = client(), first = await c.ready()
-        XCTAssertEqual(first?.features, ["via"])
-        Wire.change(host) { $0.feature = "via_place" }
+        XCTAssertEqual(first?.validTo, "2026-12-12")
+        Wire.change(host) { $0.validTo = "2027-12-11" }
         clock.t += KanteClient.metaS - 1
         let kept = await c.ready()
-        XCTAssertEqual(kept?.features, ["via"])
+        XCTAssertEqual(kept?.validTo, "2026-12-12")
         XCTAssertEqual(askedMeta, 1)
         clock.t += 1
         let new = await c.ready()
-        XCTAssertEqual(new?.features, ["via_place"])
+        XCTAssertEqual(new?.validTo, "2027-12-11")
         XCTAssertEqual(askedMeta, 2)
     }
 
@@ -181,14 +181,13 @@ final class KanteClientTests: XCTestCase {
         Wire.change(host) { $0.isOff = true }
         for _ in 0 ..< 2 {
             let old = await c.ready()
-            XCTAssertEqual(old?.features, ["via"])
+            XCTAssertEqual(old?.validTo, "2026-12-12")
         }
-        XCTAssertTrue(c.has("via"))
         XCTAssertEqual(askedMeta, 2, "then it rests for half a minute")
-        Wire.change(host) { ($0.isOff, $0.feature) = (false, "via_place") }
+        Wire.change(host) { ($0.isOff, $0.validTo) = (false, "2027-12-11") }
         clock.t += KanteClient.retryS
         let new = await c.ready()
-        XCTAssertEqual(new?.features, ["via_place"])
+        XCTAssertEqual(new?.validTo, "2027-12-11")
     }
 
     /// Nobody asks for it by itself for days: any answer does.
@@ -197,11 +196,11 @@ final class KanteClientTests: XCTestCase {
         await c.ready()
         _ = try await c.plan(.init())
         XCTAssertEqual(askedMeta, 1)
-        Wire.change(host) { $0.feature = "via_place" }
+        Wire.change(host) { $0.validTo = "2027-12-11" }
         clock.t += KanteClient.metaS
         _ = try await c.plan(.init())
-        await eventually { c.has("via_place") }
-        XCTAssertTrue(c.has("via_place"))
+        await eventually { c.knownMeta?.validTo == "2027-12-11" }
+        XCTAssertEqual(c.knownMeta?.validTo, "2027-12-11")
         XCTAssertEqual(askedMeta, 2)
     }
 }

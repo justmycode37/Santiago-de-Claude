@@ -1,15 +1,16 @@
 package app.omniroute.santiago.journeys
 
-import app.omniroute.santiago.board.platformKey
 import app.omniroute.santiago.transfers.directionsUnavailable
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kante.v1.AlertKind
+import kante.v1.ChangeLevel
 import kante.v1.Journey
 import kante.v1.Mode
 import kante.v1.RideLeg
+import kante.v1.SaidChange
 import kante.v1.StopCall
 import kante.v1.Walk
 import kante.v1.WalkKind
@@ -25,7 +26,7 @@ internal fun swissDate(epoch: Int) = Instant.ofEpochSecond(epoch.toLong()).atZon
 
 // Keep transfers precise when seconds matter, but don't show 1 min 35 s as 2 min to spare.
 internal fun duration(seconds: Int): String {
-    if (seconds in 1..59) return "< 1 min"
+    if (seconds in 1..59) return "1 min"
     val minutes = (seconds.coerceAtLeast(0) / 60.0).roundToInt()
     val hours = minutes / 60
     val remain = minutes % 60
@@ -76,11 +77,27 @@ internal val StopCall.departure: Int?
         }
 
 /**
+ * After its last ride there are only some steps: no walk, as the engine says and as long as we measured no other one.
+ */
+internal val Journey.endsWithSteps: Boolean
+    get() =
+        legsCount > 1 &&
+            getLegs(legsCount - 1).hasWalk() &&
+            said.arrive > 0 &&
+            !said.hasFreeAt() &&
+            (!hasHeld() || held.legsList.last().walk.durationS == legsList.last().walk.durationS)
+
+/**
  * When one is there, as it is shown: where one walks at the end, to the nearest minute, so that ride and walk add up
  * (11:32 and 3 min is 11:35).
  */
 internal val Journey.shownArr: Int
-    get() = if (legsCount > 1 && getLegs(legsCount - 1).hasWalk()) Math.floorDiv(arr + 30, 60) * 60 else arr
+    get() =
+        when {
+            legsCount < 2 || !getLegs(legsCount - 1).hasWalk() -> arr
+            endsWithSteps -> said.arrive
+            else -> Math.floorDiv(arr + 30, 60) * 60
+        }
 
 /** The time difference rounded to minutes, only if there is actually a forecast to compare. */
 internal fun StopCall.delay(boarding: Boolean): Int? {
@@ -110,23 +127,10 @@ internal val Journey.cancelled: Boolean
     get() =
         legsList.any { it.hasRide() && it.ride.cancelled } ||
             alertsList.any { it.kind == AlertKind.ALERT_KIND_CANCELLED }
-/**
- * By the times themselves. The engine says so of a change that is a second too short; its word counts only for a change
- * whose way is not known.
- */
+
+/** One of its changes, or the first ride where one walks to a place to stay at before it. */
 internal val Journey.missed: Boolean
-    get() {
-        val changes = transfers(parts())
-        if (changes.any { it.missed }) return true
-        val unknown = changes.filter { it.missingPath }
-        return alertsList.any { alert ->
-            alert.kind == AlertKind.ALERT_KIND_MISSED_CONNECTION &&
-                (changes.isEmpty() ||
-                    unknown.any { t ->
-                        !alert.hasLeg() || alert.leg == t.after.index || t.walks.any { it.index == alert.leg }
-                    })
-        }
-    }
+    get() = said.first.level == ChangeLevel.CHANGE_LEVEL_MISSED || transfers(parts()).any { it.missed }
 internal val Journey.longWalk: Boolean
     get() = alertsList.any { it.kind == AlertKind.ALERT_KIND_LONG_WALK }
 internal val Journey.unknownWalk: Boolean
@@ -147,8 +151,13 @@ internal sealed interface Part {
 
     data class Foot(override val index: Int, val walk: Walk) : Part
 
-    /** [via]: where this ride goes, or on the way. */
-    data class Ride(override val index: Int, val legs: List<RideLeg>, val via: Stopover? = null) : Part {
+    /** [via]: where this ride goes, or on the way. [change]: what the engine says of the change to it. */
+    data class Ride(
+        override val index: Int,
+        val legs: List<RideLeg>,
+        val via: Stopover? = null,
+        val change: SaidChange? = null,
+    ) : Part {
         val first
             get() = legs.first()
 
@@ -184,6 +193,8 @@ internal fun Journey.parts(): List<Part> =
     withVias(
         buildList {
             var i = 0
+            var changes = -1
+            val said = saidChanges()
             while (i < legsCount) {
                 val index = i
                 val leg = getLegs(i++)
@@ -192,7 +203,7 @@ internal fun Journey.parts(): List<Part> =
                     while (i < legsCount && getLegs(i).hasRide() && getLegs(i).ride.stayOnBoard) {
                         rides.add(getLegs(i++).ride)
                     }
-                    add(Part.Ride(index, rides))
+                    add(Part.Ride(index, rides, change = said.getOrNull(changes++)))
                 } else if (leg.hasWalk()) {
                     val w = leg.walk
                     if (
@@ -265,27 +276,6 @@ internal val Part.Ride.split: TrainSplit?
         return null
     }
 
-/**
- * By how much shorter than the engine's own walk the time for a change must be to be too short for it: some seconds of
- * delay are no reason.
- */
-private const val SHORT_OF_WALK_S = 60
-
-/**
- * A change still fits the engine's own walk ([engineS]; null: it has none for it): both platforms are the planned ones,
- * and the time between the rides as they now run is not a minute shorter than that walk. With too little time by our
- * own walk it is then tight, not missed ("Tight or missed" in docs/journeys.md).
- */
-internal fun isAsPlanned(before: StopCall, after: StopCall, gap: Int, engineS: Int?): Boolean {
-    fun moved(call: StopCall) =
-        platformKey(call.plannedLabel).let { it.isNotEmpty() && it != platformKey(call.quay.label) }
-    return engineS != null && gap > 0 && engineS - gap < SHORT_OF_WALK_S && !moved(before) && !moved(after)
-}
-
-/** How long the engine says this walk takes; null: it has no such walk. */
-internal val Walk.engineSeconds: Int?
-    get() = if (hasEngineS()) engineS.takeIf { it >= 0 } else durationS
-
 /** The gap includes the walk, not a stay at a via. Spare time is what remains at the next platform. */
 internal data class Transfer(
     val before: Part.Ride,
@@ -296,25 +286,36 @@ internal data class Transfer(
     /** How long to stay on the way, at a via. */
     val stayS: Int = 0,
 ) {
-    /** A walk to a via or on from it keeps its own rule: too late for the ride is missed. */
-    private val throughVia = walks.any {
-        it.walk.kind == WalkKind.WALK_KIND_TO_VIA || it.walk.kind == WalkKind.WALK_KIND_FROM_VIA
-    }
-    private val engineS =
-        walks
-            .map { it.walk.engineSeconds }
-            .let { all -> if (all.isEmpty() || null in all) null else all.sumOf { it!! } }
-
     /**
      * With [room] between the rides there is too little time for the walks, which take [walkS], and it is not only by
-     * our own measure.
+     * our own measure. Where one gets there later than is said of it, the engine's own walk has to fit still. While
+     * nothing is said, only a ride that leaves before the other is there is missed.
      */
-    fun isMissedWith(room: Int, walkS: Int) =
-        room < 0 || walkS > room && (throughVia || !isAsPlanned(before.to, after.from, room, engineS))
+    fun isMissedWith(room: Int, walkS: Int): Boolean {
+        val change = after.change ?: return room + stayS < 0
+        val asPlanned = change.stands && gap - room <= maxOf(0, change.spareS)
+        return room < 0 || walkS > room && !asPlanned
+    }
 
     val officialSeconds = walks.firstNotNullOfOrNull { it.walk.officialMinS.takeIf { n -> n > 0 } }
     val missingPath = walks.any { it.walk.directionsUnavailable }
-    val missed = gap < 0 || !missingPath && isMissedWith(gap, gap - spare)
+    /** Where the way is not known, by the engine's word alone. */
+    val missed =
+        if (missingPath) gap < 0 && isMissedWith(gap, 0) || after.change?.level == ChangeLevel.CHANGE_LEVEL_MISSED
+        else isMissedWith(gap, gap - spare)
+
+    /** [marginS]: the time one wants for each change beside the walk. */
+    fun level(marginS: Int = 0): SpareLevel {
+        val change = after.change
+        val tight =
+            when {
+                missingPath -> change?.level == ChangeLevel.CHANGE_LEVEL_TIGHT
+                change?.hasTightOverS() == true -> gap - spare > change.tightOverS || spare < marginS
+                else -> spare < maxOf(120, marginS)
+            }
+        return if (missed) SpareLevel.MISSED else if (tight) SpareLevel.TIGHT else SpareLevel.OK
+    }
+
     val key
         get() = walks.firstOrNull()?.index ?: after.index
 }

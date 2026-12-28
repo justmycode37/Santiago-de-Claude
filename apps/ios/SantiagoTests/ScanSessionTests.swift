@@ -80,7 +80,7 @@ final class ScanSessionTests: XCTestCase {
     }
 
     func testRecognisesTheSameStopsAsTheWeb() async throws {
-        var signs: [Sign] = try RepoFiles.json("apps/ios/SantiagoTests/Fixtures/scan-signs.json")
+        var signs: [Sign] = try RepoFiles.json("shared/ar-cases/signs.json")
         #if DEBUG
             // (all of them take most of a minute without the optimiser: scripts/test-ar-bench.sh reads them all)
             signs = signs.enumerated().filter { $0.offset % 5 == 0 }.map(\.element)

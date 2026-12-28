@@ -1,8 +1,7 @@
 import CoreLocation
 import Foundation
 
-// One trip as it is planned (`startJourney` of apps/web/src/app/pill.ts): what is asked for, the via as the engine takes it, and
-// which of the ways to ask fits: plain, the journey of a link, or onto a friend's trains.
+// One trip as it is planned (`startJourney` of apps/web/src/app/pill.ts): what is asked for, and which of the ways to ask fits: plain, the journey of a link, or onto a friend's trains.
 
 nonisolated extension JourneyEnd {
     init(_ p: AppPlace) {
@@ -47,9 +46,6 @@ nonisolated struct JourneyEngine: Sendable {
     func liveTrip(_ r: Kante_V1_TripRequest) async throws -> Kante_V1_Trip {
         try await (newsOfTrip ?? trip)(r)
     }
-
-    /// It is known to choose the list of journeys itself.
-    var chooses: Bool { known()?.features.contains("choose") == true }
 }
 
 nonisolated struct JourneyTrip: Sendable {
@@ -66,56 +62,17 @@ nonisolated struct JourneyTrip: Sendable {
     /// The friend's journey to get onto.
     var friend: Journey?
 
-    enum ViaBy: Sendable { case place, station, none }
-    /// How the engine takes these vias: an older one only stations, one before that none. As a place while it has not said.
-    static func viaBy(_ via: JourneyVia, _ meta: Kante_V1_Meta?) -> ViaBy {
-        guard let meta else { return .place }
-        let f = meta.features
-        return !f.contains("via") ? .none : f.contains("via_place") ? .place : via.all
-            .allSatisfy { $0.place.station != nil } ? .station : .none
-    }
-
     struct Outcome: Sendable {
         var result: PlanResult?
         /// The time it is for, where that is not the one asked for.
         var query: JourneyTimeQuery?
         var bySender = false
         var meetings: [String: Meeting] = [:]
-        /// The engine takes no such via: planned without it.
-        var noVia = false
     }
 
-    /// (beside the main thread: the answers are weighed and compared, with the shelter on the way)
-    @concurrent func plan(_ engine: JourneyEngine, shelter: Shelter, now: Date = AppClock.now) async throws -> Outcome {
-        guard let via, friend == nil else { return try await plan(
-            engine,
-            shelter: shelter,
-            via: nil,
-            byPlace: true,
-            now: now
-        ) }
-        var by = Self.viaBy(via, engine.known())
-        if engine.known() == nil {
-            // (beside the question what it can do, not after it; kept unless it turns out not to take a place)
-            async let early = plan(engine, shelter: shelter, via: via, byPlace: true, now: now)
-            by = Self.viaBy(via, await engine.ready())
-            if by == .place { return try await early }
-        }
-        var out = try await plan(
-            engine,
-            shelter: shelter,
-            via: by == .none ? nil : via,
-            byPlace: by == .place,
-            now: now
-        )
-        out.noVia = by == .none
-        return out
-    }
-
-    private func plan(_ engine: JourneyEngine, shelter: Shelter, via: JourneyVia?, byPlace: Bool,
-                      now: Date) async throws -> Outcome
-    {
-        let planner = JourneyPlanner(plan: engine.plan, shelter: shelter, chooses: engine.chooses)
+    /// (beside the main thread; a friend's trains are not joined by a via)
+    @concurrent func plan(_ engine: JourneyEngine, now: Date = AppClock.now) async throws -> Outcome {
+        let planner = JourneyPlanner(plan: engine.plan), via = friend == nil ? via : nil
         func request(_ q: JourneyTimeQuery) -> Kante_V1_PlanRequest {
             JourneyPlanning.request(
                 from: from.coordinate,
@@ -124,8 +81,7 @@ nonisolated struct JourneyTrip: Sendable {
                 at: q.date,
                 arriveBy: q.arriveBy,
                 options: options,
-                via: via,
-                viaByPlace: byPlace
+                via: via
             )
         }
         if let friend {
@@ -157,7 +113,6 @@ nonisolated struct JourneyTrip: Sendable {
                 at: isReopened ? query : nil,
                 from: from.coordinate,
                 options: options,
-                viaByPlace: byPlace,
                 lessOutside: lessOutside
             )
             return Outcome(result: f.result, query: f.query, bySender: f.bySender)
@@ -171,7 +126,6 @@ nonisolated struct JourneyTrip: Sendable {
     }
 
     enum Message {
-        static var noVia: String { String(localized: "Via stops aren't available right now") }
         static func viaLeftOut(_ name: String)
             -> String
         {

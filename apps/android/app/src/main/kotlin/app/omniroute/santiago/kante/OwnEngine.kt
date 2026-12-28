@@ -89,13 +89,8 @@ internal object OwnEngine {
         return LocalEngine(
             LocalEngine.Parts(
                 folder = File(app.cacheDir, "Kante/${url.host}_${url.port}"),
-                format = { EngineLibrary.format },
-                open = { folder, release, base ->
-                    folder.mkdirs()
-                    val start = EngineClock.elapsedMs()
-                    EngineLibrary.open(folder, release, base, EngineRoom.ways(memory.totalMem)).also {
-                        if (it != null) Log.i(TAG, "Open, ${EngineClock.elapsedMs() - start} ms")
-                    }
+                session = { folder, noted, now ->
+                    EngineLibrary.open(folder, noted, EngineRoom.ways(memory.totalMem), now)
                 },
                 get = EngineFiles(app, server)::get,
                 hasRoom = { EngineRoom.isFree(app) },

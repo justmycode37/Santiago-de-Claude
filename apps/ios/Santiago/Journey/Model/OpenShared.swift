@@ -37,7 +37,6 @@ nonisolated extension JourneyPlanner {
         at picked: JourneyTimeQuery? = nil,
         from: CLLocationCoordinate2D? = nil,
         options: Kante_V1_PlanOptions,
-        viaByPlace: Bool = true,
         lessOutside: Bool
     ) async throws -> FoundShared {
         let want = PlanResult.Wanted(rides: shared.rides, core: shared.core)
@@ -49,8 +48,7 @@ nonisolated extension JourneyPlanner {
                 at: q.date,
                 arriveBy: q.arriveBy,
                 options: o,
-                via: shared.via,
-                viaByPlace: viaByPlace
+                via: shared.via
             )
             return try await journeys(r, lessOutside: lessOutside, wanted: want, asSent: asSent)
         }

@@ -70,7 +70,7 @@ internal class EngineInFront private constructor(private val app: Context, priva
     @Volatile private var isInFront = false
 
     init {
-        scope.launch { engine.opened.collect { mark() } }
+        scope.launch { engine.state.collect { mark() } }
     }
 
     fun started() {
@@ -84,7 +84,7 @@ internal class EngineInFront private constructor(private val app: Context, priva
             engine.isInFront(true)
             while (isActive) {
                 delay(LOOK_MS)
-                if (engine.isReady && EngineRoom.isShort(app)) memoryIsShort()
+                if (isOpen && EngineRoom.isShort(app)) engine.memoryIsShort()
             }
         }
     }
@@ -101,13 +101,11 @@ internal class EngineInFront private constructor(private val app: Context, priva
 
     /** Android says so. */
     fun short() {
-        scope.launch { memoryIsShort() }
+        engine.memoryIsShort()
     }
 
-    private suspend fun memoryIsShort() {
-        engine.memoryIsShort()
-        mark()
-    }
+    private val isOpen
+        get() = engine.state.value == LocalEngine.State.Open
 
     private fun turn(body: suspend CoroutineScope.() -> Unit) {
         turning?.cancel()
@@ -117,7 +115,7 @@ internal class EngineInFront private constructor(private val app: Context, priva
     /** (only what ends it on the screen counts: in the background Android ends every app at some time) */
     private fun mark() {
         val now = ends ?: return
-        val isOpen = isInFront && engine.isReady
+        val isOpen = isInFront && isOpen
         if (now.isOpen != isOpen) write(now.copy(isOpen = isOpen))
     }
 

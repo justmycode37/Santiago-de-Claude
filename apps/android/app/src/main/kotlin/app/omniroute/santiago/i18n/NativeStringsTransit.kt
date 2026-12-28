@@ -211,6 +211,11 @@ On platform || Auf Gleis || Sur la voie || Sul binario
 places || Orte || lieux || luoghi
 There is time for a flatter way: || Es ist Zeit für einen flacheren Weg: || Il y a le temps d’un chemin plus plat : || C’è tempo per un percorso più piano:
 {1} escalators || {1} Rolltreppen || {1} escalators || {1} scale mobili
+escalator || Rolltreppe || escalator || scala mobile
+down to level {1} || hinunter auf Ebene {1} || descendre au niveau {1} || scendere al livello {1}
+up to level {1} || hinauf auf Ebene {1} || monter au niveau {1} || salire al livello {1}
+down to street level || hinunter auf Strassenniveau || descendre au niveau de la rue || scendere al livello stradale
+up to street level || hinauf auf Strassenniveau || monter au niveau de la rue || salire al livello stradale
 on foot || zu Fuss || à pied || a piedi
 lifts || Lifte || ascenseurs || ascensori
 from || ab || de || da

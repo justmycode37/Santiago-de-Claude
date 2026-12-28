@@ -78,7 +78,7 @@ nonisolated struct LevelStep: Sendable {
     private static func span(of line: [CLLocationCoordinate2D], in s: LevelScene) -> ClosedRange<Double>? {
         var m = 0.0, span: ClosedRange<Double>?
         for i in line.indices {
-            if i > 0 { m += OutsideModel.distanceM(line[i - 1], line[i]) }
+            if i > 0 { m += GuidanceMath.distance(line[i - 1], line[i]) }
             if s.holds(line[i]) { span = (span?.lowerBound ?? m) ... m }
         }
         return span

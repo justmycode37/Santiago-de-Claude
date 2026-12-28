@@ -10,10 +10,12 @@ One shared engine, and an app of its own for each platform around it.
 | `apps/android-web/` | The website packed as an Android app, from before the native one. [More](../apps/android-web/README.md) |
 | `engine/` | The journey planner all of them use, called Kante. `rust/`: its program, for the server, the browser, the iPhone and Android. `proto/`: its API, from which every app's code for it is made (`npm run proto`). `client/`: the browser's build. `scripts/`, `tools/`: its data and its checks. [More](../engine/README.md) |
 | `shared/` | What the apps share, written once |
+| `shared/server.json` | The address of the one server all of them ask |
 | `shared/i18n/` | The translations: German, French, Italian |
 | `shared/fixtures/` | Files that tests of more than one app read |
 | `shared/example-trips/` | The same trips for all three apps: what the engine answered, and what each app has to show of it. [More](../shared/example-trips/README.md) |
 | `shared/example-fares/` | The same for what travelling costs: trips, and which ticket or travelcard is cheapest. [More](../shared/example-fares/README.md) |
+| `shared/ar-cases/` | What the AR camera read on signs and vehicles, and what follows from it. [More](../shared/ar-cases/README.md) |
 | `data/` | The files the apps show, made from open data. [More](../data/README.md) |
 | `tools/` | Programs that make the data, and what runs the checks (`npm test`, `npm run check`); the website's tests are in `apps/web/tests/` |
 | `deploy/` | How our server gets the engine. [More](../deploy/README.md) |
@@ -28,7 +30,7 @@ In `data/`:
 | --- | --- |
 | `data/map/` | The stations' buildings and the slopes of streets |
 | `data/map-places/`, `data/places/` | The places on the map as tiles, and the lists they are made from |
-| `data/stops/` | Platforms and stop edges, and where a stop has a shelter |
+| `data/stops/` | Platforms and stop edges |
 | `data/stations3d/` | The stations in 3D |
 | `data/bridges/`, `data/landmarks3d/`, `data/vehicles3d/` | Bridges, landmarks and vehicles in 3D |
 | `data/ski/`, `data/mtb/`, `data/explore/` | Ski areas, bike areas, and what Explore shows |
@@ -44,6 +46,9 @@ In `data/`:
 5. **Written once.** What two apps need goes to `shared/` or `data/`. Where an app needs a copy in a form of its own, `npm run shared` writes it.
 6. **Done means all three.** A change is finished when the website, the iPhone app and the Android app have it, or when the gap is written down: in the pull request, and in [android-parity.md](android-parity.md) or the [iPhone app's README](../apps/ios/README.md).
 7. **Addresses stay.** Installed apps fetch files from the website by their address. A file may move here, never there.
+8. **One way to test.** While writing, only the tests a change is about. Before a merge that touches the iPhone app or `shared/`, `apps/ios/scripts/mac-tests.sh` and nothing else: no scripts of one's own, no files copied to the Mac. After it `mac-tests.sh main`, which also runs the slow ones; nobody waits for it, and what fails there is repaired before the next merge. [More](../apps/ios/docs/architecture.md#working-on-it)
+9. **Tested together, merged together.** Parts that build on each other become one branch on the newest `main`, get one full test, and are merged once. When `main` itself fails a test, that is repaired before anything else is merged.
+10. **Finish before starting.** Nothing new while a part is open. A part is done when its old code is deleted, in all three apps. What stands still for ten minutes is looked at, and the cause is measured, not guessed.
 
 `npm run check` fails when a file is in a place this page does not name (`tools/check-layout.mts`).
 

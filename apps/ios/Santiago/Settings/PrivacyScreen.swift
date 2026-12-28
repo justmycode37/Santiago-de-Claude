@@ -54,7 +54,7 @@ struct PrivacyScreen: View {
             } header: { Text("Stays on this iPhone") } footer: { Text("Deleting the app removes all of it.") }
             Section {
                 paragraph(
-                    "Journeys, walks, search and live vehicles come from our own server, \(PrivacyNotice.server). It is reached through Cloudflare, which carries the requests. The server gets:"
+                    "Journeys, walks, search and live vehicles come from our own server, \(PrivacyNotice.server). It is reached through Tailscale, which passes the requests on and cannot read them. The server gets:"
                 )
                 paragraph(
                     "What you type in the search, with your position or the middle of the map so that places near you come first. This happens without planning a journey."
@@ -94,7 +94,7 @@ struct PrivacyScreen: View {
                 paragraph("A point you tap to drop a pin or to set Home or Work, to find its address.")
                 paragraph("Your IP address, as every website does.")
             } header: { Text("Sent to our server") } footer: {
-                Text("The server stores none of these requests. Cloudflare may keep its own records.")
+                Text("The server stores none of these requests. Tailscale may keep its own records of the connections.")
             }
             Section {
                 paragraph(

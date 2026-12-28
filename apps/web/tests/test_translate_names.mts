@@ -26,7 +26,7 @@ import {
   WalkSchema,
 } from '../src/gen/kante/v1/engine_pb.js';
 import { announce, type Said } from '../src/announce.ts';
-import { check, fakeModule, fakePkg, finish, group, loadMod, namesKept, nothing } from './test-util.mts';
+import { check, chosen, fakeModule, fakePkg, finish, group, loadMod, namesKept, nothing } from './test-util.mts';
 import { FEl, isEntry, setupTranslateDom, type FNode } from './test_translate_sweep.mts';
 
 const tripSaid: string[] = [];
@@ -301,7 +301,6 @@ if (isEntry(import.meta.url)) {
       KANTE: {
         base: '',
         available: () => true,
-        has: () => true,
         uicOf: () => null,
         failure: () => null,
         ok: () => true,
@@ -312,7 +311,7 @@ if (isEntry(import.meta.url)) {
             downNext = false;
             throw Object.assign(new Error('down'), { reason: 'down' });
           }
-          return planned;
+          return chosen(planned, body);
         },
         walk: () => new Promise(nothing),
       },

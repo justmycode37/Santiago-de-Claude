@@ -9,11 +9,13 @@ import type {
   DueRequestSchema,
   Meta,
   PlanRequestSchema,
+  RefreshRequestSchema,
   SearchRequestSchema,
   SharedJourneySchema,
   VehiclesResponse,
   WalkRequestSchema,
 } from './gen/kante/v1/engine_pb.js';
+import SERVER from '../../../shared/server.json' with { type: 'json' };
 import type { EngineRpc, RpcFailure, WorkerLike } from './engine-rpc.ts';
 import { CODE, REQUEST_HEADERS } from './kante-api.ts';
 import { LoadError, load, reloadNote } from './lazy.ts';
@@ -46,8 +48,7 @@ export interface KanteError extends Error {
   code?: Code;
 }
 export type KanteAsk<S extends DescMessage> = MessageInitShape<S>;
-const DEFAULT_URL = 'https://kante.omniroute.app',
-  RETRY_MS = 30000,
+const RETRY_MS = 30000,
   LOAD_ANYWAY_MS = 4000,
   LOAD_MS = 5000,
   LATE_MS = 100,
@@ -70,7 +71,7 @@ function engineUrl(search?: string | null, config?: { kanteUrl?: unknown } | nul
   const configured =
     c === '' || c === false || c === null
       ? null
-      : (typeof c === 'string' && /^https?:\/\//i.test(c) ? c.trim() : DEFAULT_URL).replace(/\/+$/, '');
+      : (typeof c === 'string' && /^https?:\/\//i.test(c) ? c.trim() : SERVER.engine).replace(/\/+$/, '');
   if (q == null) return { url: configured, fromLink: false };
   if (/^(|off|none|0)$/i.test(q.trim())) return { url: null, fromLink: true };
   const o = originOf(q);
@@ -156,10 +157,10 @@ function endedTooOften(): boolean {
   if (OPEN.get()) ENDED.set((e = { ...e, times: e.times + 1 })), OPEN.remove();
   return e.times >= ENDED_AT_MOST;
 }
+const noteOpen = () => OPEN.set(local!.on() && g.document?.visibilityState !== 'hidden');
 function noteEnds() {
-  const note = () => OPEN.set(local!.on() && g.document?.visibilityState !== 'hidden');
-  note();
-  g.addEventListener?.('visibilitychange', note, true);
+  noteOpen();
+  g.addEventListener?.('visibilitychange', noteOpen, true);
   g.addEventListener?.('pagehide', () => OPEN.set(false));
 }
 /** Wherever there is room for it; `?engine=browser` and `?engine=server` decide for a visit, `kanteInBrowser: false` in config.js for all. */
@@ -196,10 +197,11 @@ function client(now = true): Promise<EngineRpc> {
             open ? onPage(__KANTE_WASM__!) : '',
             () => aloneListeners.forEach((f) => f()),
             () => void (meta || ready()),
-            () => OPEN.set(false),
+            noteOpen,
           );
         // Not before the page has what it starts with
         if ((local = rpc.local)) {
+          g.addEventListener?.('online', local.online);
           if (likely) KANTE.prepare(likely);
           setTimeout(() => (local!.start(), noteEnds()), LOCAL_AFTER_MS);
         }
@@ -249,7 +251,6 @@ let updateChecked = false,
   metaBusy = false,
   meta: Meta | null = null,
   metaP: Promise<Meta | null> | null = null;
-let features = new Set<string>();
 const metaListeners = new Set<(meta: Meta) => void>(),
   aloneListeners = new Set<() => void>();
 const setDown = (at: number | null) => ((downAt = at), ++downGen);
@@ -270,7 +271,9 @@ function retrying(): () => void {
   };
 }
 const finishErr = (e: unknown, quiet: boolean, giveBack: () => void) =>
-  (e as KanteError).reason === 'down' && !quiet ? setDown(Date.now()) : giveBack();
+  (e as KanteError).reason === 'down' && (e as KanteError).code !== CODE.ResourceExhausted && !quiet
+    ? setDown(Date.now())
+    : giveBack();
 function noClient(got: Exclude<Got, { rpc: EngineRpc }>, mark: boolean, giveBack: () => void): KanteError {
   got.failure === 'offline' && mark ? setDown(Date.now()) : giveBack();
   if (got.failure === 'gone' && !updateChecked && typeof g.scriptFailed === 'function') {
@@ -325,7 +328,7 @@ const tOf = (a: object): number | undefined =>
       ? a.position.t
       : undefined;
 async function call<T extends object>(
-  ask: (rpc: EngineRpc['client'], o: RpcOptions) => Promise<T>,
+  ask: (client: EngineRpc['client'], o: RpcOptions, rpc: EngineRpc) => Promise<T>,
   { timeout = 8000, pinned = false, quiet = false, early: isEarly = false }: CallOptions = {},
 ): Promise<T> {
   const { rpc, giveBack, era } = (await openRpc(!isEarly, timeout + LOAD_MS, quiet))!;
@@ -335,10 +338,8 @@ async function call<T extends object>(
   try {
     let data: T;
     try {
-      data = await ask(rpc.client, {
-        signal: ctl.signal,
-        onHeader: (h) => CLOCK.noteDate(h.get('date'), (came = cameAt.get(h) ?? performance.now()), era),
-      });
+      const onHeader = (h: Headers) => CLOCK.noteDate(h.get('date'), (came = cameAt.get(h) ?? performance.now()), era);
+      data = await ask(rpc.client, { signal: ctl.signal, onHeader }, rpc);
     } catch (e) {
       throw ctl.signal.aborted ? fail('down', 'engine: too slow', CODE.DeadlineExceeded) : mapError(rpc, e);
     }
@@ -362,7 +363,7 @@ function ready(force?: boolean, isEarly = false): Promise<Meta | null> {
   return (metaP = call((rpc, o) => rpc.getMeta({}, o), { timeout: 4000, early: isEarly })
     .then(
       (m) => {
-        [meta, features] = [m, new Set(m.features)];
+        meta = m;
         for (const fn of [...metaListeners])
           try {
             fn(m);
@@ -419,7 +420,6 @@ export const KANTE = {
   load: () => {
     if (BASE) client().catch(() => {});
   },
-  has: (f: string) => features.has(f) && !(f === 'stream' && CLOCK.simulated()),
   onMeta: (fn: (meta: Meta) => void): (() => void) => (metaListeners.add(fn), () => metaListeners.delete(fn)),
   failure: (e: unknown): KanteFailure | null =>
     e && typeof e === 'object' && 'reason' in e ? (e as KanteError).reason : null,
@@ -430,6 +430,10 @@ export const KANTE = {
   departures: (req: KanteAsk<typeof DeparturesRequestSchema>) =>
     call((rpc, o) => rpc.departures({ ...req, time: req.time ?? CLOCK.simS() }, o)),
   trip: (id: string, date: string) => call((rpc, o) => rpc.getTrip({ id, date, t: CLOCK.simS() }, o)),
+  /** Of a ride whose delay is known: not by the timetable alone. */
+  liveTrip: (id: string, date: string) => call((_, o, rpc) => rpc.liveTrip({ id, date, t: CLOCK.simS() }, o)),
+  refresh: (journeys: KanteAsk<typeof RefreshRequestSchema>['journeys']) =>
+    call((_, o, rpc) => rpc.refresh({ journeys, t: CLOCK.simS() }, o)),
   vehicles: (bbox: BBox, t?: number) =>
     call((rpc, o) => rpc.vehicles({ bbox, t: t ?? CLOCK.simS() }, o), { pinned: t != null }),
   due: (req: KanteAsk<typeof DueRequestSchema>, ms?: number) =>

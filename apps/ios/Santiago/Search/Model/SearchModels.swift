@@ -133,7 +133,7 @@ nonisolated struct SearchResult: Identifiable, Hashable, Sendable {
 /// The keys of `SearchResult.info` and `AppPlace.info`, as the engine's PoiInfo names them (camel case).
 nonisolated enum PlaceInfo {
     static let cuisine = "cuisine", diet = "diet", openingHours = "openingHours", website = "website", phone = "phone"
-    static let image = "image", wikidata = "wikidata", brandWikidata = "brandWikidata", stars = "stars"
+    static let image = "image", wikidata = "wikidata", stars = "stars"
     static let logo = "logo"
     static let wheelchair = "wheelchair", address = "address", categoryWords = "category"
     /// What only the places on the map have (Addons/Places): short facts, one a line ("Eurokey"); the fee, floor, a word about it, who runs it, whose data it is.
