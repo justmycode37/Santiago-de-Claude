@@ -24,6 +24,22 @@ load_config() {
   PORT=${KANTE_PORT:-8080}
   TEST=${KANTE_TEST:-0}
 }
+# The index can name one graph for several stops. Never ship drawing meshes.
+station_graphs() {
+  python3 - "$1/stations3d" <<'PY'
+import json, pathlib, re, shutil, sys
+
+src, dest = pathlib.Path('data/stations3d'), pathlib.Path(sys.argv[1])
+index = src / 'index.js'
+names = json.loads(index.read_text().split('window.STATION3D_INDEX = ', 1)[1].strip().removesuffix(';'))
+dest.mkdir()
+for key in sorted(set(names.values())):
+    if not re.fullmatch(r'[a-zA-Z0-9-]+', key):
+        raise ValueError('invalid station model name')
+    shutil.copyfile(src / f'{key}.js', dest / f'{key}.js')
+shutil.copyfile(index, dest / index.name)
+PY
+}
 build_release() {
   local commit=$1 rel=$2 d
   (cd engine/rust && KANTE_COMMIT=$commit CARGO_TARGET_DIR="$ROOT/target" \
@@ -35,6 +51,7 @@ build_release() {
     ln -s "$ROOT/$d" "$rel/data/$d"
   done
   ln -s "$ROOT/engine-state" "$rel/data/state"
+  station_graphs "$rel/data"
   cp "$ROOT/raw/gtfs/DATASET" "$rel/DATASET" 2>/dev/null || true
   register
   occupancy
@@ -476,12 +493,12 @@ main() {
   sync_units
   restart_changed
   python_note
-  tree=$(git rev-parse "$new:engine/rust")-$(git rev-parse -q --verify "$new:engine/proto/kante" || true)
+  tree=$(git rev-parse "$new:engine/rust")-$(git rev-parse "$new:engine/proto/kante")-$(git rev-parse "$new:data/stations3d")
   cur=$(cat "$ROOT/state/tree" 2>/dev/null || true)
   built=$(cat "$ROOT/current/COMMIT" 2>/dev/null || true)
   if ((! force && ! retry)) && { [[ $tree == "$cur" ]] || { [[ -n $built ]] && git cat-file -e "$built^{commit}" 2>/dev/null &&
-    git diff --quiet "$built" "$new" -- engine/rust engine/proto/kante; }; }; then
-    log "${new:0:7}: engine/rust and engine/proto/kante are unchanged, nothing to build"
+    git diff --quiet "$built" "$new" -- engine/rust engine/proto/kante 'data/stations3d/*.js' ':!data/stations3d/*.solid.js' ':!data/stations3d/_fixture.js'; }; }; then
+    log "${new:0:7}: engine, protocol and station graphs are unchanged, nothing to build"
     echo "$new" >"$ROOT/state/looked-at"
     exit 0
   fi

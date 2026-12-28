@@ -46,6 +46,13 @@ EOF
 # --- features_kept
 ROOT=$tmp/host
 mkdir -p "$ROOT/state" "$tmp/rel/data"
+# The server routes on the indexed graphs. The meshes are for drawing only.
+source <(sed -n '/^station_graphs()/,/^}/p' deploy/deploy.sh)
+station_graphs "$tmp/rel/data"
+check "a release includes the station index" cmp data/stations3d/index.js "$tmp/rel/data/stations3d/index.js"
+check "a release includes the routing graph" cmp data/stations3d/zurich.js "$tmp/rel/data/stations3d/zurich.js"
+check "a release omits meshes and fixtures" test ! -e "$tmp/rel/data/stations3d/zurich.solid.js" -a ! -e "$tmp/rel/data/stations3d/_fixture.js"
+
 log() { echo "deploy: $*" >>"$tmp/log"; }
 meta_field() { sed -n "s/^$1=//p"; }
 running_features=""
