@@ -55,10 +55,17 @@ jobs:
         with: { name: logic-log, path: logic*-full.txt, retention-days: 5 }
 
   app:
-    name: App tests in the simulator
+    name: App tests in the simulator (${{ matrix.part }})
     if: ${{ !inputs.only || inputs.only == 'all' || inputs.only == 'app' }}
     runs-on: macos-26
     timeout-minutes: 120
+    # (each takes about three quarters of an hour there)
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { part: app, tests: SantiagoTests }
+          - { part: screens, tests: SantiagoUITests }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/cache@v6
@@ -88,7 +95,7 @@ jobs:
           for try in 1 2 3; do
             rm -rf tests.xcresult; start=$SECONDS; said=0
             perl -e 'alarm shift; exec @ARGV' 5100 xcodebuild -project apps/ios/Santiago.xcodeproj -scheme Santiago -derivedDataPath dd -destination "id=$SIM" -resultBundlePath tests.xcresult \
-              -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 180 test-without-building > "test-$try.txt" 2>&1 &
+              -only-testing:${{ matrix.tests }} -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 180 test-without-building > "test-$try.txt" 2>&1 &
             pid=$!; hung=
             while kill -0 $pid 2>/dev/null; do
               sleep 10; s=$((SECONDS - start))
@@ -102,10 +109,11 @@ jobs:
             xcrun simctl uninstall "$SIM" app.omniroute.santiago; xcrun simctl install "$SIM" dd/Build/Products/Debug-iphonesimulator/Santiago.app
             xcrun simctl privacy "$SIM" grant location app.omniroute.santiago; xcrun simctl location "$SIM" set 46.9490,7.4390
           done
-          xcrun xcresulttool get test-results summary --path tests.xcresult | python3 -c '
+          [ -f tests.xcresult/Info.plist ] || grep -aE '^Test Case .* failed|^✘ Test |: error: ' "test-$try.txt" | sort -u | cut -c1-400
+          xcrun xcresulttool get test-results summary --path tests.xcresult 2> /dev/null | python3 -c '
           import json, sys
           try: d = json.load(sys.stdin)
-          except ValueError: sys.exit("no result, see the log")
+          except ValueError: sys.exit("It was stopped before its end; what had failed until then is above, the rest in the log.")
           for f in d.get("testFailures", []): print("FAILED:", f.get("targetName", ""), f.get("testIdentifierString") or f.get("testName"), "|", f.get("failureText", "")[:400])
           print(d["result"] + ":", d["passedTests"], "passed,", d["failedTests"], "failed,", d["skippedTests"], "skipped,", d.get("expectedFailures", 0), "known issues")
           sys.exit(d["failedTests"] > 0 or d["passedTests"] == 0)' | tee app.txt; ok=${PIPESTATUS[1]}
@@ -113,7 +121,7 @@ jobs:
           exit $ok
       - uses: actions/upload-artifact@v4
         if: ${{ !success() }}
-        with: { name: app-logs, path: "*.txt", retention-days: 5 }
+        with: { name: "app-logs-${{ matrix.part }}", path: "*.txt", retention-days: 5 }
 
   pictures:
     name: Pictures
