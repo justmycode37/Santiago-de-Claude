@@ -216,11 +216,15 @@ final class SearchStore {
     var context: SearchContext {
         guard let app else { return .bern }
         let start = app.from.map { LatLon($0.coordinate) }, gps = app.location.location.map { LatLon($0.coordinate) }
-        guard let r = app.map.region else {
+        var context: SearchContext
+        if let r = app.map.region {
+            context = SearchContext(gps: gps, center: LatLon(r.center), view: SearchArea(r), start: start)
+        } else {
             let c = SearchContext(around: LatLon(app.here))
-            return SearchContext(gps: gps, center: c.center, view: c.view, start: start)
+            context = SearchContext(gps: gps, center: c.center, view: c.view, start: start)
         }
-        return SearchContext(gps: gps, center: LatLon(r.center), view: SearchArea(r), start: start)
+        context.hasDestination = app.to != nil
+        return context
     }
 
     // MARK: Typing

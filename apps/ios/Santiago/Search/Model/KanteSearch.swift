@@ -240,9 +240,13 @@ nonisolated enum KanteSearch {
         )
     }
 
-    private static func key(_ q: String) -> String { "kante|\(q)" }
+    private static func key(_ q: String) -> String {
+        "kante|\(q)"
+    }
 
-    static func keys(_ text: String) -> [String] { query(for: text).asks.map(key) }
+    static func keys(_ text: String) -> [String] {
+        query(for: text).asks.map(key)
+    }
 
     /// The rows for a text, nil while the engine is off or does not answer within a second and a half: a slow one does not
     /// hold up the list.

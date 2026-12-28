@@ -187,7 +187,10 @@ final class SearchReplayTests: XCTestCase {
             let parts = fields.filter { part in
                 !name || !["lat=", "lon=", "zoom=", "location_bias_scale="].contains { part.hasPrefix($0) }
             }
-            return (parts.joined(separator: "|"), try JSONSerialization.data(withJSONObject: answer, options: .fragmentsAllowed))
+            return (
+                parts.joined(separator: "|"),
+                try JSONSerialization.data(withJSONObject: answer, options: .fragmentsAllowed)
+            )
         }, uniquingKeysWith: { first, _ in first })
         let web = SearchWeb { url, _ in
             guard let a = answers[Self.webKey(url)] else { throw SearchHTTP.Failure(status: 599) }

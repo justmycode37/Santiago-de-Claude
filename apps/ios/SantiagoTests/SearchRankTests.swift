@@ -23,7 +23,13 @@ final class SearchRankTests: XCTestCase {
         let hit = r("Café", bern), other = r("Café Nord", near(2))
         let saved = SavedPlace(id: "s", role: .fav, p: other.historyPlace, name: "Café", t: 1, icon: "star")
         let recent = HistoryEntry(item: .place(hit.historyPlace), id: "r", t: 1, s: 2)
-        let rows = try XCTUnwrap(SearchRank.suggestions("cafe", results: [hit], saved: [saved], recent: [recent], now: 2))
+        let rows = try XCTUnwrap(SearchRank.suggestions(
+            "cafe",
+            results: [hit],
+            saved: [saved],
+            recent: [recent],
+            now: 2
+        ))
         XCTAssertEqual(rows.saved, [saved])
         XCTAssertTrue(rows.recent.isEmpty)
     }

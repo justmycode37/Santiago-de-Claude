@@ -77,7 +77,13 @@ final class PlaceSearchTests: XCTestCase {
                 area: SearchArea? = nil) async throws -> PlaceAnswer
     {
         (engine.asked, web.asked) = ([], [])
-        return try await places.search(q, center: at ?? center, origin: from ?? at ?? center, area: area, publicMap: true)
+        return try await places.search(
+            q,
+            center: at ?? center,
+            origin: from ?? at ?? center,
+            area: area,
+            publicMap: true
+        )
     }
     func place(_ title: String, _ info: [String: String]? = nil, lon: Double = 7.447, id: String? = nil) -> AppPlace {
         AppPlace(name: title, coordinate: LatLon(lat: 46.948, lon: lon).coordinate, kind: .poi, kanteID: id, info: info)

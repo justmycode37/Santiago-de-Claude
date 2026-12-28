@@ -285,8 +285,7 @@ nonisolated struct PlaceSearch: Sendable {
         return found.stableSorted { from.metres(to: $0.position) < from.metres(to: $1.position) }
     }
 
-    private func photonByName(_ text: String, center: LatLon, origin: LatLon?) async throws -> [SearchResult]
-    {
+    private func photonByName(_ text: String, center: LatLon, origin: LatLon?) async throws -> [SearchResult] {
         let url = PhotonSearch.nameURL(text, language: PhotonSearch.language)
         return PhotonSearch.rank(try await photon(url, origin: origin), from: origin ?? center)
     }

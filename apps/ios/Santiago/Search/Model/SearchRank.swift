@@ -37,7 +37,8 @@ nonisolated enum SearchRank {
     private struct Order: Decodable { var hits: [Int], saved: [Int], recent: [Int] }
 
     static func suggestions(_ text: String, results: [SearchResult], saved: [SavedPlace], recent: [HistoryEntry],
-                            now: Double) -> (saved: [SavedPlace], recent: [HistoryEntry])? {
+                            now: Double) -> (saved: [SavedPlace], recent: [HistoryEntry])?
+    {
         var q = Question(text: text, hits: results.map { Row($0) })
         q.saved = saved.map { s in
             var row = Row(s.p.title, s.p)

@@ -18,7 +18,8 @@ nonisolated struct SearchContext: Sendable {
         (self.gps, self.center, self.view, self.start) = (gps, center, view, start)
     }
 
-    var publicMap: Bool { gps == nil && start == nil }
+    var hasDestination = false
+    var publicMap: Bool { gps == nil && start == nil && !hasDestination }
 
     /// Distances are measured from the trip's start or from you when they are in view, else from the middle of the map.
     func origin(for field: SearchField) -> LatLon {
@@ -175,7 +176,11 @@ final class SearchSession {
     /// The arrow of a row: its name (of an address its street) goes into the field, to type on from there. Returns the text.
     func fill(_ r: SearchResult) -> String {
         let new = SearchFill.text(title: r.title, kind: r.kind, typed: text)
-        filled = r.info[PlaceInfo.kept] != nil ? nil : SearchFill.place(kind: r.kind, subtitle: r.subtitle).map { FilledStreet(street: new, place: $0) }
+        filled = r.info[PlaceInfo.kept] != nil ? nil : SearchFill.place(kind: r.kind, subtitle: r.subtitle)
+            .map { FilledStreet(
+                street: new,
+                place: $0
+            ) }
         return new
     }
 
@@ -322,7 +327,7 @@ final class SearchSession {
         // (a letter typed at once ends both before they ask; tiles already on their way are kept, the next search wants the same ones)
         let near = Task {
             if Task.isCancelled { return }
-            await env.tiles?.load(GeoBox(around: origin, km: 2))
+            await env.tiles?.load(GeoBox(around: context.center, km: 2))
             a.nearDone = true
         }
         let tiles = Task {
