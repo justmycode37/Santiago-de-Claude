@@ -44,6 +44,14 @@ internal fun Idea.kicker(today: LocalDate): String {
 }
 
 @Composable
+internal fun Idea.visitHours(): String {
+    if (checkHours) return tr("check the opening hours")
+    val end = closes ?: return ""
+    fun clock(at: Int) = formatSwissTime(LocalTime.MIN.plusMinutes(at.toLong()))
+    return if (arrive) "${clock(minute)}–${clock(end)}" else tr("Closes") + " " + clock(end)
+}
+
+@Composable
 internal fun Poster(idea: Idea, today: LocalDate, photos: Photos, modifier: Modifier, position: String? = null) {
     val row = idea.destination
     val photo = photos.pick(row, idea.date)
@@ -104,10 +112,11 @@ internal fun Poster(idea: Idea, today: LocalDate, photos: Photos, modifier: Modi
                     Text(idea.kicker(today), style = MaterialTheme.typography.labelLarge)
                     Text(row.name, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
                     if (row.detail.isNotBlank()) Text(row.detail)
-                    if (idea.checkHours) Text(tr("check the opening hours"))
+                    val hours = idea.visitHours()
+                    if (hours.isNotEmpty()) Text(hours)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            distanceText(row.km * 1000),
+                            if (row.hasDoor) distanceText(row.km * 1000) else tr("No stops found"),
                             Modifier.weight(1f),
                             style = MaterialTheme.typography.titleMedium,
                         )
@@ -144,8 +153,10 @@ internal fun IdeaDetail(idea: Idea, today: LocalDate, photos: Photos, directions
                     formatSwissTime(LocalTime.MIN.plusMinutes(idea.minute.toLong())),
             )
         }
-        Button(onClick = directions, modifier = Modifier.fillMaxWidth()) { Text(tr("Directions")) }
-        OutlinedButton(onClick = show, modifier = Modifier.fillMaxWidth()) { Text(tr(action)) }
+        if (row.hasDoor) {
+            Button(onClick = directions, modifier = Modifier.fillMaxWidth()) { Text(tr("Directions")) }
+            OutlinedButton(onClick = show, modifier = Modifier.fillMaxWidth()) { Text(tr(action)) }
+        }
         if (row.hours.isNotBlank()) {
             Text(tr("Opening hours"), style = MaterialTheme.typography.titleMedium)
             Text(row.hours)
