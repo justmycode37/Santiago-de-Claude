@@ -2,6 +2,7 @@
 // apps/web/src/engine-journey.ts, apps/web/src/app/journey-steps.ts, apps/web/src/app/live-engine.ts). Offline; 39 scenarios.
 //
 //   node --experimental-test-module-mocks apps/web/tests/test_walkrefine.mts
+import { loadRules } from '../src/rules.ts';
 import { create, type MessageInitShape } from '@bufbuild/protobuf';
 import type { KanteFloorChange } from '../src/engine.ts';
 import {
@@ -53,7 +54,10 @@ import {
   type FakeEngineWalk,
   type FakeWalkStep,
   sayer,
+  withRules,
 } from './test-util.mts';
+withRules();
+await loadRules();
 
 type WalkInit = MessageInitShape<typeof WalkRequestSchema>;
 type WalkReq = WalkInit & { from: NonNullable<WalkInit['from']>; to: NonNullable<WalkInit['to']> };

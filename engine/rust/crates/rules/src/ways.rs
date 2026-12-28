@@ -1,6 +1,6 @@
 //! Only public models survive a query. Coordinates, journey times and
 //! preferences live just for the call. A fresh handle distinguishes revisions.
-use kante_ways::{Change, Prefs, Station};
+use kante_ways::{Change, Prefs, Quay, Station};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::VecDeque;
@@ -10,6 +10,10 @@ use std::sync::{Arc, Mutex};
 #[serde(rename_all = "camelCase")]
 pub enum Question {
     Change(Change),
+    Moved {
+        was: Box<Quay>,
+        now: Box<Quay>,
+    },
     Load(Value),
     Ask {
         id: u64,
@@ -32,6 +36,7 @@ static MODELS: Mutex<Models> = Mutex::new(Models { last: 0, recent: VecDeque::ne
 pub fn answer(q: Question) -> Result<Value, String> {
     match q {
         Question::Change(c) => Ok(super::json(c.timing())),
+        Question::Moved { was, now } => Ok(json!(now.moved_from(&was))),
         Question::Load(model) => {
             let station = Arc::new(Station::new(&model)?);
             let mut models = MODELS.lock().unwrap();
@@ -64,5 +69,39 @@ pub fn answer(q: Question) -> Result<Value, String> {
                 _ => return Err("unknown station question".into()),
             })
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn ask(q: Value) -> Value {
+        let text = crate::answer(&json!({"ways":q}).to_string());
+        let reply: Value = serde_json::from_str(&text).unwrap();
+        assert!(reply.get("wrong").is_none(), "{reply}");
+        reply["is"].clone()
+    }
+
+    #[test]
+    fn device_and_direct_use_the_same_walk_and_drop_old_handles() {
+        let file = include_str!("../../../../../data/stations3d/zurich.js");
+        let model: Value =
+            serde_json::from_str(file.split_once("] = ").unwrap().1.trim().trim_end_matches(';')).unwrap();
+        let direct = Station::new(&model).unwrap();
+        let loaded = ask(json!({"load":model}));
+        let from = json!({"stop":{"ref":"41/42"}});
+        let to = json!({"stop":{"ref":"14"}});
+        let walk = |step_free| json!({"ask":{"id":loaded["id"],"what":"route","from":from,"to":to,"prefs":{"stepFree":step_free,"day":"2026-12-28"}}});
+        for step_free in [false, true] {
+            let prefs = Prefs { step_free, day: "2026-12-28".into(), ..Default::default() };
+            let route = direct.route(&from, &to, &prefs).unwrap();
+            let answer = ask(walk(step_free));
+            assert_eq!(answer["route"]["seconds"], route.seconds);
+            assert_eq!(answer["route"]["nodes"], json!(route.nodes));
+        }
+        for _ in 0..4 {
+            ask(json!({"load":{"graph":{"nodes":[],"edges":[]}}}));
+        }
+        assert_eq!(ask(walk(false)), json!({"expired":true}));
     }
 }

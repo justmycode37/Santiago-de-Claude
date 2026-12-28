@@ -1,6 +1,7 @@
 package app.omniroute.santiago.journeys
 
 import app.omniroute.santiago.transfers.directionsUnavailable
+import app.omniroute.santiago.transfers.measuredChange
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -289,34 +290,22 @@ internal data class Transfer(
     /** How long to stay on the way, at a via. */
     val stayS: Int = 0,
 ) {
-    /**
-     * With [room] between the rides there is too little time for the walks, which take [walkS], and it is not only by
-     * our own measure. Where one gets there later than is said of it, the engine's own walk has to fit still. While
-     * nothing is said, only a ride that leaves before the other is there is missed.
-     */
-    fun isMissedWith(room: Int, walkS: Int): Boolean {
-        val change = after.change ?: return room + stayS < 0
-        val asPlanned = change.stands && gap - room <= maxOf(0, change.spareS)
-        return room < 0 || walkS > room && !asPlanned
-    }
+    fun isMissedWith(room: Int, walkS: Int): Boolean =
+        measuredChange(after.change, room, walkS, stayS, gap - room).level == SpareLevel.MISSED
 
     val officialSeconds = walks.firstNotNullOfOrNull { it.walk.officialMinS.takeIf { n -> n > 0 } }
     val missingPath = walks.any { it.walk.directionsUnavailable }
-    /** Where the way is not known, by the engine's word alone. */
+    private val timing = if (missingPath) null else measuredChange(after.change, gap, gap - spare, stayS)
     val missed =
         if (missingPath) gap < 0 && isMissedWith(gap, 0) || after.change?.level == ChangeLevel.CHANGE_LEVEL_MISSED
-        else isMissedWith(gap, gap - spare)
+        else timing?.level == SpareLevel.MISSED
 
-    /** [marginS]: the time one wants for each change beside the walk. */
     fun level(marginS: Int = 0): SpareLevel {
-        val change = after.change
-        val tight =
-            when {
-                missingPath -> change?.level == ChangeLevel.CHANGE_LEVEL_TIGHT
-                change?.hasTightOverS() == true -> gap - spare > change.tightOverS || spare < marginS
-                else -> spare < maxOf(120, marginS)
-            }
-        return if (missed) SpareLevel.MISSED else if (tight) SpareLevel.TIGHT else SpareLevel.OK
+        if (missed) return SpareLevel.MISSED
+        if (missingPath)
+            return if (after.change?.level == ChangeLevel.CHANGE_LEVEL_TIGHT) SpareLevel.TIGHT else SpareLevel.OK
+        return if (marginS == 0) requireNotNull(timing).level
+        else measuredChange(after.change, gap, gap - spare, stayS, marginS = marginS).level
     }
 
     val key

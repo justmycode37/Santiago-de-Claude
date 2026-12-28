@@ -334,18 +334,20 @@ const loadIndoor = () =>
     .catch((e) => ((indoorP = null), console.warn(e.message))));
 const loadView = (): Promise<typeof StationView> =>
   (svLoading ||= retryable(
-    Promise.all([load(import.meta.url, () => import('./station-view.ts')), loadRules()]).then(([m]) => {
-      const sv = (view = m.StationView);
-      listeners.forEach(([name, fn]) => sv.on(name, fn as (detail: unknown) => void));
-      sv.on('open', (info) => (lastOpen = isRailLayout(info.key) ? null : info) && !indoor.nav && loadIndoor());
-      (['close', 'opening'] as const).forEach((ev) =>
-        sv.on(ev, () => {
-          lastOpen = null;
-        }),
-      );
-      if (user !== undefined && recent(user)) sv.setUser(user);
-      return sv;
-    }),
+    Promise.all([load(import.meta.url, () => import('./station-view.ts')), loadRules().catch(() => undefined)]).then(
+      ([m]) => {
+        const sv = (view = m.StationView);
+        listeners.forEach(([name, fn]) => sv.on(name, fn as (detail: unknown) => void));
+        sv.on('open', (info) => (lastOpen = isRailLayout(info.key) ? null : info) && !indoor.nav && loadIndoor());
+        (['close', 'opening'] as const).forEach((ev) =>
+          sv.on(ev, () => {
+            lastOpen = null;
+          }),
+        );
+        if (user !== undefined && recent(user)) sv.setUser(user);
+        return sv;
+      },
+    ),
     () => {
       svLoading = null;
     },

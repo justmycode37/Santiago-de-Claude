@@ -61,7 +61,7 @@ mod tests {
         let mut change = Change {
             room_s: 180.,
             walk_s: 191.,
-            said: Some(Limits { spare_s: Some(-11.), tight_over_s: Some(60.), missed_over_s: None }),
+            said: Some(Limits { spare_s: Some(0.), tight_over_s: Some(60.), missed_over_s: None }),
             ..Default::default()
         };
         assert_eq!(change.timing(), Timing { spare: -11., level: "tight", stands: true });

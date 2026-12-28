@@ -31,6 +31,16 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class JourneyModelTest {
+    @get:org.junit.Rule val stationRules = app.omniroute.santiago.kante.SharedRules.use()
+
+    @Test
+    fun stationWalkUsesTheLimitForAChangeAtAPlace() {
+        val said = SaidChange.newBuilder().setSpareS(10).setTightOverS(100).setMissedOverS(100).build()
+        val result = app.omniroute.santiago.transfers.measuredChange(said, 100, 100)
+        assertEquals(SpareLevel.OK, result.level)
+        assertEquals(0, result.spare)
+    }
+
     @Test
     fun timetableUsesSwissLocalTimeEvenAtTheClockChange() {
         fun clock(iso: String) = swissTime(Instant.parse(iso).epochSecond.toInt())

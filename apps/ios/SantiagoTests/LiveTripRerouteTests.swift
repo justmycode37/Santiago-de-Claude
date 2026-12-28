@@ -6,6 +6,10 @@ import XCTest
 /// Walk rerouting of apps/web/tests/test_walk_nav.mts, part A: noise, a parallel street, no way there, the engine down, late answers,
 /// a change with a moved platform, coarse GPS, missed rides, and where a step was left.
 final class LiveTripRerouteTests: XCTestCase {
+    override func setUpWithError() throws {
+        try RulesDoor.open()
+    }
+
     private typealias T = Town
     private func at(_ e: Double, _ n: Double) -> CLLocationCoordinate2D {
         Town.at(e, n)

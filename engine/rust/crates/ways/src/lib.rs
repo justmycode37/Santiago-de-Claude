@@ -2,9 +2,11 @@
 //! The calling app owns the model and all labels, instructions and drawing.
 mod change;
 mod ends;
+mod moved;
 mod search;
 pub use change::{Change, Limits, Timing};
 pub use ends::End;
+pub use moved::Quay;
 pub use search::Route;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};

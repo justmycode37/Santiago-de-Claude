@@ -1,17 +1,60 @@
 package app.omniroute.santiago.transfers
 
+import app.omniroute.santiago.journeys.SpareLevel
 import app.omniroute.santiago.journeys.arrival
 import app.omniroute.santiago.journeys.departure
+import app.omniroute.santiago.kante.Rules
 import kante.v1.AlertKind
 import kante.v1.AlertSeverity
+import kante.v1.ChangeLevel
 import kante.v1.Journey
 import kante.v1.JourneyAlert
 import kante.v1.Leg
 import kante.v1.PlanOptions
+import kante.v1.SaidChange
 import kante.v1.StopCall
 import kante.v1.Walk
 import kante.v1.WalkKind
 import kante.v1.WalkPoint
+import org.json.JSONObject
+
+internal data class Measurement(val spare: Int, val level: SpareLevel)
+
+internal fun measuredChange(
+    change: SaidChange?,
+    roomS: Int,
+    walkS: Int,
+    stayS: Int = 0,
+    laterS: Int = 0,
+    marginS: Int = 0,
+): Measurement {
+    val limits = change?.let { c ->
+        JSONObject().apply {
+            if (c.hasSpareS()) put("spareS", c.spareS)
+            if (c.hasTightOverS()) put("tightOverS", c.tightOverS)
+            if (c.hasMissedOverS()) put("missedOverS", c.missedOverS)
+        }
+    }
+    val input =
+        JSONObject()
+            .put("roomS", roomS)
+            .put("walkS", walkS)
+            .put("stayS", stayS)
+            .put("laterS", laterS)
+            .put("marginS", marginS)
+            .put("said", limits)
+    val answer = Rules.ask("ways", JSONObject().put("change", input)) as? JSONObject
+    if (answer != null)
+        return Measurement(answer.getInt("spare"), SpareLevel.valueOf(answer.getString("level").uppercase()))
+    // A build without a local engine keeps the server's assessment.
+    val level =
+        when (change?.level) {
+            ChangeLevel.CHANGE_LEVEL_MISSED -> SpareLevel.MISSED
+            ChangeLevel.CHANGE_LEVEL_OK -> SpareLevel.OK
+            else -> SpareLevel.TIGHT
+        }
+    return Measurement(roomS - walkS, level)
+}
 
 private fun StopCall.point(old: WalkPoint): WalkPoint =
     old.toBuilder()
@@ -27,13 +70,12 @@ internal data class TimedWalk(
     val spare: Int?,
     val notice: String?,
     val keepEnginePath: Boolean = false,
-    /** Too short a time only by our own walk. */
-    val asPlanned: Boolean = false,
+    val level: SpareLevel? = null,
 )
 
 /**
  * A first walk still ends at the planned time at the platform. A change and a final walk start at live arrival. The UI
- * shows actual seconds to spare, while Kante's slack_s additionally reserves the requested transfer margin. [stands]:
+ * shows actual seconds to spare, while Kante's slack_s additionally reserves the requested transfer margin. [change]:
  * the engine says that the change is as planned.
  */
 internal fun StationPath.timed(
@@ -41,7 +83,7 @@ internal fun StationPath.timed(
     before: StopCall?,
     after: StopCall?,
     options: PlanOptions,
-    stands: Boolean = true,
+    change: SaidChange? = null,
 ): TimedWalk? {
     val unknown = walk.directionsUnavailable
     val start =
@@ -55,8 +97,12 @@ internal fun StationPath.timed(
     if (!unknown && (start <= 0 || after != null && departure == null)) return null
     if (walk.durationS < 0 || start > Int.MAX_VALUE - walk.durationS) return null
     val end = start + walk.durationS
-    val spare = departure?.minus(end)
     val transfer = original.kind == WalkKind.WALK_KIND_TRANSFER
+    val timing =
+        if (transfer && departure != null && before != null)
+            measuredChange(change, departure - start, walk.durationS, marginS = options.transferMarginS)
+        else null
+    val spare = timing?.spare ?: departure?.minus(end)
     val result =
         walk
             .toBuilder()
@@ -75,8 +121,7 @@ internal fun StationPath.timed(
         if (original.hasDoor()) result.setDoor(original.door)
         result.setNoStepFreeDoor(original.noStepFreeDoor)
     }
-    val asPlanned = transfer && spare != null && before != null && spare + walk.durationS > 0 && stands
-    return TimedWalk(result.build(), spare, notice, asPlanned = asPlanned)
+    return TimedWalk(result.build(), spare, notice, level = timing?.level)
 }
 
 private const val MODEL_NOTE = "Station route: "
@@ -119,13 +164,13 @@ private fun TimedWalk.alerts(index: Int, options: PlanOptions): List<JourneyAler
     if (keepEnginePath && spare == null) return@buildList
     if (walk.kind == WalkKind.WALK_KIND_TRANSFER && spare != null) {
         when {
-            spare < 0 && !asPlanned ->
+            level == SpareLevel.MISSED ->
                 alert(
                     AlertKind.ALERT_KIND_MISSED_CONNECTION,
                     AlertSeverity.ALERT_SEVERITY_SEVERE,
                     "Not enough time for this change",
                 )
-            spare < maxOf(120, options.transferMarginS) ->
+            level == SpareLevel.TIGHT ->
                 alert(
                     AlertKind.ALERT_KIND_TIGHT_CHANGE,
                     AlertSeverity.ALERT_SEVERITY_WARNING,

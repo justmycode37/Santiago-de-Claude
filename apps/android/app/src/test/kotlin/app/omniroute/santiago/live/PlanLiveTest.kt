@@ -14,6 +14,8 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PlanLiveTest {
+    @get:org.junit.Rule val stationRules = app.omniroute.santiago.kante.SharedRules.use()
+
     private val now = T * 1000L
     private val train = ride("a", 60, 600)
     private val bus = ride("b", 840, 1100)

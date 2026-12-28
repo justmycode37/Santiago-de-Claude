@@ -20,6 +20,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FollowTransfersTest {
+    @get:org.junit.Rule val stationRules = app.omniroute.santiago.kante.SharedRules.use()
+
     private val opts = PlanOptions.newBuilder().setWheelchair(true).setEscalators(false).setTransferMarginS(90).build()
     private val ride = TestTrips.ride()
     private val platform =

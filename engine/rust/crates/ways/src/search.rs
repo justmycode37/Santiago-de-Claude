@@ -142,7 +142,7 @@ impl<'a> Search<'a> {
     }
     fn arc(&self, id: usize) -> Arc {
         let Some(e) = self.g.edges.get(id / 2) else { return self.extra[id - 2 * self.g.edges.len()] };
-        let (from, to, start, end) = if id % 2 == 0 { (e.a, e.b, 0., 1.) } else { (e.b, e.a, 1., 0.) };
+        let (from, to, start, end) = if id.is_multiple_of(2) { (e.a, e.b, 0., 1.) } else { (e.b, e.a, 1., 0.) };
         Arc { from, to, start, end, edge: Some(id / 2), src: 0, dst: 0 }
     }
     fn turn(&self, prev: Option<Arc>, next: Arc) -> Price {
