@@ -153,7 +153,25 @@ await testAsync('while the rules load the server can already answer', () =>
     });
   }),
 );
+await testAsync('a failed request can use the rules that were loading when it started', async () => {
+  const download = defer<Response>();
+  const wasm = fetch((globalThis as unknown as { __RULES__: string }).__RULES__);
+  await withGlobals({ fetch: () => download.p }, async () => {
+    const { client, st, took } = both(done);
+    st.server = 'gone';
+    const result = code(client.departures(AT));
+    await tick(1);
+    download.res(await wasm);
+    eq(await result, 'answered');
+    deepEq(took(), ['Departures', 'Departures']);
+  });
+});
 await loadRules();
+await testAsync('a plan that cannot be encoded fails even when the browser starts later', async () => {
+  const { client } = both(done);
+  const result = await code(client.plan({ time: -1 }));
+  assert(result !== 'answered');
+});
 await testAsync('departures ask both at once, a plan gives the server a head start, and the first answer counts', () =>
   stillTime(async (pass) => {
     let id = 0;

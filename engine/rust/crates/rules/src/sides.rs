@@ -74,7 +74,7 @@ pub(super) struct Decision {
     alone: bool,
 }
 
-// In 30 races on the phone the server won every plan, 90% within 343 ms.
+// On the same network as the phone, the server won all 30 plans, 90% within 343 ms.
 // Let it answer before starting a second plan and loading the walking graph.
 const HEAD_START: u32 = 343;
 
@@ -164,6 +164,11 @@ impl Question {
             }
         }
 
+        // A quick refusal or a busy server ends the head start, not the live attempt.
+        if d.state.local == Local::Delayed && self.ready && matches!(d.state.server, Server::Rejected | Server::Busy) {
+            d.ask_local(false, late + 1000);
+            return d;
+        }
         let working = matches!(d.state.local, Local::Live | Local::Either);
         if d.state.server == Server::Idle && (d.state.late || !working) {
             d.ask_server();
@@ -220,6 +225,27 @@ mod tests {
         assert!(ask("miss")["withinMs"].is_null());
         assert_eq!(ask("timer")["timetable"], true);
         assert_eq!(ask("timetable")["alone"], true);
+    }
+
+    #[test]
+    fn a_quick_refusal_or_busy_server_still_gives_the_live_plan_a_chance() {
+        for event in ["rejected", "busy"] {
+            for timer in [false, true] {
+                let mut ask = race(json!({"method":"Plan","ready":true}));
+                ask("start");
+                let live = if timer { ask("timer") } else { ask(event) };
+                assert!(live["withinMs"].is_number() && live["timetable"] == false);
+                if timer {
+                    assert!(ask(event)["finish"].is_null());
+                }
+                assert_eq!(ask("live")["finish"], "local");
+            }
+        }
+        let mut ask = race(json!({"method":"Plan","ready":true}));
+        ask("start");
+        ask("busy");
+        assert_eq!(ask("miss")["timetable"], true);
+        assert_eq!(ask("timetable")["finish"], "local");
     }
 
     #[test]

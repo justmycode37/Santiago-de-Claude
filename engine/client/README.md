@@ -28,7 +28,7 @@ availability and outcome of each attempt. It never sees coordinates or saved pla
 | `PlanWalk`, `Reach`, `Departures`, `GetTrip`, `Refresh`, `Reverse` | Start both. Allow a timetable answer after 3.5 s, or 1.2 s for `Reverse`. |
 | Vehicles, formations, shared journeys and other server methods | Ask the server only. |
 
-In [30 phone measurements](../../apps/android/docs/engine.md#measured) the server won every plan and
+In [30 phone measurements](../../apps/android/docs/engine.md#measured) on the same network, the server won every plan and
 answered 90% within 343 ms. Giving it that time avoids fetching and rebuilding a walking graph for a plan
 that already has an answer. The search deadline follows the existing phone typing budget.
 

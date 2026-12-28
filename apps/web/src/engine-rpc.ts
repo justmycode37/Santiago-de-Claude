@@ -234,7 +234,9 @@ function withLocal(
     stream: (...a) => server.stream(...a),
     async unary(method, signal, timeoutMs, header, input, context) {
       if (offTill && performance.now() > offTill) begin();
-      const send = (stop?: AbortSignal) => server.unary(method, stop, timeoutMs, header, input, context);
+      type Reply = UnaryResponse<typeof method.input, typeof method.output>;
+      let pending: Promise<Reply> | undefined;
+      const send = (stop?: AbortSignal) => (pending ??= server.unary(method, stop, timeoutMs, header, input, context));
       const there = async (stop?: AbortSignal) => {
         const a = await send(stop);
         downAt = undefined;
@@ -267,19 +269,28 @@ function withLocal(
           clearTimeout(timer);
         }
       }
-      // The worker and rules load in parallel. Never hold up an RPC for the download.
-      const rules = rulesNow();
-      if (!rules) {
-        if (worker) loadRules().catch(() => {});
-        return there(signal);
-      }
       const full = create(method.input, input),
         vias = method.name === 'Plan' ? (full as PlanRequest).via.length : 0,
         liveOnly = !!context?.get(LIVE_ONLY),
         enough = until(signal);
-      type Reply = UnaryResponse<typeof method.input, typeof method.output>;
       let timer: ReturnType<typeof setTimeout> | undefined;
       try {
+        // Start a single server call while the rules load. A fast reply can finish
+        // immediately. A failure or a slow reply can still get help from the worker.
+        let loaded = rulesNow();
+        if (!loaded) {
+          const loading = loadRules().catch(() => undefined);
+          const first = await Promise.race([
+            loading,
+            send(enough.signal).catch((e) => {
+              if (enough.signal.aborted) throw e;
+              return loading;
+            }),
+          ]);
+          if (typeof first !== 'function') return await there(enough.signal);
+          loaded = first;
+        }
+        const rules = loaded;
         return await new Promise<Reply>((ok, no) => {
           let state: object | undefined,
             request: Uint8Array | undefined,
@@ -329,7 +340,11 @@ function withLocal(
                 },
               );
             if (d.withinMs !== null) {
-              request ??= toBinary(method.input, full);
+              try {
+                request ??= toBinary(method.input, full);
+              } catch (e) {
+                return no(e);
+              }
               askHere(method.name, request, d.timetable, enough.signal, d.withinMs).then(here, no);
             }
           };
