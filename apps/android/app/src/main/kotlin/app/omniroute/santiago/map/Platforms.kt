@@ -169,6 +169,15 @@ private constructor(
         return if (index >= 0) first[index] until first[index + 1] else IntRange.EMPTY
     }
 
+    /**
+     * Each stop's name, and longitude and latitude of its first edge. [stopAt] knows them by their place in this order.
+     */
+    fun eachStop(add: (String, Double, Double) -> Unit) {
+        for (i in ids.indices) add(names[i], lng[first[i]] / 100000.0, lat[first[i]] / 100000.0)
+    }
+
+    fun stopAt(index: Int, distance: Int? = null): Place = place(index, first[index], distance)
+
     fun stop(id: String): Place? = edges(id).firstOrNull()?.let { at(it) }
 
     /** Centre used only to choose model files near the viewport. Models carry their own origin. */

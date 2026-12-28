@@ -13,7 +13,7 @@ class CameraEvidenceTest {
     private val second = Place.newBuilder().setName("Thun").setId("b").build()
     private val credit = PhotoCredit("c:d/d9/Example.jpg/500px-Example.jpg", "Author", "CC BY-SA")
     private val reference = PhotoReference(credit, null, false, byteArrayOf(3, 4))
-    private val data = References(listOf(reference), emptyList())
+    private val data = listOf(reference)
     private val same = floatArrayOf(.6f, .8f)
 
     @Test
@@ -30,7 +30,7 @@ class CameraEvidenceTest {
         assertNull(votes.select(mapOf(first to data, second to data), same, null, true))
         val duplicate = PhotoReference(credit.copy(ref = "m:42"), null, false, byteArrayOf(3, 4))
         assertNull(
-            votes.select(mapOf(first to data, second to References(listOf(duplicate), emptyList())), same, null, true),
+            votes.select(mapOf(first to data, second to listOf(duplicate)), same, null, true),
         )
     }
 
