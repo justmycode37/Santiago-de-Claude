@@ -153,6 +153,10 @@
           "change": "to Platform 6",
           "lasts": "2 min",
           "far": "120 m",
+          "way": [
+            "40 steps up",
+            "40 steps down"
+          ],
           "spare": "Tight connection",
           "notes": [
             "Shorter than the official 6 min change time here"
@@ -176,5 +180,87 @@
         }
       ]
     }
-  }
+  },
+  "differs": [
+    {
+      "app": "android",
+      "at": "trips.0.says",
+      "shows": null,
+      "known": "android-seconds-short"
+    },
+    {
+      "app": "android",
+      "at": "trips.0.leaves",
+      "shows": "08:17",
+      "known": "android-start-not-moved"
+    },
+    {
+      "app": "android",
+      "at": "trips.0.lasts",
+      "shows": "1 h 11 min",
+      "known": "android-start-not-moved"
+    },
+    {
+      "app": "android",
+      "at": "trips.0.flag",
+      "shows": "Missed",
+      "known": "android-seconds-short"
+    },
+    {
+      "app": "android",
+      "at": "opened.leaves",
+      "shows": "08:17",
+      "known": "android-start-not-moved"
+    },
+    {
+      "app": "android",
+      "at": "opened.lasts",
+      "shows": "1 h 11 min",
+      "known": "android-start-not-moved"
+    },
+    {
+      "app": "android",
+      "at": "opened.says",
+      "shows": "Missed +9 min",
+      "known": "android-seconds-short"
+    },
+    {
+      "app": "android",
+      "at": "opened.platform",
+      "shows": null,
+      "known": "android-seconds-short"
+    },
+    {
+      "app": "android",
+      "at": "opened.steps.0.time",
+      "shows": "08:17",
+      "known": "android-start-not-moved"
+    },
+    {
+      "app": "android",
+      "at": "opened.steps.2.board.time",
+      "shows": "08:12",
+      "known": "android-timetable-times"
+    },
+    {
+      "app": "android",
+      "at": "opened.steps.2.leave.time",
+      "shows": "08:43",
+      "known": "android-timetable-times"
+    },
+    {
+      "app": "android",
+      "at": "opened.steps.3.spare",
+      "shows": "Missed change — 28 s too late",
+      "known": "android-seconds-short"
+    },
+    {
+      "app": "android",
+      "at": "opened.alerts",
+      "shows": [
+        "Not enough time to change."
+      ],
+      "known": "android-seconds-short"
+    }
+  ]
 }

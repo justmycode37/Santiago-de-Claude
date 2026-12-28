@@ -130,6 +130,10 @@
           "change": "to Platform 9",
           "lasts": "3 min",
           "far": "200 m",
+          "way": [
+            "up to level 1",
+            "32 steps up"
+          ],
           "spare": "16 s to spare",
           "notes": [
             "Shorter than the official 4 min change time here"
@@ -153,5 +157,15 @@
         }
       ]
     }
-  }
+  },
+  "differs": [
+    {
+      "app": "android",
+      "at": "opened.steps.3.way",
+      "shows": [
+        "32 steps up"
+      ],
+      "known": "android-level"
+    }
+  ]
 }

@@ -144,6 +144,10 @@
           "change": "to Platform 12",
           "lasts": "2 min",
           "far": "130 m",
+          "way": [
+            "25 steps up",
+            "24 steps down"
+          ],
           "spare": "18 min to spare"
         },
         {
@@ -166,6 +170,10 @@
           "change": "to Platform 5",
           "lasts": "2 min",
           "far": "170 m",
+          "way": [
+            "31 steps up",
+            "31 steps down"
+          ],
           "spare": "2 min to spare"
         },
         {
@@ -186,5 +194,13 @@
         }
       ]
     }
-  }
+  },
+  "differs": [
+    {
+      "app": "android",
+      "at": "opened.steps.5.spare",
+      "shows": "1 h 02 min to spare",
+      "known": "android-via-stay"
+    }
+  ]
 }

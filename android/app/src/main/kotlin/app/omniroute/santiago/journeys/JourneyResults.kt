@@ -840,8 +840,8 @@ private fun PageButton(earlier: Boolean, loading: Boolean, onClick: () -> Unit) 
 @Composable
 internal fun departureMessage(journey: Journey, now: Long): String {
     val leg = journey.legsList.firstOrNull() ?: return ""
-    if (journey.cancelled) return tr("Cancelled")
     if (leg.hasRide() && leg.ride.onboard) return tr("On board")
+    if (journey.cancelled) return tr("Cancelled")
     if (leg.hasWalk() && leg.walk.directionsUnavailable) return ""
     val walk = leg.hasWalk()
     val departure = if (leg.hasRide()) leg.ride.from.departure ?: journey.dep else journey.dep
@@ -883,15 +883,20 @@ private fun JourneyOption(
         if (it.hasRide()) it.ride.from.departure ?: journey.dep else journey.dep
     } ?: journey.dep
     val gone = !aboard && (firstDep - now) < -45
-    val active = departureMessage(journey, now)
     val delay = first?.from?.delay(true)
+    val leftOut = journey.leftOut
 
     val changeLevel = when {
         journey.missed || changes.any { it.missed } -> SpareLevel.MISSED
-        changes.any { !it.missingPath && it.spare < maxOf(120, transferMarginS) } ||
-            journey.alertsList.any { it.kind == AlertKind.ALERT_KIND_TIGHT_CHANGE } -> SpareLevel.TIGHT
+        // (the engine also tells, as information, of a change that is only shorter than the official time)
+        changes.any { !it.missingPath && it.spare < maxOf(120, transferMarginS) } || journey.alertsList.any {
+            it.kind == AlertKind.ALERT_KIND_TIGHT_CHANGE && it.severityValue >= AlertSeverity.ALERT_SEVERITY_WARNING_VALUE
+        } -> SpareLevel.TIGHT
         else -> SpareLevel.OK
     }
+    // Nobody is to set out on a trip that cannot be made: only that it has left is still said of it
+    val lost = !journey.cancelled && !aboard && !gone && (leftOut != null || changeLevel == SpareLevel.MISSED)
+    val active = if (lost) "" else departureMessage(journey, now)
     val warning = when (changeLevel) {
         SpareLevel.MISSED -> tr("Missed")
         SpareLevel.TIGHT -> tr("Tight")
@@ -951,7 +956,7 @@ private fun JourneyOption(
             ) {
                 PartChain(parts, Modifier.weight(1f), longWalkLegs = longWalkLegs, fadeWidth = 16.dp)
                 Text(
-                    text = duration(journey.arr - journey.dep),
+                    text = shownDuration(journey.dep, journey.arr),
                     color = if (cancelled) kj.ink3 else kj.ink2,
                     fontSize = 15.sp,
                     lineHeight = 20.sp,
@@ -1047,7 +1052,7 @@ private fun JourneyOption(
                 SpareLevel.OK -> kj.ink2
             }
             val chgWeight = if (changeLevel == SpareLevel.OK) FontWeight.Normal else FontWeight.Bold
-            val platCall = first?.from?.takeIf { it.quay.label.isNotBlank() }
+            val platCall = first?.from?.takeIf { !cancelled && it.quay.label.isNotBlank() }
             // Preserve live delay visibility even when departure is > 60 min away (when `active` is empty).
             val delayMin = if (!gone && !journey.cancelled && delay != null && delay != 0) delay else null
 
@@ -1100,7 +1105,8 @@ private fun JourneyOption(
                 )
             }
 
-            // Line 4 (.jrow-alert): long walk, engine alert (never truncate severe disruptions), step-free access notice
+            // Line 4 (.jrow-alert): a stop left out, long walk, engine alert (never truncate severe disruptions), step-free access notice
+            if (leftOut != null && !cancelled) KjNoticeBanner(tr("No longer stops at") + " " + leftOut, severe = true)
             if (journey.longWalk) {
                 Notice(tr("Longer than your maximum walk"), maxLines = if (largeOrRtl) 3 else 2)
             }

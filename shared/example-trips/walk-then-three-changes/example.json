@@ -120,7 +120,10 @@
         {
           "walk": "to Platform 7",
           "lasts": "8 min",
-          "far": "580 m"
+          "far": "580 m",
+          "way": [
+            "32 steps down"
+          ]
         },
         {
           "ride": "IC 6",
@@ -209,5 +212,19 @@
         }
       ]
     }
-  }
+  },
+  "differs": [
+    {
+      "app": "android",
+      "at": "opened.steps.3.lasts",
+      "shows": "< 1 min",
+      "known": "android-under-a-minute"
+    },
+    {
+      "app": "android",
+      "at": "opened.steps.7.lasts",
+      "shows": "< 1 min",
+      "known": "android-under-a-minute"
+    }
+  ]
 }

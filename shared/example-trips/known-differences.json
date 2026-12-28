@@ -1,1 +1,132 @@
-{}
+{
+  "android-words": {
+    "what": "Android says \"Tight\" and \"Missed\" where the others say \"Tight connection\" and \"Missed connection\".",
+    "right": "Either; one word for all would be better.",
+    "always": [
+      {
+        "app": "android",
+        "at": "trips.*.flag",
+        "shows": {
+          "Tight connection": "Tight",
+          "Missed connection": "Missed"
+        }
+      }
+    ]
+  },
+  "android-boards": {
+    "what": "Android's rows do not say when the first train leaves (\"Board 08:04\") where one walks to it first.",
+    "right": "The website and the iPhone app.",
+    "always": [
+      {
+        "app": "android",
+        "at": "trips.*.boards",
+        "shows": null
+      }
+    ]
+  },
+  "android-own-in-row": {
+    "what": "Android's rows also say the shortest time for a change, \"+1\" for the next day, and what is to be known of a long walk or of getting in without steps.",
+    "right": "Android: worth having in the others.",
+    "always": [
+      {
+        "app": "android",
+        "at": "trips.*.gap",
+        "shows": "*"
+      },
+      {
+        "app": "android",
+        "at": "trips.*.nights",
+        "shows": "*"
+      }
+    ]
+  },
+  "android-own-at-top": {
+    "what": "Android's opened trip also says \"+1\" and the planned platform at its top, and has a card there where the trip cannot be made.",
+    "right": "Android: worth having in the others.",
+    "always": [
+      {
+        "app": "android",
+        "at": "opened.nights",
+        "shows": "*"
+      }
+    ]
+  },
+  "android-no-via": {
+    "what": "Android does not show the via in a trip, and one cannot be asked for there (it only comes with a shared trip).",
+    "right": "The website and the iPhone app.",
+    "always": [
+      {
+        "app": "android",
+        "at": "trips.*.chain.*",
+        "shows": {
+          "via Olten": null,
+          "via Luzern": null
+        }
+      }
+    ]
+  },
+  "android-timetable-times": {
+    "what": "In an opened trip Android writes the timetabled time beside the delay (08:34 +4), the others the time it really comes (08:38 +4).",
+    "right": "The website and the iPhone app: the top of Android's own page already has the real times."
+  },
+  "android-arrival-cut": {
+    "what": "Where one walks at the end, Android cuts the seconds off the arrival. The others round it, so that ride and walk add up (11:32 and 3 min is 11:35, not 11:34).",
+    "right": "The website and the iPhone app."
+  },
+  "android-start-not-moved": {
+    "what": "When the first train gets later while the trip is open, Android leaves the time to set out as it was, and its length with it.",
+    "right": "The website and the iPhone app."
+  },
+  "android-seconds-short": {
+    "what": "A change some seconds too short, with everything else as planned, is \"missed\" on Android and \"tight\" in the others.",
+    "right": "The website and the iPhone app (docs/journeys.md, \"Tight or missed\")."
+  },
+  "android-why-not": {
+    "what": "At the top of a trip that cannot be made Android says \"Cancelled\" or \"Missed\", and why only in a card below it. The others say which train and where.",
+    "right": "The website and the iPhone app."
+  },
+  "android-train-has-left": {
+    "what": "At the top of an open trip whose train has left, Android says \"Left 6 min ago\", the website where the train is now.",
+    "right": "The website: one may be on it."
+  },
+  "android-under-a-minute": {
+    "what": "A walk of less than a minute is \"< 1 min\" on Android and \"1 min\" on the website.",
+    "right": "Either."
+  },
+  "android-long-walk": {
+    "what": "A walk longer than wanted: Android says so in words under the row, the website marks the walk itself. Only the website says how long was wanted.",
+    "right": "Either."
+  },
+  "android-level": {
+    "what": "Android does not say to which level a walk goes (\"down to level −3\"), and \"an escalator\" where the others say \"escalator\".",
+    "right": "The website and the iPhone app."
+  },
+  "android-climb": {
+    "what": "Of a walk uphill the website rounds the climb to 5 m and leaves out the way down (\"↑ 15 m\"); Android says \"↑ 17 m\" and \"↓ 17 m\".",
+    "right": "Either."
+  },
+  "android-stops-cancelled": {
+    "what": "Of a cancelled train Android says \"Non-stop\", as it leaves out all its stops.",
+    "right": "The website and the iPhone app."
+  },
+  "android-train-splits": {
+    "what": "A train that splits on the way: Android does not say which part to board, nor that it splits there, and counts the stops on to the end, not to the split.",
+    "right": "The website and the iPhone app."
+  },
+  "android-step-free-words": {
+    "what": "Without steps: Android says that getting in is not known to be possible, the website does not.",
+    "right": "Android."
+  },
+  "android-changed-at-top": {
+    "what": "At the top of an opened trip Android also says which platform was planned.",
+    "right": "Android: worth having in the others."
+  },
+  "android-via-stay": {
+    "what": "Where one stays at a via, Android counts the stay as time to spare (1 h 02 min instead of 2 min).",
+    "right": "The website and the iPhone app."
+  },
+  "android-one-minute-late": {
+    "what": "Android also says that a train is one minute late in the list and at the top of a trip; the others from two minutes on, and always when it is early.",
+    "right": "Either."
+  }
+}

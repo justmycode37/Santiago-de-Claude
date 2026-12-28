@@ -145,6 +145,10 @@
           "change": "to Platform 3",
           "lasts": "2 min",
           "far": "120 m",
+          "way": [
+            "40 steps up",
+            "40 steps down"
+          ],
           "spare": "8 min to spare"
         },
         {

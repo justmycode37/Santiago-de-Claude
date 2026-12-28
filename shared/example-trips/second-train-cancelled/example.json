@@ -139,6 +139,10 @@
           "change": "to Platform 6",
           "lasts": "2 min",
           "far": "120 m",
+          "way": [
+            "40 steps up",
+            "40 steps down"
+          ],
           "spare": "8 min to spare"
         },
         {
@@ -160,5 +164,27 @@
         }
       ]
     }
-  }
+  },
+  "differs": [
+    {
+      "app": "android",
+      "at": "opened.says",
+      "shows": "Cancelled",
+      "known": "android-why-not"
+    },
+    {
+      "app": "android",
+      "at": "opened.steps.4.stops",
+      "shows": "Non-stop · 35 min",
+      "known": "android-stops-cancelled"
+    },
+    {
+      "app": "android",
+      "at": "opened.alerts",
+      "shows": [
+        "A ride on this journey is cancelled."
+      ],
+      "known": "android-why-not"
+    }
+  ]
 }

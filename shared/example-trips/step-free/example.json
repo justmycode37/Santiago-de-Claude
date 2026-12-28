@@ -88,7 +88,11 @@
         },
         {
           "walk": "to Platform 6",
-          "lasts": "4 min"
+          "lasts": "4 min",
+          "far": "270 m",
+          "way": [
+            "Step-free"
+          ]
         },
         {
           "ride": "S16",
@@ -108,5 +112,47 @@
         }
       ]
     }
-  }
+  },
+  "differs": [
+    {
+      "app": "android",
+      "at": "trips.0.notes",
+      "shows": [
+        "Step-free boarding not confirmed · Zürich Oerlikon"
+      ],
+      "known": "android-step-free-words"
+    },
+    {
+      "app": "android",
+      "at": "trips.1.notes",
+      "shows": [
+        "Step-free boarding not confirmed · Zürich Oerlikon"
+      ],
+      "known": "android-step-free-words"
+    },
+    {
+      "app": "android",
+      "at": "trips.2.notes",
+      "shows": [
+        "Step-free boarding not confirmed · Zürich Oerlikon"
+      ],
+      "known": "android-step-free-words"
+    },
+    {
+      "app": "android",
+      "at": "trips.3.notes",
+      "shows": [
+        "Step-free boarding not confirmed · Zürich Oerlikon"
+      ],
+      "known": "android-step-free-words"
+    },
+    {
+      "app": "android",
+      "at": "opened.steps.2.notes",
+      "shows": [
+        "Step-free boarding and paths can’t be guaranteed. Check with the operator."
+      ],
+      "known": "android-step-free-words"
+    }
+  ]
 }

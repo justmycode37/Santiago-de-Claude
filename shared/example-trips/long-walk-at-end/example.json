@@ -85,7 +85,10 @@
         {
           "walk": "to Bay L",
           "lasts": "2 min",
-          "far": "180 m"
+          "far": "180 m",
+          "way": [
+            "21 steps up"
+          ]
         },
         {
           "ride": "3",
@@ -114,5 +117,41 @@
         }
       ]
     }
-  }
+  },
+  "differs": [
+    {
+      "app": "android",
+      "at": "trips.0.chain.1",
+      "shows": "walk 18",
+      "known": "android-long-walk"
+    },
+    {
+      "app": "android",
+      "at": "trips.0.notes",
+      "shows": [
+        "Longer than your maximum walk"
+      ],
+      "known": "android-long-walk"
+    },
+    {
+      "app": "android",
+      "at": "trips.1.chain.1",
+      "shows": "walk 18",
+      "known": "android-long-walk"
+    },
+    {
+      "app": "android",
+      "at": "trips.1.notes",
+      "shows": [
+        "Longer than your maximum walk"
+      ],
+      "known": "android-long-walk"
+    },
+    {
+      "app": "android",
+      "at": "opened.steps.3.spare",
+      "shows": "Longer than your maximum walk",
+      "known": "android-long-walk"
+    }
+  ]
 }

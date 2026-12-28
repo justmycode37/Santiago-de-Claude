@@ -130,6 +130,10 @@
           "change": "to Platform 13",
           "lasts": "4 min",
           "far": "320 m",
+          "way": [
+            "40 steps up",
+            "40 steps down"
+          ],
           "spare": "7 min to spare"
         },
         {
@@ -156,5 +160,25 @@
         }
       ]
     }
-  }
+  },
+  "differs": [
+    {
+      "app": "android",
+      "at": "opened.steps.4.stops",
+      "shows": "7 stops · 26 min",
+      "known": "android-train-splits"
+    },
+    {
+      "app": "android",
+      "at": "opened.steps.4.turns.0",
+      "shows": "09:30 Stay on board at Kerzers",
+      "known": "android-train-splits"
+    },
+    {
+      "app": "android",
+      "at": "opened.steps.4.notes",
+      "shows": null,
+      "known": "android-train-splits"
+    }
+  ]
 }

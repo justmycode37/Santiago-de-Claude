@@ -164,6 +164,10 @@
           "change": "to Lauterbrunnen, Bahnhof",
           "lasts": "2 min",
           "far": "150 m",
+          "way": [
+            "20 steps up",
+            "22 steps down"
+          ],
           "spare": "6 min to spare"
         },
         {
@@ -202,5 +206,13 @@
         }
       ]
     }
-  }
+  },
+  "differs": [
+    {
+      "app": "android",
+      "at": "opened.steps.7.lasts",
+      "shows": "< 1 min",
+      "known": "android-under-a-minute"
+    }
+  ]
 }

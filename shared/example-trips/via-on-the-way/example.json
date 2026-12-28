@@ -142,6 +142,10 @@
           "change": "to Platform 3",
           "lasts": "2 min",
           "far": "120 m",
+          "way": [
+            "30 steps up",
+            "24 steps down"
+          ],
           "spare": "3 min to spare"
         },
         {
@@ -184,5 +188,13 @@
         }
       ]
     }
-  }
+  },
+  "differs": [
+    {
+      "app": "android",
+      "at": "opened.steps.5.lasts",
+      "shows": "< 1 min",
+      "known": "android-under-a-minute"
+    }
+  ]
 }

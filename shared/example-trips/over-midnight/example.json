@@ -109,7 +109,11 @@
         {
           "walk": "to Platform 43/44",
           "lasts": "3 min",
-          "far": "180 m"
+          "far": "180 m",
+          "way": [
+            "down to level −3",
+            "escalator"
+          ]
         },
         {
           "ride": "S12",
@@ -129,5 +133,15 @@
         }
       ]
     }
-  }
+  },
+  "differs": [
+    {
+      "app": "android",
+      "at": "opened.steps.1.way",
+      "shows": [
+        "an escalator"
+      ],
+      "known": "android-level"
+    }
+  ]
 }

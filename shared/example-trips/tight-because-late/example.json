@@ -142,6 +142,10 @@
           "change": "to Platform 6",
           "lasts": "2 min",
           "far": "120 m",
+          "way": [
+            "40 steps up",
+            "40 steps down"
+          ],
           "spare": "1 min 2 s to spare",
           "notes": [
             "Shorter than the official 6 min change time here"
@@ -165,5 +169,19 @@
         }
       ]
     }
-  }
+  },
+  "differs": [
+    {
+      "app": "android",
+      "at": "opened.steps.2.board.time",
+      "shows": "08:12",
+      "known": "android-timetable-times"
+    },
+    {
+      "app": "android",
+      "at": "opened.steps.2.leave.time",
+      "shows": "08:43",
+      "known": "android-timetable-times"
+    }
+  ]
 }

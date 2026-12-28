@@ -123,9 +123,11 @@ const notesOf = (e: FEl) => e.querySelectorAll('.quiet-line').filter((q) => !q.c
 const spareOf = (e: FEl) => { const s = e.querySelector('.spare'); return s ? text(s) : ''; };
 function walkStep(li: FEl) {
   if (li.classList.contains('same')) return some({ change: text(li.querySelector('strong')), spare: spareOf(li) });
-  const head = text(li.querySelector('.walk-sum strong')), isChange = head.startsWith('Change to '), meta = text(li.querySelector('.walk-meta')).split(' · ');
+  const head = text(li.querySelector('.walk-sum strong')), isChange = head.startsWith('Change to '), line = li.querySelector('.walk-meta');
+  const tags = line?.querySelectorAll('.tag').map(text) ?? [], meta = (line?.childNodes ?? []).filter((n) => !isEl(n) || !n.classList.contains('tag')).map(seen).join('').trim().split(' · ').filter(Boolean);
   const easy = meta.find((m) => /to spare/.test(m)), far = meta.find((m) => /^[\d.]+ k?m$/.test(m));
-  return some({ [isChange ? 'change' : 'walk']: `to ${head.replace(/^(Change|Walk) to /, '')}`, lasts: text(li.querySelector('.tl-time')), far, spare: easy ?? spareOf(li), notes: notesOf(li) });
+  return some({ [isChange ? 'change' : 'walk']: `to ${head.replace(/^(Change|Walk) to /, '')}`, lasts: text(li.querySelector('.tl-time')), far,
+    way: [...meta.filter((m) => m !== easy && m !== far).flatMap((m) => m.split(', ')), ...tags], spare: easy ?? spareOf(li), notes: notesOf(li) });
 }
 function ladderStep(li: FEl) {
   return some({ change: `to ${text(li.querySelector('.lad-head .badge'))}`, at: li.querySelectorAll('.lad-row').filter((r) => r.querySelector('.lad-spare') || r.classList.contains('no'))
@@ -175,18 +177,46 @@ export async function shown(x: Example, s: Stored): Promise<Shown> {
   if (!c) throw new Error(`there is no trip ${which} to open`);
   return { trips, ...(o.walk && { onFoot: true }), first: o.best === o.walk ? 'on foot' : o.list.indexOf(o.best) + 1, opened: { trip: which, ...opened(x, c, o) } };
 }
+/** What one app shows otherwise in every example: `shows` null, it leaves it out; "*", something of its own, whatever it is; else its words for the other
+ *  apps' (null: left out of a list). */
+export interface Always { app: Difference['app']; at: string; shows: null | '*' | Record<string, string | null> }
 /** The differences between the apps that are known: which, and which app is right. */
-export const knownOnes = (): Record<string, { what: string; right: string }> => JSON.parse(fs.readFileSync(path.join(FOLDER, 'known-differences.json'), 'utf8'));
+export const knownOnes = (): Record<string, { what: string; right: string; always?: Always[] }> => JSON.parse(fs.readFileSync(path.join(FOLDER, 'known-differences.json'), 'utf8'));
+/** Puts what `change` makes of what is there (null: nothing) wherever `keys` lead, "*" for all of a list. */
+function put(o: Shown | unknown[] | undefined, [key, ...rest]: string[], change: (was: unknown) => unknown): void {
+  if (!o || typeof o !== 'object') return;
+  const at = o as Shown;
+  for (const k of key === '*' ? Object.keys(o) : [key]) {
+    if (rest.length) { put(at[k] as Shown, rest, change); continue; }
+    const now = change(at[k]);
+    if (now != null) at[k] = now; else delete at[k];
+  }
+  if (Array.isArray(o) && key === '*' && !rest.length) o.splice(0, o.length, ...o.filter((v) => v !== undefined));
+}
+/** Each rule as `known()` counts it in `used`: the test says which are out of date. */
+export const rulesOf = (app: Difference['app']) => Object.entries(knownOnes()).flatMap(([id, one]) => (one.always ?? []).filter((r) => r.app === app && r.shows !== '*')
+  .flatMap((r) => (r.shows === null ? [`${id} ${r.at}`] : Object.keys(r.shows).map((w) => `${id} ${r.at} ${w}`))));
+function always(shows: Shown, app: Difference['app'], used?: Set<string>): void {
+  for (const [id, one] of Object.entries(knownOnes())) for (const r of one.always ?? []) if (r.app === app) put(shows, r.at.split('.'), (was) => {
+    if (r.shows === '*') return '*';
+    if (was === undefined) return undefined;
+    if (r.shows === null) { used?.add(`${id} ${r.at}`); return null; }
+    if (!(was as string in r.shows)) return was;
+    used?.add(`${id} ${r.at} ${was}`);
+    return r.shows[was as string];
+  });
+}
 /** What `app` is known to show of it: "shows" with that app's own "differs" put in. Throws where one of them says nothing (any more). */
-export function known(x: Example, app: Difference['app']): Shown {
+export function known(x: Example, app: Difference['app'], used?: Set<string>): Shown {
   const out = structuredClone(x.shows ?? {}), done = new Set<string>();
+  always(out, app, used);
   for (const d of x.differs ?? []) {
     if (!['web', 'ios', 'android'].includes(d.app)) throw new Error(`"differs" names an app that does not exist: ${d.app}`);
     if (!knownOnes()[d.known]) throw new Error(`"differs" at ${d.at} (${d.app}): ${d.known} is not in known-differences.json`);
     if (done.has(`${d.app} ${d.at}`)) throw new Error(`"differs" has ${d.at} (${d.app}) twice`);
     done.add(`${d.app} ${d.at}`);
-    const keys = d.at.split('.'), last = keys.pop()!;
-    const shows = d.app === app ? out : structuredClone(x.shows ?? {}), there = keys.reduce<Shown | undefined>((o, k) => o?.[k] as Shown | undefined, shows);
+    if (d.app !== app) continue;
+    const keys = d.at.split('.'), last = keys.pop()!, there = keys.reduce<Shown | undefined>((o, k) => o?.[k] as Shown | undefined, out);
     if (!there || typeof there !== 'object') throw new Error(`"differs" at ${d.at} (${d.app}): there is no such thing in "shows"`);
     if (JSON.stringify(there[last] ?? null) === JSON.stringify(d.shows)) throw new Error(`"differs" at ${d.at} (${d.app}) is the same as "shows"`);
     if (d.shows === null && Array.isArray(there)) throw new Error(`"differs" at ${d.at} (${d.app}): name the whole list where one of it is missing`);
@@ -198,6 +228,7 @@ export function known(x: Example, app: Difference['app']): Shown {
 export const written = (ms: number) => ((p) => `${p.date} ${p.time}`)(swissParts(ms));
 /** Where two plain things differ: "trips.0.late: 3 | nothing". */
 export function differences(a: unknown, b: unknown, where = ''): string[] {
+  if (a === '*') return []; // (something of its own: known-differences.json)
   const show = (v: unknown) => (v === undefined || v === null ? 'nothing' : ((s) => (s.length > 100 ? `${s.slice(0, 100)}…` : s))(JSON.stringify(v)));
   if (a && b && typeof a === 'object' && typeof b === 'object' && Array.isArray(a) === Array.isArray(b))
     return [...new Set([...Object.keys(a), ...Object.keys(b)])].flatMap((k) => differences((a as Shown)[k], (b as Shown)[k], `${where}.${k}`));

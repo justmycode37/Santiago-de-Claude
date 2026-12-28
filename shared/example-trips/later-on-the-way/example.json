@@ -111,5 +111,13 @@
         }
       ]
     }
-  }
+  },
+  "differs": [
+    {
+      "app": "android",
+      "at": "opened.steps.2.leave.time",
+      "shows": "08:53",
+      "known": "android-timetable-times"
+    }
+  ]
 }

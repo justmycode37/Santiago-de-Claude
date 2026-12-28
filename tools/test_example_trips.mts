@@ -3,7 +3,7 @@
 //   node --experimental-test-module-mocks tools/test_example_trips.mts
 import fs from 'node:fs';
 import path from 'node:path';
-import { FOLDER, differences, known, knownOnes, names, read, shown, stored } from './example-trips/shown.mts';
+import { FOLDER, differences, known, knownOnes, names, read, rulesOf, shown, stored } from './example-trips/shown.mts';
 import { assert, deepEq, finish, group, test, testAsync } from './test-util.mts';
 
 const all = names(), made = JSON.parse(fs.readFileSync(path.join(FOLDER, 'made.json'), 'utf8')) as { examples: string[] };
@@ -19,8 +19,13 @@ test('each has its question and an answer, or that there is none', () => {
 });
 test('the known differences are all told of, and all there', () => {
   const told = Object.keys(knownOnes()).sort(), used = new Set(all.flatMap((n) => (read(n).differs ?? []).map((d) => d.known)));
-  for (const n of all) for (const app of ['web', 'ios', 'android'] as const) known(read(n), app);
+  for (const [id, one] of Object.entries(knownOnes())) if (one.always?.length) used.add(id);
   deepEq([...used].sort(), told);
+  for (const app of ['web', 'ios', 'android'] as const) {
+    const needed = new Set<string>();
+    for (const n of all) known(read(n), app, needed);
+    deepEq(rulesOf(app).filter((r) => !needed.has(r)), [], `always otherwise in the ${app} app, but in no example`);
+  }
 });
 
 group('What the website shows');

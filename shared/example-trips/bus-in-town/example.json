@@ -89,7 +89,10 @@
         {
           "walk": "to Bay L",
           "lasts": "4 min",
-          "far": "250 m"
+          "far": "250 m",
+          "way": [
+            "34 steps up"
+          ]
         },
         {
           "ride": "10",

@@ -57,7 +57,10 @@
         {
           "walk": "to Bern, Bärenplatz",
           "lasts": "5 min",
-          "far": "360 m"
+          "far": "360 m",
+          "way": [
+            "32 steps up"
+          ]
         },
         {
           "place": "Bern, Bärenplatz",
