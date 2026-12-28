@@ -200,7 +200,7 @@ export const journeyDescription = () =>
   ].join('\n');
 export const sharedWhen = (s: SharedJourney) =>
   ((ms) => `${s.mode === 'arr' ? 'Arrives by' : 'Leaves'} ${fmtTime(ms)} · ${dayLabel(ms)}`)(
-    (Number(s.rides.split('|')[1]) || s.at) * 1000,
+    ((s.mode === 'dep' && Number(s.rides.split('|')[1])) || s.at) * 1000,
   );
 /** A journey from on board is found again (a reload) from the stop passed last: early enough to walk to its platform. */
 const ABOARD_LEAD_S = 300;

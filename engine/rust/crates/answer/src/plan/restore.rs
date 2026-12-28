@@ -158,7 +158,8 @@ impl App {
 
         // Before which ride (`n`: after the last) one stays at each via: where one gets off or on there, or else where the walk to it and on is shortest.
         let (mut stays, mut places) = (vec![0 as Secs; n + 1], vec![None; n + 1]);
-        let mut gap = 0;
+        // (the first gap still to come, and the ride one may still be on)
+        let (mut gap, mut on_ride) = (0, 0);
         for (j, via) in ends.vias.iter().enumerate() {
             let is_there = |s: StopIdx| via.station == Some(self.stop_station(s));
             let at_stop = (gap..=n).find(|&g| {
@@ -166,32 +167,44 @@ impl App {
             });
             let passed = || {
                 (via.stay == 0 && via.station.is_some()).then_some(())?;
-                (gap..n).find(|&g| {
+                (on_ride..n).find(|&g| {
                     let k = &rides[g];
                     self.trip_stops(k.trip)[k.from as usize..=k.to as usize].iter().any(|&s| is_there(s))
                 })
             };
             if let Some(g) = at_stop {
                 stays[g] += via.stay as Secs;
-                gap = g;
+                (gap, on_ride) = (g, g);
             } else if let Some(g) = passed() {
-                gap = g;
+                (gap, on_ride) = (g + 1, g);
             } else {
-                let walks = |g: usize| {
+                let p = ends.profile;
+                // (`wide`: farther than whoever opens it would walk on a search of their own)
+                let walks = |g: usize, wide: bool| {
+                    let far = |a, b| self.walk_between(a, b, p, FARTHEST_REACH).filter(|_| wide);
                     let to = match g {
-                        0 => ends.direct.0.filter(|_| j == 0),
+                        0 if j > 0 => None,
+                        0 => ends.direct.0.or_else(|| far(ends.from.0, &via.to)),
+                        _ if wide => {
+                            self.walk_to_end(&ends.walks[j][0], (&via.to, None), alight(&rides[g - 1]), true, p)
+                        }
                         _ => in_lists(&ends.walks[j][0], alight(&rides[g - 1])),
                     }?;
                     let on = match g {
-                        g if g == n => ends.direct.1.filter(|_| j + 1 == ends.vias.len()),
+                        g if g == n && j + 1 < ends.vias.len() => None,
+                        g if g == n => ends.direct.1.or_else(|| far(&via.from, ends.to.0)),
+                        _ if wide => self.walk_to_end(&ends.walks[j][1], (&via.from, None), board(&rides[g]), false, p),
                         _ => in_lists(&ends.walks[j][1], board(&rides[g])),
                     }?;
                     Some((to + on, g, to, on))
                 };
-                let (_, g, to, on) =
-                    (gap..=n).filter(|&g| !seated(g) && places[g].is_none()).filter_map(walks).min()?;
+                let nearest = |wide: bool| {
+                    let free = (gap..=n).filter(|&g| !seated(g) && places[g].is_none());
+                    free.filter_map(|g| walks(g, wide)).min()
+                };
+                let (_, g, to, on) = nearest(false).or_else(|| nearest(true))?;
                 places[g] = Some((j, to, on, stays[g]));
-                gap = g;
+                (gap, on_ride) = (g, g);
             }
         }
 

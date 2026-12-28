@@ -69,13 +69,26 @@ fn what_cannot_be_said_is_not_written() {
 }
 
 #[test]
-fn a_link_that_is_not_whole_is_never_nearly_the_same_trip() {
+fn a_link_that_is_not_whole_is_none_or_quite_another_trip() {
     let t = trip(station(3000), station(7000), &[ride(3000, DEP, 218, "IC8"), ride(218, DEP + 2400, 7000, "IC1")]);
     let link = write(&t).unwrap();
     for n in 0..link.len() {
         assert!(read(&link[..n], NOW).is_none_or(|c| c.from != t.from), "{n}");
     }
-    for none in ["", "-", "a b", "hikes/x", "go=share", "s=Ab3dE6fG9h", "r=", "r=d1~2", &"z".repeat(5000)] {
+    for none in [
+        "",
+        "a",
+        "settings",
+        "Jsru3aQDnx",
+        "-",
+        "a b",
+        "hikes/x",
+        "go=share",
+        "s=Ab3dE6fG9h",
+        "r=",
+        "r=d1~2",
+        &"z".repeat(5000),
+    ] {
         assert_eq!(read(none, NOW), None, "{none}");
     }
     // Whatever comes in: only what an app would write.
