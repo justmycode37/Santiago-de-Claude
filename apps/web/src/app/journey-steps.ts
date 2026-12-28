@@ -721,8 +721,11 @@ export function applyLiveTimes(steps: JourneyStep[]) {
     [there, prev] = [endAt(st) ?? null, st];
   }
 }
-export const startOf = (steps: readonly JourneyStep[], conn: Journey) =>
-  steps[0]?.type === 'walk' && steps[0].t0 != null ? steps[0].t0 : conn.t0;
+export const startOf = (steps: readonly JourneyStep[], conn: Journey) => {
+  const st = steps[0];
+  if (st?.type === 'walk') return st.t0 ?? conn.t0;
+  return conn.t0 + ((st?.type === 'ride' && saidLeaveBy(st.s)) || 0);
+};
 export const endOf = (steps: readonly JourneyStep[], conn: Journey) =>
   steps.at(-1)?.type === 'arrive' && steps.at(-1)!.time != null ? steps.at(-1)!.time! : conn.t1;
 /** How many minutes later than in the timetable it arrives: its last ride, only by a forecast. Not against `conn.t1`: that is the engine's time, and

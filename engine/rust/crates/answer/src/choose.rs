@@ -347,6 +347,7 @@ mod tests {
             transfers: n - 1,
             legs,
             alerts: alert
+                .filter(|_| alert != MISSED) // (that is what is said of its changes)
                 .into_iter()
                 .map(|kind| pb::JourneyAlert { kind: kind as i32, leg: Some(0), ..Default::default() })
                 .collect(),
@@ -428,6 +429,10 @@ mod tests {
             "b",
         );
         check(&req, vec![j("a!", 300, 1000, None), j("c", 250, 1000, MISSED)], None, &["c", "a!"], "c");
+        let mut first = j("c", 250, 1000, MISSED);
+        let said = first.said.as_mut().unwrap();
+        said.first = said.changes.pop(); // (from a place on the way to the first ride)
+        check(&req, vec![first, j("b", 200, 1100, None)], None, &["b"], "b");
         check(&req, vec![j("a!", 300, 1000, None)], Some(walk(0, 9000)), &["a!"], "walk");
         check(&req, vec![j("a!", 300, 1000, None)], None, &["a!"], "a!");
         check(&req, vec![], None, &[], "");

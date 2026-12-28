@@ -1,0 +1,50 @@
+{
+  "ga-holder": {
+    "what": "The website and Android cannot be told of a GA: they advise its holder to buy tickets and travelcards, and show them the full fare.",
+    "right": "The iPhone app: nothing to buy, and \"GA\" where a price would be."
+  },
+  "ga-usual-way": {
+    "what": "The iPhone app's calculation still names the usual way with a GA; its screen then leaves it out.",
+    "right": "The screen. The shared calculation does not name it."
+  },
+  "friends-pass-alone": {
+    "what": "All three offer the Friends Day Pass for Youth only to groups of two to four.",
+    "right": "None. SBB: \"valid for up to four people\", \"or by yourself\" (sbb.ch/en/offers/friends-day-pass-youth, 28 December 2026)."
+  },
+  "numbers-not-whole": {
+    "what": "All three count with numbers that are not whole and are off by a hair: tickets for 24.60 + 39.70 + 16.70 come to 81.00000000000001 and lose against the day pass at CHF 81, and half of CHF 1.15 is rounded down. In 40,000 trips made up at random the website was one Rappen off 826 times.",
+    "right": "None. The shared calculation counts in whole numbers: at the same price it is the tickets, and half a Rappen goes up."
+  },
+  "half-a-rappen": {
+    "what": "Half a Rappen (half of CHF 12.25) is rounded to the even one on Android, up on the website and the iPhone.",
+    "right": "Up, as one rounds amounts."
+  },
+  "no-id": {
+    "what": "Trips with an empty id: the website and the iPhone app take them for one and the same.",
+    "right": "Android: nothing says that they are the same. None of the apps writes such trips."
+  },
+  "chart-counts-twice": {
+    "what": "The iPhone app's chart of the last 30 days counts a trip that is kept twice twice, its advice once.",
+    "right": "Once."
+  },
+  "travelcard-not-said": {
+    "what": "Who has not said which travelcard they have sees both prices on the iPhone, the full fare on the website and Android.",
+    "right": "The iPhone app: sbb.ch shows everybody the reduced fare, so one price alone can be taken for the other. A choice."
+  },
+  "other-rate-before-saved": {
+    "what": "Today's fare is known only at the other rate: the iPhone app shows it even where the traveller's own fare of the last trip is known.",
+    "right": "The website and Android: the own fare first, with \"Saved price\" beside it. A choice."
+  },
+  "other-rate-not-shown": {
+    "what": "Today's fare is known only at the other rate, and no trip before: the website and Android show no price.",
+    "right": "The iPhone app: it shows the other one with its name. A choice."
+  },
+  "pass-until-five": {
+    "what": "All three let a day pass end at midnight: who comes home after midnight pays the way home on top, or is advised a GA that costs more.",
+    "right": "None. SBB, of all three passes: \"Valid on the date selected until 5am the following day\" (sbb.ch/en/offers/day-pass-for-the-half-fare-travelcard, 28 December 2026)."
+  },
+  "no-name": {
+    "what": "The website and the iPhone app find the price of an earlier trip also for a stop whose name is empty.",
+    "right": "Android: it can be any stop. None of the apps writes such trips."
+  }
+}
