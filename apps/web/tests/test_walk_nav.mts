@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import { clone, create, fromJson, type JsonValue, type MessageInitShape } from '@bufbuild/protobuf';
 import { DrawnLines, railPortals, rideTunnelParts } from '../src/live-lines.ts';
 import {
+  ChangeLevel,
   CoverKind,
   DoorKind,
   LiveState,
@@ -1986,10 +1987,21 @@ await testAsync(
       const lp = LL.liveParts(T4 + m * MIN);
       return lp?.kind === 'off' && lp.replan === true && noTime(lp, 'Bahnhof');
     };
+    assert(!saidB(25), 'too short for the stay, but the engine has not said so yet');
+    /** The engine says that there is too little time for the stay. */
+    const tooShort = (rides: object[], spareS: number) =>
+      say(
+        { parts: rides.map((s) => Object.assign(s, { type: 'ride' })) },
+        {},
+        [],
+        [{ level: ChangeLevel.MISSED, spareS, missedOverS: spareS, stayS: 900 }],
+      );
+    tooShort([s41, s42], -420);
     assert(saidB(25) && saidB(30) && saidB(34) && !saidB(36), 'broken via change window');
     const lateR4 = liveS(s4 - 1200, s4, 'S1', qb),
       outR4 = liveS(s4 + 600, s4 + 1800, 'S2', qb);
     outR4.stops = [outR4.from, outR4.to];
+    tooShort([lateR4, outR4], -300);
     const r4L = {
       type: 'ride',
       s: lateR4,

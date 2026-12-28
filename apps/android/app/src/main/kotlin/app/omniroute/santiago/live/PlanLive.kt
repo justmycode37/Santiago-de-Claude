@@ -75,7 +75,14 @@ internal suspend fun askRefresh(
         }
         questions.last() += journey
     }
-    val answers = questions.map { some -> ask(some.map { it.asHeld(seen) }) }
+    val answers = buildList {
+        for (some in questions) try {
+            add(ask(some.map { it.asHeld(seen) }))
+        } catch (e: IOException) {
+            // (what was answered already counts: the first question has the trip that is chosen)
+            if (isEmpty()) throw e else break
+        }
+    }
     val realtime = answers.all { it.realtime }
     val trips = answers.flatMap { it.tripsList }.associate { tripKey(it.tripId, it.serviceDate) to LiveTrip(it, nowMs) }
     val now = nowMs / 1000

@@ -123,6 +123,19 @@ class PlanLiveTest {
         assertTrue(asked.all { some -> some.sumOf { it.legsCount } <= 100 })
         assertTrue(result.journeysList.all { it.hasSaid() })
         assertEquals("the last one too", T + 370, result.getJourneys(101).getLegs(0).ride.from.dep)
+        // The second question gets no answer: that of the first counts all the same
+        var asks = 0
+        val half =
+            PlanLive({ some ->
+                if (asks++ > 0) throw IOException("offline")
+                answers(listOf(answer(train, late = 260)), *some.map { says(60) }.toTypedArray())
+            }) { j, _ ->
+                j
+            }
+        val partly = half.update(many, first, opts, now, true)
+        assertEquals(true, partly.answered)
+        assertEquals(T + 320, partly.selected.getLegs(0).ride.from.dep)
+        assertFalse(partly.plan!!.getJourneys(101).hasSaid())
     }
 
     /** One stays on the way, and walks on from there to the end: an hour's stay is no walk. */

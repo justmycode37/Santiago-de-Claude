@@ -249,50 +249,55 @@ export async function joinPlans(
     solo = (alone?.journeys || [])
       .filter((j) => rideLegs(j).length && j.dep >= now)
       .reduce<ApiJourney | null>((a, b) => (a && a.dep >= b.dep ? a : b), null);
-  const ranked = rankWays(all),
-    list = ranked.map(({ way }) => journeyOf(way.api));
+  const found = all.map((way) => ({ way, j: journeyOf(way.api) })),
+    asks: (typeof found)[] = [];
   // (one question may be of 100 legs)
-  const asks: Journey[][] = [];
-  for (const j of list) {
-    const legs = (asks.at(-1) ?? []).reduce((n, x) => n + x.legs.length, j.legs.length);
-    if (!asks.length || legs > 100) asks.push([j]);
-    else asks.at(-1)!.push(j);
+  for (const one of found) {
+    const legs = (asks.at(-1) ?? []).reduce((n, x) => n + x.j.legs.length, one.j.legs.length);
+    if (!asks.length || legs > 100) asks.push([one]);
+    else asks.at(-1)!.push(one);
   }
   await Promise.all(
     asks.map(async (some) => {
-      const answer = await get(() => KANTE.refresh(some.map(held)));
-      some.forEach((j, n) => {
+      const answer = await get(() => KANTE.refresh(some.map(({ j }) => held(j))));
+      some.forEach(({ j }, n) => {
         for (const s of j.parts)
           if (s.type === 'ride') s.live.forEach((_, k) => KanteJourney.take(s, k, answer, nowMs()));
         hear(j, answer?.said[n]);
       });
     }),
   );
-  ranked.forEach(({ way, offered }, n) => {
-    const j = list[n],
-      together = j.parts.filter((s) => s.type === 'ride'),
-      ride = together.find((s) => s.legs.some((l) => l.tripId === way.tripId))!,
-      k = ride.seqIdx[ride.legs.findIndex((l) => l.tripId === way.tripId)].get(way.meet.seq),
-      met = k == null ? way.meet : ride.stops[k],
-      end = together.at(-1)!.to,
-      at = secs(met) * 1000,
-      until = (end.arr ?? end.dep!) * 1000;
+  // As they run now: only then is it known which are worth it.
+  const running = found
+    .filter(({ j }) => runs(j))
+    .map(({ way, j }) => {
+      const together = j.parts.filter((s) => s.type === 'ride'),
+        ride = together.find((s) => s.legs.some((l) => l.tripId === way.tripId))!,
+        k = ride.seqIdx[ride.legs.findIndex((l) => l.tripId === way.tripId)].get(way.meet.seq),
+        meet = k == null ? way.meet : ride.stops[k],
+        end = together.at(-1)!.to;
+      return { ...way, j, meet, dep: j.said?.leave ?? way.dep, togetherS: (end.arr ?? end.dep!) - secs(meet) };
+    });
+  const list = rankWays(running).map(({ way, offered }) => {
+    const { j, meet, togetherS } = way,
+      at = secs(meet) * 1000;
     meetings.set(j, {
-      stop: way.meet.quay?.stationName || '',
+      stop: meet.quay?.stationName || '',
       at,
-      until,
+      until: at + togetherS * 1000,
       tripId: way.tripId,
-      seq: way.meet.seq,
+      seq: meet.seq,
       mine: { t0: j.t0, t1: j.t1 },
       theirs: { t0: friend.t0 },
-      togetherS: (until - at) / 1000,
+      togetherS,
       extraS: solo ? Math.max(0, solo.dep - way.dep) : 0,
       offered,
     });
+    return j;
   });
-  const best = list.find(runs) ?? list[0];
+  const best = list[0];
   // Going alone is only worth showing when every way together costs time.
   if (solo && (!best || meetings.get(best)!.extraS >= 300)) list.push(journeyOf(solo));
   if (!list.length) return KanteJourney.plans(from, dest);
-  return { list, walk: null, best: best ?? list[0], earlier: false, later: false, request: { body } };
+  return { list, walk: null, best: list[0], earlier: false, later: false, request: { body } };
 }

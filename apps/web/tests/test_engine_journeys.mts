@@ -980,16 +980,18 @@ await testAsync('joinPlans: engine failures, requests at a time, other ways, jou
       const [bus, train] = j.parts.filter((p: { type: string }) => p.type === 'ride');
       eq([bus.from.dep, bus.live[0].at, train.live[0].at, j.said.lateMin], [T + 300, T * 1000, 0, 5], 'as it runs now');
     }
-    // Their train is later by now: so is the meeting. And the first of the ways does not run any more: it is not the one to open.
+    // Their train is later by now: so is the meeting. And the latest way does not run any more: the next one takes its place.
     const now = calls.map((c) => ({ ...c, arr: c.arr! + 240, dep: c.dep! + 240, live: true }));
     refreshHandler = async (held) => ({
       trips: [{ tripId: 'ic', serviceDate: rv(own).serviceDate, calls: now }],
-      said: held.map((_, n) =>
-        create(PB.JourneySaidSchema, { leave: T + 300, rides: [{ cancelled: !n && !firstAsked++ }, {}] }),
-      ),
+      said: held.map((h) => {
+        const { dep, toSeq } = (h as { legs: { kind: { value: { dep: number; toSeq: number } } }[] }).legs[0].kind
+          .value;
+        return create(PB.JourneySaidSchema, { leave: dep - 60, rides: [{ cancelled: off(toSeq) }, {}] });
+      }),
       realtime: true,
     });
-    let firstAsked = 0;
+    let off = (seq: number): boolean => seq === 20;
     // (from the 20th stop on the bus is quicker: a second way, later there but less time together)
     planHandler = answers((c, by) => {
       const j = feeder(c, by);
@@ -998,14 +1000,21 @@ await testAsync('joinPlans: engine failures, requests at a time, other ways, jou
     });
     const later = await run(),
       ways = later.list.filter(meetingOf);
-    eq(ways.length, 2);
-    eq([later.best === ways[0], later.best === ways[1]], [false, true], 'the first is cancelled');
+    eq(
+      ways.map((j: { legs: Leg[] }) => rv(j.legs[0]).to!.seq),
+      [21, 10],
+      'not the 20th stop: its bus is cancelled',
+    );
+    eq(later.best, ways[0]);
     for (const j of ways) {
       const m = meetingOf(j),
         was = calls.find((c) => c.seq === m.seq)!;
       eq([m.at, m.until], [(was.dep! + 240) * 1000, (calls.at(-1)!.arr! + 240) * 1000], 'as their train runs now');
-      eq(m.togetherS, (m.until - m.at) / 1000);
+      eq([m.togetherS, m.extraS], [(m.until - m.at) / 1000, Math.max(0, solo - (j.said.leave as number))]);
     }
+    off = () => true;
+    const none = await run();
+    eq([none.list.filter(meetingOf).length, none.list.length > 0], [0, true], 'none of them runs: the way alone');
     planHandler = answers((c, by) => res(feeder(c, by)));
     assert(most1 > 0 && most1 <= 100, `no more legs than one question may have: ${most1}`);
     refreshHandler = async () => null;
