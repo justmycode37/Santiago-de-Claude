@@ -61,7 +61,7 @@ viewer is a separate screen. See
 
 The following sections describe the web renderer.
 
-## Terrain and a fast tilt (`src/app/terrain.ts`)
+## Terrain and a fast tilt (`apps/web/src/app/terrain.ts`)
 
 - **Elevation:** [Mapterhorn](https://mapterhorn.com/attribution)'s open terrain tiles (Terrarium, WebP, 512 px). In
   Switzerland these are swisstopo's swissALTI3D. They are fetched up to zoom 13 (about 6 m a pixel), and heights are
@@ -106,7 +106,7 @@ The following sections describe the web renderer.
   2 to 3 times sooner, a tilt 1.4 times.
 - **Reusing elevation tiles.** When the elevation source already holds tiles, `syncTerrain` skips MapLibre's reload
   on tilt and draws from those tiles immediately.
-- **Shaders compiled ahead** (`src/app/terrain.ts`). MapLibre compiles a shader the first time a frame needs
+- **Shaders compiled ahead** (`apps/web/src/app/terrain.ts`). MapLibre compiles a shader the first time a frame needs
   it, and with the terrain on every layer needs its own (the same shader with the terrain's code), as does the
   terrain itself. The first tilt compiled some 30 at once: one frame of 100–170 ms as the tilt began (headless
   Chromium on a laptop's GPU, `tools/perf/interaction.mjs`, the map phase's tilt; a double tap's tilt the same). Once
@@ -126,7 +126,7 @@ The following sections describe the web renderer.
   (`areaTiles()`) quietly fetches the terrain tiles the first tilted view of that place draws, two at a time:
   MapLibre's coarse tile (zoom 5, which it asks for at every first tilt), the 3 × 3 round the middle at the zoom it
   draws the terrain at near (one coarser than the map), and one zoom lower the tiles under those and two tiles
-  further the way the map faces. The service worker keeps them (`src/sw/sw.ts`, for 30 days), so a tilt draws its
+  further the way the map faces. The service worker keeps them (`apps/web/src/sw/sw.ts`, for 30 days), so a tilt draws its
   land from the device. The base map's tiles are left to the tilt (mostly those the flat view has); so, unlike
   before, its tiles one and two zooms below a place where the map settled are not kept by the service worker, and
   zooming out there without a connection shows only what the flat map had loaded. Measured
@@ -137,7 +137,7 @@ The following sections describe the web renderer.
   it needs itself. (MapLibre says the map is idle after every frame drawn at rest; the area is listed only when the
   map's middle is in a new tile.)
 
-## Buildings in 3D (`src/app/buildings.ts`, `src/building-tiles.ts`)
+## Buildings in 3D (`apps/web/src/app/buildings.ts`, `apps/web/src/building-tiles.ts`)
 
 From zoom 15, tilted, every building stands up with its real walls and roof: swisstopo's swissBUILDINGS3D 3.0 (LoD2),
 streamed at runtime from swisstopo's 3D Tiles. Nothing of them is shipped with the app but which are the stations'
@@ -249,7 +249,7 @@ streamed at runtime from swisstopo's 3D Tiles. Nothing of them is shipped with t
   December 2026 they were glass volumes and outlines of their own, with the buildings in 3D left out under them (their
   outsides were a copy of the same swisstopo buildings). A station's buildings are a shade apart: darker grey on the
   light map (0.84 of the others' colour), lighter on the dark map (1.5 times; `LOOKS`).
-  - Which buildings are a station's: `data/station-buildings.json`, the swisstopo ids (`gml:id`) of each station's
+  - Which buildings are a station's: `data/map/station-buildings.json`, the swisstopo ids (`gml:id`) of each station's
     buildings, made by `tools/build_station_buildings.py` with the rules the glass outsides were chosen by. The
     station's footprint is its layout's or model's platforms, floors and mapped buildings above ground. A building of
     40 m² or more is the station's when 40% of its ground lies on that footprint (25% for an open building or a
@@ -263,7 +263,7 @@ streamed at runtime from swisstopo's 3D Tiles. Nothing of them is shipped with t
   - Run `python3 tools/build_station_buildings.py` again when the station layouts or swisstopo's buildings change (about an
     hour for all ~1,800 stations; the 500 MB of tiles are kept in `.cache/swissbuildings3d/`, so a second run takes minutes;
     `--keys zurich,rail-8503016` redoes those alone).
-- **Offline:** the service worker keeps up to 1,200 cells for 30 days (`santiago-map-buildings-v1`, `src/sw/sw.ts`).
+- **Offline:** the service worker keeps up to 1,200 cells for 30 days (`santiago-map-buildings-v1`, `apps/web/src/sw/sw.ts`).
 - **When something fails:** the worker loads Draco's decoder before any cell is fetched (`buildings-decoder`); if it
   does not load, it is tried again after 20 s and 40 s, and the third time the buildings stop until the phone is back online
   or the setting is switched on again, which starts the three tries afresh. When the layer's shaders do not build, they
@@ -311,9 +311,9 @@ mask was drawn in every frame of the turn and 10 cells (median) were drawn see-t
 Lausanne's Cité, in none. At rest every view said `idle` 2–49 ms after a repaint and drew no frame in the 3 s after
 (`idleOk`; so did the code before these changes): the layer asks for frames only while a cell rises or uploads.
 
-`node tools/test_map_geometry.mts` checks the datasets and cells (Zürich HB is `sb3_0/11/1329/1610`), the picking,
-the transforms against the map's Mercator (within 5 mm), decodes a real cell (`tools/fixtures/`), and puts flat
-floors on land falling every way. `tools/test_map_layers.mts` runs `buildings.ts` with the map and the worker
+`node apps/web/tests/test_map_geometry.mts` checks the datasets and cells (Zürich HB is `sb3_0/11/1329/1610`), the picking,
+the transforms against the map's Mercator (within 5 mm), decodes a real cell (`shared/fixtures/`), and puts flat
+floors on land falling every way. `apps/web/tests/test_map_layers.mts` runs `buildings.ts` with the map and the worker
 faked: the failed cells tried again with the map still, the worker staying stopped when switched off, and nothing
 fetched while the page is hidden.
 
@@ -321,11 +321,11 @@ Not yet: a building is not cut where a tunnel's route runs under it (the route s
 the `sb2_0` leaf level is fixed in the code (a new swisstopo release could change it); the buildings do not cast
 shadows.
 
-## The x-ray layer (`src/app/buildings.ts`)
+## The x-ray layer (`apps/web/src/app/buildings.ts`)
 
 One WebGL custom layer, over the map, the route's lines and the buildings in 3D and under the names (see the lean
 drape above), draws the journey at its real heights: the walk where it leaves the street and a ride's tunnels under
-the land (below). Each is a `LineMesh` (`src/bridge-decks.ts`) in its own metres, at its origin and base height,
+the land (below). Each is a `LineMesh` (`apps/web/src/bridge-decks.ts`) in its own metres, at its origin and base height,
 given by `setDrawable()`.
 
 - **Lines** are quads of constant screen width with a smoothed edge. The pieces of a path carry their neighbours (the
@@ -343,7 +343,7 @@ given by `setDrawable()`.
 Train stations used to be drawn by this layer too, as glass volumes and outlines of their own (until December 2026).
 They are now the buildings in 3D above, like every other building.
 
-## The walk at its floors' heights (`src/app/xray.ts`)
+## The walk at its floors' heights (`apps/web/src/app/xray.ts`)
 
 Flat, a walk through a station is drawn as before: dashed where it goes under ground, shaded and shifted by depth.
 Tilted (past 3°), each stretch of the walk that leaves the street (an underpass, an underground station's platforms,
@@ -367,7 +367,7 @@ lifts show as the line going down or up:
 - **The flat drawing** of those stretches (the dashed tunnel line, the depth shading, their casing) is hidden while
   tilted (`journey-map.ts tiltRoute`), switched once as the map passes 3°, not every frame.
 
-## How deep a tunnel runs (`src/bridge-decks.ts`)
+## How deep a tunnel runs (`apps/web/src/bridge-decks.ts`)
 
 The map's data says where a track is in a tunnel, not how deep. A tunnel's height along it (`tunnelProfile()`):
 
@@ -379,9 +379,9 @@ The map's data says where a track is in a tunnel, not how deep. A tunnel's heigh
 - **Under a city:** leaving a mouth it goes down to 12 m under that over 300 m, and keeps at least 8 m of ground
   over it.
 
-`node tools/test_map_geometry.mts` checks it.
+`node apps/web/tests/test_map_geometry.mts` checks it.
 
-## A journey's rides through tunnels (`src/app/xray.ts`)
+## A journey's rides through tunnels (`apps/web/src/app/xray.ts`)
 
 Flat, a ride's stretch in a tunnel is dashed. Tilted, it is drawn in 3D at the tunnel's depth, in its line's colour
 in its edge, seen through the ground. The draped dashed line and its casing are put away while tilted, by their width
@@ -399,7 +399,7 @@ only (`journey-map.ts tiltRoute`; the ride's casing has a layer of its own under
 - The tracks are indexed by the cells along each piece of line, not all the cells of its box, which for a coarse
   tile's straight piece kilometres long would be tens of thousands (`live-lines.ts DrawnLines`).
 
-## The live vehicles in 3D (`src/app/vehicle-3d.ts`)
+## The live vehicles in 3D (`apps/web/src/app/vehicle-3d.ts`)
 
 Flat, each vehicle is drawn as seen from above (`live-vehicles.ts`). Tilted (past 3°, from zoom 15), each carriage is
 a body standing on the land:
@@ -433,7 +433,7 @@ a body standing on the land:
 
 Not yet: the land hiding a vehicle behind a hill (it hides the bridges: below).
 
-### Bridges (`src/app/bridge-layer.ts`, `src/bridge-decks.ts`)
+### Bridges (`apps/web/src/app/bridge-layer.ts`, `apps/web/src/bridge-decks.ts`)
 
 Draped, a viaduct's track lies down in the valley it crosses. Tilted (from zoom 14), every bridge of the base map
 (`brunnel: bridge` on rail, transit and road lines, footbridges too) stands in 3D:
@@ -447,7 +447,7 @@ Draped, a viaduct's track lies down in the valley it crosses. Tilted (from zoom 
 - **Its ends:** at an end on solid ground the deck runs on 8 m into the land, its top sloping down to 3 m under the
   ground there and its underside to 6 m, so the land hides where it stops and it seems to go into the map. An end at
   a tunnel's mouth or where the map's data stops is cut square.
-- **Its real height** (`src/app/bridge-layer.ts`): `bridges/` holds every bridge's deck line with its height from
+- **Its real height** (`apps/web/src/app/bridge-layer.ts`): `data/bridges/` holds every bridge's deck line with its height from
   swisstopo's swissTLM3D (its 3D Tiles, `ch.swisstopo.swisstlm3d.3d`), 60,696 bridges in 1004 files of web-Mercator
   zoom-12 tiles, 4.3 MB in all; only the tiles under the loaded base-map tiles are fetched, each once (a failed one
   again after 30 s at the earliest). A drawn bridge takes a measured one of its kind (a railway's or a road's; a tram's
@@ -462,7 +462,7 @@ Draped, a viaduct's track lies down in the valley it crosses. Tilted (from zoom 
   short of the shore; now they climb it to the bank. Built by `tools/build_bridges.py` (tested by `tools/test_build_bridges.py`).
 - **How it is built:** from OpenStreetMap's `bridge:structure` (the OSM bridge running along it, or the
   `man_made=bridge` outline round it), known for 2,368 bridges, kept with the heights and taken when half the
-  bridge's points agree (`src/bridge-decks.ts` has the shapes' sums):
+  bridge's points agree (`apps/web/src/bridge-decks.ts` has the shapes' sums):
   - **arch:** walls down to the ground between the piers, arches about 20 m wide whose tops are 1.5 m under the deck;
   - **truss:** a girder of lines over the deck (5 m on a railway, 4 m on a road), piers every 40 m;
   - **suspension:** towers at a fifth and four fifths, the cable hanging between them, hangers every 10 m;
@@ -517,7 +517,7 @@ draws the route as the flat map does: no walk at its floors' heights, no ride un
 changes as icons only. The terrain, the buildings in 3D (stations among them), the vehicles and bridges in 3D and the
 road tunnel icons stay (a train on a bridge is at its deck's height either way).
 
-## Road tunnel icons (`src/app/xray.ts`, `tunnelPortals()`)
+## Road tunnel icons (`apps/web/src/app/xray.ts`, `tunnelPortals()`)
 
 From zoom 14, each end of a road tunnel of the base map (swisstopo `transportation` with `brunnel: tunnel`; not
 railways or paths) gets a small icon: a tunnel mouth on a round badge, light or dark with the theme.
@@ -530,5 +530,5 @@ railways or paths) gets a small icon: a tunnel mouth on a round badge, light or 
 The portals are found again from the tiles the map has whenever it settles somewhere new, reading only their road
 tunnels and open railway tracks (reading every road of those classes took 0.1 s with the CPU slowed 4×, a stand-in for a phone).
 
-`node tools/test_map_geometry.mts` checks the x-ray layer's lines (joined, in drawing order, their box), the tunnel
+`node apps/web/tests/test_map_geometry.mts` checks the x-ray layer's lines (joined, in drawing order, their box), the tunnel
 portals and the walk's stairs.

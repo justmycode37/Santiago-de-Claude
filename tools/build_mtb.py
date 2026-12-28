@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build mtb/ bike areas from Geofabrik Switzerland OSM extract. Usage: python tools/build_mtb.py [--pbf FILE] [--no-heights]"""
+"""Build data/mtb/ bike areas from Geofabrik Switzerland OSM extract. Usage: python tools/build_mtb.py [--pbf FILE] [--no-heights]"""
 import json, math, os, re, shutil, sys, osmium
 from collections import Counter
 from types import SimpleNamespace
@@ -10,7 +10,7 @@ from tool_lib import (  # noqa: E402
     lift_onward as onward, lv95, resort_shares as holding, simplify_idx, slug as _slug, swisstopo_heights, winter_resort,
 )
 
-OUT, HEIGHTS = os.path.join(ROOT, 'mtb'), os.path.join(CACHE, 'mtb-heights.json')
+OUT, HEIGHTS = os.path.join(ROOT, 'data/mtb'), os.path.join(CACHE, 'mtb-heights.json')
 LIFTS, CABINS = {'gondola', 'cable_car', 'mixed_lift', 'chair_lift'}, {'gondola', 'cable_car', 'mixed_lift', 'funicular'}
 YES, PATHS, TOWNS = {'yes', 'summer', 'permissive', 'designated'}, {'path', 'footway', 'bridleway'}, {'city', 'town', 'village'}
 ROADS = {'track', 'cycleway', 'unclassified', 'tertiary', 'residential', 'living_street'}

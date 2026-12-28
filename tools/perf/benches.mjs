@@ -135,7 +135,7 @@ async function cmdStation3d(argv) {
 async function cmdAr(argv) {
   const { has, opt, url, runs } = runCli(argv), doThrottle = has('--throttle'), cameraMs = Number(opt('--camera-ms', 0)), verbose = has('-v'), log = logIf(verbose);
   const cam = opt('--cam', path.join(os.tmpdir(), 'ar-bench-cam.mjpeg')), watchMs = Number(opt('--watch-ms', 10000));
-  if (!fs.existsSync(cam)) execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-loop', '1', '-i', path.join(ROOT, 'tools/fixtures/ppocr-display-near.png'),
+  if (!fs.existsSync(cam)) execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-loop', '1', '-i', path.join(ROOT, 'shared/fixtures/ppocr-display-near.png'),
     '-vf', 'pad=1280:720:100:225:0x303030,format=yuv420p', '-t', '4', '-r', '15', cam]);
   const all = [], extraArgs = ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-video-capture=${cam}`];
   for (let i = 0; i < runs; i++) try {

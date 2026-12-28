@@ -23,9 +23,13 @@ source <(sed -n \
    /^recover_attempt()/,/^}/p; /^roll_back()/,/^}/p; /^link_shares()/,/^}/p; /^pack_release()/,/^}/p; /^unpack_release()/,/^}/p' \
   deploy/deploy.sh)
 # shellcheck disable=SC1090
-source <(sed -n '/^cannot_cut()/,/^}/p; /^border()/,/^}/p' kante/scripts/fetch-data.sh)
+source <(sed -n '/^cannot_cut()/,/^}/p; /^border()/,/^}/p' engine/scripts/fetch-data.sh)
 declare -F lost_features features_kept attempt_write end_attempt recover_attempt \
   roll_back link_shares pack_release unpack_release cannot_cut border >/dev/null
+
+# --- has_fetch, which decides what is fetched before a build, looks at the repository's own script
+source <(sed -n '/^has_fetch()/p' deploy/deploy.sh)
+check "deploy.sh finds engine/scripts/fetch-data.sh" has_fetch '^border()'
 
 # --- lost_features
 while IFS='|' read -r desc a b allow want; do

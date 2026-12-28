@@ -1,12 +1,12 @@
 # Explore
 
 The third page of the new look ([look-13.md](look-13.md)): what is good for today, tomorrow and the weekend, each on a large photo with when to
-leave. It follows the iPhone app's page; **why** each rule is as it is stands in [ios/docs/explore.md](../ios/docs/explore.md). A rule that changes there
-changes here too: `tools/test_look_explore.mts` has the app's own cases.
+leave. It follows the iPhone app's page; **why** each rule is as it is stands in [apps/ios/docs/explore.md](../apps/ios/docs/explore.md). A rule that changes there
+changes here too: `apps/web/tests/test_look_explore.mts` has the app's own cases.
 
 ## The files
 
-| File (`src/explore/`) | What it does |
+| File (`apps/web/src/explore/`) | What it does |
 | --- | --- |
 | `index.ts` | the page: cover, tiles, two rows of cards, sources; what lies over it (a list, a suggestion, the photo credits); when it is chosen anew |
 | `rules.ts`, `visit.ts`, `seasonal-hours.ts`, `daylight.ts` | which suggestions, from what is true at that time and place: season, light, opening hours, holidays, the way there |
@@ -22,12 +22,12 @@ Nothing is asked of anybody to choose: the lists are files. Only the way to a su
 
 ## Lists and photos
 
-`explore/` is made by `node tools/explore-from-ios.mts` (macOS, with ffmpeg) from the iPhone app's lists and photos. Run it again when those change.
+`data/explore/` is made by `node tools/explore-from-ios.mts` (macOS, with ffmpeg) from the iPhone app's lists and photos. Run it again when those change.
 
 - **In two widths** each, AVIF, and a small JPEG for browsers without: upright (640, 1080 px), and for the cover of a desktop whole (1400, 2400 px). All together stay below
   12 MB, which the test checks. The service worker does not load them ahead; only what is on the page or next to it is loaded.
 - **From Wikimedia Commons** come the photos of all other places, and the larger widths, at the moment they are shown: without a cookie, without the page's address.
-- **Author, licence, page** of each are in `explore/photos.json`; one without them is not taken. They stand on the opened suggestion and in "Photo credits" at the page's end.
+- **Author, licence, page** of each are in `data/explore/photos.json`; one without them is not taken. They stand on the opened suggestion and in "Photo credits" at the page's end.
 - **The part one sees** is around the photo's `focus` (`wide` in the whole photo). On a desktop a photo whose subject would lie under the sidebar is not used for the cover (`underSidebar`).
 - **White words** (`shade.ts`): the photo is multiplied by a deep colour of its own, as deep as 4.5 : 1 needs on the very pixels under the words, and only there. On a desktop the same for the
   sidebar's words. The pixels are read from the loaded photo (96 px, `crossOrigin`); where a browser does not allow that, a fixed shade.
