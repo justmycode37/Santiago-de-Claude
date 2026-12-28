@@ -97,11 +97,19 @@ nonisolated struct LineRide: Sendable {
         return away.map { d in let t = Float(min(1, d / turns)); return t * t * (3 - 2 * t) }
     }
 
+    /// Metres of its way up to each point of the same way with more points in it.
+    func metres(of finer: [CLLocationCoordinate2D]) -> [Double] {
+        let c = LiveLine(finer).cum, all = c.last ?? 0
+        return all > 0 ? c.map { $0 / all * (cum.last ?? 0) } : c
+    }
+
     /// Metres above the sea at a place of the way, and how much it is under the ground.
     /// - Parameters:
     ///   - i: the point of the way it comes after, and `part`: which share of the way to the next one it is on
     ///   - land: what the land says there
-    func at(_ i: Int, _ part: Double, _ h: Heights, land: Double?) -> (sea: Double, deep: Float)? {
+    ///   - cum: metres up to each point, of a line that has more of them than the way (`metres(of:)`)
+    func at(_ i: Int, _ part: Double, _ h: Heights, cum: [Double]? = nil, land: Double?) -> (sea: Double, deep: Float)? {
+        let cum = cum ?? self.cum
         let a = cum[min(i, cum.count - 1)], b = cum[min(i + 1, cum.count - 1)]
         return at(a + (b - a) * part, h, land: land)
     }

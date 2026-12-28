@@ -15,7 +15,12 @@ final class FlatLines {
         }
     }
     /// The world covers them.
-    var isHidden = false { didSet { if isHidden != oldValue { layer?.setNeedsDisplay() } } }
+    var isHidden = false { didSet { if isHidden != oldValue { layer?.setNeedsDisplay(); arrive() } } }
+    /// They can be drawn from now on: until then MapLibre's own lines stand.
+    private(set) var isThere = false
+    var came: () -> Void = {}
+    /// How many times they have been drawn.
+    private(set) var frames = 0
     /// There is no program for them: MapLibre draws them (`MapShape.behind`).
     private(set) var isBroken = false
     var broke: () -> Void = {}
@@ -23,6 +28,8 @@ final class FlatLines {
 
     private struct Drawn { var buffer: any MTLBuffer, count: Int, middle: LocalFrame, version: Int, lengths: [Double] }
     private var drawn: Drawn?, version = 0, isChoosing = false
+    /// The looks of this frame: kept, so that a frame makes none anew.
+    private var looks: [LineLook] = []
     /// What the corners were chosen for.
     private var made: (version: Int, middle: LocalFrame, away: Double)?
     private var program: (any MTLRenderPipelineState)?, always: (any MTLDepthStencilState)?, device: (any MTLDevice)?
@@ -43,12 +50,20 @@ final class FlatLines {
                 let l = try await WorldShaderPack.load(device: device, common: WorldShaders.common, source: LineShader.source).library
                 let p = try await WorldGPU.program(device, l, "lineVertex", "lineFragment", blend: .over, into: .map)
                 self?.program = p
+                self?.arrive()
                 self?.layer?.setNeedsDisplay()
             } catch {
                 self?.isBroken = true
                 self?.broke()
             }
         }
+    }
+
+    /// (while they are seen only with their first corners: no frame without a line)
+    private func arrive() {
+        guard !isThere, program != nil, isHidden || drawn != nil else { return }
+        isThere = true
+        came()
     }
 
     func make() -> MLNStyleLayer {
@@ -75,20 +90,24 @@ final class FlatLines {
         guard let program, let always, let device, let d = drawn, d.lengths.count == lines.count, d.count > 1, camera.size.width > 0 else { return }
         let anchor = LocalFrame(camera.middle), frame = WorldFrame(camera, anchor: anchor, shift: 0, rise: 1), scale = pixels.x / Float(camera.size.width)
         let metre = 1 / MapCamera.pointsPerMetre(camera.middle.latitude, camera.zoom)
-        var world = WorldUniforms(), place = frame.place(d.middle), count = UInt32(d.count), shares = Self.shares
+        var world = WorldUniforms(), place = frame.place(d.middle), count = UInt32(d.count), shares = Self.shares, long: (any MTLBuffer)?
         (world.clip, world.pixels, world.eyeHeight, world.rise) = (frame.clip, pixels, Float(frame.eye.z), 1)
         place.a = Float(simd_length(frame.eye - frame.metres(camera.middle, height: 0)))
-        let looks = lines.enumerated().map { i, l in LineLook(l.look(camera.zoom), scale: scale, metre: metre, length: d.lengths[i]) }
-        guard let ring = looks.withUnsafeBytes({ device.makeBuffer(bytes: $0.baseAddress!, length: $0.count, options: .storageModeShared) }) else { return }
+        looks.removeAll(keepingCapacity: true)
+        for (i, l) in lines.enumerated() { looks.append(LineLook(l.look(camera.zoom), scale: scale, metre: metre, length: d.lengths[i])) }
+        // (Metal takes 4 KB along with the draw itself, 64 lines; no journey has more, but a buffer would do for one)
+        let bytes = looks.count * MemoryLayout<LineLook>.stride
+        if bytes > 4096 { long = device.makeBuffer(bytes: looks, length: bytes, options: .storageModeShared); guard long != nil else { return } }
+        frames += 1
         e.setRenderPipelineState(program)
         e.setDepthStencilState(always)
         e.setCullMode(.none)
         e.setVertexBytes(&world, length: MemoryLayout<WorldUniforms>.stride, index: 0)
         e.setVertexBytes(&place, length: MemoryLayout<WorldPlace>.stride, index: 2)
         e.setVertexBuffer(d.buffer, offset: 0, index: 3)
-        e.setVertexBuffer(ring, offset: 0, index: 4)
+        if let long { e.setVertexBuffer(long, offset: 0, index: 4) } else { e.setVertexBytes(looks, length: bytes, index: 4) }
         e.setVertexBytes(&count, length: 4, index: 5)
-        e.setFragmentBuffer(ring, offset: 0, index: 2)
+        if let long { e.setFragmentBuffer(long, offset: 0, index: 2) } else { e.setFragmentBytes(looks, length: bytes, index: 2) }
         e.setFragmentBytes(&shares, length: MemoryLayout<SIMD2<Float>>.stride, index: 3)
         e.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: d.count - 1)
     }
@@ -112,6 +131,7 @@ final class FlatLines {
                 guard let buffer = all.withUnsafeBytes({ device?.makeBuffer(bytes: $0.baseAddress!, length: $0.count, options: .storageModeShared) }) else { return }
                 drawn = Drawn(buffer: buffer, count: all.count, middle: middle, version: version, lengths: l.lengths)
             }
+            arrive()
             layer?.setNeedsDisplay()
         }
     }

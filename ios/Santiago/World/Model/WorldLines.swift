@@ -15,6 +15,9 @@ nonisolated struct WorldLine: Sendable, Equatable {
     var heights: [Float] = []
     /// Of a ride's: what goes on it. It lies on the same tracks and decks as that does (`LineRide`).
     var ride: Kante_V1_Mode?
+    /// The same way as it was before it got more points through a station's level (`LevelStretches.fine`): a ride is looked for by that, once. None: this one is it.
+    var plain: [CLLocationCoordinate2D] = []
+    var way: [CLLocationCoordinate2D] { plain.isEmpty ? ways.first ?? [] : plain }
 
     static func == (a: Self, b: Self) -> Bool {
         a.trim == b.trim && a.tunnels == b.tunnels && a.on == b.on && a.ride == b.ride && a.heights.count == b.heights.count && zip(a.heights, b.heights).allSatisfy { $0.bitPattern == $1.bitPattern } && a.ways.count == b.ways.count
@@ -198,12 +201,13 @@ nonisolated struct WorldLines: Sendable {
 
 nonisolated extension WorldLines {
     /// Lays one of the lines on its ride.
-    mutating func ride(_ line: Int, _ r: LineRide, _ h: LineRide.Heights, land: (CLLocationCoordinate2D) -> (sea: Double, off: Double)?) {
+    /// - Parameter cum: metres of the line up to each of its points, where it has others than the ride's way
+    mutating func ride(_ line: Int, _ r: LineRide, _ h: LineRide.Heights, cum: [Double]? = nil, land: (CLLocationCoordinate2D) -> (sea: Double, off: Double)?) {
         /// Where a level of a station has it, and how much higher that is.
         var pins: [(along: Double, up: Double)] = []
         let own = corners.indices.filter { corners[$0].line == line }
         for c in own {
-            let k = corners[c], l = land(Self.place(k.at)), at = r.at(k.point, k.part, h, land: l?.sea)
+            let k = corners[c], l = land(Self.place(k.at)), at = r.at(k.point, k.part, h, cum: cum, land: l?.sea)
             corners[c].tunnel = nil
             corners[c].deep = 0
             if let sea = k.height {

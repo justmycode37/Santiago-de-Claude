@@ -1,6 +1,7 @@
 // LOGIC_TEST
 import CoreLocation
 import Foundation
+import QuartzCore
 import simd
 import Testing
 @testable import Santiago
@@ -126,5 +127,85 @@ nonisolated struct LineRideTests {
         let h = l.corners.map { $0.height ?? .nan }
         #expect(h.first == 500 && h.min() == 494 && h.allSatisfy { (494...500).contains($0) })
         #expect(zip(h, h.dropFirst()).allSatisfy { abs($0 - $1) < 0.95 }, "\(h)")
+    }
+
+    /// The line of a whole ride, and each of its trains from one stop to the next on the kilometre it is on: the same height, to a forearm near the eye, as a rule to a hair.
+    @Test func theLineIsAsHighAsTheTrainOnIt() async throws {
+        let w = try #require(RideHeightsTests.world), files = Self.files(w)
+        struct Found: Sendable { var name: String, off: [Double], at: CLLocationCoordinate2D }
+        let all = w.fixture.rides.filter { RideTrack.runsOnRails(Kante_V1_Mode(rawValue: $0.mode) ?? .rail) }
+        let found = await withTaskGroup(of: Found?.self) { g in
+            for r in all {
+                g.addTask {
+                    let mode = Kante_V1_Mode(rawValue: r.mode) ?? .rail
+                    // (one way from the first stop to the last, as the journey has it; what the engine left out between two is not there)
+                    var leg: [CLLocationCoordinate2D] = [], hops: [(way: LiveLine, from: Double)] = []
+                    for n in r.ways {
+                        let l = EncodedPath(w.fixture.ways[n].path).line
+                        if let last = leg.last, let first = l.points.first, LiveGeo.distM(last, first) > 1 { continue }
+                        hops.append((l, LiveGeo.lengthKm(leg) * 1000 + (leg.last.map { LiveGeo.distM($0, l.points[0]) } ?? 0)))
+                        leg += l.points
+                    }
+                    guard let ride = LineRide(leg, mode, files) else { return nil }
+                    var out = Found(name: r.name, off: [], at: leg[0]), worst = 0.0
+                    for hop in hops {
+                        guard let track = RideTrack(hop.way, mode, w.tracks, w.tunnels) else { continue }
+                        let ground = RideHeightsTests.ground(w, w.rails(track.places)), n = Int(WorldRides.reach / WayHeights.step)
+                        for middle in stride(from: 500.0, to: max(501, track.length), by: 1000) {
+                            let k = Int(middle / WayHeights.step), part = (k - n..<k + n + 1).clamped(to: 0..<track.places.count)
+                            guard !part.isEmpty, let h = RideProfile.heights(track, ground, in: part), let eye = hop.way.point(atKm: min(middle, track.length) / 1000), let window = ride.window(eye, up: 300) else { continue }
+                            let line = ride.heights(RideHeightsTests.ground(w, w.rails(Array(ride.track.places[window.places]))), nil, in: window.places)
+                            for m in stride(from: max(0, middle - 500), to: min(track.length, middle + 500), by: 25) {
+                                let i = Int(m / WayHeights.step), p = track.places[i]
+                                guard let sea = ride.at(hop.from + Double(i) * WayHeights.step, line, land: w.land.at(p))?.sea else { continue }
+                                let off = abs(sea - Double(h.heights[i]))
+                                out.off.append(off)
+                                if off > worst { (worst, out.at) = (off, p) }
+                            }
+                        }
+                    }
+                    return out
+                }
+            }
+            var out: [Found] = []
+            for await f in g { if let f { out.append(f) } }
+            return out
+        }
+        let off = found.flatMap(\.off).sorted()
+        if ProcessInfo.processInfo.environment["RIDE_REPORT"] != nil {
+            print("train: \(off.count) places, half within \(off[off.count / 2]), 99 % within \(off[off.count * 99 / 100]), 99.9 % within \(off[off.count * 999 / 1000]), most \(off.last!)")
+            for f in found.sorted(by: { $0.off.max() ?? 0 > $1.off.max() ?? 0 }).prefix(14) { print("train: \(f.name) \(f.off.max() ?? 0) at \(f.at.latitude),\(f.at.longitude)") }
+        }
+        #expect(off.count > 10_000 && off[off.count / 2] < 0.02 && off[off.count * 99 / 100] < 0.25)
+        for f in found { #expect(f.off.max() ?? 0 < 0.6, "\(f.name): \(f.off.max() ?? 0) m at \(f.at.latitude), \(f.at.longitude)") }
+    }
+
+    /// Through an open level the line has more points: it is the same ride, not looked for again, and everywhere as high as with those it had.
+    @Test func aLineWithMorePointsIsTheSameRide() throws {
+        let w = try #require(RideHeightsTests.world), r = try #require(w.fixture.rides.first { $0.name.hasPrefix("S12 ") }), way = EncodedPath(w.fixture.ways[r.ways[0]].path).line.points
+        let ride = try #require(LineRide(way, .rail, Self.files(w))), middle = way[way.count / 2], ground = RideHeightsTests.ground(w, w.rails(ride.track.places))
+        let finer = LevelStretches.fine(way, round: middle) { LiveGeo.distM($0, middle) < 1500 }
+        #expect(finer.count > way.count + 50)
+        let window = try #require(ride.window(middle, up: 300)), h = ride.heights(ground, nil, in: window.places)
+        let known = LinePart.Ride(way: way, mode: .rail, it: ride, heights: h, window: window)
+        #expect(known.isOf(WorldLine(ways: [finer], ride: .rail, plain: way)) && known.isOf(WorldLine(ways: [way], ride: .rail)) && !known.isOf(WorldLine(ways: [finer], ride: .rail)) && !known.isOf(WorldLine(ways: [way], ride: .tram)))
+        var a = WorldLines([WorldLine(ways: [way])], eye: middle, up: 300), b = WorldLines([WorldLine(ways: [finer], plain: way)], eye: middle, up: 300)
+        a.ride(0, ride, h, land: ground.land)
+        b.ride(0, ride, h, cum: ride.metres(of: finer), land: ground.land)
+        let cum = LiveLine(way).cum
+        for c in b.corners {
+            let p = WorldLines.place(c.at), on = try #require(LiveLine(way).project(p)), asked = LinePart.height([known], along: way, .rail, metres: on.km * 1000, land: ground.land(p)?.sea)
+            #expect(abs(try #require(c.height) - (try #require(asked))) < 0.06, "at \(on.km) km of \(cum.last!)")
+        }
+        #expect(a.corners.allSatisfy { k in b.corners.contains { abs($0.along - k.along) < 6 && abs($0.height! - k.height!) < 0.3 } })
+        #expect(LinePart.height([known], along: finer, .rail, metres: 100, land: nil) == nil && LinePart.height([known], along: way, .bus, metres: 100, land: nil) == nil)
+    }
+
+    /// How long one ride takes to be found on the tracks: only told.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["RIDE_REPORT"] != nil)) func howLongARideIsLookedFor() throws {
+        let w = try #require(RideHeightsTests.world), files = Self.files(w)
+        let long = try #require(w.fixture.ways.map { EncodedPath($0.path).line }.max { $0.lengthKm < $1.lengthKm }), began = CACurrentMediaTime(), ride = try #require(LineRide(long.points, .rail, files)), found = CACurrentMediaTime()
+        _ = ride.heights(RideHeightsTests.ground(w, []), nil, in: 0..<1000)
+        print("ride: \(long.lengthKm) km, \(ride.track.places.count) places, found in \((found - began) * 1000) ms, heights \((CACurrentMediaTime() - found) * 1000) ms")
     }
 }

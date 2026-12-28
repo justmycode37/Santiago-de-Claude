@@ -49,16 +49,25 @@ nonisolated struct FootingTests {
         #expect(first(.rail) { $0.speed = 0 } == .land, "nobody stands on a railway bridge")
         #expect(first(.rail) { $0.speed = 18 } == .deck)
         #expect(first(.rail) { $0.goes = .rides(.rail) } == .deck, "a train that waits on it")
-        #expect(first(.path) { _ in } == .deck)
+        #expect(first(.path) { _ in } == .land && first(.road) { _ in } == .land, "on foot, and nothing says how they came there: under it")
+        #expect(first(.path) { $0.goes = .walks(under: false) } == .deck, "their way leads over it")
+        #expect(first(.road) { $0.speed = 14 } == .deck)
         #expect(first(.path) { ($0.altitude, $0.vertical) = (532, 4) } == .land)
         #expect(first(.rail) { ($0.altitude, $0.vertical) = (561, 4) } == .deck)
-        #expect(first(.path) { ($0.altitude, $0.vertical) = (532, 40) } == .deck, "a height that is only guessed says nothing")
+        #expect(first(.path) { ($0.altitude, $0.vertical) = (561, 4) } == .deck)
+        #expect(first(.path) { ($0.altitude, $0.vertical) = (561, 40) } == .land, "a height that is only guessed says nothing")
+    }
+
+    /// A footbridge over a brook: nobody is under it.
+    @Test func overABrookOneIsOnTheBridge() {
+        var f = Footing()
+        #expect(f.take(.init(at: Self.at(200), time: 0, speed: 0), [.init(on: .land, sea: 557.5, at: Self.at(200)), .init(on: .deck, way: .path, sea: 560, at: Self.at(200))])?.on == .deck)
     }
 
     /// Begun wrongly it comes right by the height, once; a height that jumps about does not make the dot jump.
     @Test func itNeverGoesToAndFro() {
-        let right = Self.go((0..<60).map { _ in 200 }, speed: 0, way: .path) { f, i in if i > 0 { (f.altitude, f.vertical) = (531, 5) } }.map(\.sea)
-        #expect(right.first == 560.5 && right.last == 530 && zip(right, right.dropFirst()).count { $0 != $1 } == 1, "\(right)")
+        let right = Self.go((0..<60).map { _ in 200 }, speed: 0, way: .path) { f, i in if i > 0 { (f.altitude, f.vertical) = (560, 5) } }.map(\.sea)
+        #expect(right.first == 530 && right.last == 560.5 && zip(right, right.dropFirst()).count { $0 != $1 } == 1, "\(right)")
         let noisy = Self.go((0..<200).map { _ in 200 }, speed: 0, way: .path) { f, i in (f.altitude, f.vertical) = (i % 3 == 0 ? 530 : 556, 9) }.map(\.sea)
         #expect(zip(noisy, noisy.dropFirst()).count { $0 != $1 } <= 1, "\(noisy)")
     }

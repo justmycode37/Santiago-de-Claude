@@ -205,7 +205,7 @@ final class JourneyMapLayer: MapLayer {
                     MapShape(id: "\(l.id)\(name)\(s.n > 0 ? ".\(s.n)" : "")", geometry: .line(on.line ?? l.coordinates), stroke: color, width: width,
                              alpha: s.strength * JourneyMapParts.strength(step: l.step, focus: focus, dim: dim, on: strong),
                              dash: dash, cap: cap, band: .journey, trim: s.trim, tunnels: tunnels[l.id] ?? [], on: l.way, heights: on.heights,
-                             ride: l.ride, flows: true, passed: isFollowed ? MapPassed(lead: lead, line: l) : nil, behind: isPlain ? l.passed : 0, order: order)
+                             ride: l.ride, plain: on.line == nil ? [] : l.coordinates, flows: true, passed: isFollowed ? MapPassed(lead: lead, line: l) : nil, behind: isPlain ? l.passed : 0, order: order)
                 }
             }
             switch l.kind {

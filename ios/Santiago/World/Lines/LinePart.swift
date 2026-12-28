@@ -35,10 +35,10 @@ final class LinePart: WorldPart {
     private var made: (version: Int, land: Int, ways: Int, eye: SIMD3<Double>, frame: LocalFrame, at: Double)?
     private var isChoosing = false
     /// The ways that rides go, with their tracks and their heights near the eye: each looked for once.
-    private nonisolated struct Ride: Sendable {
+    nonisolated struct Ride: Sendable {
         var way: [CLLocationCoordinate2D], mode: Kante_V1_Mode, it: LineRide?, heights: LineRide.Heights?
         var window: (places: Range<Int>, square: MercatorRect)?
-        func isOf(_ l: WorldLine) -> Bool { l.ride == mode && l.ways.count == 1 && LinePart.isSame(way, l.ways[0]) }
+        func isOf(_ l: WorldLine) -> Bool { l.ride == mode && l.ways.count == 1 && LinePart.isSame(way, l.way) }
     }
     private var rides: [Ride] = [], files: WorldRides.Files?
     private var coming: (lines: WorldLines, on: [WorldWay], found: [(height: Double, before: Float)?], middle: LocalFrame, version: Int)?
@@ -130,7 +130,7 @@ final class LinePart: WorldPart {
         var out: [Ride] = []
         for l in lines {
             guard let mode = l.ride, l.ways.count == 1, !out.contains(where: { $0.isOf(l) }) else { continue }
-            var r = known.first { $0.isOf(l) } ?? Ride(way: l.ways[0], mode: mode, it: LineRide(l.ways[0], mode, files), heights: nil)
+            var r = known.first { $0.isOf(l) } ?? Ride(way: l.way, mode: mode, it: LineRide(l.way, mode, files), heights: nil)
             r.window = r.it?.window(eye, up: up)
             out.append(r)
         }
@@ -146,9 +146,10 @@ final class LinePart: WorldPart {
     ///   - metres: how far along its way
     ///   - land: what the land says there
     func height(along way: [CLLocationCoordinate2D], _ mode: Kante_V1_Mode, metres: Double, land: Double?) -> Double? {
-        // (through an open level the same way has more points)
-        func isIt(_ w: [CLLocationCoordinate2D]) -> Bool { Self.isSame(w, way) || w.count > way.count && Self.isSame([w[0], w[w.count - 1]], [way[0], way[way.count - 1]]) }
-        return rides.lazy.first { $0.mode == mode && isIt($0.way) }.flatMap { r in r.heights.flatMap { r.it?.at(metres, $0, land: land)?.sea } }
+        Self.height(rides, along: way, mode, metres: metres, land: land)
+    }
+    nonisolated static func height(_ rides: [Ride], along way: [CLLocationCoordinate2D], _ mode: Kante_V1_Mode, metres: Double, land: Double?) -> Double? {
+        rides.first { $0.mode == mode && isSame($0.way, way) }.flatMap { r in r.heights.flatMap { r.it?.at(metres, $0, land: land)?.sea } }
     }
 
     /// - Parameters:
@@ -164,7 +165,7 @@ final class LinePart: WorldPart {
             // (on the same as before it is as high as before)
             if r.heights == nil || r.heights?.window != window || r.heights?.under != under?.what { rides[n].heights = it.heights(under?.make(), under?.what, in: window) }
             guard let h = rides[n].heights else { continue }
-            for (i, line) in l.enumerated() where r.isOf(line) { out.ride(i, it, h, land: land) }
+            for (i, line) in l.enumerated() where r.isOf(line) { out.ride(i, it, h, cum: line.plain.isEmpty ? nil : it.metres(of: line.ways[0]), land: land) }
         }
         return (out, rides)
     }

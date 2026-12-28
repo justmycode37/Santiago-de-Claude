@@ -36,6 +36,8 @@ struct MapShape: Identifiable, Equatable {
     var heights: [Float] = []
     /// Of a ride's `.line`: what goes on it, whose heights it has in the world in 3D.
     var ride: Kante_V1_Mode?
+    /// The same way before it got more points (`WorldLine.plain`).
+    var plain: [CLLocationCoordinate2D] = []
     /// The map draws this `.line` by itself, not MapLibre (`FlatLines`), and how far the traveller has come on it, asked in each frame.
     var flows = false, passed: MapPassed?
     /// Where they are, as a share, for a map that cannot (`FlatLines.isBroken`): there it is drawn in two strengths.
