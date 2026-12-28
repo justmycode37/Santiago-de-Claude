@@ -11,7 +11,10 @@ targets="${*:-aarch64-apple-ios aarch64-apple-ios-sim}"
 rustup target add $targets 2>/dev/null
 libs=()
 for t in $targets; do
-  (cd "$engine" && cargo rustc --release --locked -p kante-client --lib --crate-type staticlib --target "$t" --config 'profile.release.debug=0' --config 'profile.release.strip="debuginfo"')
+  # Simulator tests and an explicitly requested phone benchmark only.
+  features=
+  if [ "$t" = aarch64-apple-ios-sim ] || [ "${SANTIAGO_BERN_BENCH:-}" = 1 ]; then features=--features=bern-bench; fi
+  (cd "$engine" && cargo rustc --release --locked -p kante-client $features --lib --crate-type staticlib --target "$t" --config 'profile.release.debug=0' --config 'profile.release.strip="debuginfo"')
   libs+=(-library "$built/$t/release/libkante_client.a" -headers "$out/include")
 done
 new="$(mktemp -d)"

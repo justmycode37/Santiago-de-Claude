@@ -58,3 +58,13 @@ KanteTask kante_rules(const uint8_t *question, size_t len);
 /// kante.v1.JourneySaid comes out as KANTE_SAID; KANTE_ENDED where nothing can be said. Like kante_rules: at once, on any thread, and nothing leaves the phone.
 KanteTask kante_said(const uint8_t *journey, size_t len, const uint8_t *trips, size_t trips_len);
 void kante_task_free(KanteTask);
+
+// Only linked in the Bern geometry experiment. Fixture bytes are static.
+// All mesh arrays belong to the returned allocation until kante_bern_free.
+typedef struct {
+  size_t vertices, indices;
+  const void *positions, *normals, *colours, *extra, *uv, *elements;
+} KanteBernMesh;
+const uint8_t *kante_bern_fixture(bool solid, size_t *len);
+void *kante_bern_build(const double *input, size_t len, KanteBernMesh *body, KanteBernMesh *lines);
+void kante_bern_free(void *allocation);

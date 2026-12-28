@@ -9,6 +9,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 pub mod base;
+#[cfg(all(target_os = "ios", feature = "bern-bench"))]
+#[path = "../../../station3d/native.rs"]
+mod bern_bench;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod ffi;
 pub mod ground;
