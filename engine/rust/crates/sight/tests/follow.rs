@@ -199,6 +199,19 @@ fn neither_rival_inherits_the_label() {
     }
 }
 
+/// Same-frame OCR would be discarded for both overlapping boxes. A later picture can still be read.
+#[test]
+fn a_contested_crop_must_not_starve_a_readable_vehicle() {
+    let d = &mut Door::default();
+    let det = |x: f64, w: f64| json!({"box":[x,0.1,w,0.5],"score":1});
+    ask(d, "frame", json!({"at":1,"dets":[det(0.0,0.5),det(0.1,0.5)]}));
+    assert_eq!(ask(d, "target", json!({"at":1,"road":false}))["index"], Value::Null);
+    assert_eq!(ask(d, "target", json!({"at":1.1,"road":false}))["index"], 0);
+    ask(d, "frame", json!({"at":1.2,"dets":[det(0.0,0.5),det(0.1,0.5),det(0.7,0.2)]}));
+    assert_eq!(ask(d, "target", json!({"at":1.2,"road":false}))["index"], 2);
+    assert_eq!(ask(d, "target", json!({"at":1.2,"road":true}))["index"], 0);
+}
+
 /// A crop cannot lend its text to a neighbouring vehicle, even if the reader returned text there.
 #[test]
 fn a_crop_reads_one_box_and_schedules_the_other() {
