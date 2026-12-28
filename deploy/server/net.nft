@@ -1,11 +1,11 @@
-# Where programs of the user `kante` may connect to: the internet's HTTPS and names. Not the other services of this
+# Where programs of the trip server's users may connect to: the internet's HTTPS and names. Not the other services of this
 # machine, the home network or the tailnet. Answers to who asked them are let through.
 table inet kante
 delete table inet kante
 table inet kante {
   chain out {
     type filter hook output priority filter; policy accept;
-    meta skuid != "kante" accept
+    meta skuid != { "kante", "kante-in" } accept
     ct state established,related accept
     ip daddr 127.0.0.53 meta l4proto { tcp, udp } th dport 53 accept
     ip daddr 127.0.0.1 tcp dport { 8479, 8480 } accept

@@ -29,7 +29,8 @@ How a release gets from the one to the other (`bash deploy/test_server.sh` check
 2. `server/receive.sh` starts it there as a trial beside the running one (`kante@next`, port 8479, no live data).
    Started means that it answers, with its timetable, its search and the files for the apps (`server/check.sh`).
 3. Only then the server switches to it (`kante@current`, some seconds without an answer), and goes back to the one before
-   when it does not answer. One that was refused is not sent again; the next one is.
+   when it does not answer. One that was refused is not sent again; the next one is. (To send it again all the same:
+   `rm /var/lib/kante-send/release` on the building machine.) A switch cut short by a power cut is settled first the next time.
 
 **When the building machine is off**, the server keeps what it has and goes on, live data included: no update comes, and
 nothing breaks before the timetable ends. When it is on again, it builds what is new on `main` and sends it.
@@ -38,12 +39,15 @@ nothing breaks before the timetable ends. When it is on again, it builds what is
 What keeps the server's other work and the home network safe:
 
 - **Little may be used:** 4 GB of memory for all of it (`server/kante.slice`), little of the processor when others want
-  it, and it is the first to go when the machine runs out of memory. Nothing is taken with less than 8 GB of disk free.
-- **Little may be done** (`server/kante@.service`): its user `kante` writes only the shared journeys and its counts, sees
-  no home folder and cannot become root. It connects only to HTTPS addresses in the internet (`server/net.nft`), not to
+  it, and it is the first to go when the machine runs out of memory. On the disk everything is in one file,
+  `/var/lib/kante.img`, which takes what is used of it and never more than 12 GB; nothing new is taken in when the machine
+  has less than 8 GB free.
+- **Little may be done** (`server/kante@.service`): the engine's user `kante` writes only the shared journeys and its counts,
+  sees no home folder and cannot become root. The releases are another user's, `kante-in`, who takes them in. It connects only to HTTPS addresses in the internet (`server/net.nft`), not to
   the machine's other services, the home network or the tailnet.
 - **The building machine's key** does one thing: hand over a release (`server/receive.sh`), from that machine's address
-  only. What is built from `main` cannot reach the key: it belongs to another user, `kante-send`.
+  only. What is built from `main` cannot reach the key, nor can what copies the releases: only an agent has it
+  (`host/kante-send-agent.service`).
 - **What is on `main` runs there**, and can read the keys to the live data.
 - **Too many questions** of one asker are refused (`limits.rs`): about 180 trips at once, then four a second; 24 questions,
   64 files and 16 streams at the same time, each until its last byte is through; 30 train formations not asked for
@@ -80,7 +84,8 @@ loginctl enable-linger kante
 
 Then as that user (`systemd-run --user -M kante@ --pty bash` starts inside of what shuts it in; `su` does not) Rust and the
 engine as under "Setting up a machine", with `KANTE_PORT=8480 … --install --no-tunnel`. Its processor may know more than
-the server's: put `RUSTFLAGS="-C target-cpu=x86-64-v3"` in `~/kante-host/config.env` before the first build. WSL stops
+the server's: then add `RUSTFLAGS="-C target-cpu=x86-64-v3"` to `~/kante-host/config.env` and run `deploy.sh --force`,
+or the server refuses what is built. WSL stops
 when nothing on Windows uses it: a task of the Task Scheduler, "at log on", with `wsl.exe -d Ubuntu --exec sleep
 infinity`, keeps it running.
 
@@ -88,11 +93,11 @@ What sends, as root there as well (`<server>` is its address in the tailnet, `10
 
 ```sh
 useradd --system --user-group --no-create-home --shell /usr/sbin/nologin kante-send
-install -d -o kante-send -g kante-send -m 700 /etc/kante-send && cd /etc/kante-send
+install -d -g kante-send -m 750 /etc/kante-send && cd /etc/kante-send
 echo <server> >server && ssh-keygen -q -t ed25519 -N '' -C kante-send -f key && ssh-keyscan -t ed25519 <server> >known_hosts
-chown kante-send: * && cat key.pub                # compare known_hosts with the server's /etc/ssh/ssh_host_ed25519_key.pub
+chmod 644 server known_hosts && cat key.pub       # compare known_hosts with the server's /etc/ssh/ssh_host_ed25519_key.pub
 cd <checkout>/deploy/host && install -D -m 755 -t /usr/local/lib/kante-send send.sh
-install -m 644 kante-send.{service,timer} /etc/systemd/system/
+install -m 644 kante-send.{service,timer} kante-send-agent.service /etc/systemd/system/
 mkdir -p /etc/systemd/system/kante-send.service.d
 printf '[Service]\nIPAddressAllow=%s\n' <server> >/etc/systemd/system/kante-send.service.d/server.conf
 systemctl daemon-reload && systemctl enable --now kante-send.timer

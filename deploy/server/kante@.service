@@ -4,9 +4,11 @@
 Description=Trip server, %i release
 After=network-online.target
 Wants=network-online.target
+RequiresMountsFor=/var/lib/kante
 StartLimitIntervalSec=0
 
 [Service]
+# (not the user that owns the releases, `kante-in`: what runs here cannot change them)
 User=kante
 Group=kante
 Slice=kante.slice
@@ -28,9 +30,8 @@ OOMScoreAdjust=700
 # It reads its release and its keys, and writes the shared journeys and its counts. (Where it may connect to: net.nft.)
 ProtectSystem=strict
 ReadWritePaths=/var/lib/kante/shares /var/lib/kante/state
-InaccessiblePaths=-/var/lib/kante/.ssh
 ProtectHome=yes
-PrivateTmp=yes
+TemporaryFileSystem=/tmp:size=64M,mode=1777 /var/tmp:size=64M,mode=1777
 PrivateDevices=yes
 ProtectProc=invisible
 ProtectClock=yes

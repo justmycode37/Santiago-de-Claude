@@ -1,10 +1,11 @@
-// The user `kante` may start and stop its own two services, nothing else.
-polkit.addRule((action, subject) => {
+// Who takes the releases in may start and stop the trip server's two services, nothing else.
+// (polkit reads the JavaScript of 2009: no arrows, no includes)
+polkit.addRule(function (action, subject) {
   if (
     action.id === 'org.freedesktop.systemd1.manage-units' &&
-    subject.user === 'kante' &&
-    ['kante@current.service', 'kante@next.service'].includes(action.lookup('unit')) &&
-    ['start', 'stop', 'restart'].includes(action.lookup('verb'))
+    subject.user === 'kante-in' &&
+    ['kante@current.service', 'kante@next.service'].indexOf(action.lookup('unit')) >= 0 &&
+    ['start', 'stop', 'restart'].indexOf(action.lookup('verb')) >= 0
   )
     return polkit.Result.YES;
 });

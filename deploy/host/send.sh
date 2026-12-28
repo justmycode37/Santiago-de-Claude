@@ -1,30 +1,37 @@
 #!/bin/bash
 # Sends the release that runs here, when it has proved itself, to the always-on server (kante-send.timer, as `kante-send`).
 # Nothing is lost when that one or this machine is off: the next run sends what is new then.
-#   /etc/kante-send/server: the server's address; key and known_hosts beside it.
 set -euo pipefail
-CONF=${KANTE_SEND_CONF:-/etc/kante-send} FROM=${KANTE_SEND_FROM:-/var/lib/kante/kante-host} STATE=${STATE_DIRECTORY:?}
-server=kante@$(<"$CONF/server")
-SSH="${KANTE_SSH:-ssh} -i $CONF/key -o IdentitiesOnly=yes -o UserKnownHostsFile=$CONF/known_hosts -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15"
+CONF=${KANTE_SEND_CONF:-/etc/kante-send} FROM=${KANTE_SEND_FROM:-/mnt/kante-host} STATE=${STATE_DIRECTORY:?}
+server=kante-in@$(<"$CONF/server")
+# (the key itself is with the agent)
+SSH="${KANTE_SSH:-ssh} -i $CONF/key.pub -o IdentitiesOnly=yes -o UserKnownHostsFile=$CONF/known_hosts -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15"
 
-[[ ! -e $FROM/state/attempt ]] || exit 0 # a deploy is at work; "current" may not have proved itself yet
-release=$(readlink -f "$FROM/current")
-name=$(basename "$release")
-files=$(find "$FROM/occupancy/" "$FROM/profiles/" -type f -printf '%f %T@ %s\n' | sort | sha256sum | cut -c1-16)
-what="$name $files"
-[[ $what != "$(cat "$STATE/sent" 2>/dev/null)" ]] || exit 0
+# No deploy starts meanwhile, and none is under way or was cut short: "current" has proved itself.
+exec 9<"$FROM/state/lock"
+flock -n 9 || exit 0
+[[ ! -e $FROM/state/attempt ]] || exit 0
 
+name=$(basename "$(readlink "$FROM/current")")
+data=$(find "$FROM/occupancy/" "$FROM/profiles/" -type f -printf '%f %T@ %s\n' | sort | sha256sum | cut -c1-16)
+new() { [[ $2 != "$(cat "$STATE/$1" 2>/dev/null)" ]]; }
+new data "$data" || new release "$name" || exit 0
+
+# (links are left out: they lead to what is this machine's own)
+copy() { rsync -rc --no-links --no-specials --no-devices --delete --compress --compress-choice=zstd --compress-level=1 -e "$SSH" "$FROM/$1/" "$server:$2/"; }
 $SSH "$server" begin
-# (links are left out: they lead to what is this machine's own, its keys among them)
-copy() { rsync -rpc --no-links --no-specials --no-devices --delete --compress --compress-choice=zstd --compress-level=1 -e "$SSH" "$1/" "$server:$2/"; }
-copy "$release" release
-copy "$FROM/occupancy" occupancy
-copy "$FROM/profiles" profiles
-# Another release may have come meanwhile, and this one's files packed or gone.
-[[ $(readlink -f "$FROM/current") == "$release" && ! -e $FROM/state/attempt ]] || { echo "send: a newer release came; next time" && exit 0; }
-rc=0
-$SSH "$server" "switch $name" || rc=$?
-((rc == 0 || rc == 2)) || exit 1
-# (one the server refused is not sent again; the next one is)
-echo "$what" >"$STATE/sent"
-exit "$rc"
+if new data "$data"; then
+  copy occupancy occupancy
+  copy profiles profiles
+  $SSH "$server" data
+  echo "$data" >"$STATE/data"
+fi
+if new release "$name"; then
+  copy "releases/$name" release
+  rc=0
+  $SSH "$server" "switch $name" || rc=$?
+  ((rc == 0 || rc == 2)) || exit 1
+  # (one the server refused is not sent again; the next one is)
+  echo "$name" >"$STATE/release"
+  exit "$rc"
+fi
