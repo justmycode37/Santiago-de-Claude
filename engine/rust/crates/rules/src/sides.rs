@@ -242,10 +242,91 @@ mod tests {
     #[test]
     fn slow_search_does_not_put_the_app_offline() {
         let mut ask = race(json!({"method":"Search","ready":true}));
-        assert!(ask("start")["withinMs"].is_null());
+        let start = ask("start");
+        assert!(start["withinMs"].is_null());
+        assert_eq!(start["afterMs"], 700);
         let next = ask("timer");
         assert_eq!(next["timetable"], true);
         assert!(next["online"].is_null());
         assert_eq!(ask("timetable")["alone"], false);
+    }
+
+    #[test]
+    fn a_local_miss_retries_once_then_waits_for_the_server() {
+        for (method, late) in [("Departures", 3500), ("Reach", 3500), ("PlanWalk", 3500), ("Reverse", 1200)] {
+            let mut ask = race(json!({"method":method,"ready":true}));
+            let start = ask("start");
+            assert_eq!(start["withinMs"], late + 1000);
+            assert_eq!(start["afterMs"], late);
+            let miss = ask("miss");
+            assert!(miss["withinMs"].is_null() && miss["finish"].is_null());
+            let fallback = ask("timer");
+            assert_eq!(fallback["withinMs"], 60_000);
+            assert_eq!(fallback["online"], false);
+            let waiting = ask("miss");
+            assert!(waiting["withinMs"].is_null() && waiting["finish"].is_null());
+            let answer = ask("server");
+            assert_eq!(answer["finish"], "server");
+            assert_eq!(answer["online"], true);
+        }
+    }
+
+    #[test]
+    fn a_refusal_does_not_discard_an_answer_still_on_its_way() {
+        for missing in ["refused", "unavailable", "miss"] {
+            let mut ask = race(json!({"method":"Reach","ready":true}));
+            ask("start");
+            assert!(ask(missing)["finish"].is_null());
+            assert_eq!(ask("server")["finish"], "server");
+        }
+        let mut ask = race(json!({"method":"Reach","ready":true}));
+        ask("start");
+        assert!(ask("rejected")["finish"].is_null());
+        assert_eq!(ask("live")["finish"], "local");
+        let mut ask = race(json!({"method":"Reach","ready":true}));
+        ask("start");
+        ask("refused");
+        assert_eq!(ask("rejected")["finish"], "failure");
+    }
+
+    #[test]
+    fn offline_starts_here_and_recovers_on_timeout_or_local_failure() {
+        for event in ["timer", "miss", "refused", "unavailable"] {
+            let mut ask = race(json!({"method":"Reverse","ready":true,"awayForMs":29999}));
+            let start = ask("start");
+            assert_eq!(start["server"], false);
+            assert_eq!(start["timetable"], true);
+            assert_eq!(start["afterMs"], 600);
+            assert_eq!(ask(event)["server"], true);
+            assert_eq!(ask("server")["alone"], false);
+        }
+        let mut ask = race(json!({"method":"Search","ready":true,"awayForMs":30000}));
+        assert_eq!(ask("start")["server"], true);
+        let lost = ask("down");
+        assert_eq!(lost["online"], false);
+        assert_eq!(lost["timetable"], true);
+        let mut offline = race(json!({"method":"Search","ready":true,"awayForMs":1}));
+        offline("start");
+        assert_eq!(offline("timetable")["alone"], true);
+    }
+
+    #[test]
+    fn reserve_the_device_for_eligible_queries() {
+        for (vias, late) in [(1, 12_000), (2, 22_000), (3, 22_000)] {
+            let mut ask = race(json!({"method":"Plan","vias":vias,"ready":true}));
+            let start = ask("start");
+            assert_eq!(start["afterMs"], late);
+            assert!(start["withinMs"].is_null());
+            assert_eq!(ask("timer")["timetable"], true);
+        }
+        let mut direct = race(json!({"method":"Vehicles","ready":true}));
+        assert_eq!(direct("start")["finish"], "direct");
+        let mut closed = race(json!({"method":"Plan","ready":false,"awayForMs":1}));
+        assert_eq!(closed("start")["server"], true);
+        assert_eq!(closed("down")["finish"], "failure");
+        let mut only = race(json!({"method":"Refresh","ready":true,"liveOnly":true}));
+        only("start");
+        only("miss");
+        assert_eq!(only("down")["finish"], "failure");
     }
 }
