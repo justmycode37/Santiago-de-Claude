@@ -22,15 +22,15 @@ class NowTest {
     private val home = Place.newBuilder().setName("Private alias").setPos(coord(47.05, 8.31)).build()
     private val query = NowQuery(here, home, PlanOptions.getDefaultInstance(), lessOutside = true)
 
-    private fun ride(id: String, cancelled: Boolean = false): Journey {
+    private fun ride(id: String, cancelled: Boolean = false, dep: Int = 150): Journey {
         val leg =
             RideLeg.newBuilder()
                 .setTripId(id)
                 .setServiceDate("2026-03-28")
-                .setFrom(StopCall.newBuilder().setDep(150).setSeq(1))
-                .setTo(StopCall.newBuilder().setArr(300).setSeq(2))
+                .setFrom(StopCall.newBuilder().setDep(dep).setSeq(1))
+                .setTo(StopCall.newBuilder().setArr(dep + 150).setSeq(2))
                 .setCancelled(cancelled)
-        return Journey.newBuilder().setId(id).setDep(150).setArr(300).addLegs(Leg.newBuilder().setRide(leg)).build()
+        return Journey.newBuilder().setId(id).setDep(dep).setArr(dep + 150).addLegs(Leg.newBuilder().setRide(leg)).build()
     }
 
     @Test
@@ -57,9 +57,11 @@ class NowTest {
             )) {
             var calls = 0
             val result =
-                query.load(100) {
+                query.load(100) { method, bytes, alone ->
                     calls++
-                    val request = PlanRequest.parseFrom(it)
+                    assertEquals("CachedPlan", method)
+                    assertTrue(alone)
+                    val request = PlanRequest.parseFrom(bytes)
                     assertFalse(request.from.hasName())
                     assertFalse(request.to.hasName())
                     assertTrue(request.choose.lessOutside)
@@ -72,8 +74,8 @@ class NowTest {
 
     @Test
     fun eveningEndsAtFourSwissTimeThroughBothClockChanges() {
-        val spring = Evening(LocalDate.of(2026, 3, 28))
-        val autumn = Evening(LocalDate.of(2026, 10, 24))
+        val spring = requireNotNull(Evening.of(LocalDate.of(2026, 3, 28), home = false))
+        val autumn = requireNotNull(Evening.of(LocalDate.of(2026, 10, 24), home = true))
         assertEquals(23 * 3600, spring.end - spring.start)
         assertEquals(25 * 3600, autumn.end - autumn.start)
         for (evening in listOf(spring, autumn)) {
@@ -81,6 +83,42 @@ class NowTest {
             assertTrue(request.arriveBy)
             assertEquals(evening.end + 3600, request.time)
         }
+    }
+
+    @Test
+    fun pickerKeepsTheRideBesideAWalkAndNeverRetriesACacheMiss() = runBlocking {
+        val day = LocalDate.of(2026, 3, 28)
+        val night = requireNotNull(Evening.of(day, home = false))
+        val dep = night.end - 600
+        val walk = Walk.newBuilder().setKind(WalkKind.WALK_KIND_DIRECT).setDep(dep).setArr(dep + 120)
+        val direct = Journey.newBuilder().setDep(dep).setArr(dep + 120).addLegs(Leg.newBuilder().setWalk(walk))
+        val plan = PlanResponse.newBuilder().setWalkOnly(direct).addJourneys(ride("night", dep = dep)).build()
+        val picker = query.copy(evening = night, options = PlanOptions.newBuilder().setMaxWalkMin(10f).build())
+        val now = dep - 60
+        assertNull(picker.loadCached(null, now))
+        var calls = 0
+        val answer = picker.load(now) { method, bytes, alone ->
+            calls++
+            assertEquals("CachedPlan", method)
+            assertTrue(alone)
+            val request = PlanRequest.parseFrom(bytes)
+            assertTrue(request.arriveBy)
+            assertEquals(night.arriveBy, request.time)
+            assertFalse(request.from.hasName())
+            assertFalse(request.to.hasName())
+            LocalEngine.Answer.Done(plan.toByteArray(), false)
+        }
+        assertEquals("night", answer?.read(now)?.selected?.journey?.id)
+        val automatic = picker.copy(evening = Evening.of(day, home = true))
+        assertNull(NowAnswer(automatic, plan, false, 0).read(now)?.selected)
+        val miss = picker.load(now) { _, _, _ ->
+            calls++
+            LocalEngine.Answer.Servers
+        }
+        assertNull(miss)
+        assertEquals(2, calls)
+        val none = picker.load(now) { _, _, _ -> LocalEngine.Answer.Refused(5, "no way") }
+        assertNull(requireNotNull(none?.read(now)).selected)
     }
 
     @Test
@@ -106,7 +144,7 @@ class NowTest {
 
     @Test
     fun aChangingHomeAndADeletedTripDropOutOfTheNextPage() {
-        val night = Evening(LocalDate.of(2026, 3, 28))
+        val night = requireNotNull(Evening.of(LocalDate.of(2026, 3, 28), home = true))
         val now = night.end - 1800
         val saved =
             SavedTrip(
@@ -140,11 +178,13 @@ class NowTest {
 
     @Test
     fun aPageOfCancellationsAsksEarlierAndStopsAtThreePages() = runBlocking {
-        val evening = Evening(LocalDate.of(2026, 3, 28))
+        val evening = requireNotNull(Evening.of(LocalDate.of(2026, 3, 28), home = true))
         var pages = 0
         val answer =
-            query.copy(evening = evening).load(evening.end - 3600) {
-                val request = PlanRequest.parseFrom(it)
+            query.copy(evening = evening).load(evening.end - 3600) { method, bytes, alone ->
+                assertEquals("CachedPlan", method)
+                assertTrue(alone)
+                val request = PlanRequest.parseFrom(bytes)
                 assertEquals(if (pages == 0) "" else pages.toString(), request.page)
                 assertEquals(pages > 0, request.choose.hasShown())
                 pages++
