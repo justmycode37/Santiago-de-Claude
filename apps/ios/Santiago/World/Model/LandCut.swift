@@ -120,8 +120,8 @@ nonisolated struct LandCut: Sendable {
     static let ramp = 0.25, first = 13, far = 2.5
     /// Metres over which a quay's own end rises out of the land, and over which the land behind it comes back to where it was.
     static let quayEnd = 1.5, quayFades = 0.75
-    /// The same for a retaining wall's own end: its foot is not at the water, and it comes out of a slope as slowly as that.
-    static let wallEnd = 3.0
+    /// The same for a retaining wall's own end: there the torn step mostly goes on as high as the wall is, and over some metres of it the wall ended pinched in, with that one's teeth. (Where the land beyond is level its height comes down in the file: `make-walls.py`, `with_ends`.)
+    static let wallEnd = 0.75
     /// Metres beyond the land beside a retaining wall over which its light comes back to what it was.
     static let quayLight = 6.0
     static let brim = (foot: 0.02, head: 0.05)
@@ -1045,38 +1045,72 @@ private nonisolated struct Cutter: ~Copyable {
             )
             corners[i].quay = corners[i].height
         }
-        // The land beside a retaining wall has the light of how it lies now: what stood at the torn edge had a part of the wall's, and that lay in stripes across the street behind it. (On the tile's own edge it is as above, for the tile beside it knows no more either.)
-        guard quays.contains(where: \.isDry) else { return }
-        // (swisstopo's light goes round an edge in a wide bend: beyond the land that was put right the change fades out)
-        let shares = Pile(0.0, corners.count), rises = Pile(SIMD3<Double>.zero, corners.count)
-        for i in 0 ..< corners.count where nearest[i].quay >= 0 && quays[Int(nearest[i].quay)].isDry { shares[i] = 1 }
-        func pass(_ i: Int32, _ j: Int32) {
-            shares[j] = max(
-                shares[j],
-                shares[i] - simd_distance(spots[i], spots[j]) / LandCut.quayLight
-            )
-        }
-        for _ in 0 ..< 3 {
-            for t in pieces.all {
-                let all = shares[t.a] + shares[t.b] + shares[t.c]
-                if all > 0, all < 3 { pass(t.a, t.b); pass(t.a, t.c); pass(t.b, t.a); pass(t.b, t.c); pass(
-                    t.c,
-                    t.a
-                ); pass(t.c, t.b) }
-            }
-        }
-        for t in pieces.all where shares[t.a] + shares[t.b] + shares[t.c] > 0 && !isSteep(t, 0.7) {
-            let area = abs(Self.cross(spots[t.b] - spots[t.a], spots[t.c] - spots[t.a])), r = rise(t) * area,
-                all = SIMD3(
-                    r.x,
-                    r.y,
-                    area
+        if quays.contains(where: \.isDry) { lighten(quays) }
+    }
+
+    /// The land beside a retaining wall has the light of how it lies now: what stood at the torn edge had a part of the wall's, and that lay in stripes across the street behind it. (On the tile's own edge it is as it was put right, for the tile beside it knows no more either.)
+    /// swisstopo's light goes round an edge in a wide bend: beyond the land that was put right the change fades out. How much of it a place has follows from how far it is from the wall alone, not from the mesh, or the border of it was as ragged as that.
+    /// And it is the slope of the land some metres round a place, on its side of the wall: each triangle's own is as restless as the torn edge was (`LandMesh.calm` evens the rest out, too).
+    private mutating func lighten(_ quays: [Quay]) {
+        struct Beside: BitwiseCopyable { var away = Double.infinity, share = 0.0, isLand = false }
+        let beside = Pile(Beside(), corners.count), size = square * Double(Self.net)
+        for q in quays { for s in 0 ..< q.points.count - 1 {
+            let a = q.points[s], b = q.points[s + 1], way = b.foot - a.foot, long = simd_length_squared(way),
+                box = q.box(s, q.room(s) + LandCut.quayLight)
+            guard box.high.x > 0, box.high.y > 0, box.low.x < size.x, box.low.y < size.y else { continue }
+            look(box.low, box.high)
+            let isFirst = s == 0 && q.begins, isLast = s == q.points.count - 2 && q.ends
+            func ask(_ i: Int32) {
+                guard corners[i].seen != turn else { return }
+                corners[i].seen = turn
+                let e = spots[i] - a.foot, along = simd_dot(e, way) / long, t = max(0, min(1, along)),
+                    off = e - way * t, away = simd_length(off)
+                // (beyond its own end the torn edge goes on, and has the light it had)
+                let isBeyond = isFirst && along < 0 || isLast && along > 1
+                guard away < beside[i].away - 1e-9 else { return }
+                let isLand = away > Self.same && simd_dot(off, t <= 0 ? a.both : t >= 1 ? b.both : a.behind) > 0,
+                    zone = isLand ? a.land + (b.land - a.land) * t : a.water + (b.water - a.water) * t
+                // (what is nearer to a quay is that one's: level, and lit so)
+                beside[i] = Beside(
+                    away: away,
+                    share: q.isDry && !isBeyond ? max(0, min(1, (zone - away) / LandCut.quayLight + 1)) : 0,
+                    isLand: isLand
                 )
-            rises[t.a] += all; rises[t.b] += all; rises[t.c] += all
+            }
+            for k in near.all { let t = pieces[k]; ask(t.a); ask(t.b); ask(t.c) }
+        } }
+        // The slopes, each triangle's where its middle is, sorted into squares; and those that meet at a point, which may be longer than that.
+        let cell = max(1.5, max(size.x, size.y) / 96), wide = Int(size.x / cell) + 1, tall = Int(size.y / cell) + 1
+        let slopes = Pile(SIMD3<Double>.zero, 2 * wide * tall), own = Pile(SIMD3<Double>.zero, corners.count)
+        func place(_ p: SIMD2<Double>) -> (x: Int, y: Int) {
+            (max(0, min(wide - 1, Int(p.x / cell))), max(0, min(tall - 1, Int(p.y / cell))))
         }
-        for i in 0 ..< Int32(corners.count) where shares[i] > 0 && rises[i].z > 1e-6 && edges(spots[i]) == 0 {
-            let r = SIMD2(-rises[i].x, rises[i].y) / rises[i].z, old = corners[i].lean,
-                lean = old + (r / (1 + simd_length_squared(r)).squareRoot() - old) * shares[i]
+        for t in pieces.all {
+            let (a, b, c) = (beside[t.a], beside[t.b], beside[t.c])
+            guard a.share + b.share + c.share > 0, !isSteep(t, 0.7) else { continue }
+            let area = abs(Self.cross(spots[t.b] - spots[t.a], spots[t.c] - spots[t.a])), r = rise(t) * area,
+                all = SIMD3(r.x, r.y, area), at = place(middle(t)),
+                isLand = (a.isLand ? 1 : 0) + (b.isLand ? 1 : 0) + (c.isLand ? 1 : 0) > 1
+            slopes[2 * (at.y * wide + at.x) + (isLand ? 1 : 0)] += all
+            own[t.a] += all; own[t.b] += all; own[t.c] += all
+        }
+        for i in 0 ..< Int32(corners.count) where beside[i].share > 0 && edges(spots[i]) == 0 {
+            let at = place(spots[i]), side = beside[i].isLand ? 1 : 0
+            var all = own[i]
+            for y in max(0, at.y - 3) ... min(tall - 1, at.y + 3) { for x in max(0, at.x - 3) ... min(
+                wide - 1,
+                at.x + 3
+            ) {
+                let off = simd_distance(spots[i] / cell, SIMD2(Double(x) + 0.5, Double(y) + 0.5)) / 3.5
+                guard off < 1 else { continue }
+                let near: Double = 1 - off * off, there = slopes[2 * (y * wide + x) + side]
+                all += there * (near * near)
+            } }
+            guard all.z > 1e-6 else { continue }
+            // (a low bank has next to no light of its own, as everywhere: `LandMesh.calm`)
+            let r = SIMD2(-all.x, all.y) / all.z, steep = simd_length(r),
+                much = 0.3 + 0.7 * max(0, min(1, (steep - 0.15) / 0.4)), old = corners[i].lean,
+                lean = old + (r * much / (1 + steep * steep).squareRoot() - old) * beside[i].share
             guard simd_length_squared(lean - old) > 0.0004 else { continue }
             if corners[i].isChanged { corners[i].lean = lean } else { light(i, lean) }
         }

@@ -453,17 +453,19 @@ final class LandStore {
     }
     /// Where the landmarks in the app want the land lower or higher. (Made once, by the first tile, away from the main thread.)
     private nonisolated static let cuts = LandmarkPart.app?.cuts ?? []
+    /// The app's walls that change something of a tile's land: the quays, and the retaining walls beside railways.
+    nonisolated static func shores(near key: TileKey) -> [ShoreLine] {
+        let rect = LandGrid.rect(key), level = Int(key.level)
+        return (ShoreIndex.app?.lines(in: rect, level: level) ?? []) +
+            (ShoreIndex.walls?.lines(in: rect, level: level) ?? [])
+    }
     /// - Returns: the tile, and the bytes it keeps in memory: its file is mapped from the disk, unless a landmark or a tunnel's mouth has changed it.
     @concurrent private nonisolated static func open(_ key: TileKey,
                                                      _ blob: TileBlob) async -> (sheet: LandSheet, own: Int)?
     {
         let index = key.level < LandCut.first ? nil : TunnelIndex.app, rect = LandGrid.rect(key), level = Int(key.level)
         let mouths = index?.changes(in: rect, level: level) ?? (cuts: [], tubes: [])
-        let quays = level < ShoreIndex.from ? [] : [ShoreIndex.app, ShoreIndex.walls].flatMap { $0?.lines(
-            in: rect,
-            level: level
-        ) ?? [] }
-        let new = LandCut.apply(cuts + mouths.cuts, tubes: mouths.tubes, shores: quays, to: blob, key),
+        let new = LandCut.apply(cuts + mouths.cuts, tubes: mouths.tubes, shores: shores(near: key), to: blob, key),
             isSame = blob.data.withUnsafeBytes { a in new.data.withUnsafeBytes { a.baseAddress == $0.baseAddress } }
         return LandSheet(key, new).map { ($0, $0.bytes + (isSame ? 0 : new.bytes)) }
     }

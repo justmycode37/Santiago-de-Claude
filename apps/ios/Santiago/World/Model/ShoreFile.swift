@@ -273,7 +273,7 @@ nonisolated struct ShoreIndex: Sendable {
     }
 
     /// The app's quays and its retaining walls, read once, by whoever is first.
-    /// (Each in a declaration of its own and without a closure: with two in one, the optimised build took the first one's for both, and the walls were quays.)
+    /// (Each in a declaration of its own: Swift 6.3.3 takes the first one's closure for both in `static let a = x.map { … }, b = y.map { … }`, optimised or not, and the walls were quays.)
     static let app = of(.shores, isDry: false)
     static let walls = of(.walls, isDry: true)
 

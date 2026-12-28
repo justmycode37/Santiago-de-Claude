@@ -299,8 +299,8 @@ import Testing
         ) }; last = h }
     }
 
-    /// A retaining wall comes out of the slope over more of its length than a quay out of the water's edge: no stub at its end.
-    @Test(arguments: [(true, 3.0), (false, 1.5)]) func aWallComesOutOfTheLand(isDry: Bool, over: Double) throws {
+    /// A retaining wall is all there sooner than a quay: beyond its end the torn step mostly goes on as high.
+    @Test(arguments: [(true, 0.75), (false, 1.5)]) func aWallComesOutOfTheLand(isDry: Bool, over: Double) throws {
         let blob = try Self.tile(Self.key, 40) { _ in 406 }, line = Self.line(
             [SIMD2(20, 0), SIMD2(-20, 0)],
             begins: true,
@@ -582,6 +582,65 @@ import Testing
             ) }
         }
         #expect(banks > 20)
+    }
+
+    /// The light beside a retaining wall is that of the land some metres round, and how much of it a place has follows from how far it is from the wall: beyond that, beyond the wall's own end and beside a quay all is as it was.
+    @Test func theLightBesideARetainingWallIsCalm() throws {
+        // (restless land with a step in it that goes to and fro)
+        func land(_ m: SIMD2<Double>) -> Double {
+            Self.rough(m) + 0.12 * sin(m.x * 2.1) * cos(m.y * 1.7) + (m.y > -20 ? 2 : 0)
+        }
+        let blob = try Self.tile(Self.key, 90, land), r = LandGrid.rect(Self.key)
+        func points(_ lines: [ShoreLine]) throws -> [(at: SIMD2<Double>, id: SIMD2<UInt16>, p: LandMesh.Point)] {
+            try #require(LandMesh(LandCut.apply([], shores: lines, to: blob, Self.key))).points
+                .filter { $0.x & 0x8000 == 0 && $0.wall < 2 && $0.x > 0 && $0.x < 32767 }.map { p in
+                    (SIMD2(
+                        r.west + Double(p.x) / 32767 * r.width - Self.frame.x,
+                        Self.frame.y - r.north - Double(p.y) / 32767 * r.height
+                    ) / Self.frame.metre, SIMD2(p.x, p.y), p)
+                }
+        }
+        func known(_ all: [(at: SIMD2<Double>, id: SIMD2<UInt16>, p: LandMesh.Point)])
+            -> [SIMD2<UInt16>: SIMD2<Int8>]
+        {
+            Dictionary(all.map { ($0.id, $0.p.lean) }, uniquingKeysWith: { a, _ in a })
+        }
+        let wall = Self.line([SIMD2(80, 0), SIMD2(-20, 0)], level: 408, ends: true, isDry: true)
+        let quay = Self.line([SIMD2(80, -20), SIMD2(-80, -20)])
+        let old = known(try points([])), new = try points([wall]), most = 5 + LandCut.quayLight
+        var (near, far, beyond) = (0, 0, 0)
+        for (at, id, p) in new {
+            if at.x > -10, at.y > 0.5, at.y < 3.5 {
+                near += 1
+                #expect(simd_length(SIMD2(Double(p.lean.x), Double(p.lean.y))) < 12, "\(at) \(p.lean)")
+            }
+            guard let was = old[id] else { continue }
+            if abs(at.y) > most + 0.1 { far += 1; #expect(p.lean == was, "\(at)") }
+            if at.x < -23 { beyond += 1; #expect(p.lean == was, "\(at)") }
+        }
+        #expect(near > 100 && far > 1000 && beyond > 500, "\(near) \(far) \(beyond)")
+        // The water and the land beside a quay have its light, with a retaining wall near by or without.
+        let alone = known(try points([quay]))
+        var beside = 0
+        for (at, id, p) in try points([wall, quay]) where at.y < -10.5 {
+            if let was = alone[id] { beside += 1; #expect(p.lean == was, "\(at)") }
+        }
+        #expect(beside > 500, "\(beside)")
+    }
+
+    /// The app asks for its retaining walls, too, where it makes a tile's land.
+    @Test func aTileAtBernHasARetainingWall() {
+        let place = CLLocationCoordinate2D(latitude: 46.94877, longitude: 7.43472)
+        for level in 15 ... 18 {
+            #expect(LandStore.shores(near: LandGrid.key(level, place)).contains { $0.isDry }, "\(level)")
+        }
+        #expect(LandStore.shores(near: LandGrid.key(14, place)).isEmpty)
+        // (and its quays: the Limmat in Zürich)
+        let quay = LandStore.shores(near: LandGrid.key(
+            15,
+            CLLocationCoordinate2D(latitude: 47.3712, longitude: 8.5428)
+        ))
+        #expect(quay.contains { !$0.isDry })
     }
 
     /// What is cut for a landmark or a tunnel is cut out of the quay, not the other way round; and a tile no wall comes near to stays as it is.
