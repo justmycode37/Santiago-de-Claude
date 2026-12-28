@@ -218,6 +218,9 @@ private fun parsed(value: String?): Hours? {
     return result
 }
 
+/** What is remembered of [value]: the same object each time it is asked for. */
+internal fun parsedHoursForTest(value: String?): Any? = parsed(value)
+
 /** True when [value] is simply "24/7" (no clock subscription needed to know open state). */
 internal fun isAlwaysOpen247(value: String?): Boolean = value?.trim() == "24/7"
 

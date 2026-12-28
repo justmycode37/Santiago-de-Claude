@@ -4,7 +4,9 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -98,13 +100,12 @@ class OpeningHoursTest {
         val moment = at(16, 10)
         val firstState = openState(spec, moment)
         val firstLines = weekLines(spec)
-        // Warm cache, then measure 200 evaluations to verify sub-millisecond hot path.
-        val startNs = System.nanoTime()
-        repeat(200) {
-            assertEquals(firstState, openState(spec, moment))
-            assertEquals(firstLines, weekLines(spec))
-        }
-        val avgMs = (System.nanoTime() - startNs) / 1e6 / 200.0
-        assertTrue("Cached opening-hours evaluation too slow: ${avgMs} ms", avgMs < 1.0)
+        // Read once, not again at each look (no stopwatch: that depends on the computer).
+        val read = parsedHoursForTest(spec)
+        assertNotNull(read)
+        assertEquals(firstState, openState(spec, moment))
+        assertEquals(firstLines, weekLines(spec))
+        assertSame(read, parsedHoursForTest(spec))
+        assertSame("spaces around it do not matter", read, parsedHoursForTest(" $spec "))
     }
 }
