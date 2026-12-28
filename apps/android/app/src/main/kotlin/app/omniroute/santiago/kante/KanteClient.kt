@@ -67,6 +67,11 @@ internal constructor(
     var chooses = false
         internal set
 
+    /** Known to bring an open trip up to date with one question ([refresh]). */
+    @Volatile
+    var refreshes = false
+        internal set
+
     suspend fun getMeta(request: MetaRequest = MetaRequest.getDefaultInstance()): Meta {
         val meta =
             try {
@@ -77,6 +82,7 @@ internal constructor(
                 keptMeta() ?: throw e
             }
         chooses = "choose" in meta.featuresList
+        refreshes = "refresh" in meta.featuresList
         return meta
     }
 
@@ -134,6 +140,14 @@ internal constructor(
      */
     suspend fun liveTrip(request: TripRequest): Trip {
         val said = said("GetTrip", request, Trip.parser(), 8_000, isLiveOnly = true)
+        if (said.isTimetable) throw KanteException(14, "Only the timetable is there.")
+        return said.value
+    }
+
+    /** What open journeys say now, with their trips; like [liveTrip] not by the timetable alone. */
+    suspend fun refresh(journeys: List<HeldJourney>): RefreshResponse {
+        val request = RefreshRequest.newBuilder().addAllJourneys(journeys).build()
+        val said = said("Refresh", request, RefreshResponse.parser(), 8_000, isLiveOnly = true)
         if (said.isTimetable) throw KanteException(14, "Only the timetable is there.")
         return said.value
     }

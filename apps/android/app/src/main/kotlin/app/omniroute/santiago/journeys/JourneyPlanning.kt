@@ -52,7 +52,7 @@ suspend fun KanteClient.planJourneys(
         // transfer could displace an alternative that can actually be made.
         val stations = context?.let { stationTransfers(it, this@planJourneys) }
         suspend fun timed(plan: PlanResponse) =
-            plan.asked(request.viaList).let { stations?.refine(it, request.options) ?: it }
+            plan.held().asked(request.viaList).let { stations?.refine(it, request.options) ?: it }
         val answer = timed(raw)
         chooses = answer.hasChoice() || chooses
         if (answer.hasChoice()) {

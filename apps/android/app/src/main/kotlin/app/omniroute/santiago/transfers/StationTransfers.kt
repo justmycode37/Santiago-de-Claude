@@ -3,6 +3,8 @@ package app.omniroute.santiago.transfers
 import android.content.Context
 import app.omniroute.santiago.journeys.arrival
 import app.omniroute.santiago.journeys.departure
+import app.omniroute.santiago.journeys.saidChanges
+import app.omniroute.santiago.journeys.stands
 import app.omniroute.santiago.kante.KanteClient
 import app.omniroute.santiago.stations.Station3D
 import app.omniroute.santiago.stations.StationCatalog
@@ -96,8 +98,12 @@ internal class StationTransfers(
         val out = ArrayList<Leg>(legs.size)
         val indices = IntArray(legs.size)
         val changes = mutableMapOf<Int, TimedWalk>()
+        val said = journey.saidChanges()
+        var rides = 0
         for ((i, leg) in legs.withIndex()) {
             currentCoroutineContext().ensureActive()
+            if (leg.hasRide() && !(leg.ride.stayOnBoard && i > 0)) rides++
+            val stands = said.getOrNull(rides - 1)?.stands // (of the change after the ride one has been on)
             indices[i] = out.size
             if (i < firstLeg) {
                 out.add(leg)
@@ -107,7 +113,7 @@ internal class StationTransfers(
             val next = legs.getOrNull(i + 1)?.takeIf { it.hasRide() }?.ride
             val timed =
                 if (leg.hasWalk() && next?.stayOnBoard != true) {
-                    replace(leg.walk, previous, next?.from, options)
+                    replace(leg.walk, previous, next?.from, options, stands)
                 } else null
             if (timed != null) {
                 changes[out.size] = timed
@@ -118,7 +124,7 @@ internal class StationTransfers(
             // turn that gap into a real walk, even at the same map position.
             if (allowInsert && leg.hasRide() && next != null && !next.stayOnBoard) {
                 val missing = Walk.newBuilder().setKind(WalkKind.WALK_KIND_TRANSFER).setEngineS(-1).build()
-                val added = replace(missing, leg.ride.to, next.from, options) ?: continue
+                val added = replace(missing, leg.ride.to, next.from, options, stands) ?: continue
                 if (added.keepEnginePath) continue // No walk to retain here.
                 changes[out.size] = added
                 out.add(Leg.newBuilder().setWalk(added.walk).build())
@@ -132,6 +138,7 @@ internal class StationTransfers(
         before: StopCall?,
         after: StopCall?,
         options: PlanOptions,
+        stands: Boolean?,
     ): TimedWalk? {
         when (original.kind) {
             WalkKind.WALK_KIND_TRANSFER -> if (before == null || after == null) return null
@@ -153,21 +160,27 @@ internal class StationTransfers(
                 }
         currentCoroutineContext().ensureActive()
         if (path is StationPath)
-            path.timed(original, before, after, options)?.let {
+            path.timed(original, before, after, options, stands)?.let {
                 return it
             }
         if (canRequest && !underway) {
             // Prefer the measured indoor route. If an old platform has
             // disappeared, a new, complete Kante route is also acceptable.
             if (path is StationApproach) {
-                streets.connect(path, original, before, after, options)?.timed(original, before, after, options)?.let {
-                    return it
-                }
+                streets
+                    .connect(path, original, before, after, options)
+                    ?.timed(original, before, after, options, stands)
+                    ?.let {
+                        return it
+                    }
             }
             if (moved && path !is StationWarning) {
-                streets.connect(null, original, before, after, options)?.timed(original, before, after, options)?.let {
-                    return it
-                }
+                streets
+                    .connect(null, original, before, after, options)
+                    ?.timed(original, before, after, options, stands)
+                    ?.let {
+                        return it
+                    }
             }
         }
         if (moved) {
@@ -176,7 +189,7 @@ internal class StationTransfers(
             val unknown =
                 Walk.newBuilder().setApproximate(true).setDurationS(original.durationS.coerceAtLeast(0)).build()
             return StationPath(unknown, PLATFORM_CHANGED)
-                .timed(original, before.takeUnless { underway }, after, options)
+                .timed(original, before.takeUnless { underway }, after, options, stands)
         }
         val warning = (path as? StationWarning)?.text
         // A delay alone changes how much time is left, even at an unmodelled
@@ -192,7 +205,9 @@ internal class StationTransfers(
                     original.hasSlackS() &&
                         original.slackS != dep - start - original.durationS - options.transferMarginS)
         ) {
-            return StationPath(original, warning).timed(original, before, after, options)?.copy(keepEnginePath = true)
+            return StationPath(original, warning)
+                .timed(original, before, after, options, stands)
+                ?.copy(keepEnginePath = true)
         }
         return warning?.let { TimedWalk(original, null, it, keepEnginePath = true) }
     }

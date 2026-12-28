@@ -1865,7 +1865,9 @@ constructor(
         timetable = result
         plan = result
         liveReader =
-            PlanLive(client::liveTrip) { trip, options -> refineTransfers(getApplication(), trip, options, client) }
+            PlanLive(client::liveTrip, { if (client.refreshes) client::refresh else null }) { trip, options ->
+                refineTransfers(getApplication(), trip, options, client)
+            }
         liveStaleAt = null
     }
 

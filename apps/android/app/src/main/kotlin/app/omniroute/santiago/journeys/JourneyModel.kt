@@ -10,6 +10,7 @@ import kante.v1.AlertKind
 import kante.v1.Journey
 import kante.v1.Mode
 import kante.v1.RideLeg
+import kante.v1.SaidChange
 import kante.v1.StopCall
 import kante.v1.Walk
 import kante.v1.WalkKind
@@ -147,8 +148,13 @@ internal sealed interface Part {
 
     data class Foot(override val index: Int, val walk: Walk) : Part
 
-    /** [via]: where this ride goes, or on the way. */
-    data class Ride(override val index: Int, val legs: List<RideLeg>, val via: Stopover? = null) : Part {
+    /** [via]: where this ride goes, or on the way. [change]: what the engine says of the change to it. */
+    data class Ride(
+        override val index: Int,
+        val legs: List<RideLeg>,
+        val via: Stopover? = null,
+        val change: SaidChange? = null,
+    ) : Part {
         val first
             get() = legs.first()
 
@@ -184,6 +190,8 @@ internal fun Journey.parts(): List<Part> =
     withVias(
         buildList {
             var i = 0
+            var changes = -1
+            val said = saidChanges()
             while (i < legsCount) {
                 val index = i
                 val leg = getLegs(i++)
@@ -192,7 +200,7 @@ internal fun Journey.parts(): List<Part> =
                     while (i < legsCount && getLegs(i).hasRide() && getLegs(i).ride.stayOnBoard) {
                         rides.add(getLegs(i++).ride)
                     }
-                    add(Part.Ride(index, rides))
+                    add(Part.Ride(index, rides, change = said.getOrNull(changes++)))
                 } else if (leg.hasWalk()) {
                     val w = leg.walk
                     if (
@@ -310,7 +318,9 @@ internal data class Transfer(
      * our own measure.
      */
     fun isMissedWith(room: Int, walkS: Int) =
-        room < 0 || walkS > room && (throughVia || !isAsPlanned(before.to, after.from, room, engineS))
+        room < 0 ||
+            walkS > room &&
+                !(after.change?.stands ?: (!throughVia && isAsPlanned(before.to, after.from, room, engineS)))
 
     val officialSeconds = walks.firstNotNullOfOrNull { it.walk.officialMinS.takeIf { n -> n > 0 } }
     val missingPath = walks.any { it.walk.directionsUnavailable }

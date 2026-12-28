@@ -35,13 +35,15 @@ internal data class TimedWalk(
 
 /**
  * A first walk still ends at the planned time at the platform. A change and a final walk start at live arrival. The UI
- * shows actual seconds to spare, while Kante's slack_s additionally reserves the requested transfer margin.
+ * shows actual seconds to spare, while Kante's slack_s additionally reserves the requested transfer margin. [stands]:
+ * the engine says that the change is as planned.
  */
 internal fun StationPath.timed(
     original: Walk,
     before: StopCall?,
     after: StopCall?,
     options: PlanOptions,
+    stands: Boolean? = null,
 ): TimedWalk? {
     val unknown = walk.directionsUnavailable
     val start =
@@ -80,7 +82,10 @@ internal fun StationPath.timed(
     if (transfer && engineS != walk.durationS) result.setEngineS(engineS ?: -1)
     if (original.hasOfferedArr()) result.setOfferedArr(original.offeredArr).setOfferedLeadS(original.offeredLeadS)
     val asPlanned =
-        transfer && spare != null && before != null && isAsPlanned(before, after, spare + walk.durationS, engineS)
+        transfer &&
+            spare != null &&
+            before != null &&
+            (stands ?: isAsPlanned(before, after, spare + walk.durationS, engineS))
     return TimedWalk(result.build(), spare, notice, asPlanned = asPlanned)
 }
 
