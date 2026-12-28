@@ -10,6 +10,8 @@ import type { EngineRpc, RpcFailure, WorkerLike } from './engine-rpc.ts';
 import { CODE, REQUEST_HEADERS } from './kante-api.ts';
 import { LoadError, load, reloadNote } from './lazy.ts';
 import { CLOCK } from './now.ts';
+import { defineKey } from './store.ts';
+import { BROWSER_ENGINE } from './storage-names.ts';
 export interface KanteWalkDir { kind: 'depart' | 'walk' | 'stairs-up' | 'stairs-down'; text: string; coords: LngLat[]; connector?: string; from?: number; to?: number }
 export interface KanteFloorChange { at: LngLat; from: number; to: number; connector?: string }
 export type KanteTimeQuery = { mode?: 'dep' | 'arr'; date?: string | null; time?: string | null };
@@ -34,10 +36,10 @@ function engineUrl(search?: string | null, config?: { kanteUrl?: unknown } | nul
   return o && configured && o === originOf(configured) ? { url: configured, fromLink: false } : { url: configured, fromLink: false, ignored: q };
 }
 const g = globalThis as {
-  Worker?: new (url: string) => WorkerLike; caches?: unknown; WebAssembly?: unknown; document?: { baseURI: string };
+  Worker?: new (url: string) => WorkerLike; caches?: unknown; WebAssembly?: unknown; document?: { baseURI: string; visibilityState?: string };
   navigator?: { deviceMemory?: number; connection?: { saveData?: boolean; effectiveType?: string } };
   location?: { search: string }; APP_CONFIG?: { kanteUrl?: unknown; kanteInBrowser?: unknown };
-  scriptFailed?: (url: string) => void; addEventListener?: (type: string, fn: () => void) => void;
+  scriptFailed?: (url: string) => void; addEventListener?: (type: string, fn: () => void, capture?: boolean) => void;
 };
 const { url, fromLink, ignored } = g.location ? engineUrl(g.location.search, g.APP_CONFIG) : { url: null, fromLink: false, ignored: undefined };
 const BASE = url || '', META_URL = BASE + '/kante.v1.Engine/GetMeta', cameAt = new WeakMap<Headers, number>();
@@ -68,8 +70,24 @@ let rpcP: Promise<EngineRpc> | null = null, local: EngineRpc['local'] = null, wa
 const LOCAL_AFTER_MS = 5000, onPage = (file: string) => new URL(file, g.document!.baseURI).href;
 /** The timetable of the whole country is not for a phone with little memory, nor for a connection that is paid by the byte. */
 const roomForLocal = ({ deviceMemory = 8, connection: c } = g.navigator ?? {}) => deviceMemory >= 4 && !c?.saveData && !/^(slow-2g|2g|3g)$/.test(c?.effectiveType ?? '');
-/** Only where it is asked for: by `?engine=browser`, or by config.js for all who have room for it. */
-const localAsked = () => ((q) => q === 'browser' || (q !== 'server' && g.APP_CONFIG?.kanteInBrowser === true && roomForLocal()))(new URLSearchParams(g.location?.search).get('engine'));
+/** How often the page ended unasked with the engine open and in sight, as on a phone without memory for it, and since when. Only where the browser does not tell how much there is. */
+const ENDED = defineKey<{ open?: boolean; times: number; at: number }>(BROWSER_ENGINE, { parse: (raw) => JSON.parse(raw), serialize: JSON.stringify, default: () => ({ times: 0, at: 0 }) });
+const ENDED_AT_MOST = 2, LEFT_ALONE_MS = 7 * 86400e3;
+function endedTooOften(): boolean {
+  const e = ENDED.get();
+  if (g.navigator?.deviceMemory != null) return false;
+  if (Date.now() - e.at > LEFT_ALONE_MS) return false;
+  return e.times + (e.open ? 1 : 0) >= ENDED_AT_MOST;
+}
+function noteEnds() {
+  const e = ENDED.get(), times = Date.now() - e.at > LEFT_ALONE_MS ? 0 : e.times + (e.open ? 1 : 0), inSight = () => g.document?.visibilityState !== 'hidden';
+  const note = (open: boolean) => ENDED.set({ open, times, at: times === e.times && e.at ? e.at : Date.now() });
+  note(inSight());
+  g.addEventListener?.('visibilitychange', () => note(inSight()), true);
+  g.addEventListener?.('pagehide', () => note(false));
+}
+/** Wherever there is room for it; `?engine=browser` and `?engine=server` decide for a visit, `kanteInBrowser: false` in config.js for all. */
+const localAsked = () => ((q) => q === 'browser' || (q !== 'server' && g.APP_CONFIG?.kanteInBrowser !== false && roomForLocal() && !endedTooOften()))(new URLSearchParams(g.location?.search).get('engine'));
 const localWorker = () => (typeof __ENGINE_WORKER__ === 'string' && typeof __KANTE_WASM__ === 'string' && __KANTE_WASM__ && g.Worker && g.caches && g.WebAssembly
   && localAsked() ? () => new g.Worker!(onPage(__ENGINE_WORKER__!)) : null);
 const wanted = new Promise<void>((r) => { want = r; });
@@ -79,7 +97,7 @@ function client(now = true): Promise<EngineRpc> {
     (m) => {
       const open = localWorker(), rpc = m.engineRpc(BASE || 'http://localhost', send, open, open ? onPage(__KANTE_WASM__!) : '', () => aloneListeners.forEach((f) => f()), () => void (meta || ready()));
       // Not before the page has what it starts with
-      if ((local = rpc.local)) setTimeout(() => local!.start(), LOCAL_AFTER_MS);
+      if ((local = rpc.local)) setTimeout(() => (noteEnds(), local!.start()), LOCAL_AFTER_MS);
       return rpc;
     },
     (e) => {

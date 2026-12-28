@@ -21,7 +21,9 @@ pub const FORMAT: u32 = 2;
 /// Ways kept from one question to the next: in the network, a town, as all of it is put together anew when a square
 /// comes in; and unpacked.
 const WAYS_JOINED: usize = 15_000;
-const WAYS_KEPT: usize = 80_000;
+const WAYS_KEPT: usize = 40_000;
+/// Lines of rides, in blocks.
+const SHAPES_KEPT: usize = 12;
 
 pub enum Answer {
     /// The response message.
@@ -34,7 +36,8 @@ pub enum Answer {
 pub struct Engine {
     pub app: App, ground: Arc<Ground>, release: u64, trips: u64, lifts: (f32, Vec<f32>), cells: BTreeMap<String, Cell>,
     /// `stale`: not all of the squares that the question needs are in the network yet.
-    tiles: Vec<Loaded>, stale: bool, question: u64, ids: ground::Ids, places: Local,
+    tiles: Vec<Loaded>, stale: bool, question: u64, ids: ground::Ids, places: Local, /// The blocks of `shapes` that are loaded, the oldest first.
+    shapes: Vec<usize>,
     /// Which forecast the days are of, whether there are learned times, and which.
     occupancy: Option<u64>, profiles: (Option<u64>, Option<u64>), was: Option<BTreeSet<String>>,
 }
@@ -62,7 +65,7 @@ impl Engine {
         app.ground = Some(ground.clone());
         let cells = map.cells.iter().map(|&c| (kante_core::ground::file_of(c), c)).collect();
         let mut e = Engine {
-            app, ground, release, trips: map.trips, lifts: map.lifts, cells, tiles: Vec::new(), stale: true, question: 0, ids: Default::default(), places,
+            app, ground, release, trips: map.trips, lifts: map.lifts, cells, tiles: Vec::new(), stale: true, question: 0, ids: Default::default(), places, shapes: Vec::new(),
             occupancy: None, profiles: (None, None), was: None,
         };
         e.join()?;
@@ -136,7 +139,9 @@ impl Engine {
                     }
                     "shapes" => {
                         let lazy = self.app.shapes.as_mut().and_then(|s| s.lazy.as_mut()).context("no shapes")?;
-                        *lazy.blocks.get_mut(rest.parse::<usize>()?).context("no such block")? = Some(file::read_one(data, self.release)?);
+                        let n = rest.parse()?;
+                        *lazy.blocks.get_mut(n).context("no such block")? = Some(file::read_one(data, self.release)?);
+                        self.shapes.push(n);
                     }
                     "footpaths" => {
                         let paths = file::read(data, self.release, base::get_footpaths)?.1;
@@ -172,6 +177,9 @@ impl Engine {
     pub fn ask(&mut self, method: &str, request: &[u8]) -> Result<Answer> {
         if self.was.is_none() {
             self.places.trim();
+            if let Some(lazy) = self.app.shapes.as_mut().and_then(|s| s.lazy.as_mut()) {
+                for b in self.shapes.drain(..self.shapes.len().saturating_sub(SHAPES_KEPT)) { lazy.blocks[b] = None; }
+            }
             self.question += 1;
             self.ground.take_used();
             self.app.router.remember(true);

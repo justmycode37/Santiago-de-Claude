@@ -58,7 +58,7 @@ impl SearchIndex {
 
 /// `SearchIndex::reverse` and `resolve` over the squares that are loaded.
 pub struct NearPlaces { catalog: NearCatalog, have: FxHashMap<Cell, Near>, order: Vec<Cell>, ground: Arc<Ground> }
-const KEPT: usize = 24;
+const KEPT: usize = 10;
 
 impl NearPlaces {
     pub fn new(catalog: NearCatalog, ground: Arc<Ground>) -> Self { NearPlaces { catalog, have: Default::default(), order: Vec::new(), ground } }

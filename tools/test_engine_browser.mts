@@ -4,6 +4,7 @@ import { create, fromBinary, toBinary } from '@bufbuild/protobuf';
 import { Code } from '@connectrpc/connect';
 import { engineRpc, type EngineAsk, type EngineSaid, type WorkerLike } from '../src/engine-rpc.ts';
 import { DeparturesResponseSchema, MetaSchema, PlanRequestSchema, PlanResponseSchema, SearchResponseSchema } from '../src/gen/kante/v1/engine_pb.js';
+import { useBackend } from '../src/store.ts';
 import { SRC_URL, assert, deepEq, eq, finish, group, testAsync, tick, withGlobals, withMocks } from './test-util.mts';
 
 const RESPONSE = { Departures: DeparturesResponseSchema, Plan: PlanResponseSchema, Search: SearchResponseSchema } as const;
@@ -175,8 +176,8 @@ await testAsync('what only the server knows fails without it', async () => {
   eq(await code(client.vehicles({})), 'Unknown');
 });
 
-group('Off by default');
-await testAsync('the browser\'s engine starts only where it is asked for', async () => {
+group('On by default');
+await testAsync('the browser\'s engine starts where there is room for it', async () => {
   const opened: string[] = [];
   class FakeWorker { constructor(url: string) { opened.push(url); } postMessage() {} }
   const start = async (search: string, config: object, nav = {}) => {
@@ -195,12 +196,17 @@ await testAsync('the browser\'s engine starts only where it is asked for', async
     })));
     return opened.length;
   };
-  eq(await start('', {}), 0, 'by default');
-  eq(await start('?engine=browser', {}), 1, '?engine=browser');
-  eq(await start('', { kanteInBrowser: true }), 1, 'config.js');
-  eq(await start('?engine=server', { kanteInBrowser: true }), 0, '?engine=server');
-  eq(await start('', { kanteInBrowser: true }, { deviceMemory: 2 }), 0, 'little memory');
-  eq(await start('', { kanteInBrowser: true }, { connection: { saveData: true } }), 0, 'data saving');
+  eq(await start('', {}), 1, 'by default');
+  eq(await start('?engine=browser', { kanteInBrowser: false }), 1, '?engine=browser');
+  eq(await start('', { kanteInBrowser: false }), 0, 'config.js');
+  eq(await start('?engine=server', {}), 0, '?engine=server');
+  eq(await start('', {}, { deviceMemory: 2 }), 0, 'little memory');
+  eq(await start('', {}, { connection: { saveData: true } }), 0, 'data saving');
+  const kept = new Map<string, string>(), unknown = { deviceMemory: undefined };
+  useBackend({ getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => void kept.set(k, v), removeItem: (k) => void kept.delete(k) });
+  deepEq([await start('?a', {}, unknown), await start('?b', {}, unknown), await start('?c', {}, unknown), await start('?d', {})], [1, 1, 0, 1], 'a page that ended twice with it');
+  eq(await start('?engine=browser&e', {}, unknown), 1, 'asked for all the same');
+  useBackend(undefined);
 });
 assert(fromBinary(MetaSchema, toBinary(MetaSchema, META)).features.length === 4);
 finish();

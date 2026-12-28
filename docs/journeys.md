@@ -14,8 +14,8 @@ The one place that knows where the engine is and whether it is up.
   `?engine=off` or `?kante=off` in the page address switches it off; `?kante=<url>` points the page at an engine on
   this machine (`localhost`, `127.x`, `[::1]`). Any other `?kante=<url>` is ignored (and logged): the engine learns
   where the traveller is and where they are going, so a link may not choose who receives that.
-- **In the browser.** With `?engine=browser`, or `kanteInBrowser: true` in `config.js`, the same engine runs in a worker
-  and answers first (`src/engine-rpc.ts`, [`kante/client/README.md`](../kante/client/README.md)); off by default.
+- **In the browser.** Where the server has the files for it, the same engine runs in a worker and answers first
+  (`src/engine-rpc.ts`, [`kante/client/README.md`](../kante/client/README.md)); not with `?engine=server`.
 - **Calls.** gRPC-Web (Connect, binary), each through `call()` with the generated request and answer messages.
 - **Availability.** A failed request (no answer, too slow — the timeout covers the body too —, UNAVAILABLE,
   RESOURCE_EXHAUSTED, INTERNAL, UNKNOWN …) marks the engine down; any answer, a refusal included, marks it up. Nothing is held back while it is down: each

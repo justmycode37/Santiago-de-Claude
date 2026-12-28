@@ -16,6 +16,7 @@ export async function local(files, wasm, url) {
   console.log(`engine ready in ${(performance.now() - t0).toFixed(0)} ms, ${(memory.buffer.byteLength / 1e6).toFixed(0)} MB`);
   if (url) await engine.setLive(await live('now'));
   const took = {};
+  let plans = false;
   process.on('exit', () => {
     for (const [m, v] of Object.entries(took)) {
       const mid = (k) => v.map((t) => t[k]).sort((p, q) => p - q);
@@ -26,6 +27,8 @@ export async function local(files, wasm, url) {
   });
   return {
     async unary(method, signal, _timeout, _header, input) {
+      // (as the app does; every other time, for both ways to be compared)
+      if (method.name === 'Plan' && (plans = !plans)) await engine.prepare(toBinary(method.input, create(method.input, input)));
       const r = ['Plan', 'PlanWalk', 'Reach', 'Departures', 'GetTrip', 'Reverse', 'Search'].includes(method.name)
         ? await engine.ask(method.name, toBinary(method.input, create(method.input, input)), signal) : { elsewhere: true };
       if (r.elsewhere) throw new ConnectError('for the server', Code.Unimplemented);

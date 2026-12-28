@@ -83,14 +83,14 @@ function freshLive(): Promise<boolean> {
 async function refresh(): Promise<boolean> {
   const { engine } = now!;
   try {
-    const r = await get(`${server}/live/now`, LIVE_WAIT_MS, { cache: 'no-store', headers: live.ok && live.etag ? { 'if-none-match': live.etag } : {} });
-    if (r.status !== 304) {
-      if (!r.ok) throw new Error(`live: ${r.status}`);
+    const r = await get(`${server}/live/now`, LIVE_WAIT_MS, { cache: 'no-cache' }), etag = r.headers.get('etag') ?? '';
+    if (!r.ok) throw new Error(`live: ${r.status}`);
+    if (!live.ok || !etag || etag !== live.etag) {
       const data = await bytes(r);
       if (now?.engine !== engine) return false; // (another release meanwhile)
       await engine.setLive(data, Date.parse(r.headers.get('date') ?? '') / 1000 || undefined);
     }
-    live = { at: Date.now(), etag: r.headers.get('etag') ?? live.etag, ok: true };
+    live = { at: Date.now(), etag, ok: true };
   } catch (e) {
     if (crashed(e) || now?.engine !== engine) return false;
     if (live.ok) await engine.setLive(null);
@@ -114,8 +114,10 @@ async function newest(): Promise<Release | null> {
 async function start(): Promise<void> {
   checkedAt = Date.now();
   try {
-    const Kante = await (loaded ??= program.default({ module_or_path: wasm }).then(() => program.Kante as Program)), next = await newest();
-    if (!next || next.format !== Kante.format()) return void say({ type: 'off', why: next ? 'files for another version' : 'no files' });
+    const next = await newest();
+    if (!next) return void say({ type: 'off', why: 'no files' });
+    const Kante = await (loaded ??= program.default({ module_or_path: wasm }).then(() => program.Kante as Program));
+    if (next.format !== Kante.format()) return void say({ type: 'off', why: 'files for another version' });
     if (next.release === now?.release) return;
     if (!/^[0-9a-f]{16}$/.test(next.release)) throw new Error('no such release');
     // The old one answers until the new timetable is here.

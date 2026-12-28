@@ -76,11 +76,12 @@ speed set in one tab and an access need set in the other are both kept. `tools/t
 | `stv-sheet`, `stv-class` | `station-view.ts` | The 3D station view's card size; the class you travel in |
 | `app-extensions` | `extensions/host.ts` | Installed add-ons, on or off |
 | `ext:<id>:<key>` | `extensions/host.ts` | An add-on's own (`ctx.storage`) |
+| `browser-engine` | `engine.ts` | How often the page ended with the browser's engine open (then it is left alone for a week) |
 | `arOff`, `arDebug`, `arRes`, `arDet` | `extensions/ar/index.ts` | Field-test switches set from the address (`?ar=0`, …) |
 | `clock` (session) | `now.ts` | The simulated clock, for the tab |
 | `reloaded-for <file>` (session) | `inline/updated.ts` | The page reloaded once because that file was gone |
 
-The engine in the browser (off by default) keeps its files in Cache Storage: `santiago-engine-<release>` (timetable and
+The engine in the browser keeps its files in Cache Storage: `santiago-engine-<release>` (timetable and
 pieces of the map, one release at a time) and `santiago-engine` (which release, and the server's last `GetMeta`).
 
 The empty cells of the tilted map's buildings in 3D are in IndexedDB (`santiago-buildings`), not here.
