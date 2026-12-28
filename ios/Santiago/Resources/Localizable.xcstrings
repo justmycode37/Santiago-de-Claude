@@ -28856,6 +28856,28 @@
         }
       }
     },
+    "No connection to the server: times by the timetable, without delays": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine Verbindung zum Server: Zeiten laut Fahrplan, ohne Verspätungen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pas de connexion au serveur : heures de l’horaire, sans les retards"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessuna connessione al server: orari programmati, senza i ritardi"
+          }
+        }
+      }
+    },
     "No connection · as of %@": {
       "localizations": {
         "de": {

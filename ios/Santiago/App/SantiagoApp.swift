@@ -39,6 +39,7 @@ struct SantiagoApp: App {
             .addonStores(app)
             .liveStores(live)
             .lastWay(lastWay, app)
+            .modifier(EngineInFront(app: app, search: search))
             .modifier(AppLanguageRoot(settings: app.settings))
             .onChange(of: app.settings.settings.haptics, initial: true) { Haptics.isOn = $1 }
             .background { WindowLook(appearance: app.settings.settings.appearance) }
