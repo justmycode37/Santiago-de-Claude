@@ -2,6 +2,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import vm from 'node:vm';
 import {
   createArSession,
   detectionGate,
@@ -14,7 +15,7 @@ import {
   type ArText,
 } from '../src/artrack.ts';
 import { loadRules } from '../src/rules.ts';
-import { openSight } from '../src/sight.ts';
+import { openSight, type SightText } from '../src/sight.ts';
 import {
   PPOCR_LATIN_CHARS,
   PPOCR_LIMITS,
@@ -29,7 +30,8 @@ import {
   yoloxDecode,
   yoloxInput,
 } from '../src/ppocr.ts';
-import { hfOldKey } from '../src/util.ts';
+import { hfOldKey, platformKey } from '../src/util.ts';
+import { loadPlatformMap } from '../../../tools/lib.mts';
 import {
   ROOT,
   SRC_URL,
@@ -1270,5 +1272,61 @@ await testAsync('stopvision checkRoute matches departure platform labels to stop
       );
     }
   });
+});
+await testAsync('Scan takes from the recorded signs what the shared matching makes of them', async () => {
+  type Stop = { uic: string; st: { edges: { ref: string }[] } };
+  type SvDbg = {
+    evidence: Map<string, unknown>;
+    tiles: Map<string, { pack?: string }>;
+    setApp(a: unknown): void;
+    findCandidates(): void;
+    candidates(): Stop[];
+    recognised(c: Stop): 'sign' | 'photo' | null;
+    edgeOf(c: Stop): { i: number; why: string } | null;
+    useText(text: string, texts: SightText[], tap: boolean, size: [number, number], heading: null): Promise<void>;
+  };
+  type Photo = {
+    id: string;
+    uic: number;
+    gps: LngLat;
+    width: number;
+    height: number;
+    recognised: number[];
+    edge: string | null;
+    why: 'label' | 'destination' | null;
+    lines: SightText[];
+  };
+  const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8'),
+    script = (s: { src: string; onload?: () => void }) =>
+      setImmediate(() => {
+        vm.runInThisContext(read(`data/${s.src}`));
+        s.onload?.();
+      }),
+    document = { createElement: () => ({}), querySelectorAll: () => [], head: { appendChild: script } },
+    PLATFORMS = loadPlatformMap(platformKey, path.join(ROOT, 'data/stops/platforms.js')),
+    photos = JSON.parse(read('shared/ar-cases/signs.json')) as Photo[],
+    wrong: string[] = [];
+  await withGlobals({ window: globalThis, document, location: { href: 'https://localhost/' } }, async () => {
+    const { STOPVISION } = (await import('../src/stopvision.ts' as string)) as { STOPVISION: { _debug: SvDbg } },
+      SV = STOPVISION._debug;
+    for (const p of photos) {
+      SV.setApp({ PLATFORMS, position: () => ({ ll: p.gps, acc: 15, age: 0 }), toast() {} });
+      SV.evidence.clear();
+      SV.findCandidates();
+      do await tick(2);
+      while ([...SV.tiles.values()].some((t) => t.pack));
+      await SV.useText(p.lines.map((l) => l[0]).join('\n'), p.lines, false, [p.width, p.height], null);
+      const named = SV.candidates().filter((c) => SV.recognised(c) === 'sign'),
+        own = SV.candidates().find((c) => c.uic === String(p.uic)),
+        edge = own && SV.edgeOf(own),
+        by = { 'Platform sign read': 'label', 'Destination read': 'destination' }[edge?.why ?? ''] ?? null,
+        ref = own?.st.edges[edge?.i ?? -1]?.ref,
+        got = [named.map((c) => +c.uic), by && (ref || `#${edge!.i}`), by],
+        want = [p.recognised, p.edge, p.why];
+      if (JSON.stringify(got) !== JSON.stringify(want))
+        wrong.push(`${p.id}: ${JSON.stringify(got)}, not ${JSON.stringify(want)}`);
+    }
+  });
+  assert(!wrong.length, wrong.join('\n        '));
 });
 finish('ar');
