@@ -173,7 +173,8 @@ internal data class Observation(
     fun agrees(other: Observation) =
         closed == other.closed &&
             unlisted == other.unlisted &&
-            endsBefore == other.endsBefore && (endsBefore != null || shown == other.shown)
+            endsBefore == other.endsBefore &&
+            (endsBefore != null || shown == other.shown)
 
     /** [pictures] in a row said so, over [lasted] ms. */
     fun verdict(displays: Displays?, now: Long, pictures: Int, lasted: Long): Verdict {
@@ -182,8 +183,7 @@ internal data class Observation(
             displays?.board?.fresh(now) != true || !displays.knowsOwn -> Verdict.DISPLAY
             closed -> if (repeated) Verdict.CLOSED else Verdict.DISPLAY
             yours -> {
-                val enough =
-                    if (displays.isAlone) pictures >= 3 && lasted >= 800 else repeated || confidence >= .6f
+                val enough = if (displays.isAlone) pictures >= 3 && lasted >= 800 else repeated || confidence >= .6f
                 if (enough && displays.canBoard) Verdict.YOURS else Verdict.DISPLAY
             }
             !repeated -> Verdict.DISPLAY

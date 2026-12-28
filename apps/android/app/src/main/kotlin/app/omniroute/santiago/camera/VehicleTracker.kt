@@ -42,6 +42,10 @@ internal class VehicleTracker : Closeable {
         var pictures = 0
         var since = 0L
 
+        /** Sure enough to outlast pictures that say nothing. */
+        val remembered
+            get() = previous != null || (latest?.vote?.confidence ?: 0f) >= .8f
+
         fun forget() {
             latest = null
             previous = null
@@ -54,7 +58,7 @@ internal class VehicleTracker : Closeable {
 
         fun record(sample: Sample) {
             val last = latest
-            if (last == null && sample.vote.unlisted) return
+            if (sample.vote.unlisted && !remembered) return
             if (last != null && sample.at - last.at < 120) return
             if (last != null && !last.vote.agrees(sample.vote)) {
                 val contrary = contradiction
@@ -213,9 +217,9 @@ internal class VehicleTracker : Closeable {
         val labels = tracks.mapNotNull { track ->
             if (track.disputed || now - track.at !in 0L..1_200L || track.contradiction != null) return@mapNotNull null
             val vote = track.latest?.vote
-            val remembered = track.previous != null || (vote?.confidence ?: 0f) >= .8f
             if (
-                vote == null || now - vote.at > (if (remembered && displays?.board?.complete == true) 20_000 else 8_000)
+                vote == null ||
+                    now - vote.at > (if (track.remembered && displays?.board?.complete == true) 20_000 else 8_000)
             ) {
                 if (track.raw.isBlank() || now - track.readAt > 900) return@mapNotNull null
                 return@mapNotNull VehicleLabel(track.box, emptyList(), Verdict.DISPLAY, track.raw)
@@ -237,15 +241,16 @@ internal class VehicleTracker : Closeable {
         return labels.map { if (it.verdict == Verdict.YOURS) it.copy(verdict = Verdict.DISPLAY) else it }
     }
 
-    /** Two displays side by side in one box, each of which says something: whose they are is not known. */
+    /** Two displays side by side in one box, each of which names something: whose they are is not known. */
     private fun splitDisplay(sorted: List<JSONArray>, track: Track, shown: Displays, seen: JSONObject): Boolean {
-        fun says(part: List<JSONArray>) =
-            shown.compare(track.at, JSONObject().put("texts", JSONArray(part)).put("quality", seen.get("quality"))) !=
-                null
+        fun names(part: List<JSONArray>) =
+            shown
+                .compare(track.at, JSONObject().put("texts", JSONArray(part)).put("quality", seen.get("quality")))
+                ?.unlisted == false
         var right = 0.0
         for ((i, text) in sorted.withIndex()) {
             val left = text.getDouble(LEFT)
-            if (i > 0 && left - right > .12 * track.box.width && says(sorted.take(i)) && says(sorted.drop(i)))
+            if (i > 0 && left - right > .12 * track.box.width && names(sorted.take(i)) && names(sorted.drop(i)))
                 return true
             right = max(right, left + text.getDouble(WIDTH))
         }
