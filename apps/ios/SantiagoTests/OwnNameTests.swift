@@ -14,10 +14,24 @@ final class OwnNameTests: XCTestCase {
         folder = URL.temporaryDirectory.appending(path: "own-names-\(UUID().uuidString)")
         let german = folder.appending(path: "de.lproj"), english = folder.appending(path: "en.lproj")
         for f in [german, english] { try FileManager.default.createDirectory(at: f, withIntermediateDirectories: true) }
-        let words = ["Public toilet": "Öffentliches WC", "Pharmacy": "Apotheke", "Dropped pin": "Gesetzte Nadel", "%@, platform %@": "%1$@, Gleis %2$@", "%@, bay %@": "%1$@, Kante %2$@", "%@, pier %@": "%1$@, Steg %2$@",
-                     "Start of hike": "Start der Wanderung", "Start of %@": "Start von %@", "Supermarkets": "Supermärkte",
-                     "Memorial": "Denkmal", "Monument": "Denkmal"]
-        try words.map { "\"\($0)\" = \"\($1)\";" }.joined(separator: "\n").write(to: german.appending(path: "Localizable.strings"), atomically: true, encoding: .utf8)
+        let words = [
+            "Public toilet": "Öffentliches WC",
+            "Pharmacy": "Apotheke",
+            "Dropped pin": "Gesetzte Nadel",
+            "%@, platform %@": "%1$@, Gleis %2$@",
+            "%@, bay %@": "%1$@, Kante %2$@",
+            "%@, pier %@": "%1$@, Steg %2$@",
+            "Start of hike": "Start der Wanderung",
+            "Start of %@": "Start von %@",
+            "Supermarkets": "Supermärkte",
+            "Memorial": "Denkmal",
+            "Monument": "Denkmal"
+        ]
+        try words.map { "\"\($0)\" = \"\($1)\";" }.joined(separator: "\n").write(
+            to: german.appending(path: "Localizable.strings"),
+            atomically: true,
+            encoding: .utf8
+        )
         try "".write(to: english.appending(path: "Localizable.strings"), atomically: true, encoding: .utf8)
         use("en")
     }
@@ -27,17 +41,39 @@ final class OwnNameTests: XCTestCase {
         try? FileManager.default.removeItem(at: folder)
     }
 
-    private func use(_ code: String) { AppText.shared.table = .init(language: AppLanguage.of(code)!, bundle: Bundle(url: folder.appending(path: "\(code).lproj"))!) }
+    private func use(_ code: String) {
+        AppText.shared.table = .init(
+            language: AppLanguage.of(code)!,
+            bundle: Bundle(url: folder.appending(path: "\(code).lproj"))!
+        )
+    }
 
     private let toilet = MapPlace(tile: "t", index: 0, row: PlaceRow(lon: 7.44, lat: 46.95, cat: 0),
-                                  category: MapPlaceCategory(group: "toilets", glyph: "wc", rank: 2, label: "Public toilet"))
+                                  category: MapPlaceCategory(
+                                      group: "toilets",
+                                      glyph: "wc",
+                                      rank: 2,
+                                      label: "Public toilet"
+                                  ))
 
     func testEachNameInBothLanguages() {
         let names: [(OwnName, String, String)] = [
-            (.kind(word: "Public toilet"), "Public toilet", "Öffentliches WC"), (.kindOf(word: "Pharmacy", name: "Amavita"), "Pharmacy (Amavita)", "Apotheke (Amavita)"),
+            (.kind(word: "Public toilet"), "Public toilet", "Öffentliches WC"), (
+                .kindOf(word: "Pharmacy", name: "Amavita"),
+                "Pharmacy (Amavita)",
+                "Apotheke (Amavita)"
+            ),
             (.platform(stop: "Bern", ref: "7", of: .platform), "Bern, platform 7", "Bern, Gleis 7"),
-            (.platform(stop: "Zytglogge", ref: "B", of: .bay), "Zytglogge, bay B", "Zytglogge, Kante B"), (.platform(stop: "Thun", ref: "2", of: .pier), "Thun, pier 2", "Thun, Steg 2"), (.pin, "Dropped pin", "Gesetzte Nadel"),
-            (.start(hike: nil), "Start of hike", "Start der Wanderung"), (.start(hike: "Aletsch"), "Start of Aletsch", "Start von Aletsch"),
+            (.platform(stop: "Zytglogge", ref: "B", of: .bay), "Zytglogge, bay B", "Zytglogge, Kante B"), (
+                .platform(stop: "Thun", ref: "2", of: .pier),
+                "Thun, pier 2",
+                "Thun, Steg 2"
+            ), (.pin, "Dropped pin", "Gesetzte Nadel"),
+            (.start(hike: nil), "Start of hike", "Start der Wanderung"), (
+                .start(hike: "Aletsch"),
+                "Start of Aletsch",
+                "Start von Aletsch"
+            ),
         ]
         for (name, english, german) in names {
             use("en")
@@ -49,7 +85,10 @@ final class OwnNameTests: XCTestCase {
 
     func testTheEnginesNames() {
         XCTAssertEqual(OwnName(engine: "Pharmacy", category: "Pharmacy"), .kind(word: "Pharmacy"))
-        XCTAssertEqual(OwnName(engine: "Pharmacy (Amavita)", category: "Pharmacy"), .kindOf(word: "Pharmacy", name: "Amavita"))
+        XCTAssertEqual(
+            OwnName(engine: "Pharmacy (Amavita)", category: "Pharmacy"),
+            .kindOf(word: "Pharmacy", name: "Amavita")
+        )
         XCTAssertNil(OwnName(engine: "Pharmacy Bubenberg", category: "Pharmacy"))
         XCTAssertNil(OwnName(engine: "Bern", category: ""))
     }
@@ -66,11 +105,17 @@ final class OwnNameTests: XCTestCase {
         log.record(.place(kept), now: 1_795_000_000_000)
 
         use("de")
-        XCTAssertEqual([card.name, saved.favs[0].label, log.recent(1)[0].item.title], Array(repeating: "Öffentliches WC", count: 3))
+        XCTAssertEqual(
+            [card.name, saved.favs[0].label, log.recent(1)[0].item.title],
+            Array(repeating: "Öffentliches WC", count: 3)
+        )
         let again = SavedPlaces(defaults: store)
         XCTAssertEqual(again.favs.map(\.label), ["Öffentliches WC"])
         XCTAssertEqual(again.favs[0].p.searchResult.appPlace.name, "Öffentliches WC")
-        XCTAssertNotNil(again.find(try XCTUnwrap(toilet.appPlace(sources: []).historyPlace)), "it is the same place in either language")
+        XCTAssertNotNil(
+            again.find(try XCTUnwrap(toilet.appPlace(sources: []).historyPlace)),
+            "it is the same place in either language"
+        )
         XCTAssertEqual(again.matching("wc", 3).count, 1)
         XCTAssertEqual(again.matching("toilet", 3).count, 0)
 
@@ -90,7 +135,15 @@ final class OwnNameTests: XCTestCase {
         func place(_ name: OwnName?, _ title: String = "", at lat: Double) -> HistoryPlace {
             HistoryPlace(title: title, ownName: name, sub: "", kind: "other", origin: "place", lat: lat, lon: 7.44)
         }
-        let memorial = place(.kind(word: "Memorial"), at: 46.95), monument = place(.kind(word: "Monument"), at: 46.9505), named = place(nil, "Denkmal", at: 46.9502)
+        let memorial = place(.kind(word: "Memorial"), at: 46.95), monument = place(
+            .kind(word: "Monument"),
+            at: 46.9505
+        ),
+            named = place(
+                nil,
+                "Denkmal",
+                at: 46.9502
+            )
         let zoo = place(nil, "Zoo", at: 46.96), saved = SavedPlaces(defaults: store)
         for p in [memorial, monument, named] { XCTAssertTrue(saved.addFav(p)) }
         let ids = saved.favs.map(\.id)
@@ -134,8 +187,15 @@ final class OwnNameTests: XCTestCase {
         let id = pin.id
         use("de")
         XCTAssertEqual(pin.title, "Gesetzte Nadel")
-        XCTAssertEqual(SearchResult(ownName: .pin, kind: .address, origin: .pin, position: pin.position).id, id, "the same in every language")
-        XCTAssertEqual(try JSONDecoder().decode(AppPlace.self, from: JSONEncoder().encode(pin.appPlace)).name, "Gesetzte Nadel")
+        XCTAssertEqual(
+            SearchResult(ownName: .pin, kind: .address, origin: .pin, position: pin.position).id,
+            id,
+            "the same in every language"
+        )
+        XCTAssertEqual(
+            try JSONDecoder().decode(AppPlace.self, from: JSONEncoder().encode(pin.appPlace)).name,
+            "Gesetzte Nadel"
+        )
         pin.title = "Kramgasse 12"
         XCTAssertNil(pin.appPlace.ownName)
         use("en")
@@ -157,6 +217,7 @@ final class OwnNameTests: XCTestCase {
         XCTAssertEqual(Distance.shown(kept: "120 m"), Distance.shown(120))
         XCTAssertEqual(Distance.shown(kept: "1.2 km"), Distance.shown(1200))
         XCTAssertNotEqual(Distance.shown(kept: "120 m"), "120 m")
-        for other in ["120", "m", "1.2.3 km", "nan m", "120 ft", ""] { XCTAssertNil(Distance.shown(kept: other), other) }
+        for other in ["120", "m", "1.2.3 km", "nan m", "120 ft", ""] { XCTAssertNil(Distance.shown(kept: other), other)
+        }
     }
 }

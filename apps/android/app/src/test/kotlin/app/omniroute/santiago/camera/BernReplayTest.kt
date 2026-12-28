@@ -9,14 +9,17 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Replays the checked-in, labelled vehicle passes directly through native association and voting.
- * These are recorded OCR results, so this exercises decisions, not camera or model performance.
+ * Replays the checked-in, labelled vehicle passes directly through native association and voting. These are recorded
+ * OCR results, so this exercises decisions, not camera or model performance.
  */
 class BernReplayTest {
-    private val root = generateSequence(File(".").canonicalFile) { it.parentFile }
-        .map { File(it, "tools/display-bench") }.first { it.isDirectory }
+    private val root =
+        generateSequence(File(".").canonicalFile) { it.parentFile }
+            .map { File(it, "tools/display-bench") }
+            .first { it.isDirectory }
 
     @Test fun developmentPasses() = replay("data", minimumFound = 65, minimumNegatives = 340)
+
     @Test fun heldOutPasses() = replay("data-holdout", minimumFound = 25, minimumNegatives = 110)
 
     private fun replay(set: String, minimumFound: Int, minimumNegatives: Int) {
@@ -50,9 +53,10 @@ class BernReplayTest {
                     val vehicles = frame.getJSONArray("vehicles").objects()
                     val tall = vehicles.maxByOrNull { it.box().height } ?: continue
                     val box = tall.box()
-                    val text = tall.getJSONArray("texts").objects().map {
-                        Reading(it.getString("text"), it.getDouble("score").toFloat(), it.box())
-                    }
+                    val text =
+                        tall.getJSONArray("texts").objects().map {
+                            Reading(it.getString("text"), it.getDouble("score").toFloat(), it.box())
+                        }
                     val at = index * 500L
                     val othersInView = (vehicles - tall).map { it.box() }
                     tracker.detect(at, null, listOf(Detection(box, tall.getDouble("score").toFloat())), board)
@@ -79,13 +83,16 @@ class BernReplayTest {
     private fun board(names: List<Display>, target: Display): DepartureBoard {
         val own = published(target.line, target.destination, "planned")
         val runs = DueResponse.newBuilder().setComplete(true).addDue(own)
-        names.filterNot { it == target }.forEachIndexed { i, name ->
-            runs.addDue(published(name.line, name.destination, i.toString()))
-        }
+        names
+            .filterNot { it == target }
+            .forEachIndexed { i, name ->
+                runs.addDue(published(name.line, name.destination, i.toString()))
+            }
         return DepartureBoard(runs.build(), 0, planned(own))
     }
 
     private fun JSONArray.objects() = List(length()) { getJSONObject(it) }
+
     private fun JSONObject.name() = Display(getString("line"), getString("destination"))
 
     private fun JSONObject.box(): ViewBox {

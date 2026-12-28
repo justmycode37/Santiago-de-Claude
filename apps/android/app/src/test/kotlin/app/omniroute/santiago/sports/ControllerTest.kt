@@ -13,8 +13,10 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-private const val LIST = """[{"id":"testhorn","n":"Testhorn/Nebenhorn","b":[6.99,45.99,7.02,46.02]},{"id":"gone","n":"Gone","b":[8.0,46.0,8.1,46.1]}]"""
-private const val AREA = """{"n":"Testhorn","b":[6.99,45.99,7.02,46.02],
+private const val LIST =
+    """[{"id":"testhorn","n":"Testhorn/Nebenhorn","b":[6.99,45.99,7.02,46.02]},{"id":"gone","n":"Gone","b":[8.0,46.0,8.1,46.1]}]"""
+private const val AREA =
+    """{"n":"Testhorn","b":[6.99,45.99,7.02,46.02],
  "lifts":[{"n":"Testhorn-Express","k":"gondola","c":[[7.0,46.0],[7.0,46.01]]}],
  "pistes":[{"n":"Blue 1","r":"1","d":"easy","c":[[7.0,46.01],[7.01,46.005],[7.0,46.0002]]},{"n":"Red 2","r":"2","d":"intermediate","c":[[7.0,46.01],[7.0,46.0002]]}],
  "places":[{"n":"Hütte","k":"restaurant","c":[7.0,46.0052]}]}"""
@@ -23,7 +25,13 @@ private const val LINKS = """{"testhorn":{"url":"https://example.org/piste.jpg",
 class ControllerTest {
     private val files = mapOf("ski/areas.json" to LIST, "ski/testhorn.json" to AREA, "ski/maps.json" to LINKS)
     private val reads = ArrayList<String>()
-    private val repo = SportsRepository(SportsSource { path -> reads.add(path); files[path] })
+    private val repo =
+        SportsRepository(
+            SportsSource { path ->
+                reads.add(path)
+                files[path]
+            },
+        )
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     private fun controller() = SportsController(Sport.SKI, repo, SportsStore(null), scope, null)

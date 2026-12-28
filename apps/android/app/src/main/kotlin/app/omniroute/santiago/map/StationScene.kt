@@ -31,12 +31,14 @@ internal class StationShared {
 /** A loaded station and its GPU layout, made once (off the render thread when [buffers] is asked for early). */
 internal class StationEntry(val mesh: StationMesh) {
     private var built: StationBuffers? = null
+
     @Synchronized fun buffers(): StationBuffers = built ?: StationBuffers.of(mesh).also { built = it }
 }
 
 /** A station on the map and when it came ([since], uptime ms; 0: it needs no fading in). */
 internal class StationShown(val entry: StationEntry, val since: Long) {
-    val mesh get() = entry.mesh
+    val mesh
+        get() = entry.mesh
 }
 
 /** Where a station's parts lie in its buffers. */
@@ -57,10 +59,10 @@ internal class StationLayout(
 /**
  * A station's mesh as the GPU takes it. Pure, for the tests.
  *
- * Glass: a face's three corners with its shade code each (the palette is looked up per face), every pass in the
- * reverse of the mesh's order, because the first face drawn on a pixel is the one that stays. Strokes: a segment with
- * the points before and after it, so the shader rounds a joint as one line. Fills: every ring as a fan of triangles,
- * for an even-odd fill.
+ * Glass: a face's three corners with its shade code each (the palette is looked up per face), every pass in the reverse
+ * of the mesh's order, because the first face drawn on a pixel is the one that stays. Strokes: a segment with the
+ * points before and after it, so the shader rounds a joint as one line. Fills: every ring as a fan of triangles, for an
+ * even-odd fill.
  */
 internal class StationBuffers(
     val layout: StationLayout,
@@ -91,7 +93,9 @@ internal class StationBuffers(
             fun face(i: Int) {
                 for (c in 0 until 3) {
                     val p = mesh.triangles[3 * i + c]
-                    glass[o++] = v[3 * p]; glass[o++] = v[3 * p + 1]; glass[o++] = v[3 * p + 2]
+                    glass[o++] = v[3 * p]
+                    glass[o++] = v[3 * p + 1]
+                    glass[o++] = v[3 * p + 2]
                     glass[o++] = mesh.shades[i].toFloat()
                 }
             }
@@ -110,10 +114,12 @@ internal class StationBuffers(
                 val first = strokes.size / STROKE_STRIDE
                 var i = start
                 while (i + 1 < end) {
-                    val a = pairs[i]; val b = pairs[i + 1]
+                    val a = pairs[i]
+                    val b = pairs[i + 1]
                     if (a != b) {
                         point(if (i - 2 >= start && pairs[i - 1] == a) pairs[i - 2] else a)
-                        point(a); point(b)
+                        point(a)
+                        point(b)
                         point(if (i + 3 < end && pairs[i + 2] == b) pairs[i + 3] else b)
                     }
                     i += 2
@@ -134,9 +140,13 @@ internal class StationBuffers(
                         val n = ring.size
                         if (n < 3) continue
                         for (j in 0 until n) {
-                            val a = ring[j]; val b = ring[(j + 1) % n]
+                            val a = ring[j]
+                            val b = ring[(j + 1) % n]
                             if (a == b) continue
-                            point(ring[(j + n - 1) % n]); point(a); point(b); point(ring[(j + 2) % n])
+                            point(ring[(j + n - 1) % n])
+                            point(a)
+                            point(b)
+                            point(ring[(j + 2) % n])
                         }
                     }
                 }
@@ -167,17 +177,25 @@ internal class StationBuffers(
                 veil[2 * k + 1] = fills.size / 3 - first
             }
 
-            val box = floatArrayOf(
-                Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY,
-                Float.NEGATIVE_INFINITY, Float.NEGATIVE_INFINITY, Float.NEGATIVE_INFINITY,
-            )
+            val box =
+                floatArrayOf(
+                    Float.POSITIVE_INFINITY,
+                    Float.POSITIVE_INFINITY,
+                    Float.POSITIVE_INFINITY,
+                    Float.NEGATIVE_INFINITY,
+                    Float.NEGATIVE_INFINITY,
+                    Float.NEGATIVE_INFINITY,
+                )
             for (i in 0 until v.size / 3) for (a in 0 until 3) {
-                box[a] = min(box[a], v[3 * i + a]); box[3 + a] = max(box[3 + a], v[3 * i + a])
+                box[a] = min(box[a], v[3 * i + a])
+                box[3 + a] = max(box[3 + a], v[3 * i + a])
             }
             if (v.isEmpty()) box.fill(0f)
             return StationBuffers(
                 StationLayout(faces * 3, underFaces * 3, ranges, plates, veil, box),
-                glass, strokes.toArray(), fills.toArray(),
+                glass,
+                strokes.toArray(),
+                fills.toArray(),
             )
         }
     }
@@ -187,17 +205,25 @@ internal class StationBuffers(
 internal class Floats(capacity: Int) {
     var data = FloatArray(capacity)
         private set
+
     var size = 0
         private set
 
-    fun clear() { size = 0 }
+    fun clear() {
+        size = 0
+    }
+
     fun reserve(more: Int) {
         if (size + more > data.size) data = data.copyOf(max(data.size * 2, size + more))
     }
+
     fun add(x: Float, y: Float, z: Float) {
         reserve(3)
-        data[size++] = x; data[size++] = y; data[size++] = z
+        data[size++] = x
+        data[size++] = y
+        data[size++] = z
     }
+
     fun toArray() = data.copyOf(size)
 }
 
@@ -207,14 +233,25 @@ internal class Floats(capacity: Int) {
  */
 internal class StrokePath {
     val floats = Floats(256)
-    val segments get() = floats.size / StationBuffers.STROKE_STRIDE
+    val segments
+        get() = floats.size / StationBuffers.STROKE_STRIDE
+
     private var x = 0f
     private var y = 0f
     /** Where the open polyline's last segment starts in [floats], or -1 for none. */
     private var last = -1
 
-    fun clear() { floats.clear(); last = -1 }
-    fun moveTo(x: Float, y: Float) { this.x = x; this.y = y; last = -1 }
+    fun clear() {
+        floats.clear()
+        last = -1
+    }
+
+    fun moveTo(x: Float, y: Float) {
+        this.x = x
+        this.y = y
+        last = -1
+    }
+
     fun lineTo(toX: Float, toY: Float) {
         val o = floats.size
         if (last >= 0) floats.add(floats.data[last + 3], floats.data[last + 4], 0f) else floats.add(x, y, 0f)
@@ -222,15 +259,19 @@ internal class StrokePath {
         floats.add(toX, toY, 0f)
         // (its own end until a segment follows)
         floats.add(toX, toY, 0f)
-        if (last >= 0) { floats.data[last + 9] = toX; floats.data[last + 10] = toY }
+        if (last >= 0) {
+            floats.data[last + 9] = toX
+            floats.data[last + 10] = toY
+        }
         last = o
-        x = toX; y = toY
+        x = toX
+        y = toY
     }
 }
 
 /**
- * The raised walk in screen pixels (y up, as GL counts them): its casing, the walk above and below ground, the
- * stairs' hatches and the arrows. Pure, for the tests; [build] is called with every vertex projected.
+ * The raised walk in screen pixels (y up, as GL counts them): its casing, the walk above and below ground, the stairs'
+ * hatches and the arrows. Pure, for the tests; [build] is called with every vertex projected.
  */
 internal class WalkStrokes {
     val outline = StrokePath()
@@ -244,7 +285,11 @@ internal class WalkStrokes {
 
     /** [xy]: two floats a vertex; [clip]: its screen edge bits, or [BEHIND_EYE]. */
     fun build(walk: StationWalk, xy: FloatArray, clip: IntArray, dp: Float, zoom: Double) {
-        outline.clear(); above.clear(); under.clear(); steps.clear(); arrows.clear()
+        outline.clear()
+        above.clear()
+        under.clear()
+        steps.clear()
+        arrows.clear()
         band = dp * (3.5f + 4.5f * ((zoom - 10) / 7).coerceIn(0.0, 1.0).toFloat())
         val spacing = dp * (18f + 12f * ((zoom - 14.5) / 3.5).coerceIn(0.0, 1.0).toFloat())
         var last: StrokePath? = null
@@ -298,7 +343,8 @@ internal class WalkStrokes {
 
 internal object StationShaders {
     /** A face in the colour of its shade code (StationLook's palette as a 512 × 1 texture). */
-    const val GLASS_VERTEX = """#version 300 es
+    const val GLASS_VERTEX =
+        """#version 300 es
 uniform mat4 uMatrix;
 uniform highp sampler2D uShades;
 in vec3 aPos;
@@ -309,7 +355,8 @@ void main() {
     gl_Position = uMatrix * vec4(aPos, 1.0);
 }
 """
-    const val GLASS_FRAGMENT = """#version 300 es
+    const val GLASS_FRAGMENT =
+        """#version 300 es
 precision mediump float;
 uniform float uAlpha;
 flat in vec4 vColor;
@@ -319,23 +366,26 @@ void main() {
     fragColor = vec4(vColor.rgb * a, a);
 }
 """
-    const val FILL_VERTEX = """#version 300 es
+    const val FILL_VERTEX =
+        """#version 300 es
 uniform mat4 uMatrix;
 in vec3 aPos;
 void main() { gl_Position = uMatrix * vec4(aPos, 1.0); }
 """
-    const val FILL_FRAGMENT = """#version 300 es
+    const val FILL_FRAGMENT =
+        """#version 300 es
 precision mediump float;
 uniform vec4 uColor;
 out vec4 fragColor;
 void main() { fragColor = uColor; }
 """
     /**
-     * A segment as a quad round its two ends on the screen, one instance each. The fragment's coverage comes from
-     * its distance to the segment and to the two beside it, so the pixels of a joint get the same value whichever
-     * of the segments draws them.
+     * A segment as a quad round its two ends on the screen, one instance each. The fragment's coverage comes from its
+     * distance to the segment and to the two beside it, so the pixels of a joint get the same value whichever of the
+     * segments draws them.
      */
-    const val STROKE_VERTEX = """#version 300 es
+    const val STROKE_VERTEX =
+        """#version 300 es
 uniform mat4 uMatrix;
 uniform vec2 uViewport;
 uniform float uHalf;
@@ -377,7 +427,8 @@ void main() {
     gl_Position = vec4(s / uViewport * 2.0 - 1.0, 0.0, 1.0);
 }
 """
-    const val STROKE_FRAGMENT = """#version 300 es
+    const val STROKE_FRAGMENT =
+        """#version 300 es
 precision highp float;
 uniform float uHalf;
 uniform vec4 uColor;
@@ -446,36 +497,70 @@ internal class StationScene(private val shared: StationShared) {
     /** A new context (after a loss too). False when this GPU cannot draw the stations. */
     fun init(): Boolean {
         contextLost()
-        glass = MapLayerPrograms.build(TAG, StationShaders.GLASS_VERTEX, StationShaders.GLASS_FRAGMENT, listOf("aPos", "aShade"))
+        glass =
+            MapLayerPrograms.build(
+                TAG,
+                StationShaders.GLASS_VERTEX,
+                StationShaders.GLASS_FRAGMENT,
+                listOf("aPos", "aShade"),
+            )
         fill = MapLayerPrograms.build(TAG, StationShaders.FILL_VERTEX, StationShaders.FILL_FRAGMENT, listOf("aPos"))
-        stroke = MapLayerPrograms.build(TAG, StationShaders.STROKE_VERTEX, StationShaders.STROKE_FRAGMENT,
-            listOf("aBefore", "aFrom", "aTo", "aAfter"))
+        stroke =
+            MapLayerPrograms.build(
+                TAG,
+                StationShaders.STROKE_VERTEX,
+                StationShaders.STROKE_FRAGMENT,
+                listOf("aBefore", "aFrom", "aTo", "aAfter"),
+            )
         if (glass == 0 || fill == 0 || stroke == 0) return false
         ug = MapLayerPrograms.uniforms(glass, listOf("uMatrix", "uShades", "uAlpha"))
         uf = MapLayerPrograms.uniforms(fill, listOf("uMatrix", "uColor"))
         us = MapLayerPrograms.uniforms(stroke, listOf("uMatrix", "uViewport", "uHalf", "uNear", "uColor", "uCore"))
         // Runs in RenderCustomLayer::update() without setDirtyState(), so leave MapLibre's bindings intact.
-        GLES20.glGetIntegerv(GLES30.GL_VERTEX_ARRAY_BINDING, ids, 0); val prevVao = ids[0]
-        GLES20.glGetIntegerv(GLES20.GL_ACTIVE_TEXTURE, ids, 0); val prevActive = ids[0]
+        GLES20.glGetIntegerv(GLES30.GL_VERTEX_ARRAY_BINDING, ids, 0)
+        val prevVao = ids[0]
+        GLES20.glGetIntegerv(GLES20.GL_ACTIVE_TEXTURE, ids, 0)
+        val prevActive = ids[0]
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
-        GLES20.glGetIntegerv(GLES20.GL_TEXTURE_BINDING_2D, ids, 0); val prevTex0 = ids[0]
+        GLES20.glGetIntegerv(GLES20.GL_TEXTURE_BINDING_2D, ids, 0)
+        val prevTex0 = ids[0]
         try {
             GLES30.glGenVertexArrays(3, vertexArrays, 0)
             GLES30.glBindVertexArray(vertexArrays[GLASS])
-            GLES20.glEnableVertexAttribArray(0); GLES20.glEnableVertexAttribArray(1)
+            GLES20.glEnableVertexAttribArray(0)
+            GLES20.glEnableVertexAttribArray(1)
             GLES30.glBindVertexArray(vertexArrays[FILL])
             GLES20.glEnableVertexAttribArray(0)
             GLES30.glBindVertexArray(vertexArrays[STROKE])
-            for (k in 0..3) { GLES20.glEnableVertexAttribArray(k); GLES30.glVertexAttribDivisor(k, 1) }
-            val looks = arrayOf(StationLook.darkAbove, StationLook.darkUnder, StationLook.lightAbove, StationLook.lightUnder)
+            for (k in 0..3) {
+                GLES20.glEnableVertexAttribArray(k)
+                GLES30.glVertexAttribDivisor(k, 1)
+            }
+            val looks =
+                arrayOf(StationLook.darkAbove, StationLook.darkUnder, StationLook.lightAbove, StationLook.lightUnder)
             GLES20.glGenTextures(4, palettes, 0)
             for ((k, look) in looks.withIndex()) {
                 val b = bytes(look.shades.size * 4)
                 // (ARGB words to the bytes GL reads: red first)
-                for (c in look.shades) { b.put((c shr 16).toByte()); b.put((c shr 8).toByte()); b.put(c.toByte()); b.put((c ushr 24).toByte()) }
+                for (c in look.shades) {
+                    b.put((c shr 16).toByte())
+                    b.put((c shr 8).toByte())
+                    b.put(c.toByte())
+                    b.put((c ushr 24).toByte())
+                }
                 b.flip()
                 GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, palettes[k])
-                GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES30.GL_RGBA8, look.shades.size, 1, 0, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, b)
+                GLES20.glTexImage2D(
+                    GLES20.GL_TEXTURE_2D,
+                    0,
+                    GLES30.GL_RGBA8,
+                    look.shades.size,
+                    1,
+                    0,
+                    GLES20.GL_RGBA,
+                    GLES20.GL_UNSIGNED_BYTE,
+                    b,
+                )
                 GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_NEAREST)
                 GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_NEAREST)
                 GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
@@ -493,8 +578,12 @@ internal class StationScene(private val shared: StationShared) {
     /** Every GL handle is gone with the context; the stations' layouts stay and are uploaded again. */
     fun contextLost() {
         gpu.clear()
-        glass = 0; fill = 0; stroke = 0; walkBuffer = 0
-        vertexArrays.fill(0); palettes.fill(0)
+        glass = 0
+        fill = 0
+        stroke = 0
+        walkBuffer = 0
+        vertexArrays.fill(0)
+        palettes.fill(0)
         ready = false
     }
 
@@ -521,9 +610,15 @@ internal class StationScene(private val shared: StationShared) {
             val e = it.next()
             var kept = false
             for (i in shown.indices) {
-                if (shown[i].mesh === e.key) { kept = true; break }
+                if (shown[i].mesh === e.key) {
+                    kept = true
+                    break
+                }
             }
-            if (!kept) { release(e.value); it.remove() }
+            if (!kept) {
+                release(e.value)
+                it.remove()
+            }
         }
     }
 
@@ -566,8 +661,15 @@ internal class StationScene(private val shared: StationShared) {
     }
 
     private fun station(
-        s: StationShown, view: CityView, now: Long, dp: Float, width: Int, height: Int,
-        dark: Boolean, hasRoute: Boolean, animate: Boolean,
+        s: StationShown,
+        view: CityView,
+        now: Long,
+        dp: Float,
+        width: Int,
+        height: Int,
+        dark: Boolean,
+        hasRoute: Boolean,
+        animate: Boolean,
     ) {
         val arrival = if (s.since == 0L) 1f else arrivalFade((now - s.since).coerceAtLeast(0L), animate)
         if (arrival < 1f) more = true
@@ -575,10 +677,19 @@ internal class StationScene(private val shared: StationShared) {
         if (fades.shell < 0.01f) return
         val frame = s.mesh.frame
         val box = s.entry.buffers().layout.box
-        val onScreen = view.box(
-            frame.longitude, frame.latitude, box[0].toDouble(), box[1].toDouble(), box[3].toDouble(), box[4].toDouble(),
-            box[2].toDouble(), box[5].toDouble(), range, mercator = true,
-        )
+        val onScreen =
+            view.box(
+                frame.longitude,
+                frame.latitude,
+                box[0].toDouble(),
+                box[1].toDouble(),
+                box[3].toDouble(),
+                box[4].toDouble(),
+                box[2].toDouble(),
+                box[5].toDouble(),
+                range,
+                mercator = true,
+            )
         if (!onScreen) return
         val g = gpu(s) ?: return
         view.matrix(frame.longitude, frame.latitude, 1.0, view.near, view.near * FAR, m, mercator = true)
@@ -593,7 +704,10 @@ internal class StationScene(private val shared: StationShared) {
                 val count = g.layout.veil[2 * k + 1]
                 val a = bands[min(k, bands.lastIndex)] * fades.shell
                 if (count <= 0 || a < 0.004f) continue
-                if (!bound) { beginFill(g.fills); bound = true }
+                if (!bound) {
+                    beginFill(g.fills)
+                    bound = true
+                }
                 drawFill(g.layout.veil[2 * k], count, color, a)
             }
         }
@@ -612,7 +726,10 @@ internal class StationScene(private val shared: StationShared) {
                     if ((l.plates[3 * k + 2] == 1) != under) continue
                     val count = l.plates[3 * k + 1]
                     if (count <= 0) continue
-                    if (!bound) { beginFill(g.fills); bound = true }
+                    if (!bound) {
+                        beginFill(g.fills)
+                        bound = true
+                    }
                     drawFill(l.plates[3 * k], count, look.plateColor, plateAlpha)
                 }
             }
@@ -720,25 +837,43 @@ internal class StationScene(private val shared: StationShared) {
     private fun colour(uniform: Int, color: Int, alpha: Float) {
         val a = alpha.coerceIn(0f, 1f)
         GLES20.glUniform4f(
-            uniform, (color shr 16 and 0xff) / 255f * a, (color shr 8 and 0xff) / 255f * a, (color and 0xff) / 255f * a, a,
+            uniform,
+            (color shr 16 and 0xff) / 255f * a,
+            (color shr 8 and 0xff) / 255f * a,
+            (color and 0xff) / 255f * a,
+            a,
         )
     }
 
     private fun walk(w: StationWalk, view: CityView, dp: Float, width: Int, height: Int) {
         val n = w.vertices.size / 3
         if (n < 2) return
-        if (clip.size < n) { xy = FloatArray(n * 2); clip = IntArray(n) }
+        if (clip.size < n) {
+            xy = FloatArray(n * 2)
+            clip = IntArray(n)
+        }
         val frame = w.frame
         var common = 31
         for (i in 0 until n) {
-            val depth = view.project(
-                frame.longitude, frame.latitude, w.vertices[3 * i].toDouble(), w.vertices[3 * i + 1].toDouble(),
-                w.vertices[3 * i + 2].toDouble(), v2, mercator = true,
-            )
-            if (depth < view.near) { clip[i] = BEHIND_EYE; common = common and BEHIND_EYE; continue }
+            val depth =
+                view.project(
+                    frame.longitude,
+                    frame.latitude,
+                    w.vertices[3 * i].toDouble(),
+                    w.vertices[3 * i + 1].toDouble(),
+                    w.vertices[3 * i + 2].toDouble(),
+                    v2,
+                    mercator = true,
+                )
+            if (depth < view.near) {
+                clip[i] = BEHIND_EYE
+                common = common and BEHIND_EYE
+                continue
+            }
             val x = ((v2[0] * 0.5 + 0.5) * width).toFloat()
             val y = ((v2[1] * 0.5 + 0.5) * height).toFloat()
-            xy[2 * i] = x; xy[2 * i + 1] = y
+            xy[2 * i] = x
+            xy[2 * i + 1] = y
             val code = (if (x < 0) 1 else if (x > width) 2 else 0) or (if (y < 0) 4 else if (y > height) 8 else 0)
             clip[i] = code
             common = common and code
@@ -747,12 +882,19 @@ internal class StationScene(private val shared: StationShared) {
         val strokes = walkStrokes
         strokes.build(w, xy, clip, dp, view.zoom)
         if (strokes.outline.segments == 0) return
-        if (walkBuffer == 0) { GLES20.glGenBuffers(1, ids, 0); walkBuffer = ids[0] }
+        if (walkBuffer == 0) {
+            GLES20.glGenBuffers(1, ids, 0)
+            walkBuffer = ids[0]
+        }
         if (walkBuffer == 0) return
         // (pixels to clip space: the strokes are laid out on the screen already)
         pixels.fill(0f)
-        pixels[0] = 2f / width; pixels[5] = 2f / height; pixels[10] = 1f
-        pixels[12] = -1f; pixels[13] = -1f; pixels[15] = 1f
+        pixels[0] = 2f / width
+        pixels[5] = 2f / height
+        pixels[10] = 1f
+        pixels[12] = -1f
+        pixels[13] = -1f
+        pixels[15] = 1f
         val opacity = w.opacity.toFloat()
         beginStroke(walkBuffer, pixels, -1f, width, height)
         fun path(p: StrokePath, widthPx: Float, color: Int, alpha: Float) {
@@ -771,13 +913,18 @@ internal class StationScene(private val shared: StationShared) {
     }
 
     private fun gpu(s: StationShown): GpuStation? {
-        gpu[s.mesh]?.let { return it }
+        gpu[s.mesh]?.let {
+            return it
+        }
         val b = s.entry.buffers()
         val g = GpuStation(b.layout)
         g.glass = upload(b.glass)
         g.strokes = upload(b.strokes)
         g.fills = upload(b.fills)
-        if (g.glass == 0 || g.strokes == 0 || g.fills == 0) { release(g); return null }
+        if (g.glass == 0 || g.strokes == 0 || g.fills == 0) {
+            release(g)
+            return null
+        }
         gpu[s.mesh] = g
         return g
     }
@@ -794,27 +941,36 @@ internal class StationScene(private val shared: StationShared) {
     }
 
     private fun bytes(n: Int): ByteBuffer {
-        if (transfer.capacity() < n) transfer = ByteBuffer.allocateDirect(Integer.highestOneBit(max(n, 2) - 1) shl 1).order(ByteOrder.nativeOrder())
+        if (transfer.capacity() < n)
+            transfer =
+                ByteBuffer.allocateDirect(Integer.highestOneBit(max(n, 2) - 1) shl 1).order(ByteOrder.nativeOrder())
         transfer.clear()
         transfer.limit(n)
         return transfer
     }
 
     private fun release(g: GpuStation) {
-        for (b in intArrayOf(g.glass, g.strokes, g.fills)) if (b != 0) { ids[0] = b; GLES20.glDeleteBuffers(1, ids, 0) }
+        for (b in intArrayOf(g.glass, g.strokes, g.fills)) if (b != 0) {
+            ids[0] = b
+            GLES20.glDeleteBuffers(1, ids, 0)
+        }
     }
 
     /** On memory pressure: the stations' buffers go (uploaded again when drawn) and the staging buffer shrinks. */
     fun trim() {
         for (g in gpu.values) release(g)
         gpu.clear()
-        if (transfer.capacity() > 1 shl 16) transfer = ByteBuffer.allocateDirect(1 shl 16).order(ByteOrder.nativeOrder())
+        if (transfer.capacity() > 1 shl 16)
+            transfer = ByteBuffer.allocateDirect(1 shl 16).order(ByteOrder.nativeOrder())
     }
 
     /** The context is about to go: frees what it holds. */
     fun contextDestroyed() {
         for (g in gpu.values) release(g)
-        if (walkBuffer != 0) { ids[0] = walkBuffer; GLES20.glDeleteBuffers(1, ids, 0) }
+        if (walkBuffer != 0) {
+            ids[0] = walkBuffer
+            GLES20.glDeleteBuffers(1, ids, 0)
+        }
         for (p in intArrayOf(glass, fill, stroke)) if (p != 0) GLES20.glDeleteProgram(p)
         if (vertexArrays[0] != 0) GLES30.glDeleteVertexArrays(3, vertexArrays, 0)
         if (palettes[0] != 0) GLES20.glDeleteTextures(4, palettes, 0)
@@ -841,8 +997,8 @@ internal const val STATION_VISIBLE = 1
 internal const val STATION_ARRIVING = 2
 
 /**
- * In [StationShaders.STROKE_FRAGMENT], `cover = clamp(min(uHalf, d + 0.5) - max(-uHalf, d - 0.5), 0, 1)`,
- * bounded above by `2 * uHalf == widthPx`. Any pass with `widthPx < core` discards every fragment.
+ * In [StationShaders.STROKE_FRAGMENT], `cover = clamp(min(uHalf, d + 0.5) - max(-uHalf, d - 0.5), 0, 1)`, bounded above
+ * by `2 * uHalf == widthPx`. Any pass with `widthPx < core` discards every fragment.
  */
 internal fun strokeCoreNeeded(widthPx: Float, core: Float): Boolean = widthPx >= core - 1e-4f
 
@@ -865,11 +1021,21 @@ internal fun checkStationVisibility(
         if (fades.shell < 0.01f && !arriving) continue
         val frame = s.mesh.frame
         val box = s.entry.buffers().layout.box
-        if (!view.box(
-                frame.longitude, frame.latitude, box[0].toDouble(), box[1].toDouble(), box[3].toDouble(), box[4].toDouble(),
-                box[2].toDouble(), box[5].toDouble(), range, mercator = true,
+        if (
+            !view.box(
+                frame.longitude,
+                frame.latitude,
+                box[0].toDouble(),
+                box[1].toDouble(),
+                box[3].toDouble(),
+                box[4].toDouble(),
+                box[2].toDouble(),
+                box[5].toDouble(),
+                range,
+                mercator = true,
             )
-        ) continue
+        )
+            continue
         if (arriving) flags = flags or STATION_ARRIVING
         if (fades.shell >= 0.01f) {
             flags = flags or STATION_VISIBLE

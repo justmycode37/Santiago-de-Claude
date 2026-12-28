@@ -42,6 +42,7 @@ import app.omniroute.santiago.i18n.TranslationAssets
 import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.ui.LocalReducedMotion
 import app.omniroute.santiago.ui.SantiagoTheme
+import java.io.File
 import kante.v1.Journey
 import kante.v1.Leg
 import kante.v1.Line
@@ -55,6 +56,7 @@ import kante.v1.WalkKind
 import kante.v1.WalkPoint
 import kante.v1.WalkStep
 import kante.v1.WalkStepKind
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -117,9 +119,11 @@ class FollowSheetTest {
                         LocalDensity provides Density(density.density, fontScale = fontScale),
                         LocalLayoutDirection provides dir,
                     ) {
-                        val mod = Modifier
-                            .then(if (sheetWidth != null) Modifier.width(sheetWidth) else Modifier.fillMaxWidth())
-                            .then(if (sheetHeight != null) Modifier.height(sheetHeight) else Modifier.fillMaxSize())
+                        val mod =
+                            Modifier.then(
+                                    if (sheetWidth != null) Modifier.width(sheetWidth) else Modifier.fillMaxWidth(),
+                                )
+                                .then(if (sheetHeight != null) Modifier.height(sheetHeight) else Modifier.fillMaxSize())
                         Box(mod) {
                             content(Modifier.fillMaxSize())
                         }
@@ -168,11 +172,13 @@ class FollowSheetTest {
         assertTrue(shortLandscape.scrollHeaderWithBody)
         assertEquals(560.dp, shortLandscape.maxContentWidth)
 
-        val shortLandscapeLargeFont = computeFollowLayoutPolicy(640f, 360f, fontScale = 1.4f, hasUrgentHeaderAction = false)
+        val shortLandscapeLargeFont =
+            computeFollowLayoutPolicy(640f, 360f, fontScale = 1.4f, hasUrgentHeaderAction = false)
         assertEquals(FollowDetentMode.FULL, shortLandscapeLargeFont.detent)
         assertFalse(shortLandscapeLargeFont.pinFooter)
 
-        // MapSheet side pane (425dp) fills pane edge-to-edge; unconstrained wide tablet (840dp) caps readable column width
+        // MapSheet side pane (425dp) fills pane edge-to-edge; unconstrained wide tablet (840dp) caps readable column
+        // width
         val sidePane = computeFollowLayoutPolicy(425f, 720f, fontScale = 1f, hasUrgentHeaderAction = false)
         assertEquals(FollowDetentMode.FULL, sidePane.detent)
         assertTrue(sidePane.pinFooter)
@@ -184,32 +190,54 @@ class FollowSheetTest {
         assertEquals(560.dp, wideTablet.maxContentWidth)
 
         // Unbounded parent scroll container stays safe without nested pinned height
-        val unbounded = computeFollowLayoutPolicy(412f, Float.POSITIVE_INFINITY, fontScale = 1f, hasUrgentHeaderAction = false)
+        val unbounded =
+            computeFollowLayoutPolicy(412f, Float.POSITIVE_INFINITY, fontScale = 1f, hasUrgentHeaderAction = false)
         assertEquals(FollowDetentMode.FULL, unbounded.detent)
         assertFalse(unbounded.pinFooter)
     }
 
     @Test
+    fun placesTheAppNamedItselfAreSaidInTheTravellersLanguage() {
+        val root =
+            generateSequence(File(System.getProperty("user.dir")!!)) { it.parentFile }
+                .first { File(it, "shared/i18n/de.json").isFile }
+        val website = JSONObject(File(root, "shared/i18n/de.json").readText())
+        val app = TranslationAssets.immediateOfflineDictionary("de")
+        val de = { text: String ->
+            website.optString(text).ifEmpty { TranslateRules.resolveTranslation(text, app) ?: text }
+        }
+        for (name in
+            listOf("Your location", "Dropped pin", "Map centre", "Start of hike", "End of hike")) assertNotEquals(
+            "$name is still English",
+            name,
+            shownName(name, de),
+        )
+        assertEquals("a real name is nobody's to translate", "Central", shownName("Central", de))
+    }
+
+    @Test
     fun hurryCueMatchesWebRunOrWaitThresholdsAndSwissTranslations() {
         val nowMs = (TestTrips.T + 30) * 1000
-        val walkGuidance = WalkGuidance(
-            text = "Keep straight on Platz",
-            distanceM = 90,
-            kind = WalkStepKind.WALK_STEP_KIND_WALK,
-            then = "Arrive at Alpha",
-            leftM = 160,
-            stepIndex = 1,
-        )
-        val base = FollowState(
-            journey = TestTrips.journey(),
-            legIndex = 0,
-            position = null,
-            bearing = null,
-            gps = true,
-            walk = walkGuidance,
-            nextDepMs = (TestTrips.T + 330) * 1000, // 300s left
-            legEndMs = (TestTrips.T + 120) * 1000,  // 90s walk -> 210s spare (3 min)
-        )
+        val walkGuidance =
+            WalkGuidance(
+                text = "Keep straight on Platz",
+                distanceM = 90,
+                kind = WalkStepKind.WALK_STEP_KIND_WALK,
+                then = "Arrive at Alpha",
+                leftM = 160,
+                stepIndex = 1,
+            )
+        val base =
+            FollowState(
+                journey = TestTrips.journey(),
+                legIndex = 0,
+                position = null,
+                bearing = null,
+                gps = true,
+                walk = walkGuidance,
+                nextDepMs = (TestTrips.T + 330) * 1000, // 300s left
+                legEndMs = (TestTrips.T + 120) * 1000, // 90s walk -> 210s spare (3 min)
+            )
 
         val okEn = computeHurryCue(base, nowMs, "en") { it }!!
         assertEquals(HurryLevel.OK, okEn.level)
@@ -221,7 +249,8 @@ class FollowSheetTest {
 
         val tightState = base.copy(legEndMs = (TestTrips.T + 290) * 1000) // 260s walk -> 40s spare (< 1 min)
         val frWords = TranslationAssets.immediateOfflineDictionary("fr")
-        val tightFr = computeHurryCue(tightState, nowMs, "fr") { TranslateRules.resolveTranslation(it, frWords) ?: it }!!
+        val tightFr =
+            computeHurryCue(tightState, nowMs, "fr") { TranslateRules.resolveTranslation(it, frWords) ?: it }!!
         assertEquals(HurryLevel.TIGHT, tightFr.level)
         assertEquals("Se dépêcher : moins de 1 min de marge", tightFr.text)
 
@@ -236,25 +265,29 @@ class FollowSheetTest {
 
         // Matches web `live-line.ts`: never show false-positive hurry without GPS or before an upcoming trip starts
         // (reproduces observed 08:22 timetable-only "Starts 08:27", "Départ 08:31", 280 m walk, legEndMs = 08:32)
-        val upcomingTimetable = base.copy(
-            gps = false,
-            upcoming = true,
-            walk = walkGuidance.copy(leftM = 280),
-            nextDepMs = nowMs + 9 * 60_000L,
-            legEndMs = nowMs + 10 * 60_000L,
+        val upcomingTimetable =
+            base.copy(
+                gps = false,
+                upcoming = true,
+                walk = walkGuidance.copy(leftM = 280),
+                nextDepMs = nowMs + 9 * 60_000L,
+                legEndMs = nowMs + 10 * 60_000L,
+            )
+        assertNull(
+            computeHurryCue(upcomingTimetable, nowMs, "fr") { TranslateRules.resolveTranslation(it, frWords) ?: it },
         )
-        assertNull(computeHurryCue(upcomingTimetable, nowMs, "fr") { TranslateRules.resolveTranslation(it, frWords) ?: it })
         assertNull(computeHurryCue(upcomingTimetable.copy(upcoming = false), nowMs, "fr") { it })
         assertNull(computeHurryCue(upcomingTimetable.copy(gps = true, upcoming = true), nowMs, "fr") { it })
 
         // Stale past legEndMs with active GPS falls back to distance pace instead of 0s walk
-        val staleEta = base.copy(
-            gps = true,
-            upcoming = false,
-            walk = walkGuidance.copy(leftM = 280),
-            nextDepMs = nowMs + 9 * 60_000L,
-            legEndMs = nowMs - 10_000L,
-        )
+        val staleEta =
+            base.copy(
+                gps = true,
+                upcoming = false,
+                walk = walkGuidance.copy(leftM = 280),
+                nextDepMs = nowMs + 9 * 60_000L,
+                legEndMs = nowMs - 10_000L,
+            )
         val staleCue = computeHurryCue(staleEta, nowMs, "fr") { TranslateRules.resolveTranslation(it, frWords) ?: it }!!
         assertEquals(HurryLevel.OK, staleCue.level)
         assertEquals("5 min de marge", staleCue.text)
@@ -274,27 +307,31 @@ class FollowSheetTest {
 
     @Test
     fun followIconsAndDiscreteAnnouncementKeysMaintainIntegrity() {
-        val all = listOf(
-            FollowIcons.Refresh,
-            FollowIcons.Lift,
-            FollowIcons.EscalatorUp,
-            FollowIcons.EscalatorDown,
-            FollowIcons.RampUp,
-            FollowIcons.RampDown,
-            FollowIcons.TurnLeft,
-            FollowIcons.TurnRight,
-            FollowIcons.BearLeft,
-            FollowIcons.BearRight,
-            FollowIcons.SharpLeft,
-            FollowIcons.SharpRight,
-            FollowIcons.UTurn,
-            FollowIcons.Cross,
-        )
+        val all =
+            listOf(
+                FollowIcons.Refresh,
+                FollowIcons.Lift,
+                FollowIcons.EscalatorUp,
+                FollowIcons.EscalatorDown,
+                FollowIcons.RampUp,
+                FollowIcons.RampDown,
+                FollowIcons.TurnLeft,
+                FollowIcons.TurnRight,
+                FollowIcons.BearLeft,
+                FollowIcons.BearRight,
+                FollowIcons.SharpLeft,
+                FollowIcons.SharpRight,
+                FollowIcons.UTurn,
+                FollowIcons.Cross,
+            )
         assertTrue(all.all { it.viewportWidth == 24f && it.viewportHeight == 24f })
         assertFalse(FollowIcons.TurnLeft.autoMirror)
         assertFalse(FollowIcons.TurnRight.autoMirror)
         assertFalse(FollowIcons.UTurn.autoMirror)
-        assertEquals(FollowIcons.TurnLeft, FollowIcons.stepVector(WalkStepKind.WALK_STEP_KIND_WALK, "Turn left onto Gasse"))
+        assertEquals(
+            FollowIcons.TurnLeft,
+            FollowIcons.stepVector(WalkStepKind.WALK_STEP_KIND_WALK, "Turn left onto Gasse"),
+        )
         assertEquals(FollowIcons.Lift, FollowIcons.stepVector(WalkStepKind.WALK_STEP_KIND_LIFT, "Take the lift"))
 
         val w1 = WalkGuidance("Keep straight on Platz", 90, WalkStepKind.WALK_STEP_KIND_WALK, null, 150, stepIndex = 1)
@@ -307,29 +344,31 @@ class FollowSheetTest {
 
     @Test
     fun peekMidAndFullDetentsKeepNextActionClearWithoutDuplicateControls() {
-        val walkGuidance = WalkGuidance(
-            text = "Keep straight on Platz",
-            distanceM = 90,
-            kind = WalkStepKind.WALK_STEP_KIND_WALK,
-            then = "Arrive at Alpha",
-            leftM = 160,
-            stepIndex = 1,
-        )
-        val state = FollowState(
-            journey = TestTrips.journey(),
-            legIndex = 0,
-            position = null,
-            bearing = null,
-            from = "Start",
-            to = "Home",
-            gps = true,
-            accuracyM = 8f,
-            walk = walkGuidance,
-            nextDepMs = (TestTrips.T + 300) * 1000,
-            legEndMs = (TestTrips.T + 150) * 1000,
-            arrivalMs = (TestTrips.T + 990) * 1000,
-            liveAtMs = (TestTrips.T + 20) * 1000,
-        )
+        val walkGuidance =
+            WalkGuidance(
+                text = "Keep straight on Platz",
+                distanceM = 90,
+                kind = WalkStepKind.WALK_STEP_KIND_WALK,
+                then = "Arrive at Alpha",
+                leftM = 160,
+                stepIndex = 1,
+            )
+        val state =
+            FollowState(
+                journey = TestTrips.journey(),
+                legIndex = 0,
+                position = null,
+                bearing = null,
+                from = "Start",
+                to = "Home",
+                gps = true,
+                accuracyM = 8f,
+                walk = walkGuidance,
+                nextDepMs = (TestTrips.T + 300) * 1000,
+                legEndMs = (TestTrips.T + 150) * 1000,
+                arrivalMs = (TestTrips.T + 990) * 1000,
+                liveAtMs = (TestTrips.T + 20) * 1000,
+            )
 
         val estimate = buildStatusSummary(state.copy(gps = false), { it }, "fr")
         assertTrue(estimate.text.startsWith("Position estimée · Horaires en temps réel"))
@@ -358,7 +397,8 @@ class FollowSheetTest {
             }
         }
 
-        // 1. Low peek detent (89dp): next turn direction + GPS status + single Recenter button; no off-screen footer leak
+        // 1. Low peek detent (89dp): next turn direction + GPS status + single Recenter button; no off-screen footer
+        // leak
         ui.onNodeWithText("90 m · Keep straight on Platz").assertIsDisplayed()
         ui.onNodeWithText("Following by GPS", substring = true).assertIsDisplayed()
         ui.onAllNodesWithContentDescription("Recenter").assertCountEquals(1)
@@ -395,68 +435,72 @@ class FollowSheetTest {
     @Test
     fun onBoardGetOffNextThroughTrainRideOfferAndDisruptionReplanWork() {
         val leg1 = TestTrips.ride(live = true)
-        val leg2 = RideLeg.newBuilder()
-            .setLine(Line.newBuilder().setName("IC 8").setCategory("IC").setMode(Mode.MODE_RAIL))
-            .setHeadsign("Brig")
-            .setTripId("trip-ic8")
-            .setServiceDate("2027-01-15")
-            .setStayOnBoard(true)
-            .setFrom(TestTrips.call(5, "Gamma", TestTrips.stopC, TestTrips.T + 900, TestTrips.T + 960, live = true))
-            .setTo(
-                StopCall.newBuilder()
-                    .setSeq(8)
-                    .setQuay(
-                        Quay.newBuilder()
-                            .setId("thun:3")
-                            .setStationId("st:thun")
-                            .setStationName("Thun")
-                            .setLabel("3")
-                            .setNoun(QuayNoun.QUAY_NOUN_TRACK)
-                            .setPos(TestTrips.c(TestTrips.dest)),
-                    )
-                    .setArr((TestTrips.T + 1500).toInt())
-                    .setAimedArr((TestTrips.T + 1380).toInt()) // +2 min late
-                    .setLive(true)
-                    .build(),
-            )
-            .build()
-        val throughJourney = Journey.newBuilder()
-            .setId("through-1")
-            .setDep((TestTrips.T + 300).toInt())
-            .setArr((TestTrips.T + 1380).toInt())
-            .addLegs(Leg.newBuilder().setRide(leg1))
-            .addLegs(Leg.newBuilder().setRide(leg2))
-            .build()
+        val leg2 =
+            RideLeg.newBuilder()
+                .setLine(Line.newBuilder().setName("IC 8").setCategory("IC").setMode(Mode.MODE_RAIL))
+                .setHeadsign("Brig")
+                .setTripId("trip-ic8")
+                .setServiceDate("2027-01-15")
+                .setStayOnBoard(true)
+                .setFrom(TestTrips.call(5, "Gamma", TestTrips.stopC, TestTrips.T + 900, TestTrips.T + 960, live = true))
+                .setTo(
+                    StopCall.newBuilder()
+                        .setSeq(8)
+                        .setQuay(
+                            Quay.newBuilder()
+                                .setId("thun:3")
+                                .setStationId("st:thun")
+                                .setStationName("Thun")
+                                .setLabel("3")
+                                .setNoun(QuayNoun.QUAY_NOUN_TRACK)
+                                .setPos(TestTrips.c(TestTrips.dest)),
+                        )
+                        .setArr((TestTrips.T + 1500).toInt())
+                        .setAimedArr((TestTrips.T + 1380).toInt()) // +2 min late
+                        .setLive(true)
+                        .build(),
+                )
+                .build()
+        val throughJourney =
+            Journey.newBuilder()
+                .setId("through-1")
+                .setDep((TestTrips.T + 300).toInt())
+                .setArr((TestTrips.T + 1380).toInt())
+                .addLegs(Leg.newBuilder().setRide(leg1))
+                .addLegs(Leg.newBuilder().setRide(leg2))
+                .build()
 
         val offerJourney = TestTrips.journey().toBuilder().setArr((TestTrips.T + 1680).toInt()).build()
-        val offer = RideOffer(
-            key = "t9|2027-01-15",
-            tripId = "t9",
-            serviceDate = "2027-01-15",
-            line = "9",
-            headsign = "Wabern",
-            nextStop = "Zytglogge",
-            journey = offerJourney,
-            heldAtMs = TestTrips.T * 1000,
-        )
+        val offer =
+            RideOffer(
+                key = "t9|2027-01-15",
+                tripId = "t9",
+                serviceDate = "2027-01-15",
+                line = "9",
+                headsign = "Wabern",
+                nextStop = "Zytglogge",
+                journey = offerJourney,
+                heldAtMs = TestTrips.T * 1000,
+            )
 
-        var state by mutableStateOf(
-            FollowState(
-                journey = throughJourney,
-                legIndex = 0,
-                position = null,
-                bearing = null,
-                to = "Thun",
-                gps = true,
-                onBoard = true,
-                nextStop = "Beta",
-                nextStopAtMs = (TestTrips.T + 600) * 1000,
-                stopsToGo = 3,
-                getOffNext = false,
-                arrivalMs = (TestTrips.T + 1500) * 1000,
-                rideOffer = offer,
-            ),
-        )
+        var state by
+            mutableStateOf(
+                FollowState(
+                    journey = throughJourney,
+                    legIndex = 0,
+                    position = null,
+                    bearing = null,
+                    to = "Thun",
+                    gps = true,
+                    onBoard = true,
+                    nextStop = "Beta",
+                    nextStopAtMs = (TestTrips.T + 600) * 1000,
+                    stopsToGo = 3,
+                    getOffNext = false,
+                    arrivalMs = (TestTrips.T + 1500) * 1000,
+                    rideOffer = offer,
+                ),
+            )
         var accepted = 0
         var dismissed = 0
         var replanned = 0
@@ -508,45 +552,49 @@ class FollowSheetTest {
     @Test
     @Config(qualifiers = "w840dp-h600dp-mdpi")
     fun swissGermanDarkTallFontRtlAndTabletPreserveHeadingsAndOfflineHonesty() {
-        val changedRide = TestTrips.ride(live = true).toBuilder()
-            .setFrom(
-                StopCall.newBuilder()
-                    .setSeq(3)
-                    .setQuay(
-                        Quay.newBuilder()
-                            .setId("bern:5")
-                            .setStationId("st:bern")
-                            .setStationName("Bern")
-                            .setLabel("5")
-                            .setSectors("A-B")
-                            .setNoun(QuayNoun.QUAY_NOUN_TRACK),
-                    )
-                    .setPlannedLabel("7")
-                    .setAimedDep((TestTrips.T + 300).toInt())
-                    .setDep((TestTrips.T + 420).toInt()) // +2 min late
-                    .setLive(true),
-            )
-            .build()
-        val journey = Journey.newBuilder()
-            .setId("swiss-de")
-            .setDep((TestTrips.T + 300).toInt())
-            .setArr((TestTrips.T + 900).toInt())
-            .addLegs(Leg.newBuilder().setRide(changedRide))
-            .build()
+        val changedRide =
+            TestTrips.ride(live = true)
+                .toBuilder()
+                .setFrom(
+                    StopCall.newBuilder()
+                        .setSeq(3)
+                        .setQuay(
+                            Quay.newBuilder()
+                                .setId("bern:5")
+                                .setStationId("st:bern")
+                                .setStationName("Bern")
+                                .setLabel("5")
+                                .setSectors("A-B")
+                                .setNoun(QuayNoun.QUAY_NOUN_TRACK),
+                        )
+                        .setPlannedLabel("7")
+                        .setAimedDep((TestTrips.T + 300).toInt())
+                        .setDep((TestTrips.T + 420).toInt()) // +2 min late
+                        .setLive(true),
+                )
+                .build()
+        val journey =
+            Journey.newBuilder()
+                .setId("swiss-de")
+                .setDep((TestTrips.T + 300).toInt())
+                .setArr((TestTrips.T + 900).toInt())
+                .addLegs(Leg.newBuilder().setRide(changedRide))
+                .build()
 
-        val state = FollowState(
-            journey = journey,
-            legIndex = 0,
-            position = null,
-            bearing = null,
-            to = "Gamma",
-            onBoard = false,
-            nextDepMs = (TestTrips.T + 420) * 1000,
-            arrivalMs = (TestTrips.T + 900) * 1000,
-            liveAtMs = TestTrips.T * 1000,
-            liveStale = true,
-            offline = true,
-        )
+        val state =
+            FollowState(
+                journey = journey,
+                legIndex = 0,
+                position = null,
+                bearing = null,
+                to = "Gamma",
+                onBoard = false,
+                nextDepMs = (TestTrips.T + 420) * 1000,
+                arrivalMs = (TestTrips.T + 900) * 1000,
+                liveAtMs = TestTrips.T * 1000,
+                liveStale = true,
+                offline = true,
+            )
 
         var sheetHeight by mutableStateOf(600.dp)
         mountSheet(
@@ -571,7 +619,8 @@ class FollowSheetTest {
             }
         }
 
-        // Tablet height (600dp): TalkBack heading semantics, Swiss German platform change, delay speech, offline honesty, pinned Stop
+        // Tablet height (600dp): TalkBack heading semantics, Swiss German platform change, delay speech, offline
+        // honesty, pinned Stop
         assertTrue(ui.onAllNodes(isHeading()).fetchSemanticsNodes().isNotEmpty())
         ui.onNodeWithText("Abfahrtsort geändert (war 7)").assertIsDisplayed()
         ui.onNodeWithText("Sektoren A-B").assertExists()
@@ -593,103 +642,108 @@ class FollowSheetTest {
     fun frenchMidSheetAt411dpShowsFullInstructionNoFalseHurryAndCleanSpokenLabels() {
         val nowMs = EngineClock.nowMs()
         val startS = (nowMs / 1000L + 5 * 60L).toInt() // Starts in 5 min (upcoming)
-        val depS = (nowMs / 1000L + 9 * 60L).toInt()   // Leaves in 9 min (+1 min delay)
+        val depS = (nowMs / 1000L + 9 * 60L).toInt() // Leaves in 9 min (+1 min delay)
         val arrS = (nowMs / 1000L + 65 * 60L).toInt()
 
-        val walk = Walk.newBuilder()
-            .setKind(WalkKind.WALK_KIND_ACCESS)
-            .setFrom(WalkPoint.newBuilder().setName("Gare").setPos(TestTrips.c(TestTrips.walkStart)))
-            .setTo(WalkPoint.newBuilder().setName("Bern").setPos(TestTrips.c(TestTrips.stopA)))
-            .setDep(startS)
-            .setArr(startS + 300)
-            .setDurationS(300)
-            .setDistanceM(280)
-            .setGeometry(TestTrips.encode(TestTrips.accessLine))
-            .addSteps(
-                WalkStep.newBuilder()
-                    .setKind(WalkStepKind.WALK_STEP_KIND_RAMP_UP)
-                    .setText("Bear left and take the ramp up to ground level")
-                    .setDistM(10)
-                    .setFrom(0)
-                    .setTo(2),
-            )
-            .addSteps(
-                WalkStep.newBuilder()
-                    .setKind(WalkStepKind.WALK_STEP_KIND_PLATFORM)
-                    .setText("Turn sharp right and walk 45 m along the platform")
-                    .setDistM(45)
-                    .setFrom(2)
-                    .setTo(4),
-            )
-            .build()
-        val ic1 = RideLeg.newBuilder()
-            .setLine(Line.newBuilder().setName("IC 1").setCategory("IC").setMode(Mode.MODE_RAIL))
-            .setHeadsign("Zürich HB")
-            .setTripId("trip-ic1")
-            .setServiceDate("2026-12-17")
-            .setFrom(
-                StopCall.newBuilder()
-                    .setSeq(1)
-                    .setQuay(
-                        Quay.newBuilder()
-                            .setId("bern:6")
-                            .setStationId("st:bern")
-                            .setStationName("Bern")
-                            .setLabel("6")
-                            .setNoun(QuayNoun.QUAY_NOUN_TRACK)
-                            .setPos(TestTrips.c(TestTrips.stopA)),
-                    )
-                    .setDep(depS)
-                    .setAimedDep(depS - 60)
-                    .setLive(true),
-            )
-            .setTo(
-                StopCall.newBuilder()
-                    .setSeq(2)
-                    .setQuay(
-                        Quay.newBuilder()
-                            .setId("zue:31")
-                            .setStationId("st:zue")
-                            .setStationName("Zürich HB")
-                            .setLabel("31")
-                            .setNoun(QuayNoun.QUAY_NOUN_TRACK)
-                            .setPos(TestTrips.c(TestTrips.stopC)),
-                    )
-                    .setArr(arrS)
-                    .setAimedArr(arrS)
-                    .setLive(true),
-            )
-            .build()
-        val journey = Journey.newBuilder()
-            .setId("fr-probe09")
-            .setDep(startS)
-            .setArr(arrS)
-            .addLegs(Leg.newBuilder().setWalk(walk))
-            .addLegs(Leg.newBuilder().setRide(ic1))
-            .build()
+        val walk =
+            Walk.newBuilder()
+                .setKind(WalkKind.WALK_KIND_ACCESS)
+                .setFrom(WalkPoint.newBuilder().setName("Gare").setPos(TestTrips.c(TestTrips.walkStart)))
+                .setTo(WalkPoint.newBuilder().setName("Bern").setPos(TestTrips.c(TestTrips.stopA)))
+                .setDep(startS)
+                .setArr(startS + 300)
+                .setDurationS(300)
+                .setDistanceM(280)
+                .setGeometry(TestTrips.encode(TestTrips.accessLine))
+                .addSteps(
+                    WalkStep.newBuilder()
+                        .setKind(WalkStepKind.WALK_STEP_KIND_RAMP_UP)
+                        .setText("Bear left and take the ramp up to ground level")
+                        .setDistM(10)
+                        .setFrom(0)
+                        .setTo(2),
+                )
+                .addSteps(
+                    WalkStep.newBuilder()
+                        .setKind(WalkStepKind.WALK_STEP_KIND_PLATFORM)
+                        .setText("Turn sharp right and walk 45 m along the platform")
+                        .setDistM(45)
+                        .setFrom(2)
+                        .setTo(4),
+                )
+                .build()
+        val ic1 =
+            RideLeg.newBuilder()
+                .setLine(Line.newBuilder().setName("IC 1").setCategory("IC").setMode(Mode.MODE_RAIL))
+                .setHeadsign("Zürich HB")
+                .setTripId("trip-ic1")
+                .setServiceDate("2026-12-17")
+                .setFrom(
+                    StopCall.newBuilder()
+                        .setSeq(1)
+                        .setQuay(
+                            Quay.newBuilder()
+                                .setId("bern:6")
+                                .setStationId("st:bern")
+                                .setStationName("Bern")
+                                .setLabel("6")
+                                .setNoun(QuayNoun.QUAY_NOUN_TRACK)
+                                .setPos(TestTrips.c(TestTrips.stopA)),
+                        )
+                        .setDep(depS)
+                        .setAimedDep(depS - 60)
+                        .setLive(true),
+                )
+                .setTo(
+                    StopCall.newBuilder()
+                        .setSeq(2)
+                        .setQuay(
+                            Quay.newBuilder()
+                                .setId("zue:31")
+                                .setStationId("st:zue")
+                                .setStationName("Zürich HB")
+                                .setLabel("31")
+                                .setNoun(QuayNoun.QUAY_NOUN_TRACK)
+                                .setPos(TestTrips.c(TestTrips.stopC)),
+                        )
+                        .setArr(arrS)
+                        .setAimedArr(arrS)
+                        .setLive(true),
+                )
+                .build()
+        val journey =
+            Journey.newBuilder()
+                .setId("fr-probe09")
+                .setDep(startS)
+                .setArr(arrS)
+                .addLegs(Leg.newBuilder().setWalk(walk))
+                .addLegs(Leg.newBuilder().setRide(ic1))
+                .build()
 
-        val state = FollowState(
-            journey = journey,
-            legIndex = 0,
-            position = null,
-            bearing = null,
-            from = "Gare",
-            to = "Zürich HB",
-            gps = false,
-            upcoming = true,
-            walk = WalkGuidance(
-                text = "Bear left and take the ramp up to ground level",
-                distanceM = 10,
-                kind = WalkStepKind.WALK_STEP_KIND_RAMP_UP,
-                then = "Turn sharp right and walk 45 m along the platform",
-                leftM = 280,
-                stepIndex = 0,
-            ),
-            nextDepMs = depS * 1000L,
-            legEndMs = (depS + 60) * 1000L, // reproduces timetable legEndMs after departure
-            arrivalMs = arrS * 1000L,
-            liveAtMs = nowMs,
-        )
+        val state =
+            FollowState(
+                journey = journey,
+                legIndex = 0,
+                position = null,
+                bearing = null,
+                from = "Gare",
+                to = "Zürich HB",
+                gps = false,
+                upcoming = true,
+                walk =
+                    WalkGuidance(
+                        text = "Bear left and take the ramp up to ground level",
+                        distanceM = 10,
+                        kind = WalkStepKind.WALK_STEP_KIND_RAMP_UP,
+                        then = "Turn sharp right and walk 45 m along the platform",
+                        leftM = 280,
+                        stepIndex = 0,
+                    ),
+                nextDepMs = depS * 1000L,
+                legEndMs = (depS + 60) * 1000L, // reproduces timetable legEndMs after departure
+                arrivalMs = arrS * 1000L,
+                liveAtMs = nowMs,
+            )
 
         var stopped = 0
         var arOpened = 0
@@ -722,7 +776,8 @@ class FollowSheetTest {
             .assertIsDisplayed()
         ui.onNodeWithText("Bern → Zürich HB").performScrollTo().assertIsDisplayed()
 
-        // No duplicate spoken labels ('Arrêter le guidage, Arrêt' / 'Caméra RA, AR'), click actions & 44dp touch targets intact
+        // No duplicate spoken labels ('Arrêter le guidage, Arrêt' / 'Caméra RA, AR'), click actions & 44dp touch
+        // targets intact
         val stopNode = ui.onNodeWithContentDescription("Arrêter le guidage").assertIsDisplayed()
         val stopSemantics = stopNode.fetchSemanticsNode()
         assertNull(stopSemantics.config.getOrNull(SemanticsProperties.Text))
@@ -752,7 +807,8 @@ class FollowSheetTest {
         assertEquals(1, detailsOpened)
 
         // Alert live-region announcer remains mounted
-        val liveRegions = ui.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion)).fetchSemanticsNodes()
+        val liveRegions =
+            ui.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion)).fetchSemanticsNodes()
         assertTrue(liveRegions.any { it.config.getOrNull(SemanticsProperties.LiveRegion) == LiveRegionMode.Polite })
     }
 
@@ -760,29 +816,31 @@ class FollowSheetTest {
     @Config(qualifiers = "w640dp-h360dp-mdpi")
     fun shortLandscapeAndLargeFontKeepHurryActionOnwardRouteAndCtaReadable() {
         val nowMs = EngineClock.nowMs()
-        val walkGuidance = WalkGuidance(
-            text = "Bear left and take the ramp up to ground level",
-            distanceM = 10,
-            kind = WalkStepKind.WALK_STEP_KIND_RAMP_UP,
-            then = "Turn sharp right and walk 45 m along the platform",
-            leftM = 280,
-            stepIndex = 0,
-        )
-        val gpsHurryState = FollowState(
-            journey = TestTrips.journey(),
-            legIndex = 0,
-            position = null,
-            bearing = null,
-            from = "Gare",
-            to = "Home",
-            gps = true,
-            accuracyM = 8f,
-            walk = walkGuidance,
-            nextDepMs = nowMs + 4 * 60_000L,
-            legEndMs = nowMs + 5 * 60_000L, // GPS active: genuine 1 min short
-            arrivalMs = nowMs + 15 * 60_000L,
-            liveAtMs = nowMs,
-        )
+        val walkGuidance =
+            WalkGuidance(
+                text = "Bear left and take the ramp up to ground level",
+                distanceM = 10,
+                kind = WalkStepKind.WALK_STEP_KIND_RAMP_UP,
+                then = "Turn sharp right and walk 45 m along the platform",
+                leftM = 280,
+                stepIndex = 0,
+            )
+        val gpsHurryState =
+            FollowState(
+                journey = TestTrips.journey(),
+                legIndex = 0,
+                position = null,
+                bearing = null,
+                from = "Gare",
+                to = "Home",
+                gps = true,
+                accuracyM = 8f,
+                walk = walkGuidance,
+                nextDepMs = nowMs + 4 * 60_000L,
+                legEndMs = nowMs + 5 * 60_000L, // GPS active: genuine 1 min short
+                arrivalMs = nowMs + 15 * 60_000L,
+                liveAtMs = nowMs,
+            )
 
         var fontScale by mutableStateOf(1f)
         var width by mutableStateOf(640.dp)
@@ -805,14 +863,16 @@ class FollowSheetTest {
             }
         }
 
-        // Short landscape (640x280, 1.0x): full French instruction, genuine GPS hurry status, CTA strip, and onward route all readable
+        // Short landscape (640x280, 1.0x): full French instruction, genuine GPS hurry status, CTA strip, and onward
+        // route all readable
         ui.onNodeWithText("rez-de-chaussée", substring = true).assertIsDisplayed()
         ui.onNodeWithText("Se dépêcher : il manque environ 1 min").assertIsDisplayed()
         ui.onNodeWithContentDescription("Arrêter le guidage").assertIsDisplayed()
         ui.onNodeWithContentDescription("Caméra RA").assertIsDisplayed()
         ui.onNodeWithText("Alpha → Gamma").performScrollTo().assertIsDisplayed()
 
-        // Large font at 411dp (411x320, 1.6x): switches to scroll-all cleanly without clipping or dropping touch targets
+        // Large font at 411dp (411x320, 1.6x): switches to scroll-all cleanly without clipping or dropping touch
+        // targets
         ui.runOnIdle {
             width = 411.dp
             height = 320.dp

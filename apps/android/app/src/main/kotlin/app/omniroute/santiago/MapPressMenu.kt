@@ -49,34 +49,56 @@ internal fun MapPressMenu(model: Planner, popup: MapPopup, top: Dp, bottom: Dp, 
     key(point) {
         val at = LngLat(point.lon, point.lat)
         // Keep the choice stable during a hold, even if the next GPS fix comes in.
-        val extra by produceState<List<PlaceAction>>(emptyList(), ski, bike) {
-            if (ski || bike) {
-                val start = model.origin?.takeIf { it.hasPos() }?.pos?.let { LngLat(it.lon, it.lat) }
-                val here = model.fix?.takeIf { it.current }?.point?.let { LngLat(it.lon, it.lat) }
-                value = SportsPlaceActions.forPlace(SportsRepository.of(context), ski, bike, at, true, start, here)
+        val extra by
+            produceState<List<PlaceAction>>(emptyList(), ski, bike) {
+                if (ski || bike) {
+                    val start = model.origin?.takeIf { it.hasPos() }?.pos?.let { LngLat(it.lon, it.lat) }
+                    val here = model.fix?.takeIf { it.current }?.point?.let { LngLat(it.lon, it.lat) }
+                    value = SportsPlaceActions.forPlace(SportsRepository.of(context), ski, bike, at, true, start, here)
+                }
             }
-        }
-        Box(modifier.layout { measurable, constraints ->
-            val edge = 8.dp.roundToPx()
-            val topPx = (safe.calculateTopPadding() + top).roundToPx() + edge
-            val limit = constraints.maxHeight - (safe.calculateBottomPadding() + bottom).roundToPx()
-            val width = (constraints.maxWidth - 2 * edge).coerceAtLeast(1)
-            val child = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0,
-                maxWidth = width, maxHeight = (limit - topPx).coerceAtLeast(1)))
-            layout(constraints.maxWidth, constraints.maxHeight) {
-                val anchor = popup.anchor ?: return@layout
-                val pos = popupOrigin(anchor - IntOffset(edge, 0), child.width, child.height,
-                    width, topPx, limit, 10.dp.roundToPx())
-                child.place(pos.x + edge, pos.y)
-            }
-        }) {
-            PressChoices(extra, onPick = { start ->
-                popup.dismiss()
-                model.dropped(point, start)
-            }, onSport = { action ->
-                popup.dismiss()
-                model.push(Panel.Addon(action.addon, sportsTrip = action.request(at, "Dropped pin")))
-            })
+        Box(
+            modifier.layout { measurable, constraints ->
+                val edge = 8.dp.roundToPx()
+                val topPx = (safe.calculateTopPadding() + top).roundToPx() + edge
+                val limit = constraints.maxHeight - (safe.calculateBottomPadding() + bottom).roundToPx()
+                val width = (constraints.maxWidth - 2 * edge).coerceAtLeast(1)
+                val child =
+                    measurable.measure(
+                        constraints.copy(
+                            minWidth = 0,
+                            minHeight = 0,
+                            maxWidth = width,
+                            maxHeight = (limit - topPx).coerceAtLeast(1),
+                        ),
+                    )
+                layout(constraints.maxWidth, constraints.maxHeight) {
+                    val anchor = popup.anchor ?: return@layout
+                    val pos =
+                        popupOrigin(
+                            anchor - IntOffset(edge, 0),
+                            child.width,
+                            child.height,
+                            width,
+                            topPx,
+                            limit,
+                            10.dp.roundToPx(),
+                        )
+                    child.place(pos.x + edge, pos.y)
+                }
+            },
+        ) {
+            PressChoices(
+                extra,
+                onPick = { start ->
+                    popup.dismiss()
+                    model.dropped(point, start)
+                },
+                onSport = { action ->
+                    popup.dismiss()
+                    model.push(Panel.Addon(action.addon, sportsTrip = action.request(at, "Dropped pin")))
+                },
+            )
         }
     }
 }
@@ -85,8 +107,13 @@ internal fun MapPressMenu(model: Planner, popup: MapPopup, top: Dp, bottom: Dp, 
 internal fun PressChoices(extra: List<PlaceAction>, onPick: (Boolean) -> Unit, onSport: (PlaceAction) -> Unit) {
     val colors = chromePalette()
     val title = tr("Dropped pin")
-    Surface(Modifier.semantics { paneTitle = title }, shape = RoundedCornerShape(16.dp),
-        color = colors.barBg, contentColor = colors.barText, shadowElevation = 8.dp) {
+    Surface(
+        Modifier.semantics { paneTitle = title },
+        shape = RoundedCornerShape(16.dp),
+        color = colors.barBg,
+        contentColor = colors.barText,
+        shadowElevation = 8.dp,
+    ) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(5.dp)) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), maxItemsInEachRow = 2) {
                 PressChoice(true, tr("From here")) { onPick(true) }
@@ -105,9 +132,14 @@ internal fun PressChoices(extra: List<PlaceAction>, onPick: (Boolean) -> Unit, o
 
 @Composable
 private fun PressChoice(start: Boolean, label: String, choose: () -> Unit) {
-    Row(Modifier.clip(RoundedCornerShape(11.dp)).clickable(role = Role.Button, onClick = choose)
-        .heightIn(min = 48.dp).padding(start = 9.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        Modifier.clip(RoundedCornerShape(11.dp))
+            .clickable(role = Role.Button, onClick = choose)
+            .heightIn(min = 48.dp)
+            .padding(start = 9.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         PinArtIcon(start, chromePalette(), Modifier.size(14.dp, 18.dp))
         Text(label, fontSize = 14.5.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold)
     }

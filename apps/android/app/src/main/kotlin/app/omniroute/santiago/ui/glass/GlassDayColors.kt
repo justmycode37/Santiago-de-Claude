@@ -3,9 +3,9 @@ package app.omniroute.santiago.ui.glass
 import androidx.compose.ui.graphics.Color
 
 /**
- * Shared daylight ink, control, and overlay tokens for opt-in light Liquid Glass surfaces.
- * Mirrors the dark-glass role of [LiquidGlassTokens] so chrome, search, vehicle, and preview
- * surfaces share one accessible palette without adding a separate theming layer.
+ * Shared daylight ink, control, and overlay tokens for opt-in light Liquid Glass surfaces. Mirrors the dark-glass role
+ * of [LiquidGlassTokens] so chrome, search, vehicle, and preview surfaces share one accessible palette without adding a
+ * separate theming layer.
  */
 internal object GlassDayColors {
     val Surface = Color(0xFFF6F8FB)

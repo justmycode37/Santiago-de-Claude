@@ -32,22 +32,39 @@ test('with the one line changed back, everyone who never chose has the old look,
   deepEq(readLook('', '13', 'old'), { on: true, search: '' });
   deepEq(readLook('?look=13', null, 'old'), { on: true, keep: '13', search: '' });
 });
-const STYLES = { __LOOK_SHELL__: '"look-shell-0123456789.css"', __LOOK_PAGES__: '"look-pages-0123456789.css"', __LOOK_FIRST__: '["chunks/frame-ABCDEFGH.js"]' }, FILES = ['look-shell-0123456789.css', 'look-pages-0123456789.css', 'chunks/frame-ABCDEFGH.js'];
+const STYLES = {
+    __LOOK_SHELL__: '"look-shell-0123456789.css"',
+    __LOOK_PAGES__: '"look-pages-0123456789.css"',
+    __LOOK_FIRST__: '["chunks/frame-ABCDEFGH.js"]',
+  },
+  FILES = ['look-shell-0123456789.css', 'look-pages-0123456789.css', 'chunks/frame-ABCDEFGH.js'];
 const code = inlineScript(true, 'src/inline/look.ts', STYLES);
 function open(search: string, storage: ReturnType<typeof memStorage> | null, theme = 'light', more = {}) {
-  const added: Record<string, unknown>[] = [], replaced: string[] = [], dataset: Record<string, string> = { theme, ...more }, bar: string[] = [];
+  const added: Record<string, unknown>[] = [],
+    replaced: string[] = [],
+    dataset: Record<string, string> = { theme, ...more },
+    bar: string[] = [];
   vm.runInNewContext(code, {
-    location: { search, pathname: '/app/', hash: '#go=home' }, history: { state: null, replaceState: (_s: unknown, _t: string, url: string) => replaced.push(url) },
-    get localStorage() { if (!storage) throw new Error('blocked'); return storage; },
+    location: { search, pathname: '/app/', hash: '#go=home' },
+    history: { state: null, replaceState: (_s: unknown, _t: string, url: string) => replaced.push(url) },
+    get localStorage() {
+      if (!storage) throw new Error('blocked');
+      return storage;
+    },
     document: {
-      documentElement: { dataset }, createElement: () => ({ setAttribute() {} }), head: { append: (el: Record<string, unknown>) => added.push(el) },
-      querySelector: (sel: string) => (sel === 'meta[name="theme-color"]' ? { setAttribute: (_n: string, v: string) => bar.push(v) } : null),
+      documentElement: { dataset },
+      createElement: () => ({ setAttribute() {} }),
+      head: { append: (el: Record<string, unknown>) => added.push(el) },
+      querySelector: (sel: string) =>
+        sel === 'meta[name="theme-color"]' ? { setAttribute: (_n: string, v: string) => bar.push(v) } : null,
     },
   });
   return { look: dataset.look, css: added.map((el) => el.href), replaced, bar };
 }
 test('src/inline/look.ts: with ?look=old the page is the one before: no attribute, no stylesheet, its own colour', () => {
-  const storage = memStorage(), none = { look: undefined, css: [], replaced: [], bar: [] }, there = { look: '13', css: FILES, replaced: [], bar: ['#FFFFFF'] };
+  const storage = memStorage(),
+    none = { look: undefined, css: [], replaced: [], bar: [] },
+    there = { look: '13', css: FILES, replaced: [], bar: ['#FFFFFF'] };
   deepEq(open('', storage), there);
   eq(storage.getItem('look'), null, 'nothing is written for who never chose');
   deepEq(open('', null), there, 'storage blocked');
@@ -58,89 +75,215 @@ test('src/inline/look.ts: with ?look=old the page is the one before: no attribut
   eq(storage.getItem('look'), '13');
   deepEq(open('', storage), there);
   eq(open('?look=old', null).look, undefined, 'storage blocked: for this visit');
-  deepEq(open('', memStorage(), 'light', { lookLost: '' }), none, 'a copy without the look\'s files (apps/web/src/sw/sw.ts)');
+  deepEq(
+    open('', memStorage(), 'light', { lookLost: '' }),
+    none,
+    "a copy without the look's files (apps/web/src/sw/sw.ts)",
+  );
 });
 test("the browser's bars have the page's own colour from the first moment, light and dark", () => {
-  const css = read('apps/web/styles/shell.css'), pages = [...css.matchAll(/--l-page: (#\w+);/g)].map((m) => m[1]);
-  deepEq([open('', null).bar[0], open('', null, 'dark').bar[0]], pages);
+  const css = read('apps/web/styles/shell.css'),
+    pages = [...css.matchAll(/--l-page: (#\w+);/g)].map((m) => m[1].toUpperCase());
+  deepEq(
+    [open('', null).bar[0], open('', null, 'dark').bar[0]].map((c) => c.toUpperCase()),
+    pages,
+  );
 });
 test('the live vehicles: on for who is new, as they were for who has settings, and back with the old look', () => {
   deepEq(vehiclesFor(true, null, false, false), { keep: 'on', show: true }, 'new');
   deepEq(vehiclesFor(true, null, false, true), { keep: 'own' }, 'has settings: left alone');
   deepEq(vehiclesFor(true, null, true, true), { keep: 'own' });
-  deepEq([vehiclesFor(true, 'on', false, true), vehiclesFor(true, 'own', false, true)], [{}, {}], 'switched off in the new look: stays off');
+  deepEq(
+    [vehiclesFor(true, 'on', false, true), vehiclesFor(true, 'own', false, true)],
+    [{}, {}],
+    'switched off in the new look: stays off',
+  );
   deepEq(vehiclesFor(false, 'on', true, true), { keep: null, show: false });
-  deepEq([vehiclesFor(false, 'on', false, true), vehiclesFor(false, 'own', true, true)], [{ keep: null }, { keep: null }]);
+  deepEq(
+    [vehiclesFor(false, 'on', false, true), vehiclesFor(false, 'own', true, true)],
+    [{ keep: null }, { keep: null }],
+  );
   deepEq(vehiclesFor(false, null, true, true), {});
 });
 test('its styles are written into the page where they belong, before anything is drawn, and only with the switch', () => {
   const css = inlineScript(true, 'src/inline/look-css.ts', STYLES);
   const written = (look: string | undefined, id: string) => {
     const out: string[] = [];
-    vm.runInNewContext(css, { document: { documentElement: { dataset: { look } }, currentScript: { id }, write: (html: string) => out.push(html),
-      createElement: () => ({ setAttribute() {}, get outerHTML() { return `<link rel="${(this as unknown as { rel: string }).rel}" href="${(this as unknown as { href: string }).href}">`; } }) } });
+    vm.runInNewContext(css, {
+      document: {
+        documentElement: { dataset: { look } },
+        currentScript: { id },
+        write: (html: string) => out.push(html),
+        createElement: () => ({
+          setAttribute() {},
+          get outerHTML() {
+            return `<link rel="${(this as unknown as { rel: string }).rel}" href="${(this as unknown as { href: string }).href}">`;
+          },
+        }),
+      },
+    });
     return out;
   };
-  deepEq([written('13', 'lookShell'), written('13', 'lookPages')], FILES.slice(0, 2).map((f) => [`<link rel="stylesheet" href="${f}">`]));
+  deepEq(
+    [written('13', 'lookShell'), written('13', 'lookPages')],
+    FILES.slice(0, 2).map((f) => [`<link rel="stylesheet" href="${f}">`]),
+  );
   deepEq([written(undefined, 'lookShell'), written(undefined, 'lookPages')], [[], []]);
-  const html = read('apps/web/index.html'), at = (s: string) => { const i = html.indexOf(s); assert(i > 0, s); return i; };
-  assert(at('src/inline/look.ts') < at('rel="stylesheet"') && at('src/inline/look.ts') < at('rel="modulepreload"'), 'the look before the first stylesheet, which its script would wait for');
-  assert(at('look-css.ts id="lookShell"') < at('<style>') && at('href="travel.css"') < at('look-css.ts id="lookPages"') && at('look-css.ts id="lookPages"') < at('<body>'), 'the frame before the page\'s own rules, the pages after them');
-  const late = fs.readdirSync(path.join(ROOT, 'apps/web/src/shell')).map((f) => `apps/web/src/shell/${f}`).concat('apps/web/src/explore/index.ts').filter((f) => /rel: 'stylesheet'/.test(read(f)));
+  const html = read('apps/web/index.html'),
+    at = (s: string) => {
+      const i = html.indexOf(s);
+      assert(i > 0, s);
+      return i;
+    };
+  assert(
+    at('src/inline/look.ts') < at('rel="stylesheet"') && at('src/inline/look.ts') < at('rel="modulepreload"'),
+    'the look before the first stylesheet, which its script would wait for',
+  );
+  assert(
+    at('look-css.ts id="lookShell"') < at('<style>') &&
+      at('href="travel.css"') < at('look-css.ts id="lookPages"') &&
+      at('look-css.ts id="lookPages"') < at('<body>'),
+    "the frame before the page's own rules, the pages after them",
+  );
+  const late = fs
+    .readdirSync(path.join(ROOT, 'apps/web/src/shell'))
+    .map((f) => `apps/web/src/shell/${f}`)
+    .concat('apps/web/src/explore/index.ts')
+    .filter((f) => /rel: 'stylesheet'/.test(read(f)));
   deepEq(late, [], 'no part brings its styles after its content');
 });
-await testAsync('the release names them by content, and lists for the service worker what a start without a connection needs', async () => {
-  const made = await makeScripts(true, false), page = String(made.find((m) => m.file === 'index.html')!.content), names = made.map((m) => m.file), listed = JSON.parse(LOOK_FILES.exec(page)![1]) as string[];
-  const styles = names.filter((f) => LOOK_STYLES.test(f));
-  eq(styles.length, 2);
-  for (const f of styles) assert(listed.includes(f), f);
-  for (const f of listed) assert(names.includes(f), `${f} is published`);
-  const look = page.split('<script>').map((x) => x.split('</script>')[0]).find((x) => x.includes('modulepreload') && x.includes('theme-color'))!, first = [...look.matchAll(/chunks\/[\w.-]+\.js/g)].map(([f]) => f);
-  for (const part of ['frame', 'map13', 'engine-rpc']) assert(first.some((f) => f.startsWith(`chunks/${part}-`)), `${part} is asked for as the page is read`);
-  for (const f of first) assert(names.includes(f) && !page.includes(`rel="modulepreload" href="${f}"`), `${f}: published, and only with the new look`);
-  for (const part of ['frame', 'map13', 'model-layer']) assert(listed.some((f) => f.startsWith(`chunks/${part}-`)), part);
-  const text = (n: string) => String(new TextDecoder().decode(made.find((m) => m.file.startsWith(n))!.content as Uint8Array));
-  for (const rule of ['.look-shell', '.look-strip']) assert(text('look-shell-').includes(rule), rule);
-  for (const rule of ['.now-card', '.ex-page', '.look-end', '.map-sheet']) assert(text('look-pages-').includes(rule), rule);
-  for (const f of ['shell.css', 'now.css', 'trip.css']) assert(!published(f, new Set(names)), `${f}: only by its content's name`);
-});
+await testAsync(
+  'the release names them by content, and lists for the service worker what a start without a connection needs',
+  async () => {
+    const made = await makeScripts(true, false),
+      page = String(made.find((m) => m.file === 'index.html')!.content),
+      names = made.map((m) => m.file),
+      listed = JSON.parse(LOOK_FILES.exec(page)![1]) as string[];
+    const styles = names.filter((f) => LOOK_STYLES.test(f));
+    eq(styles.length, 2);
+    for (const f of styles) assert(listed.includes(f), f);
+    for (const f of listed) assert(names.includes(f), `${f} is published`);
+    const look = page
+        .split('<script>')
+        .map((x) => x.split('</script>')[0])
+        .find((x) => x.includes('modulepreload') && x.includes('theme-color'))!,
+      first = [...look.matchAll(/chunks\/[\w.-]+\.js/g)].map(([f]) => f);
+    for (const part of ['frame', 'map13', 'engine-rpc'])
+      assert(
+        first.some((f) => f.startsWith(`chunks/${part}-`)),
+        `${part} is asked for as the page is read`,
+      );
+    for (const f of first)
+      assert(
+        names.includes(f) && !page.includes(`rel="modulepreload" href="${f}"`),
+        `${f}: published, and only with the new look`,
+      );
+    for (const part of ['frame', 'map13', 'model-layer'])
+      assert(
+        listed.some((f) => f.startsWith(`chunks/${part}-`)),
+        part,
+      );
+    const text = (n: string) =>
+      String(new TextDecoder().decode(made.find((m) => m.file.startsWith(n))!.content as Uint8Array));
+    for (const rule of ['.look-shell', '.look-strip']) assert(text('look-shell-').includes(rule), rule);
+    for (const rule of ['.now-card', '.ex-page', '.look-end', '.map-sheet'])
+      assert(text('look-pages-').includes(rule), rule);
+    for (const f of ['shell.css', 'now.css', 'trip.css'])
+      assert(!published(f, new Set(names)), `${f}: only by its content's name`);
+  },
+);
 await testAsync('without its styles the page is the old one for the visit, not half of the new', async () => {
-  const page = (sheets: unknown[]) => { const dataset: Record<string, string> = { look: '13' }; return { dataset, document: { documentElement: { dataset }, querySelectorAll: () => sheets.map((sheet) => ({ sheet })) } }; };
+  const page = (sheets: unknown[]) => {
+    const dataset: Record<string, string> = { look: '13' };
+    return {
+      dataset,
+      document: { documentElement: { dataset }, querySelectorAll: () => sheets.map((sheet) => ({ sheet })) },
+    };
+  };
   let n = 0;
   const asks = async (p: ReturnType<typeof page>) => {
     (globalThis as { document?: unknown }).document = p.document;
-    try { const m = ((await import(`../src/shell/look.ts?${n++}`)) as { lookIs13(): boolean; lookLost(): boolean }); return [m.lookIs13(), m.lookLost()]; } finally { delete (globalThis as { document?: unknown }).document; }
+    try {
+      const m = (await import(`../src/shell/look.ts?${n++}`)) as { lookIs13(): boolean; lookLost(): boolean };
+      return [m.lookIs13(), m.lookLost()];
+    } finally {
+      delete (globalThis as { document?: unknown }).document;
+    }
   };
-  const sheet = { cssRules: [{}] }, whole = page([sheet, sheet]), chrome = page([sheet, null]), safari = page([sheet, { cssRules: [] }]);
+  const sheet = { cssRules: [{}] },
+    whole = page([sheet, sheet]),
+    chrome = page([sheet, null]),
+    safari = page([sheet, { cssRules: [] }]);
   deepEq([await asks(whole), whole.dataset.look], [[true, false], '13']);
   for (const half of [chrome, safari]) deepEq([await asks(half), half.dataset.look], [[false, true], undefined]);
 });
 test('the page itself names nothing of the new look but the switch, and main.ts starts the frame only with it', () => {
   const html = read('apps/web/index.html');
   assert(!/data-look|shell\.css|look-shell/.test(html), 'index.html');
-  assert(/look13 \? undefined : home\.start\(\)/.test(read('apps/web/src/main.ts')) && /look13 \? startFrame\(\) : null/.test(read('apps/web/src/main.ts')), 'main.ts');
+  assert(
+    /look13 \? undefined : home\.start\(\)/.test(read('apps/web/src/main.ts')) &&
+      /look13 \? startFrame\(\) : null/.test(read('apps/web/src/main.ts')),
+    'main.ts',
+  );
 });
 test('shell.css: each rule needs the switch, and the colours are in the first blocks only', () => {
-  const css = read('apps/web/styles/shell.css').replace(/\/\*[\s\S]*?\*\//g, ''), selectors = [...css.matchAll(/(?:^|[{}])\s*([^{}@]+)\{/g)].map((m) => m[1].trim());
+  const css = read('apps/web/styles/shell.css').replace(/\/\*[\s\S]*?\*\//g, ''),
+    selectors = [...css.matchAll(/(?:^|[{}])\s*([^{}@]+)\{/g)].map((m) => m[1].trim());
   assert(selectors.length > 100, 'read');
   for (const s of selectors) {
     // (commas inside :is() do not part selectors)
-    let depth = 0, one = '';
+    let depth = 0,
+      one = '';
     const parts: string[] = [];
-    for (const c of s) (depth += c === '(' ? 1 : c === ')' ? -1 : 0, c === ',' && !depth ? (parts.push(one), (one = '')) : (one += c));
+    for (const c of s)
+      (depth += c === '(' ? 1 : c === ')' ? -1 : 0), c === ',' && !depth ? (parts.push(one), (one = '')) : (one += c);
     for (const p of [...parts, one]) assert(p.trim().startsWith(':root[data-look]'), p.trim());
   }
   const rest = css.slice(css.indexOf('--navy:'));
-  deepEq([...new Set(rest.match(/#[0-9a-fA-F]{3,8}\b/g))].filter((c) => !['#FFFFFF', '#000'].includes(c)), [], 'white on photos and masks apart, no colour below the blocks');
+  deepEq(
+    [...new Set(rest.match(/#[0-9a-fA-F]{3,8}\b/g))]
+      .map((c) => c.toUpperCase())
+      .filter((c) => !['#FFFFFF', '#000'].includes(c)),
+    [],
+    'white on photos and masks apart, no colour below the blocks',
+  );
 });
 
 group('The first picture, before the app runs');
-const RELEASE = String((await makeScripts(true, false)).find((m) => m.file === 'index.html')!.content), STILL = RELEASE.split('<script>').map((x) => x.split('</script>')[0]).find((x) => x.includes('look-still'))!;
+const RELEASE = String((await makeScripts(true, false)).find((m) => m.file === 'index.html')!.content),
+  STILL = RELEASE.split('<script>')
+    .map((x) => x.split('</script>')[0])
+    .find((x) => x.includes('look-still'))!;
 /** What the script writes into the page: the page's name and size, and the words. */
-function still({ look = '13', language = null as string | null, width = 390, hash = '', search = '', state = null as unknown, sheet = { cssRules: [{}] } as unknown, onboarding = undefined as string | undefined }) {
-  const words = [{ textContent: '' }, { textContent: '' }], dataset: Record<string, string | undefined> = { look, onboarding }, made: string[] = [];
-  const document = { documentElement: { dataset }, querySelectorAll: () => [{ sheet }], currentScript: { insertAdjacentHTML: (_: string, html: string) => made.push(html), previousElementSibling: { querySelector: (q: string) => words[q === 'h1' ? 0 : 1] } } };
-  vm.runInNewContext(STILL, { document, location: { hash, search }, history: { state }, URLSearchParams, localStorage: { getItem: (k: string) => (k === 'app-language' ? language : null) }, matchMedia: (q: string) => ({ matches: width <= parseFloat(q.split(':')[1]) }) });
+function still({
+  look = '13',
+  language = null as string | null,
+  width = 390,
+  hash = '',
+  search = '',
+  state = null as unknown,
+  sheet = { cssRules: [{}] } as unknown,
+  onboarding = undefined as string | undefined,
+}) {
+  const words = [{ textContent: '' }, { textContent: '' }],
+    dataset: Record<string, string | undefined> = { look, onboarding },
+    made: string[] = [];
+  const document = {
+    documentElement: { dataset },
+    querySelectorAll: () => [{ sheet }],
+    currentScript: {
+      insertAdjacentHTML: (_: string, html: string) => made.push(html),
+      previousElementSibling: { querySelector: (q: string) => words[q === 'h1' ? 0 : 1] },
+    },
+  };
+  vm.runInNewContext(STILL, {
+    document,
+    location: { hash, search },
+    history: { state },
+    URLSearchParams,
+    localStorage: { getItem: (k: string) => (k === 'app-language' ? language : null) },
+    matchMedia: (q: string) => ({ matches: width <= parseFloat(q.split(':')[1]) }),
+  });
   return made.length ? [dataset.page, dataset.size, ...words.map((w) => w.textContent)] : null;
 }
 test('the frame of Now stands in the page as it is read, in the languages the app has itself', () => {
@@ -150,11 +293,25 @@ test('the frame of Now stands in the page as it is read, in the languages the ap
   deepEq(still({ language: 'it' }), ['now', 'phone', 'Adesso', 'Verso dove?']);
 });
 test('it does not where something else comes: the old look, the desktop, a link, the introduction, another language, no styles', () => {
-  for (const other of [{ look: '' }, { width: 1000 }, { hash: '#x' }, { search: '?walk=zurich-hb' }, { state: { layers: { layers: [{ k: 'page' }] } } }, { onboarding: 'first' }, { language: 'es' }, { sheet: null }, { sheet: { cssRules: [] } }])
+  for (const other of [
+    { look: '' },
+    { width: 1000 },
+    { hash: '#x' },
+    { search: '?walk=zurich-hb' },
+    { state: { layers: { layers: [{ k: 'page' }] } } },
+    { onboarding: 'first' },
+    { language: 'es' },
+    { sheet: null },
+    { sheet: { cssRules: [] } },
+  ])
     eq(still(other), null, JSON.stringify(other));
 });
 test('nothing in it can be tapped or read out, and the frame takes it away', () => {
-  assert(stillHtml().startsWith('<div class="look-shell look-still" aria-hidden="true" inert>') && !/<button|<a |id=/.test(stillHtml()), 'inert');
+  assert(
+    stillHtml().startsWith('<div class="look-shell look-still" aria-hidden="true" inert>') &&
+      !/<button|<a |id=/.test(stillHtml()),
+    'inert',
+  );
   assert(read('apps/web/src/shell/frame.ts').includes("querySelector('.look-still')?.remove()"), 'frame.ts');
 });
 
@@ -163,34 +320,87 @@ test('sizes, pages and the room they leave of the map', () => {
   deepEq([390, 699, 700, 999, 1000, 1440].map(sizeOf), ['phone', 'phone', 'between', 'between', 'desktop', 'desktop']);
   deepEq(['map', 'explore', 'now', 'trips', undefined].map(pageOf), ['map', 'explore', 'now', 'now', 'now']);
   // A column (Now, a journey, the search, a card in it) makes the sidebar narrow, whatever was chosen; without one it is whole or folded
-  deepEq([sideOf('desktop', 'now', false, false), sideOf('desktop', 'now', false, true), sideOf('desktop', 'map', true, false), sideOf('desktop', 'explore', true, true)], ['narrow', 'narrow', 'narrow', 'narrow']);
-  deepEq([sideOf('desktop', 'map', false, false), sideOf('desktop', 'explore', false, false), sideOf('desktop', 'map', false, true)], ['open', 'open', 'folded']);
+  deepEq(
+    [
+      sideOf('desktop', 'now', false, false),
+      sideOf('desktop', 'now', false, true),
+      sideOf('desktop', 'map', true, false),
+      sideOf('desktop', 'explore', true, true),
+    ],
+    ['narrow', 'narrow', 'narrow', 'narrow'],
+  );
+  deepEq(
+    [
+      sideOf('desktop', 'map', false, false),
+      sideOf('desktop', 'explore', false, false),
+      sideOf('desktop', 'map', false, true),
+    ],
+    ['open', 'open', 'folded'],
+  );
   deepEq([sideOf('between', 'now', false, false), sideOf('phone', 'map', true, false)], [null, null]);
   deepEq(spaceOf('narrow', 'now'), { sheet: 508, side: 544, foot: 0 });
   deepEq(spaceOf('open', 'map'), { sheet: 508, side: 300, foot: 0 });
   deepEq(spaceOf('folded', 'map'), { sheet: 508, side: 48, foot: 0 });
   deepEq(spaceOf('narrow', 'map'), { sheet: 508, side: 124, foot: 0 });
   deepEq([1000, 1083, 1084, 1440].map(foldsAtFirst), [true, true, false, false]);
-  const css = read('apps/web/styles/shell.css');
-  for (const side of ['open', 'folded', 'narrow'] as const) assert(css.includes(`[data-look][data-sidebar="${side}"] { --content-left: ${contentLeft(side)}px; }`), side);
+  const css = read('apps/web/styles/shell.css').replace(/\s+/g, ' ');
+  for (const side of ['open', 'folded', 'narrow'] as const)
+    assert(css.includes(`[data-look][data-sidebar="${side}"] { --content-left: ${contentLeft(side)}px; }`), side);
   deepEq(spaceOf(null, 'map'), { sheet: 444, side: 48, foot: 160 });
 });
 test("the menu's blur: strong at the left whole, as far as the words reach, and gone where the page beside it begins", () => {
-  const words = [{ right: 165, top: 90, bottom: 110 }, { right: 120, top: 300, bottom: 320 }], rows = reaches(150, words, BESIDE);
-  for (const w of words) assert(share(w.right - 25, rows[Math.floor((w.top + w.bottom) / 2 / STEP)], BESIDE) > 0.9, 'under the words');
-  assert(rows.every((r) => share(0, r, BESIDE) === 1 && share(280, r, BESIDE) === 0), 'at the edge all of it, beside it nothing');
-  assert(rows.every((r, i) => !i || Math.abs(r - rows[i - 1]) < 6), 'a calm contour');
-  deepEq([parts(1), parts(0)], [[1, 1], [0, 0]]);
+  const words = [
+      { right: 165, top: 90, bottom: 110 },
+      { right: 120, top: 300, bottom: 320 },
+    ],
+    rows = reaches(150, words, BESIDE);
+  for (const w of words)
+    assert(share(w.right - 25, rows[Math.floor((w.top + w.bottom) / 2 / STEP)], BESIDE) > 0.9, 'under the words');
+  assert(
+    rows.every((r) => share(0, r, BESIDE) === 1 && share(280, r, BESIDE) === 0),
+    'at the edge all of it, beside it nothing',
+  );
+  assert(
+    rows.every((r, i) => !i || Math.abs(r - rows[i - 1]) < 6),
+    'a calm contour',
+  );
+  deepEq(
+    [parts(1), parts(0)],
+    [
+      [1, 1],
+      [0, 0],
+    ],
+  );
 });
 test('narrow, the blur ends before the column; open over it, it covers its words too', () => {
-  const words = [{ right: 165, top: 90, bottom: 110 }], thin = reaches(150, [], ICONS), wide = reaches(150, words, COLUMN);
-  assert(thin.every((r) => share(34, r, ICONS) > 0.99 && share(contentLeft('narrow'), r, ICONS) < 0.01), 'under the icons only');
-  assert(wide.every((r) => share(200, r, COLUMN) > 0.99 && share(400, r, COLUMN) < 0.01), 'under the words as strong between them as behind them');
+  const words = [{ right: 165, top: 90, bottom: 110 }],
+    thin = reaches(150, [], ICONS),
+    wide = reaches(150, words, COLUMN);
+  assert(
+    thin.every((r) => share(34, r, ICONS) > 0.99 && share(contentLeft('narrow'), r, ICONS) < 0.01),
+    'under the icons only',
+  );
+  assert(
+    wide.every((r) => share(200, r, COLUMN) > 0.99 && share(400, r, COLUMN) < 0.01),
+    'under the words as strong between them as behind them',
+  );
 });
 test('the narrow sidebar opens under the mouse after a rest and at once with the keyboard, and goes back', () => {
   let timer: { fn: () => void; ms: number } | null = null;
-  const seen: boolean[] = [], over = sideOver((open) => seen.push(open), (fn, ms) => ((timer = { fn, ms }), 1), () => { timer = null; });
-  const wait = () => { const t = timer; timer = null; t?.fn(); return t?.ms ?? 0; };
+  const seen: boolean[] = [],
+    over = sideOver(
+      (open) => seen.push(open),
+      (fn, ms) => ((timer = { fn, ms }), 1),
+      () => {
+        timer = null;
+      },
+    );
+  const wait = () => {
+    const t = timer;
+    timer = null;
+    t?.fn();
+    return t?.ms ?? 0;
+  };
   over.hover(true);
   eq(timer, null, 'whole: nothing to open');
   over.hover(false);
@@ -226,17 +436,36 @@ test('the narrow sidebar opens under the mouse after a rest and at once with the
   deepEq([wait(), over.isOpen()], [REST, true]);
   over.allow(false);
   eq(over.isOpen(), false, 'the column closed: whole again');
-  assert(seen.every((v, i) => v === !(i % 2)), 'said only when it changes');
+  assert(
+    seen.every((v, i) => v === !(i % 2)),
+    'said only when it changes',
+  );
 });
 test('a page steps aside for a journey or the search, and on a phone for a card on the map', () => {
-  const body = (...classes: string[]) => ({ matches: (s: string) => classes.some((c) => s.split(',').some((one) => one.split(':')[0] === '.' + c && !classes.some((not) => one.includes(`:not(.${not})`)))) }) as unknown as Element;
+  const body = (...classes: string[]) =>
+    ({
+      matches: (s: string) =>
+        classes.some((c) =>
+          s
+            .split(',')
+            .some((one) => one.split(':')[0] === '.' + c && !classes.some((not) => one.includes(`:not(.${not})`))),
+        ),
+    }) as unknown as Element;
   eq(isBusy(body(), null, 'phone'), false);
   eq(isBusy(body('journey-mode'), 'plan', 'desktop'), true);
   eq(isBusy(body('journey-mode', 'plan-open', 'trip-away'), 'trip-away', 'desktop'), false, 'followed out of sight');
   eq(isBusy(body('searching'), 'search', 'phone'), true);
   eq(isBusy(body(), 'pins', 'phone'), true);
   eq(isBusy(body(), 'pins', 'desktop'), false);
-  deepEq([shownPage('now', 'popup', 'phone'), shownPage('now', 'popup', 'desktop'), shownPage('now', 'page', 'phone'), shownPage('explore', null, 'phone')], ['map', 'now', 'now', 'explore']);
+  deepEq(
+    [
+      shownPage('now', 'popup', 'phone'),
+      shownPage('now', 'popup', 'desktop'),
+      shownPage('now', 'page', 'phone'),
+      shownPage('explore', null, 'phone'),
+    ],
+    ['map', 'now', 'now', 'explore'],
+  );
   eq(isBusy(body(), 'page', 'phone'), false);
 });
 

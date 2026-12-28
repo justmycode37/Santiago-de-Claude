@@ -4,7 +4,9 @@ import WidgetKit
 
 extension View {
     /// Opens what comes from outside, and tells the outside what it needs of the app (docs/outside.md).
-    func outsideRoot() -> some View { modifier(OutsideRoot()) }
+    func outsideRoot() -> some View {
+        modifier(OutsideRoot())
+    }
 }
 
 private struct OutsideRoot: ViewModifier {
@@ -14,7 +16,9 @@ private struct OutsideRoot: ViewModifier {
         content
             // (a GPX file is Outdoors' own: OutdoorStores)
             .onOpenURL { if let link = AppLink($0) { router.open(link) } }
-            .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { if let link = $0.webpageURL.flatMap(AppLink.init) { router.open(link) } }
+            .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) {
+                if let link = $0.webpageURL.flatMap(AppLink.init) { router.open(link) }
+            }
             // (views of their own, so that the map and the sheet are not drawn again for what they read)
             .background { OutsideGate(router: router).accessibilityHidden(true) }
             .background { OutsideTeller().accessibilityHidden(true) }
@@ -36,14 +40,22 @@ private struct OutsideGate: View {
 
     var body: some View {
         Color.clear
-            .onChange(of: Step(number: router.waiting?.number, isReady: router.isReady(app, search)), initial: true) { _, step in
+            .onChange(of: Step(number: router.waiting?.number, isReady: router.isReady(app, search)),
+                      initial: true)
+            { _, step in
                 if step.isReady { router.go(app, search, addons, outdoors) }
             }
             // (read only while a link waits for its add-on)
-            .onChange(of: router.forAddon == nil ? nil : Pages(on: addons.on, path: app.path)) { _, _ in router.addonsChanged(app, addons) }
+            .onChange(of: router.forAddon == nil ? nil : Pages(on: addons.on, path: app.path)) { _, _ in
+                router.addonsChanged(
+                    app,
+                    addons
+                )
+            }
             .onChange(of: scene, initial: true) { _, phase in
                 // (a link that is on its way is newer than a place that waits)
-                guard phase == .active, router.waiting == nil, let s = OutsideStore.shared.takeWaiting(now: .now) else { return }
+                guard phase == .active, router.waiting == nil,
+                      let s = OutsideStore.shared.takeWaiting(now: .now) else { return }
                 router.open(.share(.init(title: s.title, text: s.text, url: s.url)))
             }
     }
@@ -63,9 +75,21 @@ private struct OutsideTeller: View {
 
     private var news: News? {
         guard isAttached else { return nil }
-        let state = OutsideState(words: .own, share: .own, engine: app.kante.baseURL?.absoluteString ?? "", places: search.saved.list.map { OutsidePlace($0) },
-                                 isRightToLeft: AppText.language.isRightToLeft)
-        return News(state: state, icons: IconShortcut.list(places: state.places, recent: RecentShortcut.list(history: search.history, saved: search.saved), words: state.words))
+        let state = OutsideState(
+            words: .own,
+            share: .own,
+            engine: app.kante.baseURL?.absoluteString ?? "",
+            places: search.saved.list.map { OutsidePlace($0) },
+            isRightToLeft: AppText.language.isRightToLeft
+        )
+        return News(
+            state: state,
+            icons: IconShortcut.list(
+                places: state.places,
+                recent: RecentShortcut.list(history: search.history, saved: search.saved),
+                words: state.words
+            )
+        )
     }
 
     var body: some View {
@@ -83,9 +107,13 @@ private struct OutsideTeller: View {
                 tell(news.state)
                 await index(news.state.places)
             }
-            .onChange(of: Journeys(saved: app.journeys.saved.list(now: AppClock.now), language: AppText.language.code), initial: true) { _, j in OutsideJourneys.shared.tell(saved: j.saved) }
+            .onChange(
+                of: Journeys(saved: app.journeys.saved.list(now: AppClock.now), language: AppText.language.code),
+                initial: true
+            ) { _, j in OutsideJourneys.shared.tell(saved: j.saved) }
             .onChange(of: app.path.last) { _, route in
-                guard case .departures(let place) = route, let stop = OutsideStop(place), OutsideStore.shared.lastStop != stop else { return }
+                guard case .departures(let place) = route, let stop = OutsideStop(place),
+                      OutsideStore.shared.lastStop != stop else { return }
                 let isRemembered = search.history.isOn()
                 Task {
                     if !isRemembered { guard await OutsideMemory.isNeeded() else { return } }
@@ -102,7 +130,9 @@ private struct OutsideTeller: View {
         let old = OutsideStore.shared.told
         guard OutsideStore.shared.tell(state) else { return }
         // (Home is somewhere else now: when to leave for where it was says nothing)
-        let isSame = { (id: String) in old?.places.first { $0.id == id }?.detail == state.places.first { $0.id == id }?.detail }
+        let isSame = { (id: String) in
+            old?.places.first { $0.id == id }?.detail == state.places.first { $0.id == id }?.detail
+        }
         if old != nil { OutsideStore.shared.tell(ways: OutsideStore.shared.ways.filter { isSame($0.key) }) }
         if old?.words != state.words || old?.engine != state.engine || old?.isRightToLeft != state.isRightToLeft {
             WidgetCenter.shared.reloadAllTimelines()
@@ -129,7 +159,10 @@ private struct OutsideTeller: View {
 /// The stop opened last and the boards the widgets have tell where you were, as the search history does.
 enum OutsideMemory {
     /// A departures widget is placed: without a stop of its own it shows the one opened last. (Which has one iOS does not tell the app.)
-    static func isNeeded() async -> Bool { (try? await WidgetCenter.shared.currentConfigurations())?.contains { $0.kind == OutsideKind.departures } ?? false }
+    static func isNeeded() async -> Bool {
+        (try? await WidgetCenter.shared.currentConfigurations())?
+            .contains { $0.kind == OutsideKind.departures } ?? false
+    }
 
     static func clear() {
         OutsideStore.shared.forgetStops()
@@ -140,7 +173,13 @@ enum OutsideMemory {
 extension OutsidePlace {
     init(_ s: SavedPlace) {
         let role: Role = s.role == .home ? .home : s.role == .work ? .work : .star
-        self.init(id: role == .star ? s.id : role.rawValue, role: role, title: role == .star ? s.label : AppText.string(s.role.name), detail: s.detail, symbol: s.searchIcon.symbol)
+        self.init(
+            id: role == .star ? s.id : role.rawValue,
+            role: role,
+            title: role == .star ? s.label : AppText.string(s.role.name),
+            detail: s.detail,
+            symbol: s.searchIcon.symbol
+        )
     }
 }
 

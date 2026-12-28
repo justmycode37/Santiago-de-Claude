@@ -49,12 +49,17 @@ final class FareStore {
         [from, to, SwissDate.iso(departure), signature].joined(separator: "|")
     }
 
-    func findConfirmed(id: String) -> FareTrip? { keeping() ? trips.first { $0.id == id } : nil }
+    func findConfirmed(id: String) -> FareTrip? {
+        keeping() ? trips.first { $0.id == id } : nil
+    }
 
     /// Keeps a trip with the prices paid (CHF, nil = not known).
     @discardableResult
-    func confirm(from: String, to: String, departure: Date, signature: String = "", fare: Double?, halfFare: Double?) -> Outcome {
-        guard keeping(), !from.trimmingCharacters(in: .whitespaces).isEmpty, !to.trimmingCharacters(in: .whitespaces).isEmpty else { return .unavailable }
+    func confirm(from: String, to: String, departure: Date, signature: String = "", fare: Double?,
+                 halfFare: Double?) -> Outcome
+    {
+        guard keeping(), !from.trimmingCharacters(in: .whitespaces).isEmpty,
+              !to.trimmingCharacters(in: .whitespaces).isEmpty else { return .unavailable }
         let id = Self.tripID(from: from, to: to, departure: departure, signature: signature)
         let fare = Self.valid(fare), halfFare = Self.valid(halfFare)
         if let i = trips.firstIndex(where: { $0.id == id }) {
@@ -64,7 +69,15 @@ final class FareStore {
             saveTrips()
             return .updated
         }
-        let trip = FareTrip(id: id, from: from, to: to, date: SwissDate.key(departure), departure: SwissDate.iso(departure), fare: fare, halfFare: halfFare)
+        let trip = FareTrip(
+            id: id,
+            from: from,
+            to: to,
+            date: SwissDate.key(departure),
+            departure: SwissDate.iso(departure),
+            fare: fare,
+            halfFare: halfFare
+        )
         trips.insert(trip, at: 0)
         saveTrips()
         return .saved
@@ -77,7 +90,8 @@ final class FareStore {
         let today = SwissDate.key(now)
         var best: (fare: TicketFare, date: String, departure: Date)?
         for trip in trips where trip.date <= today && (trip.departureDate ?? .distantPast) <= now {
-            guard FareRecommender.normalized(trip.from) == origin, FareRecommender.normalized(trip.to) == destination else { continue }
+            guard FareRecommender.normalized(trip.from) == origin,
+                  FareRecommender.normalized(trip.to) == destination else { continue }
             let (fare, half) = (Self.valid(trip.fare), Self.valid(trip.halfFare))
             guard fare != nil || half != nil else { continue }
             let departure = trip.departureDate ?? .distantPast
@@ -107,7 +121,8 @@ final class FareStore {
 
     /// "Undo". A trip that was kept again meanwhile stays as it is; nothing comes back once all were cleared, nor while none are kept.
     func restore(_ gone: (trip: FareTrip, at: Int)) {
-        guard keeping(), canComeBack.remove(gone.trip.id) != nil, !trips.contains(where: { $0.id == gone.trip.id }) else { return }
+        guard keeping(), canComeBack.remove(gone.trip.id) != nil,
+              !trips.contains(where: { $0.id == gone.trip.id }) else { return }
         trips.insert(gone.trip, at: min(gone.at, trips.count))
         saveTrips()
     }
@@ -128,7 +143,11 @@ final class FareStore {
     // MARK: Developer options
 
     /// Without the tools that make them, and take them out again, the dummy trips are none of yours.
-    nonisolated static func counts(_ trip: FareTrip, tools: Bool = TestingTools.areIn) -> Bool { tools || trip.dummy != true }
+    nonisolated static func counts(_ trip: FareTrip,
+                                   tools: Bool = TestingTools.areIn) -> Bool
+    {
+        tools || trip.dummy != true
+    }
 
     var hasDummy: Bool { trips.contains { $0.dummy == true } }
 
@@ -142,13 +161,21 @@ final class FareStore {
     nonisolated static func dummyTrips(now: Date) -> [FareTrip] {
         let cal = SwissDate.calendar
         var out: [FareTrip] = []
-        for back in 1...28 {
+        for back in 1 ... 28 {
             guard let day = cal.date(byAdding: .day, value: -back, to: now), !cal.isDateInWeekend(day) else { continue }
             for (hour, from, to) in [(17, "Zürich HB", "Bern"), (7, "Bern", "Zürich HB")] {
                 guard let at = cal.date(bySettingHour: hour, minute: 32, second: 0, of: day) else { continue }
                 let iso = SwissDate.iso(at)
-                out.append(FareTrip(id: "[\"\(from)\",\"\(to)\",\"\(iso)\"]", from: from, to: to, date: SwissDate.key(at), departure: iso,
-                                    fare: 56, halfFare: 28, dummy: true))
+                out.append(FareTrip(
+                    id: "[\"\(from)\",\"\(to)\",\"\(iso)\"]",
+                    from: from,
+                    to: to,
+                    date: SwissDate.key(at),
+                    departure: iso,
+                    fare: 56,
+                    halfFare: 28,
+                    dummy: true
+                ))
             }
         }
         return out
@@ -156,7 +183,9 @@ final class FareStore {
 
     // MARK: Saving
 
-    nonisolated static func valid(_ v: Double?) -> Double? { v.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil } }
+    nonisolated static func valid(_ v: Double?) -> Double? {
+        v.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil }
+    }
 
     /// What of it can be read; where that is not all, it is put aside as it was.
     private static func readProfile(_ defaults: UserDefaults) -> FareProfile {

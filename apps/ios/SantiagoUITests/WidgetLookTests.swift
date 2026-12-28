@@ -11,7 +11,8 @@ final class WidgetLookTests: XCTestCase {
 
     @MainActor func testNoneIsEmptyOnTheHomeScreen() throws {
         continueAfterFailure = true
-        let looks = (ProcessInfo.processInfo.environment["WIDGET_LOOKS"] ?? "light:en").split(separator: ",").map { $0.split(separator: ":").map(String.init) }
+        let looks = (ProcessInfo.processInfo.environment["WIDGET_LOOKS"] ?? "light:en").split(separator: ",")
+            .map { $0.split(separator: ":").map(String.init) }
         executionTimeAllowance = 300 + 90 * Double(looks.count)
         addTeardownBlock { @MainActor in XCUIDevice.shared.appearance = .light }
         fill("24", "en")
@@ -43,16 +44,20 @@ final class WidgetLookTests: XCTestCase {
         try need(change, "Customize")
         change.tap()
         wait(2)
-        let lock = board.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Lock Screen'")).firstMatch
+        let lock = board.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Lock Screen'"))
+            .firstMatch
         if lock.exists, lock.isHittable { lock.tap(); wait(2) }
-        let place = board.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] 'widgets' OR identifier CONTAINS[c] 'complication'")).firstMatch
+        let place = board.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS[c] 'widgets' OR identifier CONTAINS[c] 'complication'"))
+            .firstMatch
         try need(place, "place for widgets")
         keep("lock-editor")
         place.tap()
         wait(2)
         keep("lock-widgets")
-        let row = board.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Santiago'")).firstMatch
-        for _ in 0..<6 where !(row.exists && row.isHittable) { board.swipeUp(); wait(0.8) }
+        let row = board.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Santiago'"))
+            .firstMatch
+        for _ in 0 ..< 6 where !(row.exists && row.isHittable) { board.swipeUp(); wait(0.8) }
         try need(row, "Santiago among the Lock Screen's widgets")
         row.tap()
         wait(2)
@@ -66,18 +71,24 @@ final class WidgetLookTests: XCTestCase {
     @MainActor private func pullDown() {
         XCUIDevice.shared.press(.home)
         wait(1)
-        board.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.002)).press(forDuration: 0.05, thenDragTo: board.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.9)))
+        board.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.002)).press(
+            forDuration: 0.05,
+            thenDragTo: board.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.9))
+        )
         wait(2)
     }
 
     /// Both pages, and on each of them no widget without words.
     /// - Parameter isQuiet: they only say what to do, in grey
     @MainActor private func photograph(_ name: String, isDark: Bool, isQuiet: Bool = false) {
-        for page in 0..<4 {
+        for page in 0 ..< 4 {
             let widgets = self.widgets
             if !widgets.isEmpty {
                 let picture = keep("\(name)-\(page)")
-                for (i, frame) in widgets.enumerated() { XCTAssertTrue(hasWords(picture, frame, isDark: isDark, isQuiet: isQuiet), "\(name), page \(page), widget \(i) at \(frame) is empty") }
+                for (i, frame) in widgets.enumerated() { XCTAssertTrue(
+                    hasWords(picture, frame, isDark: isDark, isQuiet: isQuiet),
+                    "\(name), page \(page), widget \(i) at \(frame) is empty"
+                ) }
             }
             board.swipeLeft()
             wait(1.2)
@@ -121,7 +132,7 @@ final class WidgetLookTests: XCTestCase {
         row.tap()
         wait(2)
         let title = board.staticTexts[kind].firstMatch
-        for _ in 0..<12 where !(title.exists && title.isHittable) { board.swipeLeft(); wait(0.8) }
+        for _ in 0 ..< 12 where !(title.exists && title.isHittable) { board.swipeLeft(); wait(0.8) }
         try need(title, kind)
         if size > 0 { board.swipeLeft(); wait(0.8) }
         keep("gallery-\(kind)-\(size)")
@@ -145,9 +156,12 @@ final class WidgetLookTests: XCTestCase {
 
     /// Where on the page widgets are: they are icons there, only larger.
     @MainActor private var widgets: [CGRect] {
-        board.icons.matching(NSPredicate(format: "label CONTAINS 'Santiago'")).allElementsBoundByIndex.map(\.frame).filter { $0.width > 120 && $0.minX >= 0 && $0.maxX <= board.frame.width }
+        board.icons.matching(NSPredicate(format: "label CONTAINS 'Santiago'")).allElementsBoundByIndex.map(\.frame)
+            .filter { $0.width > 120 && $0.minX >= 0 && $0.maxX <= board.frame.width }
     }
-    private func wait(_ s: Double) { RunLoop.current.run(until: Date(timeIntervalSinceNow: s)) }
+    private func wait(_ s: Double) {
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: s))
+    }
 
     @MainActor @discardableResult private func keep(_ name: String) -> UIImage {
         let picture = XCUIScreen.main.screenshot(), a = XCTAttachment(screenshot: picture)
@@ -160,11 +174,25 @@ final class WidgetLookTests: XCTestCase {
     @MainActor private func hasWords(_ image: UIImage, _ place: CGRect, isDark: Bool, isQuiet: Bool) -> Bool {
         let w = Int(place.width), h = Int(place.height)
         var grey = [UInt8](repeating: 0, count: w * h)
-        guard let whole = image.cgImage, let c = CGContext(data: &grey, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return false }
+        guard let whole = image.cgImage, let c = CGContext(
+            data: &grey,
+            width: w,
+            height: h,
+            bitsPerComponent: 8,
+            bytesPerRow: w,
+            space: CGColorSpaceCreateDeviceGray(),
+            bitmapInfo: CGImageAlphaInfo.none.rawValue
+        ) else { return false }
         let k = CGFloat(whole.width) / image.size.width
-        guard let part = whole.cropping(to: CGRect(x: place.minX * k, y: place.minY * k, width: place.width * k, height: place.height * k)) else { return false }
+        guard let part = whole.cropping(to: CGRect(
+            x: place.minX * k,
+            y: place.minY * k,
+            width: place.width * k,
+            height: place.height * k
+        )) else { return false }
         c.draw(part, in: CGRect(x: 0, y: 0, width: w, height: h))
-        let ink = Double(grey.filter { isDark ? $0 > (isQuiet ? 130 : 200) : $0 < (isQuiet ? 130 : 70) }.count) / Double(grey.count), ground = Double(grey.filter { isDark ? $0 < 60 : $0 > 220 }.count) / Double(grey.count)
+        let ink = Double(grey.filter { isDark ? $0 > (isQuiet ? 130 : 200) : $0 < (isQuiet ? 130 : 70) }.count) /
+            Double(grey.count), ground = Double(grey.filter { isDark ? $0 < 60 : $0 > 220 }.count) / Double(grey.count)
         return ink > (isQuiet ? 0.004 : 0.008) && ground > 0.4
     }
 }

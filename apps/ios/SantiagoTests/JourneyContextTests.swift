@@ -5,8 +5,15 @@ import XCTest
 
 /// The AR context built from a planned journey, and the Kante board mapping.
 final class JourneyContextTests: XCTestCase {
-    private func call(_ name: String, _ station: String, _ lat: Double, _ lon: Double, label: String = "", dep: UInt32? = nil,
-                      arr: UInt32? = nil) -> Kante_V1_StopCall {
+    private func call(
+        _ name: String,
+        _ station: String,
+        _ lat: Double,
+        _ lon: Double,
+        label: String = "",
+        dep: UInt32? = nil,
+        arr: UInt32? = nil
+    ) -> Kante_V1_StopCall {
         var c = Kante_V1_StopCall()
         c.quay.stationName = name
         c.quay.stationID = station
@@ -39,8 +46,12 @@ final class JourneyContextTests: XCTestCase {
         last.to.name = "Gurten Park"
         last.to.pos = Kante_V1_Coord(CLLocationCoordinate2D(latitude: 46.93, longitude: 7.45))
         var j = Kante_V1_Journey()
-        j.legs = [Kante_V1_Leg.with { $0.walk = walk }, Kante_V1_Leg.with { $0.ride = ride1 }, Kante_V1_Leg.with { $0.ride = ride2 },
-                  Kante_V1_Leg.with { $0.walk = last }]
+        j.legs = [
+            Kante_V1_Leg.with { $0.walk = walk },
+            Kante_V1_Leg.with { $0.ride = ride1 },
+            Kante_V1_Leg.with { $0.ride = ride2 },
+            Kante_V1_Leg.with { $0.walk = last }
+        ]
         return j
     }
 

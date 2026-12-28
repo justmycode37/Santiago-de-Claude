@@ -170,20 +170,6 @@
       ]
     }
   },
-  "differs": [
-    {
-      "app": "android",
-      "at": "opened.steps.2.board.time",
-      "shows": "08:12",
-      "known": "android-timetable-times"
-    },
-    {
-      "app": "android",
-      "at": "opened.steps.2.leave.time",
-      "shows": "08:43",
-      "known": "android-timetable-times"
-    }
-  ],
   "own": {
     "android": {
       "trips.0.gap": "3 min",

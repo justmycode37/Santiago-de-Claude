@@ -49,100 +49,101 @@ class FormationLogicTest {
 
     @Test
     fun parseFormationHandlesFullSplitAndUnitEvnAndPartBounds() {
-        val formation = Formation.newBuilder()
-            .addStops(
-                FormationStop.newBuilder()
-                    .setUic("8507000")
-                    .addGoals(
-                        FormationGoal.newBuilder()
-                            .setFromPosition(1)
-                            .setToPosition(3)
-                            .setDestination("Brig")
-                            .build(),
-                    )
-                    .addGoals(
-                        FormationGoal.newBuilder()
-                            .setFromPosition(4)
-                            .setToPosition(5)
-                            .setDestination("Interlaken Ost")
-                            .build(),
-                    )
-                    .build(),
-            )
-            .addStops(FormationStop.newBuilder().setUic("8507100").build())
-            .addStops(FormationStop.newBuilder().setUic("8501609").build())
-            // Loco at pos 1
-            .addVehicles(
-                FormationVehicle.newBuilder()
-                    .setPosition(1)
-                    .setTypeCode("Re 460")
-                    .setEvn("91854460001")
-                    .setFromUic("8507000")
-                    .setToUic("8501609")
-                    .addStops(FormationVehicleAt.newBuilder().setUic("8507000").setSectors("A"))
-                    .addStops(FormationVehicleAt.newBuilder().setUic("8501609").setSectors("A"))
-                    .build(),
-            )
-            // Multi-part GTW unit sharing EVN at pos 2 and 3
-            .addVehicles(
-                FormationVehicle.newBuilder()
-                    .setPosition(2)
-                    .setNumber(11)
-                    .setTypeCode("A")
-                    .setEvn("94857526001")
-                    .setSeatsFirst(42)
-                    .setBusiness(true)
-                    .setFromUic("8507000")
-                    .setToUic("8501609")
-                    .addStops(FormationVehicleAt.newBuilder().setUic("8507000").setSectors("B"))
-                    .addStops(FormationVehicleAt.newBuilder().setUic("8501609").setSectors("B"))
-                    .build(),
-            )
-            .addVehicles(
-                FormationVehicle.newBuilder()
-                    .setPosition(3)
-                    .setNumber(12)
-                    .setTypeCode("B")
-                    .setEvn("94857526001")
-                    .setSeatsSecond(68)
-                    .setWheelchairSpaces(2)
-                    .setBikeHooks(4)
-                    .setFromUic("8507000")
-                    .setToUic("8501609")
-                    .addStops(FormationVehicleAt.newBuilder().setUic("8507000").setSectors("BC"))
-                    .addStops(FormationVehicleAt.newBuilder().setUic("8501609").setSectors("BC"))
-                    .build(),
-            )
-            // Portion 2 coach going only to 8507100, declassed 1st class
-            .addVehicles(
-                FormationVehicle.newBuilder()
-                    .setPosition(4)
-                    .setNumber(21)
-                    .setTypeCode("A")
-                    .setEvn("50851095021")
-                    .setSeatsFirst(48)
-                    .setStatus("Deklassiert")
-                    .setFromUic("8507000")
-                    .setToUic("8507100")
-                    .addStops(FormationVehicleAt.newBuilder().setUic("8507000").setSectors("D"))
-                    .addStops(FormationVehicleAt.newBuilder().setUic("8507100").setSectors("D"))
-                    .build(),
-            )
-            // Closed coach at pos 5
-            .addVehicles(
-                FormationVehicle.newBuilder()
-                    .setPosition(5)
-                    .setNumber(22)
-                    .setTypeCode("B")
-                    .setEvn("50852095022")
-                    .setSeatsSecond(72)
-                    .setStatus("Geschlossen wegen Defekt")
-                    .setFromUic("8507000")
-                    .setToUic("8507100")
-                    .addStops(FormationVehicleAt.newBuilder().setUic("8507000").setSectors("E"))
-                    .build(),
-            )
-            .build()
+        val formation =
+            Formation.newBuilder()
+                .addStops(
+                    FormationStop.newBuilder()
+                        .setUic("8507000")
+                        .addGoals(
+                            FormationGoal.newBuilder()
+                                .setFromPosition(1)
+                                .setToPosition(3)
+                                .setDestination("Brig")
+                                .build(),
+                        )
+                        .addGoals(
+                            FormationGoal.newBuilder()
+                                .setFromPosition(4)
+                                .setToPosition(5)
+                                .setDestination("Interlaken Ost")
+                                .build(),
+                        )
+                        .build(),
+                )
+                .addStops(FormationStop.newBuilder().setUic("8507100").build())
+                .addStops(FormationStop.newBuilder().setUic("8501609").build())
+                // Loco at pos 1
+                .addVehicles(
+                    FormationVehicle.newBuilder()
+                        .setPosition(1)
+                        .setTypeCode("Re 460")
+                        .setEvn("91854460001")
+                        .setFromUic("8507000")
+                        .setToUic("8501609")
+                        .addStops(FormationVehicleAt.newBuilder().setUic("8507000").setSectors("A"))
+                        .addStops(FormationVehicleAt.newBuilder().setUic("8501609").setSectors("A"))
+                        .build(),
+                )
+                // Multi-part GTW unit sharing EVN at pos 2 and 3
+                .addVehicles(
+                    FormationVehicle.newBuilder()
+                        .setPosition(2)
+                        .setNumber(11)
+                        .setTypeCode("A")
+                        .setEvn("94857526001")
+                        .setSeatsFirst(42)
+                        .setBusiness(true)
+                        .setFromUic("8507000")
+                        .setToUic("8501609")
+                        .addStops(FormationVehicleAt.newBuilder().setUic("8507000").setSectors("B"))
+                        .addStops(FormationVehicleAt.newBuilder().setUic("8501609").setSectors("B"))
+                        .build(),
+                )
+                .addVehicles(
+                    FormationVehicle.newBuilder()
+                        .setPosition(3)
+                        .setNumber(12)
+                        .setTypeCode("B")
+                        .setEvn("94857526001")
+                        .setSeatsSecond(68)
+                        .setWheelchairSpaces(2)
+                        .setBikeHooks(4)
+                        .setFromUic("8507000")
+                        .setToUic("8501609")
+                        .addStops(FormationVehicleAt.newBuilder().setUic("8507000").setSectors("BC"))
+                        .addStops(FormationVehicleAt.newBuilder().setUic("8501609").setSectors("BC"))
+                        .build(),
+                )
+                // Portion 2 coach going only to 8507100, declassed 1st class
+                .addVehicles(
+                    FormationVehicle.newBuilder()
+                        .setPosition(4)
+                        .setNumber(21)
+                        .setTypeCode("A")
+                        .setEvn("50851095021")
+                        .setSeatsFirst(48)
+                        .setStatus("Deklassiert")
+                        .setFromUic("8507000")
+                        .setToUic("8507100")
+                        .addStops(FormationVehicleAt.newBuilder().setUic("8507000").setSectors("D"))
+                        .addStops(FormationVehicleAt.newBuilder().setUic("8507100").setSectors("D"))
+                        .build(),
+                )
+                // Closed coach at pos 5
+                .addVehicles(
+                    FormationVehicle.newBuilder()
+                        .setPosition(5)
+                        .setNumber(22)
+                        .setTypeCode("B")
+                        .setEvn("50852095022")
+                        .setSeatsSecond(72)
+                        .setStatus("Geschlossen wegen Defekt")
+                        .setFromUic("8507000")
+                        .setToUic("8507100")
+                        .addStops(FormationVehicleAt.newBuilder().setUic("8507000").setSectors("E"))
+                        .build(),
+                )
+                .build()
 
         val coaches = parseFormation(formation, uic = "8507000", toUic = "8501609")
         assertNotNull(coaches)
@@ -178,37 +179,38 @@ class FormationLogicTest {
 
     @Test
     fun parseFormationSupportsStopBasedShortKinds() {
-        val formation = Formation.newBuilder()
-            .addStops(FormationStop.newBuilder().setUic("8503000"))
-            .addVehicles(
-                FormationVehicle.newBuilder()
-                    .setPosition(1)
-                    .setShortKind("LK")
-                    .addStops(FormationVehicleAt.newBuilder().setUic("8503000").setSectors("A")),
-            )
-            .addVehicles(
-                FormationVehicle.newBuilder()
-                    .setPosition(2)
-                    .setNumber(10)
-                    .setShortKind("12")
-                    .addStops(FormationVehicleAt.newBuilder().setUic("8503000").setSectors("B")),
-            )
-            .addVehicles(
-                FormationVehicle.newBuilder()
-                    .setPosition(3)
-                    .setNumber(11)
-                    .setShortKind("WR")
-                    .addStops(FormationVehicleAt.newBuilder().setUic("8503000").setSectors("C")),
-            )
-            .addVehicles(
-                FormationVehicle.newBuilder()
-                    .setPosition(4)
-                    .setNumber(12)
-                    .setShortKind("FA")
-                    .setFamily(true)
-                    .addStops(FormationVehicleAt.newBuilder().setUic("8503000").setSectors("D")),
-            )
-            .build()
+        val formation =
+            Formation.newBuilder()
+                .addStops(FormationStop.newBuilder().setUic("8503000"))
+                .addVehicles(
+                    FormationVehicle.newBuilder()
+                        .setPosition(1)
+                        .setShortKind("LK")
+                        .addStops(FormationVehicleAt.newBuilder().setUic("8503000").setSectors("A")),
+                )
+                .addVehicles(
+                    FormationVehicle.newBuilder()
+                        .setPosition(2)
+                        .setNumber(10)
+                        .setShortKind("12")
+                        .addStops(FormationVehicleAt.newBuilder().setUic("8503000").setSectors("B")),
+                )
+                .addVehicles(
+                    FormationVehicle.newBuilder()
+                        .setPosition(3)
+                        .setNumber(11)
+                        .setShortKind("WR")
+                        .addStops(FormationVehicleAt.newBuilder().setUic("8503000").setSectors("C")),
+                )
+                .addVehicles(
+                    FormationVehicle.newBuilder()
+                        .setPosition(4)
+                        .setNumber(12)
+                        .setShortKind("FA")
+                        .setFamily(true)
+                        .addStops(FormationVehicleAt.newBuilder().setUic("8503000").setSectors("D")),
+                )
+                .build()
 
         val coaches = parseFormation(formation, "8503000")
         assertNotNull(coaches)
@@ -223,43 +225,46 @@ class FormationLogicTest {
     @Test
     fun loadFormationWithRetriesBacksOffAndCachesSuccess() = runBlocking {
         var calls = 0
-        val sampleFormation = Formation.newBuilder()
-            .addVehicles(
-                FormationVehicle.newBuilder()
-                    .setPosition(1)
-                    .setSeatsSecond(60)
-                    .addStops(FormationVehicleAt.newBuilder().setUic("8507000").setSectors("A")),
-            )
-            .build()
+        val sampleFormation =
+            Formation.newBuilder()
+                .addVehicles(
+                    FormationVehicle.newBuilder()
+                        .setPosition(1)
+                        .setSeatsSecond(60)
+                        .addStops(FormationVehicleAt.newBuilder().setUic("8507000").setSectors("A")),
+                )
+                .build()
 
-        val fakeSource = object : BoardDataSource {
-            override suspend fun departures(request: DeparturesRequest): DeparturesResponse =
-                DeparturesResponse.getDefaultInstance()
+        val fakeSource =
+            object : BoardDataSource {
+                override suspend fun departures(request: DeparturesRequest): DeparturesResponse =
+                    DeparturesResponse.getDefaultInstance()
 
-            override suspend fun getTrip(request: TripRequest): Trip = Trip.getDefaultInstance()
+                override suspend fun getTrip(request: TripRequest): Trip = Trip.getDefaultInstance()
 
-            override suspend fun getFormation(request: FormationRequest): Formation {
-                calls++
-                if (calls < 3) throw RuntimeException("UNAVAILABLE: temporary error")
-                return sampleFormation
+                override suspend fun getFormation(request: FormationRequest): Formation {
+                    calls++
+                    if (calls < 3) throw RuntimeException("UNAVAILABLE: temporary error")
+                    return sampleFormation
+                }
             }
-        }
 
         val cache = FormationCache(ttlMs = 180_000L)
         val recordedDelays = mutableListOf<Long>()
         val states = mutableListOf<FormationLoadState>()
         var now = 1_000_000L
 
-        val first = loadFormationWithRetries(
-            dataSource = fakeSource,
-            operator = "Schweizerische Bundesbahnen SBB",
-            serviceDate = "2026-12-16",
-            trainNumber = "1083",
-            cache = cache,
-            clockMs = { now },
-            delayFn = { ms -> recordedDelays.add(ms) },
-            onState = { states.add(it) },
-        )
+        val first =
+            loadFormationWithRetries(
+                dataSource = fakeSource,
+                operator = "Schweizerische Bundesbahnen SBB",
+                serviceDate = "2026-12-16",
+                trainNumber = "1083",
+                cache = cache,
+                clockMs = { now },
+                delayFn = { ms -> recordedDelays.add(ms) },
+                onState = { states.add(it) },
+            )
 
         assertTrue(first is FormationLoadState.Loaded)
         assertEquals(3, calls)
@@ -267,16 +272,17 @@ class FormationLogicTest {
 
         // Second call within TTL hits cache without calling dataSource
         now += 30_000L
-        val second = loadFormationWithRetries(
-            dataSource = fakeSource,
-            operator = "Schweizerische Bundesbahnen SBB",
-            serviceDate = "2026-12-16",
-            trainNumber = "1083",
-            cache = cache,
-            clockMs = { now },
-            delayFn = { recordedDelays.add(it) },
-            onState = {},
-        )
+        val second =
+            loadFormationWithRetries(
+                dataSource = fakeSource,
+                operator = "Schweizerische Bundesbahnen SBB",
+                serviceDate = "2026-12-16",
+                trainNumber = "1083",
+                cache = cache,
+                clockMs = { now },
+                delayFn = { recordedDelays.add(it) },
+                onState = {},
+            )
         assertTrue(second is FormationLoadState.Loaded)
         assertEquals(3, calls)
         assertFalse(states.isEmpty())

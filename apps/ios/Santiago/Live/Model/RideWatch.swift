@@ -9,11 +9,17 @@ import Foundation
 nonisolated struct RideWatch: Sendable {
     /// The vehicles to ask for.
     struct Look: Sendable, Equatable { var center: CLLocationCoordinate2D; var heading: Double?; var half: Double
-        static func == (a: Look, b: Look) -> Bool { a.center.isSame(as: b.center) && a.heading == b.heading && a.half == b.half } }
+        static func == (a: Look,
+                        b: Look) -> Bool
+        {
+            a.center.isSame(as: b.center) && a.heading == b.heading && a.half == b.half
+        }
+    }
     struct NearTrip: Sendable { var trip: Kante_V1_Trip; var at: Double }
     /// A trip the way on from is to be planned.
     struct Proposal: Sendable { var trip: Kante_V1_Trip; var at: Double; var match: RideMatch
-        var key: String { trip.tripKey } }
+        var key: String { trip.tripKey }
+    }
     /// `ride`: they are on the proposal's trip in place of the vehicle planned for ride `n`. `plansOn`: the way on from it is to be planned as well.
     enum Want: Sendable { case look(Look), plan(Proposal), ride(n: Int, Proposal, plansOn: Bool) }
     struct Offer: Sendable {
@@ -43,13 +49,16 @@ nonisolated struct RideWatch: Sendable {
     private var isLooking = false, nextLook = 0.0, idle = 0.0, hit = false, crowded = false, hasLooked = false
 
     /// Only fixes after those that were there at the start count.
-    init(after fixes: [LiveFix] = []) { fixesFrom = (fixes.last?.time ?? 0) + (fixes.isEmpty ? 0 : 1) }
+    init(after fixes: [LiveFix] = []) {
+        fixesFrom = (fixes.last?.time ?? 0) + (fixes.isEmpty ? 0 : 1)
+    }
 
     // MARK: A fix
 
     /// Whether the journey is one to look at now.
     static func isFollowing(_ f: TripFollower, now: Double) -> Bool {
-        f.isLive(now: now) && f.hasPosition(now: now) && f.track?.arrived != true && !(f.startsElsewhere && f.track == nil)
+        f.isLive(now: now) && f.hasPosition(now: now) && f.track?
+            .arrived != true && !(f.startsElsewhere && f.track == nil)
     }
 
     /// Looks at the last fixes. What the engine is to be asked for, if anything.
@@ -75,7 +84,11 @@ nonisolated struct RideWatch: Sendable {
         if offer == nil, !isHidden, !isLooking, now >= nextLook, let z = win.last {
             idle = hasLooked ? (hit ? 0 : idle + 1) : idle
             (hit, isLooking) = (false, true)
-            look = .look(Look(center: z.coordinate, heading: RideDetect.headingOf(win), half: NearVehicles.half(speed: motion.speed)))
+            look = .look(Look(
+                center: z.coordinate,
+                heading: RideDetect.headingOf(win),
+                half: NearVehicles.half(speed: motion.speed)
+            ))
         }
         let own = Set(f.trip.rides.flatMap { $0.legs.map(Self.key) }), first = Set(planned.map(\.key))
         let others = hasLooked ? near.filter { !own.contains($0.key) || first.contains($0.key) } : []
@@ -101,7 +114,8 @@ nonisolated struct RideWatch: Sendable {
         }
         guard offer == nil, isWanted else { return look }
         // (their own ride, before they are to get off it: the plan holds)
-        if let mine = f.trip.rides.first(where: { Self.key($0.legs[0]) == c.key }), match.lastSeq < Int(mine.legs[0].to.seq) { return look }
+        if let mine = f.trip.rides.first(where: { Self.key($0.legs[0]) == c.key }),
+           match.lastSeq < Int(mine.legs[0].to.seq) { return look }
         // (they stayed on it past their stop)
         if taken?.key == c.key { taken = nil }
         isPlanning = true
@@ -110,7 +124,9 @@ nonisolated struct RideWatch: Sendable {
     }
 
     /// An offer the fixes no longer speak for goes.
-    mutating func expire(now: Double) { if let o = offer, now - o.heldAt > Self.offerS { offer = nil } }
+    mutating func expire(now: Double) {
+        if let o = offer, now - o.heldAt > Self.offerS { offer = nil }
+    }
 
     // MARK: Answers
 
@@ -130,13 +146,32 @@ nonisolated struct RideWatch: Sendable {
         guard Self.isFollowing(f, now: now) else { return }
         if let taken, taken.key == p.key {
             // (the ride has its times: only a way that gets there earlier is news)
-            guard let journey, Double(journey.arr) <= f.trip.end - 60, Self.isSensible(journey, p.match, trip: p.key, on: f, now: now), !dismissed.contains(p.key) else { return }
-            offer = Offer(proposal: p, journey: journey, words: RideOfferText(journey, title: taken.title, on: f), heldAt: now)
+            guard let journey, Double(journey.arr) <= f.trip.end - 60, Self.isSensible(
+                journey,
+                p.match,
+                trip: p.key,
+                on: f,
+                now: now
+            ), !dismissed.contains(p.key) else { return }
+            offer = Offer(
+                proposal: p,
+                journey: journey,
+                words: RideOfferText(journey, title: taken.title, on: f),
+                heldAt: now
+            )
             return
         }
-        guard let journey, Self.isSensible(journey, p.match, trip: p.key, on: f, now: now) else { failed[p.key] = now + Self.failedS; return }
-        guard seen?.key == p.key, !dismissed.contains(p.key), let named, named.key == p.key, now - named.at <= Self.namedS else { return }
-        offer = Offer(proposal: p, journey: journey, words: RideOfferText(journey, trip: p.trip, on: f, now: now), heldAt: now)
+        guard let journey,
+              Self.isSensible(journey, p.match, trip: p.key, on: f, now: now)
+        else { failed[p.key] = now + Self.failedS; return }
+        guard seen?.key == p.key, !dismissed.contains(p.key), let named, named.key == p.key,
+              now - named.at <= Self.namedS else { return }
+        offer = Offer(
+            proposal: p,
+            journey: journey,
+            words: RideOfferText(journey, trip: p.trip, on: f, now: now),
+            heldAt: now
+        )
     }
 
     /// "No, keep the route": not asked about this trip again.
@@ -157,12 +192,15 @@ nonisolated struct RideWatch: Sendable {
 
     // MARK: Whether it makes sense
 
-    private static func key(_ l: Kante_V1_RideLeg) -> String { "\(l.tripID)|\(l.serviceDate)" }
+    private static func key(_ l: Kante_V1_RideLeg) -> String {
+        "\(l.tripID)|\(l.serviceDate)"
+    }
 
     /// The ride that `trip` makes as well, where they are on it between its stops, and have not got off it yet.
     static func ride(on trip: Kante_V1_Trip, _ m: RideMatch, _ f: TripFollower) -> Int? {
         f.trip.rides.indices.first { n in
-            guard let next = m.nextSeq, let leg = f.trip.rides[n].on(trip)?.legs[0], let i = f.step(ofRide: n), f.trip.steps[i].got == nil else { return false }
+            guard let next = m.nextSeq, let leg = f.trip.rides[n].on(trip)?.legs[0], let i = f.step(ofRide: n),
+                  f.trip.steps[i].got == nil else { return false }
             return m.lastSeq >= Int(leg.from.seq) && next <= Int(leg.to.seq)
         }
     }
@@ -172,9 +210,21 @@ nonisolated struct RideWatch: Sendable {
         f.trip.steps.enumerated().compactMap { i, st in
             guard st.kind == .ride else { return nil }
             let r = f.trip.rides[st.ride!], line = f.layout.steps[i].line, kms = f.layout.steps[i].stops
-            let stops = zip(r.stops, kms).map { c, km in RideStop(seq: Int(c.seq), km: km, arr: c.live(arrival: true), dep: c.live(arrival: false)) }
+            let stops = zip(r.stops, kms).map { c, km in RideStop(
+                seq: Int(c.seq),
+                km: km,
+                arr: c.live(arrival: true),
+                dep: c.live(arrival: false)
+            ) }
             guard line.points.count > 1, stops.count > 1 else { return nil }
-            return RideCandidate(key: key(r.legs[0]), line: r.line.label, planned: true, live: r.live.contains { LiveText.isLive($0.trip?.liveInfo) }, path: line, stops: stops)
+            return RideCandidate(
+                key: key(r.legs[0]),
+                line: r.line.label,
+                planned: true,
+                live: r.live.contains { LiveText.isLive($0.trip?.liveInfo) },
+                path: line,
+                stops: stops
+            )
         }
     }
 
@@ -200,12 +250,15 @@ nonisolated struct RideOfferText: Sendable, Equatable {
     init(_ j: Journey, trip: Kante_V1_Trip, on f: TripFollower, now: Double) {
         let line = j.rides.first?.line ?? ShownLine(trip.line, to: trip.headsign), when = Self.when(j, f)
         func ahead(_ rides: [JourneyRide]) -> [String] {
-            rides.filter { ($0.to.live(arrival: true) ?? 0) > now - 60 }.map { "\(Self.key($0.legs[0].line))>\($0.to.quay.stationID)" }
+            rides.filter { ($0.to.live(arrival: true) ?? 0) > now - 60 }
+                .map { "\(Self.key($0.legs[0].line))>\($0.to.quay.stationID)" }
         }
         self.line = line
         accept = String(localized: "Update route")
         let mine = f.trip.rides.first { ($0.to.live(arrival: true) ?? 0) > now - 60 }
-        if f.trip.rides.contains(where: { $0.legs.contains { $0.tripID == trip.tripID && $0.serviceDate == trip.serviceDate } }) {
+        if f.trip.rides
+            .contains(where: { $0.legs.contains { $0.tripID == trip.tripID && $0.serviceDate == trip.serviceDate } })
+        {
             title = String(localized: "Still on the \(line.label)?")
             body = String(localized: "Update the route from here? \(when)")
         } else if let mine, ahead(j.rides) == ahead(f.trip.rides), Self.key(mine.legs[0].line) == Self.key(trip.line) {
@@ -213,26 +266,43 @@ nonisolated struct RideOfferText: Sendable, Equatable {
             body = String(localized: "Update the times? \(when)")
             accept = String(localized: "Update times")
         } else {
-            title = trip.headsign.isEmpty ? String(localized: "Looks like you’re on the \(line.label)") : String(localized: "Looks like you’re on the \(line.label) to \(trip.headsign)")
+            title = trip.headsign
+                .isEmpty ? String(localized: "Looks like you’re on the \(line.label)") :
+                String(localized: "Looks like you’re on the \(line.label) to \(trip.headsign)")
             body = String(localized: "Update the route? \(when)")
         }
     }
     /// The way on from a vehicle whose times the journey has already.
     init(_ j: Journey, title: String, on f: TripFollower) {
-        (line, self.title, accept) = (j.rides.first?.line ?? f.trip.rides[0].line, title, String(localized: "Update route"))
+        (line, self.title, accept) = (
+            j.rides.first?.line ?? f.trip.rides[0].line,
+            title,
+            String(localized: "Update route")
+        )
         body = String(localized: "Update the route? \(Self.when(j, f))")
     }
     private static func when(_ j: Journey, _ f: TripFollower) -> String {
         let arr = Double(j.arr), later = Int(((arr - f.trip.end) / 60).rounded()), at = Guidance.clock(arr)
-        return later >= 1 ? String(localized: "Arrive \(at) (\(later) min later)") : later <= -1 ? String(localized: "Arrive \(at) (\(-later) min earlier)") : String(localized: "Arrive \(at)")
+        return later >= 1 ? String(localized: "Arrive \(at) (\(later) min later)") : later <= -1 ?
+            String(localized: "Arrive \(at) (\(-later) min earlier)") : String(localized: "Arrive \(at)")
     }
     static func title(_ line: ShownLine, trip: Kante_V1_Trip, insteadOf ride: JourneyRide) -> String {
-        let dep = trip.calls.first { $0.quay.stationID == ride.from.quay.stationID }?.liveDep.map(Double.init), plan = ride.from.live(arrival: false)
-        guard let dep, let plan, abs(dep - plan) >= 30 else { return String(localized: "Looks like you’re on another \(line.label)") }
-        return dep > plan ? String(localized: "Looks like you’re on a later \(line.label)") : String(localized: "Looks like you’re on an earlier \(line.label)")
+        let dep = trip.calls.first { $0.quay.stationID == ride.from.quay.stationID }?.liveDep.map(Double.init),
+            plan = ride.from.live(arrival: false)
+        guard let dep, let plan,
+              abs(dep - plan) >= 30 else { return String(localized: "Looks like you’re on another \(line.label)") }
+        return dep > plan ? String(localized: "Looks like you’re on a later \(line.label)") :
+            String(localized: "Looks like you’re on an earlier \(line.label)")
     }
-    private static func key(_ l: Kante_V1_Line) -> String { "\(l.mode)|\(l.category)|\(l.name)" }
+    private static func key(_ l: Kante_V1_Line) -> String {
+        "\(l.mode)|\(l.category)|\(l.name)"
+    }
 
-    static let done = String(localized: "Route updated"), failed = String(localized: "Couldn’t update the route. Try again.")
-    static func tooLate(_ line: String) -> String { String(localized: "\(line) no longer gets you there in time: route not changed") }
+    static let done = String(localized: "Route updated"),
+               failed = String(localized: "Couldn’t update the route. Try again.")
+    static func tooLate(_ line: String)
+        -> String
+    {
+        String(localized: "\(line) no longer gets you there in time: route not changed")
+    }
 }

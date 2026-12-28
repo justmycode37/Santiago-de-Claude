@@ -18,23 +18,43 @@ import UniformTypeIdentifiers
     let queue: any MTLCommandQueue, picture: any MTLTexture
     private let depth: any MTLTexture
 
-    init?(size: CGSize = CGSize(width: 402, height: 874), scale: Int = 2, feed: TileFeed, _ parts: (WorldRenderer) -> Void) async {
-        guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue(), let r = WorldRenderer(device: device, feed: feed) else { return nil }
+    init?(
+        size: CGSize = CGSize(width: 402, height: 874),
+        scale: Int = 2,
+        feed: TileFeed,
+        _ parts: (WorldRenderer) -> Void
+    ) async {
+        guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue(), let r = WorldRenderer(
+            device: device,
+            feed: feed
+        ) else { return nil }
         func texture(_ format: MTLPixelFormat, _ mode: MTLStorageMode) -> (any MTLTexture)? {
-            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: Int(size.width) * scale, height: Int(size.height) * scale, mipmapped: false)
+            let d = MTLTextureDescriptor.texture2DDescriptor(
+                pixelFormat: format,
+                width: Int(size.width) * scale,
+                height: Int(size.height) * scale,
+                mipmapped: false
+            )
             (d.usage, d.storageMode) = (format == .bgra8Unorm ? [.renderTarget, .shaderRead] : .renderTarget, mode)
             return device.makeTexture(descriptor: d)
         }
-        guard let p = texture(.bgra8Unorm, .shared), let z = texture(.depth32Float_stencil8, .private) else { return nil }
+        guard let p = texture(.bgra8Unorm, .shared),
+              let z = texture(.depth32Float_stencil8, .private) else { return nil }
         (renderer, self.size, self.scale, self.queue, picture, depth) = (r, size, scale, queue, p, z)
         r.fades = false
         r.keepsUp = false
         parts(r)
-        for _ in 0..<2000 where !r.isBuilt { try? await Task.sleep(for: .milliseconds(5)) }
+        for _ in 0 ..< 2000 where !r.isBuilt { try? await Task.sleep(for: .milliseconds(5)) }
     }
 
     func camera(_ lat: Double, _ lon: Double, _ zoom: Double, _ pitch: Double, _ bearing: Double = 0) -> MapCamera {
-        MapCamera(middle: CLLocationCoordinate2D(latitude: lat, longitude: lon), zoom: zoom, pitch: pitch, bearing: bearing, size: size)
+        MapCamera(
+            middle: CLLocationCoordinate2D(latitude: lat, longitude: lon),
+            zoom: zoom,
+            pitch: pitch,
+            bearing: bearing,
+            size: size
+        )
     }
 
     /// A frame that nobody waits for: what it asked for is not there yet.
@@ -54,7 +74,11 @@ import UniformTypeIdentifiers
         d.colorAttachments[0].clearColor = MTLClearColor(red: 1, green: 0, blue: 1, alpha: 1)
         (d.depthAttachment.texture, d.stencilAttachment.texture) = (depth, depth)
         if let e = c.makeRenderCommandEncoder(descriptor: d) {
-            if let flat { flat(e, camera); renderer.take(e, pixels: SIMD2(picture.width, picture.height), ground: flatGround ?? renderer.context.look.ground) }
+            if let flat { flat(e, camera); renderer.take(
+                e,
+                pixels: SIMD2(picture.width, picture.height),
+                ground: flatGround ?? renderer.context.look.ground
+            ) }
             renderer.compose(e)
             e.endEncoding()
         }
@@ -69,7 +93,12 @@ import UniformTypeIdentifiers
     /// As on a map that stands still: a frame only when the world asks for one.
     /// - Parameter isStill: not before the world asks for no further frame either: what is drawn of a station is chosen ten times a second, and frames may come faster
     /// - Returns: whether it came to `isDone`
-    func rest(_ camera: MapCamera, within seconds: Double = 30, isStill: Bool = false, until isDone: () throws -> Bool) async rethrows -> Bool {
+    func rest(
+        _ camera: MapCamera,
+        within seconds: Double = 30,
+        isStill: Bool = false,
+        until isDone: () throws -> Bool
+    ) async rethrows -> Bool {
         var isWanted = true
         renderer.wantsFrame = { isWanted = true }
         // (by the clock: on a busy Mac what is loaded and made beside the frames takes many times longer)
@@ -99,11 +128,20 @@ import UniformTypeIdentifiers
 
     /// The same at many points, out of one piece of the picture: read one by one, thousands take seconds in the simulator.
     func colours(_ points: [CGPoint]) -> [SIMD3<Double>] {
-        let at = points.map { (x: min(picture.width - 1, max(0, Int($0.x) * scale)), y: min(picture.height - 1, max(0, Int($0.y) * scale))) }
-        guard let west = at.map(\.x).min(), let east = at.map(\.x).max(), let top = at.map(\.y).min(), let foot = at.map(\.y).max() else { return [] }
+        let at = points.map { (
+            x: min(picture.width - 1, max(0, Int($0.x) * scale)),
+            y: min(picture.height - 1, max(0, Int($0.y) * scale))
+        ) }
+        guard let west = at.map(\.x).min(), let east = at.map(\.x).max(), let top = at.map(\.y).min(),
+              let foot = at.map(\.y).max() else { return [] }
         let row = (east - west + 1) * 4
         var v = [UInt8](repeating: 0, count: row * (foot - top + 1))
-        picture.getBytes(&v, bytesPerRow: row, from: MTLRegionMake2D(west, top, east - west + 1, foot - top + 1), mipmapLevel: 0)
+        picture.getBytes(
+            &v,
+            bytesPerRow: row,
+            from: MTLRegionMake2D(west, top, east - west + 1, foot - top + 1),
+            mipmapLevel: 0
+        )
         return at.map { p in
             let i = (p.y - top) * row + (p.x - west) * 4
             return SIMD3(Double(v[i + 2]), Double(v[i + 1]), Double(v[i])) / 255
@@ -114,7 +152,12 @@ import UniformTypeIdentifiers
     var bytes: [UInt8] {
         let row = picture.width * 4
         var v = [UInt8](repeating: 0, count: row * picture.height)
-        picture.getBytes(&v, bytesPerRow: row, from: MTLRegionMake2D(0, 0, picture.width, picture.height), mipmapLevel: 0)
+        picture.getBytes(
+            &v,
+            bytesPerRow: row,
+            from: MTLRegionMake2D(0, 0, picture.width, picture.height),
+            mipmapLevel: 0
+        )
         return v
     }
 
@@ -122,8 +165,21 @@ import UniformTypeIdentifiers
         let row = picture.width * 4
         var v = bytes
         let info = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.noneSkipFirst.rawValue
-        guard let g = CGContext(data: &v, width: picture.width, height: picture.height, bitsPerComponent: 8, bytesPerRow: row, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: info),
-              let image = g.makeImage(), let to = CGImageDestinationCreateWithURL(URL(fileURLWithPath: path) as CFURL, UTType.png.identifier as CFString, 1, nil) else { return }
+        guard let g = CGContext(
+                  data: &v,
+                  width: picture.width,
+                  height: picture.height,
+                  bitsPerComponent: 8,
+                  bytesPerRow: row,
+                  space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                  bitmapInfo: info
+              ),
+              let image = g.makeImage(), let to = CGImageDestinationCreateWithURL(
+                  URL(fileURLWithPath: path) as CFURL,
+                  UTType.png.identifier as CFString,
+                  1,
+                  nil
+              ) else { return }
         CGImageDestinationAddImage(to, image, nil)
         CGImageDestinationFinalize(to)
     }

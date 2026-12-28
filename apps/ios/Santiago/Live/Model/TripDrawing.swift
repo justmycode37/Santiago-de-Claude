@@ -20,7 +20,11 @@ nonisolated extension TripFollower {
         for (i, st) in trip.steps.enumerated() where st.isFoot && planned.steps.indices.contains(i) {
             let line = layout.steps[i].line.points, was = planned.steps[i].lines.flatMap { $0 }
             guard line.count > 1, let part = trip.part(ofStep: i) else { continue }
-            if line.count != was.count || zip(line, was).contains(where: { !$0.isSame(as: $1) }) { out[part] = .init(line: line, behind: layout.steps[i].walkedPoints, walk: mapWalk(i, part)) }
+            if line.count != was.count || zip(line, was).contains(where: { !$0.isSame(as: $1) }) { out[part] = .init(
+                line: line,
+                behind: layout.steps[i].walkedPoints,
+                walk: mapWalk(i, part)
+            ) }
         }
         return out
     }
@@ -32,5 +36,7 @@ nonisolated extension TripFollower {
         return own.count == line.count && zip(own, line).allSatisfy { $0.isSame(as: $1) } ? w : nil
     }
     /// The walks that start where the traveller was, not at a ride.
-    var mapFromTraveller: Set<Int> { Set(trip.steps.indices.filter { trip.steps[$0].reroute != nil }.compactMap(trip.part(ofStep:))) }
+    var mapFromTraveller: Set<Int> {
+        Set(trip.steps.indices.filter { trip.steps[$0].reroute != nil }.compactMap(trip.part(ofStep:)))
+    }
 }

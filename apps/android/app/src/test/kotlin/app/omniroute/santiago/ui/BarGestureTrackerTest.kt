@@ -31,10 +31,11 @@ class BarGestureTrackerTest {
         toY: Float,
         steps: Int = 20,
         panelShowing: Boolean = false,
-    ): List<BarDragAxis> = (1..steps).map { i ->
-        val t = i / steps.toFloat()
-        moveTo(fromX + (toX - fromX) * t, fromY + (toY - fromY) * t, panelShowing)
-    }
+    ): List<BarDragAxis> =
+        (1..steps).map { i ->
+            val t = i / steps.toFloat()
+            moveTo(fromX + (toX - fromX) * t, fromY + (toY - fromY) * t, panelShowing)
+        }
 
     @Test
     fun straightAndDiagonalThumbStartsOnMapsPullFromTheOutset() {
@@ -121,11 +122,12 @@ class BarGestureTrackerTest {
     @Test
     fun aDragAcrossTheWholeBarWithAThumbArcNeverPulls() {
         val t = touch(50f)
-        val seen = (1..40).map { i ->
-            val x = 50f + 5f * i
-            val arc = 30f - 28f * (1f - ((x - 150f) / 100f) * ((x - 150f) / 100f))
-            t.moveTo(x, arc, false)
-        }
+        val seen =
+            (1..40).map { i ->
+                val x = 50f + 5f * i
+                val arc = 30f - 28f * (1f - ((x - 150f) / 100f) * ((x - 150f) / 100f))
+                t.moveTo(x, arc, false)
+            }
         assertFalse(BarDragAxis.Up in seen)
         assertEquals(BarDragAxis.Across, seen.last())
     }
@@ -250,6 +252,7 @@ class BarGestureTrackerTest {
 
     private class TestFrameClock(private val periodMs: Long) : MonotonicFrameClock {
         private var nanos = 0L
+
         override suspend fun <R> withFrameNanos(onFrame: (Long) -> R): R {
             delay(periodMs)
             nanos += periodMs * 1_000_000L
@@ -336,17 +339,18 @@ class BarGestureTrackerTest {
 
     @Test
     fun panelMotionIsTheSameAt60And120Hz() {
-        val samples = listOf(16L, 8L).map { period ->
-            var value = 0f
-            motionTest(period) { scope ->
-                val panel = LayersPanelState()
-                panel.settleTo(open = true, reducedMotion = false, scope = scope)
-                // One frame starts the clock; compare 64 ms of motion after it.
-                step(period + 64L)
-                value = panel.progress
+        val samples =
+            listOf(16L, 8L).map { period ->
+                var value = 0f
+                motionTest(period) { scope ->
+                    val panel = LayersPanelState()
+                    panel.settleTo(open = true, reducedMotion = false, scope = scope)
+                    // One frame starts the clock; compare 64 ms of motion after it.
+                    step(period + 64L)
+                    value = panel.progress
+                }
+                value
             }
-            value
-        }
         assertEquals(samples[0], samples[1], 0.001f)
     }
 

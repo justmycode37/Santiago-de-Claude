@@ -17,10 +17,14 @@ nonisolated enum MapBand: Int, CaseIterable, Comparable, Sendable {
     case pins
     case user
 
-    static func < (a: MapBand, b: MapBand) -> Bool { a.rawValue < b.rawValue }
+    static func < (a: MapBand, b: MapBand) -> Bool {
+        a.rawValue < b.rawValue
+    }
 
     /// The z-priority (0…1000) of a marker in this band; `order` (0…1) sorts within it.
-    func zPriority(order: Double) -> Float { Float(rawValue * 100) + Float(min(max(order, 0), 1) * 99) }
+    func zPriority(order: Double) -> Float {
+        Float(rawValue * 100) + Float(min(max(order, 0), 1) * 99)
+    }
 }
 
 /// Which of the stops are drawn, fewest first.
@@ -30,14 +34,18 @@ nonisolated enum MapStops: Int, Comparable, Sendable {
     case edges
     case all
 
-    static func < (a: MapStops, b: MapStops) -> Bool { a.rawValue < b.rawValue }
+    static func < (a: MapStops, b: MapStops) -> Bool {
+        a.rawValue < b.rawValue
+    }
 }
 
 /// What a tap means where several things lie under the finger: the first of these.
 nonisolated enum MapTapRank: Int, Comparable, Sendable {
     case vehicle, pin, place, stop, line, area
 
-    static func < (a: MapTapRank, b: MapTapRank) -> Bool { a.rawValue < b.rawValue }
+    static func < (a: MapTapRank, b: MapTapRank) -> Bool {
+        a.rawValue < b.rawValue
+    }
 }
 
 /// Something under (or near) the finger.
@@ -67,7 +75,12 @@ nonisolated enum MapTapPicker {
         let on = near.filter { $0.distance <= 0 }
         if let hit = on.min(by: { ($0.rank, -$0.z, $0.centre) < ($1.rank, -$1.z, $1.centre) }) { return hit }
         guard let least = near.map(\.distance).min() else { return nil }
-        return near.filter { $0.distance - least < same }.min { ($0.rank, $0.distance, -$0.z, $0.centre) < ($1.rank, $1.distance, -$1.z, $1.centre) }
+        return near.filter { $0.distance - least < same }.min { ($0.rank, $0.distance, -$0.z, $0.centre) < (
+            $1.rank,
+            $1.distance,
+            -$1.z,
+            $1.centre
+        ) }
     }
 
     /// Points from `p` to the rectangle; 0 inside it.
@@ -114,7 +127,8 @@ nonisolated enum MapSignRoom {
 
     /// Where a place is, for signs that are to be compared at the same zoom, heading and pitch.
     static func at(_ c: CLLocationCoordinate2D, zoom: Double, heading: Double, pitch: Double) -> SIMD2<Double> {
-        let world = MapZoom.tile * pow(2, zoom), x = (c.longitude + 180) / 360 * world, y = MapFit.mercatorY(c.latitude) * world, h = heading * .pi / 180
+        let world = MapZoom.tile * pow(2, zoom), x = (c.longitude + 180) / 360 * world,
+            y = MapFit.mercatorY(c.latitude) * world, h = heading * .pi / 180
         // (what lies behind each other is nearer together on a tilted map)
         return SIMD2(x * cos(h) + y * sin(h), (y * cos(h) - x * sin(h)) * cos(pitch * .pi / 180))
     }
@@ -134,8 +148,9 @@ nonisolated enum MapSignRoom {
         }
         for i in signs.indices.sorted(by: goesFirst) {
             let s = signs[i], c = SIMD2(Int((s.at.x / cell).rounded(.down)), Int((s.at.y / cell).rounded(.down)))
-            if !s.always, let p = s.onScreen, taken.contains(where: { MapTapPicker.distance(p, to: $0) < s.radius }) { continue }
-            let isTaken = !s.always && (-1...1).contains { x in (-1...1).contains { y in
+            if !s.always, let p = s.onScreen,
+               taken.contains(where: { MapTapPicker.distance(p, to: $0) < s.radius }) { continue }
+            let isTaken = !s.always && (-1 ... 1).contains { x in (-1 ... 1).contains { y in
                 there[c &+ SIMD2(x, y)]?.contains { k in
                     let d = signs[k].at - s.at, least = (signs[k].radius + s.radius) * (1 - touch)
                     return d.x * d.x + d.y * d.y < least * least
@@ -181,10 +196,22 @@ nonisolated struct MapLabelLayout {
     /// - Parameter reserved: room that no name gets
     static func place(_ items: [Item], taken: [CGRect] = [], reserved: [CGRect] = [], padding: CGFloat = 2) -> [Int?] {
         var out = [Int?](repeating: nil, count: items.count)
-        var l = MapLabelLayout(from: CGPoint(x: items.reduce(.infinity) { min($0, $1.icon.minX) }, y: items.reduce(.infinity) { min($0, $1.icon.minY) }), taken: taken, padding: padding)
+        var l = MapLabelLayout(
+            from: CGPoint(x: items.reduce(.infinity) { min($0, $1.icon.minX) }, y: items.reduce(.infinity) { min(
+                $0,
+                $1.icon.minY
+            ) }),
+            taken: taken,
+            padding: padding
+        )
         for r in reserved { l.stands(r, -1) }
         for (i, item) in items.enumerated() where !item.isOne { l.stands(item.icon, i) }
-        for i in items.indices.sorted(by: { (items[$0].priority, $0) < (items[$1].priority, $1) }) where !(items[i].isOne && l.isFull) { out[i] = l.fit(items[i], i) }
+        for i in items.indices.sorted(by: { (items[$0].priority, $0) < (items[$1].priority, $1) })
+            where !(items[i].isOne && l.isFull)
+        { out[i] = l.fit(
+            items[i],
+            i
+        ) }
         return out
     }
 
@@ -206,28 +233,51 @@ nonisolated struct MapLabelLayout {
     var isFull: Bool { written >= Self.most }
 
     /// An icon that is there whether its name is or not: all of them before the first name.
-    mutating func stands(_ icon: CGRect, _ owner: Int) { add(icon, owner) }
+    mutating func stands(_ icon: CGRect, _ owner: Int) {
+        add(icon, owner)
+    }
 
     /// The place the item's name goes to; nil: it has no room. The most important first.
     mutating func fit(_ item: Item, _ owner: Int) -> Int? {
         let places = item.places
-        func fits(_ k: Int) -> Bool { isFree(places[k], owner) && isClear(places[k], item) && (!item.isOne || isFree(item.icon, owner)) }
+        func fits(_ k: Int) -> Bool {
+            isFree(places[k], owner) && isClear(places[k], item) && (!item.isOne || isFree(
+                item.icon,
+                owner
+            ))
+        }
         let kept = item.stays.flatMap { places.indices.contains($0) && fits($0) ? $0 : nil }
-        guard let k = kept ?? places.indices.first(where: fits) ?? (item.always && !places.isEmpty ? 0 : nil) else { return nil }
+        guard let k = kept ?? places.indices.first(where: fits) ?? (item.always && !places.isEmpty ? 0 : nil)
+        else { return nil }
         add(places[k], owner)
         if item.isOne { add(item.icon, owner); written += 1 }
         return k
     }
 
-    private static func square(_ v: CGFloat) -> Int { Int(max(0, min(CGFloat(side - 1), (v / cell).rounded(.down)))) }
-    private func columns(_ r: CGRect) -> ClosedRange<Int> { Self.square(r.minX - west)...Self.square(r.maxX - west) }
-    private func rows(_ r: CGRect) -> ClosedRange<Int> { Self.square(r.minY - north)...Self.square(r.maxY - north) }
+    private static func square(_ v: CGFloat) -> Int {
+        Int(max(0, min(CGFloat(side - 1), (v / cell).rounded(.down))))
+    }
+    private func columns(_ r: CGRect) -> ClosedRange<Int> {
+        Self.square(r.minX - west) ... Self.square(r.maxX - west)
+    }
+    private func rows(_ r: CGRect) -> ClosedRange<Int> {
+        Self.square(r.minY - north) ... Self.square(r.maxY - north)
+    }
 
-    private mutating func add(_ r: CGRect, _ i: Int) { for y in rows(r) { for x in columns(r) { grid[y * Self.side + x].append((r, i)) } } }
+    private mutating func add(_ r: CGRect, _ i: Int) {
+        for y in rows(r) { for x in columns(r) { grid[y * Self.side + x].append((
+            r,
+            i
+        )) } }
+    }
 
     private func isFree(_ r: CGRect, _ i: Int) -> Bool {
         let q = r.insetBy(dx: -padding, dy: -padding)
-        for y in rows(q) { for x in columns(q) { for o in grid[y * Self.side + x] where o.owner != i && o.rect.intersects(q) { return false } } }
+        for y in rows(q) {
+            for x in columns(q) {
+                for o in grid[y * Self.side + x] where o.owner != i && o.rect.intersects(q) { return false }
+            }
+        }
         return true
     }
 

@@ -27,22 +27,24 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 class MapHeadingObserverTest {
-    @get:Rule
-    val ui = createEmptyComposeRule()
+    @get:Rule val ui = createEmptyComposeRule()
 
     private lateinit var host: ActivityController<ComponentActivity>
 
-    @Before fun setUp() {
+    @Before
+    fun setUp() {
         host = Robolectric.buildActivity(ComponentActivity::class.java).setup()
     }
 
-    @After fun tearDown() {
+    @After
+    fun tearDown() {
         if (::host.isInitialized) {
             host.pause().stop().destroy()
         }
     }
 
-    @Test fun mapHeadingObserverDeliversHeadingChangesWithoutRecomposingParentSubtree() {
+    @Test
+    fun mapHeadingObserverDeliversHeadingChangesWithoutRecomposingParentSubtree() {
         val state = HeadingProbeState()
         val counters = HeadingRecompositionCounters()
         val observed = ArrayList<Float?>()
@@ -108,9 +110,10 @@ private fun HeadingParentHost(
     onHeading: (Float?) -> Unit,
 ) {
     val gpsCourse = state.gpsCourse
-    val headingProvider = remember(state, gpsCourse) {
-        { gpsCourse ?: state.compassHeading }
-    }
+    val headingProvider =
+        remember(state, gpsCourse) {
+            { gpsCourse ?: state.compassHeading }
+        }
     val snapshotHeading = Snapshot.withoutReadObservation { headingProvider() }
     SideEffect {
         counters.parent++

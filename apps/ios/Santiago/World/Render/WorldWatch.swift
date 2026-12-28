@@ -34,7 +34,9 @@ final class WorldWatch {
     /// - Parameters:
     ///   - interval: seconds since the one before, while the map moves; nil at rest and while the world comes in
     ///   - isWhole: the flat map has given way
-    func frame(_ now: Double, interval: Double?, due: Double, budget: Budget, lost: Int, feed: TileFeed, isWhole: Bool) {
+    func frame(_ now: Double, interval: Double?, due: Double, budget: Budget, lost: Int, feed: TileFeed,
+               isWhole: Bool)
+    {
         guard !isAway, !isBehind else { return }
         if !isOpen { open(now) }
         if let interval {
@@ -98,9 +100,15 @@ final class WorldWatch {
 
     /// Bytes the system counts for the app: what it ends the app for.
     static func memory() -> UInt64 {
-        var info = task_vm_info_data_t(), count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
+        var info = task_vm_info_data_t(),
+            count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
         let ok = withUnsafeMutablePointer(to: &info) { p in
-            p.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) }
+            p.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(
+                mach_task_self_,
+                task_flavor_t(TASK_VM_INFO),
+                $0,
+                &count
+            ) }
         }
         return ok == KERN_SUCCESS ? info.phys_footprint : 0
     }
@@ -115,8 +123,20 @@ extension WorldDiary {
         return "\(i["CFBundleShortVersionString"] as? String ?? "?") (\(i["CFBundleVersion"] as? String ?? "?"))"
     }()
 
-    static func last(in defaults: UserDefaults = .standard) -> WorldDiary? { defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(WorldDiary.self, from: $0) } }
-    func keep(in defaults: UserDefaults = .standard) { if let d = try? JSONEncoder().encode(self) { defaults.set(d, forKey: Self.key) } }
+    static func last(in defaults: UserDefaults = .standard) -> WorldDiary? {
+        defaults.data(forKey: key)
+            .flatMap { try? JSONDecoder().decode(
+                WorldDiary.self,
+                from: $0
+            ) }
+    }
+    func keep(in defaults: UserDefaults = .standard) {
+        if let d = try? JSONEncoder().encode(self)
+        { defaults.set(
+            d,
+            forKey: Self.key
+        ) }
+    }
 
     /// Asked once at each start: how the map begins, by whether the app went the last time while 3D was on the screen.
     static func start(in defaults: UserDefaults = .standard, build: String = app) -> Start {

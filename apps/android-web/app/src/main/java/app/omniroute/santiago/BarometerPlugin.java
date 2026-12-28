@@ -5,6 +5,7 @@ import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
+
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -12,9 +13,9 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
 /**
- * Exposes the Android barometric pressure sensor to apps/web/src/indoorloc.ts
- * (expects window.Capacitor.Plugins.Barometer with startMeasurementUpdates,
- * stopMeasurementUpdates, and 'measurement' events carrying { pressure, hPa }).
+ * Exposes the Android barometric pressure sensor to apps/web/src/indoorloc.ts (expects
+ * window.Capacitor.Plugins.Barometer with startMeasurementUpdates, stopMeasurementUpdates, and
+ * 'measurement' events carrying { pressure, hPa }).
  */
 @CapacitorPlugin(name = "Barometer")
 public class BarometerPlugin extends Plugin implements SensorEventListener {
@@ -61,7 +62,8 @@ public class BarometerPlugin extends Plugin implements SensorEventListener {
     private void registerLocked() {
         if (registered || sensorManager == null || pressureSensor == null) return;
         lastEmitNs = 0L;
-        // Ask the sensor hub for 4 Hz directly (250 ms) instead of waking the AP at SENSOR_DELAY_UI (~16 Hz)
+        // Ask the sensor hub for 4 Hz directly (250 ms) instead of waking the AP at SENSOR_DELAY_UI
+        // (~16 Hz)
         // and discarding 3 of every 4 readings.
         registered = sensorManager.registerListener(this, pressureSensor, 250_000);
     }
@@ -111,9 +113,12 @@ public class BarometerPlugin extends Plugin implements SensorEventListener {
         JSObject data = new JSObject();
         data.put("pressure", (double) hPa);
         data.put("hPa", (double) hPa);
-        // Dispatch on Capacitor's plugin thread so Plugin.eventListeners is never read concurrently with add/removeListener
+        // Dispatch on Capacitor's plugin thread so Plugin.eventListeners is never read concurrently
+        // with add/removeListener
         execute(() -> {
-            synchronized (lock) { if (!active || !resumed) return; }
+            synchronized (lock) {
+                if (!active || !resumed) return;
+            }
             notifyListeners("measurement", data);
         });
     }

@@ -14,6 +14,7 @@ nonisolated struct AppContact: Equatable, Sendable {
 
     /// There is somebody to write to.
     var isReachable: Bool { !name.isEmpty && mail != nil }
-    var mail: URL? { email.firstMatch(of: #/^[^@\s]+@[^@\s]+\.[^@\s]+$/#) == nil ? nil : URL(string: "mailto:" + email) }
+    var mail: URL? { email.firstMatch(of: #/^[^@\s]+@[^@\s]+\.[^@\s]+$/#) == nil ? nil : URL(string: "mailto:" + email)
+    }
     var site: URL? { page.hasPrefix("https://") ? URL(string: page) : nil }
 }

@@ -16,26 +16,42 @@ class JourneyPlanningTest {
     private val request = PlanRequest.getDefaultInstance()
     private val direct = trip("direct", ride("A", 20, 900))
     private val cancelled = trip("cancelled", ride("B", 100, 500) { setCancelled(true) })
-    private val missed = trip("missed", ride("C", 10, 400), walk(400, 120), ride("D", 480, 520),
-        alert = AlertKind.ALERT_KIND_MISSED_CONNECTION)
+    private val missed =
+        trip(
+            "missed",
+            ride("C", 10, 400),
+            walk(400, 180),
+            ride("D", 480, 520),
+            alert = AlertKind.ALERT_KIND_MISSED_CONNECTION,
+        )
     private val shortWalk = trip("shortWalk", walk(0, 840, WalkKind.WALK_KIND_DIRECT))
     private val longWalk = trip("longWalk", walk(0, 1800, WalkKind.WALK_KIND_DIRECT))
 
-    @Test fun rejectsInvertedLiveTimesButAllowsSkippedStopsAndMissedChanges() {
-        val backward = ride("A", 0, 600) {
-            addIntermediate(testCall("One", 2, dep = 240))
-            addIntermediate(testCall("Two", 3, arr = 120))
-        }
+    @Test
+    fun rejectsInvertedLiveTimesButAllowsSkippedStopsAndMissedChanges() {
+        val backward =
+            ride("A", 0, 600) {
+                addIntermediate(testCall("One", 2, dep = 240))
+                addIntermediate(testCall("Two", 3, arr = 120))
+            }
         assertFalse(trip("X", backward).runsForward())
-        val skip = backward.toBuilder().setRide(backward.ride.toBuilder()
-            .setIntermediate(1, backward.ride.getIntermediate(1).toBuilder().setSkipped(true))).build()
+        val skip =
+            backward
+                .toBuilder()
+                .setRide(
+                    backward.ride
+                        .toBuilder()
+                        .setIntermediate(1, backward.ride.getIntermediate(1).toBuilder().setSkipped(true)),
+                )
+                .build()
         assertTrue(trip("S", skip).runsForward())
         assertFalse(trip("bad walk", walk(0, 60, WalkKind.WALK_KIND_ACCESS), ride("A", 40, 600)).runsForward())
         assertFalse(trip("bad egress", ride("A", 0, 600), walk(590, 80, WalkKind.WALK_KIND_EGRESS)).runsForward())
         assertTrue(missed.runsForward())
     }
 
-    @Test fun retainsCancellationsButSkipsMissedConnectionsWhenAlternativesExist() {
+    @Test
+    fun retainsCancellationsButSkipsMissedConnectionsWhenAlternativesExist() {
         val answer = preparePlan(offer(cancelled, missed, direct), request, false)
         assertEquals(listOf(direct, cancelled), answer.journeysList)
         assertEquals(direct, preferredJourney(answer))
@@ -45,7 +61,8 @@ class JourneyPlanningTest {
         assertNull(preferredJourney(offer()))
     }
 
-    @Test fun threeMinutesPerChangeInEitherDirection() {
+    @Test
+    fun threeMinutesPerChangeInEitherDirection() {
         val change = trip("change", ride("A", 180, 300), ride("B", 450, 730))
         assertEquals(direct, preferredJourney(offer(change, direct)))
         assertEquals(direct, preferredJourney(offer(change, direct), arriveBy = true))
@@ -55,7 +72,8 @@ class JourneyPlanningTest {
         assertEquals(late, preferredJourney(offer(late, direct), arriveBy = true))
     }
 
-    @Test fun walkingMustBeAsFastAndWithinTheLimitUnlessEveryRideAlsoExceedsIt() {
+    @Test
+    fun walkingMustBeAsFastAndWithinTheLimitUnlessEveryRideAlsoExceedsIt() {
         val preferred = offer(direct, direct = shortWalk)
         assertEquals(shortWalk, preferredJourney(preferred))
         assertEquals(direct, preferredJourney(preferred, maxWalkMin = 10f))
@@ -64,7 +82,8 @@ class JourneyPlanningTest {
         assertEquals(direct, preferredJourney(offer(direct, direct = longWalk), maxWalkMin = 50f))
     }
 
-    @Test fun arriveByRepositionsTheWholeDirectWalkIncludingItsLeg() {
+    @Test
+    fun arriveByRepositionsTheWholeDirectWalkIncludingItsLeg() {
         val time = T + 5000
         val query = request.toBuilder().setArriveBy(true).setTime(time).build()
         val result = preparePlan(offer(direct, direct = shortWalk), query, false)
@@ -77,10 +96,20 @@ class JourneyPlanningTest {
         assertEquals(T, shortWalk.dep)
     }
 
-    @Test fun capsTheSupplementaryRequestAndRespectsStricterPreferences() {
+    @Test
+    fun capsTheSupplementaryRequestAndRespectsStricterPreferences() {
         assertEquals(8f, closerRequest(request).options.maxWalkMin, 0f)
-        val original = request.toBuilder().setOptions(PlanOptions.newBuilder()
-            .setWalkSpeed(1.2f).setMaxWalkMin(4f).setWheelchair(true).setTransferMarginS(90)).build()
+        val original =
+            request
+                .toBuilder()
+                .setOptions(
+                    PlanOptions.newBuilder()
+                        .setWalkSpeed(1.2f)
+                        .setMaxWalkMin(4f)
+                        .setWheelchair(true)
+                        .setTransferMarginS(90),
+                )
+                .build()
         val extra = closerRequest(original)
         assertEquals(4f, extra.options.maxWalkMin, 0f)
         assertEquals(210, extra.options.transferMarginS)
@@ -89,7 +118,8 @@ class JourneyPlanningTest {
         assertEquals(90, original.options.transferMarginS)
     }
 
-    @Test fun deduplicatesServiceDaysAndStopsWithoutDroppingADifferentTrip() {
+    @Test
+    fun deduplicatesServiceDaysAndStopsWithoutDroppingADifferentTrip() {
         val stale = trip("other-id", ride("A", 20, 900))
         val tomorrow = trip("tomorrow", ride("A", 86420, 87300) { setServiceDate("20270116") })
         val differentStops = trip("stops", ride("A", 20, 900) { setFrom(testCall("Next", 2, dep = 20)) })
@@ -100,7 +130,8 @@ class JourneyPlanningTest {
         assertFalse(differentStops.sameAs(direct))
     }
 
-    @Test fun keepsCancelledLongWalkingAndPreferredRoutesDistinctWhenPruning() {
+    @Test
+    fun keepsCancelledLongWalkingAndPreferredRoutesDistinctWhenPruning() {
         val slower = trip("slow", ride("S", 0, 1000))
         val long = trip("long", ride("L", 60, 840), alert = AlertKind.ALERT_KIND_LONG_WALK)
         val result = preparePlan(offer(slower, direct, long, cancelled), request, false)
@@ -108,14 +139,16 @@ class JourneyPlanningTest {
         assertEquals(long, preferredJourney(result))
     }
 
-    @Test fun retainsARequestedSharedRideEvenWhenAnotherIsFaster() {
+    @Test
+    fun retainsARequestedSharedRideEvenWhenAnotherIsFaster() {
         val slower = trip("shared", ride("S", 0, 1000))
         val result = preparePlan(offer(slower, direct), request, false, keep = { it.id == "shared" })
         assertEquals(listOf(slower, direct), result.journeysList)
         assertEquals(direct, preferredJourney(result))
     }
 
-    @Test fun pagesPreserveTheSelectionDirectWalkAndOppositeCursor() {
+    @Test
+    fun pagesPreserveTheSelectionDirectWalkAndOppositeCursor() {
         val current = offer(direct, direct = shortWalk).toBuilder().setEarlier("e").setLater("l").build()
         val earlier = trip("earlier", ride("E", -1000, -100))
         val replacement = trip("revised", ride("A", 20, 870))
@@ -131,11 +164,17 @@ class JourneyPlanningTest {
         assertEquals("ee", final.earlier)
     }
 
-    private fun choice(best: String?, vararg ids: String): Choice = Choice.newBuilder()
-        .addAllOffers(ids.map { Offer.newBuilder().setId(it).build() }).apply { if (best != null) setBest(best) }.build()
-    private fun PlanResponse.choosing(best: String?, vararg ids: String) = toBuilder().setChoice(choice(best, *ids)).build()
+    private fun choice(best: String?, vararg ids: String): Choice =
+        Choice.newBuilder()
+            .addAllOffers(ids.map { Offer.newBuilder().setId(it).build() })
+            .apply { if (best != null) setBest(best) }
+            .build()
 
-    @Test fun theEnginesChoiceIsShownFirstWhateverThisAppWouldChoose() {
+    private fun PlanResponse.choosing(best: String?, vararg ids: String) =
+        toBuilder().setChoice(choice(best, *ids)).build()
+
+    @Test
+    fun theEnginesChoiceIsShownFirstWhateverThisAppWouldChoose() {
         val slower = trip("slow", ride("S", 0, 1000))
         val answer = offer(slower, direct, direct = longWalk)
         assertEquals(direct, preferredJourney(answer))
@@ -146,9 +185,11 @@ class JourneyPlanningTest {
         assertEquals(missed, preferredJourney(offer(missed).choosing("missed", "missed")))
     }
 
-    @Test fun asksTheEngineToChoose() {
+    @Test
+    fun asksTheEngineToChoose() {
         val sent = PlanOptions.newBuilder().setMaxWalkMin(4f).build()
-        val share = SharedJourney.newBuilder().setRides("A|20270115|1|4").setCore("B|20270115|1|4").setOptions(sent).build()
+        val share =
+            SharedJourney.newBuilder().setRides("A|20270115|1|4").setCore("B|20270115|1|4").setOptions(sent).build()
         val asked = choosing(request, true, share).choose
         assertTrue(asked.lessOutside)
         assertFalse(asked.asSent)
@@ -162,7 +203,8 @@ class JourneyPlanningTest {
         assertEquals(onboard, choosing(onboard, true))
     }
 
-    @Test fun aFurtherPageIsListedAsTheEngineChose() {
+    @Test
+    fun aFurtherPageIsListedAsTheEngineChose() {
         val late = trip("late", ride("L", 900, 2000))
         val now = trip("now", ride("A", 20, 960))
         val current = offer(direct, late, direct = shortWalk).choosing("direct", "direct", "late")

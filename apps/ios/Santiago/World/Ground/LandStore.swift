@@ -53,10 +53,22 @@ final class LandStore {
     }
 
     /// Deterministic FNV-1a cache version hashing terrain day/version, mesh format, app build, and every landmark cut polygon, the tunnels' file and the quays' so any change invalidates stale GPU-layout tiles.
-    nonisolated static func cacheVersion(day: Int, version: String, meshVersion: Int, build: String, cuts: [LandCut], tunnels: UInt64 = 0, shores: UInt64 = 0) -> Int {
+    nonisolated static func cacheVersion(
+        day: Int,
+        version: String,
+        meshVersion: Int,
+        build: String,
+        cuts: [LandCut],
+        tunnels: UInt64 = 0,
+        shores: UInt64 = 0
+    ) -> Int {
         var h: UInt64 = 0xcbf2_9ce4_8422_2325
-        @inline(__always) func mix(_ v: UInt64) { h ^= v; h &*= 0x0000_0100_0000_01b3 }
-        @inline(__always) func mixString(_ s: String) { for b in s.utf8 { mix(UInt64(b)) }; mix(0xff) }
+        @inline(__always) func mix(_ v: UInt64) {
+            h ^= v; h &*= 0x0000_0100_0000_01b3
+        }
+        @inline(__always) func mixString(_ s: String) {
+            for b in s.utf8 { mix(UInt64(b)) }; mix(0xff)
+        }
         mix(UInt64(bitPattern: Int64(day)))
         mixString(version)
         mix(UInt64(bitPattern: Int64(meshVersion)))
@@ -84,7 +96,15 @@ final class LandStore {
     /// Computes and caches the `land-gpu` version (including `landmarks.json` cuts) off the main thread once per app start.
     @concurrent nonisolated static func resolvedGPUVersion() async -> Int {
         if let cached = versionCache.withLock({ $0 }) { return cached }
-        let v = cacheVersion(day: DatedSet.land.start.day, version: DatedSet.land.start.version, meshVersion: LandMesh.version, build: appBuild, cuts: cuts, tunnels: TunnelFile.appFingerprint, shores: ShoreFile.appFingerprint)
+        let v = cacheVersion(
+            day: DatedSet.land.start.day,
+            version: DatedSet.land.start.version,
+            meshVersion: LandMesh.version,
+            build: appBuild,
+            cuts: cuts,
+            tunnels: TunnelFile.appFingerprint,
+            shores: ShoreFile.appFingerprint
+        )
         return versionCache.withLock { existing in
             if let existing { return existing }
             existing = v
@@ -94,7 +114,15 @@ final class LandStore {
 
     private nonisolated static var gpuVersion: Int {
         if let cached = versionCache.withLock({ $0 }) { return cached }
-        let v = cacheVersion(day: DatedSet.land.start.day, version: DatedSet.land.start.version, meshVersion: LandMesh.version, build: appBuild, cuts: cuts, tunnels: TunnelFile.appFingerprint, shores: ShoreFile.appFingerprint)
+        let v = cacheVersion(
+            day: DatedSet.land.start.day,
+            version: DatedSet.land.start.version,
+            meshVersion: LandMesh.version,
+            build: appBuild,
+            cuts: cuts,
+            tunnels: TunnelFile.appFingerprint,
+            shores: ShoreFile.appFingerprint
+        )
         return versionCache.withLock { existing in
             if let existing { return existing }
             existing = v
@@ -109,12 +137,16 @@ final class LandStore {
         gpuShelf = TileShelf(folder: folder, name: "land-gpu", version: version ?? Self.gpuVersion, limit: 120_000_000)
     }
 
-    func used(_ places: [Int], _ frame: Int) { for p in places { uses[p] = frame } }
+    func used(_ places: [Int], _ frame: Int) {
+        for p in places { uses[p] = frame }
+    }
     func nothing(at k: TileKey) {
         empty.insert(k)
         dropEarly(under: k)
     }
-    func isComing(_ k: TileKey) -> Bool { busy.contains(k) || early[k] != nil || earlySheets[k] != nil }
+    func isComing(_ k: TileKey) -> Bool {
+        busy.contains(k) || early[k] != nil || earlySheets[k] != nil
+    }
     /// Maximum number of tiles buffered waiting for a missing parent, and the lower threshold where prediction resumes.
     static let maxEarly = 32, resumeEarly = 16
     /// True once `early` hits `maxEarly` until it drains to `resumeEarly`, stopping prediction churn without oscillating at 32.
@@ -143,11 +175,17 @@ final class LandStore {
     }
 
     private func dropEarly(under ancestor: TileKey) {
-        for k in Array(early.keys) where k == ancestor || (k.level > ancestor.level && LandGrid.parent(k, up: Int(k.level - ancestor.level)) == ancestor) {
+        for k in Array(early.keys) where k == ancestor || (k.level > ancestor.level && LandGrid.parent(
+            k,
+            up: Int(k.level - ancestor.level)
+        ) == ancestor) {
             early[k] = nil
             earlySheets[k] = nil
         }
-        for k in Array(earlySheets.keys) where k == ancestor || (k.level > ancestor.level && LandGrid.parent(k, up: Int(k.level - ancestor.level)) == ancestor) {
+        for k in Array(earlySheets.keys) where k == ancestor || (k.level > ancestor.level && LandGrid.parent(
+            k,
+            up: Int(k.level - ancestor.level)
+        ) == ancestor) {
             earlySheets[k] = nil
         }
     }
@@ -180,7 +218,13 @@ final class LandStore {
     /// Copies a tile over, away from the main thread; nothing draws from it before that is done.
     /// Every tile published into `slots` requires its parent in `slots` so `height(at:)`/`off(at:)` never expose undrawn land.
     /// On warm visits the GPU-layout mesh is mapped from disk and copied straight to the GPU once its parent is present.
-    func put(_ key: TileKey, _ blob: TileBlob, _ gpu: WorldGPU, now: @escaping () -> Double, done: @escaping () -> Void) {
+    func put(
+        _ key: TileKey,
+        _ blob: TileBlob,
+        _ gpu: WorldGPU,
+        now: @escaping () -> Double,
+        done: @escaping () -> Void
+    ) {
         guard slots[key] == nil, !busy.contains(key) else { return }
         guard key.level == LandTree.first || slots[LandGrid.parent(key)] != nil else {
             bufferEarly(key, blob)
@@ -195,7 +239,8 @@ final class LandStore {
                 if case let .tile(baked) = await Self.readBaked(shelf, key) {
                     if let meta = await Self.validateBaked(baked) {
                         defer { busy.remove(key) }
-                        guard self.generation == gen, slots[key] == nil, key.level == LandTree.first || slots[LandGrid.parent(key)] != nil else { return }
+                        guard self.generation == gen, slots[key] == nil,
+                              key.level == LandTree.first || slots[LandGrid.parent(key)] != nil else { return }
                         let verticesBytes = meta.points * MemoryLayout<LandVertex>.stride
                         let indexBytes = meta.corners * (meta.short ? 2 : 4)
                         let size = verticesBytes + indexBytes
@@ -206,9 +251,14 @@ final class LandStore {
                         let sheetTask: Task<(sheet: LandSheet, own: Int)?, Never>? = preopened == nil
                             ? Task.detached(priority: .userInitiated) { await Self.open(key, blob) }
                             : nil
-                        let to = Memory(vertices: slice.contents.bindMemory(to: LandVertex.self, capacity: meta.points), triangles: slice.contents + verticesBytes)
+                        let to = Memory(
+                            vertices: slice.contents.bindMemory(to: LandVertex.self, capacity: meta.points),
+                            triangles: slice.contents + verticesBytes
+                        )
                         await Self.copyBaked(baked, to, verticesBytes: verticesBytes, indexBytes: indexBytes)
-                        guard self.generation == gen, slots[key] == nil, key.level == LandTree.first || slots[LandGrid.parent(key)] != nil else {
+                        guard self.generation == gen, slots[key] == nil,
+                              key.level == LandTree.first || slots[LandGrid.parent(key)] != nil
+                        else {
                             sheetTask?.cancel()
                             gpu.arena.give(slice, after: gpu.ring.frame)
                             return
@@ -217,10 +267,25 @@ final class LandStore {
                         let born = max(now(), (slots[LandGrid.parent(key)]?.born ?? 0) + LandTree.fade * 0.5)
                         let place = places.firstIndex { $0 == nil } ?? places.count
                         if place == places.count { places.append(nil); uses.append(0) }
-                        places[place] = Place(slice: slice, triangles: verticesBytes, short: meta.short, bytes: slice.bytes + extraOwn)
+                        places[place] = Place(
+                            slice: slice,
+                            triangles: verticesBytes,
+                            short: meta.short,
+                            bytes: slice.bytes + extraOwn
+                        )
                         uses[place] = gpu.ring.frame
                         let serial = takeSerial()
-                        var slot = LandSlot(key: key, low: meta.low, range: meta.range, parts: meta.parts, corners: meta.corners, steps: meta.steps, place: place, born: key.level == LandTree.first ? 0 : born, serial: serial)
+                        var slot = LandSlot(
+                            key: key,
+                            low: meta.low,
+                            range: meta.range,
+                            parts: meta.parts,
+                            corners: meta.corners,
+                            steps: meta.steps,
+                            place: place,
+                            born: key.level == LandTree.first ? 0 : born,
+                            serial: serial
+                        )
                         if let preopened { slot.sheet = preopened.sheet }
                         slots[key] = slot
                         bumpVersion(in: slot.rect)
@@ -286,7 +351,7 @@ final class LandStore {
     }
 
     private func evictSubtree(_ key: TileKey, _ gpu: WorldGPU) {
-        for q in 0..<4 {
+        for q in 0 ..< 4 {
             let child = LandGrid.child(key, q)
             if slots[child] != nil { evictSubtree(child, gpu) }
         }
@@ -299,7 +364,13 @@ final class LandStore {
         }
     }
 
-    private func putStandard(_ key: TileKey, _ blob: TileBlob, _ gpu: WorldGPU, now: @escaping () -> Double, done: @escaping () -> Void) {
+    private func putStandard(
+        _ key: TileKey,
+        _ blob: TileBlob,
+        _ gpu: WorldGPU,
+        now: @escaping () -> Double,
+        done: @escaping () -> Void
+    ) {
         guard slots[key] == nil, !busy.contains(key) else { return }
         let aboveSlot = slots[LandGrid.parent(key)]
         guard key.level == LandTree.first || aboveSlot?.sheet != nil else {
@@ -321,13 +392,22 @@ final class LandStore {
                 done()
                 return
             }
-            let vertices = sheet.points * MemoryLayout<LandVertex>.stride, size = vertices + sheet.corners * (sheet.short ? 2 : 4)
+            let vertices = sheet.points * MemoryLayout<LandVertex>.stride,
+                size = vertices + sheet.corners * (sheet.short ? 2 : 4)
             drop(to: limit - size - own, gpu)
             guard let slice = gpu.arena.take(size) else { full = now(); done(); return }
-            let to = Memory(vertices: slice.contents.bindMemory(to: LandVertex.self, capacity: sheet.points), triangles: slice.contents + vertices)
+            let to = Memory(
+                vertices: slice.contents.bindMemory(to: LandVertex.self, capacity: sheet.points),
+                triangles: slice.contents + vertices
+            )
             let steps = await Self.copy(sheet, aboveSlot, to, shelf: shelf, key: key)
             // (the one above it is gone meanwhile: without it nothing leads to this one)
-            guard self.generation == gen, key.level == LandTree.first || slots[LandGrid.parent(key)] != nil else { gpu.arena.give(slice, after: gpu.ring.frame); done(); return }
+            guard self.generation == gen,
+                  key.level == LandTree.first || slots[LandGrid.parent(key)] != nil
+            else { gpu.arena.give(
+                slice,
+                after: gpu.ring.frame
+            ); done(); return }
             bytes += slice.bytes + own
             // (one after the other: a tile waits until the one above it has come in, so there are never two steps at once)
             let born = max(now(), (slots[LandGrid.parent(key)]?.born ?? 0) + LandTree.fade * 0.5)
@@ -335,21 +415,34 @@ final class LandStore {
             if place == places.count { places.append(nil); uses.append(0) }
             places[place] = Place(slice: slice, triangles: vertices, short: sheet.short, bytes: slice.bytes + own)
             uses[place] = gpu.ring.frame
-            slots[key] = LandSlot(sheet, steps: steps, place: place, born: key.level == LandTree.first ? 0 : born, serial: takeSerial())
+            slots[key] = LandSlot(
+                sheet,
+                steps: steps,
+                place: place,
+                born: key.level == LandTree.first ? 0 : born,
+                serial: takeSerial()
+            )
             bumpVersion(in: sheet.rect)
             cascadeChildren(of: key, gpu: gpu, now: now, done: done)
             done()
         }
     }
 
-    private func cascadeChildren(of key: TileKey, gpu: WorldGPU, now: @escaping () -> Double, done: @escaping () -> Void) {
-        for q in 0..<4 {
+    private func cascadeChildren(
+        of key: TileKey,
+        gpu: WorldGPU,
+        now: @escaping () -> Double,
+        done: @escaping () -> Void
+    ) {
+        for q in 0 ..< 4 {
             let c = LandGrid.child(key, q)
             if let b = early.removeValue(forKey: c) { put(c, b, gpu, now: now, done: done) }
         }
     }
 
-    private nonisolated struct Memory: @unchecked Sendable { let vertices: UnsafeMutablePointer<LandVertex>, triangles: UnsafeMutableRawPointer }
+    private nonisolated struct Memory: @unchecked Sendable { let vertices: UnsafeMutablePointer<LandVertex>,
+                                                                 triangles: UnsafeMutableRawPointer
+    }
     private nonisolated struct BakedMeta: Sendable {
         let low: Float, range: Float, points: Int, corners: Int, short: Bool
         let steps: LandSheet.Steps, parts: [LandMesh.Part]
@@ -357,21 +450,35 @@ final class LandStore {
     /// Where the landmarks in the app want the land lower or higher. (Made once, by the first tile, away from the main thread.)
     private nonisolated static let cuts = LandmarkPart.app?.cuts ?? []
     /// - Returns: the tile, and the bytes it keeps in memory: its file is mapped from the disk, unless a landmark or a tunnel's mouth has changed it.
-    @concurrent private nonisolated static func open(_ key: TileKey, _ blob: TileBlob) async -> (sheet: LandSheet, own: Int)? {
+    @concurrent private nonisolated static func open(_ key: TileKey,
+                                                     _ blob: TileBlob) async -> (sheet: LandSheet, own: Int)?
+    {
         let index = key.level < LandCut.first ? nil : TunnelIndex.app, rect = LandGrid.rect(key), level = Int(key.level)
         let mouths = index?.changes(in: rect, level: level) ?? (cuts: [], tubes: [])
         let quays = level < ShoreIndex.from ? [] : ShoreIndex.app?.lines(in: rect, level: level) ?? []
-        let new = LandCut.apply(cuts + mouths.cuts, tubes: mouths.tubes, shores: quays, to: blob, key), isSame = blob.data.withUnsafeBytes { a in new.data.withUnsafeBytes { a.baseAddress == $0.baseAddress } }
+        let new = LandCut.apply(cuts + mouths.cuts, tubes: mouths.tubes, shores: quays, to: blob, key),
+            isSame = blob.data.withUnsafeBytes { a in new.data.withUnsafeBytes { a.baseAddress == $0.baseAddress } }
         return LandSheet(key, new).map { ($0, $0.bytes + (isSame ? 0 : new.bytes)) }
     }
-    @concurrent private nonisolated static func readBaked(_ shelf: TileShelf, _ key: TileKey) async -> TileShelf.Kept? { shelf.read(key, isMapped: true) }
-    @concurrent private nonisolated static func removeBaked(_ shelf: TileShelf, _ key: TileKey) async { shelf.remove(key) }
-    @concurrent private nonisolated static func validateBaked(_ blob: TileBlob) async -> BakedMeta? { parseBaked(blob) }
+    @concurrent private nonisolated static func readBaked(_ shelf: TileShelf, _ key: TileKey) async -> TileShelf
+        .Kept?
+    {
+        shelf.read(
+            key,
+            isMapped: true
+        )
+    }
+    @concurrent private nonisolated static func removeBaked(_ shelf: TileShelf, _ key: TileKey) async {
+        shelf.remove(key)
+    }
+    @concurrent private nonisolated static func validateBaked(_ blob: TileBlob) async -> BakedMeta? {
+        parseBaked(blob)
+    }
 
     private nonisolated static func parseBaked(_ blob: TileBlob) -> BakedMeta? {
         let head = blob.array(0, as: Float.self), parts = blob.array(1, as: LandMesh.Part.self)
         guard head.count == 7, parts.count == 17, head.allSatisfy(\.isFinite) else { return nil }
-        guard head[1] > 0, (3...1e7).contains(head[2]), (3...1e8).contains(head[3]),
+        guard head[1] > 0, (3 ... 1e7).contains(head[2]), (3 ... 1e8).contains(head[3]),
               head[4] >= 0, head[5] >= 0, head[6] >= 0 else { return nil }
         let points = Int(head[2]), corners = Int(head[3]), short = points <= LandMesh.narrow
         guard points > 2, corners >= 3,
@@ -380,17 +487,17 @@ final class LandStore {
               Int(parts[16].first) <= corners,
               parts.allSatisfy({
                   Int($0.first) + Int($0.count) <= corners &&
-                  $0.west.isFinite && $0.east.isFinite && $0.north.isFinite && $0.south.isFinite &&
-                  ($0.count == 0 || ($0.low.isFinite && $0.high.isFinite))
+                      $0.west.isFinite && $0.east.isFinite && $0.north.isFinite && $0.south.isFinite &&
+                      ($0.count == 0 || ($0.low.isFinite && $0.high.isFinite))
               }) else { return nil }
         var valid = true
         if short {
             blob.read(3, as: UInt16.self) { idx in
-                for i in 0..<corners where Int(idx[i]) >= points { valid = false; return }
+                for i in 0 ..< corners where Int(idx[i]) >= points { valid = false; return }
             }
         } else {
             blob.read(3, as: UInt32.self) { idx in
-                for i in 0..<corners where Int(idx[i]) >= points { valid = false; return }
+                for i in 0 ..< corners where Int(idx[i]) >= points { valid = false; return }
             }
         }
         guard valid else { return nil }
@@ -398,17 +505,42 @@ final class LandStore {
                          steps: LandSheet.Steps(usual: head[4], most: head[5], edge: head[6]), parts: parts)
     }
 
-    @concurrent private nonisolated static func copyBaked(_ blob: TileBlob, _ to: Memory, verticesBytes: Int, indexBytes: Int) async {
-        blob.read(2, as: UInt8.self) { if let p = $0.baseAddress { UnsafeMutableRawPointer(to.vertices).copyMemory(from: p, byteCount: verticesBytes) } }
-        blob.read(3, as: UInt8.self) { if let p = $0.baseAddress { to.triangles.copyMemory(from: p, byteCount: indexBytes) } }
+    @concurrent private nonisolated static func copyBaked(
+        _ blob: TileBlob,
+        _ to: Memory,
+        verticesBytes: Int,
+        indexBytes: Int
+    ) async {
+        blob.read(2, as: UInt8.self) { if let p = $0.baseAddress { UnsafeMutableRawPointer(to.vertices).copyMemory(
+            from: p,
+            byteCount: verticesBytes
+        ) } }
+        blob.read(3, as: UInt8.self) { if let p = $0.baseAddress { to.triangles.copyMemory(
+            from: p,
+            byteCount: indexBytes
+        ) } }
     }
 
-    @concurrent private nonisolated static func copy(_ sheet: LandSheet, _ aboveSlot: LandSlot?, _ to: Memory, shelf: TileShelf?, key: TileKey) async -> LandSheet.Steps {
+    @concurrent private nonisolated static func copy(
+        _ sheet: LandSheet,
+        _ aboveSlot: LandSlot?,
+        _ to: Memory,
+        shelf: TileShelf?,
+        key: TileKey
+    ) async -> LandSheet.Steps {
         sheet.blob.read(3, as: UInt8.self) { to.triangles.copyMemory(from: $0.baseAddress!, byteCount: $0.count) }
         let steps = sheet.write(to: to.vertices, above: aboveSlot?.sheet)
         if let shelf {
             var w = TileBlob.Writer()
-            w.add([sheet.low, sheet.range, Float(sheet.points), Float(sheet.corners), steps.usual, steps.most, steps.edge])
+            w.add([
+                sheet.low,
+                sheet.range,
+                Float(sheet.points),
+                Float(sheet.corners),
+                steps.usual,
+                steps.most,
+                steps.edge
+            ])
             w.add(sheet.parts)
             w.add(Array(UnsafeBufferPointer(start: to.vertices, count: sheet.points)))
             sheet.blob.read(3, as: UInt8.self) { w.add(Array($0)) }
@@ -425,8 +557,13 @@ final class LandStore {
         guard bytes > size else { return }
         let last = all ? Int.max : gpu.ring.frame - 8, first = all ? LandSource.inside : LandTree.first
         // (one is of use whenever its children are, so they come before it)
-        let old = slots.filter { $0.key.level > first && uses[$0.value.place] < last }.sorted { (uses[$0.value.place], -$0.key.level) < (uses[$1.value.place], -$1.key.level) }
-        for (key, slot) in old where bytes > size && !(0..<4).contains(where: { slots[LandGrid.child(key, $0)] != nil }) {
+        let old = slots.filter { $0.key.level > first && uses[$0.value.place] < last }.sorted { (
+            uses[$0.value.place],
+            -$0.key.level
+        ) < (uses[$1.value.place], -$1.key.level) }
+        for (key, slot) in old
+            where bytes > size && !(0 ..< 4).contains(where: { slots[LandGrid.child(key, $0)] != nil })
+        {
             slots[key] = nil
             pendingSheets[key] = nil
             recordChange(version: version + 1, rect: slot.rect)
@@ -455,14 +592,22 @@ final class LandStore {
     }
 
     /// So many bytes less, as far as they are not on the screen.
-    func makeRoom(_ size: Int, _ gpu: WorldGPU) { drop(to: bytes - size, gpu) }
+    func makeRoom(_ size: Int, _ gpu: WorldGPU) {
+        drop(to: bytes - size, gpu)
+    }
 
     /// Metres above the sea on the finest mesh there is; nil where there is no land (yet).
-    func height(at p: CLLocationCoordinate2D) -> Double? { Self.height(at: p, slots) }
+    func height(at p: CLLocationCoordinate2D) -> Double? {
+        Self.height(at: p, slots)
+    }
     nonisolated static func height(at p: CLLocationCoordinate2D, _ slots: [TileKey: LandSlot]) -> Double? {
         var k = LandGrid.key(LandTree.last, p)
         while k.level >= LandTree.first {
-            if let s = slots[k]?.sheet { return s.spot(mercator: LocalFrame.x(p.longitude), LocalFrame.y(p.latitude)).map { Double($0.height) } }
+            if let s = slots[k]?
+                .sheet
+            {
+                return s.spot(mercator: LocalFrame.x(p.longitude), LocalFrame.y(p.latitude)).map { Double($0.height) }
+            }
             k = LandGrid.parent(k)
         }
         return nil
@@ -472,12 +617,17 @@ final class LandStore {
     func slots(in rect: MercatorRect) -> [LandSlot] {
         var queue: [LandSlot] = [], out: [LandSlot] = [], i = 0
         let roots = LandGrid.bounds(LandTree.first)
-        for y in roots.y { for x in roots.x { if let slot = slots[TileKey(LandTree.first, x, y)], slot.rect.meets(rect) { queue.append(slot) } } }
+        for y in roots
+            .y
+        {
+            for x in roots
+                .x { if let slot = slots[TileKey(LandTree.first, x, y)], slot.rect.meets(rect) { queue.append(slot) } }
+        }
         while i < queue.count {
             let slot = queue[i]
             i += 1
             var allChildren = true
-            for q in 0..<4 {
+            for q in 0 ..< 4 {
                 if let child = slots[LandGrid.child(slot.key, q)] {
                     if child.rect.meets(rect) { queue.append(child) }
                     if child.sheet == nil { allChildren = false }
@@ -491,7 +641,9 @@ final class LandStore {
     }
 
     /// The land that is there within a square, the finest first (never decodes on the main thread).
-    func sheets(in rect: MercatorRect) -> [LandSheet] { slots(in: rect).compactMap(\.sheet) }
+    func sheets(in rect: MercatorRect) -> [LandSheet] {
+        slots(in: rect).compactMap(\.sheet)
+    }
 
     /// Whether any warm-start land slot overlapping `rect` is still waiting for its off-main height `LandSheet`.
     func hasPendingSheet(in rect: MercatorRect) -> Bool {
@@ -507,7 +659,8 @@ final class LandStore {
         while k.level >= LandTree.first {
             if slots[k]?.sheet != nil {
                 return finer.map { f in
-                    let absent = empty.contains(f) || WorldIndex.app?.hasLand(f, day: land.day, version: land.version) == false
+                    let absent = empty.contains(f) || WorldIndex.app?
+                        .hasLand(f, day: land.day, version: land.version) == false
                     return absent ? 0 : LandGrid.nominal(Int(k.level)) * LandTree.share
                 } ?? 0
             }
@@ -526,17 +679,29 @@ nonisolated struct LandSource: TileSource {
     /// (its heights are looked up in the tile itself for as long as it stands)
     var isMapped: Bool { true }
     var isLand: Bool { true }
-    func proof(_ key: TileKey) -> URL? { dated.proof }
-    func refused(_ key: TileKey) { dated.lost(web) }
+    func proof(_ key: TileKey) -> URL? {
+        dated.proof
+    }
+    func refused(_ key: TileKey) {
+        dated.lost(web)
+    }
     func url(_ k: TileKey) -> URL? {
         guard LandGrid.exists(k) else { return nil }
         let at = dated.now
         if WorldIndex.app?.hasLand(k, day: at.day, version: at.version) == false { return nil }
-        return URL(string: "https://3d.geo.admin.ch/ch.swisstopo.terrain.3d/v1/\(at.day)/\(k.level)/\(k.x)/\(k.y).terrain?v=\(at.version)")
+        return URL(
+            string: "https://3d.geo.admin.ch/ch.swisstopo.terrain.3d/v1/\(at.day)/\(k.level)/\(k.x)/\(k.y).terrain?v=\(at.version)"
+        )
     }
     /// The finest level that is in the app.
     static let inside = 9
-    func hasInside(_ k: TileKey) -> Bool { k.level <= Self.inside && (LandOverview.app?.contains(k) ?? false) }
-    func inside(_ k: TileKey) -> Data? { k.level > Self.inside ? nil : LandOverview.app?.tile(k) }
-    func decode(_ data: Data, _ key: TileKey) throws -> TileBlob? { try LandMesh(QuantizedMesh(data), key).blob() }
+    func hasInside(_ k: TileKey) -> Bool {
+        k.level <= Self.inside && (LandOverview.app?.contains(k) ?? false)
+    }
+    func inside(_ k: TileKey) -> Data? {
+        k.level > Self.inside ? nil : LandOverview.app?.tile(k)
+    }
+    func decode(_ data: Data, _ key: TileKey) throws -> TileBlob? {
+        try LandMesh(QuantizedMesh(data), key).blob()
+    }
 }

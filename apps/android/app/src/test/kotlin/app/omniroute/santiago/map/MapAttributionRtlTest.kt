@@ -47,8 +47,7 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class MapAttributionRtlTest {
-    @get:Rule
-    val ui = createEmptyComposeRule()
+    @get:Rule val ui = createEmptyComposeRule()
 
     private lateinit var host: ActivityController<ComponentActivity>
     private val bidiControlChars = Regex("[\u200E\u200F\u202A-\u202E\u2066-\u2069]")
@@ -72,7 +71,10 @@ class MapAttributionRtlTest {
     }
 
     private fun measureText(text: String): MeasuredText {
-        assertFalse("Attribution text must not embed BiDi control characters: $text", bidiControlChars.containsMatchIn(text))
+        assertFalse(
+            "Attribution text must not embed BiDi control characters: $text",
+            bidiControlChars.containsMatchIn(text),
+        )
         val interaction = ui.onNodeWithText(text, useUnmergedTree = true).assertIsDisplayed()
         val results = mutableListOf<TextLayoutResult>()
         interaction.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
@@ -83,7 +85,10 @@ class MapAttributionRtlTest {
     private fun assertNoTextClipping(text: String, measured: MeasuredText) {
         val (node, layout) = measured
         val bounds = node.boundsInRoot
-        assertTrue("Credit text must have positive bounds for '$text': $bounds", bounds.width > 0f && bounds.height > 0f)
+        assertTrue(
+            "Credit text must have positive bounds for '$text': $bounds",
+            bounds.width > 0f && bounds.height > 0f,
+        )
         assertTrue(
             "Credit text must have positive layout size for '$text': ${layout.size}",
             layout.size.width > 0 && layout.size.height > 0,
@@ -122,7 +127,11 @@ class MapAttributionRtlTest {
 
     private fun assertLtrSequence(text: String, measured: MeasuredText, vararg tokens: String) {
         val layout = measured.layout
-        assertEquals("Credit textDirection must be Ltr for '$text'", TextDirection.Ltr, layout.layoutInput.style.textDirection)
+        assertEquals(
+            "Credit textDirection must be Ltr for '$text'",
+            TextDirection.Ltr,
+            layout.layoutInput.style.textDirection,
+        )
         assertNoTextClipping(text, measured)
         for (line in 0 until layout.lineCount) {
             assertEquals(
@@ -242,7 +251,16 @@ class MapAttributionRtlTest {
         assertLtrSequence("MapLibre Native", measureText("MapLibre Native"), "MapLibre", "Native")
         val hikingDialog = "$HIKING_CREDIT · Wanderland"
         assertLtrSequence(hikingDialog, measureText(hikingDialog), "©", "FEDRO", "+", "canton", "·", "Wanderland")
-        assertLtrSequence(RELIEF_CREDIT, measureText(RELIEF_CREDIT), "©", "Mapterhorn", "·", "swissALTI3D", "©", "swisstopo")
+        assertLtrSequence(
+            RELIEF_CREDIT,
+            measureText(RELIEF_CREDIT),
+            "©",
+            "Mapterhorn",
+            "·",
+            "swissALTI3D",
+            "©",
+            "swisstopo",
+        )
         assertLtrSequence(stationCredits[0], measureText(stationCredits[0]), "©", "SBB", "·", "Bern 3D")
         assertLtrSequence(stationCredits[1], measureText(stationCredits[1]), "©", "Stadt Bern")
 
@@ -351,7 +369,10 @@ class MapAttributionRtlTest {
 
         val root = ui.onRoot().fetchSemanticsNode().boundsInRoot
         val badgeBounds = ui.onNodeWithTag("rtl-large-font").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        assertTrue("RTL large-font badge ($badgeBounds) must stay on the right half", badgeBounds.center.x > root.center.x)
+        assertTrue(
+            "RTL large-font badge ($badgeBounds) must stay on the right half",
+            badgeBounds.center.x > root.center.x,
+        )
         assertTrue(
             "RTL large-font badge ($badgeBounds) must stay within root ($root)",
             badgeBounds.left >= root.left - 1f && badgeBounds.right <= root.right + 1f,
@@ -388,7 +409,16 @@ class MapAttributionRtlTest {
         )
         val hikingDialog = "$HIKING_CREDIT · Wanderland"
         assertLtrSequence(hikingDialog, measureText(hikingDialog), "©", "FEDRO", "+", "canton", "·", "Wanderland")
-        assertLtrSequence(RELIEF_CREDIT, measureText(RELIEF_CREDIT), "©", "Mapterhorn", "·", "swissALTI3D", "©", "swisstopo")
+        assertLtrSequence(
+            RELIEF_CREDIT,
+            measureText(RELIEF_CREDIT),
+            "©",
+            "Mapterhorn",
+            "·",
+            "swissALTI3D",
+            "©",
+            "swisstopo",
+        )
         assertLtrSequence(stationCredit, measureText(stationCredit), "©", "SBB", "·", "Bern 3D")
     }
 }

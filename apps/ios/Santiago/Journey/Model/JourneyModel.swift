@@ -59,7 +59,8 @@ nonisolated enum Station {
     /// "st:Parentch:1:sloid:7000" → "8507000".
     static func uic(of stationID: String) -> String? {
         let prefix = "st:Parentch:1:sloid:"
-        guard stationID.hasPrefix(prefix), let n = Int(stationID.dropFirst(prefix.count)), n < 100_000 else { return nil }
+        guard stationID.hasPrefix(prefix), let n = Int(stationID.dropFirst(prefix.count)),
+              n < 100_000 else { return nil }
         return String(8_500_000 + n)
     }
 
@@ -120,10 +121,20 @@ nonisolated struct JourneyRide: Sendable {
     mutating func apply(_ trip: Kante_V1_Trip, leg n: Int) -> [Int] {
         guard legs.indices.contains(n) else { return [] }
         var new: [Int] = []
-        for c in trip.calls where !c.skipped && c.seq > legs[n].from.seq && c.seq < legs[n].to.seq && seqIndex[n][c.seq] == nil { if let k = insert(c, leg: n) { new.append(k) } }
+        for c in trip.calls
+            where !c.skipped && c.seq > legs[n].from.seq && c.seq < legs[n].to
+            .seq && seqIndex[n][c.seq] == nil
+        { if let k = insert(
+            c,
+            leg: n
+        ) { new.append(k) } }
         for c in trip.calls {
             guard let k = seqIndex[n][c.seq] else { continue }
-            stops[k].take(c, arrival: !(n > 0 && c.seq == legs[n].from.seq), departure: !(n < legs.count - 1 && c.seq == legs[n].to.seq))
+            stops[k].take(
+                c,
+                arrival: !(n > 0 && c.seq == legs[n].from.seq),
+                departure: !(n < legs.count - 1 && c.seq == legs[n].to.seq)
+            )
         }
         var last: UInt32 = 0
         for k in stops.indices where !stops[k].skipped {
@@ -136,12 +147,27 @@ nonisolated struct JourneyRide: Sendable {
     /// The ride as `trip` makes it, another vehicle of its line that stops at the same stops from where they board to where they get off: with that
     /// one's calls, times and way. nil: it is none (or the same one, or they stay seated while it goes on as another trip).
     func on(_ trip: Kante_V1_Trip) -> JourneyRide? {
-        let line = legs[0].line, stations = stops.filter { !$0.skipped }.map(\.quay.stationID), calls = trip.calls.filter { !$0.skipped }
-        guard legs.count == 1, !trip.cancelled, (trip.tripID, trip.serviceDate) != (legs[0].tripID, legs[0].serviceDate), !stations.contains(""),
-              (trip.line.mode, trip.line.category, trip.line.name) == (line.mode, line.category, line.name), calls.count >= stations.count,
-              let a = (0...(calls.count - stations.count)).first(where: { calls[$0...].prefix(stations.count).map(\.quay.stationID) == stations }) else { return nil }
+        let line = legs[0].line, stations = stops.filter { !$0.skipped }.map(\.quay.stationID),
+            calls = trip.calls.filter { !$0.skipped }
+        guard legs.count == 1, !trip.cancelled, (trip.tripID, trip.serviceDate) != (
+                  legs[0].tripID,
+                  legs[0].serviceDate
+              ),
+              !stations.contains(""),
+              (trip.line.mode, trip.line.category, trip.line.name) == (line.mode, line.category, line.name),
+              calls.count >= stations.count,
+              let a = (0 ... (calls.count - stations.count))
+                  .first(where: { calls[$0...].prefix(stations.count).map(\.quay.stationID) == stations })
+        else { return nil }
         var leg = legs[0]
-        (leg.tripID, leg.serviceDate, leg.line, leg.headsign, leg.cancelled, leg.live) = (trip.tripID, trip.serviceDate, trip.line, trip.headsign, false, trip.live)
+        (leg.tripID, leg.serviceDate, leg.line, leg.headsign, leg.cancelled, leg.live) = (
+            trip.tripID,
+            trip.serviceDate,
+            trip.line,
+            trip.headsign,
+            false,
+            trip.live
+        )
         if trip.hasNumber { leg.number = trip.number } else { leg.clearNumber() }
         // (they are of the vehicle they are not on)
         leg.clearTowards()
@@ -164,15 +190,29 @@ nonisolated struct JourneyRide: Sendable {
     /// The way of leg `n` with the place of its calls in it (by `seq`): the live trip's where it has one, else the plan's.
     private func way(ofLeg n: Int) -> (path: [CLLocationCoordinate2D], at: [UInt32: Int])? {
         let leg = legs[n], calls = leg.calls
-        func places(_ calls: some Sequence<Kante_V1_StopCall>, _ at: [Int]) -> [UInt32: Int] { Dictionary(zip(calls.map(\.seq), at)) { a, _ in a } }
+        func places(_ calls: some Sequence<Kante_V1_StopCall>, _ at: [Int]) -> [UInt32: Int] {
+            Dictionary(zip(
+                calls.map(\.seq),
+                at
+            )) { a, _ in a }
+        }
         if let trip = live[n].trip, trip.pathAt.count == trip.calls.count,
-           let a = trip.calls.firstIndex(where: { $0.seq == leg.from.seq }), let b = trip.calls.firstIndex(where: { $0.seq == leg.to.seq }), b > a,
-           seqIndex[n].keys.allSatisfy(Set(trip.calls[a...b].map(\.seq)).contains) {
-            let path = Polyline.decode(trip.path), lo = Int(trip.pathAt[a]), hi = Int(trip.pathAt[b]), at = trip.pathAt[a...b].map { Int($0) - lo }
-            if hi > lo, hi < path.count, at.allSatisfy({ (0...(hi - lo)).contains($0) }) { return (Array(path[lo...hi]), places(trip.calls[a...b], at)) }
+           let a = trip.calls.firstIndex(where: { $0.seq == leg.from.seq }),
+           let b = trip.calls.firstIndex(where: { $0.seq == leg.to.seq }), b > a,
+           seqIndex[n].keys.allSatisfy(Set(trip.calls[a ... b].map(\.seq)).contains)
+        {
+            let path = Polyline.decode(trip.path), lo = Int(trip.pathAt[a]), hi = Int(trip.pathAt[b]),
+                at = trip.pathAt[a ... b].map { Int($0) - lo }
+            if hi > lo, hi < path.count, at.allSatisfy({ (0 ... (hi - lo)).contains($0) }) { return (
+                Array(path[lo ... hi]),
+                places(trip.calls[a ... b], at)
+            ) }
         }
         let path = Polyline.decode(leg.path), at = leg.pathAt.map(Int.init)
-        return path.count > 1 && at.count == calls.count && at.allSatisfy(path.indices.contains) ? (path, places(calls, at)) : nil
+        return path.count > 1 && at.count == calls.count && at.allSatisfy(path.indices.contains) ? (
+            path,
+            places(calls, at)
+        ) : nil
     }
 
     /// The way the vehicle takes, from boarding to getting off, with the place of each stop in it; nil where a leg has none.
@@ -199,8 +239,9 @@ nonisolated struct JourneyRide: Sendable {
     /// The legs where the vehicle goes on as another line or to another place while you stay on board.
     var continuations: [Kante_V1_RideLeg] {
         legs.enumerated().filter { n, l in
-            n > 0 && (ShownLine(l.line, to: l.headsign).label != ShownLine(legs[n - 1].line, to: legs[n - 1].headsign).label
-                      || l.headsign != legs[n - 1].headsign)
+            n > 0 &&
+                (ShownLine(l.line, to: l.headsign).label != ShownLine(legs[n - 1].line, to: legs[n - 1].headsign).label
+                    || l.headsign != legs[n - 1].headsign)
         }.map(\.element)
     }
 }
@@ -214,7 +255,9 @@ nonisolated struct RideLive: Sendable {
     /// How long an answer counts as today's truth, seconds.
     static let freshS = 100.0
 
-    func fresh(now: Date) -> Kante_V1_Trip? { now.timeIntervalSince(at) <= Self.freshS ? trip : nil }
+    func fresh(now: Date) -> Kante_V1_Trip? {
+        now.timeIntervalSince(at) <= Self.freshS ? trip : nil
+    }
 }
 
 /// The point a ride is boarded or left at, and its platform edge where the engine knows it.
@@ -227,11 +270,16 @@ nonisolated struct PlatformPoint: Sendable {
     var travel: Double?
     var level: Double { edge?.level ?? 0 }
 
-    func isSameEdge(as o: PlatformPoint) -> Bool { edge?.ref == o.edge?.ref && edge?.level == o.edge?.level && quay == o.quay }
+    func isSameEdge(as o: PlatformPoint) -> Bool {
+        edge?.ref == o.edge?.ref && edge?.level == o.edge?.level && quay == o
+            .quay
+    }
 }
 
 nonisolated extension CLLocationCoordinate2D {
-    func isSame(as o: CLLocationCoordinate2D) -> Bool { latitude == o.latitude && longitude == o.longitude }
+    func isSame(as o: CLLocationCoordinate2D) -> Bool {
+        latitude == o.latitude && longitude == o.longitude
+    }
 }
 
 nonisolated enum JourneyPart: Sendable {
@@ -308,7 +356,8 @@ nonisolated struct Journey: Identifiable, Sendable {
             var was = ride.to.expectedArr.map(Int.init)
             for i in parts.indices[(last + 1)...] {
                 guard let w = parts[i].walk else { continue }
-                if let before = was, Int(w.dep) > before { waits[i] = Int(w.dep) - before; arrival += Int(w.dep) - before }
+                if let before = was,
+                   Int(w.dep) > before { waits[i] = Int(w.dep) - before; arrival += Int(w.dep) - before }
                 arrival += Journey.shownSeconds(w)
                 was = Int(w.arr)
             }
@@ -344,7 +393,7 @@ nonisolated struct Journey: Identifiable, Sendable {
         while a < b, local.contains(legs[a].line.mode) { a += 1 }
         while b > a, local.contains(legs[b - 1].line.mode) { b -= 1 }
         if a >= b || (a == 0 && b == legs.count) { return "" }
-        return legs[a..<b].map { "\($0.tripID)|\($0.serviceDate)|\($0.from.seq)|\($0.to.seq)" }.joined(separator: " ")
+        return legs[a ..< b].map { "\($0.tripID)|\($0.serviceDate)|\($0.from.seq)|\($0.to.seq)" }.joined(separator: " ")
     }
 
     /// The walks the journey makes that are longer than the maximum walk of Settings (to the first stop: access, from
@@ -355,10 +404,13 @@ nonisolated struct Journey: Identifiable, Sendable {
     }
     /// Of these walks only: there may be several to and from a via, and each is long or not by itself.
     func longWalks(_ walks: [Kante_V1_Walk]) -> Set<Kante_V1_WalkKind> {
-        Set(api.alerts.lazy.filter { $0.kind == .longWalk && $0.hasLeg && Int($0.leg) < api.legs.count }.compactMap { a in
-            guard let w = api.legs[Int(a.leg)].walkLeg, (w.kind != .toVia && w.kind != .fromVia) || walks.contains(where: { $0.dep == w.dep }) else { return nil }
-            return w.kind
-        })
+        Set(api.alerts.lazy.filter { $0.kind == .longWalk && $0.hasLeg && Int($0.leg) < api.legs.count }
+            .compactMap { a in
+                guard let w = api.legs[Int(a.leg)].walkLeg,
+                      (w.kind != .toVia && w.kind != .fromVia) || walks.contains(where: { $0.dep == w.dep })
+                else { return nil }
+                return w.kind
+            })
     }
 
     /// The first time of the journey as a headline: "14:05 – 15:10 · IC 8 → Tram 6".

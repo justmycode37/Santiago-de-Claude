@@ -2,7 +2,9 @@ import SwiftUI
 
 extension AppModel {
     /// The page lies behind another one or behind the search.
-    func isBehind(_ page: AppPage) -> Bool { self.page != page || searching }
+    func isBehind(_ page: AppPage) -> Bool {
+        self.page != page || searching
+    }
 }
 
 /// Takes the whole navigation of a page off the screen while it lies behind, once the change of page is over: nothing of it is there for
@@ -26,7 +28,10 @@ final class PageBehind {
     /// - Parameters:
     ///   - wait: as long as the search needs to come in over it
     ///   - sayGone: tells VoiceOver, which may have stayed on something of it
-    init(wait: Duration = .milliseconds(400), sayGone: @escaping () -> Void = { UIAccessibility.post(notification: .layoutChanged, argument: nil) }) {
+    init(
+        wait: Duration = .milliseconds(400),
+        sayGone: @escaping () -> Void = { UIAccessibility.post(notification: .layoutChanged, argument: nil) }
+    ) {
         (self.wait, self.sayGone) = (wait, sayGone)
     }
 
@@ -47,7 +52,9 @@ final class PageBehind {
 struct NavigationFinder: UIViewRepresentable {
     let behind: PageBehind
 
-    func makeUIView(context: Context) -> Spot { Spot(behind) }
+    func makeUIView(context: Context) -> Spot {
+        Spot(behind)
+    }
     func updateUIView(_ spot: Spot, context: Context) {}
 
     final class Spot: UIView {
@@ -59,7 +66,9 @@ struct NavigationFinder: UIViewRepresentable {
             isUserInteractionEnabled = false
         }
 
-        required init?(coder: NSCoder) { fatalError("not from a storyboard") }
+        required init?(coder: NSCoder) {
+            fatalError("not from a storyboard")
+        }
 
         override func didMoveToWindow() {
             super.didMoveToWindow()

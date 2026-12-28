@@ -13,15 +13,15 @@ import android.util.LruCache
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
 import kante.v1.Coord
-import org.json.JSONObject
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.roundToInt
+import org.json.JSONObject
 
 /**
- * Raster cache for Follow markers matching index.html `.route-now`, `.route-veh`,
- * and `.user-dot`. Uses private glyph paths on the main thread so Skia's internal path cache is never
- * shared concurrently with [VehicleGlyphCache]'s background prewarming.
+ * Raster cache for Follow markers matching index.html `.route-now`, `.route-veh`, and `.user-dot`. Uses private glyph
+ * paths on the main thread so Skia's internal path cache is never shared concurrently with [VehicleGlyphCache]'s
+ * background prewarming.
  */
 internal object FollowMarkerSprites {
     private const val BLUE_YOU = 0xff0a84ff.toInt()
@@ -70,85 +70,125 @@ internal object FollowMarkerSprites {
 
     private val lock = Any()
     private var cachedBucket = -1
-    private val cache = object : LruCache<Any, Sprite>(512 * 1024) {
-        override fun sizeOf(key: Any, value: Sprite): Int =
-            value.bitmap.allocationByteCount.coerceAtLeast(value.bitmap.width * value.bitmap.height * 4)
-    }
+    private val cache =
+        object : LruCache<Any, Sprite>(512 * 1024) {
+            override fun sizeOf(key: Any, value: Sprite): Int =
+                value.bitmap.allocationByteCount.coerceAtLeast(value.bitmap.width * value.bitmap.height * 4)
+        }
 
-    private val boldFace: Typeface = if (Build.VERSION.SDK_INT >= 28) {
-        Typeface.create(Typeface.SANS_SERIF, 700, false)
-    } else {
-        Typeface.create("sans-serif", Typeface.BOLD)
-    }
+    private val boldFace: Typeface =
+        if (Build.VERSION.SDK_INT >= 28) {
+            Typeface.create(Typeface.SANS_SERIF, 700, false)
+        } else {
+            Typeface.create("sans-serif", Typeface.BOLD)
+        }
 
     private val shapePaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val glyphStroke = Paint(Paint.ANTI_ALIAS_FLAG)
     private val glyphFill = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        typeface = boldFace
-        textAlign = Paint.Align.LEFT
-    }
+    private val labelPaint =
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = boldFace
+            textAlign = Paint.Align.LEFT
+        }
 
     // Dedicated 24×24 paths (same geometry as VehicleGlyphPaths, isolated under FollowMarkerSprites.lock).
-    private val railMain = Path().apply {
-        moveTo(8f, 2.5f)
-        lineTo(16f, 2.5f)
-        arcTo(12f, 2.5f, 20f, 10.5f, -90f, 90f, false)
-        lineTo(20f, 15f)
-        arcTo(16f, 13f, 20f, 17f, 0f, 90f, false)
-        lineTo(6f, 17f)
-        arcTo(4f, 13f, 8f, 17f, 90f, 90f, false)
-        lineTo(4f, 6.5f)
-        arcTo(4f, 2.5f, 12f, 10.5f, 180f, 90f, false)
-        close()
-        moveTo(4f, 10f); lineTo(20f, 10f)
-        moveTo(8f, 17f); lineTo(6f, 20f)
-        moveTo(16f, 17f); lineTo(18f, 20f)
-    }
-    private val railTrack = Path().apply { moveTo(3f, 21f); lineTo(21f, 21f) }
-    private val tramMain = Path().apply {
-        addRoundRect(6f, 5.5f, 18f, 17f, 3f, 3f, Path.Direction.CW)
-        moveTo(6f, 11.5f); lineTo(18f, 11.5f)
-        moveTo(9.5f, 20.5f); lineTo(10.5f, 17f)
-        moveTo(14.5f, 20.5f); lineTo(13.5f, 17f)
-        moveTo(12f, 5.5f); lineTo(12f, 3f)
-        moveTo(9f, 3f); lineTo(15f, 3f)
-    }
-    private val busMain = Path().apply {
-        addRoundRect(5f, 3.5f, 19f, 17f, 2.5f, 2.5f, Path.Direction.CW)
-        moveTo(5f, 10.5f); lineTo(19f, 10.5f)
-        moveTo(3f, 6f); lineTo(3f, 9.5f)
-        moveTo(21f, 6f); lineTo(21f, 9.5f)
-    }
-    private val boatMain = Path().apply {
-        moveTo(3f, 18.5f)
-        rCubicTo(1.5f, 1.4f, 3f, 1.4f, 4.5f, 0f)
-        rCubicTo(1.5f, -1.4f, 3f, -1.4f, 4.5f, 0f)
-        rCubicTo(1.5f, 1.4f, 3f, 1.4f, 4.5f, 0f)
-        rCubicTo(1.5f, -1.4f, 3f, -1.4f, 4.5f, 0f)
-        moveTo(5.2f, 15f); lineTo(4.2f, 11f); lineTo(19.8f, 11f); lineTo(18.8f, 15f)
-        moveTo(8f, 11f); lineTo(8f, 6.5f); lineTo(16f, 6.5f); lineTo(16f, 11f)
-        moveTo(12f, 6.5f); lineTo(12f, 4f)
-    }
-    private val cableMain = Path().apply {
-        moveTo(3f, 5.5f); lineTo(21f, 3f)
-        moveTo(12f, 4.3f); lineTo(12f, 8f)
-        addRoundRect(7f, 8f, 17f, 18.5f, 2.5f, 2.5f, Path.Direction.CW)
-        moveTo(7f, 13f); lineTo(17f, 13f)
-    }
-    private val funicularMain = Path().apply {
-        moveTo(3f, 20.5f); lineTo(21f, 9.5f)
-        moveTo(6.5f, 16.6f); lineTo(6.5f, 11f); lineTo(15.5f, 5.5f); lineTo(15.5f, 11.1f)
-        moveTo(6.5f, 13.4f); lineTo(15.5f, 7.9f)
-    }
+    private val railMain =
+        Path().apply {
+            moveTo(8f, 2.5f)
+            lineTo(16f, 2.5f)
+            arcTo(12f, 2.5f, 20f, 10.5f, -90f, 90f, false)
+            lineTo(20f, 15f)
+            arcTo(16f, 13f, 20f, 17f, 0f, 90f, false)
+            lineTo(6f, 17f)
+            arcTo(4f, 13f, 8f, 17f, 90f, 90f, false)
+            lineTo(4f, 6.5f)
+            arcTo(4f, 2.5f, 12f, 10.5f, 180f, 90f, false)
+            close()
+            moveTo(4f, 10f)
+            lineTo(20f, 10f)
+            moveTo(8f, 17f)
+            lineTo(6f, 20f)
+            moveTo(16f, 17f)
+            lineTo(18f, 20f)
+        }
+    private val railTrack =
+        Path().apply {
+            moveTo(3f, 21f)
+            lineTo(21f, 21f)
+        }
+    private val tramMain =
+        Path().apply {
+            addRoundRect(6f, 5.5f, 18f, 17f, 3f, 3f, Path.Direction.CW)
+            moveTo(6f, 11.5f)
+            lineTo(18f, 11.5f)
+            moveTo(9.5f, 20.5f)
+            lineTo(10.5f, 17f)
+            moveTo(14.5f, 20.5f)
+            lineTo(13.5f, 17f)
+            moveTo(12f, 5.5f)
+            lineTo(12f, 3f)
+            moveTo(9f, 3f)
+            lineTo(15f, 3f)
+        }
+    private val busMain =
+        Path().apply {
+            addRoundRect(5f, 3.5f, 19f, 17f, 2.5f, 2.5f, Path.Direction.CW)
+            moveTo(5f, 10.5f)
+            lineTo(19f, 10.5f)
+            moveTo(3f, 6f)
+            lineTo(3f, 9.5f)
+            moveTo(21f, 6f)
+            lineTo(21f, 9.5f)
+        }
+    private val boatMain =
+        Path().apply {
+            moveTo(3f, 18.5f)
+            rCubicTo(1.5f, 1.4f, 3f, 1.4f, 4.5f, 0f)
+            rCubicTo(1.5f, -1.4f, 3f, -1.4f, 4.5f, 0f)
+            rCubicTo(1.5f, 1.4f, 3f, 1.4f, 4.5f, 0f)
+            rCubicTo(1.5f, -1.4f, 3f, -1.4f, 4.5f, 0f)
+            moveTo(5.2f, 15f)
+            lineTo(4.2f, 11f)
+            lineTo(19.8f, 11f)
+            lineTo(18.8f, 15f)
+            moveTo(8f, 11f)
+            lineTo(8f, 6.5f)
+            lineTo(16f, 6.5f)
+            lineTo(16f, 11f)
+            moveTo(12f, 6.5f)
+            lineTo(12f, 4f)
+        }
+    private val cableMain =
+        Path().apply {
+            moveTo(3f, 5.5f)
+            lineTo(21f, 3f)
+            moveTo(12f, 4.3f)
+            lineTo(12f, 8f)
+            addRoundRect(7f, 8f, 17f, 18.5f, 2.5f, 2.5f, Path.Direction.CW)
+            moveTo(7f, 13f)
+            lineTo(17f, 13f)
+        }
+    private val funicularMain =
+        Path().apply {
+            moveTo(3f, 20.5f)
+            lineTo(21f, 9.5f)
+            moveTo(6.5f, 16.6f)
+            lineTo(6.5f, 11f)
+            lineTo(15.5f, 5.5f)
+            lineTo(15.5f, 11.1f)
+            moveTo(6.5f, 13.4f)
+            lineTo(15.5f, 7.9f)
+        }
 
-    private val pinPath = Path().apply {
-        moveTo(0f, 0f)
-        cubicTo(-3f, -9f, -13f, -14f, -13f, -21f)
-        arcTo(-13f, -34f, 13f, -8f, 180f, 180f, false)
-        cubicTo(13f, -14f, 3f, -9f, 0f, 0f)
-        close()
-    }
+    private val pinPath =
+        Path().apply {
+            moveTo(0f, 0f)
+            cubicTo(-3f, -9f, -13f, -14f, -13f, -21f)
+            arcTo(-13f, -34f, 13f, -8f, 180f, 180f, false)
+            cubicTo(13f, -14f, 3f, -9f, 0f, 0f)
+            close()
+        }
     private val coneShader = RadialGradient(0f, 0f, 57f, 0x990a84ff.toInt(), 0x000a84ff, Shader.TileMode.CLAMP)
 
     fun trim() {
@@ -169,7 +209,9 @@ internal object FollowMarkerSprites {
         val bucket = ratioBucket(density)
         synchronized(lock) {
             ensureBucket(bucket)
-            cache.get("route-now")?.let { return it }
+            cache.get("route-now")?.let {
+                return it
+            }
             val ratio = bucket / 4f
             val totalDp = ROUTE_NOW_DIAMETER_DP + ROUTE_NOW_MARGIN_DP * 2f
             val px = ceil(totalDp * ratio).toInt().coerceAtLeast(1)
@@ -190,8 +232,9 @@ internal object FollowMarkerSprites {
             shapePaint.color = BLUE_YOU
             canvas.drawCircle(c, c, innerR, shapePaint)
 
-            return Sprite(bitmap, px / ratio, px / ratio, ROUTE_NOW_DIAMETER_DP, ROUTE_NOW_DIAMETER_DP)
-                .also { cache.put("route-now", it) }
+            return Sprite(bitmap, px / ratio, px / ratio, ROUTE_NOW_DIAMETER_DP, ROUTE_NOW_DIAMETER_DP).also {
+                cache.put("route-now", it)
+            }
         }
     }
 
@@ -200,16 +243,19 @@ internal object FollowMarkerSprites {
         val bucket = ratioBucket(density)
         synchronized(lock) {
             ensureBucket(bucket)
-            cache.get(key)?.let { return it }
+            cache.get(key)?.let {
+                return it
+            }
             val ratio = bucket / 4f
             labelPaint.textSize = VEH_FONT_DP
             val hasLabel = key.label.isNotEmpty()
             val textW = if (hasLabel) labelPaint.measureText(key.label) else 0f
-            val contentW = if (hasLabel) {
-                VEH_PAD_START_DP + VEH_GLYPH_DP + VEH_GAP_DP + textW + VEH_PAD_END_DP
-            } else {
-                VEH_PAD_START_DP + VEH_GLYPH_DP + VEH_PAD_START_DP
-            }
+            val contentW =
+                if (hasLabel) {
+                    VEH_PAD_START_DP + VEH_GLYPH_DP + VEH_GAP_DP + textW + VEH_PAD_END_DP
+                } else {
+                    VEH_PAD_START_DP + VEH_GLYPH_DP + VEH_PAD_START_DP
+                }
             val contentH = max(VEH_MIN_HEIGHT_DP, VEH_GLYPH_DP + VEH_PAD_V_DP * 2f)
             val totalW = contentW + VEH_MARGIN_DP * 2f
             val totalH = contentH + VEH_MARGIN_DP * 2f
@@ -230,8 +276,13 @@ internal object FollowMarkerSprites {
             shapePaint.color = if (key.dark) DARK_RIM else LIGHT_RIM
             shapePaint.setShadowLayer(4.5f, 0f, 1.8f, if (key.dark) DARK_SHADOW else LIGHT_SHADOW)
             canvas.drawRoundRect(
-                m - rim, m - rim, m + contentW + rim, m + contentH + rim,
-                r + rim, r + rim, shapePaint,
+                m - rim,
+                m - rim,
+                m + contentW + rim,
+                m + contentH + rim,
+                r + rim,
+                r + rim,
+                shapePaint,
             )
             shapePaint.clearShadowLayer()
 
@@ -257,8 +308,7 @@ internal object FollowMarkerSprites {
                 )
             }
 
-            return Sprite(bitmap, pxW / ratio, pxH / ratio, contentW, contentH)
-                .also { cache.put(key, it) }
+            return Sprite(bitmap, pxW / ratio, pxH / ratio, contentW, contentH).also { cache.put(key, it) }
         }
     }
 
@@ -267,7 +317,9 @@ internal object FollowMarkerSprites {
         val bucket = ratioBucket(density)
         synchronized(lock) {
             ensureBucket(bucket)
-            cache.get("gps-dot")?.let { return it }
+            cache.get("gps-dot")?.let {
+                return it
+            }
             val ratio = bucket / 4f
             val totalDp = 32f
             val px = ceil(totalDp * ratio).toInt().coerceAtLeast(1)
@@ -286,8 +338,7 @@ internal object FollowMarkerSprites {
             shapePaint.color = BLUE_YOU
             canvas.drawCircle(c, c, 7.5f, shapePaint)
 
-            return Sprite(bitmap, px / ratio, px / ratio, 22f, 22f)
-                .also { cache.put("gps-dot", it) }
+            return Sprite(bitmap, px / ratio, px / ratio, 22f, 22f).also { cache.put("gps-dot", it) }
         }
     }
 
@@ -296,7 +347,9 @@ internal object FollowMarkerSprites {
         val bucket = ratioBucket(density)
         synchronized(lock) {
             ensureBucket(bucket)
-            cache.get("gps-cone")?.let { return it }
+            cache.get("gps-cone")?.let {
+                return it
+            }
             val ratio = bucket / 4f
             val totalDp = 114f
             val px = ceil(totalDp * ratio).toInt().coerceAtLeast(1)
@@ -312,8 +365,7 @@ internal object FollowMarkerSprites {
             canvas.drawArc(-57f, -57f, 57f, 57f, -120f, 60f, true, shapePaint)
             shapePaint.shader = null
 
-            return Sprite(bitmap, px / ratio, px / ratio, totalDp, totalDp)
-                .also { cache.put("gps-cone", it) }
+            return Sprite(bitmap, px / ratio, px / ratio, totalDp, totalDp).also { cache.put("gps-cone", it) }
         }
     }
 
@@ -323,7 +375,9 @@ internal object FollowMarkerSprites {
         val cacheKey = "pin:$start:$dark"
         synchronized(lock) {
             ensureBucket(bucket)
-            cache.get(cacheKey)?.let { return it }
+            cache.get(cacheKey)?.let {
+                return it
+            }
             val ratio = bucket / 4f
             val totalW = 36f
             val totalH = 44f
@@ -354,15 +408,15 @@ internal object FollowMarkerSprites {
                 canvas.drawPath(pinPath, shapePaint)
             }
             shapePaint.style = Paint.Style.FILL
-            shapePaint.color = when {
-                start -> main
-                dark -> ink
-                else -> sun
-            }
+            shapePaint.color =
+                when {
+                    start -> main
+                    dark -> ink
+                    else -> sun
+                }
             canvas.drawCircle(0f, -21f, 5f, shapePaint)
 
-            return Sprite(bitmap, pxW / ratio, pxH / ratio, 26f, 34f)
-                .also { cache.put(cacheKey, it) }
+            return Sprite(bitmap, pxW / ratio, pxH / ratio, 26f, 34f).also { cache.put(cacheKey, it) }
         }
     }
 
@@ -402,9 +456,9 @@ internal object FollowMarkerSprites {
 }
 
 /**
- * Serializes stationary origin/destination teardrop pins and hike trail/cursor dots for [TRIP_PINS].
- * When a pin is actively dragged under the user's finger, pass [hideOrigin] or [hideDestination]
- * so only the live dragged overlay renders at the finger until dropped.
+ * Serializes stationary origin/destination teardrop pins and hike trail/cursor dots for [TRIP_PINS]. When a pin is
+ * actively dragged under the user's finger, pass [hideOrigin] or [hideDestination] so only the live dragged overlay
+ * renders at the finger until dropped.
  */
 internal fun buildTripPinsGeoJson(
     origin: kante.v1.Place?,
@@ -426,10 +480,15 @@ internal fun buildTripPinsGeoJson(
     fun trailPoint(coord: Coord?, radius: Int, kind: String) {
         if (coord == null || !coord.usable()) return
         sep()
-        sb.append("""{"type":"Feature","properties":{"kind":""").append(JSONObject.quote(kind))
-            .append(""","radius":""").append(radius)
+        sb.append("""{"type":"Feature","properties":{"kind":""")
+            .append(JSONObject.quote(kind))
+            .append(""","radius":""")
+            .append(radius)
             .append("""},"geometry":{"type":"Point","coordinates":[""")
-            .append(coord.lon).append(',').append(coord.lat).append("]}}")
+            .append(coord.lon)
+            .append(',')
+            .append(coord.lat)
+            .append("]}}")
     }
 
     if (!hiking && hikePins != null) {
@@ -441,14 +500,20 @@ internal fun buildTripPinsGeoJson(
         sb.append("""{"type":"Feature","properties":{"kind":"pin","icon":""")
             .append(JSONObject.quote(FollowMarkerSprites.PIN_ORIGIN_IMAGE))
             .append(""","sort":0},"geometry":{"type":"Point","coordinates":[""")
-            .append(origin.pos.lon).append(',').append(origin.pos.lat).append("]}}")
+            .append(origin.pos.lon)
+            .append(',')
+            .append(origin.pos.lat)
+            .append("]}}")
     }
     if (!hideDestination && destination != null && destination.pos.usable()) {
         sep()
         sb.append("""{"type":"Feature","properties":{"kind":"pin","icon":""")
             .append(JSONObject.quote(FollowMarkerSprites.PIN_DEST_IMAGE))
             .append(""","sort":1},"geometry":{"type":"Point","coordinates":[""")
-            .append(destination.pos.lon).append(',').append(destination.pos.lat).append("]}}")
+            .append(destination.pos.lon)
+            .append(',')
+            .append(destination.pos.lat)
+            .append("]}}")
     }
     hikePins?.cursor?.let { trailPoint(it, 8, "cursor") }
 

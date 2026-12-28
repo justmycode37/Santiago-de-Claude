@@ -15,7 +15,8 @@ struct StillHereTests {
 
         mutating func second(_ now: Double, _ step: StillHere.Step) {
             let needs: Set<LocationNeed> = step == .rest ? [] : [.way]
-            guard LocationPlan.of(tracking: .off, needs: needs, isInFront: true, isSettled: true).filterM == nil else { return since = nil }
+            guard LocationPlan.of(tracking: .off, needs: needs, isInFront: true, isSettled: true).filterM == nil
+            else { return since = nil }
             asked += 1
             if step == .ask(anew: true) { since = now }
             if hasReception, let since, now - since >= delay { fix = .init(accuracy: accuracy, at: now) }
@@ -25,7 +26,7 @@ struct StillHereTests {
     /// Lets the page be on show from `from` on; how many of those seconds had no good fix.
     private func look(_ phone: inout Phone, from: Int = 1, seconds: Int = 300, keeps: Bool = true) -> Int {
         var still = StillHere(), missing = 0
-        for s in from..<(from + seconds) {
+        for s in from ..< (from + seconds) {
             let now = Double(s)
             let step = keeps ? still.step(phone.fix, now: now) : .rest
             phone.second(now, step)
@@ -62,17 +63,18 @@ struct StillHereTests {
 
     @Test func whileFixesComeNothingIsAsked() {
         var still = StillHere()
-        for s in 0..<300 { #expect(still.step(.init(accuracy: 40, at: Double(s - s % 30)), now: Double(s)) == .rest) }
+        for s in 0 ..< 300 { #expect(still.step(.init(accuracy: 40, at: Double(s - s % 30)), now: Double(s)) == .rest) }
     }
 
     @Test func iOSIsToldAnewWhenNothingComes() {
         var still = StillHere()
-        #expect((0..<20).filter { still.step(nil, now: Double($0)) == .ask(anew: true) } == [0, 15])
+        #expect((0 ..< 20).filter { still.step(nil, now: Double($0)) == .ask(anew: true) } == [0, 15])
     }
     /// Without "Precise Location": at most every five minutes, also where no place comes at all.
     @Test func aRoughPlaceIsAskedForAFewTimesAnHour() {
         var asked: [Double] = [], last = -Double.infinity
-        for now in stride(from: 0.0, to: 3600, by: 15) where StillHere.isRoughOld(age: nil, asked: now - last) { asked.append(now); last = now }
+        for now in stride(from: 0.0, to: 3600, by: 15)
+            where StillHere.isRoughOld(age: nil, asked: now - last) { asked.append(now); last = now }
         #expect(asked.count == 12)
         #expect(!StillHere.isRoughOld(age: 200, asked: .infinity))
         #expect(StillHere.isRoughOld(age: 400, asked: 300))

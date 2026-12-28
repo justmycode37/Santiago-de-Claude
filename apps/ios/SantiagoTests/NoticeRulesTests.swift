@@ -19,7 +19,8 @@ struct NoticeRulesTests {
     @Test func undoIsSaid() {
         #expect(NoticeRules.spoken("“Gym” removed", hasUndo: true, isAssisted: true) == "“Gym” removed. Undo available")
         #expect(NoticeRules.spoken("Trip removed.", hasUndo: true, isAssisted: true) == "Trip removed. Undo available")
-        #expect(NoticeRules.spoken("Entfernt: «Gym»", hasUndo: true, isAssisted: true) == "Entfernt: «Gym». Undo available")
+        #expect(NoticeRules
+            .spoken("Entfernt: «Gym»", hasUndo: true, isAssisted: true) == "Entfernt: «Gym». Undo available")
         #expect(NoticeRules.spoken("“Gym” removed", hasUndo: true, isAssisted: false) == "“Gym” removed")
         #expect(NoticeRules.spoken("Home saved", hasUndo: false, isAssisted: true) == "Home saved")
     }

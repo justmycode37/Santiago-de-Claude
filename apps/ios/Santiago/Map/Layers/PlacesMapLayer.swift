@@ -27,7 +27,11 @@ final class PlacesMapLayer: MapLayer {
             guard let self, let surface else { return }
             let open = openID, named = places.zoom >= PlaceLayout.labelZoom
             var out = places.shown.enumerated().map { n, p in
-                var m = MapMarker(id: p.id, coordinate: p.coordinate, icon: .place(symbol: PlaceGlyph.symbol(p.category.glyph), selected: open == p.id))
+                var m = MapMarker(
+                    id: p.id,
+                    coordinate: p.coordinate,
+                    icon: .place(symbol: PlaceGlyph.symbol(p.category.glyph), selected: open == p.id)
+                )
                 m.selected = open == p.id
                 m.name = named || m.selected ? p.title : nil
                 m.spoken = p.title
@@ -40,7 +44,11 @@ final class PlacesMapLayer: MapLayer {
             }
             for (n, v) in events.venues.enumerated() {
                 let isOpen = open == "event:" + v.first.id
-                var m = MapMarker(id: "event:" + v.id, coordinate: v.coordinate, icon: .place(symbol: v.first.cat.symbol, count: v.events.count, selected: isOpen))
+                var m = MapMarker(
+                    id: "event:" + v.id,
+                    coordinate: v.coordinate,
+                    icon: .place(symbol: v.first.cat.symbol, count: v.events.count, selected: isOpen)
+                )
                 m.selected = isOpen
                 m.name = events.zoom >= 15 || m.selected ? v.first.title : nil
                 m.nameStyle = MapNameStyle(maxWidth: 130, lines: 2)

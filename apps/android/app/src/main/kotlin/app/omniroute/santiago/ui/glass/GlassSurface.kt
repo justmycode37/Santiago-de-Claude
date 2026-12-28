@@ -90,8 +90,8 @@ internal object LiquidGlassTokens {
     /**
      * The frosted look of [kind] where the map draws no glass. It stands in for the glass the map draws in [style], so
      * tint, light and shadow come from that very material, and the body is close to what it shows over a map of its
-     * theme. [opaqueBackdrop] is the denser one for chrome over opaque UI (a sheet, Settings), where sharp text
-     * scrolls underneath.
+     * theme. [opaqueBackdrop] is the denser one for chrome over opaque UI (a sheet, Settings), where sharp text scrolls
+     * underneath.
      */
     fun specFor(
         kind: GlassKind,
@@ -106,11 +106,12 @@ internal object LiquidGlassTokens {
         return LiquidGlassSurfaceSpec(
             light = light,
             baseColor = if (light) lerp(LightClear, LightMilk, frost) else lerp(DarkClear, DarkMilk, frost),
-            fallbackAlpha = when {
-                opaqueBackdrop -> slider(frost, 0.972f, 0.98f, 0.99f)
-                light -> slider(frost, 0.87f, 0.90f, 0.97f)
-                else -> slider(frost, 0.78f, 0.88f, 0.96f)
-            },
+            fallbackAlpha =
+                when {
+                    opaqueBackdrop -> slider(frost, 0.972f, 0.98f, 0.99f)
+                    light -> slider(frost, 0.87f, 0.90f, 0.97f)
+                    else -> slider(frost, 0.78f, 0.88f, 0.96f)
+                },
             tintColor = Color(0xFF000000.toInt() or glass.tint),
             // The colour gathers towards the bottom by day and towards the light at night.
             tintTopAlpha = (glass.tintAlpha * if (light) 0.8f else 1.25f).coerceAtMost(1f),
@@ -146,7 +147,9 @@ internal fun slider(value: Float, low: Float, designed: Float, high: Float): Flo
     if (value <= 0.5f) mix(low, designed, value.coerceAtLeast(0f) * 2f)
     else mix(designed, high, (value.coerceAtMost(1f) - 0.5f) * 2f)
 
-/** The frosted look of one surface: body and analytical shadows, with the edge light of the [glass] it stands in for. */
+/**
+ * The frosted look of one surface: body and analytical shadows, with the edge light of the [glass] it stands in for.
+ */
 @Immutable
 internal data class LiquidGlassSurfaceSpec(
     val light: Boolean,
@@ -184,13 +187,13 @@ internal data class LiquidGlassSurfaceSpec(
  *   finger. There the surface shows the denser veil with its own shadow; outside it nothing changes, so the map's side
  *   keeps its live glass. Read while drawing: back it with state and it moves without recomposing. Null: no cover.
  * - [minBody]: how much of the veil (0..1) stays over live glass, for surfaces full of text.
- * - [body]: how much of the veil stays, in place of [minBody]; back it with state, it is read while drawing only.
- *   Null: [minBody].
+ * - [body]: how much of the veil stays, in place of [minBody]; back it with state, it is read while drawing only. Null:
+ *   [minBody].
  * - [focus]: where a finger bends the map's glass, as a point of the surface as drawn: 0..1 from its physical left and
  *   top, so callers mirror for RTL themselves. Null: the middle. Not read while there is no strength.
- * - [pressure]: how strongly (0..1), in place of [press], which then only shades the veil. Null: [press].
- *   Back both with state: they are read outside composition and layout, only while the surface claims glass, and only
- *   when they change. Neither touches the veil.
+ * - [pressure]: how strongly (0..1), in place of [press], which then only shades the veil. Null: [press]. Back both
+ *   with state: they are read outside composition and layout, only while the surface claims glass, and only when they
+ *   change. Neither touches the veil.
  *
  * Callers opting a `Surface` in should set `color = Color.Transparent`, no elevation and `border = null`.
  */
@@ -209,24 +212,25 @@ internal fun Modifier.liquidGlassSurface(
 ): Modifier {
     if (!LocalLiquidGlassEnabled.current) return this
     val pressed = unit(press)
-    val registration = rememberGlassRegistration(
-        kind = kind,
-        radius = radius,
-        active = liveBackdrop && !opaqueBackdrop,
-        press = pressed,
-        focus = focus,
-        pressure = pressure,
-    )
+    val registration =
+        rememberGlassRegistration(
+            kind = kind,
+            radius = radius,
+            active = liveBackdrop && !opaqueBackdrop,
+            press = pressed,
+            focus = focus,
+            pressure = pressure,
+        )
     val appearance = LocalGlassAppearance.current
-    return this
-        .then(registration.modifier)
+    return this.then(registration.modifier)
         .then(
             GlassVeilElement(
                 registration = registration,
                 kind = kind,
                 radius = radius,
                 // The style the map draws its glass in, so both sides of a fade agree.
-                style = GlassStyle.adjusted(LocalGlassLight.current, appearance.frost, appearance.tint, appearance.depth),
+                style =
+                    GlassStyle.adjusted(LocalGlassLight.current, appearance.frost, appearance.tint, appearance.depth),
                 opaque = opaqueBackdrop,
                 press = pressed,
                 cover = cover,
@@ -277,7 +281,8 @@ private class GlassVeilNode(private var surface: GlassVeilElement) :
     private var position = Offset.Unspecified
 
     /** A press or a move under live glass changes nothing here, so [update] and [onGloballyPositioned] decide. */
-    override val shouldAutoInvalidate get() = false
+    override val shouldAutoInvalidate
+        get() = false
 
     override fun onAttach() {
         veil.snap(1f)
@@ -358,17 +363,21 @@ private class GlassVeilNode(private var surface: GlassVeilElement) :
         val cover = if (surface.opaque) null else coveredPart()
         val cached = painter?.takeIf { it.size == size && it.density == density }
         val reach = if (cover != null) cached?.reach ?: veilReach(size, density, spec()) else null
-        val part = if (cover != null && reach != null) {
-            cover.intersect(reach).takeIf { it.width > 0f && it.height > 0f }
-        } else null
+        val part =
+            if (cover != null && reach != null) {
+                cover.intersect(reach).takeIf { it.width > 0f && it.height > 0f }
+            } else null
         if (size.width > 0f && size.height > 0f && (showOpen || part != null)) {
-            val paint = cached ?: GlassVeilPainter(
-                size = size,
-                density = density,
-                radius = surface.radius,
-                spec = spec(),
-                dense = dense(),
-            ).also { painter = it }
+            val paint =
+                cached
+                    ?: GlassVeilPainter(
+                            size = size,
+                            density = density,
+                            radius = surface.radius,
+                            spec = spec(),
+                            dense = dense(),
+                        )
+                        .also { painter = it }
             val open = { paint.draw(this, level, thickness.value, shadow = !glass, surface.press) }
             val covered = { paint.draw(this, level = 1f, thickness = 1f, shadow = true, surface.press) }
             when (part) {
@@ -376,10 +385,15 @@ private class GlassVeilNode(private var surface: GlassVeilElement) :
                 paint.reach -> covered()
                 else -> {
                     // Snap the split to whole surface pixels so both sides partition pixels without an AA seam.
-                    val l = if (part.left <= paint.reach.left) floor(paint.reach.left) else part.left.roundToInt().toFloat()
+                    val l =
+                        if (part.left <= paint.reach.left) floor(paint.reach.left) else part.left.roundToInt().toFloat()
                     val t = if (part.top <= paint.reach.top) floor(paint.reach.top) else part.top.roundToInt().toFloat()
-                    val r = if (part.right >= paint.reach.right) ceil(paint.reach.right) else part.right.roundToInt().toFloat()
-                    val b = if (part.bottom >= paint.reach.bottom) ceil(paint.reach.bottom) else part.bottom.roundToInt().toFloat()
+                    val r =
+                        if (part.right >= paint.reach.right) ceil(paint.reach.right)
+                        else part.right.roundToInt().toFloat()
+                    val b =
+                        if (part.bottom >= paint.reach.bottom) ceil(paint.reach.bottom)
+                        else part.bottom.roundToInt().toFloat()
                     if (r > l && b > t) {
                         if (showOpen) {
                             clipRect(l, t, r, b, ClipOp.Difference) { open() }
@@ -403,12 +417,16 @@ private class GlassVeilNode(private var surface: GlassVeilElement) :
         // An edge "at infinity" is as good as one far outside the window, and survives the transform.
         val farX = root.size.width + FAR
         val farY = root.size.height + FAR
-        val from = here.localPositionOf(
-            root, Offset(inRoot.left.coerceIn(-FAR, farX), inRoot.top.coerceIn(-FAR, farY)),
-        )
-        val to = here.localPositionOf(
-            root, Offset(inRoot.right.coerceIn(-FAR, farX), inRoot.bottom.coerceIn(-FAR, farY)),
-        )
+        val from =
+            here.localPositionOf(
+                root,
+                Offset(inRoot.left.coerceIn(-FAR, farX), inRoot.top.coerceIn(-FAR, farY)),
+            )
+        val to =
+            here.localPositionOf(
+                root,
+                Offset(inRoot.right.coerceIn(-FAR, farX), inRoot.bottom.coerceIn(-FAR, farY)),
+            )
         val part = Rect(min(from.x, to.x), min(from.y, to.y), max(from.x, to.x), max(from.y, to.y))
         // (false for NaN, too)
         val real = inRoot.right > inRoot.left && inRoot.bottom > inRoot.top && part.width > 0f && part.height > 0f

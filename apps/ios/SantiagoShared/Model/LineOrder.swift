@@ -11,7 +11,10 @@ nonisolated enum LineOrder {
     }
 
     /// "Bay T", "5 min": what is short at the end of a part stays with the word before it, or a letter would have a line of its own.
-    static func kept(_ s: String) -> String { s.replacing(#/(^|[ \u{A0}])([^·\s]{1,20}) (\S{1,3})(?=$|[ \u{A0}]·)/#) { "\($0.1)\($0.2)\u{A0}\($0.3)" } }
+    static func kept(_ s: String) -> String {
+        s
+            .replacing(#/(^|[ \u{A0}])([^·\s]{1,20}) (\S{1,3})(?=$|[ \u{A0}]·)/#) { "\($0.1)\($0.2)\u{A0}\($0.3)" }
+    }
 
     private static let start = "\u{200F}", end = "\u{2069}", rightToLeft = "\u{2067}", ownWay = "\u{2068}"
 
@@ -39,6 +42,10 @@ nonisolated enum LineOrder {
 
     /// Hebrew, Arabic and the scripts of their blocks.
     private static func isRightToLeft(_ c: Character) -> Bool {
-        c.unicodeScalars.contains { (0x0590...0x08FF).contains($0.value) || (0xFB1D...0xFDFF).contains($0.value) || (0xFE70...0xFEFC).contains($0.value) || (0x1E800...0x1EFFF).contains($0.value) }
+        c.unicodeScalars
+            .contains {
+                (0x0590 ... 0x08FF).contains($0.value) || (0xFB1D ... 0xFDFF).contains($0.value) || (0xFE70 ... 0xFEFC)
+                    .contains($0.value) || (0x1E800 ... 0x1EFFF).contains($0.value)
+            }
     }
 }

@@ -9,6 +9,7 @@ import android.graphics.RectF
 import app.omniroute.santiago.kante.coord
 import kante.v1.BBox
 import kante.v1.Coord
+import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -21,7 +22,6 @@ import org.maplibre.geojson.Feature
 import org.maplibre.geojson.LineString
 import org.maplibre.geojson.MultiLineString
 import org.maplibre.geojson.Point
-import kotlin.math.abs
 
 /** Filtered map queries use Native's spatial index. Never download a second set of tiles. */
 internal class TunnelLayer(
@@ -66,7 +66,12 @@ internal class TunnelLayer(
     }
 
     fun update(
-        map: MapLibreMap, style: Style, box: BBox, zoom: Double, width: Int, height: Int,
+        map: MapLibreMap,
+        style: Style,
+        box: BBox,
+        zoom: Double,
+        width: Int,
+        height: Int,
         trains: Boolean,
     ) {
         val next = Scan(box, zoom, trains)
@@ -89,19 +94,24 @@ internal class TunnelLayer(
                 if (layers.isEmpty()) return emptyList()
                 return map.queryRenderedFeatures(rect, *layers.toTypedArray())
             }
-            val mouths = read(buildList {
-                if (next.roads) add("tunnel_road")
-                if (next.rails) add("tunnel_public_transport")
-            })
-            val network = if (mouths.isEmpty()) null else {
-                val open = read(listOf("public_transport", "l1_public_transport", "l2_public_transport_aerialway"))
-                withContext(Dispatchers.Default) {
-                    val lines = ArrayList<TransportLine>()
-                    for (item in mouths) lines.include(item, tunnel = true)
-                    for (item in open) lines.include(item, tunnel = false)
-                    TunnelNetwork(box, zoom, lines)
+            val mouths =
+                read(
+                    buildList {
+                        if (next.roads) add("tunnel_road")
+                        if (next.rails) add("tunnel_public_transport")
+                    },
+                )
+            val network =
+                if (mouths.isEmpty()) null
+                else {
+                    val open = read(listOf("public_transport", "l1_public_transport", "l2_public_transport_aerialway"))
+                    withContext(Dispatchers.Default) {
+                        val lines = ArrayList<TransportLine>()
+                        for (item in mouths) lines.include(item, tunnel = true)
+                        for (item in open) lines.include(item, tunnel = false)
+                        TunnelNetwork(box, zoom, lines)
+                    }
                 }
-            }
             previous = next
             change(network?.roads.orEmpty(), network?.takeIf { next.rails && it.hasRailTunnels })
         }
@@ -138,20 +148,26 @@ internal fun roadPortalIcon(dark: Boolean): Bitmap {
         drawCircle(11f, 11f, 10f, brush)
         brush.style = Paint.Style.FILL
         brush.color = ink
-        drawPath(Path().apply {
-            moveTo(5.2f, 16f)
-            arcTo(5.2f, 4.7f, 16.8f, 16.3f, 180f, 180f, false)
-            lineTo(16.8f, 16f)
-            close()
-        }, brush)
+        drawPath(
+            Path().apply {
+                moveTo(5.2f, 16f)
+                arcTo(5.2f, 4.7f, 16.8f, 16.3f, 180f, 180f, false)
+                lineTo(16.8f, 16f)
+                close()
+            },
+            brush,
+        )
         brush.color = paper
-        drawPath(Path().apply {
-            moveTo(8.4f, 16f)
-            lineTo(13.6f, 16f)
-            lineTo(12f, 10.8f)
-            lineTo(10f, 10.8f)
-            close()
-        }, brush)
+        drawPath(
+            Path().apply {
+                moveTo(8.4f, 16f)
+                lineTo(13.6f, 16f)
+                lineTo(12f, 10.8f)
+                lineTo(10f, 10.8f)
+                close()
+            },
+            brush,
+        )
     }
     return image
 }

@@ -44,8 +44,7 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "w400dp-h800dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class SearchPaneGlassTest {
-    @get:Rule
-    val ui = createEmptyComposeRule()
+    @get:Rule val ui = createEmptyComposeRule()
 
     private lateinit var host: ActivityController<ComponentActivity>
     private lateinit var glass: GlassRegistry
@@ -68,8 +67,7 @@ class SearchPaneGlassTest {
                     scope = rememberCoroutineScope()
                     CompositionLocalProvider(LocalGlassExitGroup provides shell.paneGlass) {
                         Box(
-                            Modifier
-                                .heightIn(max = room.dp)
+                            Modifier.heightIn(max = room.dp)
                                 .searchShellPane(shell)
                                 .coverPaneGlass(shell, live = resting)
                                 .searchPaneSurface(shell, live = resting, minBody = 0.62f, dense = !resting)
@@ -87,7 +85,8 @@ class SearchPaneGlassTest {
         host.pause().stop().destroy()
     }
 
-    private val height: Float get() = requireNotNull(shell.pane).height
+    private val height: Float
+        get() = requireNotNull(shell.pane).height
 
     private fun change(what: () -> Unit) {
         ui.runOnUiThread(what)
@@ -100,7 +99,10 @@ class SearchPaneGlassTest {
     @Test
     fun theFirstLetterShrinksTheCardOnlyOnceNoGlassWouldBeLeftBelowIt() {
         val old = drawn()
-        change { resting = false; rows = 100 }
+        change {
+            resting = false
+            rows = 100
+        }
         assertTrue("Typed rows claim no glass", glass.registered.isEmpty())
         assertEquals("The map still shows it", 240f, height, 0f)
 
@@ -117,20 +119,32 @@ class SearchPaneGlassTest {
 
     @Test
     fun aCardWhoseGlassWasNeverDrawnFollowsItsRowsAtOnce() {
-        change { resting = false; rows = 100 }
+        change {
+            resting = false
+            rows = 100
+        }
         assertEquals(100f, height, 0f)
     }
 
     @Test
     fun typingAndClearingFasterThanTheMapKeepsTheCardInPlace() {
         val first = drawn()
-        change { resting = false; rows = 100 }
-        change { resting = true; rows = 240 }
+        change {
+            resting = false
+            rows = 100
+        }
+        change {
+            resting = true
+            rows = 240
+        }
         assertEquals(240f, height, 0f)
         val second = drawn()
         assertNotSame(first, second)
         change { first.release() }
-        change { resting = false; rows = 100 }
+        change {
+            resting = false
+            rows = 100
+        }
         assertEquals("The glass of the second time is still there", 240f, height, 0f)
         change { second.release() }
         assertEquals(100f, height, 0f)
@@ -139,7 +153,11 @@ class SearchPaneGlassTest {
     @Test
     fun aWaitingCardStillFitsAboveTheKeyboard() {
         val old = drawn()
-        change { resting = false; rows = 100; room = 200 }
+        change {
+            resting = false
+            rows = 100
+            room = 200
+        }
         assertEquals(200f, height, 0f)
         change { old.release() }
         assertEquals(100f, height, 0f)

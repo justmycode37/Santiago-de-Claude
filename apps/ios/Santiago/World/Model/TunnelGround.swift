@@ -6,7 +6,9 @@ import simd
 /// where swisstopo and the land's step have it: the dashes would lie on the open road, or the road would go up the slope over the tunnel.
 nonisolated struct TunnelGround: Sendable {
     /// A hole on Mercator's square, and in metres from there.
-    private struct Door: Sendable { var frame: LocalFrame, middle: SIMD2<Double>, right: SIMD2<Double>, way: SIMD2<Double>, half: Double, long: Double, before: Double }
+    private struct Door: Sendable { var frame: LocalFrame, middle: SIMD2<Double>, right: SIMD2<Double>,
+                                        way: SIMD2<Double>, half: Double, long: Double, before: Double
+    }
     private var doors: [Door] = []
     var isEmpty: Bool { doors.isEmpty }
 
@@ -21,7 +23,15 @@ nonisolated struct TunnelGround: Sendable {
             for h in index.file.holes[f.holes] {
                 guard let m = TunnelMouth(index.file, f, h) else { continue }
                 let long = zip(m.line, m.line.dropFirst()).reduce(0) { $0 + simd_distance($1.0, $1.1) }
-                doors.append(Door(frame: LocalFrame(f.place), middle: SIMD2(m.line[0].x, m.line[0].y), right: f.right, way: m.way, half: m.half + Self.beside, long: long, before: h.isFurtherIn ? Self.before.further : Self.before.usual))
+                doors.append(Door(
+                    frame: LocalFrame(f.place),
+                    middle: SIMD2(m.line[0].x, m.line[0].y),
+                    right: f.right,
+                    way: m.way,
+                    half: m.half + Self.beside,
+                    long: long,
+                    before: h.isFurtherIn ? Self.before.further : Self.before.usual
+                ))
             }
         }
     }
@@ -38,9 +48,13 @@ nonisolated struct TunnelGround: Sendable {
 
         /// Whether a line that ends at a place, and comes from another, ends at this front.
         func ends(_ tip: SIMD2<Int32>, from last: SIMD2<Int32>) -> Bool {
-            let v = (SIMD2<Double>(tip) - at) / metre, along = simd_dot(v, inward) + Self.deep, d = SIMD2<Double>(tip &- last)
+            let v = (SIMD2<Double>(tip) - at) / metre, along = simd_dot(v, inward) + Self.deep,
+                d = SIMD2<Double>(tip &- last)
             // (a tile's unit is up to half a metre)
-            return along > -Self.before && along < 0.7 && abs(v.x * inward.y - v.y * inward.x) < half && simd_dot(d, way) > 0.8 * simd_length(d)
+            return along > -Self.before && along < 0.7 && abs(v.x * inward.y - v.y * inward.x) < half && simd_dot(
+                d,
+                way
+            ) > 0.8 * simd_length(d)
         }
     }
 
@@ -48,9 +62,18 @@ nonisolated struct TunnelGround: Sendable {
     func walls(on tile: TileKey, _ extent: Int) -> [Wall] {
         let n = Double(1 << Int(tile.level)), wide = Double(extent)
         return doors.map { d in
-            let inward = SIMD2(-d.right.y, d.right.x), m = d.middle + d.way * (Wall.deep / max(0.4, simd_dot(d.way, inward))), c = SIMD2(d.frame.x + m.x * d.frame.metre, d.frame.y - m.y * d.frame.metre)
+            let inward = SIMD2(-d.right.y, d.right.x), m = d.middle + d.way * (Wall.deep / max(
+                0.4,
+                simd_dot(d.way, inward)
+            )), c = SIMD2(d.frame.x + m.x * d.frame.metre, d.frame.y - m.y * d.frame.metre)
             // (down the page is south)
-            return Wall(at: (c * n - SIMD2(Double(tile.x), Double(tile.y))) * wide, inward: SIMD2(-d.right.y, -d.right.x), way: SIMD2(d.way.x, -d.way.y), half: d.half, metre: d.frame.metre * n * wide)
+            return Wall(
+                at: (c * n - SIMD2(Double(tile.x), Double(tile.y))) * wide,
+                inward: SIMD2(-d.right.y, -d.right.x),
+                way: SIMD2(d.way.x, -d.way.y),
+                half: d.half,
+                metre: d.frame.metre * n * wide
+            )
         }
     }
 
@@ -62,34 +85,44 @@ nonisolated struct TunnelGround: Sendable {
     ///   - count: how many points it has; at: where they are
     func parts(_ part: Part, _ count: Int, _ at: (Int) -> CLLocationCoordinate2D) -> [ClosedRange<Double>] {
         guard count > 1, !doors.isEmpty else { return [] }
-        let line = (0..<count).map { i in let p = at(i); return SIMD2(LocalFrame.x(p.longitude), LocalFrame.y(p.latitude)) }
+        let line = (0 ..< count).map { i in let p = at(i); return SIMD2(
+            LocalFrame.x(p.longitude),
+            LocalFrame.y(p.latitude)
+        ) }
         var low = line[0], high = line[0]
         for p in line { low = simd_min(low, p); high = simd_max(high, p) }
         var out: [ClosedRange<Double>] = []
         for d in doors {
-            let c = SIMD2(d.frame.x + d.middle.x * d.frame.metre, d.frame.y - d.middle.y * d.frame.metre), room = (d.half + 1) * d.frame.metre
+            let c = SIMD2(d.frame.x + d.middle.x * d.frame.metre, d.frame.y - d.middle.y * d.frame.metre),
+                room = (d.half + 1) * d.frame.metre
             guard c.x > low.x - room, c.x < high.x + room, c.y > low.y - room, c.y < high.y + room else { continue }
             // Metres from the hole's middle: along the front, and across the way in.
             let normal = SIMD2(-d.right.y, d.right.x), p = line.map { SIMD2($0.x - c.x, c.y - $0.y) / d.frame.metre }
-            for i in 0..<count - 1 {
+            for i in 0 ..< count - 1 {
                 let a = simd_dot(p[i], normal), b = simd_dot(p[i + 1], normal)
                 guard (a < 0) != (b < 0) else { continue }
                 let t = a / (a - b), q = p[i] + (p[i + 1] - p[i]) * t, u = p[i + 1] - p[i]
                 // (what only crosses there is another way)
-                guard abs(simd_dot(q, d.right)) < d.half, abs(simd_dot(u, d.way)) > 0.8 * simd_length(u) else { continue }
+                guard abs(simd_dot(q, d.right)) < d.half,
+                      abs(simd_dot(u, d.way)) > 0.8 * simd_length(u) else { continue }
                 // From the front to the side that is asked for, as far as the line goes; but of a tunnel's no more than its end, and over a tunnel no further than that is built.
-                let goesOn = (part == .tunnelBefore) == (a < 0) ? -1 : 1, from = Double(i) + t, most = part == .tunnelBefore ? d.before : part == .tunnelBehind ? Self.behind : d.long
+                let goesOn = (part == .tunnelBefore) == (a < 0) ? -1 : 1, from = Double(i) + t,
+                    most = part == .tunnelBefore ? d.before : part == .tunnelBehind ? Self.behind : d.long
                 var v = from, long = 0.0
                 while true {
                     let next = goesOn > 0 ? min(Double(count - 1), v.rounded(.down) + 1) : max(0, v.rounded(.up) - 1)
                     if next == v { break }
-                    func place(_ v: Double) -> SIMD2<Double> { let i = min(count - 2, Int(v)); return p[i] + (p[i + 1] - p[i]) * (v - Double(i)) }
+                    func place(_ v: Double) -> SIMD2<Double> {
+                        let i = min(count - 2, Int(v)); return p[i] +
+                            (p[i + 1] - p[i]) * (v - Double(i))
+                    }
                     let step = simd_distance(place(v), place(next))
-                    if long + step > most { v += Double(goesOn) * abs(next - v) * (most - long) / step; long = most; break }
+                    if long + step >
+                        most { v += Double(goesOn) * abs(next - v) * (most - long) / step; long = most; break }
                     (v, long) = (next, long + step)
                 }
                 if part == .tunnelBefore, long >= most { continue }
-                if abs(v - from) > 1e-6 { out.append(min(v, from)...max(v, from)) }
+                if abs(v - from) > 1e-6 { out.append(min(v, from) ... max(v, from)) }
             }
         }
         return Self.joined(out)
@@ -98,7 +131,10 @@ nonisolated struct TunnelGround: Sendable {
     /// In order, and what overlaps as one.
     static func joined(_ some: [ClosedRange<Double>]) -> [ClosedRange<Double>] {
         some.sorted { $0.lowerBound < $1.lowerBound }.reduce(into: []) { out, r in
-            if let l = out.last, r.lowerBound <= l.upperBound { out[out.count - 1] = l.lowerBound...max(l.upperBound, r.upperBound) } else { out.append(r) }
+            if let l = out.last, r.lowerBound <= l.upperBound { out[out.count - 1] = l.lowerBound ... max(
+                l.upperBound,
+                r.upperBound
+            ) } else { out.append(r) }
         }
     }
     /// What is left of some ranges without others.
@@ -106,10 +142,10 @@ nonisolated struct TunnelGround: Sendable {
         some.flatMap { r in
             var from = r.lowerBound, out: [ClosedRange<Double>] = []
             for g in gone where g.upperBound > from && g.lowerBound < r.upperBound {
-                if g.lowerBound > from + 1e-6 { out.append(from...g.lowerBound) }
+                if g.lowerBound > from + 1e-6 { out.append(from ... g.lowerBound) }
                 from = max(from, g.upperBound)
             }
-            return from < r.upperBound - 1e-6 ? out + [from...r.upperBound] : out
+            return from < r.upperBound - 1e-6 ? out + [from ... r.upperBound] : out
         }
     }
 }

@@ -23,13 +23,21 @@ final class DisplayBenchTests: XCTestCase {
         var wrongAccepted = 0, flagged = 0, negatives = 0, namedRight = 0, namedWrong = 0
     }
 
-    private func load<T: Decodable>(_ dir: String, _ file: String) throws -> T { try RepoFiles.json("tools/display-bench/\(dir)/\(file)") }
+    private func load<T: Decodable>(_ dir: String,
+                                    _ file: String) throws -> T
+    {
+        try RepoFiles.json(
+            "tools/display-bench/\(dir)/\(file)"
+        )
+    }
 
-    private func box(_ b: [Double]) -> TextBox { TextBox(b[0], b[1], b[2], b[3]) }
+    private func box(_ b: [Double]) -> TextBox {
+        TextBox(b[0], b[1], b[2], b[3])
+    }
 
     private func run(_ dir: String) throws -> Numbers {
         #if DEBUG
-        throw XCTSkip("seven minutes without the optimiser: scripts/test-ar-bench.sh runs it")
+            throw XCTSkip("seven minutes without the optimiser: scripts/test-ar-bench.sh runs it")
         #endif
         let ocr: OCR = try load(dir, "bern-video-ocr.json")
         let board: Board = try load(dir, "bern-board.json")
@@ -48,8 +56,14 @@ final class DisplayBenchTests: XCTestCase {
                 let others = f.vehicles.filter { $0.box != v.box }.map { box($0.box) }
                 let texts = v.texts.map { SeenText(text: $0.text, box: box($0.box), score: $0.score) }
                 uid += 1
-                out.append(VehicleReader.read(texts, detection: VehicleDetection(box: box(v.box), score: v.score), others: others,
-                                              at: Double(index) * 0.5, frameID: "u\(uid)", eitherSide: true))
+                out.append(VehicleReader.read(
+                    texts,
+                    detection: VehicleDetection(box: box(v.box), score: v.score),
+                    others: others,
+                    at: Double(index) * 0.5,
+                    frameID: "u\(uid)",
+                    eitherSide: true
+                ))
             }
             return out
         }
@@ -61,7 +75,7 @@ final class DisplayBenchTests: XCTestCase {
             var named: DisplayCandidate?
             for i in rs.indices {
                 let now = rs[i].at
-                let win = rs[0...i].filter { now - $0.at <= 2 }
+                let win = rs[0 ... i].filter { now - $0.at <= 2 }
                 let d = VehicleReader.decide(Array(win), lastSeen: now, expected: expected, now: now)
                 if d.state == .match { return (.accepted, nil) }
                 if d.state == .wrong { conflict = true; named = named ?? d.other }
@@ -82,19 +96,28 @@ final class DisplayBenchTests: XCTestCase {
                 }
             }
             let others = brd.indices.filter { !DisplayCandidate.sameDisplay(brd[$0], truth) }
-            let sameLine = Array(others.filter { DisplayText.lineKey(brd[$0].line) == DisplayText.lineKey(truth.line) }.prefix(1))
-            let sameDest = Array(others.filter { DisplayText.destinationSimilarity(brd[$0].destination, truth.destination) >= 0.9 }.prefix(1))
+            let sameLine = Array(others.filter { DisplayText.lineKey(brd[$0].line) == DisplayText.lineKey(truth.line) }
+                .prefix(1))
+            let sameDest = Array(others.filter { DisplayText.destinationSimilarity(
+                brd[$0].destination,
+                truth.destination
+            ) >= 0.9 }.prefix(1))
             let rest = others.filter { !sameLine.contains($0) && !sameDest.contains($0) }
             let offset = label.event % max(1, rest.count)
             let picks = sameLine + sameDest + [rest[offset % rest.count], rest[(offset + 7) % rest.count]]
             for i in picks {
                 let wrong = brd[i]
-                let (r, named) = pass(event, RideExpectation(line: wrong.line, destination: wrong.destination, board: brd))
+                let (r, named) = pass(
+                    event,
+                    RideExpectation(line: wrong.line, destination: wrong.destination, board: brd)
+                )
                 n.negatives += 1
                 if r == .accepted { n.wrongAccepted += 1 }
                 if r == .conflicting { n.flagged += 1 }
                 if let named {
-                    if (named.group ?? [named]).contains(where: { DisplayCandidate.sameDisplay($0, truth) }) { n.namedRight += 1 } else { n.namedWrong += 1 }
+                    if (named.group ?? [named])
+                        .contains(where: { DisplayCandidate.sameDisplay($0, truth) }) { n.namedRight += 1 }
+                    else { n.namedWrong += 1 }
                 }
             }
         }

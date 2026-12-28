@@ -4,7 +4,9 @@ import { LANGUAGE } from '../storage-names.ts';
 declare const __TRANSLATE__: string;
 
 let saved: string | null = null;
-try { saved = localStorage.getItem(LANGUAGE); } catch {}
+try {
+  saved = localStorage.getItem(LANGUAGE);
+} catch {}
 
 let loading = false;
 const loadFull = (openPicker = false) => {
@@ -14,7 +16,10 @@ const loadFull = (openPicker = false) => {
   const s = document.createElement('script');
   s.src = __TRANSLATE__;
   s.defer = true;
-  s.onerror = () => { loading = false; s.remove(); };
+  s.onerror = () => {
+    loading = false;
+    s.remove();
+  };
   document.body.append(s);
 };
 
@@ -27,13 +32,17 @@ if (saved && saved !== 'en') {
 } else {
   const picker = {
     show: () => loadFull(true),
-    hide: () => { (window as unknown as { __openLangPicker?: boolean }).__openLangPicker = false; },
+    hide: () => {
+      (window as unknown as { __openLangPicker?: boolean }).__openLangPicker = false;
+    },
     onOpen: null as (() => void) | null,
     onClose: null as (() => void) | null,
   };
   window.APP_LANG = {
     picker,
-    get code() { return 'en'; },
+    get code() {
+      return 'en';
+    },
     say: (text: string, cb: (t: string) => void) => cb(text),
     source: (el: Element, name: string) => el.getAttribute(name) ?? '',
     pick: (offered: readonly string[], fallback = 'en') => (offered.includes('en') ? 'en' : fallback),

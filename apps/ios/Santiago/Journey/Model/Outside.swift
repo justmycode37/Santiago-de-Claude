@@ -68,7 +68,13 @@ nonisolated extension Outside {
     /// The engine's word. `cost`: how it weighed it.
     init(_ o: Kante_V1_Outside, cost: Double) {
         self.init(secs: o.secs, cost: cost, riskS: 0, riskCost: 0, spans: [], waits: o.waits.map { w in
-            OutsideWait(ride: Int(w.ride), secs: Double(w.secs), cover: Cover(w.cover), refugeS: w.hasRefugeS ? Double(w.refugeS) : nil, refuge: w.refuge)
+            OutsideWait(
+                ride: Int(w.ride),
+                secs: Double(w.secs),
+                cover: Cover(w.cover),
+                refugeS: w.hasRefugeS ? Double(w.refugeS) : nil,
+                refuge: w.refuge
+            )
         })
     }
 }
@@ -93,12 +99,14 @@ nonisolated struct Shelter: Sendable {
     /// The data bundled with the app; empty (every stop counts as open) when it cannot be read.
     static let bundled: Shelter = {
         guard let url = Bundle.main.url(forResource: "journey-shelter", withExtension: "json")
-                ?? Bundle.main.url(forResource: "journey-shelter", withExtension: "json", subdirectory: "Data/Journey"),
-              let data = try? Data(contentsOf: url), let s = try? Shelter(json: data) else { return .empty }
+            ?? Bundle.main.url(forResource: "journey-shelter", withExtension: "json", subdirectory: "Data/Journey"),
+            let data = try? Data(contentsOf: url), let s = try? Shelter(json: data) else { return .empty }
         return s
     }()
 
-    init(covers: [String: (Cover, Double?)]) { self.covers = covers }
+    init(covers: [String: (Cover, Double?)]) {
+        self.covers = covers
+    }
 
     init(json: Data) throws {
         struct File: Decodable { var s: String }
@@ -117,7 +125,8 @@ nonisolated struct Shelter: Sendable {
             for p in parts[1].split(separator: ",") {
                 guard let at = p.firstIndex(where: { $0.isASCII && $0.isLowercase }) else { continue }
                 let quay = p[..<at], refuge = p[p.index(after: at)...]
-                guard quay.allSatisfy({ $0.isNumber || $0 == ":" || $0 == "A" }), refuge.allSatisfy(\.isNumber) else { continue }
+                guard quay.allSatisfy({ $0.isNumber || $0 == ":" || $0 == "A" }),
+                      refuge.allSatisfy(\.isNumber) else { continue }
                 let cover: Cover = ["o": .open, "r": .roof, "u": .under, "i": .indoor][p[at]] ?? .open
                 out[quay.isEmpty ? "\(stop)" : "\(stop):\(quay)"] = (cover, Double(refuge))
             }
@@ -179,11 +188,13 @@ nonisolated enum OutsideModel {
         // (only the stretches the walk has: a `to` far past its end would be counted through one by one)
         let stretches = pts.count - 1
         for c in w.covered where c.to > c.from && Int(c.from) < stretches {
-            for i in Int(c.from)..<min(Int(c.to), stretches) { kind[i] = c.kind }
+            for i in Int(c.from) ..< min(Int(c.to), stretches) { kind[i] = c.kind }
         }
-        func level(_ i: Int) -> Double { i < w.levels.count && w.levels[i].hasLevel ? Double(w.levels[i].level) : 0 }
+        func level(_ i: Int) -> Double {
+            i < w.levels.count && w.levels[i].hasLevel ? Double(w.levels[i].level) : 0
+        }
         var seg: [(m: Double, cover: Cover)] = []
-        for i in 0..<(pts.count - 1) {
+        for i in 0 ..< (pts.count - 1) {
             let m = distanceM(pts[i], pts[i + 1])
             let k = kind[i]
             let cover: Cover
@@ -214,7 +225,8 @@ nonisolated enum OutsideModel {
     static func distanceM(_ a: CLLocationCoordinate2D, _ b: CLLocationCoordinate2D) -> Double {
         let r = 6_371_000.0, rad = Double.pi / 180
         let dLat = (b.latitude - a.latitude) * rad, dLon = (b.longitude - a.longitude) * rad
-        let h = sin(dLat / 2) * sin(dLat / 2) + cos(a.latitude * rad) * cos(b.latitude * rad) * sin(dLon / 2) * sin(dLon / 2)
+        let h = sin(dLat / 2) * sin(dLat / 2) + cos(a.latitude * rad) * cos(b.latitude * rad) * sin(dLon / 2) *
+            sin(dLon / 2)
         return 2 * r * asin(min(1, sqrt(h)))
     }
 
@@ -245,9 +257,16 @@ nonisolated enum OutsideModel {
                     let vArr = time(ride.from, arrival: true)
                     let inVehicle = vArr.map { $0 < dep ? dep - max(t0, $0) : 0 } ?? 0
                     let secs = dep - t0 - max(0, inVehicle)
-                    let refuge = refugeS.map { cover != .indoor && secs >= 2 * $0 + refugeMarginS && cover.weight > 0 } ?? false
+                    let refuge = refugeS
+                        .map { cover != .indoor && secs >= 2 * $0 + refugeMarginS && cover.weight > 0 } ?? false
                     if secs > 0 {
-                        waits.append(OutsideWait(ride: rideIndex, secs: secs, cover: cover, refugeS: refugeS, refuge: refuge))
+                        waits.append(OutsideWait(
+                            ride: rideIndex,
+                            secs: secs,
+                            cover: cover,
+                            refugeS: refugeS,
+                            refuge: refuge
+                        ))
                         if refuge, let r = refugeS {
                             let end = dep - inVehicle
                             spans.append(contentsOf: [
@@ -278,7 +297,8 @@ nonisolated enum OutsideModel {
         return Outside(
             secs: out.reduce(0) { $0 + ($1.cover == .open || $1.cover == .roof ? $1.t1 - $1.t0 : 0) },
             cost: out.reduce(0) { $0 + $1.cover.weight * ($1.t1 - $1.t0) },
-            riskS: riskS, riskCost: riskCost, spans: out, waits: waits)
+            riskS: riskS, riskCost: riskCost, spans: out, waits: waits
+        )
     }
 
     /// Of the journeys, the one to show first for less time outside; `fastest` is the one shown first otherwise (the
@@ -286,7 +306,8 @@ nonisolated enum OutsideModel {
     static func pickLessOutside(_ list: [Journey], fastest: Journey, arriveBy: Bool, shelter: Shelter) -> Journey {
         var best = fastest, bestC = Double.infinity
         for j in list {
-            if arriveBy ? Double(j.dep) < Double(fastest.dep) - capS : Double(j.arr) > Double(fastest.arr) + capS { continue }
+            if arriveBy ? Double(j.dep) < Double(fastest.dep) - capS : Double(j.arr) > Double(fastest.arr) +
+                capS { continue }
             let o = outside(of: j, shelter: shelter)
             // (leaving earlier than the quickest costs the minutes it is earlier; arriving by a time, leaving earlier
             // is the cost)

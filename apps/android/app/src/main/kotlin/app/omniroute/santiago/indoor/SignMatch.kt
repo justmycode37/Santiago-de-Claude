@@ -9,37 +9,62 @@ import kotlin.math.min
 import kotlin.math.sqrt
 
 /**
- * Signs as position evidence, a port of `SIGNLOC` (apps/web/src/signloc.ts). Text read from a sign (one OCR result, or typed)
- * is matched against the station model and turned into candidate places with a strength that says how much the
+ * Signs as position evidence, a port of `SIGNLOC` (apps/web/src/signloc.ts). Text read from a sign (one OCR result, or
+ * typed) is matched against the station model and turned into candidate places with a strength that says how much the
  * sign really tells about where you stand:
  *
- *   platform sign  "Gleis 7 Sektor A", "Voie 7", "Binario 7", "7 A"   → on platform 7 (near sector A): strong
- *   direction sign "Gleise 3–18 →", "Voies 31/32", several numbers     → near the way to those platforms: weak
- *   exit / passage / shop / service names of the model                  → near that place: weak to medium
- *   departure board  line + destination found in the live departures    → at that platform: medium (only when
- *                    every departure it could be leaves from that one platform)
+ * platform sign "Gleis 7 Sektor A", "Voie 7", "Binario 7", "7 A" → on platform 7 (near sector A): strong direction sign
+ * "Gleise 3–18 →", "Voies 31/32", several numbers → near the way to those platforms: weak exit / passage / shop /
+ * service names of the model → near that place: weak to medium departure board line + destination found in the live
+ * departures → at that platform: medium (only when every departure it could be leaves from that one platform)
  *
- * Sign words are read in German, French, Italian and English. A sign is evidence, never a fix: nothing here places
- * you on a platform the model does not have, and a sector letter counts only where the model has that sector.
+ * Sign words are read in German, French, Italian and English. A sign is evidence, never a fix: nothing here places you
+ * on a platform the model does not have, and a sector letter counts only where the model has that sector.
  */
 object SignMatch {
     data class Parse(
-        val text: String, val words: List<String>, val platforms: List<String>, val ranges: List<Pair<Int, Int>>,
-        val sectors: List<String>, val exit: Boolean, val arrows: Boolean, val platformWord: Boolean, val bare: Boolean = false,
+        val text: String,
+        val words: List<String>,
+        val platforms: List<String>,
+        val ranges: List<Pair<Int, Int>>,
+        val sectors: List<String>,
+        val exit: Boolean,
+        val arrows: Boolean,
+        val platformWord: Boolean,
+        val bare: Boolean = false,
     )
 
-    enum class Kind { PLATFORM, DIRECTION, EXIT, PASSAGE, SHOP, AMENITY, PROP, SECTOR, BOARD }
+    enum class Kind {
+        PLATFORM,
+        DIRECTION,
+        EXIT,
+        PASSAGE,
+        SHOP,
+        AMENITY,
+        PROP,
+        SECTOR,
+        BOARD,
+    }
 
     /** One thing a sign says. [refs]: platforms; [name]: the place's name; [places]: how many places share it. */
     data class Observation(
-        val kind: Kind, val candidates: List<Candidate>, val strength: Double,
-        val refs: List<String> = emptyList(), val sectors: List<String> = emptyList(), val name: String = "",
-        val places: Int = 1, val exitWord: Boolean = false, val line: String = "",
+        val kind: Kind,
+        val candidates: List<Candidate>,
+        val strength: Double,
+        val refs: List<String> = emptyList(),
+        val sectors: List<String> = emptyList(),
+        val name: String = "",
+        val places: Int = 1,
+        val exitWord: Boolean = false,
+        val line: String = "",
     )
 
     data class Match(val parsed: Parse, val observations: List<Observation>) {
-        val strength: Double get() = observations.firstOrNull()?.strength ?: 0.0
-        val candidates: List<Candidate> get() = observations.firstOrNull()?.candidates ?: emptyList()
+        val strength: Double
+            get() = observations.firstOrNull()?.strength ?: 0.0
+
+        val candidates: List<Candidate>
+            get() = observations.firstOrNull()?.candidates ?: emptyList()
     }
 
     /** A live departure at the station, to read departure boards. */
@@ -50,8 +75,14 @@ object SignMatch {
     private val SPACES = Regex("\\s+")
 
     /** Lower case, no accents, no punctuation (as SIGNLOC.norm). */
-    fun norm(s: String?): String = Normalizer.normalize(s ?: "", Normalizer.Form.NFKD).replace(MARKS, "").lowercase()
-        .replace('|', 'l').replace(OTHER, " ").replace(SPACES, " ").trim()
+    fun norm(s: String?): String =
+        Normalizer.normalize(s ?: "", Normalizer.Form.NFKD)
+            .replace(MARKS, "")
+            .lowercase()
+            .replace('|', 'l')
+            .replace(OTHER, " ")
+            .replace(SPACES, " ")
+            .trim()
 
     internal fun lev(a: String, b: String): Int {
         if (a == b) return 0
@@ -59,7 +90,8 @@ object SignMatch {
         for (i in 1..a.length) {
             val cur = IntArray(b.length + 1)
             cur[0] = i
-            for (j in 1..b.length) cur[j] = min(min(prev[j] + 1, cur[j - 1] + 1), prev[j - 1] + if (a[i - 1] == b[j - 1]) 0 else 1)
+            for (j in 1..b.length) cur[j] =
+                min(min(prev[j] + 1, cur[j - 1] + 1), prev[j - 1] + if (a[i - 1] == b[j - 1]) 0 else 1)
             prev = cur
         }
         return prev[b.length]
@@ -86,13 +118,33 @@ object SignMatch {
         val nw = nn.split(' ').size
         var best = 0.0
         var i = 0
-        while (i + nw <= words.size) { best = max(best, ratio(words.subList(i, i + nw).joinToString(" "), nn)); i++ }
+        while (i + nw <= words.size) {
+            best = max(best, ratio(words.subList(i, i + nw).joinToString(" "), nn))
+            i++
+        }
         return if (best >= 0.82) best else 0.0
     }
 
-    private val PLATFORM_WORDS = setOf("gleis", "gleise", "gl", "voie", "voies", "binario", "binari", "bin", "track", "tracks", "perron", "quai", "kante", "platform")
+    private val PLATFORM_WORDS =
+        setOf(
+            "gleis",
+            "gleise",
+            "gl",
+            "voie",
+            "voies",
+            "binario",
+            "binari",
+            "bin",
+            "track",
+            "tracks",
+            "perron",
+            "quai",
+            "kante",
+            "platform",
+        )
     private val SECTOR_WORDS = setOf("sektor", "sektoren", "secteur", "secteurs", "settore", "settori", "sector")
-    private val EXIT_WORDS = setOf("ausgang", "ausgange", "sortie", "sorties", "uscita", "uscite", "exit", "zugang", "acces")
+    private val EXIT_WORDS =
+        setOf("ausgang", "ausgange", "sortie", "sorties", "uscita", "uscite", "exit", "zugang", "acces")
     private val JOINERS = setOf("und", "et", "e", "and", "-", "–")
     private val ARROWS = Regex("[→←↑↓]|->|<-")
     private val NUM = Regex("^(\\d{1,2})(?:[-–/](\\d{1,2}))?$")
@@ -119,9 +171,10 @@ object SignMatch {
                     if (m != null) {
                         val a = m.groupValues[1]
                         val b = m.groupValues[2]
-                        if (b.isNotEmpty() && words[j].contains('/')) { platforms.add(a); platforms.add(b) }
-                        else if (b.isNotEmpty()) ranges.add(Pair(a.toInt(), b.toInt()))
-                        else platforms.add(a)
+                        if (b.isNotEmpty() && words[j].contains('/')) {
+                            platforms.add(a)
+                            platforms.add(b)
+                        } else if (b.isNotEmpty()) ranges.add(Pair(a.toInt(), b.toInt())) else platforms.add(a)
                     } else if (LETTER.matches(words[j]) && w == "kante") platforms.add(words[j].uppercase())
                     else if (words[j] !in JOINERS) break
                 }
@@ -129,7 +182,8 @@ object SignMatch {
             if (w in SECTOR_WORDS) {
                 for (j in i + 1 until min(words.size, i + 6)) {
                     if (LETTER.matches(words[j])) sectors.add(words[j].uppercase())
-                    else if (LETTER_RANGE.matches(words[j])) for (c in words[j][0]..words[j][2]) sectors.add(c.uppercase())
+                    else if (LETTER_RANGE.matches(words[j]))
+                        for (c in words[j][0]..words[j][2]) sectors.add(c.uppercase())
                     else break
                 }
             }
@@ -139,47 +193,66 @@ object SignMatch {
         if (!platformWord && words.size <= 4) {
             val nums = words.filter { Regex("^\\d{1,2}$").matches(it) }
             val lets = words.filter { LETTER.matches(it) }
-            if (nums.size == 1 && lets.isNotEmpty()) { platforms.add(nums[0]); lets.forEach { sectors.add(it.uppercase()) }; bare = true }
+            if (nums.size == 1 && lets.isNotEmpty()) {
+                platforms.add(nums[0])
+                lets.forEach { sectors.add(it.uppercase()) }
+                bare = true
+            }
         }
         val r = SPACED_RANGE.find(t)
         if (r != null && ranges.isEmpty()) {
             ranges.add(Pair(r.groupValues[1].toInt(), r.groupValues[2].toInt()))
             platforms = platforms.filter { it != r.groupValues[1] && it != r.groupValues[2] }.toMutableList()
         }
-        return Parse(t, words, platforms.distinct(), ranges, sectors.distinct(), exit, ARROWS.containsMatchIn(text), platformWord, bare)
+        return Parse(
+            t,
+            words,
+            platforms.distinct(),
+            ranges,
+            sectors.distinct(),
+            exit,
+            ARROWS.containsMatchIn(text),
+            platformWord,
+            bare,
+        )
     }
 
     private class Sector(val ref: String, val letters: String, val li: Int, val x: Double, val y: Double)
 
-    private class Index(val plat: Map<String, List<IndoorModel.Landmark>>, val sectors: List<Sector>,
-                        val named: List<IndoorModel.Landmark>, val count: Map<String, Int>)
+    private class Index(
+        val plat: Map<String, List<IndoorModel.Landmark>>,
+        val sectors: List<Sector>,
+        val named: List<IndoorModel.Landmark>,
+        val count: Map<String, Int>,
+    )
 
     private val indexes = java.util.WeakHashMap<IndoorModel, Index>()
 
-    private fun index(m: IndoorModel): Index = synchronized(indexes) {
-        indexes.getOrPut(m) {
-            val plat = LinkedHashMap<String, MutableList<IndoorModel.Landmark>>()
-            val sectors = ArrayList<Sector>()
-            val named = ArrayList<IndoorModel.Landmark>()
-            for (l in m.landmarks) when {
-                l.kind == LandmarkKind.PLATFORM -> plat.getOrPut(l.text) { mutableListOf() }.add(l)
-                l.kind == LandmarkKind.SECTOR -> {
-                    val parts = l.text.split(':', limit = 2)
-                    sectors.add(Sector(parts[0], parts.getOrElse(1) { "" }, l.li, l.x, l.y))
+    private fun index(m: IndoorModel): Index =
+        synchronized(indexes) {
+            indexes.getOrPut(m) {
+                val plat = LinkedHashMap<String, MutableList<IndoorModel.Landmark>>()
+                val sectors = ArrayList<Sector>()
+                val named = ArrayList<IndoorModel.Landmark>()
+                for (l in m.landmarks) when {
+                    l.kind == LandmarkKind.PLATFORM -> plat.getOrPut(l.text) { mutableListOf() }.add(l)
+                    l.kind == LandmarkKind.SECTOR -> {
+                        val parts = l.text.split(':', limit = 2)
+                        sectors.add(Sector(parts[0], parts.getOrElse(1) { "" }, l.li, l.x, l.y))
+                    }
+                    l.text.isNotEmpty() -> named.add(l)
                 }
-                l.text.isNotEmpty() -> named.add(l)
+                val count = HashMap<String, Int>()
+                val groups = HashSet<String>()
+                for (l in named) {
+                    val g = l.group
+                    if (g != null && !groups.add(g)) continue
+                    val key = norm(l.text)
+                    count[key] = (count[key] ?: 0) + 1
+                }
+                Index(plat, sectors, named, count)
             }
-            val count = HashMap<String, Int>()
-            val groups = HashSet<String>()
-            for (l in named) {
-                val g = l.group
-                if (g != null && !groups.add(g)) continue
-                val key = norm(l.text)
-                count[key] = (count[key] ?: 0) + 1
-            }
-            Index(plat, sectors, named, count)
         }
-    }
 
     // The far ends of the stairs / escalators / lifts that leave a platform's floor near it: where signs to it hang
     private fun accessesTo(m: IndoorModel, ref: String): List<Candidate> {
@@ -205,25 +278,48 @@ object SignMatch {
         val obs = ArrayList<Observation>()
         fun known(r: String) = ix.plat.containsKey(r)
         val listed = p.platforms.filter(::known).toMutableList()
-        for ((a, b) in p.ranges) for (r in a..b) if (known(r.toString()) && r.toString() !in listed) listed.add(r.toString())
+        for ((a, b) in p.ranges) for (r in a..b) if (known(r.toString()) && r.toString() !in listed)
+            listed.add(r.toString())
         val isDirection = p.arrows || p.ranges.isNotEmpty() || listed.size > 2
         if (listed.isNotEmpty() && !isDirection) {
             val cands = ArrayList<Candidate>()
             for (ref in listed) {
-                var c = ix.sectors.filter { s -> s.ref == ref && (p.sectors.isEmpty() || p.sectors.any { s.letters.contains(it) }) }
-                    .map { s -> Candidate(s.x, s.y, s.li, if (p.sectors.isNotEmpty()) 15.0 else 35.0, 1.0, "platform $ref" + if (s.letters.isNotEmpty()) " sector ${s.letters}" else "") }
+                var c =
+                    ix.sectors
+                        .filter { s ->
+                            s.ref == ref && (p.sectors.isEmpty() || p.sectors.any { s.letters.contains(it) })
+                        }
+                        .map { s ->
+                            Candidate(
+                                s.x,
+                                s.y,
+                                s.li,
+                                if (p.sectors.isNotEmpty()) 15.0 else 35.0,
+                                1.0,
+                                "platform $ref" + if (s.letters.isNotEmpty()) " sector ${s.letters}" else "",
+                            )
+                        }
                 if (c.isEmpty()) c = ix.plat[ref]!!.map { Candidate(it.x, it.y, it.li, 40.0, 1.0, "platform $ref") }
                 cands.addAll(c)
             }
-            // a sector letter the model does not have on that platform: the letter says nothing (no sector evidence invented)
+            // a sector letter the model does not have on that platform: the letter says nothing (no sector evidence
+            // invented)
             val sectorsSeen = p.sectors.filter { l -> ix.sectors.any { it.ref in listed && it.letters.contains(l) } }
             val one = listed.size == 1
-            obs.add(Observation(Kind.PLATFORM, cands, (if (sectorsSeen.isNotEmpty()) 0.9 else 0.75) * (if (one) 1.0 else 0.7),
-                refs = listed.toList(), sectors = sectorsSeen))
+            obs.add(
+                Observation(
+                    Kind.PLATFORM,
+                    cands,
+                    (if (sectorsSeen.isNotEmpty()) 0.9 else 0.75) * (if (one) 1.0 else 0.7),
+                    refs = listed.toList(),
+                    sectors = sectorsSeen,
+                ),
+            )
         } else if (listed.isNotEmpty()) {
             val cands = ArrayList<Candidate>()
             for (ref in listed) cands.addAll(accessesTo(m, ref))
-            if (cands.isNotEmpty()) obs.add(Observation(Kind.DIRECTION, thin(cands, 40.0), 0.35, refs = listed.toList()))
+            if (cands.isNotEmpty())
+                obs.add(Observation(Kind.DIRECTION, thin(cands, 40.0), 0.35, refs = listed.toList()))
         }
         val seen = HashSet<String>()
         val named = ix.named.sortedByDescending { it.text.length }
@@ -235,14 +331,33 @@ object SignMatch {
             seen.add(key)
             val all = named.filter { norm(it.text) == key }
             val cnt = ix.count[key] ?: 1
-            val kind = when (l.kind) {
-                LandmarkKind.EXIT -> Kind.EXIT; LandmarkKind.PASSAGE -> Kind.PASSAGE; LandmarkKind.SHOP -> Kind.SHOP
-                LandmarkKind.PROP -> Kind.PROP; else -> Kind.AMENITY
-            }
-            val sigma = when (kind) { Kind.EXIT -> if (p.exit) 60.0 else 30.0; Kind.PASSAGE -> 40.0; else -> 25.0 }
-            val strength = (if (kind == Kind.EXIT && p.exit) 0.3 else if (kind == Kind.PASSAGE) 0.55 else 0.5) * score / sqrt(cnt.toDouble())
-            obs.add(Observation(kind, all.map { Candidate(it.x, it.y, it.li, sigma, 1.0, it.text) }, strength,
-                name = l.text, places = cnt, exitWord = p.exit))
+            val kind =
+                when (l.kind) {
+                    LandmarkKind.EXIT -> Kind.EXIT
+                    LandmarkKind.PASSAGE -> Kind.PASSAGE
+                    LandmarkKind.SHOP -> Kind.SHOP
+                    LandmarkKind.PROP -> Kind.PROP
+                    else -> Kind.AMENITY
+                }
+            val sigma =
+                when (kind) {
+                    Kind.EXIT -> if (p.exit) 60.0 else 30.0
+                    Kind.PASSAGE -> 40.0
+                    else -> 25.0
+                }
+            val strength =
+                (if (kind == Kind.EXIT && p.exit) 0.3 else if (kind == Kind.PASSAGE) 0.55 else 0.5) * score /
+                    sqrt(cnt.toDouble())
+            obs.add(
+                Observation(
+                    kind,
+                    all.map { Candidate(it.x, it.y, it.li, sigma, 1.0, it.text) },
+                    strength,
+                    name = l.text,
+                    places = cnt,
+                    exitWord = p.exit,
+                ),
+            )
         }
         // a departure board: every departure the text could be. Only when they all leave from one platform the model
         // has is it evidence; the same train listed at two platforms, or a board matching trains at different (or
@@ -256,8 +371,16 @@ object SignMatch {
         if (boardPlatforms.size == 1 && known(boardPlatforms[0])) {
             val plat = boardPlatforms[0]
             val dep = boards.first()
-            obs.add(Observation(Kind.BOARD, ix.plat[plat]!!.map { Candidate(it.x, it.y, it.li, 45.0) }, 0.5,
-                refs = listOf(plat), name = dep.to ?: "", line = dep.line ?: ""))
+            obs.add(
+                Observation(
+                    Kind.BOARD,
+                    ix.plat[plat]!!.map { Candidate(it.x, it.y, it.li, 45.0) },
+                    0.5,
+                    refs = listOf(plat),
+                    name = dep.to ?: "",
+                    line = dep.line ?: "",
+                ),
+            )
         }
         obs.sortByDescending { it.strength }
         return Match(p, obs)
@@ -276,25 +399,45 @@ object SignMatch {
         return res
     }
 
-    private fun compact(refs: List<String>) = if (refs.size > 3) "${refs.first()}–${refs.last()}" else refs.joinToString(", ")
+    private fun compact(refs: List<String>) =
+        if (refs.size > 3) "${refs.first()}–${refs.last()}" else refs.joinToString(", ")
 
     /**
      * What an observation says, in your language: [tr] translates the fixed English phrases (the app's `tr`); platform
      * numbers, sector letters and place names stay as the station writes them.
      */
-    fun describe(o: Observation, tr: (String) -> String): String = when (o.kind) {
-        Kind.PLATFORM -> (if (o.refs.size == 1) tr("On platform") + " " + o.refs[0] else tr("On one of the platforms") + " " + o.refs.joinToString(", ")) +
-            (if (o.sectors.isNotEmpty()) ", " + tr("sector") + " " + o.sectors.joinToString("") else "")
-        Kind.DIRECTION -> (if (o.refs.size > 1) tr("Sign to platforms") else tr("Sign to platform")) + " " + compact(o.refs) + ": " + tr("near the way there")
-        Kind.EXIT -> (if (o.exitWord) tr("Sign to exit") else tr("Exit")) + " “" + o.name + "”" + places(o, tr)
-        Kind.PASSAGE -> tr("Passage") + " “" + o.name + "”" + places(o, tr)
-        Kind.BOARD -> tr("Departure board") + ": " + o.line + " → " + o.name + ", " + tr("platform") + " " + o.refs.joinToString()
-        else -> tr("Shop or service") + " “" + o.name + "”" + places(o, tr)
-    }
+    fun describe(o: Observation, tr: (String) -> String): String =
+        when (o.kind) {
+            Kind.PLATFORM ->
+                (if (o.refs.size == 1) tr("On platform") + " " + o.refs[0]
+                else tr("On one of the platforms") + " " + o.refs.joinToString(", ")) +
+                    (if (o.sectors.isNotEmpty()) ", " + tr("sector") + " " + o.sectors.joinToString("") else "")
+            Kind.DIRECTION ->
+                (if (o.refs.size > 1) tr("Sign to platforms") else tr("Sign to platform")) +
+                    " " +
+                    compact(o.refs) +
+                    ": " +
+                    tr("near the way there")
+            Kind.EXIT -> (if (o.exitWord) tr("Sign to exit") else tr("Exit")) + " “" + o.name + "”" + places(o, tr)
+            Kind.PASSAGE -> tr("Passage") + " “" + o.name + "”" + places(o, tr)
+            Kind.BOARD ->
+                tr("Departure board") +
+                    ": " +
+                    o.line +
+                    " → " +
+                    o.name +
+                    ", " +
+                    tr("platform") +
+                    " " +
+                    o.refs.joinToString()
+            else -> tr("Shop or service") + " “" + o.name + "”" + places(o, tr)
+        }
 
-    private fun places(o: Observation, tr: (String) -> String) = if (o.places > 1) " (" + o.places + " " + tr("places") + ")" else ""
+    private fun places(o: Observation, tr: (String) -> String) =
+        if (o.places > 1) " (" + o.places + " " + tr("places") + ")" else ""
 
     /** Every observation, or that nothing matched. */
     fun explain(m: Match, tr: (String) -> String): String =
-        if (m.observations.isEmpty()) tr("Nothing on this sign matches this station.") else m.observations.joinToString(" · ") { describe(it, tr) }
+        if (m.observations.isEmpty()) tr("Nothing on this sign matches this station.")
+        else m.observations.joinToString(" · ") { describe(it, tr) }
 }

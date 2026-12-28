@@ -55,18 +55,30 @@ final class GroundPicture {
         let d = MTLTextureDescriptor()
         d.textureType = .type2DArray
         d.pixelFormat = .bgra8Unorm
-        (d.width, d.height, d.arrayLength, d.mipmapLevelCount) = (GroundPages.full, GroundPages.full, pages.layers.count, 4)
+        (d.width, d.height, d.arrayLength, d.mipmapLevelCount) = (
+            GroundPages.full,
+            GroundPages.full,
+            pages.layers.count,
+            4
+        )
         d.usage = [.shaderRead, .renderTarget]
         d.storageMode = .private
         guard let t = gpu.device.makeTexture(descriptor: d) else { throw CocoaError(.featureUnsupported) }
         t.label = "Ground"
-        views = (0..<d.arrayLength).compactMap { t.makeTextureView(pixelFormat: d.pixelFormat, textureType: .type2D, levels: 0..<4, slices: $0..<$0 + 1) }
+        views = (0 ..< d.arrayLength).compactMap { t.makeTextureView(
+            pixelFormat: d.pixelFormat,
+            textureType: .type2D,
+            levels: 0 ..< 4,
+            slices: $0 ..< $0 + 1
+        ) }
         guard views.count == d.arrayLength, maker.build(gpu) else { throw CocoaError(.featureUnsupported) }
         texture = t
     }
 
     /// Installs style-file hashes precomputed off the main thread in `LandPart.build()` so `prepare()` never reads style files.
-    func configure(styleHashes: GroundMaker.StyleHashes) { maker.styleHashes = styleHashes }
+    func configure(styleHashes: GroundMaker.StyleHashes) {
+        maker.styleHashes = styleHashes
+    }
     /// Whether off-main style hashes have been installed (exposed for tests).
     var hasPrecomputedStyleHashes: Bool { maker.styleHashes != nil }
     /// Latest `LandStore.version` whose visible page heights have all resolved (`nil` while lookups are still trailing; exposed for tests).
@@ -74,7 +86,9 @@ final class GroundPicture {
 
     /// Updates the adaptive per-frame copy cap from the previous copy frame's measured GPU and copy-loop durations and quality strain.
     /// When `gpuMs` is nil (a later non-copy frame overwrote `ring.gpuTime`), the cap never grows without a measured copy GPU time.
-    static func nextBatchLimit(current: Int, lastCopied: Int, gpuMs: Double?, prepMs: Double = 0, isLight: Bool) -> Int {
+    static func nextBatchLimit(current: Int, lastCopied: Int, gpuMs: Double?, prepMs: Double = 0,
+                               isLight: Bool) -> Int
+    {
         guard lastCopied > 0 else { return current }
         if isLight || (gpuMs.map { $0 > 4.5 } ?? false) || prepMs > 0.35 { return max(minBatch, current - 1) }
         if let gpuMs, gpuMs > 0, gpuMs < 3.0, prepMs < 0.25, lastCopied >= current { return min(maxBatch, current + 1) }
@@ -93,7 +107,10 @@ final class GroundPicture {
     /// - Returns: whether another frame has to follow
     func prepare(_ frame: WorldFrame, _ world: WorldContext, _ store: LandStore, isBusy: Bool = false) -> Bool {
         if maker.decks == nil, let b = world.decks as? BridgePart { maker.decks = b.index }
-        let kind: GroundMaker.Kind = world.look.satellite ? .photo : .map(dark: world.look.isDark, decks: maker.decks != nil || world.awaitsDecks)
+        let kind: GroundMaker.Kind = world.look.satellite ? .photo : .map(
+            dark: world.look.isDark,
+            decks: maker.decks != nil || world.awaitsDecks
+        )
         if self.kind != kind {
             self.kind = kind
             // (what is there stays until the new picture has come, page by page)
@@ -117,9 +134,21 @@ final class GroundPicture {
             copyFrames.removeAll(keepingCapacity: true)
         } else if let batch = pendingBatch, ring.finished >= batch.frame {
             if let measured = copyFrames.last(where: { $0.frame == ring.finished }) {
-                batchLimit = Self.nextBatchLimit(current: batchLimit, lastCopied: measured.count, gpuMs: ring.gpuTime * 1000, prepMs: measured.prepMs, isLight: world.quality.isLight)
+                batchLimit = Self.nextBatchLimit(
+                    current: batchLimit,
+                    lastCopied: measured.count,
+                    gpuMs: ring.gpuTime * 1000,
+                    prepMs: measured.prepMs,
+                    isLight: world.quality.isLight
+                )
             } else {
-                batchLimit = Self.nextBatchLimit(current: batchLimit, lastCopied: batch.count, gpuMs: nil, prepMs: batch.prepMs, isLight: world.quality.isLight)
+                batchLimit = Self.nextBatchLimit(
+                    current: batchLimit,
+                    lastCopied: batch.count,
+                    gpuMs: nil,
+                    prepMs: batch.prepMs,
+                    isLight: world.quality.isLight
+                )
             }
             pendingBatch = nil
             copyFrames.removeAll { $0.frame <= ring.finished }
@@ -133,7 +162,16 @@ final class GroundPicture {
         // Vector maps clamp `z15..z19` covers at `z14` (zero extra server requests) and only request `< z14` covers when >= 4 bare pages share one (e.g. zoom-out to z12).
         let allowCovers = !world.lean && world.sight.counts <= 0
         let coverFloor = kind == .photo ? GroundPages.first : 14
-        pages.choose(frame, sharp: sharp, count: ring.frame, bounds: kind.bounds, most: kind.last, lacks: { [maker, feed = world.feed] in maker.lacks(kind, $0, feed) }, covers: allowCovers, coverFloor: coverFloor) { [self] k in
+        pages.choose(
+            frame,
+            sharp: sharp,
+            count: ring.frame,
+            bounds: kind.bounds,
+            most: kind.last,
+            lacks: { [maker, feed = world.feed] in maker.lacks(kind, $0, feed) },
+            covers: allowCovers,
+            coverFloor: coverFloor
+        ) { [self] k in
             let old = heights[k]
             if let old, old.version == version { return (old.low, old.high) }
             let r = GroundPages.rect(k), half = r.width / metre / 2
@@ -141,19 +179,26 @@ final class GroundPicture {
             let standIn = Self.standInHeight(shift: frame.shift, half: half)
             if let old {
                 // Guarantee at least `minLooks` (`Self.looks = 8` when idle) stale refreshes per frame before applying the time budget.
-                if staleDone + coldDone >= maxLooks || (staleDone >= minLooks && CACurrentMediaTime() - heightStart >= heightPrepBudget) {
+                if staleDone + coldDone >= maxLooks ||
+                    (staleDone >= minLooks && CACurrentMediaTime() - heightStart >= heightPrepBudget)
+                {
                     late = true
                     return (old.low, old.high)
                 }
             } else {
                 if store.slots.isEmpty { return standIn }
                 // Guarantee at least `minCold` real cold lookups per frame before applying the time cap so a loaded CPU can never livelock `known == nil`.
-                if staleDone + coldDone >= maxLooks || (coldDone >= minCold && CACurrentMediaTime() - heightStart >= heightPrepBudget) {
+                if staleDone + coldDone >= maxLooks ||
+                    (coldDone >= minCold && CACurrentMediaTime() - heightStart >= heightPrepBudget)
+                {
                     late = true
                     return heights[GroundPages.parent(k)].map { ($0.low, $0.high) } ?? standIn
                 }
             }
-            let middle = CLLocationCoordinate2D(latitude: atan(sinh(.pi * (1 - (r.north + r.south)))) * 180 / .pi, longitude: (r.west + r.east) * 180 - 180)
+            let middle = CLLocationCoordinate2D(
+                latitude: atan(sinh(.pi * (1 - (r.north + r.south)))) * 180 / .pi,
+                longitude: (r.west + r.east) * 180 - 180
+            )
             guard let h = store.height(at: middle) else {
                 // Never save a stand-in, count it in `coldDone`/`staleDone`, or set `late` so warm starts, another z6 root, shift changes, and border tiles stay exact.
                 return old.map { ($0.low, $0.high) } ?? standIn
@@ -163,7 +208,13 @@ final class GroundPicture {
             heights[k] = (out.0, out.1, version)
             return out
         }
-        var again = maker.prepare(kind, Self.due(pages.wishes, kind, awaitsDecks: world.awaitsDecks), frame, world, isBusy: isBusy) || pages.moving || late
+        var again = maker.prepare(
+            kind,
+            Self.due(pages.wishes, kind, awaitsDecks: world.awaitsDecks),
+            frame,
+            world,
+            isBusy: isBusy
+        ) || pages.moving || late
         if late { known = nil } else if known != version { known = version; if pages.landIsKnown() { again = true } }
         // (each layer is taken before the table is written, so this frame never reads a layer while it is being copied)
         let cap = fixedBatchLimit ?? (!world.isSeen
@@ -203,8 +254,17 @@ final class GroundPicture {
                 pages.leave(key)
                 continue
             }
-            e.copy(from: buffer, sourceOffset: 0, sourceBytesPerRow: n * 4, sourceBytesPerImage: n * n * 4, sourceSize: MTLSize(width: n, height: n, depth: 1),
-                   to: texture, destinationSlice: layer, destinationLevel: 0, destinationOrigin: MTLOrigin(x: 0, y: 0, z: 0))
+            e.copy(
+                from: buffer,
+                sourceOffset: 0,
+                sourceBytesPerRow: n * 4,
+                sourceBytesPerImage: n * n * 4,
+                sourceSize: MTLSize(width: n, height: n, depth: 1),
+                to: texture,
+                destinationSlice: layer,
+                destinationLevel: 0,
+                destinationOrigin: MTLOrigin(x: 0, y: 0, z: 0)
+            )
             e.generateMipmaps(for: views[layer])
             pages.made(key, at: frame.time, count: count, immediate: hidden)
             copied += 1
@@ -219,10 +279,14 @@ final class GroundPicture {
     }
 
     /// The colour of the ground, and of roofs, where there is no picture: the flat map's (`MapStyle.ground`).
-    static func plain(_ l: WorldLook) -> SIMD3<Float> { WorldLook.rgb(l.satellite ? 0x5A6A54 : l.isDark ? 0x151515 : 0xF8F8F8) }
+    static func plain(_ l: WorldLook) -> SIMD3<Float> {
+        WorldLook
+            .rgb(l.satellite ? 0x5A6A54 : l.isDark ? 0x151515 : 0xF8F8F8)
+    }
 
     private func write(_ frame: WorldFrame, _ world: WorldContext) {
-        let head = MemoryLayout<GroundShader.Head>.stride, levels = GroundPages.levels * MemoryLayout<GroundShader.Level>.stride, table = pages.table.count * 4
+        let head = MemoryLayout<GroundShader.Head>.stride,
+            levels = GroundPages.levels * MemoryLayout<GroundShader.Level>.stride, table = pages.table.count * 4
         guard let room = world.gpu.ring.room(head + levels + table, of: UInt8.self) else { return }
         offset = room.offset
         let to = UnsafeMutableRawPointer(room.values)
@@ -232,16 +296,29 @@ final class GroundPicture {
         h.finest = Int32(pages.finest)
         h.high = Float(frame.eye.z + frame.shift * frame.order)
         h.most = Int32((kind?.last ?? GroundPages.last) - GroundPages.first)
-        if let v = world.sight.view?.seen(from: frame) { h.sight = (SIMD4(v.columns.0, 1), SIMD4(v.columns.1, world.sight.counts), SIMD4(v.columns.2, 0)) }
+        if let v = world.sight.view?.seen(from: frame) { h.sight = (
+            SIMD4(v.columns.0, 1),
+            SIMD4(v.columns.1, world.sight.counts),
+            SIMD4(v.columns.2, 0)
+        ) }
         // (the land and its pictures end some way beyond the border: there it goes over into the air)
         let ends = kind.map { $0.bounds.common(LandGrid.ends) } ?? LandGrid.ends, a = frame.anchor
-        h.ends = SIMD4<Float>(SIMD4((ends.west - a.x) / a.metre - frame.eye.x, (a.y - ends.south) / a.metre - frame.eye.y, (ends.east - a.x) / a.metre - frame.eye.x, (a.y - ends.north) / a.metre - frame.eye.y))
+        h.ends = SIMD4<Float>(SIMD4(
+            (ends.west - a.x) / a.metre - frame.eye.x,
+            (a.y - ends.south) / a.metre - frame.eye.y,
+            (ends.east - a.x) / a.metre - frame.eye.x,
+            (a.y - ends.north) / a.metre - frame.eye.y
+        ))
         to.storeBytes(of: h, as: GroundShader.Head.self)
         let l = (to + head).bindMemory(to: GroundShader.Level.self, capacity: GroundPages.levels)
         let x = frame.anchor.x + frame.eye.x * frame.anchor.metre, y = frame.anchor.y - frame.eye.y * frame.anchor.metre
-        for i in 0..<GroundPages.levels {
+        for i in 0 ..< GroundPages.levels {
             let n = Double(1 << (GroundPages.first + i)), c = pages.corners[i]
-            l[i] = GroundShader.Level(corner: c, eye: SIMD2(Float(x * n - Double(c.x)), Float(y * n - Double(c.y))), scale: Float(frame.anchor.metre * n))
+            l[i] = GroundShader.Level(
+                corner: c,
+                eye: SIMD2(Float(x * n - Double(c.x)), Float(y * n - Double(c.y))),
+                scale: Float(frame.anchor.metre * n)
+            )
         }
         pages.table.withUnsafeBytes { (to + head + levels).copyMemory(from: $0.baseAddress!, byteCount: table) }
     }

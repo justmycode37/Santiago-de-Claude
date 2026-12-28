@@ -47,7 +47,9 @@ nonisolated struct Budget: Sendable {
     /// - Parameters:
     ///   - screen: nil: not known yet
     ///   - asked: 0: as often as the screen goes
-    static func due(screen: Double?, asked: Double) -> Double { max(screen ?? 1 / 60, asked) }
+    static func due(screen: Double?, asked: Double) -> Double {
+        max(screen ?? 1 / 60, asked)
+    }
 
     private(set) var step = 0
     private var frames = 0, late = 0
@@ -57,7 +59,9 @@ nonisolated struct Budget: Sendable {
     /// Seconds such frames came in time, and how many there have to be.
     private var spare = 0.0, trust = 3.0
 
-    init(room: Int = Budget.calls) { self.room = min(Self.calls, max(Self.light.calls, room)) }
+    init(room: Int = Budget.calls) {
+        self.room = min(Self.calls, max(Self.light.calls, room))
+    }
 
     /// Whether there may be more in a frame than so far. - Returns: whether it changed
     private mutating func widen(_ interval: Double, draws: Int, isLate: Bool, hasTime: Bool) -> Bool {
@@ -72,7 +76,8 @@ nonisolated struct Budget: Sendable {
     /// Seconds without a late frame, and how many there have to be before a step back up.
     private var calm = 0.0, patience = 4.0, sinceUp = Double.infinity
 
-    var strain = Strain.none { didSet { if strain != oldValue { step = max(step, floor); (frames, late, calm) = (0, 0, 0) } } }
+    var strain = Strain
+        .none { didSet { if strain != oldValue { step = max(step, floor); (frames, late, calm) = (0, 0, 0) } } }
     private var floor: Int { [0, 2, 3][strain.rawValue] }
     var quality: Quality {
         var q = Self.steps[step]
@@ -90,7 +95,13 @@ nonisolated struct Budget: Sendable {
     ///   - draws: of the frame before
     ///   - loads: tiles were handed over in it: that it is late says nothing about what is drawn, neither that it is too much nor that it is not
     /// - Returns: whether the quality is another one now
-    @discardableResult mutating func frame(interval: Double, due: Double, gpu: Double? = nil, draws: Int = 0, loads: Bool = false) -> Bool {
+    @discardableResult mutating func frame(
+        interval: Double,
+        due: Double,
+        gpu: Double? = nil,
+        draws: Int = 0,
+        loads: Bool = false
+    ) -> Bool {
         // (a pause is not a late frame)
         guard interval < 0.25 else { return false }
         sinceUp += interval

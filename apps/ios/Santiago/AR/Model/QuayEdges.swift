@@ -4,26 +4,43 @@ import Foundation
 nonisolated enum QuayEdges {
     static func map(_ st: PlatformStop, _ quays: [Kante_V1_Quay]) -> [String: [Int]] {
         var out: [String: [Int]] = [:], named: [(key: String, quays: [Kante_V1_Quay])] = [], loose: [Kante_V1_Quay] = []
-        func metres(_ i: Int, _ q: Kante_V1_Quay) -> Double { GuidanceMath.distance(st.edges[i].coordinate, q.pos.coordinate) }
+        func metres(_ i: Int, _ q: Kante_V1_Quay) -> Double {
+            GuidanceMath.distance(
+                st.edges[i].coordinate,
+                q.pos.coordinate
+            )
+        }
         for q in quays {
             if q.precision == .station { out[q.id] = []; continue }
             let key = PlatformPack.platformKey(q.label)
             if !key.isEmpty, st.edges.contains(where: { $0.key == key }) {
-                if let i = named.firstIndex(where: { $0.key == key }) { named[i].quays.append(q) } else { named.append((key, [q])) }
+                if let i = named.firstIndex(where: { $0.key == key }) { named[i].quays.append(q) } else { named.append((
+                    key,
+                    [q]
+                )) }
             } else { loose.append(q) }
         }
         for q in loose {
-            let pool = q.precision == .edge ? st.edges.indices.filter { st.edges[$0].key.isEmpty }.map { (i: $0, d: metres($0, q)) }.sorted { $0.d < $1.d } : []
+            let pool = q.precision == .edge ? st.edges.indices.filter { st.edges[$0].key.isEmpty }.map { (
+                i: $0,
+                d: metres($0, q)
+            ) }.sorted { $0.d < $1.d } : []
             out[q.id] = pool.filter { $0.d <= 9 && $0.d <= pool[0].d + 1.5 }.map(\.i)
         }
         for (key, qs) in named {
             let same = st.edges.indices.filter { st.edges[$0].key == key }
-            func home(_ q: Kante_V1_Quay) -> Int { same.dropFirst().reduce(same[0]) { metres($1, q) < metres($0, q) ? $1 : $0 } }
+            func home(_ q: Kante_V1_Quay) -> Int {
+                same.dropFirst()
+                    .reduce(same[0]) { metres($1, q) < metres($0, q) ? $1 : $0 }
+            }
             let apart = same.count > 1 && qs.allSatisfy { $0.precision == .edge && metres(home($0), $0) <= 25 }
             let homes = apart ? Set(qs.map(home)) : [], served = same.filter(homes.contains)
             func servedNear(_ e: Int) -> Int {
                 served.contains(e) ? e : served.dropFirst().reduce(served[0]) { a, b in
-                    GuidanceMath.distance(st.edges[b].coordinate, st.edges[e].coordinate) < GuidanceMath.distance(st.edges[a].coordinate, st.edges[e].coordinate) ? b : a
+                    GuidanceMath.distance(st.edges[b].coordinate, st.edges[e].coordinate) < GuidanceMath.distance(
+                        st.edges[a].coordinate,
+                        st.edges[e].coordinate
+                    ) ? b : a
                 }
             }
             for q in qs { out[q.id] = apart ? same.filter { servedNear($0) == home(q) } : same }

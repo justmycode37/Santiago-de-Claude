@@ -14,7 +14,8 @@ import org.junit.Test
 class GpsFilterTest {
     private val here = LL(46.95, 7.44)
 
-    @Test fun aPreciseFixIsTakenAsItIs() {
+    @Test
+    fun aPreciseFixIsTakenAsItIs() {
         val f = GpsFilter()
         val a = fix(here, 100, acc = 8.0)
         assertSame(a, f.filtered(a)) // untouched
@@ -22,7 +23,8 @@ class GpsFilterTest {
         assertSame(b, f.filtered(b)) // however far: tracking.ts weighs jumps, not the filter
     }
 
-    @Test fun aCoarseFixBarelyMovesAPositionThatIsSure() {
+    @Test
+    fun aCoarseFixBarelyMovesAPositionThatIsSure() {
         val f = GpsFilter()
         f.filtered(fix(here, 100, acc = 8.0))
         val coarse = fix(north(here, 100.0), 101, acc = 80.0, speed = 1.2f, bearing = 10f)
@@ -34,7 +36,8 @@ class GpsFilterTest {
         assertTrue("sure to ${e.acc}", e.acc in 8.0..20.0) // far surer than the fix's own 80 m
     }
 
-    @Test fun aCoarseFixFollowsWhereYouWereNotSure() {
+    @Test
+    fun aCoarseFixFollowsWhereYouWereNotSure() {
         // nothing precise to hold on to, and a while since: the fix counts for more as time passes
         val f = GpsFilter()
         f.filtered(fix(here, 100, acc = 60.0))
@@ -43,17 +46,20 @@ class GpsFilterTest {
         assertTrue("moved $moved m", moved in 30.0..120.0)
     }
 
-    @Test fun aCoarseStrayIsLeftOutUntilOthersAgree() {
+    @Test
+    fun aCoarseStrayIsLeftOutUntilOthersAgree() {
         val f = GpsFilter()
         f.filtered(fix(here, 100, acc = 8.0))
         val far = north(here, 2000.0)
         assertNull(f.filtered(fix(far, 101, acc = 100.0))) // one coarse fix 2 km away: a stray
         assertNull(f.filtered(fix(north(far, 20.0), 102, acc = 100.0))) // only 1 s later: not yet
-        val agreed = f.filtered(fix(north(far, 10.0), 104, acc = 100.0)) // 3 s after the first, as precise as 150 m: yes
+        val agreed =
+            f.filtered(fix(north(far, 10.0), 104, acc = 100.0)) // 3 s after the first, as precise as 150 m: yes
         assertNotNull(agreed)
     }
 
-    @Test fun threeOfAnyPrecisionAgree() {
+    @Test
+    fun threeOfAnyPrecisionAgree() {
         val f = GpsFilter()
         f.filtered(fix(here, 100, acc = 8.0))
         val far = north(here, 3000.0)
@@ -62,7 +68,8 @@ class GpsFilterTest {
         assertNotNull(f.filtered(fix(north(far, 10.0), 102, acc = 300.0)))
     }
 
-    @Test fun afterAGapTheNextFixIsWhereYouAre() {
+    @Test
+    fun afterAGapTheNextFixIsWhereYouAre() {
         val f = GpsFilter()
         f.filtered(fix(here, 100, acc = 8.0))
         val far = north(here, 5000.0)
@@ -71,21 +78,26 @@ class GpsFilterTest {
         assertEquals(0.0, Geo.distM(far, e!!.ll), 0.01)
     }
 
-    @Test fun anOlderFixStartsAfresh() {
+    @Test
+    fun anOlderFixStartsAfresh() {
         val f = GpsFilter()
         f.filtered(fix(here, 100, acc = 8.0))
         val e = f.filtered(fix(north(here, 500.0), 90, acc = 100.0)) // clock went back: nothing of before holds
         assertEquals(500.0, Geo.distM(here, e!!.ll), 0.5)
     }
 
-    @Test fun speedOfFixes() {
+    @Test
+    fun speedOfFixes() {
         // the phone's own speed with the newest
         assertEquals(1.5, speedOf(listOf(fix(here, 0), fix(here, 3, speed = 1.5f)))!!, 1e-6)
         // else the line that fits: 10 m/s east
         val run = (0..6).map { k -> Fix(GpsFilter.offset(here, 10.0 * k * 2, 0.0), 5.0, k * 2000L) }
         assertEquals(10.0, speedOf(run)!!, 0.6)
         // standing (the scatter of fixes alone) is no speed
-        val still = listOf(0.0, 3.0, -2.0, 4.0, -3.0, 1.0).mapIndexed { k, d -> Fix(GpsFilter.offset(here, d, -d / 2), 8.0, k * 2000L) }
+        val still =
+            listOf(0.0, 3.0, -2.0, 4.0, -3.0, 1.0).mapIndexed { k, d ->
+                Fix(GpsFilter.offset(here, d, -d / 2), 8.0, k * 2000L)
+            }
         assertTrue(speedOf(still)!! < 1.0)
         // too few
         assertNull(speedOf(listOf(fix(here, 0))))
@@ -94,7 +106,8 @@ class GpsFilterTest {
         assertNull(speedOf(listOf(fix(here, 5), fix(north(here, 90.0), 5))))
     }
 
-    @Test fun estimateNamesWhatItDid() {
+    @Test
+    fun estimateNamesWhatItDid() {
         val f = GpsFilter()
         val first = f.update(fix(here, 100, acc = 8.0))
         assertTrue(first.taken && first.raw)
@@ -106,19 +119,25 @@ class GpsFilterTest {
     }
 }
 
-/** The filter in front of the tracker: a few coarse strays on a walk are not counted as leaving the route. (A long
- *  spell without a precise fix lets the filter's doubt grow until fixes count again: the web's behaviour, ported as is.) */
+/**
+ * The filter in front of the tracker: a few coarse strays on a walk are not counted as leaving the route. (A long spell
+ * without a precise fix lets the filter's doubt grow until fixes count again: the web's behaviour, ported as is.)
+ */
 class FilteredTrackingTest {
     private val m = TestTrips.model()
     private val cum = Geo.cumKm(TestTrips.accessLine)
+
     private fun onWalk(share: Double) = Geo.pointAtKm(TestTrips.accessLine, cum, cum.last() * share)!!
 
-    /** The fixes of a walk along the access path, then two coarse ones (a street canyon) 400 m north and south of it. */
+    /**
+     * The fixes of a walk along the access path, then two coarse ones (a street canyon) 400 m north and south of it.
+     */
     private fun fixes(): List<Fix> {
         val good = (0..3).map { k -> fix(onWalk(0.3 + 0.03 * k), T + 30 + k * 3L, 8.0) }
-        val strays = listOf(1.0, -1.0).mapIndexed { k, s ->
-            fix(north(onWalk(0.5), s * 400.0), T + 42 + k * 3L, 120.0)
-        }
+        val strays =
+            listOf(1.0, -1.0).mapIndexed { k, s ->
+                fix(north(onWalk(0.5), s * 400.0), T + 42 + k * 3L, 120.0)
+            }
         return good + strays
     }
 
@@ -132,14 +151,16 @@ class FilteredTrackingTest {
         return tracker.track
     }
 
-    @Test fun coarseStraysAreNotCountedTowardsLeavingTheRoute() {
+    @Test
+    fun coarseStraysAreNotCountedTowardsLeavingTheRoute() {
         val t = follow(filtered = true)!!
         assertEquals(0, t.offCount)
         assertTrue("still along the walk: ${t.snap.d} m off", t.snap.d < 60)
         assertEquals(0, t.snap.i)
     }
 
-    @Test fun withoutTheFilterTheSameFixesCountAsLeavingIt() {
+    @Test
+    fun withoutTheFilterTheSameFixesCountAsLeavingIt() {
         val t = follow(filtered = false)!!
         assertTrue("the stray was taken: ${t.offCount}", t.offCount >= 1)
         assertFalse(t.off) // (one fix is not leaving the route)

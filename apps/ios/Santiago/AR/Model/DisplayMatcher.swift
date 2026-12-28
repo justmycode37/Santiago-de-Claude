@@ -15,9 +15,15 @@ nonisolated struct TextBox: Hashable, Sendable {
     var area: Double { w * h }
     var isEmpty: Bool { !(w > 0 && h > 0) }
 
-    func contains(x px: Double, y py: Double) -> Bool { px >= x && px < x + w && py >= y && py < y + h }
-    func contains(_ i: TextBox) -> Bool { !i.isEmpty && i.x >= x && i.y >= y && i.maxX <= maxX && i.maxY <= maxY }
-    func intersects(_ b: TextBox) -> Bool { x < b.maxX && b.x < maxX && y < b.maxY && b.y < maxY }
+    func contains(x px: Double, y py: Double) -> Bool {
+        px >= x && px < x + w && py >= y && py < y + h
+    }
+    func contains(_ i: TextBox) -> Bool {
+        !i.isEmpty && i.x >= x && i.y >= y && i.maxX <= maxX && i.maxY <= maxY
+    }
+    func intersects(_ b: TextBox) -> Bool {
+        x < b.maxX && b.x < maxX && y < b.maxY && b.y < maxY
+    }
 
     func union(_ b: TextBox) -> TextBox {
         let x0 = min(x, b.x), y0 = min(y, b.y)
@@ -37,7 +43,9 @@ nonisolated struct TextBox: Hashable, Sendable {
         return ix * iy / max(1e-9, area)
     }
 
-    func offset(dx: Double, dy: Double) -> TextBox { TextBox(x + dx, y + dy, w, h) }
+    func offset(dx: Double, dy: Double) -> TextBox {
+        TextBox(x + dx, y + dy, w, h)
+    }
 }
 
 /// One piece of text OCR read: what, where, how sure (0–1).
@@ -72,12 +80,16 @@ nonisolated struct DisplayCandidate: Hashable, Sendable {
 
     /// "9 → Wabern", or for a group "9/19 → Wabern" (one destination) or "7 → A / 9 → B".
     var name: String {
-        if let group, destination.isEmpty { return group.map { "\($0.line) → \($0.destination)" }.joined(separator: " / ") }
+        if let group,
+           destination.isEmpty { return group.map { "\($0.line) → \($0.destination)" }.joined(separator: " / ") }
         return "\(line) → \(destination)"
     }
 
     static func sameDisplay(_ a: DisplayCandidate, _ b: DisplayCandidate) -> Bool {
-        DisplayText.lineKey(a.line) == DisplayText.lineKey(b.line) && DisplayText.sameDestination(a.destination, b.destination)
+        DisplayText.lineKey(a.line) == DisplayText.lineKey(b.line) && DisplayText.sameDestination(
+            a.destination,
+            b.destination
+        )
     }
 }
 
@@ -148,7 +160,14 @@ nonisolated struct BoardMatch: Sendable {
     /// how far to trust it. Whichever it is, it is not the rider's.
     var notYours: (candidate: DisplayCandidate, confidence: Double)?
 
-    static let unreadable = BoardMatch(outcome: .unreadable, best: nil, runnerUp: nil, margin: 0, confidence: 0, notYours: nil)
+    static let unreadable = BoardMatch(
+        outcome: .unreadable,
+        best: nil,
+        runnerUp: nil,
+        margin: 0,
+        confidence: 0,
+        notYours: nil
+    )
 }
 
 /// Closed-set reading of a vehicle's display: the text is compared with the services that can actually stop here, and a
@@ -162,8 +181,21 @@ nonisolated enum DisplayMatcher {
     static let notYoursMax = 3
     static let positionWeight = 0.3
 
-    static let ignored: Set<String> = ["bernmobil", "hybrid", "postauto", "sbb", "bls", "vbz", "bvb", "tpg", "tl", "rbs",
-                                       "linie", "line", "ligne"]
+    static let ignored: Set<String> = [
+        "bernmobil",
+        "hybrid",
+        "postauto",
+        "sbb",
+        "bls",
+        "vbz",
+        "bvb",
+        "tpg",
+        "tl",
+        "rbs",
+        "linie",
+        "line",
+        "ligne"
+    ]
     static let via: Set<String> = ["via", "uber", "ia", "vla", "vio", "va", "ria", "wia"]
 
     // MARK: Rows
@@ -179,7 +211,9 @@ nonisolated enum DisplayMatcher {
     }
 
     static func rows(_ texts: [SeenText]) -> [Row] {
-        let usable = stableSorted(texts.filter { $0.score.isFinite && $0.score >= 0.3 && !$0.box.isEmpty }) { $0.box.midY < $1.box.midY }
+        let usable = stableSorted(texts.filter { $0.score.isFinite && $0.score >= 0.3 && !$0.box.isEmpty }) {
+            $0.box.midY < $1.box.midY
+        }
         let tallest = usable.filter { DisplayText.hasLetter($0.text) }.map(\.box.h).max() ?? 0
         var groups: [[SeenText]] = []
         for t in usable {
@@ -233,12 +267,18 @@ nonisolated enum DisplayMatcher {
             let weight = (row.isVia ? 0.7 : 1) * row.weight
             for s in ws.indices {
                 var str = ""
-                for e in s..<min(ws.count, s + 6) {
+                for e in s ..< min(ws.count, s + 6) {
                     str += ws[e]
                     if str.count > 48 { break }
-                    let w = Window(bytes: DisplayText.bytes(str), text: ws[s...e].joined(separator: " "), weight: weight, score: row.score)
+                    let w = Window(
+                        bytes: DisplayText.bytes(str),
+                        text: ws[s ... e].joined(separator: " "),
+                        weight: weight,
+                        score: row.score
+                    )
                     if let at = index[str] {
-                        if out[at].weight < weight || (out[at].weight == weight && out[at].score < row.score) { out[at] = w }
+                        if out[at]
+                            .weight < weight || (out[at].weight == weight && out[at].score < row.score) { out[at] = w }
                     } else {
                         index[str] = out.count
                         out.append(w)
@@ -270,8 +310,10 @@ nonisolated enum DisplayMatcher {
         let line: LineEvidence
         if routeTokens.isEmpty { line = .unseen }
         else if routeTokens.contains(key) { line = .exact }
-        else if routeTokens.contains(where: { DisplayText.confusionKey($0) == DisplayText.confusionKey(key) }) { line = .confusable }
-        else if routeTokens.contains(where: { $0.count < key.count && (key.hasSuffix($0) || key.hasPrefix($0)) }) { line = .unseen }
+        else if routeTokens
+            .contains(where: { DisplayText.confusionKey($0) == DisplayText.confusionKey(key) }) { line = .confusable }
+        else if routeTokens
+            .contains(where: { $0.count < key.count && (key.hasSuffix($0) || key.hasPrefix($0)) }) { line = .unseen }
         else { line = .contradicted }
         return CandidateScore(candidate: c, destination: best, line: line, observed: bestText, ocrScore: bestScore)
     }
@@ -285,7 +327,8 @@ nonisolated enum DisplayMatcher {
 
     /// Compare one frame's display text with every candidate. positions: likelihoods per identity (0–1).
     static func match(_ texts: [SeenText], candidates: [DisplayCandidate], positions: [String: Double] = [:],
-                      notYoursRule: Bool = true) -> BoardMatch {
+                      notYoursRule: Bool = true) -> BoardMatch
+    {
         let rows = rows(texts)
         let routeTokens = rows.flatMap(\.routeTokens)
         if candidates.isEmpty || !(rows.contains { $0.letterCount >= 3 } || !routeTokens.isEmpty) { return .unreadable }
@@ -327,17 +370,27 @@ nonisolated enum DisplayMatcher {
     }
 
     /// The text fits other departures (all about equally, none the rider's) and the rider's display clearly not.
-    static func notYours(_ scores: [CandidateScore], best: CandidateScore) -> (candidate: DisplayCandidate, confidence: Double)? {
+    static func notYours(_ scores: [CandidateScore],
+                         best: CandidateScore) -> (candidate: DisplayCandidate, confidence: Double)?
+    {
         guard let own = scores.first(where: { $0.candidate.isExpected }),
-              !best.candidate.isExpected, !DisplayCandidate.sameDisplay(best.candidate, own.candidate) else { return nil }
+              !best.candidate.isExpected,
+              !DisplayCandidate.sameDisplay(best.candidate, own.candidate) else { return nil }
         // as clear a read as one the matcher accepts on its own
         if best.line == .contradicted || !accepted(best) { return nil }
-        if own.destination >= unlistedBelow || own.line == .exact || own.line == .confusable || best.total - own.total < marginAccept { return nil }
+        if own.destination >= unlistedBelow || own.line == .exact || own.line == .confusable || best.total - own
+            .total < marginAccept { return nil }
         let close = scores.filter { best.total - $0.total < marginAccept }
-        if close.contains(where: { $0.candidate.isExpected || DisplayCandidate.sameDisplay($0.candidate, own.candidate) }) { return nil }
+        if close
+            .contains(where: { $0.candidate.isExpected || DisplayCandidate.sameDisplay($0.candidate, own.candidate) })
+        {
+            return nil
+        }
         let conf = min(1, best.destination) * best.line.trust * (0.6 + 0.4 * min(1, max(0, best.ocrScore)))
         var kinds: [DisplayCandidate] = []
-        for x in close where !kinds.contains(where: { DisplayCandidate.sameDisplay($0, x.candidate) }) { kinds.append(x.candidate) }
+        for x in close
+            where !kinds
+            .contains(where: { DisplayCandidate.sameDisplay($0, x.candidate) }) { kinds.append(x.candidate) }
         if kinds.count > notYoursMax { return nil }
         if kinds.count == 1 { return (kinds[0], conf) }
         return (groupName(kinds), conf)
@@ -347,12 +400,17 @@ nonisolated enum DisplayMatcher {
     static func groupName(_ cs: [DisplayCandidate]) -> DisplayCandidate {
         let sorted = stableSorted(cs) { a, b in
             if a.rank != b.rank { return a.rank > b.rank }
-            return DisplayText.lineKey(a.line).compare(DisplayText.lineKey(b.line), options: .numeric) == .orderedAscending
+            return DisplayText.lineKey(a.line)
+                .compare(DisplayText.lineKey(b.line), options: .numeric) == .orderedAscending
         }
         var lines: [String] = []
         for c in sorted where !lines.contains(c.line) { lines.append(c.line) }
         let same = sorted.allSatisfy { DisplayText.sameDestination($0.destination, sorted[0].destination) }
-        return DisplayCandidate(line: lines.joined(separator: "/"), destination: same ? sorted[0].destination : "", group: sorted)
+        return DisplayCandidate(
+            line: lines.joined(separator: "/"),
+            destination: same ? sorted[0].destination : "",
+            group: sorted
+        )
     }
 
     /// How far one frame's reading can be trusted (0–1): destination fit × numeral × margin × the OCR's own score.

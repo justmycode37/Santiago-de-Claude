@@ -13,7 +13,8 @@ private const val TAG = "TerrainFleet"
 
 /** GLSL ES 1.00: world position and a lit vertex colour; no texture, no fog (bodies are near). */
 internal object TerrainFleetShaders {
-    const val VERTEX = """
+    const val VERTEX =
+        """
 uniform mat4 uMvp;
 attribute vec3 aPos;
 attribute vec4 aColor;
@@ -24,7 +25,8 @@ void main() {
 }
 """
 
-    const val FRAGMENT = """
+    const val FRAGMENT =
+        """
 precision mediump float;
 varying vec4 vColor;
 void main() {
@@ -34,10 +36,10 @@ void main() {
 }
 
 /**
- * Live vehicle bodies and sparse GL mode/line badges in the tilted terrain view, the 3D twin of the
- * main map's VehicleRenderer3d + VehicleDrawing badges. Owned by the GL thread: call [onSurfaceCreated]
- * for every new context, [draw] each frame after buildings (depth test on), and [drawBadges] after
- * draped route lines when [deferBadges] is used. Bounded buffers and texture cache; no per-frame allocations.
+ * Live vehicle bodies and sparse GL mode/line badges in the tilted terrain view, the 3D twin of the main map's
+ * VehicleRenderer3d + VehicleDrawing badges. Owned by the GL thread: call [onSurfaceCreated] for every new context,
+ * [draw] each frame after buildings (depth test on), and [drawBadges] after draped route lines when [deferBadges] is
+ * used. Bounded buffers and texture cache; no per-frame allocations.
  */
 internal class TerrainFleet(
     private val engineNow: () -> Double = EngineClock::engineNow,
@@ -95,10 +97,21 @@ internal class TerrainFleet(
     private fun ensureGl(): Boolean {
         if (failed) return false
         if (program == 0) {
-            when (val r = ProgramBuilder.build(AndroidShaderApi, TerrainFleetShaders.VERTEX, TerrainFleetShaders.FRAGMENT,
-                ATTRS)) {
+            when (
+                val r =
+                    ProgramBuilder.build(
+                        AndroidShaderApi,
+                        TerrainFleetShaders.VERTEX,
+                        TerrainFleetShaders.FRAGMENT,
+                        ATTRS,
+                    )
+            ) {
                 is ProgramResult.Ok -> program = r.program
-                is ProgramResult.Error -> { failed = true; Log.w(TAG, "Fleet shader ${r.stage}: ${r.log}"); return false }
+                is ProgramResult.Error -> {
+                    failed = true
+                    Log.w(TAG, "Fleet shader ${r.stage}: ${r.log}")
+                    return false
+                }
             }
             uMvp = GLES20.glGetUniformLocation(program, "uMvp")
             GLES20.glGetFloatv(GLES20.GL_ALIASED_LINE_WIDTH_RANGE, glRange, 0)
@@ -108,28 +121,43 @@ internal class TerrainFleet(
             GLES20.glGenBuffers(2, glIds, 0)
             triangleVbo = glIds[0]
             lineVbo = glIds[1]
-            if (triangleVbo == 0 || lineVbo == 0) { failed = true; return false }
+            if (triangleVbo == 0 || lineVbo == 0) {
+                failed = true
+                return false
+            }
         } else if (triangleVbo == 0) {
             GLES20.glGenBuffers(1, glIds, 0)
             triangleVbo = glIds[0]
-            if (triangleVbo == 0) { failed = true; return false }
+            if (triangleVbo == 0) {
+                failed = true
+                return false
+            }
         } else if (lineVbo == 0) {
             GLES20.glGenBuffers(1, glIds, 0)
             lineVbo = glIds[0]
-            if (lineVbo == 0) { failed = true; return false }
+            if (lineVbo == 0) {
+                failed = true
+                return false
+            }
         }
         return true
     }
 
     /**
      * Draws [vehicles] near the camera. [height] gives physical metres at a point (bridge decks included) or null;
-     * [nowMs] is SystemClock.elapsedRealtime(); [underground] or [tunnels], if given, marks tunnel rail cars (drawn
-     * at half opacity with faded/deprioritized badges). Returns true while a drawn body moves or a winning badge
-     * still awaits its budgeted raster/upload frame.
+     * [nowMs] is SystemClock.elapsedRealtime(); [underground] or [tunnels], if given, marks tunnel rail cars (drawn at
+     * half opacity with faded/deprioritized badges). Returns true while a drawn body moves or a winning badge still
+     * awaits its budgeted raster/upload frame.
      */
     fun draw(
-        vehicles: List<kante.v1.Vehicle>, engineTime: Int?, frame: WorldFrame, camera: TerrainCamera, matrix: FloatArray,
-        height: (lon: Double, lat: Double, rail: Boolean) -> Double?, nowMs: Long, lowMemory: Boolean,
+        vehicles: List<kante.v1.Vehicle>,
+        engineTime: Int?,
+        frame: WorldFrame,
+        camera: TerrainCamera,
+        matrix: FloatArray,
+        height: (lon: Double, lat: Double, rail: Boolean) -> Double?,
+        nowMs: Long,
+        lowMemory: Boolean,
         underground: ((lon: Double, lat: Double) -> Boolean)? = null,
         decks: DeckIndex? = null,
         tunnels: TunnelNetwork? = null,
@@ -149,16 +177,35 @@ internal class TerrainFleet(
             frameSequence++
             val lat = frame.lat(camera.targetY)
             val lon = frame.lon(camera.targetX)
-            val entries = motions.update(vehicles, engineTime, lat, lon, TerrainFleetRules.radius(camera.zoom),
-                TerrainFleetRules.maxVehicles(lowMemory), nowMs)
+            val entries =
+                motions.update(
+                    vehicles,
+                    engineTime,
+                    lat,
+                    lon,
+                    TerrainFleetRules.radius(camera.zoom),
+                    TerrainFleetRules.maxVehicles(lowMemory),
+                    nowMs,
+                )
             if (entries.isEmpty()) {
                 TerrainOverlaySync.clearBadges(frame, nowMs)
                 return false
             }
             val cap = TerrainFleetRules.maxCars(lowMemory)
             val mesh = geometry?.takeIf { it.maxCars == cap } ?: TerrainFleetGeometry(cap).also { geometry = it }
-            val animating = mesh.build(entries, frame, camera, matrix, height, engineNow(), nowMs,
-                underground = underground, decks = decks, tunnels = tunnels)
+            val animating =
+                mesh.build(
+                    entries,
+                    frame,
+                    camera,
+                    matrix,
+                    height,
+                    engineNow(),
+                    nowMs,
+                    underground = underground,
+                    decks = decks,
+                    tunnels = tunnels,
+                )
             if (mesh.triangleVertices == 0) {
                 TerrainOverlaySync.clearBadges(frame, nowMs)
                 return animating
@@ -173,28 +220,37 @@ internal class TerrainFleet(
                 val majorStops = TerrainOverlaySync.majorStopKeepoutsFor(frame, widthPx, heightPx)
                 activeFrame = frame
                 activeHeight = height
-                val planned = try {
-                    badgePlanner.plan(
-                        geometry = mesh,
-                        cam = camera,
-                        matrix = matrix,
-                        widthPx = widthPx,
-                        heightPx = heightPx,
-                        density = density,
-                        lowMemory = lowMemory,
-                        frameNumber = frameSequence,
-                        focusTripId = focusTripId,
-                        dimensions = badgeGl.dimensionLookup(density),
-                        hudKeepouts = hudKeepouts,
-                        majorStopKeepouts = majorStops,
-                        groundWorldZ = groundWorldZLookup,
-                    )
-                } finally {
-                    activeFrame = null
-                    activeHeight = null
-                }
+                val planned =
+                    try {
+                        badgePlanner.plan(
+                            geometry = mesh,
+                            cam = camera,
+                            matrix = matrix,
+                            widthPx = widthPx,
+                            heightPx = heightPx,
+                            density = density,
+                            lowMemory = lowMemory,
+                            frameNumber = frameSequence,
+                            focusTripId = focusTripId,
+                            dimensions = badgeGl.dimensionLookup(density),
+                            hudKeepouts = hudKeepouts,
+                            majorStopKeepouts = majorStops,
+                            groundWorldZ = groundWorldZLookup,
+                        )
+                    } finally {
+                        activeFrame = null
+                        activeHeight = null
+                    }
                 if (planned > 0) {
-                    TerrainOverlaySync.publishPlacedBadges(frame, badgePlanner, camera, widthPx, heightPx, density, nowMs)
+                    TerrainOverlaySync.publishPlacedBadges(
+                        frame,
+                        badgePlanner,
+                        camera,
+                        widthPx,
+                        heightPx,
+                        density,
+                        nowMs,
+                    )
                     deferredWidthPx = widthPx
                     deferredHeightPx = heightPx
                     deferredDensity = density
@@ -222,9 +278,9 @@ internal class TerrainFleet(
     }
 
     /**
-     * Renders the badges planned during [draw] when [deferBadges] was true (so floating badges sit
-     * unbroken over 3D buildings, terrain, and draped route ribbons, matching web live-vehicles.ts).
-     * Returns true when a winning badge still awaits its next budgeted raster/upload frame.
+     * Renders the badges planned during [draw] when [deferBadges] was true (so floating badges sit unbroken over 3D
+     * buildings, terrain, and draped route ribbons, matching web live-vehicles.ts). Returns true when a winning badge
+     * still awaits its next budgeted raster/upload frame.
      */
     fun drawBadges(): Boolean {
         if (!hasDeferredBadges) return false

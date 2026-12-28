@@ -14,15 +14,17 @@ internal fun instructionTranslation(text: String, language: String): String? {
         val notice = text.removePrefix("Station route: ")
         val timing = "Walking time is measured "
         val parts = notice.split(timing, limit = 2)
-        val reason = parts.first().trim().let { if (it.isBlank()) "" else translateStationStep(it, code) ?: return null }
-        val duration = if (parts.size == 2) {
-            val where = translateStationStep(parts.last().trim().removeSuffix("."), code) ?: return null
-            when (code) {
-                "de" -> "Die Gehzeit gilt $where."
-                "fr" -> "Le temps de marche est calculé $where."
-                else -> "Il tempo di percorrenza è calcolato $where."
-            }
-        } else ""
+        val reason =
+            parts.first().trim().let { if (it.isBlank()) "" else translateStationStep(it, code) ?: return null }
+        val duration =
+            if (parts.size == 2) {
+                val where = translateStationStep(parts.last().trim().removeSuffix("."), code) ?: return null
+                when (code) {
+                    "de" -> "Die Gehzeit gilt $where."
+                    "fr" -> "Le temps de marche est calculé $where."
+                    else -> "Il tempo di percorrenza è calcolato $where."
+                }
+            } else ""
         val summary = listOf(reason, duration).filter(String::isNotBlank).joinToString(" ")
         if (summary.isBlank()) return null
         return when (code) {
@@ -33,11 +35,12 @@ internal fun instructionTranslation(text: String, language: String): String? {
     }
     if (text.startsWith("Walk to ") && text != "Walk to the destination" && text != "Walk to the station entrance") {
         val place = text.removePrefix("Walk to ")
-        if (place.isNotBlank()) return when (code) {
-            "de" -> "Fussweg nach $place"
-            "fr" -> "Marcher jusqu’à $place"
-            else -> "A piedi fino a $place"
-        }
+        if (place.isNotBlank())
+            return when (code) {
+                "de" -> "Fussweg nach $place"
+                "fr" -> "Marcher jusqu’à $place"
+                else -> "A piedi fino a $place"
+            }
     }
     return translateDirection(text, code) ?: translateStationStep(text, code)
 }

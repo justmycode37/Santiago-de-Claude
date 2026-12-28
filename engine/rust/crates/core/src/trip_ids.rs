@@ -4,7 +4,10 @@
 /// as they are.
 #[derive(Clone, Debug, Default)]
 pub struct TripIds {
-    pub templates: Vec<(String, String)>, pub literal: std::collections::BTreeMap<u32, String>, pub keys: Vec<u16>, pub numbers: Vec<u16>,
+    pub templates: Vec<(String, String)>,
+    pub literal: std::collections::BTreeMap<u32, String>,
+    pub keys: crate::flat::Arr<u16>,
+    pub numbers: crate::flat::Arr<u16>,
 }
 
 fn parts(id: &str) -> Option<(&str, u16, &str)> {
@@ -43,11 +46,7 @@ impl TripIds {
 
     pub fn find(&self, id: &str) -> Option<u32> {
         if let Some((prefix, n, suffix)) = parts(id) {
-            if let Some(key) = self
-                .templates
-                .iter()
-                .position(|(a, b)| a == prefix && b == suffix)
-            {
+            if let Some(key) = self.templates.iter().position(|(a, b)| a == prefix && b == suffix) {
                 return self
                     .keys
                     .iter()
@@ -56,9 +55,7 @@ impl TripIds {
                     .map(|i| i as u32);
             }
         }
-        self.literal
-            .iter()
-            .find_map(|(&i, s)| (s == id).then_some(i))
+        self.literal.iter().find_map(|(&i, s)| (s == id).then_some(i))
     }
 
     pub fn id(&self, trip: u32) -> String {
@@ -78,15 +75,7 @@ mod tests {
 
     #[test]
     fn ids_preserve_format() {
-        let ids = [
-            "x.TA.0.z",
-            "x.TA.23.z",
-            "x.TA.0001.z",
-            "x.TA.65536.z",
-            "x.TA.12@13:25",
-            "line",
-            "ü.TA.9🚃",
-        ];
+        let ids = ["x.TA.0.z", "x.TA.23.z", "x.TA.0001.z", "x.TA.65536.z", "x.TA.12@13:25", "line", "ü.TA.9🚃"];
         let table = TripIds::encode(ids.into_iter());
         for (i, id) in ids.iter().enumerate() {
             assert_eq!(table.find(id), Some(i as u32));

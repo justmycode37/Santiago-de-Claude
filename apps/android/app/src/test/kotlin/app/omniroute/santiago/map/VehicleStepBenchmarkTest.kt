@@ -8,6 +8,11 @@ import app.omniroute.santiago.rendering.MarkerBatch
 import app.omniroute.santiago.rendering.MarkerCamera
 import app.omniroute.santiago.rendering.MarkerPen
 import app.omniroute.santiago.rendering.markerFrame
+import java.io.File
+import java.lang.management.ManagementFactory
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.security.MessageDigest
 import kante.v1.BBox
 import kante.v1.Coord
 import kante.v1.HopWay
@@ -18,11 +23,6 @@ import kante.v1.Mode
 import kante.v1.Motion
 import kante.v1.Onward
 import kante.v1.Vehicle
-import java.io.File
-import java.lang.management.ManagementFactory
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
-import java.security.MessageDigest
 import kotlin.math.cos
 import kotlin.math.pow
 import kotlin.math.roundToInt
@@ -47,8 +47,7 @@ internal object VehicleBenchFixture {
     private val KY = METRES_PER_DEG
     private val KX = METRES_PER_DEG * cos(Math.toRadians(ORIGIN_LAT))
 
-    fun atMetres(eastM: Double, northM: Double): Coord =
-        coord(ORIGIN_LAT + northM / KY, ORIGIN_LON + eastM / KX)
+    fun atMetres(eastM: Double, northM: Double): Coord = coord(ORIGIN_LAT + northM / KY, ORIGIN_LON + eastM / KX)
 
     fun pxPerMetre(zoom: Double, density: Float = DENSITY): Float =
         (density * 2.0.pow(zoom) / 78271.51696 / cos(Math.toRadians(ORIGIN_LAT)).coerceAtLeast(0.1)).toFloat()
@@ -88,7 +87,12 @@ internal object VehicleBenchFixture {
     }
 
     private fun curvedPoints(
-        cx: Double, cy: Double, headingRad: Double, lengthM: Double, curveAmpM: Double, segments: Int,
+        cx: Double,
+        cy: Double,
+        headingRad: Double,
+        lengthM: Double,
+        curveAmpM: Double,
+        segments: Int,
     ): List<Coord> {
         val ux = cos(headingRad)
         val uy = sin(headingRad)
@@ -110,22 +114,32 @@ internal object VehicleBenchFixture {
             .setMotion(Motion.newBuilder().setLenM(lenM).setAccel(accel).setBrake(brake).setCruise(cruise))
             .build()
 
-    private val lineSpecs = arrayOf(
-        Line.newBuilder().setMode(Mode.MODE_TRAM).setCategory("T").setName("9").setOperator("BERNMOBIL").build(),
-        Line.newBuilder().setMode(Mode.MODE_TRAM).setCategory("T").setName("6").setOperator("BERNMOBIL").build(),
-        Line.newBuilder().setMode(Mode.MODE_TRAM).setCategory("T").setName("7").setOperator("BERNMOBIL").build(),
-        Line.newBuilder().setMode(Mode.MODE_RAIL).setCategory("IC").setName("IC61").setOperator("SBB").build(),
-        Line.newBuilder().setMode(Mode.MODE_RAIL).setCategory("S").setName("S1").setOperator("BLS").build(),
-        Line.newBuilder().setMode(Mode.MODE_RAIL).setCategory("IR").setName("IR15").setOperator("SBB").build(),
-        Line.newBuilder().setMode(Mode.MODE_BUS).setCategory("B").setName("10").setOperator("BERNMOBIL").build(),
-        Line.newBuilder().setMode(Mode.MODE_BUS).setCategory("B").setName("12").setOperator("BERNMOBIL").build(),
-        Line.newBuilder().setMode(Mode.MODE_BUS).setCategory("B").setName("101").setOperator("PostAuto").build(),
-    )
+    private val lineSpecs =
+        arrayOf(
+            Line.newBuilder().setMode(Mode.MODE_TRAM).setCategory("T").setName("9").setOperator("BERNMOBIL").build(),
+            Line.newBuilder().setMode(Mode.MODE_TRAM).setCategory("T").setName("6").setOperator("BERNMOBIL").build(),
+            Line.newBuilder().setMode(Mode.MODE_TRAM).setCategory("T").setName("7").setOperator("BERNMOBIL").build(),
+            Line.newBuilder().setMode(Mode.MODE_RAIL).setCategory("IC").setName("IC61").setOperator("SBB").build(),
+            Line.newBuilder().setMode(Mode.MODE_RAIL).setCategory("S").setName("S1").setOperator("BLS").build(),
+            Line.newBuilder().setMode(Mode.MODE_RAIL).setCategory("IR").setName("IR15").setOperator("SBB").build(),
+            Line.newBuilder().setMode(Mode.MODE_BUS).setCategory("B").setName("10").setOperator("BERNMOBIL").build(),
+            Line.newBuilder().setMode(Mode.MODE_BUS).setCategory("B").setName("12").setOperator("BERNMOBIL").build(),
+            Line.newBuilder().setMode(Mode.MODE_BUS).setCategory("B").setName("101").setOperator("PostAuto").build(),
+        )
 
-    private val headsigns = arrayOf(
-        "Wabern", "Bern Bahnhof", "Bümpliz", "Ostring", "Fischermätteli",
-        "Basel SBB", "Zürich HB", "Thun", "Köniz Schliern", "Ostermundigen",
-    )
+    private val headsigns =
+        arrayOf(
+            "Wabern",
+            "Bern Bahnhof",
+            "Bümpliz",
+            "Ostring",
+            "Fischermätteli",
+            "Basel SBB",
+            "Zürich HB",
+            "Thun",
+            "Köniz Schliern",
+            "Ostermundigen",
+        )
 
     /** Deterministic fleet of [count] vehicles mixing trams, multi-car trains, buses, standing, queued & off-screen. */
     fun buildMotions(count: Int): List<VehicleMotion> {
@@ -142,25 +156,29 @@ internal object VehicleBenchFixture {
         val hubPrev = atMetres(-300.0, 0.0)
         val hubNext = atMetres(300.0, 0.0)
         for (q in 0 until minOf(2, count)) {
-            val v = Vehicle.newBuilder()
-                .setTripId("queue-$q")
-                .setServiceDate("2026-12-22")
-                .setLine(lineSpecs[q])
-                .setHeadsign(headsigns[q])
-                .setFrom(hubStop).setTo(hubStop).setPoint(hubStop)
-                .setDep(BASE_ENGINE_TIME + 20 + q * 35)
-                .setNextSeq(4)
-                .setBehind(hopWay(curvedPoints(-150.0, 0.0, 0.0, 300.0, 0.0, 6), 300f, 1.2f, 1.2f, 10f))
-                .setOnward(
-                    Onward.newBuilder()
-                        .setNextSeq(5).setTo(hubNext)
-                        .setDep(BASE_ENGINE_TIME + 20 + q * 35)
-                        .setArr(BASE_ENGINE_TIME + 80 + q * 35)
-                        .setWay(hopWay(curvedPoints(150.0, 0.0, 0.0, 300.0, 0.0, 6), 300f, 1.2f, 1.2f, 10f))
-                )
-                .setLive(LiveState.LIVE_STATE_OBSERVED)
-                .setLiveInfo(LiveInfo.newBuilder().setState(LiveState.LIVE_STATE_OBSERVED))
-                .build()
+            val v =
+                Vehicle.newBuilder()
+                    .setTripId("queue-$q")
+                    .setServiceDate("2026-12-22")
+                    .setLine(lineSpecs[q])
+                    .setHeadsign(headsigns[q])
+                    .setFrom(hubStop)
+                    .setTo(hubStop)
+                    .setPoint(hubStop)
+                    .setDep(BASE_ENGINE_TIME + 20 + q * 35)
+                    .setNextSeq(4)
+                    .setBehind(hopWay(curvedPoints(-150.0, 0.0, 0.0, 300.0, 0.0, 6), 300f, 1.2f, 1.2f, 10f))
+                    .setOnward(
+                        Onward.newBuilder()
+                            .setNextSeq(5)
+                            .setTo(hubNext)
+                            .setDep(BASE_ENGINE_TIME + 20 + q * 35)
+                            .setArr(BASE_ENGINE_TIME + 80 + q * 35)
+                            .setWay(hopWay(curvedPoints(150.0, 0.0, 0.0, 300.0, 0.0, 6), 300f, 1.2f, 1.2f, 10f)),
+                    )
+                    .setLive(LiveState.LIVE_STATE_OBSERVED)
+                    .setLiveInfo(LiveInfo.newBuilder().setState(LiveState.LIVE_STATE_OBSERVED))
+                    .build()
             out.add(VehicleMotion(v, engineTime = BASE_ENGINE_TIME, selected = (q == 0), receivedAt = BASE_NOW_MS))
         }
 
@@ -170,11 +188,12 @@ internal object VehicleBenchFixture {
             val standing = (i % 5 == 0)
             // Spread: 45% central (~350 m), 35% mid (~1100 m), 20% far off-screen (~2500-4500 m).
             val bucket = i % 20
-            val radiusM = when {
-                bucket < 9 -> 40.0 + nextDouble() * 310.0
-                bucket < 16 -> 450.0 + nextDouble() * 750.0
-                else -> 2500.0 + nextDouble() * 2000.0
-            }
+            val radiusM =
+                when {
+                    bucket < 9 -> 40.0 + nextDouble() * 310.0
+                    bucket < 16 -> 450.0 + nextDouble() * 750.0
+                    else -> 2500.0 + nextDouble() * 2000.0
+                }
             val angle = nextDouble() * Math.PI * 2.0
             val cx = cos(angle) * radiusM
             val cy = sin(angle) * radiusM
@@ -184,47 +203,60 @@ internal object VehicleBenchFixture {
             val pts = curvedPoints(cx, cy, headingRad, hopLenM, curveM, segments = 10)
             val from = pts.first()
             val to = pts.last()
-            val cruise = when (line.mode) {
-                Mode.MODE_RAIL -> 22f
-                Mode.MODE_TRAM -> 11f
-                else -> 12f
-            }
+            val cruise =
+                when (line.mode) {
+                    Mode.MODE_RAIL -> 22f
+                    Mode.MODE_TRAM -> 11f
+                    else -> 12f
+                }
             val duration = (hopLenM / (cruise * 0.78)).roundToInt().coerceAtLeast(30)
             val frac = (0.1 + nextDouble() * 0.8).toFloat()
             val dep = BASE_ENGINE_TIME - (duration * frac).roundToInt()
             val arr = dep + duration
 
-            val vb = Vehicle.newBuilder()
-                .setTripId("v-$i")
-                .setServiceDate("2026-12-22")
-                .setLine(line)
-                .setHeadsign(headsign)
-                .setHeading(((Math.toDegrees(headingRad) % 360.0) + 360.0).toFloat() % 360f)
-                .setLive(LiveState.LIVE_STATE_OBSERVED)
-                .setLiveInfo(LiveInfo.newBuilder().setState(LiveState.LIVE_STATE_OBSERVED))
+            val vb =
+                Vehicle.newBuilder()
+                    .setTripId("v-$i")
+                    .setServiceDate("2026-12-22")
+                    .setLine(line)
+                    .setHeadsign(headsign)
+                    .setHeading(((Math.toDegrees(headingRad) % 360.0) + 360.0).toFloat() % 360f)
+                    .setLive(LiveState.LIVE_STATE_OBSERVED)
+                    .setLiveInfo(LiveInfo.newBuilder().setState(LiveState.LIVE_STATE_OBSERVED))
 
             if (standing) {
                 val mid = pts[pts.size / 2]
-                val nextPts = curvedPoints(
-                    cx + cos(headingRad) * (hopLenM * 0.5),
-                    cy + sin(headingRad) * (hopLenM * 0.5),
-                    headingRad, hopLenM, 0.0, segments = 6,
-                )
-                vb.setFrom(mid).setTo(mid).setPoint(mid)
+                val nextPts =
+                    curvedPoints(
+                        cx + cos(headingRad) * (hopLenM * 0.5),
+                        cy + sin(headingRad) * (hopLenM * 0.5),
+                        headingRad,
+                        hopLenM,
+                        0.0,
+                        segments = 6,
+                    )
+                vb.setFrom(mid)
+                    .setTo(mid)
+                    .setPoint(mid)
                     .setDep(BASE_ENGINE_TIME + 15 + (i % 45))
                     .setArr(BASE_ENGINE_TIME + 15 + (i % 45))
                     .setNextSeq(3)
                     .setBehind(hopWay(pts.subList(0, pts.size / 2 + 1), (hopLenM * 0.5).toFloat(), 1.1f, 1.2f, cruise))
                     .setOnward(
                         Onward.newBuilder()
-                            .setNextSeq(4).setTo(nextPts.last())
+                            .setNextSeq(4)
+                            .setTo(nextPts.last())
                             .setDep(BASE_ENGINE_TIME + 15 + (i % 45))
                             .setArr(BASE_ENGINE_TIME + 15 + (i % 45) + duration)
-                            .setWay(hopWay(nextPts, hopLenM.toFloat(), 1.1f, 1.2f, cruise))
+                            .setWay(hopWay(nextPts, hopLenM.toFloat(), 1.1f, 1.2f, cruise)),
                     )
             } else {
-                vb.setFrom(from).setTo(to)
-                    .setDep(dep).setArr(arr).setFrac(frac).setNextSeq(3)
+                vb.setFrom(from)
+                    .setTo(to)
+                    .setDep(dep)
+                    .setArr(arr)
+                    .setFrac(frac)
+                    .setNextSeq(3)
                     .setWay(hopWay(pts, hopLenM.toFloat(), 1.1f, 1.2f, cruise))
             }
             out.add(VehicleMotion(vb.build(), engineTime = BASE_ENGINE_TIME, receivedAt = BASE_NOW_MS))
@@ -249,7 +281,9 @@ internal object VehicleBenchFixture {
         fun makeTable(): MarkerAtlas.Table = atlas.table
 
         override fun badge(key: VehicleBadgeKey): Int = slot(key)
+
         override fun headsign(key: VehicleHeadsignKey): Int = slot(key)
+
         override fun sector(key: VehicleSectorKey): Int = slot(key)
     }
 
@@ -279,7 +313,10 @@ internal object VehicleBenchFixture {
         for (c in 0 until scene.cars) {
             val i = c * MarkerScene.CAR_I
             val n = scene.carI[i]
-            putInt(n); putInt(scene.carI[i + 1]); putInt(scene.carI[i + 2]); putInt(scene.carI[i + 3])
+            putInt(n)
+            putInt(scene.carI[i + 1])
+            putInt(scene.carI[i + 2])
+            putInt(scene.carI[i + 3])
             val f = c * MarkerScene.CAR_F
             for (k in 0 until 2 * n) putFloat(scene.carF[f + k])
             for (k in 16 until MarkerScene.CAR_F) putFloat(scene.carF[f + k])
@@ -328,8 +365,8 @@ internal object VehicleBenchFixture {
 }
 
 /**
- * Opt-in JVM microbenchmark for live-vehicle `step`, `fingerprint`, and `paint` (flat and tilted).
- * Excluded from the normal test run; run with `-Dsantiago.bench.vehicles=true`.
+ * Opt-in JVM microbenchmark for live-vehicle `step`, `fingerprint`, and `paint` (flat and tilted). Excluded from the
+ * normal test run; run with `-Dsantiago.bench.vehicles=true`.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], manifest = Config.NONE)
@@ -358,14 +395,15 @@ class VehicleStepBenchmarkTest {
         return bestUs to bestBytes
     }
 
-    @Test fun benchmarkAndDumpGoldens() {
-        val enabled = java.lang.Boolean.getBoolean("santiago.bench.vehicles") ||
-            System.getenv("SANTIAGO_BENCH_VEHICLES") == "1"
+    @Test
+    fun benchmarkAndDumpGoldens() {
+        val enabled =
+            java.lang.Boolean.getBoolean("santiago.bench.vehicles") || System.getenv("SANTIAGO_BENCH_VEHICLES") == "1"
         assumeTrue("Skipped unless -Dsantiago.bench.vehicles=true or SANTIAGO_BENCH_VEHICLES=1", enabled)
         val sizes = intArrayOf(60, 150, 300)
         val zooms = doubleArrayOf(14.0, 16.0, 17.5)
-        val dumpGolden = java.lang.Boolean.getBoolean("santiago.bench.golden") ||
-            System.getenv("SANTIAGO_BENCH_GOLDEN") == "1"
+        val dumpGolden =
+            java.lang.Boolean.getBoolean("santiago.bench.golden") || System.getenv("SANTIAGO_BENCH_GOLDEN") == "1"
         val report = StringBuilder()
         val goldens = StringBuilder()
         fun emit(line: String) {
@@ -388,10 +426,23 @@ class VehicleStepBenchmarkTest {
                 // Prime layout & sprite table once (simulates steady-state live fleet).
                 var nowMs = VehicleBenchFixture.BASE_NOW_MS
                 var engineNowS = VehicleBenchFixture.BASE_ENGINE_TIME.toDouble()
-                scene.begin(VehicleBenchFixture.ORIGIN_LON, VehicleBenchFixture.ORIGIN_LAT, dark = false, atlasGeneration = 0)
+                scene.begin(
+                    VehicleBenchFixture.ORIGIN_LON,
+                    VehicleBenchFixture.ORIGIN_LAT,
+                    dark = false,
+                    atlasGeneration = 0,
+                )
                 drawing.step(
-                    scene, sprites, bounds, zoom, pxPerM, VehicleBenchFixture.DENSITY,
-                    dark = false, tunnels = null, nowMs = nowMs, engineNowS = engineNowS,
+                    scene,
+                    sprites,
+                    bounds,
+                    zoom,
+                    pxPerM,
+                    VehicleBenchFixture.DENSITY,
+                    dark = false,
+                    tunnels = null,
+                    nowMs = nowMs,
+                    engineNowS = engineNowS,
                 )
                 val table = sprites.makeTable()
 
@@ -399,67 +450,104 @@ class VehicleStepBenchmarkTest {
                 val paintIters = if (size == 300) 200 else 400
 
                 var lastStep: VehicleStep? = null
-                val (stepUs, stepBytes) = measure(warmup = 80, iters = stepIters) {
-                    nowMs += 33L
-                    engineNowS += 0.033
-                    scene.begin(VehicleBenchFixture.ORIGIN_LON, VehicleBenchFixture.ORIGIN_LAT, dark = false, atlasGeneration = 0)
-                    lastStep = drawing.step(
-                        scene, sprites, bounds, zoom, pxPerM, VehicleBenchFixture.DENSITY,
-                        dark = false, tunnels = null, nowMs = nowMs, engineNowS = engineNowS,
-                    )
-                }
+                val (stepUs, stepBytes) =
+                    measure(warmup = 80, iters = stepIters) {
+                        nowMs += 33L
+                        engineNowS += 0.033
+                        scene.begin(
+                            VehicleBenchFixture.ORIGIN_LON,
+                            VehicleBenchFixture.ORIGIN_LAT,
+                            dark = false,
+                            atlasGeneration = 0,
+                        )
+                        lastStep =
+                            drawing.step(
+                                scene,
+                                sprites,
+                                bounds,
+                                zoom,
+                                pxPerM,
+                                VehicleBenchFixture.DENSITY,
+                                dark = false,
+                                tunnels = null,
+                                nowMs = nowMs,
+                                engineNowS = engineNowS,
+                            )
+                    }
 
                 // Fingerprint benchmark on the exact steady-state scene.
                 var fpSink = 0L
-                val (fpUs, fpBytes) = measure(warmup = 100, iters = 1000) {
-                    fpSink = fpSink xor scene.fingerprint()
-                }
+                val (fpUs, fpBytes) =
+                    measure(warmup = 100, iters = 1000) {
+                        fpSink = fpSink xor scene.fingerprint()
+                    }
 
                 // Paint flat (pitch=0) and raised (pitch=45).
-                val camFlat = MarkerCamera().apply {
-                    set(
-                        markerFrame(
-                            zoom, VehicleBenchFixture.ORIGIN_LON, VehicleBenchFixture.ORIGIN_LAT,
-                            VehicleBenchFixture.VIEW_W_DP, VehicleBenchFixture.VIEW_H_DP,
+                val camFlat =
+                    MarkerCamera().apply {
+                        set(
+                            markerFrame(
+                                zoom,
+                                VehicleBenchFixture.ORIGIN_LON,
+                                VehicleBenchFixture.ORIGIN_LAT,
+                                VehicleBenchFixture.VIEW_W_DP,
+                                VehicleBenchFixture.VIEW_H_DP,
+                            ),
                         )
-                    )
-                    ratio = VehicleBenchFixture.DENSITY.toDouble()
-                }
+                        ratio = VehicleBenchFixture.DENSITY.toDouble()
+                    }
                 val batchFlat = MarkerBatch()
                 val penFlat = MarkerPen(camFlat, batchFlat)
-                val (paintFlatUs, paintFlatBytes) = measure(warmup = 80, iters = paintIters) {
-                    batchFlat.clear()
-                    scene.paint(penFlat, sprites.atlas, table)
-                }
+                val (paintFlatUs, paintFlatBytes) =
+                    measure(warmup = 80, iters = paintIters) {
+                        batchFlat.clear()
+                        scene.paint(penFlat, sprites.atlas, table)
+                    }
 
-                val camTilt = MarkerCamera().apply {
-                    set(
-                        markerFrame(
-                            zoom, VehicleBenchFixture.ORIGIN_LON, VehicleBenchFixture.ORIGIN_LAT,
-                            VehicleBenchFixture.VIEW_W_DP, VehicleBenchFixture.VIEW_H_DP,
-                            pitch = 45.0, lift = 2.0,
+                val camTilt =
+                    MarkerCamera().apply {
+                        set(
+                            markerFrame(
+                                zoom,
+                                VehicleBenchFixture.ORIGIN_LON,
+                                VehicleBenchFixture.ORIGIN_LAT,
+                                VehicleBenchFixture.VIEW_W_DP,
+                                VehicleBenchFixture.VIEW_H_DP,
+                                pitch = 45.0,
+                                lift = 2.0,
+                            ),
                         )
-                    )
-                    ratio = VehicleBenchFixture.DENSITY.toDouble()
-                }
+                        ratio = VehicleBenchFixture.DENSITY.toDouble()
+                    }
                 val batchTilt = MarkerBatch()
                 val penTilt = MarkerPen(camTilt, batchTilt)
-                val (paintTiltUs, paintTiltBytes) = measure(warmup = 80, iters = paintIters) {
-                    batchTilt.clear()
-                    scene.paint(penTilt, sprites.atlas, table)
-                }
+                val (paintTiltUs, paintTiltBytes) =
+                    measure(warmup = 80, iters = paintIters) {
+                        batchTilt.clear()
+                        scene.paint(penTilt, sprites.atlas, table)
+                    }
 
                 emit(
-                    (
-                        "size=%3d z=%4.1f cars=%3d bel=%3d bdg=%3d verts=%5d/%5d | " +
+                    ("size=%3d z=%4.1f cars=%3d bel=%3d bdg=%3d verts=%5d/%5d | " +
                             "step=%7.1f us %7.0f B | fp=%5.1f us %4.0f B | " +
-                            "paint0=%7.1f us %6.0f B | paint45=%7.1f us %6.0f B"
-                        ).format(
-                            size, zoom, scene.cars, scene.bellows, scene.badges,
-                            batchFlat.count, batchTilt.count,
-                            stepUs, stepBytes, fpUs, fpBytes,
-                            paintFlatUs, paintFlatBytes, paintTiltUs, paintTiltBytes,
-                        )
+                            "paint0=%7.1f us %6.0f B | paint45=%7.1f us %6.0f B")
+                        .format(
+                            size,
+                            zoom,
+                            scene.cars,
+                            scene.bellows,
+                            scene.badges,
+                            batchFlat.count,
+                            batchTilt.count,
+                            stepUs,
+                            stepBytes,
+                            fpUs,
+                            fpBytes,
+                            paintFlatUs,
+                            paintFlatBytes,
+                            paintTiltUs,
+                            paintTiltBytes,
+                        ),
                 )
                 assertEquals(true, lastStep?.hasVisibleVehicles)
 
@@ -469,22 +557,35 @@ class VehicleStepBenchmarkTest {
                     val gDrawing = VehicleDrawing(motions, VehicleBenchFixture.BASE_NOW_MS, gLayout)
                     val gSprites = VehicleBenchFixture.WarmSprites()
                     val gScene = MarkerScene()
-                    gScene.begin(VehicleBenchFixture.ORIGIN_LON, VehicleBenchFixture.ORIGIN_LAT, dark = false, atlasGeneration = 0)
-                    val gStep = gDrawing.step(
-                        gScene, gSprites, bounds, zoom, pxPerM, VehicleBenchFixture.DENSITY,
-                        dark = false, tunnels = null,
-                        nowMs = VehicleBenchFixture.BASE_NOW_MS + 1000L,
-                        engineNowS = VehicleBenchFixture.BASE_ENGINE_TIME + 1.0,
+                    gScene.begin(
+                        VehicleBenchFixture.ORIGIN_LON,
+                        VehicleBenchFixture.ORIGIN_LAT,
+                        dark = false,
+                        atlasGeneration = 0,
                     )
+                    val gStep =
+                        gDrawing.step(
+                            gScene,
+                            gSprites,
+                            bounds,
+                            zoom,
+                            pxPerM,
+                            VehicleBenchFixture.DENSITY,
+                            dark = false,
+                            tunnels = null,
+                            nowMs = VehicleBenchFixture.BASE_NOW_MS + 1000L,
+                            engineNowS = VehicleBenchFixture.BASE_ENGINE_TIME + 1.0,
+                        )
                     val gTable = gSprites.makeTable()
                     batchFlat.clear()
                     gScene.paint(penFlat, gSprites.atlas, gTable)
                     batchTilt.clear()
                     gScene.paint(penTilt, gSprites.atlas, gTable)
-                    val gLine = "GOLDEN size=$size zoom=$zoom step=[${VehicleBenchFixture.hashStep(gStep)}] " +
-                        "scene=${VehicleBenchFixture.hashScene(gScene)} " +
-                        "flat=${VehicleBenchFixture.hashBatch(batchFlat)} " +
-                        "tilt=${VehicleBenchFixture.hashBatch(batchTilt)}"
+                    val gLine =
+                        "GOLDEN size=$size zoom=$zoom step=[${VehicleBenchFixture.hashStep(gStep)}] " +
+                            "scene=${VehicleBenchFixture.hashScene(gScene)} " +
+                            "flat=${VehicleBenchFixture.hashBatch(batchFlat)} " +
+                            "tilt=${VehicleBenchFixture.hashBatch(batchTilt)}"
                     emit(gLine)
                     goldens.appendLine(gLine)
                 }

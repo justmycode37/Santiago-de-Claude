@@ -11,7 +11,11 @@ final class GuidanceMathTests: XCTestCase {
         XCTAssertEqual(GuidanceMath.distance(bern, zurich), 95_500, accuracy: 1_500)
         XCTAssertEqual(GuidanceMath.distance(bern, bern), 0, accuracy: 1e-6)
         // 0.001° of latitude is about 111 m
-        XCTAssertEqual(GuidanceMath.distance(bern, CLLocationCoordinate2D(latitude: 46.9500, longitude: 7.4390)), 111.2, accuracy: 0.5)
+        XCTAssertEqual(
+            GuidanceMath.distance(bern, CLLocationCoordinate2D(latitude: 46.9500, longitude: 7.4390)),
+            111.2,
+            accuracy: 0.5
+        )
     }
 
     func testBearing() {
@@ -64,25 +68,45 @@ final class GuidanceMathTests: XCTestCase {
 
     private func context() -> ARGuidanceContext {
         let ride = ARGuidanceContext.Ride(line: "9", destination: "Wabern, Tram-Endstation", mode: "tram",
-                                          boardingStopName: "Bern, Zytglogge", boardingLatitude: 46.9478, boardingLongitude: 7.4475,
+                                          boardingStopName: "Bern, Zytglogge", boardingLatitude: 46.9478,
+                                          boardingLongitude: 7.4475,
                                           quayLabel: "B", quayNoun: "Bay", departure: t0,
-                                          alightStopName: "Wabern, Gurtenbahn", alightLatitude: 46.9310, alightLongitude: 7.4520,
+                                          alightStopName: "Wabern, Gurtenbahn", alightLatitude: 46.9310,
+                                          alightLongitude: 7.4520,
                                           arrival: t0.addingTimeInterval(600))
-        return ARGuidanceContext(rides: [ride], destinationName: "Gurten", destinationLatitude: 46.9300, destinationLongitude: 7.4500)
+        return ARGuidanceContext(
+            rides: [ride],
+            destinationName: "Gurten",
+            destinationLatitude: 46.9300,
+            destinationLongitude: 7.4500
+        )
     }
 
     /// A fix taken `at` seconds after t0; by default one that is never too old.
     private func fix(_ lat: Double, _ lon: Double, _ acc: Double = 8, at: Double? = nil) -> CLLocation {
-        CLLocation(coordinate: CLLocationCoordinate2D(latitude: lat, longitude: lon), altitude: 0, horizontalAccuracy: acc,
-                   verticalAccuracy: 5, timestamp: at.map { t0.addingTimeInterval($0) } ?? Date.distantFuture)
+        CLLocation(
+            coordinate: CLLocationCoordinate2D(latitude: lat, longitude: lon),
+            altitude: 0,
+            horizontalAccuracy: acc,
+            verticalAccuracy: 5,
+            timestamp: at.map { t0.addingTimeInterval($0) } ?? Date.distantFuture
+        )
     }
 
     func testPhaseWithoutGPSFollowsTheTimetable() {
         let c = context()
         XCTAssertEqual(ARPhase.of(c, now: t0.addingTimeInterval(-300), location: nil), .board(0))
-        XCTAssertEqual(ARPhase.of(c, now: t0.addingTimeInterval(60), location: nil), .board(0), "two minutes' grace on the platform")
+        XCTAssertEqual(
+            ARPhase.of(c, now: t0.addingTimeInterval(60), location: nil),
+            .board(0),
+            "two minutes' grace on the platform"
+        )
         XCTAssertEqual(ARPhase.of(c, now: t0.addingTimeInterval(200), location: nil), .ride(0))
-        XCTAssertEqual(ARPhase.of(c, now: t0.addingTimeInterval(700), location: nil), .ride(0), "a late arrival still counts as on board")
+        XCTAssertEqual(
+            ARPhase.of(c, now: t0.addingTimeInterval(700), location: nil),
+            .ride(0),
+            "a late arrival still counts as on board"
+        )
         XCTAssertEqual(ARPhase.of(c, now: t0.addingTimeInterval(950), location: nil), .walk)
     }
 
@@ -97,24 +121,47 @@ final class GuidanceMathTests: XCTestCase {
         let c = context()
         // underground: the last fix is the platform's, taken before departure
         let platform = fix(46.9478, 7.4475, at: -30)
-        XCTAssertEqual(ARPhase.of(c, now: t0.addingTimeInterval(-20), location: platform), .board(0), "fresh: on the platform")
-        XCTAssertEqual(ARPhase.of(c, now: t0.addingTimeInterval(300), location: platform), .ride(0), "stale: the timetable decides")
+        XCTAssertEqual(
+            ARPhase.of(c, now: t0.addingTimeInterval(-20), location: platform),
+            .board(0),
+            "fresh: on the platform"
+        )
+        XCTAssertEqual(
+            ARPhase.of(c, now: t0.addingTimeInterval(300), location: platform),
+            .ride(0),
+            "stale: the timetable decides"
+        )
     }
 
     func testAFixThatComesAndGoesOnALateRideDoesNotFlap() {
         let c = context()
         let onTheWay = fix(46.9400, 7.4490)
         for t in stride(from: 650.0, through: 880, by: 30) {
-            XCTAssertEqual(ARPhase.of(c, now: t0.addingTimeInterval(t), location: onTheWay), .ride(0), "with a fix at \(t) s")
-            XCTAssertEqual(ARPhase.of(c, now: t0.addingTimeInterval(t), location: nil), .ride(0), "without one at \(t) s")
+            XCTAssertEqual(
+                ARPhase.of(c, now: t0.addingTimeInterval(t), location: onTheWay),
+                .ride(0),
+                "with a fix at \(t) s"
+            )
+            XCTAssertEqual(
+                ARPhase.of(c, now: t0.addingTimeInterval(t), location: nil),
+                .ride(0),
+                "without one at \(t) s"
+            )
         }
     }
 
     func testPhaseWithGPS() {
         let c = context()
-        let atStop = fix(46.9478, 7.4475), onTheWay = fix(46.9400, 7.4490), atEnd = fix(46.9311, 7.4521), there = fix(46.9300, 7.4501)
+        let atStop = fix(46.9478, 7.4475), onTheWay = fix(46.9400, 7.4490), atEnd = fix(46.9311, 7.4521), there = fix(
+            46.9300,
+            7.4501
+        )
         XCTAssertEqual(ARPhase.of(c, now: t0.addingTimeInterval(-120), location: atStop), .board(0))
-        XCTAssertEqual(ARPhase.of(c, now: t0.addingTimeInterval(400), location: atStop), .board(0), "missed it: still on its stop")
+        XCTAssertEqual(
+            ARPhase.of(c, now: t0.addingTimeInterval(400), location: atStop),
+            .board(0),
+            "missed it: still on its stop"
+        )
         XCTAssertEqual(ARPhase.of(c, now: t0.addingTimeInterval(120), location: onTheWay), .ride(0))
         XCTAssertEqual(ARPhase.of(c, now: t0.addingTimeInterval(600), location: atEnd), .walk)
         XCTAssertEqual(ARPhase.of(c, now: t0.addingTimeInterval(800), location: there), .arrived)

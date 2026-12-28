@@ -5,26 +5,46 @@ import XCTest
 /// How the map hears the phone's sensors at a station (docs/world-levels.md, "Which level is shown"): from where they begin, beside the 3D view of the same station, and only where they were allowed.
 final class LevelListenerTests: XCTestCase {
     private final class View {}
-    private let indoors = IndoorNavigator(keep: .seconds(5)), place = CLLocationCoordinate2D(latitude: 47.378, longitude: 8.54)
+    private let indoors = IndoorNavigator(keep: .seconds(5)), place = CLLocationCoordinate2D(
+        latitude: 47.378,
+        longitude: 8.54
+    )
     private var allowed = true
 
     private func station(_ key: String = "a") -> Station3D.Model {
-        .init(key: key, name: key, origin: SIMD2(place.longitude, place.latitude), levels: [.init(id: 0, z: 0, name: ""), .init(id: -1, z: -6, name: "")], graph: .init(nodes: [], edges: []))
+        .init(
+            key: key,
+            name: key,
+            origin: SIMD2(place.longitude, place.latitude),
+            levels: [.init(id: 0, z: 0, name: ""), .init(id: -1, z: -6, name: "")],
+            graph: .init(nodes: [], edges: [])
+        )
     }
     private func listener(_ start: @escaping () -> LevelStep.Start?) -> LevelListener {
-        let m = station(), l = LevelListener(indoors: indoors, access: MotionAccess(isGiven: { [unowned self] in allowed }, ask: { XCTFail("nobody is asked on their way") }), model: { _ in m })
+        let m = station(), l = LevelListener(
+            indoors: indoors,
+            access: MotionAccess(isGiven: { [unowned self] in
+                allowed
+            }, ask: { XCTFail("nobody is asked on their way") }),
+            model: { _ in m }
+        )
         l.asks = .init(isSeen: { true }, start: start, reading: { .init() })
         return l
     }
     private func until(_ what: String, _ holds: () -> Bool) async throws {
-        for _ in 0..<200 where !holds() { try await Task.sleep(for: .milliseconds(20)) }
+        for _ in 0 ..< 200 where !holds() { try await Task.sleep(for: .milliseconds(20)) }
         XCTAssertTrue(holds(), what)
     }
 
     /// On a platform nobody's steps are counted; on the walk they are.
     func testItIsStillWhileTheyWait() async throws {
         var isWaiting = true
-        let l = listener { [place] in .init(key: isWaiting ? "wait 1" : "walk 2", level: -1, place: place, isWaiting: isWaiting) }
+        let l = listener { [place] in .init(
+            key: isWaiting ? "wait 1" : "walk 2",
+            level: -1,
+            place: place,
+            isWaiting: isWaiting
+        ) }
         l.listen(at: "a", day: nil)
         try await until("open") { indoors.isOpen(for: l) }
         XCTAssertTrue(indoors.isStill)

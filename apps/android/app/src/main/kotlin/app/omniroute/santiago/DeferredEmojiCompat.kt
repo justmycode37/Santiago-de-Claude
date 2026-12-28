@@ -3,6 +3,7 @@ package app.omniroute.santiago
 import android.content.Context
 import androidx.emoji2.text.DefaultEmojiCompatConfig
 import androidx.emoji2.text.EmojiCompat
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -12,12 +13,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Initializes [EmojiCompat] off the main thread after the first map frame so Android 8-12 devices
- * still render newer emoji in event and place names without paying EmojiCompatInitializer's
- * startup font-provider query or ProcessLifecycleInitializer cost during cold start.
+ * Initializes [EmojiCompat] off the main thread after the first map frame so Android 8-12 devices still render newer
+ * emoji in event and place names without paying EmojiCompatInitializer's startup font-provider query or
+ * ProcessLifecycleInitializer cost during cold start.
  */
 internal object DeferredEmojiCompat {
     private val started = AtomicBoolean(false)
@@ -55,11 +55,13 @@ internal object DeferredEmojiCompat {
             _ready.value = true
             return
         }
-        compat.registerInitCallback(object : EmojiCompat.InitCallback() {
-            override fun onInitialized() {
-                _ready.value = true
-            }
-        })
+        compat.registerInitCallback(
+            object : EmojiCompat.InitCallback() {
+                override fun onInitialized() {
+                    _ready.value = true
+                }
+            },
+        )
     }
 
     internal fun resetForTest() {

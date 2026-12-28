@@ -8,15 +8,20 @@ private val accents = Regex("[\\u0300-\\u036f]")
 private val separators = Regex("[^a-z0-9]+")
 private val joinedNumber = Regex("(\\d{1,3})([a-z]{3,})")
 private val prefix = Regex("^(?:bus|tram|nfb|nft|b|t)(?=\\d{1,3}[a-z]?$)")
-private val abbreviations = mapOf(
-    "bhf" to "bahnhof", "bf" to "bahnhof", "bahnhf" to "bahnhof",
-    "hbf" to "hauptbahnhof", "hb" to "hauptbahnhof",
-    "str" to "strasse", "pl" to "platz", "stn" to "station",
-)
+private val abbreviations =
+    mapOf(
+        "bhf" to "bahnhof",
+        "bf" to "bahnhof",
+        "bahnhf" to "bahnhof",
+        "hbf" to "hauptbahnhof",
+        "hb" to "hauptbahnhof",
+        "str" to "strasse",
+        "pl" to "platz",
+        "stn" to "station",
+    )
 
 internal fun words(value: String): List<String> {
-    val text = Normalizer.normalize(value.lowercase().replace("ß", "ss"), Normalizer.Form.NFKD)
-        .replace(accents, "")
+    val text = Normalizer.normalize(value.lowercase().replace("ß", "ss"), Normalizer.Form.NFKD).replace(accents, "")
     return buildList {
         for (word in text.split(separators)) {
             if (word.isEmpty()) continue
@@ -38,14 +43,19 @@ internal fun words(value: String): List<String> {
 
 internal fun lineKey(value: String) = words(value).joinToString("").replaceFirst(prefix, "")
 
-private val glyphCost = FloatArray(128 * 128) { if (it / 128 == it % 128) 0f else 1f }.apply {
-    fun pair(chars: String, cost: Float) {
-        this[chars[0].code * 128 + chars[1].code] = cost
-        this[chars[1].code * 128 + chars[0].code] = cost
-    }
-    for (chars in listOf("ao", "ce", "ft", "bh", "hn", "uv", "vw", "uw", "mw", "mn", "eo", "co")) pair(chars, .5f)
-    for (chars in listOf("o0", "i1", "l1", "il", "s5", "b8", "z2", "g6")) pair(chars, 0f)
-}
+private val glyphCost =
+    FloatArray(128 * 128) { if (it / 128 == it % 128) 0f else 1f }
+        .apply {
+            fun pair(chars: String, cost: Float) {
+                this[chars[0].code * 128 + chars[1].code] = cost
+                this[chars[1].code * 128 + chars[0].code] = cost
+            }
+            for (chars in listOf("ao", "ce", "ft", "bh", "hn", "uv", "vw", "uw", "mw", "mn", "eo", "co")) pair(
+                chars,
+                .5f,
+            )
+            for (chars in listOf("o0", "i1", "l1", "il", "s5", "b8", "z2", "g6")) pair(chars, 0f)
+        }
 
 /** One-row edit distance. LED substitutions are for displays only, never for printed stop names. */
 internal fun similarity(a: String, b: String, led: Boolean = false): Float {
@@ -59,11 +69,12 @@ internal fun similarity(a: String, b: String, led: Boolean = false): Float {
         for (j in b.indices) {
             val old = costs[j + 1]
             val y = b[j].code
-            val cost = when {
-                x == y -> 0f
-                led && x < 128 && y < 128 -> glyphCost[x * 128 + y]
-                else -> 1f
-            }
+            val cost =
+                when {
+                    x == y -> 0f
+                    led && x < 128 && y < 128 -> glyphCost[x * 128 + y]
+                    else -> 1f
+                }
             costs[j + 1] = min(min(old, costs[j]) + 1f, prior + cost)
             prior = old
         }
@@ -74,6 +85,7 @@ internal fun similarity(a: String, b: String, led: Boolean = false): Float {
 /** A sign can omit the locality. A generic suffix alone does not identify a destination. */
 private val optionalSuffix = setOf("endstation", "busendstation", "tramendstation", "schleife", "post", "dorf")
 private val genericSuffix = optionalSuffix + setOf("zentrum", "bahnhof", "gare", "stazione", "station")
+
 internal data class Variant(val text: String, val weight: Float)
 
 internal fun variants(name: String): List<Variant> = buildList {
@@ -97,12 +109,18 @@ internal data class Display(val line: String, val destination: String) {
     val route = lineKey(line)
     val names = variants(destination)
     val key = route + "|" + names.firstOrNull()?.text.orEmpty()
-    val valid get() = route.isNotEmpty() && names.isNotEmpty()
-    val title get() = "$line → $destination"
+    val valid
+        get() = route.isNotEmpty() && names.isNotEmpty()
 
-    fun same(other: Display): Boolean = route == other.route && names.any { left ->
-        left.weight == 1f && other.names.any { right ->
-            right.weight == 1f && similarity(left.text, right.text, led = true) >= .90f
-        }
-    }
+    val title
+        get() = "$line → $destination"
+
+    fun same(other: Display): Boolean =
+        route == other.route &&
+            names.any { left ->
+                left.weight == 1f &&
+                    other.names.any { right ->
+                        right.weight == 1f && similarity(left.text, right.text, led = true) >= .90f
+                    }
+            }
 }

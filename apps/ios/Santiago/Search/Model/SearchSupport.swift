@@ -6,8 +6,12 @@ nonisolated struct LatLon: Hashable, Codable, Sendable {
     var lat: Double
     var lon: Double
 
-    init(lat: Double, lon: Double) { self.lat = lat; self.lon = lon }
-    init(_ c: CLLocationCoordinate2D) { lat = c.latitude; lon = c.longitude }
+    init(lat: Double, lon: Double) {
+        self.lat = lat; self.lon = lon
+    }
+    init(_ c: CLLocationCoordinate2D) {
+        lat = c.latitude; lon = c.longitude
+    }
 
     var coordinate: CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: lat, longitude: lon) }
 
@@ -19,7 +23,9 @@ nonisolated struct LatLon: Hashable, Codable, Sendable {
         return 2 * 6371.0 * asin(min(1, h.squareRoot()))
     }
 
-    func metres(to o: LatLon) -> Double { km(to: o) * 1000 }
+    func metres(to o: LatLon) -> Double {
+        km(to: o) * 1000
+    }
 
     /// Whether the point lies in Switzerland or Liechtenstein (a rough box: pins can only be dropped there).
     var inSwitzerland: Bool { lat > 45.7 && lat < 47.9 && lon > 5.8 && lon < 10.6 }
@@ -36,20 +42,25 @@ nonisolated enum Folding {
             out.append(u)
         }
         // (only the accents of Latin, Greek and Cyrillic go: other scripts' marks are part of their words)
-        for u in s.lowercased().decomposedStringWithCanonicalMapping.unicodeScalars where !(0x300...0x36F).contains(u.value) {
+        for u in s.lowercased().decomposedStringWithCanonicalMapping.unicodeScalars
+            where !(0x300 ... 0x36F).contains(u.value)
+        {
             if u.properties.isWhitespace { space = true } else if u == "ß" { put("s"); put("s") } else { put(u) }
         }
         return String(out)
     }
 
     /// Only its letters and digits: "St. Moritz" and "st moritz", "Hoch-Ybrig" and "Hochybrig" are the same.
-    static func plain(_ s: String) -> String { fold(s).filter { $0.isASCII && ($0.isLetter || $0.isNumber) } }
+    static func plain(_ s: String) -> String {
+        fold(s).filter { $0.isASCII && ($0.isLetter || $0.isNumber) }
+    }
 
     /// The words of a text in any script (letters and digits with their marks, folded).
     static func anyWords(_ s: String) -> [String] {
         fold(s).unicodeScalars.split { u in
             switch u.properties.generalCategory {
-            case .uppercaseLetter, .lowercaseLetter, .titlecaseLetter, .modifierLetter, .otherLetter, .decimalNumber, .letterNumber, .otherNumber,
+            case .uppercaseLetter, .lowercaseLetter, .titlecaseLetter, .modifierLetter, .otherLetter, .decimalNumber,
+                 .letterNumber, .otherNumber,
                  .nonspacingMark, .spacingMark, .enclosingMark: return false
             default: return true
             }
@@ -58,7 +69,11 @@ nonisolated enum Folding {
 
     /// Whether the text starts with the word, compared by code points: in Devanagari or Thai a word being typed ends in the
     /// middle of what Swift counts as one character.
-    static func starts(_ text: String, with word: String) -> Bool { text.unicodeScalars.starts(with: word.unicodeScalars) }
+    static func starts(_ text: String,
+                       with word: String) -> Bool
+    {
+        text.unicodeScalars.starts(with: word.unicodeScalars)
+    }
 
     /// The words of a text (Latin letters and digits, folded), as the search compares names.
     static func words(_ s: String) -> [String] {
@@ -76,15 +91,21 @@ nonisolated enum Folding {
 nonisolated extension LatLon {
     /// Rounded as the web's `toFixed`, so the same spot asks for the same answer.
     func fixed(_ digits: Int) -> LatLon {
-        func fix(_ x: Double) -> Double { Double(String(format: "%.\(digits)f", x)) ?? x }
+        func fix(_ x: Double) -> Double {
+            Double(String(format: "%.\(digits)f", x)) ?? x
+        }
         return LatLon(lat: fix(lat), lon: fix(lon))
     }
 }
 
 nonisolated enum Distance {
     // (rounded half up, as the web does)
-    private static func tenths(_ m: Double) -> String { String(format: "%.1f km", (m / 100 + 0.5).rounded(.down) / 10) }
-    private static func tens(_ m: Double) -> Int { Int((m / 10 + 0.5).rounded(.down)) * 10 }
+    private static func tenths(_ m: Double) -> String {
+        String(format: "%.1f km", (m / 100 + 0.5).rounded(.down) / 10)
+    }
+    private static func tens(_ m: Double) -> Int {
+        Int((m / 10 + 0.5).rounded(.down)) * 10
+    }
 
     /// The place search's words (apps/web/src/places.ts `formatDistance`): "120 m", "1.4 km", "12 km".
     static func place(_ m: Double) -> String {
@@ -94,5 +115,7 @@ nonisolated enum Distance {
     }
 
     /// The other rows' (apps/web/src/util.ts `fmtDist`): "850 m", "1.2 km" (to 10 m, at least 10 m).
-    static func engine(_ m: Double) -> String { tens(m) >= 1000 ? tenths(m) : "\(max(10, tens(m))) m" }
+    static func engine(_ m: Double) -> String {
+        tens(m) >= 1000 ? tenths(m) : "\(max(10, tens(m))) m"
+    }
 }

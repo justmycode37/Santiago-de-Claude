@@ -19,13 +19,23 @@ nonisolated enum SwisstopoSearch {
     }
 
     static let cantons: [String: String] = [
-        "AG": "Aargau", "AI": "Appenzell I.Rh.", "AR": "Appenzell A.Rh.", "BE": "Bern", "BL": "Basel-Landschaft", "BS": "Basel-Stadt",
-        "FR": "Fribourg", "GE": "Geneva", "GL": "Glarus", "GR": "Graubünden", "JU": "Jura", "LU": "Lucerne", "NE": "Neuchâtel",
-        "NW": "Nidwalden", "OW": "Obwalden", "SG": "St. Gallen", "SH": "Schaffhausen", "SO": "Solothurn", "SZ": "Schwyz",
+        "AG": "Aargau", "AI": "Appenzell I.Rh.", "AR": "Appenzell A.Rh.", "BE": "Bern", "BL": "Basel-Landschaft",
+        "BS": "Basel-Stadt",
+        "FR": "Fribourg", "GE": "Geneva", "GL": "Glarus", "GR": "Graubünden", "JU": "Jura", "LU": "Lucerne",
+        "NE": "Neuchâtel",
+        "NW": "Nidwalden", "OW": "Obwalden", "SG": "St. Gallen", "SH": "Schaffhausen", "SO": "Solothurn",
+        "SZ": "Schwyz",
         "TG": "Thurgau", "TI": "Ticino", "UR": "Uri", "VD": "Vaud", "VS": "Valais", "ZG": "Zug", "ZH": "Zurich",
     ]
 
-    private static func regex(_ p: String, _ o: NSRegularExpression.Options = []) -> NSRegularExpression { try! NSRegularExpression(pattern: p, options: o) }
+    private static func regex(_ p: String,
+                              _ o: NSRegularExpression.Options = []) -> NSRegularExpression
+    {
+        try! NSRegularExpression(
+            pattern: p,
+            options: o
+        )
+    }
     private static let boldRe = regex("<b>(.*?)</b>", .caseInsensitive)
     private static let italicRe = regex("<i>(.*?)</i>", .caseInsensitive)
     private static let cantonRe = regex("\\(([A-Z]{2})\\)")
@@ -34,24 +44,37 @@ nonisolated enum SwisstopoSearch {
 
     private static func first(_ re: NSRegularExpression, in s: String) -> String? {
         let ns = s as NSString
-        guard let m = re.firstMatch(in: s, range: NSRange(location: 0, length: ns.length)), m.numberOfRanges > 1 else { return nil }
+        guard let m = re.firstMatch(in: s, range: NSRange(location: 0, length: ns.length)),
+              m.numberOfRanges > 1 else { return nil }
         return ns.substring(with: m.range(at: 1))
     }
 
     private static func stripTags(_ s: String) -> String {
-        tagRe.stringByReplacingMatches(in: s, range: NSRange(location: 0, length: (s as NSString).length), withTemplate: "")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        tagRe.stringByReplacingMatches(
+            in: s,
+            range: NSRange(location: 0, length: (s as NSString).length),
+            withTemplate: ""
+        )
+        .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private static func collapse(_ s: String) -> String { s.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ") }
+    private static func collapse(_ s: String) -> String {
+        s.split(whereSeparator: { $0.isWhitespace })
+            .joined(separator: " ")
+    }
 
     /// The gazetteer's class and type words → a kind and a short label ("Lake", "Place").
     static func gazetteerKind(type: String, objectclass oc: String) -> (kind: SearchKind, label: String) {
         let t = type.lowercased()
-        func has(_ pattern: String, _ s: String) -> Bool { s.range(of: pattern, options: [.regularExpression]) != nil }
+        func has(_ pattern: String, _ s: String) -> Bool {
+            s.range(of: pattern, options: [.regularExpression]) != nil
+        }
         if has("local name|field name", t) { return (.nature, "Area") }
         if has("SIEDLUNG", oc) || has("populated|settlement|place|quarter|district", t) { return (.city, "Place") }
-        if has("GEWAESSER", oc) || has("lake|pond|reservoir", t) { return (.water, has("river|stream|brook", t) ? "River" : "Lake") }
+        if has("GEWAESSER", oc) || has("lake|pond|reservoir", t) { return (
+            .water,
+            has("river|stream|brook", t) ? "River" : "Lake"
+        ) }
         if has("river|stream|brook|waterfall", t) { return (.water, type) }
         if has("peak|summit|mountain|hill|pass|viewpoint|ridge|rock|glacier", t) { return (.mountain, type) }
         if has("\\bstation\\b|\\bstop\\b", t) { return (.station, type) }
@@ -70,7 +93,12 @@ nonisolated enum SwisstopoSearch {
         switch attrs.origin {
         case "address":
             // the street and number are what is left of the label without its <b>postcode town</b>
-            var street = stripTags(boldRe.stringByReplacingMatches(in: label, options: [], range: NSRange(location: 0, length: (label as NSString).length), withTemplate: ""))
+            var street = stripTags(boldRe.stringByReplacingMatches(
+                in: label,
+                options: [],
+                range: NSRange(location: 0, length: (label as NSString).length),
+                withTemplate: ""
+            ))
             street = street.replacingOccurrences(of: "\\s*#\\s*$", with: "", options: .regularExpression)
             return (street.isEmpty ? bold : street, bold, .address)
         case "gg25":
@@ -83,12 +111,14 @@ nonisolated enum SwisstopoSearch {
             }
             return (bold, "Postcode", .postcode)
         default: // gazetteer: "<i>Type</i> <b>Name</b> (BE) - Municipality,Municipality,…"
-            let munis = (muniRe.exec(stripTags(afterNameRe.replace(label, "")))?[1] ?? "").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+            let munis = (muniRe.exec(stripTags(afterNameRe.replace(label, "")))?[1] ?? "").split(separator: ",")
+                .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
             let (kind, typeLabel) = gazetteerKind(type: italic, objectclass: attrs.objectclass ?? "")
             var whereText = ""
             if let m = munis.first, m != bold { whereText = m + (munis.count > 1 ? " +\(munis.count - 1)" : "") }
             var seen = Set<String>()
-            whereText = [whereText, cantonName].filter { !$0.isEmpty && seen.insert($0).inserted }.joined(separator: ", ") // not "Bern, Bern"
+            whereText = [whereText, cantonName].filter { !$0.isEmpty && seen.insert($0).inserted }
+                .joined(separator: ", ") // not "Bern, Bern"
             return (bold, [typeLabel, whereText].filter { !$0.isEmpty }.joined(separator: " · "), kind)
         }
     }
@@ -102,8 +132,13 @@ nonisolated enum SwisstopoSearch {
             let p = parse(a)
             let key = (p.title + "|" + p.subtitle).lowercased()
             guard !p.title.isEmpty, seen.insert(key).inserted else { return nil }
-            return SearchResult(title: p.title, subtitle: p.subtitle, kind: p.kind, origin: SearchOrigin(rawValue: a.origin) ?? .gazetteer,
-                                position: pos)
+            return SearchResult(
+                title: p.title,
+                subtitle: p.subtitle,
+                kind: p.kind,
+                origin: SearchOrigin(rawValue: a.origin) ?? .gazetteer,
+                position: pos
+            )
         }
     }
 
@@ -117,10 +152,19 @@ nonisolated enum SwisstopoSearch {
         return c.url!
     }
 
-    static func url(_ text: String) -> URL { url(text, language: SearchHTTP.language(of: ["de", "fr", "it", "rm", "en"])) }
+    static func url(_ text: String)
+        -> URL
+    {
+        url(text, language: SearchHTTP.language(of: ["de", "fr", "it", "rm", "en"]))
+    }
 
-    @concurrent static func search(_ text: String, web: SearchWeb, memory: AnswerMemory) async throws -> [SearchResult] {
+    @concurrent static func search(_ text: String, web: SearchWeb,
+                                   memory: AnswerMemory) async throws -> [SearchResult]
+    {
         let url = url(text)
-        return results(try await memory.kept(url.absoluteString) { try JSONDecoder().decode(Answer.self, from: try await web.get(url, 8)) })
+        return results(try await memory.kept(url.absoluteString) { try JSONDecoder().decode(
+            Answer.self,
+            from: try await web.get(url, 8)
+        ) })
     }
 }

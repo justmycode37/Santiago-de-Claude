@@ -8,3 +8,5 @@ local.properties
 *.jks
 *.keystore
 captures/
+# The engine as a library (tools/build-engine.sh)
+/engine/

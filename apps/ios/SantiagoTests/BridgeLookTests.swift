@@ -14,11 +14,18 @@ struct BridgeLookTests {
     /// `BRIDGE_LOOK`: a file with "name light|dark latitude,longitude,zoom,tilt,direction", one a line; the pictures go into the folder `BRIDGE_SHOTS`. `BRIDGE_BARE`: without houses, stations and trees; if it is `trees`, only without those.
     @Test @MainActor func pictures() async throws {
         guard let list = Self.environment["BRIDGE_LOOK"], let folder = Self.environment["BRIDGE_SHOTS"] else { return }
-        let resources = RepoFiles.root.appending(path: "apps/ios/Santiago/Resources"), bare = Self.environment["BRIDGE_BARE"], isBare = bare != nil && bare != "trees"
+        let resources = RepoFiles.root.appending(path: "apps/ios/Santiago/Resources"),
+            bare = Self.environment["BRIDGE_BARE"], isBare = bare != nil && bare != "trees"
         GroundDrawing.folder = resources.appending(path: "Data/Map")
         let feed = TileFeed(folder: URL.cachesDirectory.appending(path: "santiago-bridge-look/world"))
-        let bridges = BridgePart { (try? Data(contentsOf: resources.appending(path: "Data/Map/bridges.bin"))).flatMap { BridgeFile($0) } }
-        let stations = StationPart(file: { (try? Data(contentsOf: resources.appending(path: "Stations/stations.bin"))).flatMap { try? StationFile($0) } })
+        let bridges = BridgePart {
+            (try? Data(contentsOf: resources.appending(path: "Data/Map/bridges.bin"))).flatMap { BridgeFile($0) }
+        }
+        let stations =
+            StationPart(file: {
+                (try? Data(contentsOf: resources.appending(path: "Stations/stations.bin")))
+                    .flatMap { try? StationFile($0) }
+            })
         let made = await WorldPicture(size: CGSize(width: 500, height: 500), scale: 2, feed: feed) {
             $0.add(LandPart())
             $0.add(LandmarkPart { try? Data(contentsOf: resources.appending(path: "Landmarks/\($0)")) })
@@ -40,12 +47,16 @@ struct BridgeLookTests {
                 #expect(d.error == nil)
                 try await Task.sleep(for: .milliseconds(30))
                 let c = feed.counts, now = c.disk + c.network + c.empty
-                if shown == nil, simd_distance(p.colour(CGPoint(x: 250, y: 250)), SIMD3(1, 0, 1)) > 0.1 { shown = Date() }
-                quiet = shown != nil && now == last && p.renderer.context.ground?.isThere == true && !feed.isBusy && bridges.numbers.making == 0 && (isBare || stations.numbers.coming == 0) ? quiet + 1 : 0
+                if shown == nil,
+                   simd_distance(p.colour(CGPoint(x: 250, y: 250)), SIMD3(1, 0, 1)) > 0.1 { shown = Date() }
+                quiet = shown != nil && now == last && p.renderer.context.ground?.isThere == true && !feed
+                    .isBusy && bridges.numbers.making == 0 && (isBare || stations.numbers.coming == 0) ? quiet + 1 : 0
                 last = now
             }
             p.write("\(folder)/\(w[0]).png")
-            print("LOOK \(w[0]) \(quiet < 25 ? "NOT ALL THERE " : "")\(bridges.numbers) calls \(p.renderer.context.calls) \(String(format: "%.1f", Date().timeIntervalSince(began))) s")
+            print(
+                "LOOK \(w[0]) \(quiet < 25 ? "NOT ALL THERE " : "")\(bridges.numbers) calls \(p.renderer.context.calls) \(String(format: "%.1f", Date().timeIntervalSince(began))) s"
+            )
         }
     }
 }

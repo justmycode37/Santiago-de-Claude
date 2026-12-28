@@ -91,22 +91,27 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
 
 /**
- * Exact 24×24 stroked SVG glyphs from `apps/web/src/extensions/ski/`, `apps/web/src/extensions/mtb/`, `manifest.ts`, and `.kj` sheets.
+ * Exact 24×24 stroked SVG glyphs from `apps/web/src/extensions/ski/`, `apps/web/src/extensions/mtb/`, `manifest.ts`,
+ * and `.kj` sheets.
  */
 internal object SportsGlyphs {
     const val Ski = "M3 20l6.5-10 3.5 5 2.5-3.5L21 20zM3 7l18-4M9 5.7v3M15 4.4v3"
     const val SkiMark = "M3 20l6.5-10 3.5 5 2.5-3.5L21 20zM3 7l18-4"
-    const val Bike = "M9 16a3.5 3.5 0 1 0-7 0a3.5 3.5 0 1 0 7 0M22 16a3.5 3.5 0 1 0-7 0a3.5 3.5 0 1 0 7 0M5.5 16l4-7.5h6l3 7.5M9.5 8.5L12 16H5.5M12 16l3.5-7.5M15.5 8.5l-.8-3h2.3M8 8.5h3"
-    const val BikeMark = "M9 16a3.5 3.5 0 1 0-7 0a3.5 3.5 0 1 0 7 0M22 16a3.5 3.5 0 1 0-7 0a3.5 3.5 0 1 0 7 0M5.5 16l4-7.5h6l3 7.5M9.5 8.5L12 16H5.5M12 16l3.5-7.5"
+    const val Bike =
+        "M9 16a3.5 3.5 0 1 0-7 0a3.5 3.5 0 1 0 7 0M22 16a3.5 3.5 0 1 0-7 0a3.5 3.5 0 1 0 7 0M5.5 16l4-7.5h6l3 7.5M9.5 8.5L12 16H5.5M12 16l3.5-7.5M15.5 8.5l-.8-3h2.3M8 8.5h3"
+    const val BikeMark =
+        "M9 16a3.5 3.5 0 1 0-7 0a3.5 3.5 0 1 0 7 0M22 16a3.5 3.5 0 1 0-7 0a3.5 3.5 0 1 0 7 0M5.5 16l4-7.5h6l3 7.5M9.5 8.5L12 16H5.5M12 16l3.5-7.5"
     const val Map = "M3 6.5l6-2.5 6 2.5 6-2.5v13.5l-6 2.5-6-2.5-6 2.5zM9 4v13.5M15 6.5V20"
     const val Close = "M6.5 6.5l11 11M17.5 6.5l-11 11"
     const val Back = "M15 5l-7 7 7 7"
     const val Right = "M9 5l7 7-7 7"
     const val Search = "M11 18a7 7 0 1 0 0-14a7 7 0 1 0 0 14zM20 20l-4.2-4.2"
     const val ExternalLink = "M14 4h6v6M10 14L20 4M19 13v6a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h6"
-    const val Train = "M8 3h8a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3zM5 10h14M8.5 21l2-4M15.5 21l-2-4M8.5 13.5h1M14.5 13.5h1"
+    const val Train =
+        "M8 3h8a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3zM5 10h14M8.5 21l2-4M15.5 21l-2-4M8.5 13.5h1M14.5 13.5h1"
     const val RouteGo = "M12 3l8 8-8 8M20 11H4"
-    const val Pin = "M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11zM14.3 10a2.3 2.3 0 1 0-4.6 0a2.3 2.3 0 1 0 4.6 0"
+    const val Pin =
+        "M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11zM14.3 10a2.3 2.3 0 1 0-4.6 0a2.3 2.3 0 1 0 4.6 0"
     const val Locate = "M12 3v3M12 18v3M3 12h3M18 12h3M12 17a5 5 0 1 0 0-10a5 5 0 1 0 0 10z"
     const val Swap = "M7 4v16M4 7l3-3 3 3M17 20V4M14 17l3 3 3-3"
     const val Clock = "M20.5 12a8.5 8.5 0 1 0-17 0a8.5 8.5 0 1 0 17 0M12 7.5V12l3 2"
@@ -115,10 +120,29 @@ internal object SportsGlyphs {
     const val Minus = "M5 12h14"
     const val Fit = "M4 9V5h4M20 9V5h-4M4 15v4h4M20 15v4h-4"
 
-    val allPaths: List<String> = listOf(
-        Ski, SkiMark, Bike, BikeMark, Map, Close, Back, Right, Search, ExternalLink,
-        Train, RouteGo, Pin, Locate, Swap, Clock, Speed, Plus, Minus, Fit,
-    )
+    val allPaths: List<String> =
+        listOf(
+            Ski,
+            SkiMark,
+            Bike,
+            BikeMark,
+            Map,
+            Close,
+            Back,
+            Right,
+            Search,
+            ExternalLink,
+            Train,
+            RouteGo,
+            Pin,
+            Locate,
+            Swap,
+            Clock,
+            Speed,
+            Plus,
+            Minus,
+            Fit,
+        )
 }
 
 private val glyphPathCache = ConcurrentHashMap<String, Path>()
@@ -138,9 +162,10 @@ internal fun SportsGlyphIcon(
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val parsed = remember(path) { cachedSportsGlyphPath(path) }
     Canvas(
-        modifier = modifier.graphicsLayer {
-            if (mirrorInRtl && rtl) scaleX = -1f
-        },
+        modifier =
+            modifier.graphicsLayer {
+                if (mirrorInRtl && rtl) scaleX = -1f
+            },
     ) {
         val scaleFactor = size.minDimension / 24f
         withTransform({ scale(scaleFactor, scaleFactor, pivot = Offset.Zero) }) {
@@ -153,9 +178,7 @@ internal fun SportsGlyphIcon(
     }
 }
 
-/**
- * Palette tokens mirroring `ski.css`, `mtb.css`, `SantiagoStyle`, and `.kj` across light and dark themes.
- */
+/** Palette tokens mirroring `ski.css`, `mtb.css`, `SantiagoStyle`, and `.kj` across light and dark themes. */
 @Immutable
 internal data class SportsPalette(
     val isDark: Boolean,
@@ -243,8 +266,7 @@ internal fun hexColor(hex: String): Color {
 }
 
 /** Whether the app is drawn dark now. */
-@Composable
-internal fun isDark(): Boolean = rememberSportsPalette().isDark
+@Composable internal fun isDark(): Boolean = rememberSportsPalette().isDark
 
 /** Translates `"under a minute"` while leaving formatted numeric durations untouched. */
 @Composable
@@ -253,7 +275,10 @@ internal fun trDuration(seconds: Double): String {
     return if (raw == "under a minute") tr(raw) else raw
 }
 
-/** Web `.ski-dot` / `.mtb-dot`: circle for normal grades, 45° diamond for S4/S5, 2dp square for lifts, hollow ring for walks. */
+/**
+ * Web `.ski-dot` / `.mtb-dot`: circle for normal grades, 45° diamond for S4/S5, 2dp square for lifts, hollow ring for
+ * walks.
+ */
 @Composable
 internal fun SportsDot(
     hex: String,
@@ -264,23 +289,18 @@ internal fun SportsDot(
     val color = hexColor(hex)
     when (style) {
         SportsDotStyle.CIRCLE -> Box(modifier.size(size.dp).background(color, CircleShape))
-        SportsDotStyle.DIAMOND -> Box(
-            modifier
-                .size(size.dp)
-                .scale(0.85f)
-                .rotate(45f)
-                .background(color, RoundedCornerShape(2.dp)),
-        )
-        SportsDotStyle.LIFT -> Box(
-            modifier
-                .size(size.dp)
-                .background(color, RoundedCornerShape(2.dp)),
-        )
-        SportsDotStyle.WALK -> Box(
-            modifier
-                .size(size.dp)
-                .border(2.dp, color, CircleShape),
-        )
+        SportsDotStyle.DIAMOND ->
+            Box(
+                modifier.size(size.dp).scale(0.85f).rotate(45f).background(color, RoundedCornerShape(2.dp)),
+            )
+        SportsDotStyle.LIFT ->
+            Box(
+                modifier.size(size.dp).background(color, RoundedCornerShape(2.dp)),
+            )
+        SportsDotStyle.WALK ->
+            Box(
+                modifier.size(size.dp).border(2.dp, color, CircleShape),
+            )
     }
 }
 
@@ -295,15 +315,11 @@ internal fun SportsEndpointMarker(isStart: Boolean, modifier: Modifier = Modifie
     val palette = rememberSportsPalette()
     if (isStart) {
         Box(
-            modifier = modifier
-                .size(12.dp)
-                .border(3.dp, palette.barText, CircleShape),
+            modifier = modifier.size(12.dp).border(3.dp, palette.barText, CircleShape),
         )
     } else {
         Box(
-            modifier = modifier
-                .size(12.dp)
-                .background(palette.barText, CircleShape),
+            modifier = modifier.size(12.dp).background(palette.barText, CircleShape),
         )
     }
 }
@@ -317,9 +333,7 @@ internal fun SportsTileGlyph(
 ) {
     val tint = if (tileColor.luminance() > 0.55f) Color(0xFF344D77) else Color.White
     Box(
-        modifier = modifier
-            .size(32.dp)
-            .background(tileColor, RoundedCornerShape(9.dp)),
+        modifier = modifier.size(32.dp).background(tileColor, RoundedCornerShape(9.dp)),
         contentAlignment = Alignment.Center,
     ) {
         SportsGlyphIcon(
@@ -331,7 +345,10 @@ internal fun SportsTileGlyph(
     }
 }
 
-/** Web `.ski-close` / `.mtb-close` / `.kj .ps-btn`: 36×36dp circular tonal button with 44dp touch target and press scale. */
+/**
+ * Web `.ski-close` / `.mtb-close` / `.kj .ps-btn`: 36×36dp circular tonal button with 44dp touch target and press
+ * scale.
+ */
 @Composable
 internal fun SportsCircleButton(
     glyphPath: String,
@@ -349,37 +366,36 @@ internal fun SportsCircleButton(
     val reduced = isReducedMotion
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = rememberPressScale(interaction, 0.92f),
-        animationSpec = SantiagoMotion.springTween(180, reduced),
-        label = "sportsCircleScale",
-    )
+    val scale by
+        animateFloatAsState(
+            targetValue = rememberPressScale(interaction, 0.92f),
+            animationSpec = SantiagoMotion.springTween(180, reduced),
+            label = "sportsCircleScale",
+        )
     val baseBg = containerColor ?: palette.tonal
-    val bg by animateColorAsState(
-        targetValue = if (pressed) palette.tonal2 else baseBg,
-        animationSpec = SantiagoMotion.easeTween(120, reduced),
-        label = "sportsCircleBg",
-    )
+    val bg by
+        animateColorAsState(
+            targetValue = if (pressed) palette.tonal2 else baseBg,
+            animationSpec = SantiagoMotion.easeTween(120, reduced),
+            label = "sportsCircleBg",
+        )
     val fg = contentColor ?: palette.barText
 
     Box(
-        modifier = modifier
-            .defaultMinSize(minWidth = 44.dp, minHeight = 44.dp)
-            .clickable(
-                role = Role.Button,
-                interactionSource = interaction,
-                indication = null,
-                onClick = onClick,
-            )
-            .semantics { contentDescription = contentDescriptionText },
+        modifier =
+            modifier
+                .defaultMinSize(minWidth = 44.dp, minHeight = 44.dp)
+                .clickable(
+                    role = Role.Button,
+                    interactionSource = interaction,
+                    indication = null,
+                    onClick = onClick,
+                )
+                .semantics { contentDescription = contentDescriptionText },
         contentAlignment = Alignment.Center,
     ) {
         Box(
-            modifier = Modifier
-                .size(visualSize)
-                .scale(scale)
-                .clip(CircleShape)
-                .background(bg),
+            modifier = Modifier.size(visualSize).scale(scale).clip(CircleShape).background(bg),
             contentAlignment = Alignment.Center,
         ) {
             SportsGlyphIcon(
@@ -393,7 +409,10 @@ internal fun SportsCircleButton(
     }
 }
 
-/** Web `.pl-go` / `.pl-go.ski-alt` / `.ps-action` compact pill button with 44dp touch height and reduced-motion press scale. */
+/**
+ * Web `.pl-go` / `.pl-go.ski-alt` / `.ps-action` compact pill button with 44dp touch height and reduced-motion press
+ * scale.
+ */
 @Composable
 internal fun SportsActionPill(
     label: String,
@@ -409,47 +428,52 @@ internal fun SportsActionPill(
     val reduced = isReducedMotion
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (enabled) rememberPressScale(interaction, 0.97f) else 1f,
-        animationSpec = SantiagoMotion.springTween(180, reduced),
-        label = "sportsPillScale",
-    )
-    val bg by animateColorAsState(
-        targetValue = when {
-            primary && pressed -> palette.primaryPressedBg
-            primary -> palette.userBlue
-            pressed -> palette.tonal2
-            else -> palette.tonal
-        },
-        animationSpec = SantiagoMotion.easeTween(120, reduced),
-        label = "sportsPillBg",
-    )
+    val scale by
+        animateFloatAsState(
+            targetValue = if (enabled) rememberPressScale(interaction, 0.97f) else 1f,
+            animationSpec = SantiagoMotion.springTween(180, reduced),
+            label = "sportsPillScale",
+        )
+    val bg by
+        animateColorAsState(
+            targetValue =
+                when {
+                    primary && pressed -> palette.primaryPressedBg
+                    primary -> palette.userBlue
+                    pressed -> palette.tonal2
+                    else -> palette.tonal
+                },
+            animationSpec = SantiagoMotion.easeTween(120, reduced),
+            label = "sportsPillBg",
+        )
     val fg = if (primary) Color.White else palette.barText
 
     Box(
-        modifier = modifier
-            .defaultMinSize(minHeight = 44.dp)
-            .alpha(if (enabled) 1f else 0.45f)
-            .clickable(
-                enabled = enabled,
-                role = Role.Button,
-                interactionSource = interaction,
-                indication = null,
-                onClick = onClick,
-            )
-            .then(
-                if (contentDescriptionOverride != null) Modifier.semantics { contentDescription = contentDescriptionOverride }
-                else Modifier,
-            ),
+        modifier =
+            modifier
+                .defaultMinSize(minHeight = 44.dp)
+                .alpha(if (enabled) 1f else 0.45f)
+                .clickable(
+                    enabled = enabled,
+                    role = Role.Button,
+                    interactionSource = interaction,
+                    indication = null,
+                    onClick = onClick,
+                )
+                .then(
+                    if (contentDescriptionOverride != null)
+                        Modifier.semantics { contentDescription = contentDescriptionOverride }
+                    else Modifier,
+                ),
         contentAlignment = Alignment.CenterStart,
     ) {
         Row(
-            modifier = Modifier
-                .scale(scale)
-                .defaultMinSize(minHeight = 36.dp)
-                .clip(RoundedCornerShape(percent = 50))
-                .background(bg)
-                .padding(horizontal = 13.dp, vertical = 7.dp),
+            modifier =
+                Modifier.scale(scale)
+                    .defaultMinSize(minHeight = 36.dp)
+                    .clip(RoundedCornerShape(percent = 50))
+                    .background(bg)
+                    .padding(horizontal = 13.dp, vertical = 7.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -485,38 +509,41 @@ internal fun SportsFilterPill(
 ) {
     val palette = rememberSportsPalette()
     val reduced = isReducedMotion
-    val bg by animateColorAsState(
-        targetValue = if (isSelected) palette.optionSelectedBg else palette.tonal,
-        animationSpec = SantiagoMotion.easeTween(160, reduced),
-        label = "filterPillBg",
-    )
-    val border by animateColorAsState(
-        targetValue = if (isSelected) palette.userBlue else Color.Transparent,
-        animationSpec = SantiagoMotion.easeTween(160, reduced),
-        label = "filterPillBorder",
-    )
-    val fg by animateColorAsState(
-        targetValue = if (isSelected) palette.accentInk else palette.barText,
-        animationSpec = SantiagoMotion.easeTween(160, reduced),
-        label = "filterPillFg",
-    )
+    val bg by
+        animateColorAsState(
+            targetValue = if (isSelected) palette.optionSelectedBg else palette.tonal,
+            animationSpec = SantiagoMotion.easeTween(160, reduced),
+            label = "filterPillBg",
+        )
+    val border by
+        animateColorAsState(
+            targetValue = if (isSelected) palette.userBlue else Color.Transparent,
+            animationSpec = SantiagoMotion.easeTween(160, reduced),
+            label = "filterPillBorder",
+        )
+    val fg by
+        animateColorAsState(
+            targetValue = if (isSelected) palette.accentInk else palette.barText,
+            animationSpec = SantiagoMotion.easeTween(160, reduced),
+            label = "filterPillFg",
+        )
     Box(
-        modifier = modifier
-            .defaultMinSize(minHeight = 44.dp)
-            .clickable(role = Role.Checkbox, onClick = onClick)
-            .semantics { selected = isSelected },
+        modifier =
+            modifier.defaultMinSize(minHeight = 44.dp).clickable(role = Role.Checkbox, onClick = onClick).semantics {
+                selected = isSelected
+            },
         contentAlignment = Alignment.Center,
     ) {
         Row(
-            modifier = Modifier
-                .defaultMinSize(minHeight = 32.dp)
-                .clip(RoundedCornerShape(999.dp))
-                .background(bg)
-                .then(
-                    if (border.alpha > 0.01f) Modifier.border(1.5.dp, border, RoundedCornerShape(999.dp))
-                    else Modifier,
-                )
-                .padding(horizontal = 12.dp, vertical = 6.dp),
+            modifier =
+                Modifier.defaultMinSize(minHeight = 32.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(bg)
+                    .then(
+                        if (border.alpha > 0.01f) Modifier.border(1.5.dp, border, RoundedCornerShape(999.dp))
+                        else Modifier,
+                    )
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
@@ -541,8 +568,8 @@ internal data class SportsSegment<T>(
 )
 
 /**
- * Web `.t-seg.ski-speed` / `.t-seg.mtb-speed` segmented control with sliding spring thumb (`#636366` in dark mode)
- * and automatic `FlowRow` fallback at large font scales or narrow widths.
+ * Web `.t-seg.ski-speed` / `.t-seg.mtb-speed` segmented control with sliding spring thumb (`#636366` in dark mode) and
+ * automatic `FlowRow` fallback at large font scales or narrow widths.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -563,32 +590,34 @@ internal fun <T> SportsSegmentedBar(
 
     if (wrap) {
         FlowRow(
-            modifier = modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(palette.rowBg)
-                .padding(3.dp)
-                .then(if (groupLabel != null) Modifier.semantics { contentDescription = groupLabel } else Modifier),
+            modifier =
+                modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(palette.rowBg)
+                    .padding(3.dp)
+                    .then(if (groupLabel != null) Modifier.semantics { contentDescription = groupLabel } else Modifier),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             for (seg in segments) {
                 val isSelected = seg.value == selectedValue
                 Box(
-                    modifier = Modifier
-                        .heightIn(min = 42.dp)
-                        .then(
-                            if (isSelected && !palette.isDark) Modifier.shadow(1.5.dp, RoundedCornerShape(9.5.dp), clip = false)
-                            else Modifier,
-                        )
-                        .clip(RoundedCornerShape(9.5.dp))
-                        .background(if (isSelected) palette.segThumb else Color.Transparent)
-                        .clickable(role = Role.RadioButton) { onSelect(seg.value) }
-                        .semantics {
-                            selected = isSelected
-                            if (seg.spoken != seg.label) contentDescription = seg.spoken
-                        }
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    modifier =
+                        Modifier.heightIn(min = 42.dp)
+                            .then(
+                                if (isSelected && !palette.isDark)
+                                    Modifier.shadow(1.5.dp, RoundedCornerShape(9.5.dp), clip = false)
+                                else Modifier,
+                            )
+                            .clip(RoundedCornerShape(9.5.dp))
+                            .background(if (isSelected) palette.segThumb else Color.Transparent)
+                            .clickable(role = Role.RadioButton) { onSelect(seg.value) }
+                            .semantics {
+                                selected = isSelected
+                                if (seg.spoken != seg.label) contentDescription = seg.spoken
+                            }
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
@@ -608,56 +637,61 @@ internal fun <T> SportsSegmentedBar(
     }
 
     BoxWithConstraints(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(palette.rowBg)
-            .padding(3.dp)
-            .then(if (groupLabel != null) Modifier.semantics { contentDescription = groupLabel } else Modifier),
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(palette.rowBg)
+                .padding(3.dp)
+                .then(if (groupLabel != null) Modifier.semantics { contentDescription = groupLabel } else Modifier),
     ) {
         val count = segments.size.coerceAtLeast(1)
         val segmentWidth = maxWidth / count
-        val animatedIndex by animateFloatAsState(
-            targetValue = selectedIndex.toFloat(),
-            animationSpec = SantiagoMotion.springTween(300, reduced),
-            label = "sportsSegThumb",
-        )
+        val animatedIndex by
+            animateFloatAsState(
+                targetValue = selectedIndex.toFloat(),
+                animationSpec = SantiagoMotion.springTween(300, reduced),
+                label = "sportsSegThumb",
+            )
         Box(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
             Box(
-                modifier = Modifier
-                    .offset { IntOffset((segmentWidth.toPx() * animatedIndex).roundToInt(), 0) }
-                    .width(segmentWidth)
-                    .fillMaxHeight()
-                    .then(
-                        if (palette.isDark) Modifier
-                        else Modifier.shadow(1.5.dp, RoundedCornerShape(9.5.dp), clip = false),
-                    )
-                    .clip(RoundedCornerShape(9.5.dp))
-                    .background(palette.segThumb),
+                modifier =
+                    Modifier.offset { IntOffset((segmentWidth.toPx() * animatedIndex).roundToInt(), 0) }
+                        .width(segmentWidth)
+                        .fillMaxHeight()
+                        .then(
+                            if (palette.isDark) Modifier
+                            else Modifier.shadow(1.5.dp, RoundedCornerShape(9.5.dp), clip = false),
+                        )
+                        .clip(RoundedCornerShape(9.5.dp))
+                        .background(palette.segThumb),
             )
             Row(modifier = Modifier.fillMaxWidth()) {
                 for (seg in segments) {
                     val isSelected = seg.value == selectedValue
-                    val textColor by animateColorAsState(
-                        targetValue = if (isSelected) palette.barText else palette.barSecondary,
-                        animationSpec = SantiagoMotion.easeTween(160, reduced),
-                        label = "sportsSegText",
-                    )
+                    val textColor by
+                        animateColorAsState(
+                            targetValue = if (isSelected) palette.barText else palette.barSecondary,
+                            animationSpec = SantiagoMotion.easeTween(160, reduced),
+                            label = "sportsSegText",
+                        )
                     Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 40.dp)
-                            .clip(RoundedCornerShape(9.5.dp))
-                            .clickable(
-                                role = Role.RadioButton,
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                            ) { onSelect(seg.value) }
-                            .semantics {
-                                selected = isSelected
-                                if (seg.spoken != seg.label) contentDescription = seg.spoken
-                            }
-                            .padding(horizontal = 6.dp, vertical = 8.dp),
+                        modifier =
+                            Modifier.weight(1f)
+                                .heightIn(min = 40.dp)
+                                .clip(RoundedCornerShape(9.5.dp))
+                                .clickable(
+                                    role = Role.RadioButton,
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                ) {
+                                    onSelect(seg.value)
+                                }
+                                .semantics {
+                                    selected = isSelected
+                                    if (seg.spoken != seg.label) contentDescription = seg.spoken
+                                }
+                                .padding(horizontal = 6.dp, vertical = 8.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
@@ -691,15 +725,22 @@ internal fun Grip(
     val palette = rememberSportsPalette()
     val label = tr("Resize")
     Box(
-        Modifier
-            .fillMaxWidth()
+        Modifier.fillMaxWidth()
             .height(28.dp)
             .draggable(rememberDraggableState(onDelta), Orientation.Vertical, onDragStopped = { v -> onStop(v) })
             .clickable(role = Role.Button, onClick = onTap)
             .semantics {
                 contentDescription = label
-                if (canExpand && onExpand != null) expand { onExpand(); true }
-                if (canCollapse && onCollapse != null) collapse { onCollapse(); true }
+                if (canExpand && onExpand != null)
+                    expand {
+                        onExpand()
+                        true
+                    }
+                if (canCollapse && onCollapse != null)
+                    collapse {
+                        onCollapse()
+                        true
+                    }
             },
         contentAlignment = Alignment.Center,
     ) {
@@ -718,12 +759,13 @@ internal fun SearchField(
     val palette = rememberSportsPalette()
     val clearLabel = tr("Clear")
     Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .defaultMinSize(minHeight = 44.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(palette.tonal)
-            .padding(start = 12.dp, end = if (value.isNotEmpty()) 4.dp else 12.dp),
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 44.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(palette.tonal)
+                .padding(start = 12.dp, end = if (value.isNotEmpty()) 4.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -734,9 +776,7 @@ internal fun SearchField(
             stroke = 2f,
         )
         Box(
-            modifier = Modifier
-                .weight(1f)
-                .padding(vertical = 10.dp),
+            modifier = Modifier.weight(1f).padding(vertical = 10.dp),
             contentAlignment = Alignment.CenterStart,
         ) {
             if (value.isEmpty()) {
@@ -753,31 +793,27 @@ internal fun SearchField(
                 value = value,
                 onValueChange = onChange,
                 singleLine = true,
-                textStyle = TextStyle(
-                    color = palette.barText,
-                    fontSize = 15.sp,
-                    lineHeight = 20.sp,
-                ),
+                textStyle =
+                    TextStyle(
+                        color = palette.barText,
+                        fontSize = 15.sp,
+                        lineHeight = 20.sp,
+                    ),
                 cursorBrush = SolidColor(palette.userBlue),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .semantics { contentDescription = placeholder },
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = placeholder },
             )
         }
         if (value.isNotEmpty()) {
             Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clickable(role = Role.Button, onClick = { onChange("") })
-                    .semantics { contentDescription = clearLabel },
+                modifier =
+                    Modifier.size(40.dp).clickable(role = Role.Button, onClick = { onChange("") }).semantics {
+                        contentDescription = clearLabel
+                    },
                 contentAlignment = Alignment.Center,
             ) {
                 Box(
-                    modifier = Modifier
-                        .size(20.dp)
-                        .clip(CircleShape)
-                        .background(palette.clearBg),
+                    modifier = Modifier.size(20.dp).clip(CircleShape).background(palette.clearBg),
                     contentAlignment = Alignment.Center,
                 ) {
                     SportsGlyphIcon(
@@ -804,10 +840,7 @@ internal fun SportsSectionHeader(title: String, modifier: Modifier = Modifier) {
         fontWeight = FontWeight.SemiBold,
         letterSpacing = 0.24.sp,
         color = palette.barSecondary,
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp)
-            .semantics { heading() },
+        modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).semantics { heading() },
     )
 }
 
@@ -823,7 +856,11 @@ internal fun SportsHairline(modifier: Modifier = Modifier, startIndent: Dp = 16.
 /** A row of chips: scrolls sideways, never wraps, so the sheet keeps its height. */
 @Composable
 internal fun <T> ChipRow(items: List<T>, modifier: Modifier = Modifier, chip: @Composable (T) -> Unit) {
-    LazyRow(modifier, contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    LazyRow(
+        modifier,
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
         items(items) { chip(it) }
     }
 }

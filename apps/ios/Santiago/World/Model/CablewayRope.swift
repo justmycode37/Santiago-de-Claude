@@ -23,16 +23,27 @@ nonisolated struct CablewayRope: Sendable {
 
     /// How far a piece may lie off the curve, metres.
     static let fine = 0.2
-    private static func pieces(_ sag: Double) -> Int { min(40, max(1, Int((sag / fine).squareRoot().rounded(.up)))) }
+    private static func pieces(_ sag: Double) -> Int {
+        min(40, max(1, Int((sag / fine).squareRoot().rounded(.up))))
+    }
 
     /// - Returns: nil for one that has no length
     init?(_ line: CablewayFile.Line, of file: CablewayFile) {
-        guard line.spots.count > 1, line.spots.lowerBound >= 0, line.spots.upperBound <= file.spots.count else { return nil }
+        guard line.spots.count > 1, line.spots.lowerBound >= 0,
+              line.spots.upperBound <= file.spots.count else { return nil }
         let all = file.spots[line.spots], frame = LocalFrame(BridgeFile.place(all.first!.point))
         var spots: [Spot] = []
         for s in all {
             let p = frame.metres(BridgeFile.place(s.point))
-            var new = Spot(p: p, ground: Double(s.point.z) / 100, rope: Double(s.rope) / 100, kind: s.kind, lean: Double(s.lean) / 100, foot: Double(s.foot) / 100, sag: Double(max(0, s.sag)) / 100)
+            var new = Spot(
+                p: p,
+                ground: Double(s.point.z) / 100,
+                rope: Double(s.rope) / 100,
+                kind: s.kind,
+                lean: Double(s.lean) / 100,
+                foot: Double(s.foot) / 100,
+                sag: Double(max(0, s.sag)) / 100
+            )
             if let last = spots.last {
                 let l = simd_distance(last.p, p)
                 // (twice the same place has no direction)
@@ -48,7 +59,10 @@ nonisolated struct CablewayRope: Sendable {
         }
         guard spots.count > 1 else { return nil }
         for i in spots.indices {
-            let came = simd_normalize(spots[max(1, i)].p - spots[max(1, i) - 1].p), goes = simd_normalize(spots[min(spots.count - 1, i + 1)].p - spots[min(spots.count - 1, i + 1) - 1].p)
+            let came = simd_normalize(spots[max(1, i)].p - spots[max(1, i) - 1].p), goes = simd_normalize(spots[min(
+                spots.count - 1,
+                i + 1
+            )].p - spots[min(spots.count - 1, i + 1) - 1].p)
             let sum = came + goes, d = simd_length(sum) > 0.2 ? simd_normalize(sum) : goes
             spots[i].right = SIMD2(d.y, -d.x) / max(0.7, simd_dot(d, goes))
         }
@@ -63,14 +77,23 @@ nonisolated struct CablewayRope: Sendable {
         // (so close to each other that no hill between two of them sticks out by more than some decimetres)
         let n = min(300, max(4, Int(long / 10))), d = way / long
         var spots: [Spot] = []
-        for i in 0...n {
+        for i in 0 ... n {
             let s = long * Double(i) / Double(n), p = d * s
             guard let ground = land(frame.place(p)) else { return nil }
             let rope: Double = ground + CablewayArm.plain + Self.clear * min(1, min(s, long - s) / 60)
-            let new = Spot(p: p, ground: ground, rope: rope, kind: i == 0 || i == n ? .station : .bend, foot: ground, right: SIMD2(d.y, -d.x), along: s)
+            let new = Spot(
+                p: p,
+                ground: ground,
+                rope: rope,
+                kind: i == 0 || i == n ? .station : .bend,
+                foot: ground,
+                right: SIMD2(d.y, -d.x),
+                along: s
+            )
             // (it touches only what sticks out)
             while spots.count > 1 {
-                let a = spots[spots.count - 2], b = spots[spots.count - 1], came = (b.rope - a.rope) / (b.along - a.along), goes = (new.rope - a.rope) / (new.along - a.along)
+                let a = spots[spots.count - 2], b = spots[spots.count - 1],
+                    came = (b.rope - a.rope) / (b.along - a.along), goes = (new.rope - a.rope) / (new.along - a.along)
                 guard came <= goes else { break }
                 spots.removeLast()
             }
@@ -90,16 +113,22 @@ nonisolated struct CablewayRope: Sendable {
 
     /// Metres above the sea a share of the way along a span, on the pieces it is drawn in.
     private func height(_ i: Int, _ t: Double) -> Double {
-        let a = spots[i], b = spots[i + 1], n = Double(a.pieces), k = min(n - 1, (t * n).rounded(.down)), u = k / n, v = (k + 1) / n
-        func curve(_ t: Double) -> Double { a.rope + (b.rope - a.rope) * t - 4 * a.sag * t * (1 - t) }
+        let a = spots[i], b = spots[i + 1], n = Double(a.pieces), k = min(n - 1, (t * n).rounded(.down)), u = k / n,
+            v = (k + 1) / n
+        func curve(_ t: Double) -> Double {
+            a.rope + (b.rope - a.rope) * t - 4 * a.sag * t * (1 - t)
+        }
         return curve(u) + (curve(v) - curve(u)) * (t * n - k)
     }
 
     /// The rope so many metres along the line; beyond a station straight on and level.
     /// - Parameter across: metres to the right of the way up: `half` for the rope of one direction, `-half` for the other's, 0 for the middle between them
     func at(_ s: Double, across: Double = 0) -> SIMD3<Double> {
-        let on = min(length, max(0, s)), i = span(at: on), a = spots[i], b = spots[i + 1], t = (on - a.along) / (b.along - a.along)
-        let p = a.p + (b.p - a.p) * t + (a.right + (b.right - a.right) * t) * across + (b.p - a.p) / (b.along - a.along) * (s - on)
+        let on = min(length, max(0, s)), i = span(at: on), a = spots[i], b = spots[i + 1],
+            t = (on - a.along) / (b.along - a.along)
+        let p = a
+            .p + (b.p - a.p) * t + (a.right + (b.right - a.right) * t) * across + (b.p - a.p) / (b.along - a.along) *
+            (s - on)
         return SIMD3(p, height(i, t))
     }
 
@@ -123,8 +152,11 @@ nonisolated struct CablewayRope: Sendable {
     func project(_ c: CLLocationCoordinate2D) -> (along: Double, away: Double) {
         let q = frame.metres(c)
         var best = (along: 0.0, away: Double.infinity)
-        for i in 0..<spots.count - 1 {
-            let a = spots[i], d = spots[i + 1].p - a.p, t = min(1, max(0, simd_dot(q - a.p, d) / simd_length_squared(d))), away = simd_distance(q, a.p + d * t)
+        for i in 0 ..< spots.count - 1 {
+            let a = spots[i], d = spots[i + 1].p - a.p, t = min(
+                1,
+                max(0, simd_dot(q - a.p, d) / simd_length_squared(d))
+            ), away = simd_distance(q, a.p + d * t)
             if away < best.away { best = (a.along + (spots[i + 1].along - a.along) * t, away) }
         }
         return best
@@ -145,7 +177,9 @@ nonisolated struct CablewayIndex: Sendable {
     /// What stands over some of their ends, and the land under their towers' legs.
     let halls: [CablewayHall], feet: CablewayFeet
     /// (some 600 m)
-    static func key(_ x: Double, _ y: Double) -> SIMD2<Int32> { SIMD2(Int32(x * 45_000), Int32(y * 45_000)) }
+    static func key(_ x: Double, _ y: Double) -> SIMD2<Int32> {
+        SIMD2(Int32(x * 45_000), Int32(y * 45_000))
+    }
 
     init(_ file: CablewayFile, halls: [CablewayHall] = [], feet: CablewayFeet = CablewayFeet()) {
         (self.file, self.halls, self.feet) = (file, halls, feet)
@@ -154,8 +188,14 @@ nonisolated struct CablewayIndex: Sendable {
             guard let r else { return (MercatorRect(west: 2, north: 2, east: 2, south: 2), 0, 0) }
             var box = MercatorRect(west: 1, north: 1, east: 0, south: 0), low = Double.infinity, high = -Double.infinity
             for s in r.spots {
-                let x = r.frame.x + s.p.x * r.frame.metre, y = r.frame.y - s.p.y * r.frame.metre, wide = (r.half + 6) * r.frame.metre
-                box = MercatorRect(west: min(box.west, x - wide), north: min(box.north, y - wide), east: max(box.east, x + wide), south: max(box.south, y + wide))
+                let x = r.frame.x + s.p.x * r.frame.metre, y = r.frame.y - s.p.y * r.frame.metre,
+                    wide = (r.half + 6) * r.frame.metre
+                box = MercatorRect(
+                    west: min(box.west, x - wide),
+                    north: min(box.north, y - wide),
+                    east: max(box.east, x + wide),
+                    south: max(box.south, y + wide)
+                )
                 (low, high) = (min(low, s.ground - 5, s.foot - 5, s.rope - s.sag), max(high, s.rope + 5))
             }
             return (box, low, high)
@@ -165,8 +205,12 @@ nonisolated struct CablewayIndex: Sendable {
             guard let r else { continue }
             var own: Set<SIMD2<Int32>> = []
             for s in stride(from: 0, through: r.length + 100, by: 100) {
-                let p = r.at(min(s, r.length)), x = r.frame.x + p.x * r.frame.metre, y = r.frame.y - p.y * r.frame.metre, wide = (r.half + 70) * r.frame.metre
-                for (u, v) in [(-1.0, -1.0), (1, -1), (-1, 1), (1, 1)] { own.insert(Self.key(x + u * wide, y + v * wide)) }
+                let p = r.at(min(s, r.length)), x = r.frame.x + p.x * r.frame.metre,
+                    y = r.frame.y - p.y * r.frame.metre,
+                    wide = (r.half + 70) * r.frame.metre
+                for (u, v) in [(-1.0, -1.0), (1, -1), (-1, 1), (1, 1)] {
+                    own.insert(Self.key(x + u * wide, y + v * wide))
+                }
             }
             for k in own { cells[k, default: []].append(Int32(i)) }
         }
@@ -186,12 +230,21 @@ nonisolated struct CablewayIndex: Sendable {
 nonisolated extension CablewayIndex {
     /// How high the rope is that goes over a place in some direction, metres above the sea; nil: none does. A look into a table.
     /// - Parameter room: metres it may be beside the place
-    func rope(at c: CLLocationCoordinate2D, toward: SIMD2<Double>, room: Double = 12) -> Double? { nearest(c, toward, room).flatMap { ropes[$0.line]?.at($0.along).z } }
-    private func nearest(_ c: CLLocationCoordinate2D, _ toward: SIMD2<Double>, _ room: Double) -> (line: Int, along: Double)? {
+    func rope(at c: CLLocationCoordinate2D, toward: SIMD2<Double>, room: Double = 12) -> Double? {
+        nearest(
+            c,
+            toward,
+            room
+        ).flatMap { ropes[$0.line]?.at($0.along).z }
+    }
+    private func nearest(_ c: CLLocationCoordinate2D, _ toward: SIMD2<Double>,
+                         _ room: Double) -> (line: Int, along: Double)?
+    {
         var best: (away: Double, line: Int, along: Double)?
         let long = simd_length(toward)
         for i in cells[Self.key(LocalFrame.x(c.longitude), LocalFrame.y(c.latitude))] ?? [] {
-            guard let r = ropes[Int(i)], case let p = r.project(c), p.away < r.half + room, p.away < best?.away ?? .infinity else { continue }
+            guard let r = ropes[Int(i)], case let p = r.project(c), p.away < r.half + room,
+                  p.away < best?.away ?? .infinity else { continue }
             guard long == 0 || abs(simd_dot(r.toward(p.along), toward)) > 0.8 * long else { continue }
             best = (p.away, Int(i), p.along)
         }
@@ -200,7 +253,11 @@ nonisolated extension CablewayIndex {
     /// Which cableway a line is that some map has for one: its rope goes along that at three of five places. (The ends are often drawn to another corner of the station.)
     func line(along way: [CLLocationCoordinate2D], room: Double = 25) -> Int? {
         guard way.count > 1 else { return nil }
-        let f = LocalFrame(way[0]), points = way.map(f.metres), steps = zip(points, points.dropFirst()).map { simd_distance($0, $1) }, long = steps.reduce(0, +)
+        let f = LocalFrame(way[0]), points = way.map(f.metres),
+            steps = zip(points, points.dropFirst()).map { simd_distance(
+                $0,
+                $1
+            ) }, long = steps.reduce(0, +)
         let hits = [0.1, 0.3, 0.5, 0.7, 0.9].compactMap { share -> Int? in
             var left = share * long, i = 0
             while i < steps.count - 1, left > steps[i] { left -= steps[i]; i += 1 }
@@ -210,7 +267,15 @@ nonisolated extension CablewayIndex {
         return hits.count > 2 ? hits[hits.count / 2] : nil
     }
     /// How high the floor of a cabin hangs there that is only a mark, seen from far away, and on which line: its place is the timetable's, which may be beside the rope.
-    func floor(at c: CLLocationCoordinate2D, toward: SIMD2<Double>) -> (line: Int, sea: Double)? { nearest(c, toward, 40).flatMap { n in ropes[n.line].map { (n.line, $0.at(n.along).z - CablewayArm.plain) } } }
+    func floor(at c: CLLocationCoordinate2D,
+               toward: SIMD2<Double>) -> (line: Int, sea: Double)?
+    {
+        nearest(c, toward, 40)
+            .flatMap { n in ropes[n.line].map { (
+                n.line,
+                $0.at(n.along).z - CablewayArm.plain
+            ) } }
+    }
 }
 
 /// How far below its rope a cabin's floor hangs.
@@ -218,9 +283,11 @@ nonisolated enum CablewayArm {
     /// Metres from the floor of each modelled cabin to the rope in its grip or under its carriage, as `scripts/vehicles/models` has them. (A lift in a shaft hangs on none.)
     static let known: [String: Double] = [
         "neutral-gondola/cabin": 4.7, "neutral-cablecar/cabin": 6.2, "neutral-chair/chair": 3.4,
-        "others-eiger/cabin": 6.0, "others-gondola/red": 4.7, "others-gondola/black": 4.7, "others-gondola/silver": 4.7, "others-gondola/blue": 4.7,
+        "others-eiger/cabin": 6.0, "others-gondola/red": 4.7, "others-gondola/black": 4.7, "others-gondola/silver": 4.7,
+        "others-gondola/blue": 4.7,
         "others-tramway/red": 6.4, "others-tramway/blue": 6.4, "others-tramway/dragon": 6.4,
-        "others-entlebuch/rothorn": 8.0, "others-entlebuch/rossweid": 4.7, "others-entlebuch/marbachegg": 4.7, "others-gruetschalp/cabin": 7.9,
+        "others-entlebuch/rothorn": 8.0, "others-entlebuch/rossweid": 4.7, "others-entlebuch/marbachegg": 4.7,
+        "others-gruetschalp/cabin": 7.9,
     ]
     /// That of a plain cabin without a model.
     static let plain = 6.4

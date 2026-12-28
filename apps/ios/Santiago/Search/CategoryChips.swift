@@ -15,8 +15,17 @@ struct CategoryChips: View {
     }
 
     var body: some View {
-        let groups = SearchCategories.forYou(newcomer: app.settings.settings.newcomer, events: addons.isEnabled(.events), hiking: search.offersHikes, skiing: search.offersSkiDay)
-        let departures = Chip(id: "departures", title: String(localized: "Departures"), icon: SearchIcon(symbol: "clock")) {
+        let groups = SearchCategories.forYou(
+            newcomer: app.settings.settings.newcomer,
+            events: addons.isEnabled(.events),
+            hiking: search.offersHikes,
+            skiing: search.offersSkiDay
+        )
+        let departures = Chip(
+            id: "departures",
+            title: String(localized: "Departures"),
+            icon: SearchIcon(symbol: "clock")
+        ) {
             search.openNearestDepartures()
         }
         VStack(alignment: .leading, spacing: 0) {
@@ -25,14 +34,19 @@ struct CategoryChips: View {
         }
     }
 
-    private func chip(_ c: SearchCategory) -> Chip { Chip(id: c.id, title: SearchWords.string(c.label), icon: c.icon) { search.open(c) } }
+    private func chip(_ c: SearchCategory)
+        -> Chip
+    {
+        Chip(id: c.id, title: SearchWords.string(c.label), icon: c.icon) { search.open(c) }
+    }
 
     private func section(_ title: LocalizedStringKey, _ chips: [Chip]) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             LargeHeading(title)
             FlowRows(spacing: 8) {
                 ForEach(chips) { c in
-                    Button(action: c.action) { DiscChipLabel(symbol: c.icon.symbol, title: Text(verbatim: c.title)) }.buttonStyle(PressFade())
+                    Button(action: c.action) { DiscChipLabel(symbol: c.icon.symbol, title: Text(verbatim: c.title)) }
+                        .buttonStyle(PressFade())
                 }
             }
         }
@@ -48,7 +62,10 @@ struct DiscChipLabel: View {
     var body: some View {
         let d = SearchIconView.width(32, scale)
         HStack(spacing: 8) {
-            Image(systemName: symbol).font(.system(size: d * 0.47)).frame(width: d, height: d).background(Palette.sheet, in: Circle()).accessibilityHidden(true)
+            Image(systemName: symbol).font(.system(size: d * 0.47)).frame(width: d, height: d).background(
+                Palette.sheet,
+                in: Circle()
+            ).accessibilityHidden(true)
             title.font(.body.weight(.medium)).multilineTextAlignment(.leading)
         }
         .foregroundStyle(.primary)
@@ -67,7 +84,10 @@ struct FlowRows: Layout {
     private func places(_ width: CGFloat, _ all: Subviews) -> (at: [CGRect], size: CGSize) {
         var out: [CGRect] = [], x = 0.0, y = 0.0, line = 0.0, widest = 0.0
         for v in all {
-            let ideal = v.sizeThatFits(.unspecified), s = ideal.width > width ? v.sizeThatFits(.init(width: width, height: nil)) : ideal
+            let ideal = v.sizeThatFits(.unspecified), s = ideal.width > width ? v.sizeThatFits(.init(
+                width: width,
+                height: nil
+            )) : ideal
             if x > 0, x + s.width > width { (x, y, line) = (0, y + line + spacing, 0) }
             out.append(CGRect(origin: CGPoint(x: x, y: y), size: s))
             (x, line) = (x + s.width + spacing, max(line, s.height))
@@ -76,9 +96,17 @@ struct FlowRows: Layout {
         return (out, CGSize(width: widest, height: y + line))
     }
 
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { places(proposal.width ?? .infinity, subviews).size }
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        places(
+            proposal.width ?? .infinity,
+            subviews
+        ).size
+    }
 
     func placeSubviews(in b: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        for (v, r) in zip(subviews, places(b.width, subviews).at) { v.place(at: CGPoint(x: b.minX + r.minX, y: b.minY + r.minY), proposal: .init(r.size)) }
+        for (v, r) in zip(subviews, places(b.width, subviews).at) { v.place(
+            at: CGPoint(x: b.minX + r.minX, y: b.minY + r.minY),
+            proposal: .init(r.size)
+        ) }
     }
 }

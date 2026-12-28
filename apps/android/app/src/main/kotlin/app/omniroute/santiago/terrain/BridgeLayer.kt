@@ -6,6 +6,8 @@ import app.omniroute.santiago.bridges.BridgeMesh
 import app.omniroute.santiago.bridges.BridgeScene
 import app.omniroute.santiago.bridges.BridgeSource
 import app.omniroute.santiago.bridges.DeckIndex
+import kotlin.math.abs
+import kotlin.math.round
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -13,34 +15,44 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
-import kotlin.math.abs
-import kotlin.math.round
 
 /** Fixed spatial buckets keep a pan, a pinch or a stream of elevation tiles from remeshing every frame. */
 internal data class BridgeWindow(
-    val x: Double, val y: Double, val radius: Double, val demZoom: Int, val demVersion: Int, val compact: Boolean,
+    val x: Double,
+    val y: Double,
+    val radius: Double,
+    val demZoom: Int,
+    val demVersion: Int,
+    val compact: Boolean,
 ) {
     fun overlaps(other: BridgeWindow) = abs(x - other.x) < radius && abs(y - other.y) < radius
 
     companion object {
         fun forView(cam: TerrainCamera, demZoom: Int, demVersion: Int, compact: Boolean): BridgeWindow? {
             if (cam.pitchDeg <= 3.0 || cam.zoom < 13.5) return null
-            val radius = when {
-                cam.zoom < 14.5 -> 4900.0
-                cam.zoom < 15.5 -> 3000.0
-                cam.zoom < 16.5 -> 1600.0
-                else -> 920.0
-            } * if (compact) 0.7 else 1.0
+            val radius =
+                when {
+                    cam.zoom < 14.5 -> 4900.0
+                    cam.zoom < 15.5 -> 3000.0
+                    cam.zoom < 16.5 -> 1600.0
+                    else -> 920.0
+                } * if (compact) 0.7 else 1.0
             val step = radius * 0.4
-            return BridgeWindow(round(cam.targetX / step) * step, round(cam.targetY / step) * step,
-                radius, demZoom, demVersion, compact)
+            return BridgeWindow(
+                round(cam.targetX / step) * step,
+                round(cam.targetY / step) * step,
+                radius,
+                demZoom,
+                demVersion,
+                compact,
+            )
         }
     }
 }
 
 /**
- * One buffer for all decks and piers, another for trusses and cables. The mesh already supplies
- * absolute world z including Mercator scale. A zero lift keeps deck ends fixed to the ground.
+ * One buffer for all decks and piers, another for trusses and cables. The mesh already supplies absolute world z
+ * including Mercator scale. A zero lift keeps deck ends fixed to the ground.
  */
 internal fun bridgeSolids(meshes: List<BridgeMesh>, version: Int): List<TerrainSolid> {
     val faces = FloatArray(meshes.sumOf { it.triangleVertices } * BuildingMesh.STRIDE)
@@ -81,17 +93,21 @@ internal class BridgeLayer(
     private val requestRender: () -> Unit,
 ) {
     private val builder = BridgeScene(source)
-    private val bridgeFrame = object : BridgeFrame {
-        override fun x(lon: Double) = frame.x(lon)
-        override fun y(lat: Double) = frame.y(lat)
-        override fun stretch(lat: Double) = Mercator.stretch(lat)
-    }
+    private val bridgeFrame =
+        object : BridgeFrame {
+            override fun x(lon: Double) = frame.x(lon)
+
+            override fun y(lat: Double) = frame.y(lat)
+
+            override fun stretch(lat: Double) = Mercator.stretch(lat)
+        }
     private var wanted: BridgeWindow? = null
     private var current: BridgeWindow? = null
     private var job: Job? = null
     private var revision = 0
     private var solids: List<TerrainSolid> = emptyList()
-    @Volatile var decks: DeckIndex? = null
+    @Volatile
+    var decks: DeckIndex? = null
         private set
 
     @Synchronized
@@ -107,35 +123,44 @@ internal class BridgeLayer(
             current = null
         }
         if (window == null || current == window) return solids
-        job = scope.launch(Dispatchers.Default) {
-            delay(125)
-            val x = window.x
-            val y = window.y
-            val r = window.radius
-            var index: DeckIndex? = null
-            val meshes = try {
-                builder.meshes(frame.lon(x - r), frame.lat(y - r), frame.lon(x + r), frame.lat(y + r),
-                    BridgeGround { lon, lat -> ground(frame.x(lon), frame.y(lat), demZoom) }, bridgeFrame,
-                    nearLon = frame.lon(x), nearLat = frame.lat(y),
-                    maxBridges = if (compact) 100 else 300,
-                    maxBytes = if (compact) 768L * 1024 else 3L * 1024 * 1024,
-                    onDeckIndex = { index = it })
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                // A local tile failure must never take the map with it.
-                emptyList()
+        job =
+            scope.launch(Dispatchers.Default) {
+                delay(125)
+                val x = window.x
+                val y = window.y
+                val r = window.radius
+                var index: DeckIndex? = null
+                val meshes =
+                    try {
+                        builder.meshes(
+                            frame.lon(x - r),
+                            frame.lat(y - r),
+                            frame.lon(x + r),
+                            frame.lat(y + r),
+                            BridgeGround { lon, lat -> ground(frame.x(lon), frame.y(lat), demZoom) },
+                            bridgeFrame,
+                            nearLon = frame.lon(x),
+                            nearLat = frame.lat(y),
+                            maxBridges = if (compact) 100 else 300,
+                            maxBytes = if (compact) 768L * 1024 else 3L * 1024 * 1024,
+                            onDeckIndex = { index = it },
+                        )
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        // A local tile failure must never take the map with it.
+                        emptyList()
+                    }
+                ensureActive()
+                val prepared = bridgeSolids(meshes, version)
+                synchronized(this@BridgeLayer) {
+                    if (revision != version) return@launch
+                    current = window
+                    solids = prepared
+                    decks = index
+                }
+                requestRender()
             }
-            ensureActive()
-            val prepared = bridgeSolids(meshes, version)
-            synchronized(this@BridgeLayer) {
-                if (revision != version) return@launch
-                current = window
-                solids = prepared
-                decks = index
-            }
-            requestRender()
-        }
         return solids
     }
 }

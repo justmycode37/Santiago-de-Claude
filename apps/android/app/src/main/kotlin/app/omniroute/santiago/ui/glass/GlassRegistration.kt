@@ -28,12 +28,16 @@ import app.omniroute.santiago.ui.LocalLiquidGlassEnabled
  * the map is about to take the glass away on its own accord: cover the surface now, while [live] still holds.
  */
 @Stable
-internal class GlassRegistration internal constructor(
+internal class GlassRegistration
+internal constructor(
     private val entry: GlassEntry?,
     val modifier: Modifier,
 ) {
-    val live: Boolean get() = entry?.live?.value == true
-    val veiling: Boolean get() = entry?.veiling?.value == true
+    val live: Boolean
+        get() = entry?.live?.value == true
+
+    val veiling: Boolean
+        get() = entry?.veiling?.value == true
 
     internal companion object {
         val Inert = GlassRegistration(null, Modifier)
@@ -42,15 +46,15 @@ internal class GlassRegistration internal constructor(
 
 /**
  * Registers a glass surface of [kind] with corner [radius] for as long as it is composed and [active] (false: no
- * registration, as over a sheet). Without the liquid glass setting, or outside a [GlassHost], nothing is registered
- * and [GlassRegistration.live] stays false. [press] (0..1) is the pressed look, for the renderer.
+ * registration, as over a sheet). Without the liquid glass setting, or outside a [GlassHost], nothing is registered and
+ * [GlassRegistration.live] stays false. [press] (0..1) is the pressed look, for the renderer.
  *
  * [focus] and [pressure] are for a look that follows a finger ([GlassTouch]): back them with state, and the renderer
  * hears of each change without composition or layout. They are not read while nothing is registered.
  *
- * The surface is the same one for as long as it stays registered: a move, a new [radius] or a new [kind] restyles it
- * in place, and the map alone decides whether what it drew before still stands in for it. One that was inactive, or
- * came to another window or map, is a new surface.
+ * The surface is the same one for as long as it stays registered: a move, a new [radius] or a new [kind] restyles it in
+ * place, and the map alone decides whether what it drew before still stands in for it. One that was inactive, or came
+ * to another window or map, is a new surface.
  *
  * It belongs to the [LocalGlassExitGroup] around it, which knows of its glass until the map no longer shows it.
  */
@@ -70,13 +74,14 @@ internal fun rememberGlassRegistration(
     val density = LocalDensity.current
     val radiusPx = with(density) { radius.toPx() }
     val on = registry != null && enabled && active
-    val touch = remember(registry, root, on) {
-        if (!on) return@remember null
-        GlassTouch(GlassEntry(root), focus, pressure).also {
-            // The finger must not recompose the surface.
-            Snapshot.withoutReadObservation { it.style(kind, radiusPx, density.density, press) }
+    val touch =
+        remember(registry, root, on) {
+            if (!on) return@remember null
+            GlassTouch(GlassEntry(root), focus, pressure).also {
+                // The finger must not recompose the surface.
+                Snapshot.withoutReadObservation { it.style(kind, radiusPx, density.density, press) }
+            }
         }
-    }
     val entry = touch?.entry
     SideEffect {
         if (touch != null) {
@@ -115,14 +120,16 @@ private class GlassRegionElement(
 }
 
 /**
- * Tracks where the surface really is, transforms included and clipping not: the glass keeps its full shape. Also
- * passes the finger on ([GlassTouch]) whenever what it read of it changed, once for all changes of a frame.
+ * Tracks where the surface really is, transforms included and clipping not: the glass keeps its full shape. Also passes
+ * the finger on ([GlassTouch]) whenever what it read of it changed, once for all changes of a frame.
  */
 private class GlassRegionNode(
     private var touch: GlassTouch,
     private var registry: GlassRegistry,
 ) : Modifier.Node(), GlobalPositionAwareModifierNode, ObserverModifierNode {
-    private val entry get() = touch.entry
+    private val entry
+        get() = touch.entry
+
     private var lastCoordinates: LayoutCoordinates? = null
     private var restyled = false
     private val readTouch: () -> Unit = { restyled = touch.refresh() }

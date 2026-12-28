@@ -16,9 +16,12 @@ struct PaceNotice: View {
                     HStack(alignment: .top, spacing: 12) {
                         SettingIcon(symbol: "figure.walk.motion")
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Walking speed set to \(Text(LocalizedStringKey(Settings.nearestPreset(n.to).label)))").font(.headline)
-                            Text("Was \(Text(LocalizedStringKey(Settings.nearestPreset(n.from).label))). Based on how you walk.")
-                                .font(.subheadline).foregroundStyle(.secondary)
+                            Text("Walking speed set to \(Text(LocalizedStringKey(Settings.nearestPreset(n.to).label)))")
+                                .font(.headline)
+                            Text(
+                                "Was \(Text(LocalizedStringKey(Settings.nearestPreset(n.from).label))). Based on how you walk."
+                            )
+                            .font(.subheadline).foregroundStyle(.secondary)
                         }
                         .multilineTextAlignment(.leading)
                         .frame(maxWidth: .infinity, alignment: .leading)

@@ -13,9 +13,14 @@ nonisolated struct SignGround: Sendable {
     /// Metres nobody sees.
     static let least = 0.5
     /// The share of the way that is left so many seconds after it began.
-    static func left(after seconds: Double) -> Double { let t = min(1, max(0, seconds / takes)); return 1 - t * t * (3 - 2 * t) }
+    static func left(after seconds: Double) -> Double {
+        let t = min(1, max(0, seconds / takes)); return 1 - t * t *
+            (3 - 2 * t)
+    }
 
-    init(sea: Double?) { self.sea = sea }
+    init(sea: Double?) {
+        self.sea = sea
+    }
 
     /// The land has another height here. `softly`: the sign is seen, and may move.
     mutating func set(sea new: Double?, softly: Bool, at now: Double) {
@@ -32,5 +37,7 @@ nonisolated struct SignGround: Sendable {
         return sea + off * Self.left(after: now - since)
     }
 
-    func isMoving(at now: Double) -> Bool { off != 0 && now < since + Self.takes }
+    func isMoving(at now: Double) -> Bool {
+        off != 0 && now < since + Self.takes
+    }
 }

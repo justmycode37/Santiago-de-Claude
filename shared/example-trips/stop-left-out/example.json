@@ -126,13 +126,5 @@
         }
       ]
     }
-  },
-  "differs": [
-    {
-      "app": "android",
-      "at": "opened.says",
-      "shows": "No longer stops at Thun",
-      "known": "android-why-not"
-    }
-  ]
+  }
 }

@@ -52,13 +52,21 @@ import app.omniroute.santiago.ui.tr
 import kante.v1.*
 import kotlin.math.roundToInt
 
-private enum class RideRailKind { FIRST, MIDDLE, STOP, TURN, LAST }
+private enum class RideRailKind {
+    FIRST,
+    MIDDLE,
+    STOP,
+    TURN,
+    LAST,
+}
 
 private val NodeWhite = Color.White
 private val NodeGlyphDark = Color(0xFF14161A)
 
-/** Matches `.kj .tl-row` with the bold `16dp` Swiss transit rail bar (`.tl-rail.ride`),
- *  white `24dp` mode badge on boarding, `6dp` stop dots, gradient turn node, and `10dp` end dot. */
+/**
+ * Matches `.kj .tl-row` with the bold `16dp` Swiss transit rail bar (`.tl-rail.ride`), white `24dp` mode badge on
+ * boarding, `6dp` stop dots, gradient turn node, and `10dp` end dot.
+ */
 @Composable
 private fun TlRideRow(
     stroke: Color,
@@ -76,11 +84,8 @@ private fun TlRideRow(
     val clickableMod = if (click != null) Modifier.clickable(role = Role.Button, onClick = click) else Modifier
 
     Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .then(clickableMod)
-            .padding(horizontal = 16.dp)
-            .drawBehind {
+        modifier =
+            modifier.fillMaxWidth().then(clickableMod).padding(horizontal = 16.dp).drawBehind {
                 val isRtl = layoutDirection == LayoutDirection.Rtl
                 val railPx = railW.toPx()
                 val railLeft = if (isRtl) size.width - timeW.toPx() - railPx else timeW.toPx()
@@ -92,15 +97,16 @@ private fun TlRideRow(
                     RideRailKind.FIRST -> {
                         val top = 8.dp.toPx()
                         if (size.height > top) {
-                            val p = Path().apply {
-                                addRoundRect(
-                                    RoundRect(
-                                        rect = Rect(railLeft, top, railLeft + railPx, size.height),
-                                        topLeft = CornerRadius(capR, capR),
-                                        topRight = CornerRadius(capR, capR),
-                                    ),
-                                )
-                            }
+                            val p =
+                                Path().apply {
+                                    addRoundRect(
+                                        RoundRect(
+                                            rect = Rect(railLeft, top, railLeft + railPx, size.height),
+                                            topLeft = CornerRadius(capR, capR),
+                                            topRight = CornerRadius(capR, capR),
+                                        ),
+                                    )
+                                }
                             drawPath(p, stroke)
                         }
                     }
@@ -120,15 +126,16 @@ private fun TlRideRow(
                     }
                     RideRailKind.LAST -> {
                         val bottom = (24.dp.toPx() + cuePx).coerceAtMost(size.height)
-                        val p = Path().apply {
-                            addRoundRect(
-                                RoundRect(
-                                    rect = Rect(railLeft, 0f, railLeft + railPx, bottom),
-                                    bottomLeft = CornerRadius(capR, capR),
-                                    bottomRight = CornerRadius(capR, capR),
-                                ),
-                            )
-                        }
+                        val p =
+                            Path().apply {
+                                addRoundRect(
+                                    RoundRect(
+                                        rect = Rect(railLeft, 0f, railLeft + railPx, bottom),
+                                        bottomLeft = CornerRadius(capR, capR),
+                                        bottomRight = CornerRadius(capR, capR),
+                                    ),
+                                )
+                            }
                         drawPath(p, stroke)
                         drawCircle(NodeWhite, 5.dp.toPx(), Offset(railCenter, 16.dp.toPx() + cuePx))
                     }
@@ -140,18 +147,19 @@ private fun TlRideRow(
             verticalAlignment = Alignment.Top,
         ) {
             Column(
-                modifier = Modifier
-                    .width(timeW)
-                    .padding(
-                        top = when (kind) {
-                            RideRailKind.LAST -> 6.dp + cueOffset
-                            RideRailKind.TURN -> 14.dp
-                            RideRailKind.STOP -> 5.dp
-                            else -> 6.dp
-                        },
-                        bottom = if (kind == RideRailKind.STOP) 5.dp else 6.dp,
-                        end = 6.dp,
-                    ),
+                modifier =
+                    Modifier.width(timeW)
+                        .padding(
+                            top =
+                                when (kind) {
+                                    RideRailKind.LAST -> 6.dp + cueOffset
+                                    RideRailKind.TURN -> 14.dp
+                                    RideRailKind.STOP -> 5.dp
+                                    else -> 6.dp
+                                },
+                            bottom = if (kind == RideRailKind.STOP) 5.dp else 6.dp,
+                            end = 6.dp,
+                        ),
                 content = timeContent,
             )
             // Rail column with optional 24dp floating node (extends 4dp beyond the 16dp rail)
@@ -161,42 +169,53 @@ private fun TlRideRow(
             ) {
                 if (kind == RideRailKind.FIRST && mode != null) {
                     Box(
-                        modifier = Modifier
-                            .padding(top = 4.dp)
-                            .requiredSize(24.dp)
-                            .shadow(2.dp, CircleShape)
-                            .background(NodeWhite, CircleShape)
-                            .border(2.dp, stroke, CircleShape),
+                        modifier =
+                            Modifier.padding(top = 4.dp)
+                                .requiredSize(24.dp)
+                                .shadow(2.dp, CircleShape)
+                                .background(NodeWhite, CircleShape)
+                                .border(2.dp, stroke, CircleShape),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(modeIcon(mode), contentDescription = null, modifier = Modifier.size(15.dp), tint = NodeGlyphDark)
+                        Icon(
+                            modeIcon(mode),
+                            contentDescription = null,
+                            modifier = Modifier.size(15.dp),
+                            tint = NodeGlyphDark,
+                        )
                     }
                 } else if (kind == RideRailKind.TURN) {
                     Box(
-                        modifier = Modifier
-                            .padding(top = 12.dp)
-                            .requiredSize(24.dp)
-                            .shadow(2.dp, CircleShape)
-                            .background(NodeWhite, CircleShape)
-                            .border(3.dp, stroke, CircleShape),
+                        modifier =
+                            Modifier.padding(top = 12.dp)
+                                .requiredSize(24.dp)
+                                .shadow(2.dp, CircleShape)
+                                .background(NodeWhite, CircleShape)
+                                .border(3.dp, stroke, CircleShape),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(KIcons.Stay, contentDescription = null, modifier = Modifier.size(15.dp), tint = NodeGlyphDark)
+                        Icon(
+                            KIcons.Stay,
+                            contentDescription = null,
+                            modifier = Modifier.size(15.dp),
+                            tint = NodeGlyphDark,
+                        )
                     }
                 }
             }
             Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(
-                        start = TIMELINE_NAME_GAP,
-                        top = when (kind) {
-                            RideRailKind.TURN -> 12.dp
-                            RideRailKind.STOP -> 5.dp
-                            else -> 6.dp
-                        },
-                        bottom = if (kind == RideRailKind.STOP) 5.dp else 6.dp,
-                    ),
+                modifier =
+                    Modifier.weight(1f)
+                        .padding(
+                            start = TIMELINE_NAME_GAP,
+                            top =
+                                when (kind) {
+                                    RideRailKind.TURN -> 12.dp
+                                    RideRailKind.STOP -> 5.dp
+                                    else -> 6.dp
+                                },
+                            bottom = if (kind == RideRailKind.STOP) 5.dp else 6.dp,
+                        ),
                 verticalAlignment = Alignment.Top,
                 content = mainContent,
             )
@@ -205,23 +224,20 @@ private fun TlRideRow(
 }
 
 @Composable
-private fun ScheduledTimeColumn(call: StopCall, boarding: Boolean, bold: Boolean, muted: Boolean = false) {
+private fun StopTimeColumn(call: StopCall, boarding: Boolean, bold: Boolean, muted: Boolean = false) {
     val kj = kjColors()
-    val scheduled = when {
-        boarding && call.hasAimedDep() -> call.aimedDep
-        !boarding && call.hasAimedArr() -> call.aimedArr
-        boarding -> call.departure ?: call.arrival
-        else -> call.arrival ?: call.departure
-    }
+    // When it really comes: the delay beside it is in it already
+    val time = if (boarding) call.departure ?: call.arrival else call.arrival ?: call.departure
     val delay = call.delay(boarding)
     val skipped = call.skipped
     Text(
-        text = swissTime(scheduled),
-        color = when {
-            skipped -> kj.ink3
-            muted -> kj.ink2
-            else -> kj.ink
-        },
+        text = swissTime(time),
+        color =
+            when {
+                skipped -> kj.ink3
+                muted -> kj.ink2
+                else -> kj.ink
+            },
         fontSize = if (muted) 14.sp else 17.sp,
         lineHeight = if (muted) 18.sp else 21.sp,
         fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
@@ -240,7 +256,26 @@ private fun ScheduledTimeColumn(call: StopCall, boarding: Boolean, bold: Boolean
 @Composable
 private fun SkippedNotice(part: Part.Ride, call: StopCall) {
     if (!call.skipped) return
-    Notice(if (part.cancelled) tr("Cancelled") else tr("No longer stops at") + " " + call.quay.stationName, severe = true)
+    Notice(
+        if (part.cancelled) tr("Cancelled") else tr("No longer stops at") + " " + call.quay.stationName,
+        severe = true,
+    )
+}
+
+@Composable
+private fun ViaText(text: String) {
+    Text(text, color = kjColors().ink2, fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium)
+}
+
+@Composable
+private fun stayText(via: Stopover): String = if (via.stayS > 0) " · " + phrase("Stay {1}", duration(via.stayS)) else ""
+
+/** Beside the stop to get off at that the trip was asked to go through. */
+@Composable
+private fun ViaNotice(part: Part.Ride) {
+    part.via
+        ?.takeIf { it.passing == null }
+        ?.let { ViaText(tr("Via") + (if (it.name == part.to.quay.stationName) "" else " " + it.name) + stayText(it)) }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -273,7 +308,7 @@ private fun BoardStopRow(
                     maxLines = 1,
                 )
             } else {
-                ScheduledTimeColumn(call, boarding = true, bold = true)
+                StopTimeColumn(call, boarding = true, bold = true)
             }
         },
     ) {
@@ -371,7 +406,7 @@ private fun AlightStopRow(
         kind = RideRailKind.LAST,
         cueOffset = cueHeight,
         click = action,
-        timeContent = { ScheduledTimeColumn(call, boarding = false, bold = true) },
+        timeContent = { StopTimeColumn(call, boarding = false, bold = true) },
     ) {
         if (wrapPlatform) {
             Column(Modifier.fillMaxWidth()) {
@@ -397,6 +432,7 @@ private fun AlightStopRow(
                             textDecoration = nameDecoration,
                         )
                         SkippedNotice(part, call)
+                        ViaNotice(part)
                     }
                     PlatformBadge(
                         call = call,
@@ -425,6 +461,7 @@ private fun AlightStopRow(
                     textDecoration = nameDecoration,
                 )
                 SkippedNotice(part, call)
+                ViaNotice(part)
             }
             if (call.quay.label.isNotBlank()) {
                 PlatformBadge(
@@ -484,7 +521,13 @@ private fun IntermediateStopRow(call: StopCall, stroke: Color, actions: JourneyA
                 maxLines = 1,
             )
         } else if (changed) {
-            PlatformBadge(call, modifier = Modifier.padding(start = 12.dp), long = false, bold = false, fontSize = 13.sp)
+            PlatformBadge(
+                call,
+                modifier = Modifier.padding(start = 12.dp),
+                long = false,
+                bold = false,
+                fontSize = 13.sp,
+            )
         }
     }
 }
@@ -499,17 +542,21 @@ private fun StandCard(leg: RideLeg, legIndex: Int, stepFree: Boolean, actions: J
     val sideText = if (quay.hasSide()) quaySideText(quay.side) else ""
     val sectors = quay.sectors.trim()
     val singleSector = sectors.count { it.isLetterOrDigit() } == 1
-    val sectorText = if (sectors.isNotEmpty()) {
-        tr(if (singleSector) "Sector" else "Sectors") + " " + sectors
-    } else ""
+    val sectorText =
+        if (sectors.isNotEmpty()) {
+            tr(if (singleSector) "Sector" else "Sectors") + " " + sectors
+        } else ""
     val levelText = if (quay.hasLevel() && quay.level != 0f) phrase("Level {1}", formatLevel(quay.level)) else ""
-    val accessTag: Pair<String, KjTagStyle>? = if (stepFree) when (quay.access) {
-        QuayAccess.QUAY_ACCESS_AUTONOMOUS -> tr("Step-free boarding") to KjTagStyle.OK
-        QuayAccess.QUAY_ACCESS_ASSISTED -> tr("Boarding with staff help") to KjTagStyle.WARN
-        QuayAccess.QUAY_ACCESS_ASSISTED_ON_NOTICE -> tr("Boarding help must be booked ahead") to KjTagStyle.WARN
-        QuayAccess.QUAY_ACCESS_NOT_ACCESSIBLE -> tr("Not wheelchair accessible") to KjTagStyle.ALARM
-        else -> null
-    } else null
+    val accessTag: Pair<String, KjTagStyle>? =
+        if (stepFree)
+            when (quay.access) {
+                QuayAccess.QUAY_ACCESS_AUTONOMOUS -> tr("Step-free boarding") to KjTagStyle.OK
+                QuayAccess.QUAY_ACCESS_ASSISTED -> tr("Boarding with staff help") to KjTagStyle.WARN
+                QuayAccess.QUAY_ACCESS_ASSISTED_ON_NOTICE -> tr("Boarding help must be booked ahead") to KjTagStyle.WARN
+                QuayAccess.QUAY_ACCESS_NOT_ACCESSIBLE -> tr("Not wheelchair accessible") to KjTagStyle.ALARM
+                else -> null
+            }
+        else null
     val direction = remember(leg) { leg.boardingDirection() }
     val changed = isPlatformChanged(quay.label, call.plannedLabel)
     val unknownPlat = quay.precision == QuayPrecision.QUAY_PRECISION_STATION && quay.label.isBlank()
@@ -527,10 +574,7 @@ private fun StandCard(leg: RideLeg, legIndex: Int, stepFree: Boolean, actions: J
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 44.dp)
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -583,10 +627,10 @@ private fun StandCard(leg: RideLeg, legIndex: Int, stepFree: Boolean, actions: J
                         if (direction.bearing != null) {
                             val dirDesc = tr("Leaves towards the " + compassName(direction.bearing))
                             Box(
-                                modifier = Modifier
-                                    .size(20.dp)
-                                    .background(kj.ink, CircleShape)
-                                    .clearAndSetSemantics { contentDescription = dirDesc },
+                                modifier =
+                                    Modifier.size(20.dp).background(kj.ink, CircleShape).clearAndSetSemantics {
+                                        contentDescription = dirDesc
+                                    },
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(
@@ -606,25 +650,32 @@ private fun StandCard(leg: RideLeg, legIndex: Int, stepFree: Boolean, actions: J
                     }
                 }
                 if (changed) {
-                    val word = tr(
-                        when (quay.noun) {
-                            QuayNoun.QUAY_NOUN_PIER -> "Pier"
-                            QuayNoun.QUAY_NOUN_EDGE, QuayNoun.QUAY_NOUN_BAY -> "Bay"
-                            else -> "Platform"
-                        },
-                    )
+                    val word =
+                        tr(
+                            when (quay.noun) {
+                                QuayNoun.QUAY_NOUN_PIER -> "Pier"
+                                QuayNoun.QUAY_NOUN_EDGE,
+                                QuayNoun.QUAY_NOUN_BAY -> "Bay"
+                                else -> "Platform"
+                            },
+                        )
                     val warnShape = RoundedCornerShape(8.dp)
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(kj.warnBg, warnShape)
-                            .border(1.dp, kj.warn.copy(alpha = 0.4f), warnShape)
-                            .padding(horizontal = 10.dp, vertical = 6.dp)
-                            .semantics(mergeDescendants = true) {},
+                        modifier =
+                            Modifier.fillMaxWidth()
+                                .background(kj.warnBg, warnShape)
+                                .border(1.dp, kj.warn.copy(alpha = 0.4f), warnShape)
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                                .semantics(mergeDescendants = true) {},
                         verticalAlignment = Alignment.Top,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Icon(KIcons.Alert, contentDescription = null, modifier = Modifier.padding(top = 1.dp).size(16.dp), tint = kj.warn)
+                        Icon(
+                            KIcons.Alert,
+                            contentDescription = null,
+                            modifier = Modifier.padding(top = 1.dp).size(16.dp),
+                            tint = kj.warn,
+                        )
                         Text(
                             text = phrase("Changed today: {1} {2} (was {3})", word, quay.label, call.plannedLabel),
                             color = kj.warn,
@@ -640,7 +691,12 @@ private fun StandCard(leg: RideLeg, legIndex: Int, stepFree: Boolean, actions: J
                         verticalAlignment = Alignment.Top,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Icon(KIcons.Info, contentDescription = null, modifier = Modifier.padding(top = 1.dp).size(16.dp), tint = kj.ink2)
+                        Icon(
+                            KIcons.Info,
+                            contentDescription = null,
+                            modifier = Modifier.padding(top = 1.dp).size(16.dp),
+                            tint = kj.ink2,
+                        )
                         Text(
                             text = tr("Platform or bay unknown. Map pin shows the stop."),
                             color = kj.ink2,
@@ -662,23 +718,25 @@ private fun StandCard(leg: RideLeg, legIndex: Int, stepFree: Boolean, actions: J
 @Composable
 private fun OccupancySummary(value: Occupancy) {
     val kj = kjColors()
-    fun levelInt(level: OccupancyLevel): Int = when (level) {
-        OccupancyLevel.OCCUPANCY_LEVEL_LOW -> 1
-        OccupancyLevel.OCCUPANCY_LEVEL_MEDIUM -> 2
-        OccupancyLevel.OCCUPANCY_LEVEL_HIGH -> 3
-        else -> 0
-    }
+    fun levelInt(level: OccupancyLevel): Int =
+        when (level) {
+            OccupancyLevel.OCCUPANCY_LEVEL_LOW -> 1
+            OccupancyLevel.OCCUPANCY_LEVEL_MEDIUM -> 2
+            OccupancyLevel.OCCUPANCY_LEVEL_HIGH -> 3
+            else -> 0
+        }
     val first = levelInt(value.first)
     val second = levelInt(value.second)
     if (first == 0 && second == 0) return
 
     @Composable
     fun CrowdBars(cls: String, level: Int) {
-        val word = when (level) {
-            1 -> tr("low")
-            2 -> tr("moderate")
-            else -> tr("high")
-        }
+        val word =
+            when (level) {
+                1 -> tr("low")
+                2 -> tr("moderate")
+                else -> tr("high")
+            }
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -691,10 +749,7 @@ private fun OccupancySummary(value: Occupancy) {
                 val heights = listOf(4.dp, 7.dp, 10.dp)
                 for (n in 1..3) {
                     Box(
-                        Modifier
-                            .width(3.dp)
-                            .height(heights[n - 1])
-                            .background(if (n <= level) kj.ink2 else kj.tonal2),
+                        Modifier.width(3.dp).height(heights[n - 1]).background(if (n <= level) kj.ink2 else kj.tonal2),
                     )
                 }
             }
@@ -729,23 +784,28 @@ private fun RideLine(leg: RideLeg, actions: JourneyActions, follow: Boolean) {
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 44.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .then(
-                        if (primaryClick != null) Modifier.clickable(
-                            role = Role.Button,
-                            onClickLabel = tr(if (onTrain != null) "Journey details" else "Follow vehicle"),
-                            onClick = primaryClick,
-                        ) else Modifier
-                    )
-                    .heightIn(min = 44.dp)
-                    .padding(start = 8.dp, end = if (onFollow != null && onTrain != null) 4.dp else 12.dp, top = 6.dp, bottom = 6.dp),
+                modifier =
+                    Modifier.weight(1f)
+                        .then(
+                            if (primaryClick != null)
+                                Modifier.clickable(
+                                    role = Role.Button,
+                                    onClickLabel = tr(if (onTrain != null) "Journey details" else "Follow vehicle"),
+                                    onClick = primaryClick,
+                                )
+                            else Modifier,
+                        )
+                        .heightIn(min = 44.dp)
+                        .padding(
+                            start = 8.dp,
+                            end = if (onFollow != null && onTrain != null) 4.dp else 12.dp,
+                            top = 6.dp,
+                            bottom = 6.dp,
+                        ),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -765,19 +825,19 @@ private fun RideLine(leg: RideLeg, actions: JourneyActions, follow: Boolean) {
             if (onFollow != null && onTrain != null) {
                 val followLabel = tr("Follow vehicle")
                 Box(
-                    modifier = Modifier
-                        .heightIn(min = 44.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable(role = Role.Button, onClick = { onFollow(leg) })
-                        .semantics { contentDescription = followLabel }
-                        .padding(horizontal = 8.dp),
+                    modifier =
+                        Modifier.heightIn(min = 44.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable(role = Role.Button, onClick = { onFollow(leg) })
+                            .semantics { contentDescription = followLabel }
+                            .padding(horizontal = 8.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Box(
-                        modifier = Modifier
-                            .background(kj.tonal, RoundedCornerShape(999.dp))
-                            .border(1.dp, kj.line, RoundedCornerShape(999.dp))
-                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                        modifier =
+                            Modifier.background(kj.tonal, RoundedCornerShape(999.dp))
+                                .border(1.dp, kj.line, RoundedCornerShape(999.dp))
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
@@ -815,14 +875,18 @@ private fun LiveTag(live: Boolean) {
     ) {
         if (live) {
             Box(
-                Modifier
-                    .size(11.dp)
-                    .drawBehind {
-                        drawCircle(kj.ok.copy(alpha = 0.22f), radius = size.minDimension / 2f)
-                        drawCircle(kj.ok, radius = 3.dp.toPx())
-                    },
+                Modifier.size(11.dp).drawBehind {
+                    drawCircle(kj.ok.copy(alpha = 0.22f), radius = size.minDimension / 2f)
+                    drawCircle(kj.ok, radius = 3.dp.toPx())
+                },
             )
-            Text(tr("Live times"), color = kj.ok, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold)
+            Text(
+                tr("Live times"),
+                color = kj.ok,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
         } else {
             Icon(KIcons.Clock, contentDescription = null, modifier = Modifier.size(12.dp), tint = kj.ink2)
             Text(tr("Timetable"), color = kj.ink2, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium)
@@ -832,14 +896,18 @@ private fun LiveTag(live: Boolean) {
 
 internal data class BoardingDirection(val stop: String, val bearing: Float?)
 
-/** A stop beyond the boarding point helps distinguish opposite platforms.
- * If the next call is skipped, its old compass bearing no longer applies. */
+/**
+ * A stop beyond the boarding point helps distinguish opposite platforms. If the next call is skipped, its old compass
+ * bearing no longer applies.
+ */
 internal fun RideLeg.boardingDirection(): BoardingDirection? {
     if (cancelled || from.skipped || onboard) return null
     val skipped = (intermediateList.firstOrNull() ?: to).skipped
-    val name = towards.takeIf { !skipped && it.isNotBlank() }
-        ?: intermediateList.firstOrNull { !it.skipped }?.quay?.stationName
-        ?: to.takeIf { !it.skipped }?.quay?.stationName ?: return null
+    val name =
+        towards.takeIf { !skipped && it.isNotBlank() }
+            ?: intermediateList.firstOrNull { !it.skipped }?.quay?.stationName
+            ?: to.takeIf { !it.skipped }?.quay?.stationName
+            ?: return null
     if (name.isBlank()) return null
     val heading = bearing.takeIf { !skipped && hasBearing() && it.isFinite() }?.let { (it % 360f + 360f) % 360f }
     return BoardingDirection(name, heading)
@@ -849,27 +917,31 @@ private val compass = listOf("north", "north-east", "east", "south-east", "south
 private val compassDe = listOf("Nord", "Nordost", "Ost", "Südost", "Süd", "Südwest", "West", "Nordwest")
 private val compassFr = listOf("nord", "nord-est", "est", "sud-est", "sud", "sud-ouest", "ouest", "nord-ouest")
 private val compassIt = listOf("nord", "nord-est", "est", "sud-est", "sud", "sud-ovest", "ovest", "nord-ovest")
-private val sideTextPattern = Regex(
-    "^(?:on (.+?), )?(north|north-east|east|south-east|south|south-west|west|north-west) side of (.+)$",
-    RegexOption.IGNORE_CASE,
-)
+private val sideTextPattern =
+    Regex(
+        "^(?:on (.+?), )?(north|north-east|east|south-east|south|south-west|west|north-west) side of (.+)$",
+        RegexOption.IGNORE_CASE,
+    )
 
 internal fun compassName(degrees: Float) = compass[(degrees / 45f).roundToInt().mod(8)]
 
-private fun compassIndexOf(c: Compass): Int? = when (c) {
-    Compass.COMPASS_N -> 0
-    Compass.COMPASS_NE -> 1
-    Compass.COMPASS_E -> 2
-    Compass.COMPASS_SE -> 3
-    Compass.COMPASS_S -> 4
-    Compass.COMPASS_SW -> 5
-    Compass.COMPASS_W -> 6
-    Compass.COMPASS_NW -> 7
-    else -> null
-}
+private fun compassIndexOf(c: Compass): Int? =
+    when (c) {
+        Compass.COMPASS_N -> 0
+        Compass.COMPASS_NE -> 1
+        Compass.COMPASS_E -> 2
+        Compass.COMPASS_SE -> 3
+        Compass.COMPASS_S -> 4
+        Compass.COMPASS_SW -> 5
+        Compass.COMPASS_W -> 6
+        Compass.COMPASS_NW -> 7
+        else -> null
+    }
 
-/** Localizes Kante's boarding side phrase (`"north side of Bahnhofplatz"`, `"on Bärenplatz, west side of the road"`)
- *  for Swiss German, French and Italian without changing raw street or place names. */
+/**
+ * Localizes Kante's boarding side phrase (`"north side of Bahnhofplatz"`, `"on Bärenplatz, west side of the road"`) for
+ * Swiss German, French and Italian without changing raw street or place names.
+ */
 internal fun formatQuaySide(
     side: QuaySide,
     language: String,
@@ -877,36 +949,45 @@ internal fun formatQuaySide(
 ): String {
     val raw = side.text.trim()
     val match = raw.takeIf { it.isNotEmpty() }?.let { sideTextPattern.matchEntire(it) }
-    val compassIdx = compassIndexOf(side.side) ?: match?.groupValues?.get(2)?.lowercase()?.let { compass.indexOf(it) }?.takeIf { it >= 0 }
+    val compassIdx =
+        compassIndexOf(side.side)
+            ?: match?.groupValues?.get(2)?.lowercase()?.let { compass.indexOf(it) }?.takeIf { it >= 0 }
     if (compassIdx == null) {
         if (raw.isEmpty()) return ""
         return fallbackTranslate(raw).replaceFirstChar { it.uppercase() }
     }
     val onPlace = match?.groupValues?.get(1)?.isNotBlank() == true
     val rawTarget = match?.groupValues?.get(3)?.trim().orEmpty()
-    val resolvedOf = when (side.of) {
-        SideOf.SIDE_OF_ROAD, SideOf.SIDE_OF_TRAM_TRACK, SideOf.SIDE_OF_RAIL_TRACK -> side.of
-        else -> when (rawTarget.lowercase()) {
-            "the tram tracks" -> SideOf.SIDE_OF_TRAM_TRACK
-            "the tracks" -> SideOf.SIDE_OF_RAIL_TRACK
-            else -> SideOf.SIDE_OF_ROAD
+    val resolvedOf =
+        when (side.of) {
+            SideOf.SIDE_OF_ROAD,
+            SideOf.SIDE_OF_TRAM_TRACK,
+            SideOf.SIDE_OF_RAIL_TRACK -> side.of
+            else ->
+                when (rawTarget.lowercase()) {
+                    "the tram tracks" -> SideOf.SIDE_OF_TRAM_TRACK
+                    "the tracks" -> SideOf.SIDE_OF_RAIL_TRACK
+                    else -> SideOf.SIDE_OF_ROAD
+                }
         }
-    }
-    val isGeneric = rawTarget.lowercase() in setOf("the road", "the tram tracks", "the tracks") ||
-        (side.street.isBlank() && rawTarget.isBlank())
-    val placeOrStreet = when {
-        onPlace -> side.street.ifBlank { match.groupValues[1] }.trim()
-        !isGeneric -> side.street.ifBlank { rawTarget }.trim()
-        else -> ""
-    }
+    val isGeneric =
+        rawTarget.lowercase() in setOf("the road", "the tram tracks", "the tracks") ||
+            (side.street.isBlank() && rawTarget.isBlank())
+    val placeOrStreet =
+        when {
+            onPlace -> side.street.ifBlank { match.groupValues[1] }.trim()
+            !isGeneric -> side.street.ifBlank { rawTarget }.trim()
+            else -> ""
+        }
     val code = language.lowercase().substringBefore('-').substringBefore('_')
     return when (code) {
         "fr" -> {
-            val generic = when (resolvedOf) {
-                SideOf.SIDE_OF_TRAM_TRACK -> "des voies du tram"
-                SideOf.SIDE_OF_RAIL_TRACK -> "des voies"
-                else -> "de la route"
-            }
+            val generic =
+                when (resolvedOf) {
+                    SideOf.SIDE_OF_TRAM_TRACK -> "des voies du tram"
+                    SideOf.SIDE_OF_RAIL_TRACK -> "des voies"
+                    else -> "de la route"
+                }
             when {
                 onPlace && placeOrStreet.isNotBlank() -> "Sur $placeOrStreet, côté ${compassFr[compassIdx]} $generic"
                 placeOrStreet.isNotBlank() -> "Côté ${compassFr[compassIdx]} de $placeOrStreet"
@@ -914,11 +995,12 @@ internal fun formatQuaySide(
             }
         }
         "de" -> {
-            val generic = when (resolvedOf) {
-                SideOf.SIDE_OF_TRAM_TRACK -> "der Tramgleise"
-                SideOf.SIDE_OF_RAIL_TRACK -> "der Gleise"
-                else -> "der Strasse"
-            }
+            val generic =
+                when (resolvedOf) {
+                    SideOf.SIDE_OF_TRAM_TRACK -> "der Tramgleise"
+                    SideOf.SIDE_OF_RAIL_TRACK -> "der Gleise"
+                    else -> "der Strasse"
+                }
             when {
                 onPlace && placeOrStreet.isNotBlank() -> "Auf $placeOrStreet, ${compassDe[compassIdx]}seite $generic"
                 placeOrStreet.isNotBlank() -> "${compassDe[compassIdx]}seite von $placeOrStreet"
@@ -926,11 +1008,12 @@ internal fun formatQuaySide(
             }
         }
         "it" -> {
-            val generic = when (resolvedOf) {
-                SideOf.SIDE_OF_TRAM_TRACK -> "dei binari del tram"
-                SideOf.SIDE_OF_RAIL_TRACK -> "dei binari"
-                else -> "della strada"
-            }
+            val generic =
+                when (resolvedOf) {
+                    SideOf.SIDE_OF_TRAM_TRACK -> "dei binari del tram"
+                    SideOf.SIDE_OF_RAIL_TRACK -> "dei binari"
+                    else -> "della strada"
+                }
             when {
                 onPlace && placeOrStreet.isNotBlank() -> "Su $placeOrStreet, lato ${compassIt[compassIdx]} $generic"
                 placeOrStreet.isNotBlank() -> "Lato ${compassIt[compassIdx]} di $placeOrStreet"
@@ -940,14 +1023,17 @@ internal fun formatQuaySide(
         "en" -> {
             if (raw.isNotEmpty()) raw.replaceFirstChar { it.uppercase() }
             else {
-                val generic = when (resolvedOf) {
-                    SideOf.SIDE_OF_TRAM_TRACK -> "the tram tracks"
-                    SideOf.SIDE_OF_RAIL_TRACK -> "the tracks"
-                    else -> "the road"
-                }
+                val generic =
+                    when (resolvedOf) {
+                        SideOf.SIDE_OF_TRAM_TRACK -> "the tram tracks"
+                        SideOf.SIDE_OF_RAIL_TRACK -> "the tracks"
+                        else -> "the road"
+                    }
                 when {
-                    onPlace && placeOrStreet.isNotBlank() -> "On $placeOrStreet, ${compass[compassIdx]} side of $generic"
-                    placeOrStreet.isNotBlank() -> "${compass[compassIdx].replaceFirstChar { it.uppercase() }} side of $placeOrStreet"
+                    onPlace && placeOrStreet.isNotBlank() ->
+                        "On $placeOrStreet, ${compass[compassIdx]} side of $generic"
+                    placeOrStreet.isNotBlank() ->
+                        "${compass[compassIdx].replaceFirstChar { it.uppercase() }} side of $placeOrStreet"
                     else -> "${compass[compassIdx].replaceFirstChar { it.uppercase() }} side of $generic"
                 }
             }
@@ -965,13 +1051,27 @@ internal fun quaySideText(side: QuaySide): String {
 private fun RideLeg.changesLineFrom(previous: RideLeg) =
     lineLabel(line) != lineLabel(previous.line) || headsign != previous.headsign
 
-/** A vehicle can continue under another name. Give each line its own
- * expandable stops without adding a transfer or duplicating the join. */
+/**
+ * A vehicle can continue under another name. Give each line its own expandable stops without adding a transfer or
+ * duplicating the join.
+ */
 internal fun Part.Ride.sections(): List<Part.Ride> = buildList {
     var start = 0
     for (n in 1..legs.size) {
         if (n == legs.size || legs[n].changesLineFrom(legs[n - 1])) {
-            add(Part.Ride(index + start, legs.subList(start, n)))
+            val section = Part.Ride(index + start, legs.subList(start, n))
+            add(
+                section.copy(
+                    via =
+                        via?.takeIf { v ->
+                            if (v.passing == null) n == legs.size
+                            else
+                                (section.intermediate() + section.to).any {
+                                    it.quay.stationId == v.passing.quay.stationId
+                                }
+                        },
+                ),
+            )
             start = n
         }
     }
@@ -1000,6 +1100,7 @@ internal fun RideBlock(
                 actions = actions,
                 stepFree = stepFree,
                 follow = i == 0 && !part.cancelled,
+                split = part.split?.takeIf { !part.cancelled && !part.from.skipped && !part.to.skipped },
                 showAlternatives = part.legs.size == 1,
                 fromLadder = i == 0 && beforeLadder != null,
                 beforeLadder = if (i == 0) beforeLadder else null,
@@ -1023,6 +1124,7 @@ private fun RideSection(
     actions: JourneyActions,
     stepFree: Boolean,
     follow: Boolean,
+    split: TrainSplit?,
     showAlternatives: Boolean,
     fromLadder: Boolean,
     beforeLadder: List<ChangeStop>?,
@@ -1034,40 +1136,43 @@ private fun RideSection(
     val legs = part.legs
     val rawStops = remember(part) { part.intermediate() }
     // Exclude stops already rendered by an adjacent transfer ladder (mirrors ownStops() in leeway.ts).
-    val stops = remember(rawStops, beforeLadder, afterLadder) {
-        val minSeq = beforeLadder?.lastOrNull()?.board?.seq?.takeIf { it > 0 }
-        val maxSeq = afterLadder?.firstOrNull()?.alight?.seq?.takeIf { it > 0 }
-        rawStops.filter { stop ->
-            val seq = stop.seq
-            if (seq <= 0) true
-            else (minSeq == null || seq > minSeq) && (maxSeq == null || seq < maxSeq)
+    val stops =
+        remember(rawStops, beforeLadder, afterLadder) {
+            val minSeq = beforeLadder?.lastOrNull()?.board?.seq?.takeIf { it > 0 }
+            val maxSeq = afterLadder?.firstOrNull()?.alight?.seq?.takeIf { it > 0 }
+            rawStops.filter { stop ->
+                val seq = stop.seq
+                if (seq <= 0) true else (minSeq == null || seq > minSeq) && (maxSeq == null || seq < maxSeq)
+            }
         }
-    }
     val paint = lineColors(part.first.line, part.first.headsign).stroke(kj.dark)
     val live = part.from.delay(true) != null || part.to.delay(false) != null
     val onboard = part.first.onboard
-    val start = previous?.arrival ?: beforeLadder?.lastOrNull()?.board?.departure ?: part.from.departure
+    val start = beforeLadder?.lastOrNull()?.board?.departure ?: part.from.departure ?: previous?.arrival
     val end = afterLadder?.firstOrNull()?.alight?.arrival ?: part.to.arrival
+    // (from one time to the other as they stand there)
     val length = if (start != null && end != null) duration(maxOf(0, end - start)) else ""
     val stopCount = stops.size + if (beforeLadder == null && afterLadder == null) 1 else 0
-    val stopLabel = if (stops.isEmpty()) {
-        if (stopCount > 0) phrase("Non-stop · {1}", length) else length
-    } else {
-        val seconds = if (start != null && end != null) maxOf(0, end - start) else 0
-        val mins = (seconds / 60.0).roundToInt()
-        val unit = if (stopCount == 1) "stop" else "stops"
-        when {
-            mins in 1..59 -> phrase("{1} $unit · {2} min", stopCount, mins)
-            mins >= 60 && mins % 60 == 0 -> phrase("{1} $unit · {2} h", stopCount, mins / 60)
-            mins >= 60 -> phrase(
-                "{1} $unit · {2} h {3} min",
-                stopCount,
-                mins / 60,
-                (mins % 60).toString().padStart(2, '0'),
-            )
-            else -> "$stopCount " + tr(unit) + " · " + length
+    val stopLabel =
+        if (stops.isEmpty()) {
+            if (stopCount > 0) phrase("Non-stop · {1}", length) else length
+        } else {
+            val seconds = if (start != null && end != null) maxOf(0, end - start) else 0
+            val mins = (seconds / 60.0).roundToInt()
+            val unit = if (stopCount == 1) "stop" else "stops"
+            when {
+                mins in 1..59 -> phrase("{1} $unit · {2} min", stopCount, mins)
+                mins >= 60 && mins % 60 == 0 -> phrase("{1} $unit · {2} h", stopCount, mins / 60)
+                mins >= 60 ->
+                    phrase(
+                        "{1} $unit · {2} h {3} min",
+                        stopCount,
+                        mins / 60,
+                        (mins % 60).toString().padStart(2, '0'),
+                    )
+                else -> "$stopCount " + tr(unit) + " · " + length
+            }
         }
-    }
 
     if (previous == null) {
         if (!fromLadder) BoardStopRow(part, paint, actions, onboard)
@@ -1079,7 +1184,7 @@ private fun RideSection(
             previousStroke = previousPaint ?: paint,
             kind = RideRailKind.TURN,
             click = open?.let { { it(part.from.quay) } },
-            timeContent = { ScheduledTimeColumn(previous, boarding = false, bold = true) },
+            timeContent = { StopTimeColumn(previous, boarding = false, bold = true) },
         ) {
             Column(Modifier.weight(1f)) {
                 Text(
@@ -1092,7 +1197,7 @@ private fun RideSection(
                 val name = part.from.quay.stationName
                 if (!part.from.skipped && name.isNotBlank()) {
                     val atLine = buildAnnotatedString {
-                        append(tr("at"))
+                        append(tr(if (split?.next === part.first) "Train splits at" else "at"))
                         append(' ')
                         withStyle(SpanStyle(color = kj.ink, fontWeight = FontWeight.SemiBold)) {
                             append(name)
@@ -1122,6 +1227,24 @@ private fun RideSection(
                 BoardingStrip(part, actions)
             }
             RideLine(part.first, actions, follow = follow)
+            if (previous == null && split != null) {
+                Notice(
+                    phrase(
+                        if (onboard) "Stay in the section for {1}. Train splits at {2}."
+                        else "Board the section for {1}. Train splits at {2}.",
+                        split.destination,
+                        split.at,
+                    ),
+                )
+            }
+            // (where one gets off there, the stop itself says it, unless a ladder is drawn in its place)
+            part.via?.let { via ->
+                if (via.passing != null)
+                    ViaText(
+                        tr("Via") + " " + via.name + " · " + swissTime(via.passing.arrival ?: via.passing.departure),
+                    )
+                else if (afterLadder != null) ViaText(tr("Via") + " " + via.name + stayText(via))
+            }
             if (part.from.hasOccupancy() && !strip) {
                 OccupancySummary(part.from.occupancy)
             }
@@ -1141,11 +1264,17 @@ private fun RideSection(
                 }
             }
             when (part.first.bikes) {
-                Bikes.BIKES_RESERVATION -> Text(tr("Bike reservation required"), color = kj.ink2, fontSize = 14.sp, lineHeight = 18.sp)
+                Bikes.BIKES_RESERVATION ->
+                    Text(tr("Bike reservation required"), color = kj.ink2, fontSize = 14.sp, lineHeight = 18.sp)
                 Bikes.BIKES_NONE -> Text(tr("No bikes"), color = kj.ink2, fontSize = 14.sp, lineHeight = 18.sp)
                 else -> Unit
             }
-            if (stepFree && previous == null && !onboard && part.first.from.quay.access == QuayAccess.QUAY_ACCESS_UNSPECIFIED) {
+            if (
+                stepFree &&
+                    previous == null &&
+                    !onboard &&
+                    part.first.from.quay.access == QuayAccess.QUAY_ACCESS_UNSPECIFIED
+            ) {
                 Text(
                     text = tr("Step-free boarding and paths can’t be guaranteed. Check with the operator."),
                     color = kj.ink2,
@@ -1163,7 +1292,12 @@ private fun RideSection(
                     itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (stops.isNotEmpty()) {
-                        Disclosure(expanded, { expanded = !expanded }, Modifier.padding(end = 8.dp), iconTint = kj.ink) {
+                        Disclosure(
+                            expanded,
+                            { expanded = !expanded },
+                            Modifier.padding(end = 8.dp),
+                            iconTint = kj.ink,
+                        ) {
                             Text(
                                 text = stopLabel,
                                 color = kj.ink,

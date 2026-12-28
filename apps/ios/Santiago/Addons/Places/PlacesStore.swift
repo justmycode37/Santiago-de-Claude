@@ -71,11 +71,16 @@ final class PlacesStore {
         viewTask?.cancel()
         let groups = Set(MapGroup.placeGroups.filter { !hidden.contains($0.rawValue) })
         guard enabled, let region, !groups.isEmpty,
-              zoom >= PlaceLayout.minZoom else {
+              zoom >= PlaceLayout.minZoom
+        else {
             if !shown.isEmpty { shown = [] }
             return
         }
-        let view = GeoBox(center: region.center, latitudeDelta: region.span.latitudeDelta, longitudeDelta: region.span.longitudeDelta)
+        let view = GeoBox(
+            center: region.center,
+            latitudeDelta: region.span.latitudeDelta,
+            longitudeDelta: region.span.longitudeDelta
+        )
         let around = GeoBox(center: region.center, latitudeDelta: region.span.latitudeDelta,
                             longitudeDelta: region.span.longitudeDelta, margin: 0.25)
         viewTask = Task { [weak self] in
@@ -205,7 +210,8 @@ final class PlacesStore {
         request.cachePolicy = .reloadRevalidatingCacheData
         request.timeoutInterval = 20
         if let (data, response) = try? await URLSession.shared.data(for: request, upTo: maxBytes),
-           (response as? HTTPURLResponse)?.statusCode == 200, let index = try? PlaceParsing.index(data) {
+           (response as? HTTPURLResponse)?.statusCode == 200, let index = try? PlaceParsing.index(data)
+        {
             try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             try? data.write(to: saved, options: .atomic)
             removeOtherBuilds(keeping: index.version, in: directory)
@@ -216,17 +222,27 @@ final class PlacesStore {
     }
 
     @concurrent
-    static func fetchTile(_ key: String, index: PlaceIndex, base: URL, directory: URL) async -> ([MapPlace]?, TileOutcome) {
+    static func fetchTile(_ key: String, index: PlaceIndex, base: URL,
+                          directory: URL) async -> ([MapPlace]?, TileOutcome)
+    {
         guard PlaceParsing.isFileName(key), PlaceParsing.isFileName(index.version) else { return (nil, .failed) }
-        let folder = directory.appendingPathComponent(index.version, isDirectory: true), name = PlaceParsing.fileName(tile: key)
+        let folder = directory.appendingPathComponent(index.version, isDirectory: true),
+            name = PlaceParsing.fileName(tile: key)
         let file = folder.appendingPathComponent(name)
-        if let data = try? Data(contentsOf: file), let places = try? PlaceParsing.places(tile: key, data: data, index: index) {
+        if let data = try? Data(contentsOf: file), let places = try? PlaceParsing.places(
+            tile: key,
+            data: data,
+            index: index
+        ) {
             return (places, .loaded)
         }
         var request = URLRequest(url: base.appendingPathComponent(name))
         request.timeoutInterval = 30
         request.cachePolicy = .reloadRevalidatingCacheData // (a tile keeps its name from build to build)
-        guard let (data, response) = try? await URLSession.shared.data(for: request, upTo: maxBytes) else { return (nil, .failed) }
+        guard let (data, response) = try? await URLSession.shared.data(for: request, upTo: maxBytes) else { return (
+            nil,
+            .failed
+        ) }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         if status == 404 { return (nil, .updated) }
         guard status == 200 else { return (nil, .failed) }
@@ -239,7 +255,8 @@ final class PlacesStore {
     /// A new build of the data makes the old tiles useless.
     nonisolated private static func removeOtherBuilds(keeping version: String, in directory: URL) {
         let fm = FileManager.default
-        guard let items = try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.isDirectoryKey]) else { return }
+        guard let items = try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.isDirectoryKey])
+        else { return }
         for url in items where url.lastPathComponent != version && url.lastPathComponent != "index.json" {
             try? fm.removeItem(at: url)
         }

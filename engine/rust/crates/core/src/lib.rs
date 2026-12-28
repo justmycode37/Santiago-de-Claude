@@ -17,7 +17,10 @@ pub use dsu::Dsu;
 pub use geo::{BBox, LatLon, LocalFrame};
 pub use ground::Ground;
 pub use hours::{parse_closing_condition, parse_opening_hours, Hours, WalkTime};
-pub use live::{DelayBounds, DelayIndex, DerivedSlot, ExtraCall, ExtraTrip, LiveView, TripLive, NO_LIVE, OBSERVED_ARR, OBSERVED_DEP, SOURCE_GTFS_RT, SOURCE_SIRI_ET};
+pub use live::{
+    DelayBounds, DelayIndex, DerivedSlot, ExtraCall, ExtraTrip, LiveView, TripLive, NO_LIVE, OBSERVED_ARR,
+    OBSERVED_DEP, SOURCE_GTFS_RT, SOURCE_SIRI_ET,
+};
 pub use slope::*;
 pub use timetable::*;
 pub use walk::*;

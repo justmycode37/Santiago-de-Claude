@@ -5,7 +5,9 @@ final class OneByOne {
     private var running: [String: (id: Int, task: Task<Void, Never>)] = [:]
     private var count = 0
 
-    func isRunning(_ name: String) -> Bool { running[name] != nil }
+    func isRunning(_ name: String) -> Bool {
+        running[name] != nil
+    }
 
     /// Runs `work`; while one of this name is under way it is left out or, with `isLater`, takes its place: the traveller's last word counts.
     func run(_ name: String, isLater: Bool = false, _ work: @escaping () async -> Void) {
@@ -19,7 +21,9 @@ final class OneByOne {
         })
     }
 
-    func cancel(_ name: String) { running.removeValue(forKey: name)?.task.cancel() }
+    func cancel(_ name: String) {
+        running.removeValue(forKey: name)?.task.cancel()
+    }
     func cancelAll() {
         for t in running.values { t.task.cancel() }
         running = [:]

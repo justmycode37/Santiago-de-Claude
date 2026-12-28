@@ -6,6 +6,7 @@
 
 A square is 120 to 400 MB, all of them some 270 GB, which nothing keeps: each is read as it comes and only the ropes' surroundings stay (some 100 MB).
 It takes a few minutes in eight parts on machines with a good line and hours on one without; what is in the folder already is not read again."""
+
 import argparse, importlib.util, json, os, pathlib, re, sys, tempfile, time, urllib.request
 from concurrent.futures import ProcessPoolExecutor
 import numpy as np
@@ -33,23 +34,37 @@ def lowest(points, usual):
     out = []
     for i in range(len(p) - 1):
         long = s[i + 1] - s[i]
-        if long < 0.1: continue
+        if long < 0.1:
+            continue
         d = (p[i + 1] - p[i]) / long
         q = np.arange(0, long, CELL / 2)
         t = q / long
-        z = p[i, 2] + d[2] * q - 1.5 * usual * 4 * t * (1 - t) * long ** 2 / 8 - 6
+        z = p[i, 2] + d[2] * q - 1.5 * usual * 4 * t * (1 - t) * long**2 / 8 - 6
         x, y = p[i, 0] + d[0] * q, p[i, 1] + d[1] * q
-        out.append(np.column_stack([(x[:, None] - d[1] * side).ravel(), (y[:, None] + d[0] * side).ravel(), np.repeat(z, len(side))]))
+        out.append(
+            np.column_stack(
+                [(x[:, None] - d[1] * side).ravel(), (y[:, None] + d[0] * side).ravel(), np.repeat(z, len(side))]
+            )
+        )
     g = np.arange(-ROUND, ROUND + 0.1, CELL / 2)
     gx, gy = (v[np.hypot(*np.meshgrid(g, g)) <= ROUND] for v in np.meshgrid(g, g))
-    for x, y, _, land in p: out.append(np.column_stack([x + gx, y + gy, np.full(len(gx), land + 1.5)]))
+    for x, y, _, land in p:
+        out.append(np.column_stack([x + gx, y + gy, np.full(len(gx), land + 1.5)]))
     return np.concatenate(out)
 
 
 def masks(drags):
     """Of each square kilometre with ropes in it that carry people, or with drag lifts OpenStreetMap does not have: the height from which on a point is kept, for each cell."""
     mk = maker()
-    ropes = mk.doubtful(src.surveyed(), src.mapped()[0]) if drags else [r for r in src.surveyed() if mk.OF_TLM.get(r["kind"], 9) <= mk.CHAIR and not r["closed"] and len(r["points"]) > 1]
+    ropes = (
+        mk.doubtful(src.surveyed(), src.mapped()[0])
+        if drags
+        else [
+            r
+            for r in src.surveyed()
+            if mk.OF_TLM.get(r["kind"], 9) <= mk.CHAIR and not r["closed"] and len(r["points"]) > 1
+        ]
+    )
     lines = [(r["points"], mk.USUAL[mk.OF_TLM[r["kind"]]][4]) for r in ropes]
     # (what the survey does not have: all that is higher than a chair over the land)
     for f in mk.match(ropes, src.federal(), []) if not drags else ():
@@ -71,46 +86,73 @@ def newest(tile):
     """The newest scan of a square: its year and its address."""
     e, n = tile
     lon, lat = degrees([e * 1000 + 400, e * 1000 + 600], [n * 1000 + 400, n * 1000 + 600])
-    d = json.loads(src._get(f"https://data.geo.admin.ch/api/stac/v0.9/collections/ch.swisstopo.swisssurface3d/items?bbox={lon[0]:.6f},{lat[0]:.6f},{lon[1]:.6f},{lat[1]:.6f}&limit=100", timeout=60))
-    found = [(int(m[1]), a["href"]) for i in d["features"] if (m := re.search(rf"_(\d{{4}})_{e}-{n}$", i["id"])) for a in i["assets"].values() if re.search(r"\.(las\.zip|laz)$", a["href"])]
+    d = json.loads(
+        src._get(
+            f"https://data.geo.admin.ch/api/stac/v0.9/collections/ch.swisstopo.swisssurface3d/items?bbox={lon[0]:.6f},{lat[0]:.6f},{lon[1]:.6f},{lat[1]:.6f}&limit=100",
+            timeout=60,
+        )
+    )
+    found = [
+        (int(m[1]), a["href"])
+        for i in d["features"]
+        if (m := re.search(rf"_(\d{{4}})_{e}-{n}$", i["id"]))
+        for a in i["assets"].values()
+        if re.search(r"\.(las\.zip|laz)$", a["href"])
+    ]
     return max(found, default=None)
 
 
 def chunks(url):
     if url.endswith(".zip"):
         import fetch
+
         yield from fetch.las_stream(url)
         return
     import laspy
+
     with tempfile.NamedTemporaryFile(suffix=".laz") as f:
         with urllib.request.urlopen(urllib.request.Request(url, headers=src.AGENT), timeout=120) as r:
-            while d := r.read(1 << 22): f.write(d)
+            while d := r.read(1 << 22):
+                f.write(d)
         f.flush()
         with laspy.open(f.name) as r:
-            for p in r.chunk_iterator(2_000_000): yield np.asarray(p.x), np.asarray(p.y), np.asarray(p.z), np.asarray(p.classification)
+            for p in r.chunk_iterator(2_000_000):
+                yield np.asarray(p.x), np.asarray(p.y), np.asarray(p.z), np.asarray(p.classification)
 
 
 def crop(job):
     tile, mask, out = job
     f = out / f"{tile[0]}-{tile[1]}.npz"
-    if f.exists(): return f"{f.stem}: there"
+    if f.exists():
+        return f"{f.stem}: there"
     began, n = time.time(), int(1000 / CELL)
     for again in (3, 2, 1, 0):
         try:
             found, kept, all_ = newest(tile), [], 0
             # (nothing is kept of a square without a scan: it may only not have been told of this time)
-            if not found: return f"{f.stem}: no scan"
+            if not found:
+                return f"{f.stem}: no scan"
             for x, y, z, c in chunks(found[1]):
                 all_ += len(x)
                 i, j = ((v / CELL).astype(np.int64) - k * n for v, k in ((x, tile[0]), (y, tile[1])))
                 ok = np.flatnonzero((i >= 0) & (i < n) & (j >= 0) & (j < n))
                 ok = ok[z[ok] > mask[j[ok] * n + i[ok]]]
                 ok = ok[~np.isin(c[ok], (2, 3, 9))]  # (land, plants, water)
-                if len(ok): kept.append(np.column_stack([np.rint(np.column_stack([x[ok], y[ok], z[ok]]) * 100).astype(np.int32), c[ok].astype(np.int32)]))
-            if not all_: raise OSError("a scan without a point")
+                if len(ok):
+                    kept.append(
+                        np.column_stack(
+                            [
+                                np.rint(np.column_stack([x[ok], y[ok], z[ok]]) * 100).astype(np.int32),
+                                c[ok].astype(np.int32),
+                            ]
+                        )
+                    )
+            if not all_:
+                raise OSError("a scan without a point")
             break
         except Exception as e:
-            if not again: return f"{f.stem}: FAILED {e!r}"
+            if not again:
+                return f"{f.stem}: FAILED {e!r}"
             time.sleep(5)
     a = np.concatenate(kept) if kept else np.zeros((0, 4), np.int32)
     half = f.with_suffix(f".{os.getpid()}.npz")
@@ -130,7 +172,11 @@ def main():
     a.out = a.out or (DRAGS if a.drags else FOLDER)
     a.out.mkdir(parents=True, exist_ok=True)
     all_ = masks(a.drags)
-    mine = [t for t in sorted(all_)][k - 1::of] if not a.only else [t for t in all_ if f"{t[0]}-{t[1]}" in a.only.split(",")]
+    mine = (
+        [t for t in sorted(all_)][k - 1 :: of]
+        if not a.only
+        else [t for t in all_ if f"{t[0]}-{t[1]}" in a.only.split(",")]
+    )
     print(f"{len(mine)} of {len(all_)} squares", flush=True)
     failed = 0
     with ProcessPoolExecutor(os.cpu_count() if of > 1 else 2) as pool:
@@ -140,4 +186,5 @@ def main():
     sys.exit(failed > 0)
 
 
-if __name__ == "__main__": main()
+if __name__ == "__main__":
+    main()

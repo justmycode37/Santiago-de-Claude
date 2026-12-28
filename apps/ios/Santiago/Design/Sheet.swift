@@ -7,7 +7,11 @@ extension PresentationDetent {
     /// Under way: what to do now (so high) with the buttons under it.
     /// - Parameter screen: how high it is, where half of it has to stay a height of its own over this one
     static func now(_ content: CGFloat, below screen: CGFloat? = nil) -> CGFloat {
-        min(nowMost, max(216, (content / 12).rounded(.up) * 12 + nowFoot), screen.map { $0 * halfShare - 44 } ?? .infinity)
+        min(
+            nowMost,
+            max(216, (content / 12).rounded(.up) * 12 + nowFoot),
+            screen.map { $0 * halfShare - 44 } ?? .infinity
+        )
     }
     /// As high as that gets, and what of it the buttons and the edges take.
     static let nowMost: CGFloat = 360, nowFoot: CGFloat = 100
@@ -26,7 +30,13 @@ extension PresentationDetent {
     }
     /// Where the sheet rests for one of the three heights the rest of the app knows. Without a half of its own that is the lowest under
     /// way, where the map matters more, else the top one.
-    static func resting(at detent: PresentationDetent, lowest: PresentationDetent, top: PresentationDetent, hasHalf: Bool, isFollowing: Bool) -> PresentationDetent {
+    static func resting(
+        at detent: PresentationDetent,
+        lowest: PresentationDetent,
+        top: PresentationDetent,
+        hasHalf: Bool,
+        isFollowing: Bool
+    ) -> PresentationDetent {
         switch detent {
         case .large: top
         case .peek: lowest
@@ -63,14 +73,18 @@ struct SheetHeading<Trailing: View>: View {
 }
 
 extension SheetHeading where Trailing == EmptyView {
-    init(_ title: LocalizedStringKey) { self.init(title) { EmptyView() } }
+    init(_ title: LocalizedStringKey) {
+        self.init(title) { EmptyView() }
+    }
 }
 
 extension View {
     /// Puts the head of a card with none of the system's bars over what scrolls. In the sheet over the map it stands at the sheet's own upper
     /// edge and not on the safe area: there is nothing up there to keep clear of, and SwiftUI can leave the head on one from when the sheet
     /// was still on its way up, with an empty strip over the title.
-    func cardHead(@ViewBuilder _ head: () -> some View) -> some View { modifier(CardHead(head: head())) }
+    func cardHead(@ViewBuilder _ head: () -> some View) -> some View {
+        modifier(CardHead(head: head()))
+    }
 }
 
 extension View {
@@ -79,7 +93,9 @@ extension View {
     /// - Parameters:
     ///   - head: whether it has one (`cardHead`)
     ///   - foot: nor behind the bar at the foot, where a button floats in it without a ground of its own
-    func cardEdges(head: Bool = true, foot: Bool = false) -> some View { modifier(CardEdges(hasHead: head, foot: foot)) }
+    func cardEdges(head: Bool = true, foot: Bool = false) -> some View {
+        modifier(CardEdges(hasHead: head, foot: foot))
+    }
 }
 
 /// (on what scrolls alone, not on the bars: glass has nothing to show in a mask)
@@ -93,7 +109,8 @@ private struct CardEdges: ViewModifier {
             let head = hasHead && page == .map
             Color.black
                 .overlay(alignment: .top) { fade(from: .bottom, to: .top).offset(y: -Self.fade).opacity(head ? 1 : 0) }
-                .overlay(alignment: .bottom) { fade(from: .top, to: .bottom).offset(y: Self.fade).opacity(foot ? 1 : 0) }
+                .overlay(alignment: .bottom) { fade(from: .top, to: .bottom).offset(y: Self.fade).opacity(foot ? 1 : 0)
+                }
                 .background { Color.black.ignoresSafeArea(edges: .horizontal) }
                 .background { if !head { Color.black.ignoresSafeArea(edges: .top) } }
                 .background { if !foot { Color.black.ignoresSafeArea(edges: .bottom) } }
@@ -112,7 +129,10 @@ private struct CardHead<Head: View>: ViewModifier {
     @Environment(\.page) private var page
 
     func body(content: Content) -> some View {
-        content.safeAreaBar(edge: .top, spacing: 0) { head }.ignoresSafeArea(.container, edges: page == .map ? .top : [])
+        content.safeAreaBar(edge: .top, spacing: 0) { head }.ignoresSafeArea(
+            .container,
+            edges: page == .map ? .top : []
+        )
     }
 }
 
@@ -124,7 +144,12 @@ struct SheetHeader<Actions: View>: View {
     var onClose: (() -> Void)?
     @ViewBuilder var actions: () -> Actions
 
-    init(_ title: Text, subtitle: Text? = nil, onClose: (() -> Void)? = nil, @ViewBuilder actions: @escaping () -> Actions) {
+    init(
+        _ title: Text,
+        subtitle: Text? = nil,
+        onClose: (() -> Void)? = nil,
+        @ViewBuilder actions: @escaping () -> Actions
+    ) {
         self.title = title
         self.subtitle = subtitle
         self.onClose = onClose
@@ -135,7 +160,10 @@ struct SheetHeader<Actions: View>: View {
         HStack(alignment: .top, spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
                 title.font(.title2.bold()).wholeText().accessibilityAddTraits(.isHeader)
-                if let subtitle { subtitle.font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+                if let subtitle { subtitle.font(.subheadline).foregroundStyle(.secondary).fixedSize(
+                    horizontal: false,
+                    vertical: true
+                ) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.top, 4)
@@ -199,7 +227,9 @@ struct SheetNote<Action: View>: View {
     let symbol: String
     @ViewBuilder var action: () -> Action
 
-    init(_ title: LocalizedStringKey, detail: Text? = nil, symbol: String, @ViewBuilder action: @escaping () -> Action) {
+    init(_ title: LocalizedStringKey, detail: Text? = nil, symbol: String,
+         @ViewBuilder action: @escaping () -> Action)
+    {
         self.init(Text(title), detail: detail, symbol: symbol, action: action)
     }
     /// A text that is in the traveller's language already: shown as it is ("50 %", "*" and "_" in it say nothing).
@@ -215,7 +245,11 @@ struct SheetNote<Action: View>: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            Image(systemName: symbol).font(.system(size: 34)).foregroundStyle(.secondary).accessibilityHidden(true).padding(.bottom, 2)
+            Image(systemName: symbol).font(.system(size: 34)).foregroundStyle(.secondary).accessibilityHidden(true)
+                .padding(
+                    .bottom,
+                    2
+                )
             title.font(.headline)
             if let detail { detail.font(.subheadline).foregroundStyle(.secondary) }
             action().padding(.top, 6)
@@ -228,6 +262,18 @@ struct SheetNote<Action: View>: View {
 }
 
 extension SheetNote where Action == EmptyView {
-    init(_ title: LocalizedStringKey, detail: Text? = nil, symbol: String) { self.init(title, detail: detail, symbol: symbol) { EmptyView() } }
-    init(verbatim title: String, detail: Text? = nil, symbol: String) { self.init(verbatim: title, detail: detail, symbol: symbol) { EmptyView() } }
+    init(_ title: LocalizedStringKey, detail: Text? = nil, symbol: String) {
+        self.init(
+            title,
+            detail: detail,
+            symbol: symbol
+        ) { EmptyView() }
+    }
+    init(verbatim title: String, detail: Text? = nil, symbol: String) {
+        self.init(
+            verbatim: title,
+            detail: detail,
+            symbol: symbol
+        ) { EmptyView() }
+    }
 }

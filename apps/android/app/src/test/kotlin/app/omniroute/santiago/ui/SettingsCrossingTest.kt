@@ -43,8 +43,7 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class SettingsCrossingTest {
-    @get:Rule
-    val ui = createEmptyComposeRule()
+    @get:Rule val ui = createEmptyComposeRule()
 
     private lateinit var host: ActivityController<ComponentActivity>
     private lateinit var model: Planner
@@ -98,22 +97,30 @@ class SettingsCrossingTest {
 
     private fun plates() = ui.onAllNodesWithTag(SEARCH_SHELL_TAG, useUnmergedTree = true)
 
-    private fun pageLeft(): Float? = ui.onAllNodesWithTag(SETTINGS_PEEK_TAG, useUnmergedTree = true)
-        .fetchSemanticsNodes().singleOrNull()?.positionInRoot?.x
+    private fun pageLeft(): Float? =
+        ui.onAllNodesWithTag(SETTINGS_PEEK_TAG, useUnmergedTree = true)
+            .fetchSemanticsNodes()
+            .singleOrNull()
+            ?.positionInRoot
+            ?.x
 
     /** Follows the page for a while and returns how often it was seen part of the way in. */
-    private fun followPage(check: () -> Unit): Int = (0 until 30).count {
-        frame()
-        val left = pageLeft()
-        (left != null && left in 2f..410f).also { if (it) check() }
-    }
+    private fun followPage(check: () -> Unit): Int =
+        (0 until 30).count {
+            frame()
+            val left = pageLeft()
+            (left != null && left in 2f..410f).also { if (it) check() }
+        }
 
     @Test
     fun plannerStaysUnderSettingsUntilItIsCoveredAndIsThereForTheWholeWayBack() {
         mount()
         plates().assertCountEquals(1)
         val settings = ui.onNodeWithContentDescription("Settings").fetchSemanticsNode().boundsInRoot.center
-        ui.onRoot().performTouchInput { down(settings); up() }
+        ui.onRoot().performTouchInput {
+            down(settings)
+            up()
+        }
         val opening = followPage {
             assertEquals(Panel.Settings, model.panel)
             plates().assertCountEquals(1)

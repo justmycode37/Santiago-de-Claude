@@ -22,6 +22,9 @@ import kante.v1.Mode
 import kante.v1.Vehicle
 import kante.v1.Walk
 import kante.v1.WalkPoint
+import kotlin.coroutines.CoroutineContext
+import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -41,9 +44,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import kotlin.coroutines.CoroutineContext
-import kotlin.math.cos
-import kotlin.math.roundToInt
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], manifest = Config.NONE)
@@ -75,30 +75,28 @@ class MapPerformancePassTest {
     private var nowMs = 10_000L
     private var engineNowS = 100.0
 
-    private val tram9Line: Line = Line.newBuilder()
-        .setMode(Mode.MODE_TRAM)
-        .setCategory("T")
-        .setName("9")
-        .setOperator("BERNMOBIL")
-        .build()
+    private val tram9Line: Line =
+        Line.newBuilder().setMode(Mode.MODE_TRAM).setCategory("T").setName("9").setOperator("BERNMOBIL").build()
 
-    @Before fun setUp() {
+    @Before
+    fun setUp() {
         VehicleGlyphCache.configure(lowMemory = false)
         VehicleGlyphCache.trim()
         FollowMarkerSprites.trim()
     }
 
-    @After fun tearDown() {
+    @After
+    fun tearDown() {
         scope.cancel()
     }
 
-    private fun atMetres(eastM: Double, northM: Double): Coord =
-        coord(originLat + northM / ky, originLon + eastM / kx)
+    private fun atMetres(eastM: Double, northM: Double): Coord = coord(originLat + northM / ky, originLon + eastM / kx)
 
-    private fun bbox(delta: Double): BBox = BBox.newBuilder()
-        .setSouthWest(coord(originLat - delta, originLon - delta))
-        .setNorthEast(coord(originLat + delta, originLon + delta))
-        .build()
+    private fun bbox(delta: Double): BBox =
+        BBox.newBuilder()
+            .setSouthWest(coord(originLat - delta, originLon - delta))
+            .setNorthEast(coord(originLat + delta, originLon + delta))
+            .build()
 
     private fun encodeHopPath(vararg points: Coord): String {
         val sb = StringBuilder()
@@ -128,16 +126,17 @@ class MapPerformancePassTest {
         eastM: Double,
         northM: Double,
         headsign: String = "Wabern",
-    ): Vehicle = Vehicle.newBuilder()
-        .setTripId(id)
-        .setServiceDate("2026-12-17")
-        .setLine(tram9Line)
-        .setHeadsign(headsign)
-        .setPoint(atMetres(eastM, northM))
-        .setHeading(90f)
-        .setLive(LiveState.LIVE_STATE_OBSERVED)
-        .setLiveInfo(LiveInfo.newBuilder().setState(LiveState.LIVE_STATE_OBSERVED))
-        .build()
+    ): Vehicle =
+        Vehicle.newBuilder()
+            .setTripId(id)
+            .setServiceDate("2026-12-17")
+            .setLine(tram9Line)
+            .setHeadsign(headsign)
+            .setPoint(atMetres(eastM, northM))
+            .setHeading(90f)
+            .setLive(LiveState.LIVE_STATE_OBSERVED)
+            .setLiveInfo(LiveInfo.newBuilder().setState(LiveState.LIVE_STATE_OBSERVED))
+            .build()
 
     private fun planarProjector(
         pxPerMetre: Float,
@@ -156,13 +155,12 @@ class MapPerformancePassTest {
 
     private fun walkJourney(): Journey {
         val origin = coord(originLat, originLon)
-        val walk = Walk.newBuilder()
-            .setFrom(WalkPoint.newBuilder().setName("Bern").setPos(origin))
-            .setTo(WalkPoint.newBuilder().setName("Bern").setPos(atMetres(100.0, 0.0)))
-            .build()
-        return Journey.newBuilder()
-            .addLegs(Leg.newBuilder().setWalk(walk))
-            .build()
+        val walk =
+            Walk.newBuilder()
+                .setFrom(WalkPoint.newBuilder().setName("Bern").setPos(origin))
+                .setTo(WalkPoint.newBuilder().setName("Bern").setPos(atMetres(100.0, 0.0)))
+                .build()
+        return Journey.newBuilder().addLegs(Leg.newBuilder().setWalk(walk)).build()
     }
 
     private fun frameFor(
@@ -179,61 +177,63 @@ class MapPerformancePassTest {
         bottomInset: Dp = 0.dp,
         covered: Boolean = false,
         onVehicle: (Vehicle) -> Unit = {},
-    ): MapFrame = MapFrame(
-        covered = covered,
-        dark = dark,
-        satellite = satellite,
-        origin = null,
-        destination = null,
-        route = RouteInput(null, null, dark, null, SignText()),
-        userLocation = userLocation,
-        heading = heading,
-        vehicles = vehicles,
-        places = emptyList(),
-        selectedPlace = null,
-        platform = null,
-        camera = camera,
-        topInset = topInset,
-        bottomInset = bottomInset,
-        trails = emptyList(),
-        vehicleTime = vehicleTime,
-        rotateGestures = true,
-        buildings = false,
-        hiking = false,
-        stations3d = false,
-        relief = false,
-        accuracy = accuracy,
-        error = "",
-        onTap = {},
-        onPlace = {},
-        onVehicle = onVehicle,
-        onViewport = { _, _ -> },
-        onGesture = {},
-        onFailure = {},
-        onLongPress = {},
-        onMapReady = {},
-        onCameraChanged = { _, _, _, _ -> },
-        onPlatform = { _, _ -> },
-        onPinMove = null,
-        onStationCredits = {},
-        explorer = null,
-        overlay = null,
-        follow = follow,
-    )
+    ): MapFrame =
+        MapFrame(
+            covered = covered,
+            dark = dark,
+            satellite = satellite,
+            origin = null,
+            destination = null,
+            route = RouteInput(null, null, dark, null, SignText()),
+            userLocation = userLocation,
+            heading = heading,
+            vehicles = vehicles,
+            places = emptyList(),
+            selectedPlace = null,
+            platform = null,
+            camera = camera,
+            topInset = topInset,
+            bottomInset = bottomInset,
+            trails = emptyList(),
+            vehicleTime = vehicleTime,
+            rotateGestures = true,
+            buildings = false,
+            hiking = false,
+            stations3d = false,
+            relief = false,
+            accuracy = accuracy,
+            error = "",
+            onTap = {},
+            onPlace = {},
+            onVehicle = onVehicle,
+            onViewport = { _, _ -> },
+            onGesture = {},
+            onFailure = {},
+            onLongPress = {},
+            onMapReady = {},
+            onCameraChanged = { _, _, _, _ -> },
+            onPlatform = { _, _ -> },
+            onPinMove = null,
+            onStationCredits = {},
+            explorer = null,
+            overlay = null,
+            follow = follow,
+        )
 
     private fun createMarkers(): MapMarkers =
         MapMarkers(
-            context = context,
-            scope = scope,
-            allowMeshes = false,
-            work = workQueue,
-            clockMs = { nowMs },
-            engineClockS = { engineNowS },
-            platforms = { null },
-        ).apply {
-            layout(0, 0, 640, 640)
-            running = true
-        }
+                context = context,
+                scope = scope,
+                allowMeshes = false,
+                work = workQueue,
+                clockMs = { nowMs },
+                engineClockS = { engineNowS },
+                platforms = { null },
+            )
+            .apply {
+                layout(0, 0, 640, 640)
+                running = true
+            }
 
     private fun drainAll() {
         while (workQueue.tasks.isNotEmpty()) {
@@ -242,7 +242,8 @@ class MapPerformancePassTest {
         }
     }
 
-    @Test fun visibleBoundsCacheReusesStationaryBoxAndInvalidatesOnMoveResizeInsetsBearingTilt() {
+    @Test
+    fun visibleBoundsCacheReusesStationaryBoxAndInvalidatesOnMoveResizeInsetsBearingTilt() {
         val view = createMarkers()
         val box1 = bbox(0.01)
         val box2 = bbox(0.02)
@@ -279,34 +280,112 @@ class MapPerformancePassTest {
         assertEquals(5, view.visibleBoundsComputesForTest)
         assertSame(
             box1,
-            view.resolveVisibleBoundsForTest(originLat, originLon, 16.0, 35.0, 45.0, doubleArrayOf(0.0, 120.0, 0.0, 240.0)) { box2 },
+            view.resolveVisibleBoundsForTest(
+                originLat,
+                originLon,
+                16.0,
+                35.0,
+                45.0,
+                doubleArrayOf(0.0, 120.0, 0.0, 240.0),
+            ) {
+                box2
+            },
         )
         assertEquals(5, view.visibleBoundsComputesForTest)
         assertSame(
             box2,
-            view.resolveVisibleBoundsForTest(originLat, originLon, 16.0, 35.0, 45.0, doubleArrayOf(0.0, 120.0, 0.0, 320.0)) { box2 },
+            view.resolveVisibleBoundsForTest(
+                originLat,
+                originLon,
+                16.0,
+                35.0,
+                45.0,
+                doubleArrayOf(0.0, 120.0, 0.0, 320.0),
+            ) {
+                box2
+            },
         )
         assertEquals(6, view.visibleBoundsComputesForTest)
 
         // Zoom and target move invalidate.
-        assertSame(box1, view.resolveVisibleBoundsForTest(originLat, originLon, 16.5, 35.0, 45.0, doubleArrayOf(0.0, 120.0, 0.0, 320.0)) { box1 })
+        assertSame(
+            box1,
+            view.resolveVisibleBoundsForTest(
+                originLat,
+                originLon,
+                16.5,
+                35.0,
+                45.0,
+                doubleArrayOf(0.0, 120.0, 0.0, 320.0),
+            ) {
+                box1
+            },
+        )
         assertEquals(7, view.visibleBoundsComputesForTest)
-        assertSame(box2, view.resolveVisibleBoundsForTest(originLat + 0.001, originLon, 16.5, 35.0, 45.0, doubleArrayOf(0.0, 120.0, 0.0, 320.0)) { box2 })
+        assertSame(
+            box2,
+            view.resolveVisibleBoundsForTest(
+                originLat + 0.001,
+                originLon,
+                16.5,
+                35.0,
+                45.0,
+                doubleArrayOf(0.0, 120.0, 0.0, 320.0),
+            ) {
+                box2
+            },
+        )
         assertEquals(8, view.visibleBoundsComputesForTest)
 
         // View resize invalidates via onSizeChanged.
         view.layout(0, 0, 800, 640)
         assertFalse(view.hasCachedVisibleBoundsForTest)
-        assertSame(box1, view.resolveVisibleBoundsForTest(originLat + 0.001, originLon, 16.5, 35.0, 45.0, doubleArrayOf(0.0, 120.0, 0.0, 320.0)) { box1 })
+        assertSame(
+            box1,
+            view.resolveVisibleBoundsForTest(
+                originLat + 0.001,
+                originLon,
+                16.5,
+                35.0,
+                45.0,
+                doubleArrayOf(0.0, 120.0, 0.0, 320.0),
+            ) {
+                box1
+            },
+        )
         assertEquals(9, view.visibleBoundsComputesForTest)
 
         // Compose topInset / bottomInset changes invalidate cached bounds.
         view.bind(frameFor(topInset = 0.dp, bottomInset = 0.dp))
-        assertSame(box1, view.resolveVisibleBoundsForTest(originLat + 0.001, originLon, 16.5, 35.0, 45.0, doubleArrayOf(0.0, 120.0, 0.0, 320.0)) { box1 })
+        assertSame(
+            box1,
+            view.resolveVisibleBoundsForTest(
+                originLat + 0.001,
+                originLon,
+                16.5,
+                35.0,
+                45.0,
+                doubleArrayOf(0.0, 120.0, 0.0, 320.0),
+            ) {
+                box1
+            },
+        )
         assertEquals(9, view.visibleBoundsComputesForTest)
         view.bind(frameFor(topInset = 120.dp, bottomInset = 0.dp))
         assertFalse(view.hasCachedVisibleBoundsForTest)
-        assertSame(box2, view.resolveVisibleBoundsForTest(originLat + 0.001, originLon, 16.5, 35.0, 45.0, doubleArrayOf(0.0, 120.0, 0.0, 320.0)) { box2 })
+        assertSame(
+            box2,
+            view.resolveVisibleBoundsForTest(
+                originLat + 0.001,
+                originLon,
+                16.5,
+                35.0,
+                45.0,
+                doubleArrayOf(0.0, 120.0, 0.0, 320.0),
+            ) {
+                box2
+            },
+        )
         assertEquals(10, view.visibleBoundsComputesForTest)
         view.bind(frameFor(topInset = 120.dp, bottomInset = 96.dp))
         assertFalse(view.hasCachedVisibleBoundsForTest)
@@ -332,7 +411,8 @@ class MapPerformancePassTest {
         assertFalse(raw.hasCached)
     }
 
-    @Test fun headingAndUserLocationOnlyUpdatesSkipFullFleetStepAndPreserveSelection() {
+    @Test
+    fun headingAndUserLocationOnlyUpdatesSkipFullFleetStepAndPreserveSelection() {
         val view = createMarkers()
         val tram = pointVehicle("tram-9", eastM = 0.0, northM = 0.0)
         val fleetList = listOf(tram)
@@ -434,24 +514,26 @@ class MapPerformancePassTest {
         view.release()
     }
 
-    @Test fun movingVehicleAdvancesOnScheduleUnderFollowAnimationWithoutStalePosition() {
+    @Test
+    fun movingVehicleAdvancesOnScheduleUnderFollowAnimationWithoutStalePosition() {
         val view = createMarkers()
         val pxPerM = 2f
         val start = atMetres(-200.0, 0.0)
         val end = atMetres(200.0, 0.0)
-        val moving = Vehicle.newBuilder()
-            .setTripId("moving-tram")
-            .setServiceDate("2026-12-17")
-            .setLine(tram9Line)
-            .setFrom(start)
-            .setTo(end)
-            .setDep(0)
-            .setArr(100)
-            .setNextSeq(2)
-            .setFrac(0.20f)
-            .setWay(HopWay.newBuilder().setPath(encodeHopPath(start, end)).build())
-            .setLive(LiveState.LIVE_STATE_OBSERVED)
-            .build()
+        val moving =
+            Vehicle.newBuilder()
+                .setTripId("moving-tram")
+                .setServiceDate("2026-12-17")
+                .setLine(tram9Line)
+                .setFrom(start)
+                .setTo(end)
+                .setDep(0)
+                .setArr(100)
+                .setNextSeq(2)
+                .setFrac(0.20f)
+                .setWay(HopWay.newBuilder().setPath(encodeHopPath(start, end)).build())
+                .setLive(LiveState.LIVE_STATE_OBSERVED)
+                .build()
         val vehicles = listOf(moving)
         val userPos = coord(originLat, originLon)
         var tappedId: String? = null
@@ -470,10 +552,14 @@ class MapPerformancePassTest {
             ),
         )
         drainAll()
-        val firstDelay = view.stepFleetForTest(
-            originLat, originLon, zoom = 16.2, pxPerMetre = pxPerM,
-            projectBulk = planarProjector(pxPerM),
-        )
+        val firstDelay =
+            view.stepFleetForTest(
+                originLat,
+                originLon,
+                zoom = 16.2,
+                pxPerMetre = pxPerM,
+                projectBulk = planarProjector(pxPerM),
+            )
         assertEquals(188L, firstDelay)
         val initialBadgeX = view.currentVehicleScene.badgeF[0]
         val vehSteps0 = view.vehicleStepsForTest
@@ -481,14 +567,15 @@ class MapPerformancePassTest {
         // Enter Follow with GPS and trigger smooth heading interpolation (33 ms cadence).
         nowMs = 10_010L
         engineNowS = 20.01
-        val follow = FollowState(
-            journey = walkJourney(),
-            legIndex = 0,
-            position = userPos,
-            bearing = 0f,
-            gps = true,
-            accuracyM = 10f,
-        )
+        val follow =
+            FollowState(
+                journey = walkJourney(),
+                legIndex = 0,
+                position = userPos,
+                bearing = 0f,
+                gps = true,
+                accuracyM = 10f,
+            )
         view.bind(
             frameFor(
                 vehicles = vehicles,
@@ -512,7 +599,11 @@ class MapPerformancePassTest {
             nowMs = tickAt
             engineNowS = 20.0 + (tickAt - 10_000L) / 1000.0
             assertTrue(view.stepTickForTest() > 0L)
-            assertEquals("follow tick before vehicle deadline must not re-step fleet", vehSteps0, view.vehicleStepsForTest)
+            assertEquals(
+                "follow tick before vehicle deadline must not re-step fleet",
+                vehSteps0,
+                view.vehicleStepsForTest,
+            )
         }
         assertEquals(followStepsBefore + 4, view.followStepsForTest)
 
@@ -530,8 +621,15 @@ class MapPerformancePassTest {
             view.stepTickForTest()
             if (step == 2) settledFollowSteps = view.followStepsForTest
         }
-        assertEquals("settled follow layer must stop stepping during vehicle ticks", settledFollowSteps, view.followStepsForTest)
-        assertTrue("vehicle must advance east without stale position", view.currentVehicleScene.badgeF[0] > initialBadgeX + 5f)
+        assertEquals(
+            "settled follow layer must stop stepping during vehicle ticks",
+            settledFollowSteps,
+            view.followStepsForTest,
+        )
+        assertTrue(
+            "vehicle must advance east without stale position",
+            view.currentVehicleScene.badgeF[0] > initialBadgeX + 5f,
+        )
 
         // Selection hits the tram at its advanced position (~-109.65 m east).
         tappedId = null
@@ -540,21 +638,33 @@ class MapPerformancePassTest {
         view.release()
     }
 
-    @Test fun vehiclesBehindAFullHeightSheetStepSlowlyAndCatchUpWhenItIsPulledDown() {
+    @Test
+    fun vehiclesBehindAFullHeightSheetStepSlowlyAndCatchUpWhenItIsPulledDown() {
         val view = createMarkers()
         val start = atMetres(-200.0, 0.0)
         val end = atMetres(200.0, 0.0)
-        val vehicles = listOf(
-            Vehicle.newBuilder().setTripId("moving-tram").setServiceDate("2026-12-17").setLine(tram9Line)
-                .setFrom(start).setTo(end).setDep(0).setArr(100).setNextSeq(2).setFrac(0.20f)
-                .setWay(HopWay.newBuilder().setPath(encodeHopPath(start, end)).build())
-                .setLive(LiveState.LIVE_STATE_OBSERVED).build(),
-        )
+        val vehicles =
+            listOf(
+                Vehicle.newBuilder()
+                    .setTripId("moving-tram")
+                    .setServiceDate("2026-12-17")
+                    .setLine(tram9Line)
+                    .setFrom(start)
+                    .setTo(end)
+                    .setDep(0)
+                    .setArr(100)
+                    .setNextSeq(2)
+                    .setFrac(0.20f)
+                    .setWay(HopWay.newBuilder().setPath(encodeHopPath(start, end)).build())
+                    .setLive(LiveState.LIVE_STATE_OBSERVED)
+                    .build(),
+            )
         engineNowS = 20.0
         view.viewportCenterOverride = originLat to originLon
         view.bind(frameFor(vehicles, vehicleTime = 20))
         drainAll()
-        fun step() = view.stepFleetForTest(originLat, originLon, zoom = 16.2, pxPerMetre = 2f, projectBulk = planarProjector(2f))
+        fun step() =
+            view.stepFleetForTest(originLat, originLon, zoom = 16.2, pxPerMetre = 2f, projectBulk = planarProjector(2f))
         assertEquals(188L, step())
 
         // Half the map is free: nothing changes. Only a strip at the top is: the vehicles keep up twice a second.
@@ -575,21 +685,33 @@ class MapPerformancePassTest {
         view.release()
     }
 
-    @Test fun vehiclesBehindAnOpaquePageStandStillAndCatchUpWhenItMoves() {
+    @Test
+    fun vehiclesBehindAnOpaquePageStandStillAndCatchUpWhenItMoves() {
         val view = createMarkers()
         val start = atMetres(-200.0, 0.0)
         val end = atMetres(200.0, 0.0)
-        val vehicles = listOf(
-            Vehicle.newBuilder().setTripId("moving-tram").setServiceDate("2026-12-17").setLine(tram9Line)
-                .setFrom(start).setTo(end).setDep(0).setArr(100).setNextSeq(2).setFrac(0.20f)
-                .setWay(HopWay.newBuilder().setPath(encodeHopPath(start, end)).build())
-                .setLive(LiveState.LIVE_STATE_OBSERVED).build(),
-        )
+        val vehicles =
+            listOf(
+                Vehicle.newBuilder()
+                    .setTripId("moving-tram")
+                    .setServiceDate("2026-12-17")
+                    .setLine(tram9Line)
+                    .setFrom(start)
+                    .setTo(end)
+                    .setDep(0)
+                    .setArr(100)
+                    .setNextSeq(2)
+                    .setFrac(0.20f)
+                    .setWay(HopWay.newBuilder().setPath(encodeHopPath(start, end)).build())
+                    .setLive(LiveState.LIVE_STATE_OBSERVED)
+                    .build(),
+            )
         engineNowS = 20.0
         view.viewportCenterOverride = originLat to originLon
         view.bind(frameFor(vehicles, vehicleTime = 20))
         drainAll()
-        fun step() = view.stepFleetForTest(originLat, originLon, zoom = 16.2, pxPerMetre = 2f, projectBulk = planarProjector(2f))
+        fun step() =
+            view.stepFleetForTest(originLat, originLon, zoom = 16.2, pxPerMetre = 2f, projectBulk = planarProjector(2f))
         assertEquals(188L, step())
 
         // Settings covers the map: no step is due however long it stays, and no timer runs for one.
@@ -608,16 +730,27 @@ class MapPerformancePassTest {
         view.release()
     }
 
-    @Test fun themeOrDarkSwitchWhileCoveredSkipsMainThreadStepAndCatchesUpWhenUncovered() {
+    @Test
+    fun themeOrDarkSwitchWhileCoveredSkipsMainThreadStepAndCatchesUpWhenUncovered() {
         val view = createMarkers()
         val start = atMetres(-200.0, 0.0)
         val end = atMetres(200.0, 0.0)
-        val vehicles = listOf(
-            Vehicle.newBuilder().setTripId("moving-tram").setServiceDate("2026-12-17").setLine(tram9Line)
-                .setFrom(start).setTo(end).setDep(0).setArr(100).setNextSeq(2).setFrac(0.20f)
-                .setWay(HopWay.newBuilder().setPath(encodeHopPath(start, end)).build())
-                .setLive(LiveState.LIVE_STATE_OBSERVED).build(),
-        )
+        val vehicles =
+            listOf(
+                Vehicle.newBuilder()
+                    .setTripId("moving-tram")
+                    .setServiceDate("2026-12-17")
+                    .setLine(tram9Line)
+                    .setFrom(start)
+                    .setTo(end)
+                    .setDep(0)
+                    .setArr(100)
+                    .setNextSeq(2)
+                    .setFrac(0.20f)
+                    .setWay(HopWay.newBuilder().setPath(encodeHopPath(start, end)).build())
+                    .setLive(LiveState.LIVE_STATE_OBSERVED)
+                    .build(),
+            )
         engineNowS = 20.0
         view.viewportCenterOverride = originLat to originLon
         view.bind(frameFor(vehicles, vehicleTime = 20, dark = false))
@@ -646,21 +779,37 @@ class MapPerformancePassTest {
         view.release()
     }
 
-    @Test fun batterySaverLetsVehiclesMoveTenTimesASecondAtMost() {
+    @Test
+    fun batterySaverLetsVehiclesMoveTenTimesASecondAtMost() {
         fun firstDelay(): Long {
             val view = createMarkers()
             val start = atMetres(-200.0, 0.0)
             val end = atMetres(200.0, 0.0)
             engineNowS = 20.0
             view.viewportCenterOverride = originLat to originLon
-            view.bind(frameFor(listOf(
-                Vehicle.newBuilder().setTripId("moving-tram").setServiceDate("2026-12-17").setLine(tram9Line)
-                    .setFrom(start).setTo(end).setDep(0).setArr(100).setNextSeq(2).setFrac(0.20f)
-                    .setWay(HopWay.newBuilder().setPath(encodeHopPath(start, end)).build())
-                    .setLive(LiveState.LIVE_STATE_OBSERVED).build(),
-            ), vehicleTime = 20))
+            view.bind(
+                frameFor(
+                    listOf(
+                        Vehicle.newBuilder()
+                            .setTripId("moving-tram")
+                            .setServiceDate("2026-12-17")
+                            .setLine(tram9Line)
+                            .setFrom(start)
+                            .setTo(end)
+                            .setDep(0)
+                            .setArr(100)
+                            .setNextSeq(2)
+                            .setFrac(0.20f)
+                            .setWay(HopWay.newBuilder().setPath(encodeHopPath(start, end)).build())
+                            .setLive(LiveState.LIVE_STATE_OBSERVED)
+                            .build(),
+                    ),
+                    vehicleTime = 20,
+                ),
+            )
             drainAll()
-            return view.stepFleetForTest(originLat, originLon, zoom = 16.2, pxPerMetre = 8f, projectBulk = planarProjector(8f))
+            return view
+                .stepFleetForTest(originLat, originLon, zoom = 16.2, pxPerMetre = 8f, projectBulk = planarProjector(8f))
                 .also { view.release() }
         }
         assertEquals(47L, firstDelay())
@@ -673,7 +822,8 @@ class MapPerformancePassTest {
         }
     }
 
-    @Test fun compassOnlyFollowUpdatesPreserveGlidingGpsPositionWithoutResteppingFleet() {
+    @Test
+    fun compassOnlyFollowUpdatesPreserveGlidingGpsPositionWithoutResteppingFleet() {
         val view = createMarkers()
         val tram = pointVehicle("tram-9", eastM = 0.0, northM = 0.0)
         val fleetList = listOf(tram)
@@ -690,14 +840,15 @@ class MapPerformancePassTest {
                 userLocation = startPos,
                 heading = 0f,
                 accuracy = 10f,
-                follow = FollowState(
-                    journey = walkJourney(),
-                    legIndex = 0,
-                    position = startPos,
-                    bearing = 0f,
-                    gps = true,
-                    accuracyM = 10f,
-                ),
+                follow =
+                    FollowState(
+                        journey = walkJourney(),
+                        legIndex = 0,
+                        position = startPos,
+                        bearing = 0f,
+                        gps = true,
+                        accuracyM = 10f,
+                    ),
             ),
         )
         drainAll()
@@ -713,14 +864,15 @@ class MapPerformancePassTest {
                 userLocation = targetPos,
                 heading = 0f,
                 accuracy = 10f,
-                follow = FollowState(
-                    journey = walkJourney(),
-                    legIndex = 0,
-                    position = targetPos,
-                    bearing = 0f,
-                    gps = true,
-                    accuracyM = 10f,
-                ),
+                follow =
+                    FollowState(
+                        journey = walkJourney(),
+                        legIndex = 0,
+                        position = targetPos,
+                        bearing = 0f,
+                        gps = true,
+                        accuracyM = 10f,
+                    ),
             ),
         )
         assertEquals(vehStepsBefore, view.vehicleStepsForTest)
@@ -730,13 +882,19 @@ class MapPerformancePassTest {
         view.updateHeading(90f)
         val midScene = view.currentFollowScene
         val midLon = midScene.longitude(midScene.gpsX.toDouble())
-        assertTrue("GPS dot must remain on glide between start and target", midLon > startPos.lon && midLon < targetPos.lon)
+        assertTrue(
+            "GPS dot must remain on glide between start and target",
+            midLon > startPos.lon && midLon < targetPos.lon,
+        )
         assertEquals(vehStepsBefore, view.vehicleStepsForTest)
 
         // Settle both glide and heading smoothly; follow ticks must stop once settled.
         nowMs = 10_800L
         val settledDelay = view.stepTickForTest()
-        assertTrue("settled follow must stop requesting 33ms ticks (got $settledDelay)", settledDelay < 0L || settledDelay > MIN_VEHICLE_STEP_MS)
+        assertTrue(
+            "settled follow must stop requesting 33ms ticks (got $settledDelay)",
+            settledDelay < 0L || settledDelay > MIN_VEHICLE_STEP_MS,
+        )
         val settledFollowSteps = view.followStepsForTest
         val endScene = view.currentFollowScene
         assertEquals(targetPos.lat, endScene.latitude(endScene.gpsY.toDouble()), 1e-5)
@@ -749,15 +907,21 @@ class MapPerformancePassTest {
         view.release()
     }
 
-    @Test fun prewarmWarmsSelectedAndNearestHeadsignsBoundedRespectsNightMapAndZoomGate() {
+    @Test
+    fun prewarmWarmsSelectedAndNearestHeadsignsBoundedRespectsNightMapAndZoomGate() {
         val density = 2f
-        val motions = (0 until 39).map { i ->
-            VehicleMotion(pointVehicle("v-$i", eastM = i * 5.0, northM = 0.0, headsign = "Station $i"), engineTime = 100)
-        } + VehicleMotion(
-            pointVehicle("sel", eastM = 500.0, northM = 0.0, headsign = "Selected Terminus"),
-            engineTime = 100,
-            selected = true,
-        )
+        val motions =
+            (0 until 39).map { i ->
+                VehicleMotion(
+                    pointVehicle("v-$i", eastM = i * 5.0, northM = 0.0, headsign = "Station $i"),
+                    engineTime = 100,
+                )
+            } +
+                VehicleMotion(
+                    pointVehicle("sel", eastM = 500.0, northM = 0.0, headsign = "Selected Terminus"),
+                    engineTime = 100,
+                    selected = true,
+                )
         val drawing = VehicleDrawing(motions, received = 1_000L)
 
         // Dark mode over aerial imagery: badges use dark=true, headsigns use nightMap=false.
@@ -770,14 +934,21 @@ class MapPerformancePassTest {
         )
         assertNotNull(VehicleGlyphCache.peekHeadsign(VehicleHeadsignKey("→ Selected Terminus", dark = false), density))
         assertNull(VehicleGlyphCache.peekHeadsign(VehicleHeadsignKey("→ Selected Terminus", dark = true), density))
-        val warmedRegular = (0 until 39).count { i ->
-            VehicleGlyphCache.peekHeadsign(VehicleHeadsignKey("→ Station $i", dark = false), density) != null
-        }
+        val warmedRegular =
+            (0 until 39).count { i ->
+                VehicleGlyphCache.peekHeadsign(VehicleHeadsignKey("→ Station $i", dark = false), density) != null
+            }
         assertTrue("nearest station headsigns should warm within cap (got $warmedRegular)", warmedRegular in 8..11)
 
         // Cooperative cancellation stops prewarm before creating new sprites.
         VehicleGlyphCache.trim()
-        drawing.prewarm(density = density, dark = true, nightMap = true, includeHeadsigns = true, shouldContinue = { false })
+        drawing.prewarm(
+            density = density,
+            dark = true,
+            nightMap = true,
+            includeHeadsigns = true,
+            shouldContinue = { false },
+        )
         assertNull(VehicleGlyphCache.peekHeadsign(VehicleHeadsignKey("→ Selected Terminus", dark = true), density))
 
         // Low-memory cache caps headsign warmup by byte budget as well as count.
@@ -794,15 +965,39 @@ class MapPerformancePassTest {
         val view = createMarkers()
         val hbTram = pointVehicle("hb-tram", eastM = 0.0, northM = 0.0, headsign = "Zürich HB")
 
-        view.bind(frameFor(vehicles = listOf(hbTram), vehicleTime = 100, dark = true, satellite = false, camera = MapCamera(1L, zoom = 13.0)))
+        view.bind(
+            frameFor(
+                vehicles = listOf(hbTram),
+                vehicleTime = 100,
+                dark = true,
+                satellite = false,
+                camera = MapCamera(1L, zoom = 13.0),
+            ),
+        )
         drainAll()
         assertNull(VehicleGlyphCache.peekHeadsign(VehicleHeadsignKey("→ Zürich HB", dark = true), dp))
 
-        view.bind(frameFor(vehicles = listOf(hbTram), vehicleTime = 101, dark = true, satellite = false, camera = MapCamera(2L, zoom = 16.5)))
+        view.bind(
+            frameFor(
+                vehicles = listOf(hbTram),
+                vehicleTime = 101,
+                dark = true,
+                satellite = false,
+                camera = MapCamera(2L, zoom = 16.5),
+            ),
+        )
         drainAll()
         assertNotNull(VehicleGlyphCache.peekHeadsign(VehicleHeadsignKey("→ Zürich HB", dark = true), dp))
 
-        view.bind(frameFor(vehicles = listOf(hbTram), vehicleTime = 102, dark = true, satellite = true, camera = MapCamera(3L, zoom = 16.5)))
+        view.bind(
+            frameFor(
+                vehicles = listOf(hbTram),
+                vehicleTime = 102,
+                dark = true,
+                satellite = true,
+                camera = MapCamera(3L, zoom = 16.5),
+            ),
+        )
         drainAll()
         assertNotNull(VehicleGlyphCache.peekHeadsign(VehicleHeadsignKey("→ Zürich HB", dark = false), dp))
         view.release()

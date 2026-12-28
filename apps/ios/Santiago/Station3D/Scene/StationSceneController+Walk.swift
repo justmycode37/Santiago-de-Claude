@@ -6,7 +6,9 @@ extension StationSceneController {
     private static let chase: Float = 80, chasePitch: Float = 56 * .pi / 180, mostPitch: Float = 20 * .pi / 180
 
     var isPlaying: Bool { playing || stepper != nil }
-    private func clamped(_ i: Int) -> Int { min((route?.steps.count ?? 1) - 1, max(0, i)) }
+    private func clamped(_ i: Int) -> Int {
+        min((route?.steps.count ?? 1) - 1, max(0, i))
+    }
 
     // MARK: - Asked for by the traveller
 
@@ -45,8 +47,20 @@ extension StationSceneController {
     }
     var spot: Spot {
         let r = route.flatMap { $0.same ? nil : $0 }, m = playing ? along : nil
-        return Spot(step: step, mode: mode, at: r.flatMap { r in step.flatMap { m.map(r.point) ?? (r.steps.indices.contains($0) ? r.points[r.steps[$0].from] : nil) } }, along: m,
-                    atEnd: step != nil && step == r.map { $0.steps.count - 1 }, playing: isPlaying, following: following, moved: moved, camera: camera)
+        return Spot(
+            step: step,
+            mode: mode,
+            at: r
+                .flatMap { r in
+                    step.flatMap { m.map(r.point) ?? (r.steps.indices.contains($0) ? r.points[r.steps[$0].from] : nil) }
+                },
+            along: m,
+            atEnd: step != nil && step == r.map { $0.steps.count - 1 },
+            playing: isPlaying,
+            following: following,
+            moved: moved,
+            camera: camera
+        )
     }
 
     /// A build is in its place: goes to what was asked for, else on from where the traveller was.
@@ -87,18 +101,25 @@ extension StationSceneController {
     private func stay(_ was: Spot, newWay: Bool) {
         guard let r = route, !r.same else { return whole() }
         if case .floor(let id) = was.mode, !firstPerson { return show(floor: id) }
-        var to = (step: was.step, along: was.along, piece: was.along.map { m in r.dists.lastIndex { $0 <= m } ?? 0 } ?? 0)
+        var to = (
+            step: was.step,
+            along: was.along,
+            piece: was.along.map { m in r.dists.lastIndex { $0 <= m } ?? 0 } ?? 0
+        )
         if newWay {
             to = (nil, nil, 0)
             if let at = was.at {
                 var best = Double.infinity
                 for k in r.points.indices.dropLast() {
                     let a = r.points[k], b = r.points[k + 1], t = Plane.along(at.xy, a.xy, b.xy)
-                    let d = Plane.length(a.xy + (b.xy - a.xy) * t, at.xy) + 30 * abs(a.level + (b.level - a.level) * t - at.level)
+                    let d = Plane
+                        .length(a.xy + (b.xy - a.xy) * t, at.xy) + 30 *
+                        abs(a.level + (b.level - a.level) * t - at.level)
                     // (where two pieces meet it is the later one: a step starts there)
                     if d <= best + 1e-6 { best = d; to = (nil, r.dists[k] + (r.dists[k + 1] - r.dists[k]) * t, k) }
                 }
-                to.step = was.atEnd ? r.steps.count - 1 : r.steps.firstIndex { $0.from <= to.piece && to.piece < $0.to } ?? 0
+                to.step = was.atEnd ? r.steps.count - 1 : r.steps
+                    .firstIndex { $0.from <= to.piece && to.piece < $0.to } ?? 0
             }
         }
         makePlay()
@@ -111,16 +132,27 @@ extension StationSceneController {
         }
     }
 
-    func go(to i: Int) { halt(); goal = nil; if firstPerson { jump(to: clamped(i)) } else { show(step: i) } }
-    func next() { go(to: (step ?? -1) + 1) }
+    func go(to i: Int) {
+        halt(); goal = nil; if firstPerson { jump(to: clamped(i)) } else { show(step: i) }
+    }
+    func next() {
+        go(to: (step ?? -1) + 1)
+    }
     func previous() {
         guard let step else { return }
-        if firstPerson { if step > 0 { go(to: step - 1) } else { Task { await setFirstPerson(false) } } } else if step > 0 { go(to: step - 1) } else { showWhole() }
+        if firstPerson { if step > 0 { go(to: step - 1) } else { Task { await setFirstPerson(false) } } }
+        else if step > 0 { go(to: step - 1) } else { showWhole() }
     }
     /// Back to what is shown, when the camera was moved away from it; else all of it.
-    func recentre() { if moved { reset() } else { showWhole() } }
-    func showWhole() { leaveEyeHeight(for: .whole) }
-    func showFloor(_ id: Double?) { leaveEyeHeight(for: id.map { .floor($0) } ?? .whole) }
+    func recentre() {
+        if moved { reset() } else { showWhole() }
+    }
+    func showWhole() {
+        leaveEyeHeight(for: .whole)
+    }
+    func showFloor(_ id: Double?) {
+        leaveEyeHeight(for: id.map { .floor($0) } ?? .whole)
+    }
     private func leaveEyeHeight(for g: Goal) {
         halt()
         goal = firstPerson ? g : nil
@@ -136,7 +168,9 @@ extension StationSceneController {
         (reframes, moved) = (true, false)
         await rebuild()
     }
-    func reset() { halt(); if firstPerson { jump(to: step ?? 0) } else { reframe() } }
+    func reset() {
+        halt(); if firstPerson { jump(to: step ?? 0) } else { reframe() }
+    }
 
     /// Everything that moves by itself stops.
     func halt() {
@@ -150,7 +184,9 @@ extension StationSceneController {
 
     // MARK: - Playing
 
-    func makePlay() { play = route.map { StationPlay($0, firstPerson: firstPerson, height: plan.z) } }
+    func makePlay() {
+        play = route.map { StationPlay($0, firstPerson: firstPerson, height: plan.z) }
+    }
 
     func startPlaying() {
         guard let r = route, !r.same, !isPlaying else { return }
@@ -158,7 +194,9 @@ extension StationSceneController {
         follower.manualAt = now
         if following { setFollowing(false) }
         if still {
-            func go(_ i: Int) { if firstPerson { jump(to: i) } else { show(step: i) } }
+            func go(_ i: Int) {
+                if firstPerson { jump(to: i) } else { show(step: i) }
+            }
             stepper = Task { [weak self] in
                 while true {
                     try? await Task.sleep(for: .seconds(3.5))
@@ -175,7 +213,8 @@ extension StationSceneController {
         }
         makePlay()
         guard let play, !play.pieces.isEmpty else { return }
-        let pc = step.flatMap { play.piece(ofStep: $0) }, resumed = playT > 0 && playT < play.duration && pc.map { playT >= $0.start && playT < $0.end } ?? false
+        let pc = step.flatMap { play.piece(ofStep: $0) },
+            resumed = playT > 0 && playT < play.duration && pc.map { playT >= $0.start && playT < $0.end } ?? false
         if !resumed { playT = pc?.start ?? 0 }
         (playing, playLast, cueNext) = (true, now, true)
         flight = nil; glide = nil
@@ -199,11 +238,28 @@ extension StationSceneController {
         show(dirty: false)
     }
 
-    private func chasing(_ p: V3) -> V3 { p - heading * (Self.chase * cos(Self.chasePitch)) + V3(0, Self.chase * sin(Self.chasePitch), 0) }
+    private func chasing(_ p: V3) -> V3 {
+        p - heading * (Self.chase * cos(Self.chasePitch)) + V3(
+            0,
+            Self.chase * sin(Self.chasePitch),
+            0
+        )
+    }
     /// Where the walker is: on the smoothed way where it is walked.
-    private func place(_ p: StationPlay.Pose) -> Station3D.XYL { route.map { $0.steps.indices.contains(p.step) && StationPlan.isWalk($0.steps[p.step].kind) } ?? false ? plan.smooth?.at(p.along) ?? p.point : p.point }
-    private func scenePlace(_ p: StationPlay.Pose) -> V3 { plan.scene(place(p), lift: StationWayMesh.lift) }
-    private func eyePoint(_ p: Station3D.XYL) -> V3 { plan.scene(p, lift: Self.eyeHeight) }
+    private func place(_ p: StationPlay.Pose) -> Station3D
+        .XYL
+    {
+        route
+            .map { $0.steps.indices.contains(p.step) && StationPlan.isWalk($0.steps[p.step].kind) } ?? false ? plan
+            .smooth?
+            .at(p.along) ?? p.point : p.point
+    }
+    private func scenePlace(_ p: StationPlay.Pose) -> V3 {
+        plan.scene(place(p), lift: StationWayMesh.lift)
+    }
+    private func eyePoint(_ p: Station3D.XYL) -> V3 {
+        plan.scene(p, lift: Self.eyeHeight)
+    }
 
     /// The step shown changes while the camera goes on by itself.
     func cue(_ i: Int) {
@@ -220,14 +276,19 @@ extension StationSceneController {
         playT = min(play.duration, playT + dt)
         guard let pose = play.pose(at: playT), r.steps.indices.contains(pose.step) else { playing = false; return }
         along = pose.along
-        if pose.step != step || cueNext { cueNext = false; cue(pose.step) } else { labelsStale = labelsStale || Int(now * 2.5) != Int((now - dt) * 2.5) }
+        if pose.step != step || cueNext { cueNext = false; cue(pose.step) }
+        else { labelsStale = labelsStale || Int(now * 2.5) != Int((now - dt) * 2.5) }
         if firstPerson {
             look(from: eyePoint(place(pose)), along: pose.along, inLift: pose.direction == nil, dt)
             let s = r.steps[pose.step]
             setLift(s.kind == .elevator ? s : nil, now: plan.level(ofHeight: plan.z(pose.point.level)))
         } else {
             if let d = pose.direction {
-                let want = atan2(Float(-d.y), Float(d.x)), is0 = atan2(heading.z, heading.x), a = is0 + StationCamera.wrap(want - is0) * min(1, Float(dt) * 3.5)
+                let want = atan2(Float(-d.y), Float(d.x)), is0 = atan2(heading.z, heading.x),
+                    a = is0 + StationCamera.wrap(want - is0) * min(
+                        1,
+                        Float(dt) * 3.5
+                    )
                 heading = V3(cos(a), 0, sin(a))
             }
             let p = scenePlace(pose)
@@ -267,7 +328,8 @@ extension StationSceneController {
     /// Puts you at the start of a step, facing the way it goes.
     func jump(to i: Int) {
         guard let r = route, r.steps.indices.contains(i) else { return }
-        let s = r.steps[i], p = (StationPlan.isWalk(s.kind) ? plan.smooth?.at(r.dists[s.from]) : nil) ?? r.points[s.from]
+        let s = r.steps[i],
+            p = (StationPlan.isWalk(s.kind) ? plan.smooth?.at(r.dists[s.from]) : nil) ?? r.points[s.from]
         aim(from: s.from)
         playT = play?.piece(ofStep: i)?.start ?? 0
         setLift(s.kind == .elevator && stepper != nil ? s : nil, now: plan.levels.floor(of: s.level))
@@ -277,7 +339,13 @@ extension StationSceneController {
     private func aim(from k: Int) {
         guard let r = route else { return }
         let a = r.points[k]
-        if let b = r.points.dropFirst(k + 1).first(where: { hypot($0.x - a.x, $0.y - a.y) > 1 }) { heading = normalize(V3(Float(b.x - a.x), 0, Float(a.y - b.y))) } else { facePlatform() }
+        if let b = r.points.dropFirst(k + 1)
+            .first(where: { hypot($0.x - a.x, $0.y - a.y) > 1 })
+        { heading = normalize(V3(
+            Float(b.x - a.x),
+            0,
+            Float(a.y - b.y)
+        )) } else { facePlatform() }
     }
     func look(from eye: V3) {
         flight = nil
@@ -294,14 +362,25 @@ extension StationSceneController {
             for l in far ? [7, 5, 3.5, 2.2] : [2.5] {
                 let a = plan.smooth?.at(along + l) ?? r.point(at: along + l), here = plan.place(eye)
                 ahead = a
-                if a.level.rounded() != plan.level(atSceneY: eye.y - Self.eyeHeight) || !plan.wallBetween(here, a.xy, level: a.level.rounded(), whole: true) { break }
+                if a.level.rounded() != plan.level(atSceneY: eye.y - Self.eyeHeight) || !plan.wallBetween(
+                    here,
+                    a.xy,
+                    level: a.level.rounded(),
+                    whole: true
+                ) { break }
             }
         }
         if let ahead {
             let want = plan.scene(ahead, lift: Self.eyeHeight) - eye, h = hypot(want.x, want.z)
             if h > 0.5 {
-                let k = 1 - exp(-Float(dt) * 3.5), yaw0 = atan2(heading.z, heading.x), pitch0 = asin(min(1, max(-1, heading.y)))
-                let yaw = yaw0 + StationCamera.wrap(atan2(want.z, want.x) - yaw0) * k, pitch = pitch0 + (min(Self.mostPitch, max(-Self.mostPitch, atan2(want.y, h))) - pitch0) * k
+                let k = 1 - exp(-Float(dt) * 3.5), yaw0 = atan2(heading.z, heading.x), pitch0 = asin(min(
+                    1,
+                    max(-1, heading.y)
+                ))
+                let yaw = yaw0 + StationCamera.wrap(atan2(want.z, want.x) - yaw0) * k, pitch = pitch0 + (min(
+                    Self.mostPitch,
+                    max(-Self.mostPitch, atan2(want.y, h))
+                ) - pitch0) * k
                 heading = V3(cos(pitch) * cos(yaw), sin(pitch), cos(pitch) * sin(yaw))
             }
         }
@@ -318,7 +397,12 @@ extension StationSceneController {
         let z = plan.z(e.level)
         var best = 25.0, dir: XY?
         for t in solid.tracks where abs(t.z - z) <= 2 {
-            for (a, b) in zip(t.line, t.line.dropFirst()) { let d = Plane.distance(e.xy, a, b); if d < best && Plane.length(a, b) > 0.01 { best = d; dir = (b - a) / Plane.length(a, b) } }
+            for (a, b) in zip(t.line, t.line.dropFirst()) {
+                let d = Plane.distance(e.xy, a, b); if d < best && Plane.length(
+                    a,
+                    b
+                ) > 0.01 { best = d; dir = (b - a) / Plane.length(a, b) }
+            }
         }
         guard let dir else { return }
         let v = V3(Float(dir.x), 0, Float(-dir.y))
@@ -326,7 +410,11 @@ extension StationSceneController {
     }
 
     private func setLift(_ s: StationRouter.Step?, now level: Double = 0) {
-        let l = s.map { s -> Lift in let a = StationLabels.arrow(s, in: plan.levels); return Lift(arrow: a.isEmpty ? "↕" : a, now: plan.levels.tag(level), to: StationLabels.levelName(s.toLevel, plan.levels)) }
+        let l = s.map { s -> Lift in let a = StationLabels.arrow(s, in: plan.levels); return Lift(
+            arrow: a.isEmpty ? "↕" : a,
+            now: plan.levels.tag(level),
+            to: StationLabels.levelName(s.toLevel, plan.levels)
+        ) }
         if firstPerson {
             if let l {
                 if car.node.isHidden {
@@ -337,7 +425,8 @@ extension StationSceneController {
                 }
                 car.node.simdPosition = camera.eye - V3(0, Self.eyeHeight, 0)
                 car.say("\(l.arrow) \(l.now)")
-            } else if !car.node.isHidden { car.node.isHidden = true; fieldOfView = StationCamera.fieldOfView; labelsStale = true }
+            } else if !car.node
+                .isHidden { car.node.isHidden = true; fieldOfView = StationCamera.fieldOfView; labelsStale = true }
         }
         if l != lift { lift = l; changed() }
     }

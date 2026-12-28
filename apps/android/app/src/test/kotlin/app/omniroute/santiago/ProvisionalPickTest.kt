@@ -21,12 +21,14 @@ class ProvisionalPickTest {
 
     @After fun clear() = JourneyData.setShelters(null)
 
-    @Test fun waitsWhileTheTableIsUnread() {
+    @Test
+    fun waitsWhileTheTableIsUnread() {
         JourneyData.setShelters(null)
         assertNull(shelteredReplacement(plan, request, late, on, on, onResults = true))
     }
 
-    @Test fun keepsThePickWhenLessOutsideWasOffOrChangedOrTheListIsGone() {
+    @Test
+    fun keepsThePickWhenLessOutsideWasOffOrChangedOrTheListIsGone() {
         JourneyData.setShelters(emptyMap())
         val off = options to false
         assertNull(shelteredReplacement(plan, request, late, off, off, onResults = true))
@@ -35,7 +37,8 @@ class ProvisionalPickTest {
         assertNull(shelteredReplacement(plan, request, late, null, on, onResults = true))
     }
 
-    @Test fun replacesOnlyAPickThatDiffersFromThePreferredOne() {
+    @Test
+    fun replacesOnlyAPickThatDiffersFromThePreferredOne() {
         JourneyData.setShelters(emptyMap())
         val preferred = shelteredReplacement(plan, request, late, on, on, onResults = true)
         assertEquals("early", preferred?.id)

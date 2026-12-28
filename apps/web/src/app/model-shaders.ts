@@ -2,9 +2,19 @@
 // Places are metres round an origin near the camera: x to the east, y to the north, z above the sea.
 
 /** Corners of the outline of a plain shape seen from above, from near and from further away; the triangles of one. */
-export const ROUND = 16, ROUGH = 8, boxTriangles = (round: number) => 4 * round + round - 2;
+export const ROUND = 16,
+  ROUGH = 8,
+  boxTriangles = (round: number) => 4 * round + round - 2;
 /** Of a coach (`flags`). */
-export const CAB_FRONT = 1, CAB_REAR = 2, DISC = 4, ASIDE = 8, TURNED = 32, JOINT = 64, TAIL = 128, MODEL = 256, HANGS = 512;
+export const CAB_FRONT = 1,
+  CAB_REAR = 2,
+  DISC = 4,
+  ASIDE = 8,
+  TURNED = 32,
+  JOINT = 64,
+  TAIL = 128,
+  MODEL = 256,
+  HANGS = 512;
 export const CORNERS = ['a_rear', 'a_front', 'a_colour', 'a_flags', 'a_more'] as const;
 
 const HEAD = `#version 300 es

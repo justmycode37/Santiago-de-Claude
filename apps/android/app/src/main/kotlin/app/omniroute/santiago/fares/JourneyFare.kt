@@ -79,7 +79,8 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
-// ---- The fare of the journey on show, in the journey's footer: `fareRow` (apps/web/src/app/journey-actions.ts) and the fare
+// ---- The fare of the journey on show, in the journey's footer: `fareRow` (apps/web/src/app/journey-actions.ts) and
+// the fare
 //      optimizer's `tripForm` (apps/web/src/extensions/fares/index.ts).
 //      Trip history off: the public 2nd-class price at the traveller's rate, only when there is an SBB ticket link,
 //      and nothing at all while it loads or when none is known. Trip history on: a row with the price (live, else
@@ -94,9 +95,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 internal data class QuotedFare(val fare: TicketFare?)
 
 /**
- * The public fare lookups of this process, by the journey's ride sections (the web keeps one per Journey object):
- * one request at a time for the same rides, the answer kept (also "no price") for the [capacity] most recent.
- * A lookup cancelled before it answered is not kept, so the next showing asks again.
+ * The public fare lookups of this process, by the journey's ride sections (the web keeps one per Journey object): one
+ * request at a time for the same rides, the answer kept (also "no price") for the [capacity] most recent. A lookup
+ * cancelled before it answered is not kept, so the next showing asks again.
  */
 internal class FareQuoteCache(
     private val capacity: Int = 32,
@@ -104,10 +105,12 @@ internal class FareQuoteCache(
     private val lookup: suspend (List<FareSectionSpec>) -> TicketFare?,
 ) {
     private val lock = Any()
-    private val done = object : LinkedHashMap<List<FareSectionSpec>, QuotedFare>(16, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<List<FareSectionSpec>, QuotedFare>?): Boolean =
-            size > capacity
-    }
+    private val done =
+        object : LinkedHashMap<List<FareSectionSpec>, QuotedFare>(16, 0.75f, true) {
+            override fun removeEldestEntry(
+                eldest: MutableMap.MutableEntry<List<FareSectionSpec>, QuotedFare>?,
+            ): Boolean = size > capacity
+        }
     private val pending = HashMap<List<FareSectionSpec>, CompletableDeferred<TicketFare?>>()
 
     fun cached(sections: List<FareSectionSpec>): QuotedFare? = synchronized(lock) { done[sections] }
@@ -116,13 +119,17 @@ internal class FareQuoteCache(
         if (sections.isEmpty()) return null
         while (true) {
             var owner = false
-            val deferred = synchronized(lock) {
-                done[sections]?.let { return it.fare }
-                pending[sections] ?: CompletableDeferred<TicketFare?>().also {
-                    pending[sections] = it
-                    owner = true
+            val deferred =
+                synchronized(lock) {
+                    done[sections]?.let {
+                        return it.fare
+                    }
+                    pending[sections]
+                        ?: CompletableDeferred<TicketFare?>().also {
+                            pending[sections] = it
+                            owner = true
+                        }
                 }
-            }
             if (!owner) {
                 try {
                     return deferred.await()
@@ -156,17 +163,26 @@ internal object FareQuotes {
     val shared = FareQuoteCache { sections -> publicLookup.lookupSections(sections) }
 }
 
-/** Whether the journey's fare is looked up at all: only with an SBB ticket link (`fareRow(!!ticket)`) and every
- *  ride's two ends and times known (`quoteTicket`). */
+/**
+ * Whether the journey's fare is looked up at all: only with an SBB ticket link (`fareRow(!!ticket)`) and every ride's
+ * two ends and times known (`quoteTicket`).
+ */
 internal fun fareQuoteEligible(extracted: ExtractedJourneyTrip): Boolean =
     extracted.sbbUrl != null && extracted.sections.isNotEmpty()
 
-internal enum class FareField { FULL, HALF }
+internal enum class FareField {
+    FULL,
+    HALF,
+}
 
 internal fun TicketFare.amount(field: FareField): Double? = if (field == FareField.HALF) halfFare else fare
+
 internal fun SavedPricingTrip.amount(field: FareField): Double? = if (field == FareField.HALF) halfFare else fare
+
 internal fun RouteSavedFare.amount(field: FareField): Double? = if (field == FareField.HALF) halfFare else fare
+
 internal fun rateField(hasHalfFare: Boolean): FareField = if (hasHalfFare) FareField.HALF else FareField.FULL
+
 internal fun rateLabel(hasHalfFare: Boolean): String = if (hasHalfFare) "Half Fare" else "Full fare"
 
 /** Trip history off: the price core shows (the quote at the traveller's rate), null for no row. */
@@ -209,11 +225,12 @@ internal fun tripFareSummary(
         caption = if (live) "2nd class" else "Saved price",
         live = live,
         fallback = if (hasTicket) "Check fare on SBB" else "Trip fares",
-        detail = when {
-            live -> null
-            known -> "Saved on {1}. Enter the price for this trip."
-            else -> "Enter the price you paid, if known."
-        },
+        detail =
+            when {
+                live -> null
+                known -> "Saved on {1}. Enter the price for this trip."
+                else -> "Enter the price you paid, if known."
+            },
         savedDate = if (!live && known) previous?.date else null,
     )
 }
@@ -225,10 +242,16 @@ internal fun shownFieldText(saved: SavedPricingTrip?, quote: TicketFare?, field:
 /** A field of the form as it is when Confirm is pressed. */
 internal data class FareInput(val text: String, val edited: Boolean)
 
-/** A quick confirmation can come before the price: it waits for the quote when a field is still empty and untouched
- *  and nothing is saved for the trip yet (the web's `needsQuote`). */
-internal fun needsQuoteBeforeConfirm(saved: SavedPricingTrip?, quote: QuotedFare?, full: FareInput, half: FareInput): Boolean =
-    saved == null && quote == null && listOf(full, half).any { it.text.isBlank() && !it.edited }
+/**
+ * A quick confirmation can come before the price: it waits for the quote when a field is still empty and untouched and
+ * nothing is saved for the trip yet (the web's `needsQuote`).
+ */
+internal fun needsQuoteBeforeConfirm(
+    saved: SavedPricingTrip?,
+    quote: QuotedFare?,
+    full: FareInput,
+    half: FareInput,
+): Boolean = saved == null && quote == null && listOf(full, half).any { it.text.isBlank() && !it.edited }
 
 /** Text the visible field cannot be saved with (the web form's number check: a price of 0 or more, two decimals). */
 internal fun invalidFareText(text: String): Boolean {
@@ -238,11 +261,19 @@ internal fun invalidFareText(text: String): Boolean {
 }
 
 /** The fares a confirmation saves: what the rider typed (or cleared), else the quote's for an untouched empty field. */
-internal fun confirmedFares(saved: SavedPricingTrip?, quote: TicketFare?, full: FareInput, half: FareInput): TicketFare {
+internal fun confirmedFares(
+    saved: SavedPricingTrip?,
+    quote: TicketFare?,
+    full: FareInput,
+    half: FareInput,
+): TicketFare {
     fun amount(input: FareInput, field: FareField): Double? =
         if (input.text.isNotBlank() || input.edited || saved != null) parseEditableFare(input.text)
         else quote?.amount(field)
-    return TicketFare(fare = cleanFare(amount(full, FareField.FULL)), halfFare = cleanFare(amount(half, FareField.HALF)))
+    return TicketFare(
+        fare = cleanFare(amount(full, FareField.FULL)),
+        halfFare = cleanFare(amount(half, FareField.HALF)),
+    )
 }
 
 /** Confirms the trip into the trip history: only while Trip history is on, never on its own. */
@@ -253,33 +284,44 @@ internal fun confirmJourneyFare(
     fares: TicketFare,
 ): ConfirmOutcome {
     if (!historyEnabled) return ConfirmOutcome.UNAVAILABLE
-    return store.confirmTrip(extracted, fare = fares.fare, halfFare = fares.halfFare, preserveExistingFaresWhenBlank = false)
+    return store.confirmTrip(
+        extracted,
+        fare = fares.fare,
+        halfFare = fares.halfFare,
+        preserveExistingFaresWhenBlank = false,
+    )
 }
 
-internal fun confirmMessage(outcome: ConfirmOutcome): String = when (outcome) {
-    ConfirmOutcome.SAVED -> "Trip saved to your trip history"
-    ConfirmOutcome.DUPLICATE -> "Trip already saved"
-    ConfirmOutcome.UPDATED -> "Saved fares updated"
-    ConfirmOutcome.UNAVAILABLE -> "Could not save this trip on this device"
+internal fun confirmMessage(outcome: ConfirmOutcome): String =
+    when (outcome) {
+        ConfirmOutcome.SAVED -> "Trip saved to your trip history"
+        ConfirmOutcome.DUPLICATE -> "Trip already saved"
+        ConfirmOutcome.UPDATED -> "Saved fares updated"
+        ConfirmOutcome.UNAVAILABLE -> "Could not save this trip on this device"
+    }
+
+internal enum class FareStatusTone {
+    NEUTRAL,
+    POSITIVE,
+    ERROR,
 }
 
-internal enum class FareStatusTone { NEUTRAL, POSITIVE, ERROR }
-
-internal fun fareStatusTone(message: String): FareStatusTone = when {
-    message.startsWith("Could not") || message.startsWith("Enter a price") -> FareStatusTone.ERROR
-    message == "Trip saved to your trip history" ||
-        message == "Saved fares updated" ||
-        message == "Travel profile saved." ||
-        message == "Fares saved." ||
-        message == "Trip removed." ||
-        message == "Trip history cleared." -> FareStatusTone.POSITIVE
-    else -> FareStatusTone.NEUTRAL
-}
+internal fun fareStatusTone(message: String): FareStatusTone =
+    when {
+        message.startsWith("Could not") || message.startsWith("Enter a price") -> FareStatusTone.ERROR
+        message == "Trip saved to your trip history" ||
+            message == "Saved fares updated" ||
+            message == "Travel profile saved." ||
+            message == "Fares saved." ||
+            message == "Trip removed." ||
+            message == "Trip history cleared." -> FareStatusTone.POSITIVE
+        else -> FareStatusTone.NEUTRAL
+    }
 
 /**
- * The fare of the journey on show, for the journey's footer. [historyEnabled]: the fare optimizer's Trip history is
- * on (then the trip can be confirmed into it; off, only the public price shows, as core's row on the web).
- * [onSuggestions] adds the form's "Fare suggestions" button when given.
+ * The fare of the journey on show, for the journey's footer. [historyEnabled]: the fare optimizer's Trip history is on
+ * (then the trip can be confirmed into it; off, only the public price shows, as core's row on the web). [onSuggestions]
+ * adds the form's "Fare suggestions" button when given.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -299,9 +341,10 @@ fun JourneyFare(
     val sections = extracted.sections
 
     // the quote: null while it is asked for; QuotedFare(null) once there is no price
-    var quote by remember(sections, eligible) {
-        mutableStateOf(if (eligible) FareQuotes.shared.cached(sections) else QuotedFare(null))
-    }
+    var quote by
+        remember(sections, eligible) {
+            mutableStateOf(if (eligible) FareQuotes.shared.cached(sections) else QuotedFare(null))
+        }
     LaunchedEffect(sections, eligible) {
         if (eligible && quote == null) quote = QuotedFare(FareQuotes.shared.quote(sections))
     }
@@ -315,22 +358,24 @@ fun JourneyFare(
         val rate = tr(rateLabel(hasHalfFare))
         val second = tr("2nd class")
         FlowRow(
-            modifier = modifier
-                .fillMaxWidth()
-                .padding(horizontal = 4.dp, vertical = 2.dp)
-                .heightIn(min = 24.dp)
-                .clearAndSetSemantics { contentDescription = "$money, $rate · $second" },
+            modifier =
+                modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp, vertical = 2.dp)
+                    .heightIn(min = 24.dp)
+                    .clearAndSetSemantics { contentDescription = "$money, $rate · $second" },
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
             verticalArrangement = Arrangement.spacedBy(2.dp),
             itemVerticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 text = money,
-                style = MaterialTheme.typography.titleSmall.copy(
-                    fontSize = 15.sp,
-                    lineHeight = 20.sp,
-                    fontFeatureSettings = "tnum",
-                ),
+                style =
+                    MaterialTheme.typography.titleSmall.copy(
+                        fontSize = 15.sp,
+                        lineHeight = 20.sp,
+                        fontFeatureSettings = "tnum",
+                    ),
                 fontWeight = FontWeight.Bold,
                 color = kj.ink,
                 maxLines = 1,
@@ -381,7 +426,8 @@ private fun TripFareForm(
     val quoteNow by rememberUpdatedState(quote)
     val id = extracted.id
     val saved = remember(store, revision, id) { store.findConfirmed(id) }
-    val previous = remember(store, revision, extracted.from, extracted.to) { store.routeFare(extracted.from, extracted.to) }
+    val previous =
+        remember(store, revision, extracted.from, extracted.to) { store.routeFare(extracted.from, extracted.to) }
     val summary = tripFareSummary(quote?.fare, previous, hasHalfFare, hasTicket)
 
     var expanded by rememberSaveable(id) { mutableStateOf(false) }
@@ -408,21 +454,22 @@ private fun TripFareForm(
 
     val toggleInteraction = remember { MutableInteractionSource() }
     val togglePressed by toggleInteraction.collectIsPressedAsState()
-    val toggleBg by animateColorAsState(
-        targetValue = if (togglePressed || expanded) kj.tonal2 else kj.tonal,
-        animationSpec = SantiagoMotion.easeTween(140, reduced),
-        label = "journeyFareToggleBg",
-    )
-    val chevronRotation by animateFloatAsState(
-        targetValue = if (expanded) 180f else 0f,
-        animationSpec = SantiagoMotion.springTween(240, reduced),
-        label = "journeyFareChevron",
-    )
+    val toggleBg by
+        animateColorAsState(
+            targetValue = if (togglePressed || expanded) kj.tonal2 else kj.tonal,
+            animationSpec = SantiagoMotion.easeTween(140, reduced),
+            label = "journeyFareToggleBg",
+        )
+    val chevronRotation by
+        animateFloatAsState(
+            targetValue = if (expanded) 180f else 0f,
+            animationSpec = SantiagoMotion.springTween(240, reduced),
+            label = "journeyFareChevron",
+        )
 
     Column(modifier.fillMaxWidth().padding(top = 2.dp)) {
         Row(
-            Modifier
-                .fillMaxWidth()
+            Modifier.fillMaxWidth()
                 .heightIn(min = 48.dp)
                 .clip(RoundedCornerShape(10.dp))
                 .background(toggleBg)
@@ -431,7 +478,9 @@ private fun TripFareForm(
                     onClickLabel = optionsLabel,
                     interactionSource = toggleInteraction,
                     indication = null,
-                ) { expanded = !expanded }
+                ) {
+                    expanded = !expanded
+                }
                 .semantics(mergeDescendants = true) { stateDescription = expandedState }
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -446,11 +495,12 @@ private fun TripFareForm(
                 if (money != null) {
                     Text(
                         text = money,
-                        style = MaterialTheme.typography.titleSmall.copy(
-                            fontSize = 15.sp,
-                            lineHeight = 20.sp,
-                            fontFeatureSettings = "tnum",
-                        ),
+                        style =
+                            MaterialTheme.typography.titleSmall.copy(
+                                fontSize = 15.sp,
+                                lineHeight = 20.sp,
+                                fontFeatureSettings = "tnum",
+                            ),
                         fontWeight = FontWeight.Bold,
                         color = kj.ink,
                         maxLines = 1,
@@ -470,10 +520,7 @@ private fun TripFareForm(
                 }
                 if (saved != null) {
                     Box(
-                        modifier = Modifier
-                            .size(18.dp)
-                            .clip(CircleShape)
-                            .background(kj.accentInk.copy(alpha = 0.14f)),
+                        modifier = Modifier.size(18.dp).clip(CircleShape).background(kj.accentInk.copy(alpha = 0.14f)),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
@@ -489,25 +536,19 @@ private fun TripFareForm(
                 imageVector = Icons.Rounded.ExpandMore,
                 contentDescription = null,
                 tint = kj.ink2,
-                modifier = Modifier
-                    .size(20.dp)
-                    .rotate(chevronRotation),
+                modifier = Modifier.size(20.dp).rotate(chevronRotation),
             )
         }
 
         SantiagoSectionVisibility(visible = expanded) {
             Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 6.dp, bottom = 2.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp),
                 shape = RoundedCornerShape(12.dp),
                 color = kj.card,
                 border = BorderStroke(1.dp, kj.line),
             ) {
                 Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(12.dp),
+                    Modifier.fillMaxWidth().padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     summary.detail?.let { detail ->
@@ -523,7 +564,13 @@ private fun TripFareForm(
                     OutlinedTextField(
                         value = text,
                         onValueChange = {
-                            if (visible == FareField.HALF) { halfText = it; halfEdited = true } else { fullText = it; fullEdited = true }
+                            if (visible == FareField.HALF) {
+                                halfText = it
+                                halfEdited = true
+                            } else {
+                                fullText = it
+                                fullEdited = true
+                            }
                             if (status.isNotEmpty() && !working) status = ""
                         },
                         label = { Text(label) },
@@ -532,21 +579,22 @@ private fun TripFareForm(
                         textStyle = MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = "tnum"),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         shape = RoundedCornerShape(10.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = kj.surface,
-                            unfocusedContainerColor = kj.surface,
-                            errorContainerColor = kj.surface,
-                            focusedBorderColor = kj.accentInk,
-                            unfocusedBorderColor = kj.line,
-                            errorBorderColor = kj.alarm,
-                            focusedLabelColor = kj.accentInk,
-                            unfocusedLabelColor = kj.ink2,
-                            errorLabelColor = kj.alarm,
-                            focusedTextColor = kj.ink,
-                            unfocusedTextColor = kj.ink,
-                            errorTextColor = kj.ink,
-                            cursorColor = kj.accentInk,
-                        ),
+                        colors =
+                            OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = kj.surface,
+                                unfocusedContainerColor = kj.surface,
+                                errorContainerColor = kj.surface,
+                                focusedBorderColor = kj.accentInk,
+                                unfocusedBorderColor = kj.line,
+                                errorBorderColor = kj.alarm,
+                                focusedLabelColor = kj.accentInk,
+                                unfocusedLabelColor = kj.ink2,
+                                errorLabelColor = kj.alarm,
+                                focusedTextColor = kj.ink,
+                                unfocusedTextColor = kj.ink,
+                                errorTextColor = kj.ink,
+                                cursorColor = kj.accentInk,
+                            ),
                         modifier = Modifier.fillMaxWidth(),
                     )
                     FlowRow(
@@ -558,10 +606,11 @@ private fun TripFareForm(
                         Button(
                             enabled = !working,
                             shape = RoundedCornerShape(22.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = kj.navy,
-                                contentColor = Color.White,
-                            ),
+                            colors =
+                                ButtonDefaults.buttonColors(
+                                    containerColor = kj.navy,
+                                    contentColor = Color.White,
+                                ),
                             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                             modifier = Modifier.heightIn(min = 44.dp),
                             onClick = {
@@ -579,11 +628,18 @@ private fun TripFareForm(
                                         var result = quoteNow
                                         if (needsQuoteBeforeConfirm(savedNow, result, full, half)) {
                                             status = "Checking the fare…"
-                                            result = if (eligible) QuotedFare(FareQuotes.shared.quote(extracted.sections)) else QuotedFare(null)
+                                            result =
+                                                if (eligible) QuotedFare(FareQuotes.shared.quote(extracted.sections))
+                                                else QuotedFare(null)
                                             onQuote(result)
                                         }
-                                        val outcome = confirmJourneyFare(store, extracted, enabledNow,
-                                            confirmedFares(savedNow, result?.fare, full, half))
+                                        val outcome =
+                                            confirmJourneyFare(
+                                                store,
+                                                extracted,
+                                                enabledNow,
+                                                confirmedFares(savedNow, result?.fare, full, half),
+                                            )
                                         status = confirmMessage(outcome)
                                         if (outcome != ConfirmOutcome.UNAVAILABLE) {
                                             fullEdited = false
@@ -625,11 +681,12 @@ private fun TripFareForm(
                         }
                     }
                     if (status.isNotEmpty()) {
-                        val statusColor = when (fareStatusTone(status)) {
-                            FareStatusTone.ERROR -> kj.alarm
-                            FareStatusTone.POSITIVE -> kj.accentInk
-                            FareStatusTone.NEUTRAL -> kj.ink2
-                        }
+                        val statusColor =
+                            when (fareStatusTone(status)) {
+                                FareStatusTone.ERROR -> kj.alarm
+                                FareStatusTone.POSITIVE -> kj.accentInk
+                                FareStatusTone.NEUTRAL -> kj.ink2
+                            }
                         Text(
                             text = tr(status),
                             style = MaterialTheme.typography.bodySmall,
@@ -644,7 +701,10 @@ private fun TripFareForm(
     }
 }
 
-/** Settings › Tickets and travelcards: the Half Fare switch, the rate a journey's price shows (apps/web/src/settings.ts). */
+/**
+ * Settings › Tickets and travelcards: the Half Fare switch, the rate a journey's price shows
+ * (apps/web/src/settings.ts).
+ */
 @Composable
 fun HalfFareSetting(modifier: Modifier = Modifier) {
     val context = LocalContext.current

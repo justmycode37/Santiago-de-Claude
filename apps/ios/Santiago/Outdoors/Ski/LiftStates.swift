@@ -31,7 +31,11 @@ final class LiftStates {
     private let now: () -> Date
     private let fetch: ServiceCall<URL>
 
-    init(defaults: UserDefaults = .standard, now: @escaping () -> Date = { AppClock.now }, fetch: @escaping @Sendable (URL) async throws -> Data = LiftStates.ask) {
+    init(
+        defaults: UserDefaults = .standard,
+        now: @escaping () -> Date = { AppClock.now },
+        fetch: @escaping @Sendable (URL) async throws -> Data = LiftStates.ask
+    ) {
         self.defaults = defaults
         self.now = now
         self.fetch = ServiceCall(ask: fetch)
@@ -52,8 +56,12 @@ final class LiftStates {
     }
 
     /// "Check which lifts are open", in Ski day.
-    func allow(_ area: String) { if !mayAsk(area) { allowed.insert(area) } }
-    func mayAsk(_ area: String) -> Bool { isOn || allowed.contains(area) }
+    func allow(_ area: String) {
+        if !mayAsk(area) { allowed.insert(area) }
+    }
+    func mayAsk(_ area: String) -> Bool {
+        isOn || allowed.contains(area)
+    }
 
     /// The states of an area's lifts, asked for once an hour; nil: none is known.
     @discardableResult
@@ -71,7 +79,12 @@ final class LiftStates {
             guard let self, !Task.isCancelled, mayAsk(area.id) else { return nil }
             let now = now(), status = LiftRadar.status(area.lifts, read.reports, now: now)
             let fresh = read.reports.map(\.updated).filter { LiftRadar.isFresh($0, now: now) }
-            keep(area.id, until: min(LiftRadar.keepUntil(now, fresh), read.failed ? LiftRadar.keepUntil(now, nil) : .distantFuture), status)
+            keep(
+                area.id,
+                until: min(LiftRadar.keepUntil(now, fresh),
+                           read.failed ? LiftRadar.keepUntil(now, nil) : .distantFuture),
+                status
+            )
             return status
         }
         asked[area.id] = Asked(until: .distantFuture, task: task)
@@ -86,9 +99,13 @@ final class LiftStates {
     }
 
     /// The states of these areas, or what is known after three seconds.
-    func ready(_ areas: [SportArea]) async { if isOn { await wait(for: areas) } }
+    func ready(_ areas: [SportArea]) async {
+        if isOn { await wait(for: areas) }
+    }
     /// The same for Ski day.
-    func dayReady(_ area: SportArea) async { if mayAsk(area.id) { await wait(for: [area]) } }
+    func dayReady(_ area: SportArea) async {
+        if mayAsk(area.id) { await wait(for: [area]) }
+    }
 
     private func wait(for areas: [SportArea]) async {
         guard !areas.isEmpty else { return }
@@ -125,12 +142,17 @@ final class LiftStates {
 
     /// Each resort's page, and the report it links to.
     @concurrent
-    private static func reports(_ resorts: [LiftRadar.Resort], fetch: ServiceCall<URL>) async -> (reports: [LiftRadar.Report], failed: Bool) {
+    private static func reports(_ resorts: [LiftRadar.Resort],
+                                fetch: ServiceCall<URL>) async -> (reports: [LiftRadar.Report], failed: Bool)
+    {
         await withTaskGroup(of: (Int, Result<LiftRadar.Report?, any Error>).self) { group in
             for (i, r) in resorts.enumerated() {
                 group.addTask {
                     do {
-                        guard let details = try LiftRadar.details(await fetch(LiftRadar.url(r))) else { return (i, .success(nil)) }
+                        guard let details = try LiftRadar.details(await fetch(LiftRadar.url(r))) else { return (
+                            i,
+                            .success(nil)
+                        ) }
                         return (i, .success(try LiftRadar.report(await fetch(details))))
                     } catch { return (i, .failure(error)) }
                 }
@@ -150,47 +172,81 @@ final class LiftStates {
     // MARK: What it says
 
     /// Not older than twelve hours.
-    private func fresh(_ area: String) -> LiftRadar.Status? { known[area].flatMap { LiftRadar.isFresh($0.updated, now: now()) ? $0 : nil } }
+    private func fresh(_ area: String) -> LiftRadar.Status? {
+        known[area].flatMap { LiftRadar.isFresh(
+            $0.updated,
+            now: now()
+        ) ? $0 : nil }
+    }
 
-    func isClosed(_ area: String, _ lift: Int) -> Bool { isOn && fresh(area).map { $0.open.indices.contains(lift) && $0.open[lift] == false } == true }
+    func isClosed(_ area: String,
+                  _ lift: Int) -> Bool
+    {
+        isOn && fresh(area)
+            .map { $0.open.indices.contains(lift) && $0.open[lift] == false } == true
+    }
 
     /// The lifts of the bike map's area that are closed on the ski map, of whose areas alone it is known. Both maps have a lift from the same line of
     /// OpenStreetMap: it is the one that goes the same way point by point (its number is another there, and at times its area).
     func closed(in bikes: SportArea, asOf ski: some Sequence<SportArea>) -> Set<Int> {
         guard isOn else { return [] }
-        let ways = Set(ski.lazy.filter { $0.box.intersects(bikes.box) }.flatMap { a in a.lifts.indices.filter { self.isClosed(a.id, $0) }.map { a.lifts[$0].path } })
+        let ways = Set(ski.lazy.filter { $0.box.intersects(bikes.box) }.flatMap { a in
+            a.lifts.indices.filter { self.isClosed(
+                a.id,
+                $0
+            ) }.map { a.lifts[$0].path }
+        })
         return Set(bikes.lifts.indices.filter { ways.contains(bikes.lifts[$0].path) })
     }
 
     /// "12 of 20 reported lifts open", of those whose state is known, and where that is from; nil: nothing is known.
     func summary(_ area: SportArea) -> (text: String, source: String)? {
         guard isOn, let s = fresh(area.id) else { return nil }
-        let states = SportLiftRow.rows(area, .ski).compactMap { s.open.indices.contains($0.index) ? s.open[$0.index] : nil }
+        let states = SportLiftRow.rows(area, .ski)
+            .compactMap { s.open.indices.contains($0.index) ? s.open[$0.index] : nil }
         guard !states.isEmpty else { return nil }
-        return (String(localized: "\(states.count(where: \.self)) of \(states.count) reported lifts open"), LiftRadar.credit(s.time(s.updated), now: now()))
+        return (
+            String(localized: "\(states.count(where: \.self)) of \(states.count) reported lifts open"),
+            LiftRadar.credit(s.time(s.updated), now: now())
+        )
     }
 
     /// How many are open; nil: nothing is known.
     func openCount(_ area: SportArea) -> Int? {
         guard isOn, let s = fresh(area.id) else { return nil }
-        let states = SportLiftRow.rows(area, .ski).compactMap { s.open.indices.contains($0.index) ? s.open[$0.index] : nil }
+        let states = SportLiftRow.rows(area, .ski)
+            .compactMap { s.open.indices.contains($0.index) ? s.open[$0.index] : nil }
         return states.isEmpty ? nil : states.count(where: \.self)
     }
 
     /// For Ski day, which looks at when each lift was reported.
-    func dayStatus(_ area: String) -> LiftRadar.Status? { mayAsk(area) ? fresh(area) : nil }
+    func dayStatus(_ area: String) -> LiftRadar.Status? {
+        mayAsk(area) ? fresh(area) : nil
+    }
 
     /// Whether a lift is open; nil: not known.
-    func isOpen(_ area: String, _ lift: Int) -> Bool? { isOn ? fresh(area).flatMap { $0.open.indices.contains(lift) ? $0.open[lift] : nil } : nil }
+    func isOpen(_ area: String,
+                _ lift: Int) -> Bool?
+    {
+        isOn ? fresh(area)
+            .flatMap { $0.open.indices.contains(lift) ? $0.open[lift] : nil } : nil
+    }
 
     /// The waits a way counts; nil while it is off.
-    func waits(_ area: SportArea) -> [Double]? { isOn ? LiftRadar.waits(area.lifts, fresh(area.id), at: now()) : nil }
+    func waits(_ area: SportArea) -> [Double]? {
+        isOn ? LiftRadar.waits(area.lifts, fresh(area.id), at: now()) : nil
+    }
 
     /// "Open · about 6 min wait (estimate)", and where that is from; nil while it is off.
     func line(_ area: SportArea, _ lift: Int) -> (text: String, source: String?)? {
         guard isOn, area.lifts.indices.contains(lift) else { return nil }
         let s = fresh(area.id)
-        return LiftRadar.line(area.lifts[lift], open: s.flatMap { $0.open.indices.contains(lift) ? $0.open[lift] : nil }, updated: s?.time(ofLift: lift), now: now())
+        return LiftRadar.line(
+            area.lifts[lift],
+            open: s.flatMap { $0.open.indices.contains(lift) ? $0.open[lift] : nil },
+            updated: s?.time(ofLift: lift),
+            now: now()
+        )
     }
     /// While a lift's state is on its way.
     static var checking: String { String(localized: "Checking whether it is open…") }

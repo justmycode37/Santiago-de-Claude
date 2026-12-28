@@ -5,9 +5,13 @@ import simd
 nonisolated struct StationLook: Hashable, Sendable {
     typealias Colour = SIMD4<Float>
     var dark: Bool
-    init(dark: Bool) { self.dark = dark }
+    init(dark: Bool) {
+        self.dark = dark
+    }
 
-    private func c(_ dark: UInt32, _ light: UInt32) -> Colour { LinearColour.hex(self.dark ? dark : light) }
+    private func c(_ dark: UInt32, _ light: UInt32) -> Colour {
+        LinearColour.hex(self.dark ? dark : light)
+    }
     var sky: UInt32 { dark ? 0x151515 : 0xF6F6F6 }
     var under: UInt32 { dark ? 0x212121 : 0x444444 }
     var top: Colour { c(0x484848, 0xFFFFFF) }
@@ -52,5 +56,7 @@ nonisolated struct StationLook: Hashable, Sendable {
     var white: Colour { LinearColour.hex(0xFFFFFF) }
 
     /// A vehicle's outline; yours is in the accent.
-    func hologram(target: Bool) -> UInt32 { target ? accent : dark ? 0xA3A3A3 : 0x6C6C6C }
+    func hologram(target: Bool) -> UInt32 {
+        target ? accent : dark ? 0xA3A3A3 : 0x6C6C6C
+    }
 }

@@ -43,7 +43,9 @@ nonisolated struct StopIndex: Sendable {
         private(set) var edges: Bool
         static let slack = 0.1
         /// From which zoom one edge of a stop is drawn on the way out, until the map comes to rest: only the one that stands for the stop, with its name, for as long as the stop itself.
-        static func from(_ e: Entry, isAlone: Bool) -> Double { (isAlone ? e.minZoom : StopIndex.edgeZoom) - slack }
+        static func from(_ e: Entry, isAlone: Bool) -> Double {
+            (isAlone ? e.minZoom : StopIndex.edgeZoom) - slack
+        }
         private static let steps = [9.0, 10, 11, 12, 13, 14]
 
         init(zoom: Double, after was: Detail? = nil) {
@@ -57,12 +59,16 @@ nonisolated struct StopIndex: Sendable {
     struct Steady {
         private var was: (zoom: Double, box: GeoBox)?
         mutating func zoom(_ zoom: Double, in box: GeoBox) -> Double {
-            let z = was.map { zoom < $0.zoom && zoom >= $0.zoom - Detail.slack && $0.box.intersects(box) ? $0.zoom : zoom } ?? zoom
+            let z = was
+                .map { zoom < $0.zoom && zoom >= $0.zoom - Detail.slack && $0.box.intersects(box) ? $0.zoom : zoom } ??
+                zoom
             was = (z, box)
             return z
         }
         /// Nothing is drawn.
-        mutating func clear() { was = nil }
+        mutating func clear() {
+            was = nil
+        }
     }
 
     /// What was drawn last, and where. It counts only as long as the map goes on from there: at another place nothing is there yet that could stay.
@@ -74,14 +80,16 @@ nonisolated struct StopIndex: Sendable {
             return d
         }
         /// Nothing is drawn.
-        mutating func clear() { was = nil }
+        mutating func clear() {
+            was = nil
+        }
     }
 
     init(_ pack: PlatformPack) {
         self.pack = pack
         var list: [(rank: Int, entry: Entry)] = []
         list.reserveCapacity(pack.count)
-        for s in 0..<pack.count {
+        for s in 0 ..< pack.count {
             let edges = pack.edges(at: s)
             guard !edges.isEmpty else { continue }
             var x = 0.0, y = 0.0, west = Int32.max, east = Int32.min, south = Int32.max, north = Int32.min
@@ -91,11 +99,26 @@ nonisolated struct StopIndex: Sendable {
                 y += Double(ey)
                 (west, east, south, north) = (min(west, ex), max(east, ex), min(south, ey), max(north, ey))
             }
-            let span = GeoBox(west: Double(west) / 1e5, south: Double(south) / 1e5, east: Double(east) / 1e5, north: Double(north) / 1e5)
+            let span = GeoBox(
+                west: Double(west) / 1e5,
+                south: Double(south) / 1e5,
+                east: Double(east) / 1e5,
+                north: Double(north) / 1e5
+            )
             let mode = pack.mode(at: s), n = edges.count
             let zoom = Self.minZoom(mode, edges: n)
             let kind = mode == .train ? 0 : mode == .boat || mode == .cable ? 1 : 2
-            list.append((kind * 1000 - min(n, 999), Entry(stop: Int32(s), mode: mode, minZoom: zoom, lon: x / Double(n) / 1e5, lat: y / Double(n) / 1e5, span: span)))
+            list.append((
+                kind * 1000 - min(n, 999),
+                Entry(
+                    stop: Int32(s),
+                    mode: mode,
+                    minZoom: zoom,
+                    lon: x / Double(n) / 1e5,
+                    lat: y / Double(n) / 1e5,
+                    span: span
+                )
+            ))
         }
         entries = list.sorted { ($0.rank, $0.entry.stop) < ($1.rank, $1.entry.stop) }.map(\.entry)
     }
@@ -120,9 +143,14 @@ nonisolated struct StopIndex: Sendable {
     func select(in box: GeoBox, zoom: Double, detail: Detail? = nil, limit: Int = limit) -> [Entry] {
         let detail = detail ?? Detail(zoom: zoom)
         guard detail.from >= Self.minZoom else { return [] }
-        let perDegree = MapZoom.tile * pow(2, zoom) / 360, squeeze = 1 / max(0.2, cos(box.center.latitude * .pi / 180)), cell = 44.0
+        let perDegree = MapZoom.tile * pow(2, zoom) / 360, squeeze = 1 / max(0.2, cos(box.center.latitude * .pi / 180)),
+            cell = 44.0
         var taken: [Int64: [(x: Double, y: Double, room: Double)]] = [:], out: [Entry] = []
-        func key(_ x: Int, _ y: Int) -> Int64 { Int64(x) << 32 | Int64(UInt32(bitPattern: Int32(truncatingIfNeeded: y))) }
+        func key(_ x: Int,
+                 _ y: Int) -> Int64
+        {
+            Int64(x) << 32 | Int64(UInt32(bitPattern: Int32(truncatingIfNeeded: y)))
+        }
         let near = detail.edges
         for var e in entries where detail.from >= e.minZoom {
             let s = near ? e.span : GeoBox(west: e.lon, south: e.lat, east: e.lon, north: e.lat)
@@ -130,9 +158,10 @@ nonisolated struct StopIndex: Sendable {
             let x = e.lon * perDegree, y = e.lat * perDegree * squeeze, room = Self.room(e.mode, detail)
             let cx = Int((x / cell).rounded(.down)), cy = Int((y / cell).rounded(.down))
             var free = true
-            search: for i in -1...1 {
-                for j in -1...1 {
-                    for t in taken[key(cx + i, cy + j)] ?? [] where hypot(t.x - x, t.y - y) < min(room, t.room) { free = false; break search }
+            search: for i in -1 ... 1 {
+                for j in -1 ... 1 {
+                    for t in taken[key(cx + i, cy + j)] ?? []
+                        where hypot(t.x - x, t.y - y) < min(room, t.room) { free = false; break search }
                 }
             }
             guard free || near else { continue }

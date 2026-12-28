@@ -7,6 +7,7 @@ and the difference is calm: not a car, a tree, a railing or a roof over it, no o
 Where another deck above hides a way from the raster the heights are read from the scan's points, by hand (`BY_HAND`).
 
 Usage: bridge_scan.py --cache folder        (numpy, scipy, imagecodecs; some 20 GB pass through, of which 10 MB stay)"""
+
 import argparse, collections, json, pathlib, re, struct, sys, time, urllib.request, zlib
 from concurrent.futures import ThreadPoolExecutor
 import numpy as np
@@ -30,20 +31,46 @@ ACROSS, CALM, ROUGH = 0.45, 0.12, 0.3
 HANGS, SEEN, DEEP = 60.0, 0.5, 0.08
 # The scan's points under another deck, where the raster has that one: the way's height there, or its heights at these places from west to east.
 # (The Dreirosenbrücke's motorway in Basel: the survey has its two ends only. The points are on the lower deck's rim, left and right within 0.2 m of each other, 6.4 m below the street; the two decks were designed 6.5 m apart.)
-LOWER = [(2610000 + e, z) for e, z in ((885, 254.05), (905, 254.57), (925, 255.0), (945, 255.34), (965, 255.64), (985, 255.83), (1005, 255.94), (1025, 255.94), (1045, 255.9), (1065, 255.75), (1085, 255.56), (1105, 255.27), (1125, 254.93), (1145, 254.48), (1155, 254.24))]
+LOWER = [
+    (2610000 + e, z)
+    for e, z in (
+        (885, 254.05),
+        (905, 254.57),
+        (925, 255.0),
+        (945, 255.34),
+        (965, 255.64),
+        (985, 255.83),
+        (1005, 255.94),
+        (1025, 255.94),
+        (1045, 255.9),
+        (1065, 255.75),
+        (1085, 255.56),
+        (1105, 255.27),
+        (1125, 254.93),
+        (1145, 254.48),
+        (1155, 254.24),
+    )
+]
 BY_HAND = {0x9FC3B7C5: 592.9, 0x1C110C85: 649.4, 0xE15CB8E7: LOWER, 0x53444D98: LOWER}
 
 
 def get(url, first=None, last=None):
     for again in (8, 4, 2, 1, 0):
         try:
-            with urllib.request.urlopen(urllib.request.Request(url, headers=AGENT | ({"Range": f"bytes={first}-{last}"} if last else {})), timeout=60) as r:
+            with urllib.request.urlopen(
+                urllib.request.Request(url, headers=AGENT | ({"Range": f"bytes={first}-{last}"} if last else {})),
+                timeout=60,
+            ) as r:
                 data = r.read()
                 # (a server that sends the whole file, or not all of the part, would give heights of another place; a file may end before the part does)
-                if last and (r.status != 206 or len(data) != min(last + 1, int(r.headers["Content-Range"].split("/")[1])) - first): raise OSError(f"{url}: not the part asked for")
+                if last and (
+                    r.status != 206 or len(data) != min(last + 1, int(r.headers["Content-Range"].split("/")[1])) - first
+                ):
+                    raise OSError(f"{url}: not the part asked for")
                 return data
         except OSError:
-            if not again: raise
+            if not again:
+                raise
             time.sleep(10 / again)
 
 
@@ -51,6 +78,7 @@ def index(cache):
     """The newest scan of each square kilometre: {(east, north): its name}."""
     kept = pathlib.Path(cache) / "scan-index.json"
     if not kept.exists():
+
         def strip(lat):
             url, out = ITEMS.format(5.9, round(lat, 3), 10.6, round(lat + 0.05, 3)), []
             while url:
@@ -58,40 +86,57 @@ def index(cache):
                 out += [f["id"] for f in d["features"]]
                 url = next((l["href"] for l in d.get("links", []) if l["rel"] == "next"), None)
             return out
-        with ThreadPoolExecutor(8) as p: names = {n for some in p.map(strip, np.arange(45.8, 47.9, 0.05)) for n in some}
+
+        with ThreadPoolExecutor(8) as p:
+            names = {n for some in p.map(strip, np.arange(45.8, 47.9, 0.05)) for n in some}
         kept.write_text(json.dumps(sorted(names)))
     out = {}
     for n in sorted(json.loads(kept.read_text())):
-        if m := re.search(r"_(\d{4})_(\d{4})-(\d{4})$", n): out[int(m[2]), int(m[3])] = n
+        if m := re.search(r"_(\d{4})_(\d{4})-(\d{4})$", n):
+            out[int(m[2]), int(m[3])] = n
     return out
 
 
 def raster(name, places):
     """The scan's heights at places (east, north) of one square: only the parts of the picture they are in are read. Not a number: it has none there."""
     import imagecodecs
+
     url = TILE.format(name)
     head = get(url, 0, 4095)
     order = {b"II": "<", b"MM": ">"}[head[:2]]
-    at, = struct.unpack(order + "I", head[4:8])
+    (at,) = struct.unpack(order + "I", head[4:8])
     tags = {}
-    for i in range(struct.unpack(order + "H", head[at:at + 2])[0]):
-        tag, kind, count, _ = struct.unpack(order + "HHII", head[at + 2 + 12 * i:at + 14 + 12 * i])
+    for i in range(struct.unpack(order + "H", head[at : at + 2])[0]):
+        tag, kind, count, _ = struct.unpack(order + "HHII", head[at + 2 + 12 * i : at + 14 + 12 * i])
         code = {3: "H", 4: "I", 12: "d", 2: "s"}.get(kind)
-        if not code: continue
+        if not code:
+            continue
         size = struct.calcsize(code) * count
-        v = at + 10 + 12 * i if size <= 4 else struct.unpack(order + "I", head[at + 10 + 12 * i:at + 14 + 12 * i])[0]
-        if v + size > len(head): raise ValueError(f"{name}: a long head")
-        tags[tag] = head[v:v + size] if code == "s" else struct.unpack(order + code * count, head[v:v + size])
-    wide, side, starts, sizes, pixel, (_, _, _, west, north, _) = tags[256][0], tags[322][0], tags[324], tags[325], tags[33550][0], tags[33922]
-    if tags[258][0] != 32 or tags[339][0] != 3 or tags[259][0] != 5 or tags.get(317, (1,))[0] != 1: raise ValueError(f"{name}: another kind of picture")
+        v = at + 10 + 12 * i if size <= 4 else struct.unpack(order + "I", head[at + 10 + 12 * i : at + 14 + 12 * i])[0]
+        if v + size > len(head):
+            raise ValueError(f"{name}: a long head")
+        tags[tag] = head[v : v + size] if code == "s" else struct.unpack(order + code * count, head[v : v + size])
+    wide, side, starts, sizes, pixel, (_, _, _, west, north, _) = (
+        tags[256][0],
+        tags[322][0],
+        tags[324],
+        tags[325],
+        tags[33550][0],
+        tags[33922],
+    )
+    if tags[258][0] != 32 or tags[339][0] != 3 or tags[259][0] != 5 or tags.get(317, (1,))[0] != 1:
+        raise ValueError(f"{name}: another kind of picture")
     # (down, not towards nought: a place just beside the picture is none of its first ones)
     x, y = np.floor((places[:, 0] - west) / pixel).astype(int), np.floor((north - places[:, 1]) / pixel).astype(int)
     out, across = np.full(len(places), np.nan, np.float32), -(-wide // side)
     ok = (x >= 0) & (y >= 0) & (x < wide) & (y < tags[257][0])
     part = np.where(ok, y // side * across + x // side, -1)
     for k in np.unique(part[ok]):
-        if not sizes[k]: continue
-        d = np.frombuffer(imagecodecs.lzw_decode(get(url, starts[k], starts[k] + sizes[k] - 1)), order + "f4").reshape(side, side)
+        if not sizes[k]:
+            continue
+        d = np.frombuffer(imagecodecs.lzw_decode(get(url, starts[k], starts[k] + sizes[k] - 1)), order + "f4").reshape(
+            side, side
+        )
         i = part == k
         out[i] = d[y[i] % side, x[i] % side]
     return np.where(np.abs(out) < 6000, out, np.nan)
@@ -102,16 +147,25 @@ def heights(cache, places, name):
     kept, of = pathlib.Path(cache) / f"scan-{name}.npz", zlib.crc32(np.round(places, 1).tobytes())
     if kept.exists():
         with np.load(kept) as f:
-            if int(f["of"]) == of: return f["high"]
-    names, km, out, t = index(cache), np.floor(places / 1000).astype(int), np.full(len(places), np.nan, np.float32), time.time()
+            if int(f["of"]) == of:
+                return f["high"]
+    names, km, out, t = (
+        index(cache),
+        np.floor(places / 1000).astype(int),
+        np.full(len(places), np.nan, np.float32),
+        time.time(),
+    )
     order = np.lexsort((km[:, 1], km[:, 0]))
     first = np.flatnonzero(np.any(np.diff(km[order], axis=0, prepend=-1), axis=1))
     groups = [g for g in np.split(order, first[1:]) if tuple(km[g[0]].tolist()) in names]
 
-    def one(g): out[g] = raster(names[tuple(km[g[0]].tolist())], places[g])
+    def one(g):
+        out[g] = raster(names[tuple(km[g[0]].tolist())], places[g])
+
     with ThreadPoolExecutor(32) as p:
         for n, _ in enumerate(p.map(one, groups)):
-            if n % 2000 == 1999: print(f"  {n + 1} of {len(groups)} squares, {time.time() - t:.0f} s", flush=True)
+            if n % 2000 == 1999:
+                print(f"  {n + 1} of {len(groups)} squares, {time.time() - t:.0f} s", flush=True)
     np.savez_compressed(kept, high=out, of=of)
     return out
 
@@ -122,7 +176,8 @@ def smooth(d, within=3):
     w = np.lib.stride_tricks.sliding_window_view(np.concatenate([pad, d, pad]), 2 * within + 1)
     n = np.isfinite(w).sum(1)
     out = np.full(len(d), np.nan)
-    if (n > 1).any(): out[n > 1] = np.nanpercentile(w[n > 1], 45, axis=1)
+    if (n > 1).any():
+        out[n > 1] = np.nanpercentile(w[n > 1], 45, axis=1)
     k = np.flatnonzero(np.isfinite(out))
     return np.interp(np.arange(len(d)), k, out[k]) if len(k) else out
 
@@ -138,9 +193,12 @@ def one_line(s, c, slope, loose=0.15):
         if fits.any():
             m = i[fits][np.argmax(best[i[fits]])]
             best[j], before[j] = best[m] + 1, m
-    if not len(k): return c, 0.0
+    if not len(k):
+        return c, 0.0
     j, keep = int(best.argmax()), []
-    while j >= 0: keep.append(k[j]); j = before[j]
+    while j >= 0:
+        keep.append(k[j])
+        j = before[j]
     keep = np.array(keep[::-1])
     return np.interp(s, s[keep], c[keep]), len(keep) / len(c)
 
@@ -150,13 +208,15 @@ def hangs(s, z, v, low):
     - Parameters: s: metres along it; z: its heights in the survey; v: the scan's in its middle; low: the land's
     - Returns: what is to be added to the survey's heights, or nothing if the scan has too little of it, or it does not hang"""
     long, over = s[-1], low < z - 3
-    if long < HANGS or np.abs(z - (z[0] + (z[-1] - z[0]) * s / long)).max() > 0.5 or over.sum() < 8: return None
+    if long < HANGS or np.abs(z - (z[0] + (z[-1] - z[0]) * s / long)).max() > 0.5 or over.sum() < 8:
+        return None
     d = v - z
     # (what is the land's says nothing about a bridge)
     c, _ = one_line(s, np.where((v - low > 1.5) & (d < 1.5) & (d > -DEEP * long), d, np.nan), SLOPES[5])
     seen = over & (np.abs(d - c) < 0.3)
-    if seen.sum() < SEEN * over.sum() or np.ptp(s[seen]) < 0.8 * np.ptp(s[over]): return None
-    ends, middle = np.median([c[:4], c[-4:]], axis=1), float(np.median(c[len(c) // 2 - 2:len(c) // 2 + 3]))
+    if seen.sum() < SEEN * over.sum() or np.ptp(s[seen]) < 0.8 * np.ptp(s[over]):
+        return None
+    ends, middle = np.median([c[:4], c[-4:]], axis=1), float(np.median(c[len(c) // 2 - 2 : len(c) // 2 + 3]))
     return c if ends.min() - middle > MOVES and np.abs(ends).max() < 1.7 else None
 
 
@@ -165,14 +225,22 @@ def compared(lines, some, kinds, cache, name):
     from scipy.spatial import cKDTree
     from bridge_gaps import at, run
     from swiss_land import land
+
     S, P, Q, of = [], [], [], []
     for i, (_, wide) in zip(some, kinds):
         l = lines(i)
         r = run(l)[-1]
         s = np.linspace(0, r, max(2, int(r / STEP) + 1))
         p, d = at(l, s), at(l, np.minimum(s + 0.5, r))[:, :2] - at(l, np.maximum(s - 0.5, 0))[:, :2]
-        side = np.column_stack([d[:, 1], -d[:, 0]]) / np.maximum(np.hypot(*d.T), 1e-9)[:, None] * min(1.6, max(0.5, wide / 4))
-        S.append(s); P.append(p); Q.append(np.stack([p[:, :2] - side, p[:, :2], p[:, :2] + side], 1)); of.append(np.full(len(s), len(of)))
+        side = (
+            np.column_stack([d[:, 1], -d[:, 0]])
+            / np.maximum(np.hypot(*d.T), 1e-9)[:, None]
+            * min(1.6, max(0.5, wide / 4))
+        )
+        S.append(s)
+        P.append(p)
+        Q.append(np.stack([p[:, :2] - side, p[:, :2], p[:, :2] + side], 1))
+        of.append(np.full(len(s), len(of)))
     n = np.array([len(s) for s in S])
     first = np.concatenate([[0], np.cumsum(n)])
     P, Q, of = np.concatenate(P), np.concatenate(Q), np.concatenate(of)
@@ -185,7 +253,11 @@ def compared(lines, some, kinds, cache, name):
     kind = np.array([k for k, _ in kinds])[of]
     for k in np.unique(kind):
         m = (kind == k) & (np.abs(d) < 1)
-        if m.sum() > 200: print(f"  kind {k}: {m.sum()} places, the scan is {np.median(d[m]):+.2f} m off, half of them within {np.median(np.abs(d[m] - np.median(d[m]))):.2f} m of that"); d[kind == k] -= np.median(d[m])
+        if m.sum() > 200:
+            print(
+                f"  kind {k}: {m.sum()} places, the scan is {np.median(d[m]):+.2f} m off, half of them within {np.median(np.abs(d[m] - np.median(d[m]))):.2f} m of that"
+            )
+            d[kind == k] -= np.median(d[m])
     # Another deck above, which the scan has instead.
     tree = cKDTree(P[:, :2])
     off = np.flatnonzero(np.abs(d) > MOVES)
@@ -193,25 +265,37 @@ def compared(lines, some, kinds, cache, name):
     for k, some_ in zip(off, near):
         o = np.array(some_)
         o = o[of[o] != of[k]]
-        if len(o) and (np.abs(P[o, 2] - P[k, 2] - d[k]) < 0.4).any() and (np.abs(P[o, 2] - P[k, 2]) > 0.7).any(): d[k] = np.nan
+        if len(o) and (np.abs(P[o, 2] - P[k, 2] - d[k]) < 0.4).any() and (np.abs(P[o, 2] - P[k, 2]) > 0.7).any():
+            d[k] = np.nan
     d[np.abs(d) > 6] = np.nan
     out, words, ask = {}, collections.Counter(), []
     for j in range(len(S)):
-        e = d[first[j]:first[j + 1]]
-        if S[j][-1] < LONG: words["short"] += 1; continue
-        if np.isfinite(e).mean() < 0.6: words["hidden, or the scan is not even"] += 1; continue
+        e = d[first[j] : first[j + 1]]
+        if S[j][-1] < LONG:
+            words["short"] += 1
+            continue
+        if np.isfinite(e).mean() < 0.6:
+            words["hidden, or the scan is not even"] += 1
+            continue
         c = smooth(e)
         rest = np.abs(e - c)[np.isfinite(e)]
-        if np.median(rest) > CALM or np.percentile(rest, 80) > ROUGH: words["not calm"] += 1; continue
+        if np.median(rest) > CALM or np.percentile(rest, 80) > ROUGH:
+            words["not calm"] += 1
+            continue
         if np.abs(c).max() > MOVES:
             c, share = one_line(S[j], np.where(np.isfinite(e), c, np.nan), SLOPES[kinds[j][0]])
-            if share < 0.6: words["not one line"] += 1; continue
+            if share < 0.6:
+                words["not one line"] += 1
+                continue
             # (a narrow walk's railing is all the raster has of it: one that is as high at both ends, where the walk is on the land)
-            if kinds[j][1] < 2 and min(np.median(c[:4]), np.median(c[-4:])) > RAILING - 0.4: c = np.maximum(0, c - RAILING); words["with a railing"] += 1
+            if kinds[j][1] < 2 and min(np.median(c[:4]), np.median(c[-4:])) > RAILING - 0.4:
+                c = np.maximum(0, c - RAILING)
+                words["with a railing"] += 1
         out[j] = c
         far = np.abs(c) > MOVES
         need = min(len(c), int(LONG / STEP))
-        if far.sum() >= need and np.convolve(far, np.ones(need), "valid").max() >= need - 0.5: ask.append(j)
+        if far.sum() >= need and np.convolve(far, np.ones(need), "valid").max() >= need - 0.5:
+            ask.append(j)
     # The bridge may be newer than the scan, which then has the land.
     if ask:
         places = np.concatenate([np.arange(first[j], first[j + 1]) for j in ask])
@@ -220,9 +304,15 @@ def compared(lines, some, kinds, cache, name):
     for j in ask:
         k = np.arange(first[j], first[j + 1])
         g = np.array([low[i] for i in k.tolist()])
-        if ((P[k, 2] + d[k] - g < 0.4) & (d[k] < 0)).mean() > 0.3: words["not in the scan"] += 1; del out[j]; continue
+        if ((P[k, 2] + d[k] - g < 0.4) & (d[k] < 0)).mean() > 0.3:
+            words["not in the scan"] += 1
+            del out[j]
+            continue
         if np.abs(out[j]).max() > FARTHEST:
-            if not of_one_deck(P, of, j, k, out[j], tree): words["too far off"] += 1; del out[j]; continue
+            if not of_one_deck(P, of, j, k, out[j], tree):
+                words["too far off"] += 1
+                del out[j]
+                continue
             words["far off, but on one deck with the line beside it"] += 1
         moved.add(j)
     # (what is left of the paths: one that hangs is nowhere near its straight line)
@@ -230,17 +320,29 @@ def compared(lines, some, kinds, cache, name):
     for j in ask:
         k = np.arange(first[j], first[j + 1])
         c = hangs(S[j], P[k, 2], v[k, 1], land(P[k, :2]))
-        if c is not None: out[j] = c; moved.add(j); words["hang from their ropes"] += 1
+        if c is not None:
+            out[j] = c
+            moved.add(j)
+            words["hang from their ropes"] += 1
     return {some[j]: (S[j], c) for j, c in out.items()}, {some[j] for j in moved}, words
 
 
 def of_one_deck(P, of, j, k, c, tree):
     """Whether a line that is far off lies on the deck of the one beside it: that one is as high as the scan has this one, nearly everywhere where it is off, and its two ends are nearly right. (A lane that runs below the rim of another bridge is not at that one's height at its ends.)
     - Parameters: P: all the places; of: whose they are; j, k: this line and its places; c: what the scan says is to be added there; tree: of the places"""
-    if np.abs(c).max() > ON_ONE_DECK or max(np.abs(np.median(c[:4])), np.abs(np.median(c[-4:]))) > 2 * MOVES: return False
+    if np.abs(c).max() > ON_ONE_DECK or max(np.abs(np.median(c[:4])), np.abs(np.median(c[-4:]))) > 2 * MOVES:
+        return False
     far = np.flatnonzero(np.abs(c) > MOVES)
     near = tree.query_ball_point(P[k[far], :2], BESIDE)
-    return np.mean([(np.abs(P[(o := np.array(n))[of[o] != j], 2] - P[k[i], 2] - c[i]) < MOVES).any() for i, n in zip(far, near)]) > 0.8
+    return (
+        np.mean(
+            [
+                (np.abs(P[(o := np.array(n))[of[o] != j], 2] - P[k[i], 2] - c[i]) < MOVES).any()
+                for i, n in zip(far, near)
+            ]
+        )
+        > 0.8
+    )
 
 
 def reach(by):
@@ -258,33 +360,49 @@ def led(raw, moved, some, still={}):
     - Returns: {line: (metres along it, what is added)}"""
     from bridge_gaps import run
     from swiss_land import land
+
     key = lambda p: (round(p[0] * 20), round(p[1] * 20), round(p[2] * 10))
     ends = collections.defaultdict(list)
     for i in some:
         l = raw(i)
-        for e in (0, -1): ends[key(l[e])].append(i)
+        for e in (0, -1):
+            ends[key(l[e])].append(i)
+
     # The points where lines meet: an end of one of them, at any point of the other.
     def meets(i):
         l, r = raw(i), run(raw(i)).tolist()
         k = [key(p) for p in l]
         return dict([(s, q) for s, q in zip(r, k) if q in ends][::-1]) | {r[0]: k[0], r[-1]: k[-1]}
+
     on, through = {}, collections.defaultdict(set)
 
     def lies(keys):
         """Whether the land is at these points as the survey has them."""
         new = [k for k in keys if k not in on]
-        if new: on.update(zip(new, (np.abs(land(np.array([k[:2] for k in new]) / 20.0) - np.array([k[2] for k in new]) / 10.0) < ON_LAND).tolist()))
+        if new:
+            on.update(
+                zip(
+                    new,
+                    (
+                        np.abs(land(np.array([k[:2] for k in new]) / 20.0) - np.array([k[2] for k in new]) / 10.0)
+                        < ON_LAND
+                    ).tolist(),
+                )
+            )
         return [on[k] for k in keys]
 
     for i in some:
         for p in raw(i)[1:-1]:
-            if key(p) in ends: through[key(p)].add(i)
+            if key(p) in ends:
+                through[key(p)].add(i)
     says, tips = collections.defaultdict(list), {key(raw(i)[e]) for i in moved for e in (0, -1)}
     for i, (s, c) in moved.items():
-        for r, k in meets(i).items(): says[k].append(float(np.interp(r, s, c)))
+        for r, k in meets(i).items():
+            says[k].append(float(np.interp(r, s, c)))
     for k in says:
         for i in {*ends.get(k, ()), *through.get(k, ())}:
-            if i in still and i not in moved: says[k].append(float(np.interp(next(r for r, q in meets(i).items() if q == k), *still[i])))
+            if i in still and i not in moved:
+                says[k].append(float(np.interp(next(r for r, q in meets(i).items() if q == k), *still[i])))
     at = {k: 0.0 if o and k in tips else float(np.median(says[k])) for k, o in zip(says, lies(list(says)))}
     # From there on along what joins them.
     out, queue, done = {}, collections.deque(k for k in at if at[k]), set(moved)
@@ -299,10 +417,16 @@ def led(raw, moved, some, still={}):
             less = lambda x: said[nearest(x)] * max(0.0, 1 - abs(x - nearest(x)) / reach(said[nearest(x)]))
             steep = abs(l[-1][2] - l[0][2]) > STEEP * r
             for (s, k), o in zip(m.items(), lies(list(m.values()))):
-                if s in known: continue
+                if s in known:
+                    continue
                 known[s] = at[k] = 0.0 if o or steep and s in (0, r) else less(s)
-                if abs(at[k]) > 0.03: queue.append(k)
-            s = np.unique(np.concatenate([list(known), [x for q in said for x in (q - reach(said[q]), q + reach(said[q])) if 0 < x < r]]))
+                if abs(at[k]) > 0.03:
+                    queue.append(k)
+            s = np.unique(
+                np.concatenate(
+                    [list(known), [x for q in said for x in (q - reach(said[q]), q + reach(said[q])) if 0 < x < r]]
+                )
+            )
             out[i] = s, np.array([known[x] if x in known else less(x) for x in s.tolist()])
         queue.popleft()
     for i, (s, c) in moved.items():
@@ -324,24 +448,29 @@ def few(s, c, off=0.04):
     keep = [0, len(s) - 1]
     while True:
         rest = np.abs(np.interp(s, s[keep], c[keep]) - c)
-        if rest.max() <= off: return s[keep], c[keep]
+        if rest.max() <= off:
+            return s[keep], c[keep]
         keep = sorted([*keep, int(rest.argmax())])
 
 
 def apply(lines, names=("rail", "road")):
     """Adds what the table has to the survey's lines (`Lines`; those of rails and roads), with the points that takes. The first and the last point stay where they are."""
     from bridge_gaps import at, run
-    if not TABLE.exists(): return
+
+    if not TABLE.exists():
+        return
     rows = json.loads(TABLE.read_text())
     for l, name in zip(lines, names):
         there = collections.defaultdict(list)
         ids, new = l.t["id"].astype(int), {}
         want = {int(r[1], 16) for r in rows if r[0] == name}
-        for i in np.flatnonzero(np.isin(ids, list(want))): there[int(ids[i])].append(int(i))
+        for i in np.flatnonzero(np.isin(ids, list(want))):
+            there[int(ids[i])].append(int(i))
         for _, i, x, y, *c in (r for r in rows if r[0] == name):
             for k in there[int(i, 16)]:
                 # (each road's line may have been moved to its side of the survey's: 10 m is near enough to tell two of one number apart)
-                if len(l[k]) < 2 or np.hypot(l[k][0, 0] - x, l[k][0, 1] - y) > 10: continue
+                if len(l[k]) < 2 or np.hypot(l[k][0, 0] - x, l[k][0, 1] - y) > 10:
+                    continue
                 s, z = np.array(c[::2], float), np.array(c[1::2], float)
                 r = run(l[k])
                 s = s * r[-1] / max(s[-1], 1e-9)
@@ -356,10 +485,22 @@ if __name__ == "__main__":
     p.add_argument("--cache", required=True)
     cache = p.parse_args().cache
     import bridge_gaps, swiss_lines
+
     swiss_lines.fetch(cache)
-    raw, (rail, road, _), rows = [swiss_lines.Lines(cache, n) for n in ("rail", "road")], bridge_gaps.survey(cache, by_scan=False), []
-    for name, r, l, kind in (("rail", raw[0], rail, bridge_gaps.rail_kind), ("road", raw[1], road, bridge_gaps.road_kind)):
-        some = [int(i) for i in np.flatnonzero(np.isin(l.kinds["KUNSTBAUTE"], ["Bruecke", "Bruecke mit Galerie"])) if len(l[i]) > 1 and kind(l, i)]
+    raw, (rail, road, _), rows = (
+        [swiss_lines.Lines(cache, n) for n in ("rail", "road")],
+        bridge_gaps.survey(cache, by_scan=False),
+        [],
+    )
+    for name, r, l, kind in (
+        ("rail", raw[0], rail, bridge_gaps.rail_kind),
+        ("road", raw[1], road, bridge_gaps.road_kind),
+    ):
+        some = [
+            int(i)
+            for i in np.flatnonzero(np.isin(l.kinds["KUNSTBAUTE"], ["Bruecke", "Bruecke mit Galerie"]))
+            if len(l[i]) > 1 and kind(l, i)
+        ]
         found, off, words = compared(lambda i: l[i], some, [kind(l, i) for i in some], cache, name)
         moved = {i: found[i] for i in off}
         for i in np.flatnonzero(np.isin(l.t["id"], list(BY_HAND))):
@@ -369,18 +510,57 @@ if __name__ == "__main__":
             moved[int(i)] = s, (z if isinstance(z, float) else np.interp(q[:, 0], *np.array(z).T)) - q[:, 2]
         # What lies beside a moved one at its height moves with it, if the scan says so too: two tracks, or a road and its pavement, are one bridge.
         ends = [e for e in (0, -1)]
-        near = {(round(l[i][e, 0] / 25) + a, round(l[i][e, 1] / 25) + b) for i in moved for e in ends for a in (-1, 0, 1) for b in (-1, 0, 1)}
-        more = [i for i in found if i not in moved and np.abs(found[i][1]).max() > MOVES / 2 and np.abs(found[i][1]).max() < FARTHEST and any((round(l[i][e, 0] / 25), round(l[i][e, 1] / 25)) in near for e in ends)]
+        near = {
+            (round(l[i][e, 0] / 25) + a, round(l[i][e, 1] / 25) + b)
+            for i in moved
+            for e in ends
+            for a in (-1, 0, 1)
+            for b in (-1, 0, 1)
+        }
+        more = [
+            i
+            for i in found
+            if i not in moved
+            and np.abs(found[i][1]).max() > MOVES / 2
+            and np.abs(found[i][1]).max() < FARTHEST
+            and any((round(l[i][e, 0] / 25), round(l[i][e, 1] / 25)) in near for e in ends)
+        ]
         moved |= {i: found[i] for i in more}
         # (only what is near them can join them)
         cell = lambda p: np.floor(p[:, 0] / 40).astype(int) * 100000 + np.floor(p[:, 1] / 40).astype(int)
-        round_ = np.unique(np.concatenate([cell(bridge_gaps.at(r[i], np.arange(0, bridge_gaps.run(r[i])[-1] + 10, 10.0))) for i in moved] or [np.zeros(0, int)]))
-        close = np.unique(np.repeat(np.arange(len(r)), r.t["counts"])[np.isin(cell(r.points), (round_[:, None] + [a * 100000 + b for a in (-1, 0, 1) for b in (-1, 0, 1)]).ravel())])
+        round_ = np.unique(
+            np.concatenate(
+                [cell(bridge_gaps.at(r[i], np.arange(0, bridge_gaps.run(r[i])[-1] + 10, 10.0))) for i in moved]
+                or [np.zeros(0, int)]
+            )
+        )
+        close = np.unique(
+            np.repeat(np.arange(len(r)), r.t["counts"])[
+                np.isin(
+                    cell(r.points), (round_[:, None] + [a * 100000 + b for a in (-1, 0, 1) for b in (-1, 0, 1)]).ravel()
+                )
+            ]
+        )
         own = led(lambda i: r[i], moved, [i for i in close.tolist() if len(r[i]) > 1], found)
         worst = sorted(moved, key=lambda i: -np.abs(moved[i][1]).max())
-        print(f"{name}: {len(some)} bridges, {len(found)} measured by the scan, half of them within {np.median([np.median(np.abs(c)) for _, c in found.values()]):.2f} m, nine tenths within {np.quantile([np.median(np.abs(c)) for _, c in found.values()], 0.9):.2f} m; "
-              f"{len(off)} more than {MOVES} m off and {len(more)} beside them are moved, {len(own) - len(moved)} lines that join them are led there; not measured: " + ", ".join(f"{n} {w}" for w, n in words.most_common()))
-        for i in worst[:12]: print(f"   {int(l.t['id'][i]):08X} {l.kinds['OBJEKTART'][i]} at {l[i][0, 0]:.0f}, {l[i][0, 1]:.0f}, {bridge_gaps.run(l[i])[-1]:.0f} m: {moved[i][1].min():+.1f} to {moved[i][1].max():+.1f} m")
-        rows += [[name, f"{int(l.t['id'][i]):08X}", round(float(l[i][0, 0]), 1), round(float(l[i][0, 1]), 1), *(round(float(v), 2) for sc in zip(s, c) for v in sc)] for i, (s, c) in sorted(own.items())]
+        print(
+            f"{name}: {len(some)} bridges, {len(found)} measured by the scan, half of them within {np.median([np.median(np.abs(c)) for _, c in found.values()]):.2f} m, nine tenths within {np.quantile([np.median(np.abs(c)) for _, c in found.values()], 0.9):.2f} m; "
+            f"{len(off)} more than {MOVES} m off and {len(more)} beside them are moved, {len(own) - len(moved)} lines that join them are led there; not measured: "
+            + ", ".join(f"{n} {w}" for w, n in words.most_common())
+        )
+        for i in worst[:12]:
+            print(
+                f"   {int(l.t['id'][i]):08X} {l.kinds['OBJEKTART'][i]} at {l[i][0, 0]:.0f}, {l[i][0, 1]:.0f}, {bridge_gaps.run(l[i])[-1]:.0f} m: {moved[i][1].min():+.1f} to {moved[i][1].max():+.1f} m"
+            )
+        rows += [
+            [
+                name,
+                f"{int(l.t['id'][i]):08X}",
+                round(float(l[i][0, 0]), 1),
+                round(float(l[i][0, 1]), 1),
+                *(round(float(v), 2) for sc in zip(s, c) for v in sc),
+            ]
+            for i, (s, c) in sorted(own.items())
+        ]
     TABLE.write_text("[\n" + ",\n".join(json.dumps(r) for r in rows) + "\n]\n")
     print(f"{len(rows)} lines in {TABLE.name}, {TABLE.stat().st_size / 1e3:.0f} kB")

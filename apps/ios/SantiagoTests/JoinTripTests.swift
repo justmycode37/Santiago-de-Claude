@@ -6,9 +6,20 @@ import XCTest
 /// Joining a friend's trip from another start (apps/web/src/join-trip.ts, apps/web/tests/test_engine_journeys.mts).
 final class JoinTripTests: XCTestCase {
     private let t = 1_796_025_600, stops = 40
-    private let home = CLLocationCoordinate2D(latitude: 46.5, longitude: 7), dest = JourneyEnd(title: "End", latitude: 47.2, longitude: 7.5)
+    private let home = CLLocationCoordinate2D(latitude: 46.5, longitude: 7), dest = JourneyEnd(
+        title: "End",
+        latitude: 47.2,
+        longitude: 7.5
+    )
     private var calls: [Kante_V1_StopCall] {
-        (0..<stops).map { k in Fx.call(UInt32(k), "S\(k)", id: "st:S\(k)", arr: UInt32(t + 3600 + k * 120), dep: UInt32(t + 3600 + k * 120), quay: "q\(k)") }
+        (0 ..< stops).map { k in Fx.call(
+            UInt32(k),
+            "S\(k)",
+            id: "st:S\(k)",
+            arr: UInt32(t + 3600 + k * 120),
+            dep: UInt32(t + 3600 + k * 120),
+            quay: "q\(k)"
+        ) }
     }
     private var friend: Journey {
         var leg = Fx.ride("ic", line: Fx.ic, headsign: "Brig", from: calls[10], to: calls[stops - 1])
@@ -16,7 +27,10 @@ final class JoinTripTests: XCTestCase {
         return Journey(Fx.journey("friend", [leg]))
     }
     private nonisolated func single(_ id: String, trip: String, dep: Int, to: Kante_V1_StopCall) -> Kante_V1_Journey {
-        Fx.journey(id, [Fx.ride(trip, line: Fx.s3, headsign: "x", from: Fx.call(90, "Home", id: "st:h", dep: UInt32(dep)), to: to)])
+        Fx.journey(
+            id,
+            [Fx.ride(trip, line: Fx.s3, headsign: "x", from: Fx.call(90, "Home", id: "st:h", dep: UInt32(dep)), to: to)]
+        )
     }
 
     /// Notes what was asked, and how many at a time.
@@ -24,7 +38,9 @@ final class JoinTripTests: XCTestCase {
         var asked: [Kante_V1_PlanRequest] = [], busy = 0, most = 0, sent = 0
         /// The first ones wait until so many are under way.
         private var together: Int, held: [CheckedContinuation<Void, Never>] = []
-        init(together: Int = 0) { self.together = together }
+        init(together: Int = 0) {
+            self.together = together
+        }
         func hold() async {
             if busy >= together {
                 together = 0
@@ -39,7 +55,9 @@ final class JoinTripTests: XCTestCase {
             asked.append(r)
             return sent
         }
-        func end() { busy -= 1 }
+        func end() {
+            busy -= 1
+        }
     }
     private nonisolated enum Way { case bus, down, refused, everyFourthDown }
     private func planner(_ log: Log, way: Way = .bus, solo: Int? = nil, trips: Bool = true) -> JoinPlanner {
@@ -49,7 +67,12 @@ final class JoinTripTests: XCTestCase {
             (to.arr, to.aimedArr) = (UInt32(by), UInt32(by))
             return single("bus", trip: "bus", dep: by - 600, to: to)
         }
-        let alone = single("solo", trip: "r1", dep: solo ?? t + 1800, to: Fx.call(91, "End", id: "st:e", arr: UInt32((solo ?? t + 1800) + 1800)))
+        let alone = single(
+            "solo",
+            trip: "r1",
+            dep: solo ?? t + 1800,
+            to: Fx.call(91, "End", id: "st:e", arr: UInt32((solo ?? t + 1800) + 1800))
+        )
         return JoinPlanner(plan: { r in
             let n = await log.start(r)
             await log.hold()
@@ -73,11 +96,21 @@ final class JoinTripTests: XCTestCase {
 
     func testTheWaysWorthTheirTime() {
         func ranked(_ ways: [(Double, Double)]) -> [String] {
-            JoinPlanner.rank(ways.map { .init(api: .init(), dep: -$0.0 * 60, togetherS: $0.1 * 60, meet: .init(), tripID: "") })
-                .map { "\(Int($0.way.togetherS / 60))\($0.offered ? "" : " hidden")" }
+            JoinPlanner.rank(ways.map { .init(
+                api: .init(),
+                dep: -$0.0 * 60,
+                togetherS: $0.1 * 60,
+                meet: .init(),
+                tripID: ""
+            ) })
+            .map { "\(Int($0.way.togetherS / 60))\($0.offered ? "" : " hidden")" }
         }
         XCTAssertEqual(ranked([(90, 211), (0, 111), (56, 190), (30, 173)]), ["111", "173", "190 hidden", "211 hidden"])
-        XCTAssertEqual(ranked([(0, 32), (1, 111), (58, 173)]), ["111", "173"], "a minute later is not worth over an hour less together")
+        XCTAssertEqual(
+            ranked([(0, 32), (1, 111), (58, 173)]),
+            ["111", "173"],
+            "a minute later is not worth over an hour less together"
+        )
         XCTAssertEqual(ranked([(0, 60), (10, 60)]), ["60"], "no earlier start for the same time together")
     }
 
@@ -96,7 +129,11 @@ final class JoinTripTests: XCTestCase {
     }
 
     func testAnEngineThatIsDown() async throws {
-        do { _ = try await join(planner(Log(), trips: false)); XCTFail("an error, not no connection") } catch let e as KanteError { XCTAssertEqual(e.reason, .down) }
+        do { _ = try await join(planner(Log(), trips: false)); XCTFail("an error, not no connection")
+        } catch let e as KanteError { XCTAssertEqual(
+            e.reason,
+            .down
+        ) }
         let log = Log(), a = try await join(planner(log, way: .down))
         XCTAssertEqual(a?.list.map(\.id), ["solo"], "ways together lost, the way alone answered")
         let sent = await log.sent

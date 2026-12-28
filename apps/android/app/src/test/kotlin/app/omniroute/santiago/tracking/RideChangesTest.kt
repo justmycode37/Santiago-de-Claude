@@ -13,8 +13,8 @@ class RideChangesTest {
     private val watcher = RideChanges()
     private val ride = TestTrips.ride()
 
-    private fun RideLeg.move(platform: String) = toBuilder()
-        .setFrom(from.toBuilder().setQuay(from.quay.toBuilder().setLabel(platform))).build()
+    private fun RideLeg.move(platform: String) =
+        toBuilder().setFrom(from.toBuilder().setQuay(from.quay.toBuilder().setLabel(platform))).build()
 
     private fun see(
         first: RideLeg = ride,
@@ -31,7 +31,8 @@ class RideChangesTest {
         return watcher.observe(TestTrips.model(j.build()), from, at, hidden) { it }
     }
 
-    @Test fun visibleChangesAreAlreadyKnownAndGoingBackToTheAppClearsAlerts() {
+    @Test
+    fun visibleChangesAreAlreadyKnownAndGoingBackToTheAppClearsAlerts() {
         assertNull(see(hidden = false))
         assertNull(see(ride.move("12"), hidden = false))
         assertNull(see(ride.move("12")))
@@ -44,7 +45,8 @@ class RideChangesTest {
         assertNull(see(ride.move("13")))
     }
 
-    @Test fun blankLabelAndDelayDoNotInventAnotherPlatformChange() {
+    @Test
+    fun blankLabelAndDelayDoNotInventAnotherPlatformChange() {
         assertNull(see())
         assertNull(see(ride.move("")))
         assertNull(see(TestTrips.ride(depOffset = 70)))
@@ -56,7 +58,8 @@ class RideChangesTest {
         assertNull(see(ride.move("C"), at = now + 421_000))
     }
 
-    @Test fun cancellationAndPlatformChangeStayTogetherUntilCorrected() {
+    @Test
+    fun cancellationAndPlatformChangeStayTogetherUntilCorrected() {
         val second = TestTrips.ride(depOffset = 1000).toBuilder().setTripId("second").build()
         val cancelled = ride.toBuilder().setCancelled(true).build()
         assertNull(see(ride, second))
@@ -72,7 +75,8 @@ class RideChangesTest {
         assertNull(see())
     }
 
-    @Test fun skippedEndpointsAndThroughServiceCancellationAreTrackedAsOneRide() {
+    @Test
+    fun skippedEndpointsAndThroughServiceCancellationAreTrackedAsOneRide() {
         val through = TestTrips.ride(depOffset = 800).toBuilder().setTripId("next").setStayOnBoard(true).build()
         assertNull(see(ride, through))
         assertNull(see(ride, through.move("through")))
@@ -83,7 +87,8 @@ class RideChangesTest {
         assertNull(see(ride, through))
     }
 
-    @Test fun neverNotifiesAboutRidesBehindYouOrDifferentDepartures() {
+    @Test
+    fun neverNotifiesAboutRidesBehindYouOrDifferentDepartures() {
         assertNull(see())
         assertNull(see(ride.move("12"), from = 2))
         assertNull(see(ride.move("13").toBuilder().setServiceDate("20270116").build()))

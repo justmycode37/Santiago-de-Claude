@@ -17,8 +17,12 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class GlassAppearanceStorageTest {
-    private val app: Context get() = ApplicationProvider.getApplicationContext()
-    private val raw get() = app.getSharedPreferences("santiago.shared", Context.MODE_PRIVATE)
+    private val app: Context
+        get() = ApplicationProvider.getApplicationContext()
+
+    private val raw
+        get() = app.getSharedPreferences("santiago.shared", Context.MODE_PRIVATE)
+
     private val tuned = GlassAppearance(frost = 0.1f, tint = 0.8f, depth = 1f, tone = GlassTone.Dark, calm = true)
 
     @Before
@@ -115,10 +119,12 @@ class GlassAppearanceStorageTest {
             raw.edit().putString(NATIVE_GLASS_APPEARANCE_KEY, broken).commit()
             assertEquals(broken, GlassAppearance(), relaunch().glassAppearance)
         }
-        raw.edit().putString(
-            NATIVE_GLASS_APPEARANCE_KEY,
-            """{"frost":"0.9","tint":0.2,"depth":1e39,"tone":"sepia","calm":"true"}""",
-        ).commit()
+        raw.edit()
+            .putString(
+                NATIVE_GLASS_APPEARANCE_KEY,
+                """{"frost":"0.9","tint":0.2,"depth":1e39,"tone":"sepia","calm":"true"}""",
+            )
+            .commit()
         assertEquals(GlassAppearance(tint = 0.2f), relaunch().glassAppearance)
 
         raw.edit().putString(NATIVE_GLASS_APPEARANCE_KEY, """{"frost":4,"tone":"light","calm":true}""").commit()
@@ -187,13 +193,20 @@ class GlassAppearanceStorageTest {
         val empty = sharedKeys.associateWith { null as String? }
 
         var exported: Map<String, String?>? = null
-        assertTrue(db.reconcile(empty, enteringWeb = true) { exported = it; true })
+        assertTrue(
+            db.reconcile(empty, enteringWeb = true) {
+                exported = it
+                true
+            },
+        )
         assertNull(exported)
 
-        val fromClassic = empty + mapOf(
-            "app-settings" to JSONObject().put("wheelchair", true).toString(),
-            NATIVE_GLASS_APPEARANCE_KEY to """{"tone":"light"}""",
-        )
+        val fromClassic =
+            empty +
+                mapOf(
+                    "app-settings" to JSONObject().put("wheelchair", true).toString(),
+                    NATIVE_GLASS_APPEARANCE_KEY to """{"tone":"light"}""",
+                )
         assertTrue(db.reconcile(fromClassic, enteringWeb = false) { error("read only") })
         assertEquals(tuned, relaunch().glassAppearance)
     }

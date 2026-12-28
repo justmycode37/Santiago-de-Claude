@@ -42,9 +42,10 @@ fun rememberBoardingFormationSource(
     publicData: Boolean = true,
     travelClass: Int = 2,
     wheelchair: Boolean = false,
-): BoardingFormationSource = remember(client, publicData, travelClass, wheelchair) {
-    boardingFormationSource(client, publicData, travelClass, wheelchair)
-}
+): BoardingFormationSource =
+    remember(client, publicData, travelClass, wheelchair) {
+        boardingFormationSource(client, publicData, travelClass, wheelchair)
+    }
 
 /** What the strips of one journey sheet share: whether the list is on screen, and the coaches each ride shows. */
 internal class BoardingStrips(
@@ -76,18 +77,19 @@ internal fun BoardingStrip(part: Part.Ride, actions: JourneyActions, modifier: M
         var fresh = asked > 0
         var attempt = 0
         while (true) {
-            val got = loadFormationWithFallback(
-                dataSource = source.data,
-                operator = train.operator,
-                serviceDate = train.serviceDate,
-                trainNumber = train.number,
-                tripId = train.tripId,
-                uic = train.uic,
-                depSec = train.depSec,
-                publicSource = source.public,
-                forceRefresh = fresh,
-                onState = { state = it },
-            )
+            val got =
+                loadFormationWithFallback(
+                    dataSource = source.data,
+                    operator = train.operator,
+                    serviceDate = train.serviceDate,
+                    trainNumber = train.number,
+                    tripId = train.tripId,
+                    uic = train.uic,
+                    depSec = train.depSec,
+                    publicSource = source.public,
+                    forceRefresh = fresh,
+                    onState = { state = it },
+                )
             fresh = false
             val again = boardingRetry(got, attempt, EngineClock.nowMs()) ?: break
             attempt = if (again.backoff) attempt + 1 else 0
@@ -128,15 +130,17 @@ internal fun BoardingStrip(part: Part.Ride, actions: JourneyActions, modifier: M
         crowdLoading = false
     }
 
-    val view = remember(state, train) {
-        stopFormationFor(state, train.uic, train.sectors, train.toUic, arriving = false)
-    }
+    val view =
+        remember(state, train) {
+            stopFormationFor(state, train.uic, train.sectors, train.toUic, arriving = false)
+        }
     var travelClass by rememberSaveable(train.key) { mutableIntStateOf(source.travelClass) }
     var wheelchair by rememberSaveable(train.key) { mutableStateOf(source.wheelchair) }
-    val coaches = remember(view, state is FormationLoadState.Loading, travelClass, wheelchair) {
-        if (state is FormationLoadState.Loading) null
-        else boardingCoachesOf(view, train.uic, train.platformLabel, travelClass, wheelchair)
-    }
+    val coaches =
+        remember(view, state is FormationLoadState.Loading, travelClass, wheelchair) {
+            if (state is FormationLoadState.Loading) null
+            else boardingCoachesOf(view, train.uic, train.platformLabel, travelClass, wheelchair)
+        }
     val coachMap = strips?.coaches
     LaunchedEffect(coaches, coachMap) {
         if (coachMap == null) return@LaunchedEffect

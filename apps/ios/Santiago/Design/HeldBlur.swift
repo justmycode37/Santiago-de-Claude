@@ -23,14 +23,19 @@ final class HeldBlur: UIVisualEffectView {
         isUserInteractionEnabled = false
         mask = fade
         fade.backgroundColor = .black
-        if !isAlwaysDark { registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: HeldBlur, _: UITraitCollection) in view.hold() } }
+        if !isAlwaysDark { registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (
+            view: HeldBlur,
+            _: UITraitCollection
+        ) in view.hold() } }
         // (the system ends an animation that stands still when the app goes away)
         for name in [UIApplication.didEnterBackgroundNotification, UIApplication.willEnterForegroundNotification] {
             NotificationCenter.default.addObserver(self, selector: #selector(hold), name: name, object: nil)
         }
     }
 
-    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+    @available(*, unavailable) required init?(coder: NSCoder) {
+        fatalError()
+    }
 
     isolated deinit { animator?.stopAnimation(true) }
 
@@ -51,7 +56,8 @@ final class HeldBlur: UIVisualEffectView {
         super.didMoveToWindow()
         // (one that begins on its way, while SwiftUI is placing its views, would be all there at once: a moment later. Out of the window it ends
         // now: a moment later the view may be gone, and UIKit ends the app when an animation is let go that stands still)
-        if window == nil || isStill || radius < 0.05 { hold() } else { DispatchQueue.main.async { [weak self] in self?.hold() } }
+        if window == nil || isStill || radius < 0.05 { hold() }
+        else { DispatchQueue.main.async { [weak self] in self?.hold() } }
     }
 
     @objc private func hold() {

@@ -23,17 +23,34 @@ nonisolated enum TextRecognizer {
 
     /// Reads the part `region` (shares of the picture, from its top left; nil: all of it) of an upright picture. The boxes are shares
     /// of the whole picture.
-    static func read(_ picture: CIImage, region: TextBox? = nil, settings: Settings, names: [String] = [], context: CIContext) throws -> [SeenText] {
+    static func read(
+        _ picture: CIImage,
+        region: TextBox? = nil,
+        settings: Settings,
+        names: [String] = [],
+        context: CIContext
+    ) throws -> [SeenText] {
         let size = picture.extent.size
         guard size.width > 0, size.height > 0 else { return [] }
         let r = region ?? TextBox(0, 0, 1, 1)
         let x0 = max(0, r.x * size.width).rounded(), y0 = max(0, r.y * size.height).rounded()
-        let w = min(size.width - x0, (r.w * size.width).rounded()), h = min(size.height - y0, (r.h * size.height).rounded())
+        let w = min(size.width - x0, (r.w * size.width).rounded()), h = min(
+            size.height - y0,
+            (r.h * size.height).rounded()
+        )
         guard w >= 24, h >= 12 else { return [] }
         // (Core Image counts from the bottom left)
-        var part = picture.cropped(to: CGRect(x: picture.extent.minX + x0, y: picture.extent.minY + size.height - y0 - h, width: w, height: h))
+        var part = picture.cropped(to: CGRect(
+            x: picture.extent.minX + x0,
+            y: picture.extent.minY + size.height - y0 - h,
+            width: w,
+            height: h
+        ))
         let scale = min(1, settings.side / max(w, h))
-        if scale < 1 { part = part.transformed(by: CGAffineTransform(scaleX: scale, y: scale), highQualityDownsample: true) }
+        if scale < 1 { part = part.transformed(
+            by: CGAffineTransform(scaleX: scale, y: scale),
+            highQualityDownsample: true
+        ) }
         guard let image = context.createCGImage(part, from: part.extent.integral) else { return [] }
 
         let request = VNRecognizeTextRequest()
@@ -47,9 +64,14 @@ nonisolated enum TextRecognizer {
             guard let best = o.topCandidates(1).first else { return nil }
             let text = best.string.trimmingCharacters(in: .whitespacesAndNewlines), b = o.boundingBox
             guard !text.isEmpty else { return nil }
-            return SeenText(text: text, box: TextBox((x0 + b.minX * w) / size.width, (y0 + (1 - b.maxY) * h) / size.height,
-                                                     b.width * w / size.width, b.height * h / size.height), score: Double(best.confidence))
+            return SeenText(
+                text: text,
+                box: TextBox((x0 + b.minX * w) / size.width, (y0 + (1 - b.maxY) * h) / size.height,
+                             b.width * w / size.width, b.height * h / size.height),
+                score: Double(best.confidence)
+            )
         }
-        return found.count <= settings.lines ? found : Array(found.sorted { $0.box.area > $1.box.area }.prefix(settings.lines))
+        return found.count <= settings
+            .lines ? found : Array(found.sorted { $0.box.area > $1.box.area }.prefix(settings.lines))
     }
 }

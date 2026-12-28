@@ -10,8 +10,13 @@ import kotlin.math.min
 internal const val BOARD_TTL = 40_000L
 
 private fun Due.display() = Display(line.name, headsign)
-private fun Due.isRun(ride: RideLeg) = tripId.isNotBlank() && tripId == ride.tripId &&
-    serviceDate.isNotBlank() && serviceDate == ride.serviceDate && seq == ride.from.seq
+
+private fun Due.isRun(ride: RideLeg) =
+    tripId.isNotBlank() &&
+        tripId == ride.tripId &&
+        serviceDate.isNotBlank() &&
+        serviceDate == ride.serviceDate &&
+        seq == ride.from.seq
 
 /** Bind a departure to the right visit on a loop, even when the trip and day match twice. */
 internal class DepartureBoard(
@@ -26,31 +31,50 @@ internal class DepartureBoard(
         planned?.display()?.takeIf { it.valid } ?: Display(r.line.name, r.headsign).takeIf { it.valid }
     }
     private val runs = response.dueList.filterNot { it.cancelled }.map { it to it.display() }
-    private val stopsBefore = ride?.intermediateList.orEmpty().map { Display(ride?.line?.name.orEmpty(), it.quay.stationName) }
+    private val stopsBefore =
+        ride?.intermediateList.orEmpty().map { Display(ride?.line?.name.orEmpty(), it.quay.stationName) }
     val candidates = (listOfNotNull(expected) + runs.map { it.second }).filter { it.valid }.distinctBy { it.key }
-    val complete get() = response.complete && !response.truncated
+    val complete
+        get() = response.complete && !response.truncated
 
     fun fresh(now: Long) = now - receivedAt in 0 until BOARD_TTL
 
     /** Include departed runs. The vehicle visible outside may already be marked departed by the timetable. */
     fun canBoard(display: Display): Boolean {
         val target = ride ?: return false
-        if (!complete || target.cancelled || target.from.skipped || (!through && target.to.skipped) ||
-            planned?.cancelled == true || expected?.same(display) != true) return false
+        if (
+            !complete ||
+                target.cancelled ||
+                target.from.skipped ||
+                (!through && target.to.skipped) ||
+                planned?.cancelled == true ||
+                expected?.same(display) != true
+        )
+            return false
         val same = runs.filter { it.second.same(display) }
-        return same.isNotEmpty() && same.all { (run, _) ->
-            // Due serves_to only covers this trip id. A lookalike terminating at the service
-            // boundary cannot stand in for the vehicle that continues with you still aboard.
-            run.pickup && run.hasDep() && (!through || run.isRun(target)) &&
-                (if (run.hasServesTo()) run.servesTo else run.isRun(target))
-        }
+        return same.isNotEmpty() &&
+            same.all { (run, _) ->
+                // Due serves_to only covers this trip id. A lookalike terminating at the service
+                // boundary cannot stand in for the vehicle that continues with you still aboard.
+                run.pickup &&
+                    run.hasDep() &&
+                    (!through || run.isRun(target)) &&
+                    (if (run.hasServesTo()) run.servesTo else run.isRun(target))
+            }
     }
 
     fun shortTurn(display: Display) = stopsBefore.any { it.same(display) }
+
     fun listed(display: Display) = runs.any { it.second.same(display) }
 }
 
-internal enum class Verdict { DISPLAY, YOURS, OTHER, SHORT_TURN, CLOSED }
+internal enum class Verdict {
+    DISPLAY,
+    YOURS,
+    OTHER,
+    SHORT_TURN,
+    CLOSED,
+}
 
 /** One independent display observation. Its confidence never includes the departure time. */
 internal data class Observation(
@@ -59,8 +83,8 @@ internal data class Observation(
     val confidence: Float,
     val closed: Boolean = false,
 ) {
-    fun agrees(other: Observation) = closed == other.closed && names.size == other.names.size &&
-        names.all { a -> other.names.any { a.same(it) } }
+    fun agrees(other: Observation) =
+        closed == other.closed && names.size == other.names.size && names.all { a -> other.names.any { a.same(it) } }
 
     fun verdict(board: DepartureBoard?, now: Long, repeated: Boolean): Verdict {
         if (board == null || !board.fresh(now) || board.expected == null) return Verdict.DISPLAY
@@ -73,13 +97,26 @@ internal data class Observation(
     }
 }
 
-private val outOfService = listOf(
-    "ausser betrieb", "nicht einsteigen", "dienstfahrt", "extrafahrt", "out of service", "not in service",
-    "hors service", "ne pas monter", "fuori servizio", "non salire", "depot", "garage",
-)
+private val outOfService =
+    listOf(
+        "ausser betrieb",
+        "nicht einsteigen",
+        "dienstfahrt",
+        "extrafahrt",
+        "out of service",
+        "not in service",
+        "hors service",
+        "ne pas monter",
+        "fuori servizio",
+        "non salire",
+        "depot",
+        "garage",
+    )
 private val routeToken = Regex("[a-z]{0,2}\\d{1,3}[a-z]?")
-private val ignored = setOf("bernmobil", "hybrid", "postauto", "sbb", "bls", "vbz", "bvb", "tpg", "tl", "rbs", "linie", "line", "ligne")
+private val ignored =
+    setOf("bernmobil", "hybrid", "postauto", "sbb", "bls", "vbz", "bvb", "tpg", "tl", "rbs", "linie", "line", "ligne")
 private val via = setOf("via", "uber", "vla", "vio", "ia", "va", "ria", "wia")
+
 private data class Window(val text: String, val weight: Float, val confidence: Float)
 
 /** Rejoin adjacent boxes on the same row while keeping the individual words as alternatives. */
@@ -110,7 +147,11 @@ private fun displayWindows(readings: List<Reading>, routes: MutableSet<String>):
                 candidate += destinations[j]
                 if (candidate.length > 48) break
                 val existing = output[candidate]
-                if (existing == null || weight > existing.weight || weight == existing.weight && existing.confidence < confidence) {
+                if (
+                    existing == null ||
+                        weight > existing.weight ||
+                        weight == existing.weight && existing.confidence < confidence
+                ) {
                     output[candidate] = Window(candidate, weight, confidence)
                 }
             }
@@ -118,7 +159,11 @@ private fun displayWindows(readings: List<Reading>, routes: MutableSet<String>):
     }
     for (group in rows) {
         if (group.size > 1) {
-            row(group.sortedBy { it.box.x }.joinToString(" ") { it.text }, group.maxOf { it.box.height }, group.minOf { it.score })
+            row(
+                group.sortedBy { it.box.x }.joinToString(" ") { it.text },
+                group.maxOf { it.box.height },
+                group.minOf { it.score },
+            )
         }
         for (item in group) row(item.text, item.box.height, item.score)
     }
@@ -126,10 +171,19 @@ private fun displayWindows(readings: List<Reading>, routes: MutableSet<String>):
 }
 
 private data class Fit(val name: Display, val destination: Float, val number: Float, val ocr: Float) {
-    val total get() = number + destination
-    val accepted get() = number >= 0f && destination >= if (number > 0f) .7f else .8f
+    val total
+        get() = number + destination
+
+    val accepted
+        get() = number >= 0f && destination >= if (number > 0f) .7f else .8f
+
     fun confidence(margin: Float): Float {
-        val line = when (number) { .6f -> 1f; .45f -> .85f; else -> .7f }
+        val line =
+            when (number) {
+                .6f -> 1f
+                .45f -> .85f
+                else -> .7f
+            }
         return destination * line * (.5f + margin.coerceIn(0f, .5f)) * (.6f + .4f * ocr)
     }
 }
@@ -149,24 +203,31 @@ private fun fit(name: Display, windows: Collection<Window>, routes: Set<String>)
         }
     }
     val route = name.route
-    val number = when {
-        routes.isEmpty() -> 0f
-        route in routes -> .6f
-        routes.any { similarity(route, it, led = true) == 1f } -> .45f
-        routes.any { route.startsWith(it) || route.endsWith(it) } -> 0f
-        else -> -.6f
-    }
+    val number =
+        when {
+            routes.isEmpty() -> 0f
+            route in routes -> .6f
+            routes.any { similarity(route, it, led = true) == 1f } -> .45f
+            routes.any { route.startsWith(it) || route.endsWith(it) } -> 0f
+            else -> -.6f
+        }
     return Fit(name, best, number, score)
 }
 
 private fun ViewBox.covers(x: Float, y: Float) = x in left..right && y in top..bottom
 
 /** Read only the top part of this vehicle, excluding letters shared by overlapping detections. */
-internal fun displayReadings(vehicle: ViewBox, others: List<ViewBox>, text: List<Reading>) = text.filter { item ->
-    val box = item.box
-    item.score >= .3f && box.area > 0f && vehicle.covers(box.x, box.y) &&
-        box.y < vehicle.top + .65f * vehicle.height && others.none { it.covers(box.x, box.y) }
-}.take(24)
+internal fun displayReadings(vehicle: ViewBox, others: List<ViewBox>, text: List<Reading>) =
+    text
+        .filter { item ->
+            val box = item.box
+            item.score >= .3f &&
+                box.area > 0f &&
+                vehicle.covers(box.x, box.y) &&
+                box.y < vehicle.top + .65f * vehicle.height &&
+                others.none { it.covers(box.x, box.y) }
+        }
+        .take(24)
 
 /** Compare all services before choosing a name. Unknown words alone can never make a red label. */
 internal fun observe(
@@ -193,9 +254,18 @@ internal fun observe(
     if (!top.accepted) {
         // A short turn not normally listed on the board may be explicit on the vehicle.
         if (own != null && routes.singleOrNull() == own.route) {
-            val short = board.ride?.intermediateList.orEmpty().map { Display(own.line, it.quay.stationName) }
-                .singleOrNull { name -> windows.any { w -> w.confidence >= .8f && w.weight == 1f &&
-                    name.names.any { it.weight == 1f && it.text == w.text } } }
+            val short =
+                board.ride
+                    ?.intermediateList
+                    .orEmpty()
+                    .map { Display(own.line, it.quay.stationName) }
+                    .singleOrNull { name ->
+                        windows.any { w ->
+                            w.confidence >= .8f &&
+                                w.weight == 1f &&
+                                name.names.any { it.weight == 1f && it.text == w.text }
+                        }
+                    }
             if (short != null) return Observation(at, listOf(short), .8f)
         }
         return null

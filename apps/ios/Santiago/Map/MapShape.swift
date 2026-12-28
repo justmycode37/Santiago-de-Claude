@@ -46,23 +46,46 @@ struct MapShape: Identifiable, Equatable {
     var rank: MapTapRank?
 
     static func == (a: MapShape, b: MapShape) -> Bool {
-        a.id == b.id && a.sameLook(as: b) && a.trim == b.trim && a.tunnels == b.tunnels && a.on == b.on && a.isClosed == b.isClosed && a.heights.count == b.heights.count && zip(a.heights, b.heights).allSatisfy { $0.bitPattern == $1.bitPattern } && a.sameHeight(as: b) && a.rank == b.rank && a.sameWay(as: b)
+        a.id == b.id && a.sameLook(as: b) && a.trim == b.trim && a.tunnels == b.tunnels && a.on == b.on && a
+            .isClosed == b.isClosed && a.heights.count == b.heights.count && zip(
+                a.heights,
+                b.heights
+            ).allSatisfy { $0.bitPattern == $1.bitPattern } && a.sameHeight(as: b) && a.rank == b.rank && a.sameWay(
+                as: b
+            )
     }
 
     func sameLook(as b: MapShape) -> Bool {
-        stroke == b.stroke && width == b.width && fill == b.fill && alpha == b.alpha && dash == b.dash && cap == b.cap && zooms == b.zooms
+        stroke == b.stroke && width == b.width && fill == b.fill && alpha == b.alpha && dash == b.dash && cap == b
+            .cap && zooms == b.zooms
     }
 
     /// Neither is above the other for its band and order.
-    func sameHeight(as b: MapShape) -> Bool { band == b.band && order == b.order && aboveLabels == b.aboveLabels }
+    func sameHeight(as b: MapShape) -> Bool {
+        band == b.band && order == b.order && aboveLabels == b.aboveLabels
+    }
 
     /// The same place on the ground.
     func sameWay(as b: MapShape) -> Bool {
         func same(_ p: [CLLocationCoordinate2D], _ q: [CLLocationCoordinate2D]) -> Bool {
             // (as a rule it is the very same array)
-            p.count == q.count && (p.withUnsafeBufferPointer { a in q.withUnsafeBufferPointer { $0.baseAddress == a.baseAddress } } || zip(p, q).allSatisfy { $0.latitude == $1.latitude && $0.longitude == $1.longitude })
+            p.count == q
+                .count &&
+                (p.withUnsafeBufferPointer { a in
+                    q.withUnsafeBufferPointer { $0.baseAddress == a.baseAddress }
+                } || zip(
+                    p,
+                    q
+                ).allSatisfy { $0.latitude == $1.latitude && $0.longitude == $1.longitude })
         }
-        func sameAll(_ p: [[CLLocationCoordinate2D]], _ q: [[CLLocationCoordinate2D]]) -> Bool { p.count == q.count && zip(p, q).allSatisfy(same) }
+        func sameAll(_ p: [[CLLocationCoordinate2D]],
+                     _ q: [[CLLocationCoordinate2D]]) -> Bool
+        {
+            p.count == q.count && zip(
+                p,
+                q
+            ).allSatisfy(same)
+        }
         switch (geometry, b.geometry) {
         case (.line(let p), .line(let q)): return same(p, q)
         case (.lines(let p), .lines(let q)): return sameAll(p, q)
@@ -110,7 +133,9 @@ final class PlacedShape {
         zoomed(zoom)
     }
 
-    func zoomed(_ zoom: Double) { isOut = !shape.zooms.contains(zoom) }
+    func zoomed(_ zoom: Double) {
+        isOut = !shape.zooms.contains(zoom)
+    }
 
     /// Another look, or another way for the same kind of shape. False: it has to be made anew.
     func become(_ new: MapShape, theme: MapTheme, zoom: Double) -> Bool {
@@ -148,8 +173,11 @@ final class PlacedShape {
             source = MLNRasterTileSource(identifier: id, tileURLTemplates: [t.template], options: [
                 // (the services' 256 pixels on half as many points: at 256 points their lines are twice as thick, and blurred)
                 .maximumZoomLevel: t.deepest, .tileSize: 128, .attributionHTMLString: t.source,
-                .coordinateBounds: NSValue(mlnCoordinateBounds: MLNCoordinateBounds(sw: CLLocationCoordinate2D(latitude: t.box.south, longitude: t.box.west),
-                                                                                    ne: CLLocationCoordinate2D(latitude: t.box.north, longitude: t.box.east)))])
+                .coordinateBounds: NSValue(mlnCoordinateBounds: MLNCoordinateBounds(
+                    sw: CLLocationCoordinate2D(latitude: t.box.south, longitude: t.box.west),
+                    ne: CLLocationCoordinate2D(latitude: t.box.north, longitude: t.box.east)
+                ))
+            ])
             layers = [MLNRasterStyleLayer(identifier: id, source: source)]
         case .line, .lines:
             source = MLNShapeSource(identifier: id, shape: drawing, options: nil)
@@ -192,10 +220,14 @@ final class PlacedShape {
     private var begins: Float { isHidden ? MapStyle.never : Float(shape.zooms.from - 0.01) }
 
     /// The style they were in is gone.
-    func forget() { (layers, source, isBehind) = ([], nil, false) }
+    func forget() {
+        (layers, source, isBehind) = ([], nil, false)
+    }
 
     func style(_ theme: MapTheme) {
-        func constant(_ v: Any) -> NSExpression { NSExpression(forConstantValue: v) }
+        func constant(_ v: Any) -> NSExpression {
+            NSExpression(forConstantValue: v)
+        }
         for l in layers {
             l.minimumZoomLevel = begins
             l.maximumZoomLevel = shape.zooms.to.isFinite ? Float(shape.zooms.to - 0.01) : 30
@@ -231,9 +263,16 @@ final class PlacedShape {
     private var drawing: MLNShape? {
         if !outline.rings.isEmpty {
             let holes = outline.rings.dropFirst().map { MLNPolygon(coordinates: $0, count: UInt($0.count)) }
-            return MLNPolygon(coordinates: outline.rings[0], count: UInt(outline.rings[0].count), interiorPolygons: Array(holes))
+            return MLNPolygon(
+                coordinates: outline.rings[0],
+                count: UInt(outline.rings[0].count),
+                interiorPolygons: Array(holes)
+            )
         }
-        let lines = outline.lines.filter { $0.count > 1 }.map { MLNPolylineFeature(coordinates: $0, count: UInt($0.count)) }
+        let lines = outline.lines.filter { $0.count > 1 }.map { MLNPolylineFeature(
+            coordinates: $0,
+            count: UInt($0.count)
+        ) }
         return lines.count == 1 ? lines[0] : lines.isEmpty ? nil : MLNShapeCollectionFeature(shapes: lines)
     }
 }

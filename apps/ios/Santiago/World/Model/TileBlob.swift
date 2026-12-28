@@ -16,39 +16,65 @@ nonisolated struct TileBlob: Sendable {
     var bytes: Int { data.count }
 
     init(_ data: Data) throws {
-        func word(_ i: Int) -> Int { data.withUnsafeBytes { Int(UInt32(littleEndian: $0.loadUnaligned(fromByteOffset: i * 4, as: UInt32.self))) } }
-        guard data.count >= 16, word(0) == Self.magic, word(2) == data.count, word(1) <= 64, data.count >= 16 + word(1) * 8 else { throw Failure.damaged }
-        blocks = try (0..<word(1)).map { i in
+        func word(_ i: Int) -> Int {
+            data.withUnsafeBytes { Int(UInt32(littleEndian: $0.loadUnaligned(
+                fromByteOffset: i * 4,
+                as: UInt32.self
+            ))) }
+        }
+        guard data.count >= 16, word(0) == Self.magic, word(2) == data.count, word(1) <= 64,
+              data.count >= 16 + word(1) * 8 else { throw Failure.damaged }
+        blocks = try (0 ..< word(1)).map { i in
             let at = word(4 + i * 2), n = word(5 + i * 2)
             guard at % 16 == 0, at + n <= data.count else { throw Failure.damaged }
-            return at..<at + n
+            return at ..< at + n
         }
         self.data = data
     }
 
     /// The numbers of one block, for as long as `body` runs. An array of another kind than was written is the caller's mistake.
-    func read<T: BitwiseCopyable, R>(_ i: Int, as type: T.Type = T.self, _ body: (UnsafeBufferPointer<T>) throws -> R) rethrows -> R {
+    func read<T: BitwiseCopyable, R>(_ i: Int, as type: T.Type = T.self,
+                                     _ body: (UnsafeBufferPointer<T>) throws -> R) rethrows -> R
+    {
         try data.withUnsafeBytes { all in
-            guard blocks.indices.contains(i), !blocks[i].isEmpty else { return try body(UnsafeBufferPointer(start: nil, count: 0)) }
+            guard blocks.indices.contains(i), !blocks[i].isEmpty else { return try body(UnsafeBufferPointer(
+                start: nil,
+                count: 0
+            )) }
             return try UnsafeRawBufferPointer(rebasing: all[blocks[i]]).withMemoryRebound(to: T.self, body)
         }
     }
 
-    func array<T: BitwiseCopyable>(_ i: Int, as type: T.Type = T.self) -> [T] { read(i, as: type) { Array($0) } }
+    func array<T: BitwiseCopyable>(_ i: Int, as type: T.Type = T.self) -> [T] {
+        read(i, as: type) { Array($0) }
+    }
     /// The one value a block was written of; nil when it holds something else.
-    func value<T: BitwiseCopyable>(_ i: Int, as type: T.Type = T.self) -> T? { read(i, as: type) { $0.count == 1 ? $0[0] : nil } }
+    func value<T: BitwiseCopyable>(_ i: Int,
+                                   as type: T.Type = T.self) -> T?
+    {
+        read(i, as: type) { $0.count == 1 ? $0[0] : nil }
+    }
     /// Where a block begins, bytes: the same on the graphics chip, where the whole tile is copied to.
-    func offset(_ i: Int) -> Int { blocks.indices.contains(i) ? blocks[i].lowerBound : 0 }
-    func size(_ i: Int) -> Int { blocks.indices.contains(i) ? blocks[i].count : 0 }
+    func offset(_ i: Int) -> Int {
+        blocks.indices.contains(i) ? blocks[i].lowerBound : 0
+    }
+    func size(_ i: Int) -> Int {
+        blocks.indices.contains(i) ? blocks[i].count : 0
+    }
 
     struct Writer {
         private var blocks: [Data] = []
         init() {}
-        mutating func add<T: BitwiseCopyable>(_ values: [T]) { blocks.append(values.withUnsafeBytes { Data($0) }) }
-        mutating func add<T: BitwiseCopyable>(value: T) { add([value]) }
+        mutating func add<T: BitwiseCopyable>(_ values: [T]) {
+            blocks.append(values.withUnsafeBytes { Data($0) })
+        }
+        mutating func add<T: BitwiseCopyable>(value: T) {
+            add([value])
+        }
 
         func blob() throws -> TileBlob {
-            var head: [UInt32] = [TileBlob.magic, UInt32(blocks.count), 0, 0], at = (16 + blocks.count * 8 + 15) / 16 * 16
+            var head: [UInt32] = [TileBlob.magic, UInt32(blocks.count), 0, 0],
+                at = (16 + blocks.count * 8 + 15) / 16 * 16
             let first = at
             for b in blocks {
                 head += [UInt32(at), UInt32(b.count)]

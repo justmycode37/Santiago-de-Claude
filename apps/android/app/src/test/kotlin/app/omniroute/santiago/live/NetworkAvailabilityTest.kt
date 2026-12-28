@@ -19,7 +19,8 @@ import org.robolectric.shadows.ShadowNetwork
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], manifest = Config.NONE)
 class NetworkAvailabilityTest {
-    @Test fun offlineStartupHandoverAndDisposal() = runBlocking {
+    @Test
+    fun offlineStartupHandoverAndDisposal() = runBlocking {
         val app = ApplicationProvider.getApplicationContext<Context>()
         val cm = requireNotNull(app.getSystemService(ConnectivityManager::class.java))
         val shadow = shadowOf(cm)

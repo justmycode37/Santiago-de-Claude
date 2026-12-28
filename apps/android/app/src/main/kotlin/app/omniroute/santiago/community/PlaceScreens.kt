@@ -48,8 +48,8 @@ import app.omniroute.santiago.ui.currentTranslationSnapshot
 import app.omniroute.santiago.ui.isReducedMotion
 import app.omniroute.santiago.ui.santiagoColors
 import app.omniroute.santiago.ui.tr
-import kante.v1.Place
 import java.util.Locale
+import kante.v1.Place
 
 /** The switches of "Events and places", the search, and what the map shows now. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -68,23 +68,30 @@ internal fun LazyListScope.placesContent(
     onDefaults: () -> Unit,
 ) {
     item("search") {
-        SearchField(query, onQuery, tr("Search toilets, water, pharmacies…"), Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+        SearchField(
+            query,
+            onQuery,
+            tr("Search toilets, water, pharmacies…"),
+            Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+        )
     }
     if (query.isNotBlank()) {
         item("results-head") {
             Text(
-                text = when {
-                    searching -> tr("Searching…")
-                    results.isNullOrEmpty() -> tr("Nothing found near the map’s centre.")
-                    else -> tr("Near the map’s centre")
-                },
+                text =
+                    when {
+                        searching -> tr("Searching…")
+                        results.isNullOrEmpty() -> tr("Nothing found near the map’s centre.")
+                        else -> tr("Near the map’s centre")
+                    },
                 style = MaterialTheme.typography.labelLarge,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = santiagoColors.barSecondary,
-                modifier = Modifier
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
-                    .semantics { liveRegion = LiveRegionMode.Polite },
+                modifier =
+                    Modifier.padding(horizontal = 16.dp, vertical = 8.dp).semantics {
+                        liveRegion = LiveRegionMode.Polite
+                    },
             )
         }
         items(results.orEmpty(), key = { it.id }) { place ->
@@ -98,25 +105,25 @@ internal fun LazyListScope.placesContent(
     }
     item("status") {
         Text(
-            text = when {
-                !layers.places -> tr("No kind of place is switched on.")
-                tooWide -> tr("Zoom in to see places on the map.")
-                else -> "$pinCount ${tr("places on the map")}"
-            },
+            text =
+                when {
+                    !layers.places -> tr("No kind of place is switched on.")
+                    tooWide -> tr("Zoom in to see places on the map.")
+                    else -> "$pinCount ${tr("places on the map")}"
+                },
             style = MaterialTheme.typography.labelLarge,
             fontSize = 13.sp,
             fontWeight = FontWeight.SemiBold,
             color = santiagoColors.barSecondary,
-            modifier = Modifier
-                .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 2.dp)
-                .semantics { liveRegion = LiveRegionMode.Polite },
+            modifier =
+                Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 2.dp).semantics {
+                    liveRegion = LiveRegionMode.Polite
+                },
         )
     }
     item("actions") {
         FlowRow(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 6.dp, vertical = 2.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
@@ -163,30 +170,32 @@ private fun PlaceResultRow(place: Place, onClick: () -> Unit) {
     val style = communityPinStyle(place)
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val bg by animateColorAsState(
-        targetValue = if (pressed) colors.pressed else Color.Transparent,
-        animationSpec = SantiagoMotion.easeTween(120, reduced),
-        label = "placeResultBg",
-    )
+    val bg by
+        animateColorAsState(
+            targetValue = if (pressed) colors.pressed else Color.Transparent,
+            animationSpec = SantiagoMotion.easeTween(120, reduced),
+            label = "placeResultBg",
+        )
     val title = if (place.category.isNotEmpty() && place.name == place.category) placeKindTr(place.name) else place.name
     val localDetail = remember(language, place.detail) { localizedPlaceDetail(place.detail, language) }
-    val sub = listOf(localDetail, if (place.hasDistM()) distanceText(place.distM.toDouble()) else "")
-        .filter { it.isNotEmpty() }
-        .joinToString(" · ")
+    val sub =
+        listOf(localDetail, if (place.hasDistM()) distanceText(place.distM.toDouble()) else "")
+            .filter { it.isNotEmpty() }
+            .joinToString(" · ")
 
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(bg)
-            .clickable(
-                role = Role.Button,
-                interactionSource = interaction,
-                indication = null,
-                onClick = onClick,
-            )
-            .semantics(mergeDescendants = true) {}
-            .heightIn(min = 56.dp)
-            .padding(horizontal = 16.dp, vertical = 9.dp),
+        modifier =
+            Modifier.fillMaxWidth()
+                .background(bg)
+                .clickable(
+                    role = Role.Button,
+                    interactionSource = interaction,
+                    indication = null,
+                    onClick = onClick,
+                )
+                .semantics(mergeDescendants = true) {}
+                .heightIn(min = 56.dp)
+                .padding(horizontal = 16.dp, vertical = 9.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -226,8 +235,9 @@ internal fun fallbackCard(place: Place): PlaceCard {
     if (place.detail.isNotEmpty()) lines += PlaceLine("About", place.detail)
     if (place.info.openingHours.isNotEmpty()) {
         val hours = place.info.openingHours
-        lines += if (hours == "24/7") PlaceLine("Open", "Day and night", translate = true)
-        else PlaceLine("Opening hours", hours)
+        lines +=
+            if (hours == "24/7") PlaceLine("Open", "Day and night", translate = true)
+            else PlaceLine("Opening hours", hours)
     }
     if (place.info.phone.isNotEmpty()) {
         lines += PlaceLine("Phone", place.info.phone, "tel:" + place.info.phone.replace(Regex("[^\\d+]"), ""))
@@ -260,10 +270,8 @@ internal fun PlaceDetail(card: PlaceCard, onBack: () -> Unit, onDirections: () -
     val title = if (card.title == card.label) placeKindTr(card.title) else card.title
 
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp)
-            .testTag("community-place-detail"),
+        modifier =
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp).testTag("community-place-detail"),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -363,41 +371,42 @@ private fun PlaceDetailRow(
     val link = line.link
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val bg by animateColorAsState(
-        targetValue = if (link != null && pressed) colors.pressed else Color.Transparent,
-        animationSpec = SantiagoMotion.easeTween(120, reduced),
-        label = "placeDetailRowBg",
-    )
+    val bg by
+        animateColorAsState(
+            targetValue = if (link != null && pressed) colors.pressed else Color.Transparent,
+            animationSpec = SantiagoMotion.easeTween(120, reduced),
+            label = "placeDetailRowBg",
+        )
     val labelText = if (line.label.isNotEmpty()) placeUiTr(line.label).uppercase(locale) else ""
-    val valueText = when {
-        link != null -> line.value
-        line.translate -> placeUiTr(line.value)
-        line.label == "Opening hours" -> remember(language, line.value) { displayMappedHours(line.value, language) }
-        else -> remember(language, line.label, line.value) { localizedPlaceNote(line.label, line.value, language) }
-    }
+    val valueText =
+        when {
+            link != null -> line.value
+            line.translate -> placeUiTr(line.value)
+            line.label == "Opening hours" -> remember(language, line.value) { displayMappedHours(line.value, language) }
+            else -> remember(language, line.label, line.value) { localizedPlaceNote(line.label, line.value, language) }
+        }
     val actionLabel = if (link != null) placeUiTr(if (link.startsWith("tel:")) "Phone" else "Website") else null
 
     HorizontalDivider(thickness = 0.5.dp, color = colors.hair)
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(bg)
-            .then(
-                if (link != null) {
-                    Modifier
-                        .heightIn(min = 48.dp)
-                        .clickable(
-                            role = Role.Button,
-                            onClickLabel = actionLabel,
-                            interactionSource = interaction,
-                            indication = null,
-                            onClick = { onOpenUrl(link) },
-                        )
-                } else {
-                    Modifier.semantics(mergeDescendants = true) {}
-                },
-            )
-            .padding(vertical = 8.dp),
+        modifier =
+            Modifier.fillMaxWidth()
+                .background(bg)
+                .then(
+                    if (link != null) {
+                        Modifier.heightIn(min = 48.dp)
+                            .clickable(
+                                role = Role.Button,
+                                onClickLabel = actionLabel,
+                                interactionSource = interaction,
+                                indication = null,
+                                onClick = { onOpenUrl(link) },
+                            )
+                    } else {
+                        Modifier.semantics(mergeDescendants = true) {}
+                    },
+                )
+                .padding(vertical = 8.dp),
         verticalArrangement = Arrangement.Center,
     ) {
         if (labelText.isNotEmpty()) {

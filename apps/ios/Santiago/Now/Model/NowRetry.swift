@@ -29,8 +29,12 @@ nonisolated struct NowRetry: Equatable, Sendable {
 
     var isFailing: Bool { missed > 0 }
     /// Without a connection there is nothing to wait for.
-    func isSaid(isOnline: Bool = true) -> Bool { missed >= Self.saidAt || (isFailing && !isOnline) }
-    func isDue(_ secs: Double) -> Bool { again.map { $0 <= secs } ?? false }
+    func isSaid(isOnline: Bool = true) -> Bool {
+        missed >= Self.saidAt || (isFailing && !isOnline)
+    }
+    func isDue(_ secs: Double) -> Bool {
+        again.map { $0 <= secs } ?? false
+    }
 
     /// Seconds until the first of them is asked again, `most` at most. (Never none at all: whoever waits for it looks again and again.)
     static func pause(_ all: some Sequence<NowRetry>, at secs: Double, most: Double) -> Double {
@@ -38,5 +42,7 @@ nonisolated struct NowRetry: Equatable, Sendable {
     }
 
     private static let start = ContinuousClock.now
-    static func clock() -> Double { start.duration(to: .now) / .seconds(1) }
+    static func clock() -> Double {
+        start.duration(to: .now) / .seconds(1)
+    }
 }

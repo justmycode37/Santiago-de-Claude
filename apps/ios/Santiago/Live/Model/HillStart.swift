@@ -24,9 +24,17 @@ nonisolated extension WalkCues {
 
     /// Whether it may be said of this walk at all, `at` being where they stand: at its start, on a mapped way at street level.
     static func mayTellHill(_ w: WalkParts, at fix: LiveFix?, now: Double) -> Bool {
-        guard let fix, fix.accuracy > 0, fix.accuracy <= 15, now - fix.time <= 20_000, let origin = w.coordinates.first, LiveGeo.distM(fix.coordinate, origin) <= 15 else { return false }
+        guard let fix, fix.accuracy > 0, fix.accuracy <= 15, now - fix.time <= 20_000, let origin = w.coordinates.first,
+              LiveGeo.distM(
+                  fix.coordinate,
+                  origin
+              ) <= 15 else { return false }
         let f = w.facts
-        return !f.approximate && f.stairsUp == 0 && f.stairsDown == 0 && f.lifts == 0 && f.escalators == 0 && w.covered.isEmpty && w.floors.isEmpty && start(w, atLeast: 65) != nil
+        return !f.approximate && f.stairsUp == 0 && f.stairsDown == 0 && f.lifts == 0 && f.escalators == 0 && w.covered
+            .isEmpty && w.floors.isEmpty && start(
+                w,
+                atLeast: 65
+            ) != nil
     }
 
     /// - Parameters:
@@ -34,8 +42,15 @@ nonisolated extension WalkCues {
     ///   - streets: those near the start (only asked for if the land says something)
     static func hill(_ w: WalkParts, height: (CLLocationCoordinate2D) -> Double?, streets: () -> [Street]) -> Hill? {
         guard let point = start(w, atLeast: 65) else { return nil }
-        let origin = point(0), course = LiveGeo.bearing(origin, point(30)), east = sin(course * LiveGeo.rad), north = cos(course * LiveGeo.rad)
-        func along(_ m: Double) -> CLLocationCoordinate2D { m < 0 ? LiveGeo.offset(origin, east: m * east, north: m * north) : point(m) }
+        let origin = point(0), course = LiveGeo.bearing(origin, point(30)), east = sin(course * LiveGeo.rad),
+            north = cos(course * LiveGeo.rad)
+        func along(_ m: Double) -> CLLocationCoordinate2D {
+            m < 0 ? LiveGeo.offset(
+                origin,
+                east: m * east,
+                north: m * north
+            ) : point(m)
+        }
         for m in stride(from: 0.0, to: 30, by: 5) {
             let a = point(m), b = point(m + 10)
             if LiveGeo.distM(a, b) < 8 || LiveGeo.turn(LiveGeo.bearing(a, b), course) > 30 { return nil }
@@ -45,11 +60,18 @@ nonisolated extension WalkCues {
         // (from 15 m behind them to 15 m on, in the middle and 3 m to each side)
         for m in stride(from: -15.0, through: 15, by: 5) {
             for side in [0.0, -3, 3] {
-                func at(_ d: Double) -> Double? { height(LiveGeo.offset(along(m + d), east: side * north, north: -side * east)) }
-                guard let h = at(0), let near = at(17), let far = at(30), let on = at(50), sign * (far - h) >= 2.4, sign * (near - h) >= 0.68, sign * (on - h) >= 1.5 else { return nil }
+                func at(_ d: Double) -> Double? {
+                    height(LiveGeo.offset(
+                        along(m + d),
+                        east: side * north,
+                        north: -side * east
+                    ))
+                }
+                guard let h = at(0), let near = at(17), let far = at(30), let on = at(50), sign * (far - h) >= 2.4,
+                      sign * (near - h) >= 0.68, sign * (on - h) >= 1.5 else { return nil }
             }
         }
-        let checks = (0...10).map { along(Double($0) * 5 - 15) }
+        let checks = (0 ... 10).map { along(Double($0) * 5 - 15) }
         var covered = Set<Int>()
         for s in streets() {
             let d = LiveGeo.project(origin, onSegment: s.a, s.b).d

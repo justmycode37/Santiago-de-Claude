@@ -41,7 +41,9 @@ final class OnboardStore {
     @ObservationIgnored private var generation = 0
 
     /// - Parameter isTracking: whether a journey is followed
-    init(app: AppModel, isTracking: @escaping () -> Bool = { false }) { (self.app, self.isTracking) = (app, isTracking) }
+    init(app: AppModel, isTracking: @escaping () -> Bool = { false }) {
+        (self.app, self.isTracking) = (app, isTracking)
+    }
 
     /// Whether the card is there: the trip starts where you are, now, and has an end; and you are not following one.
     var available: Bool {
@@ -64,7 +66,11 @@ final class OnboardStore {
     }
     /// The same once another journey is opened.
     func opened(_ now: PagePaths<SheetRoute>, since old: PagePaths<SheetRoute>) {
-        func journeys(_ p: PagePaths<SheetRoute>) -> Set<String> { Set(p.everywhere.compactMap { if case .journeyDetail(let id) = $0 { id } else { nil } }) }
+        func journeys(_ p: PagePaths<SheetRoute>)
+            -> Set<String>
+        {
+            Set(p.everywhere.compactMap { if case .journeyDetail(let id) = $0 { id } else { nil } })
+        }
         if !journeys(now).subtracting(journeys(old)).isEmpty { end() }
     }
     /// The card of a vehicle is closed: what it has asked for is wanted no more, and what went wrong is not the journeys' to say.
@@ -86,7 +92,9 @@ final class OnboardStore {
         let id = generation
         let fixes = app.location.recentFixes.compactMap(LiveFix.init)
         let nowMs = AppClock.now.timeIntervalSince1970 * 1000
-        guard let newest = fixes.last, nowMs - newest.time <= OnboardTuning.maxAgeMs, newest.accuracy <= OnboardTuning.maxAcc else {
+        guard let newest = fixes.last, nowMs - newest.time <= OnboardTuning.maxAgeMs,
+              newest.accuracy <= OnboardTuning.maxAcc
+        else {
             state = .fail(.gps, line: nil)
             return
         }
@@ -101,7 +109,13 @@ final class OnboardStore {
             if id == generation { state = .fail(.down, line: nil) }
             return
         }
-        let keys = NearVehicles.pick(answer.vehicles, near: me, heading: RideDetect.headingOf(win), onboard: true, toward: app.to?.coordinate).vehicles.map(\.tripKey)
+        let keys = NearVehicles.pick(
+            answer.vehicles,
+            near: me,
+            heading: RideDetect.headingOf(win),
+            onboard: true,
+            toward: app.to?.coordinate
+        ).vehicles.map(\.tripKey)
         let got = await Self.trips(keys, kante)
         guard id == generation else { return }
         if got.isEmpty, !keys.isEmpty { state = .fail(.down, line: nil); return }
@@ -111,7 +125,16 @@ final class OnboardStore {
         let ranking = RideDetect.rank(fixes, cands, now: nowMs, dest: app.to?.coordinate)
         let picks = ranking.ranked.compactMap { x -> Pick? in
             guard let trip = byKey[x.cand.key] else { return nil }
-            return Pick(trip: trip, at: at, match: x.match, next: OnboardModel.nextStop(trip, x.match), distM: x.distM, track: x.track, turn: x.turn, toward: x.toward)
+            return Pick(
+                trip: trip,
+                at: at,
+                match: x.match,
+                next: OnboardModel.nextStop(trip, x.match),
+                distM: x.distM,
+                track: x.track,
+                turn: x.turn,
+                toward: x.toward
+            )
         }
         state = .pick(picks, walkFirst: OnboardModel.walkFirst(pace: ranking.pace, ranked: ranking.ranked))
     }
@@ -154,12 +177,18 @@ final class OnboardStore {
                 guard id == generation else { return }
                 trip = fresh
                 at = AppClock.now.timeIntervalSince1970
-                if let c = OnboardModel.candidate(fresh), let s = RideDetect.snapshot(fixes, c, now: nowMs), s.match.lastSeq >= match.lastSeq { match = s.match }
+                if let c = OnboardModel.candidate(fresh), let s = RideDetect.snapshot(fixes, c, now: nowMs),
+                   s.match.lastSeq >= match.lastSeq { match = s.match }
             }
         }
         let trips = app.journeys.tripNumber
         do {
-            let offer = try await app.journeys.planOnboard(trip, at: Date(timeIntervalSince1970: at), lastSeq: match.lastSeq, nextSeq: match.nextSeq)
+            let offer = try await app.journeys.planOnboard(
+                trip,
+                at: Date(timeIntervalSince1970: at),
+                lastSeq: match.lastSeq,
+                nextSeq: match.nextSeq
+            )
             guard id == generation else { return }
             // (another trip has been planned meanwhile)
             guard trips == app.journeys.tripNumber else { state = .idle; return }
@@ -190,15 +219,31 @@ final class OnboardStore {
         var r = Kante_V1_TripRequest()
         r.id = parts[0]
         r.date = parts[1]
-        guard let trip = try? await app.kante.trip(r), id == generation else { if id == generation { state = .fail(.down, line: nil) }; return }
+        guard let trip = try? await app.kante.trip(r), id == generation else { if id == generation { state = .fail(
+            .down,
+            line: nil
+        ) }; return }
         let fixes = app.location.recentFixes.compactMap(LiveFix.init)
         let nowMs = AppClock.now.timeIntervalSince1970 * 1000
-        guard let c = OnboardModel.candidate(trip), let n = RideDetect.nearby(fixes, c, now: nowMs, dest: app.to?.coordinate) else {
+        guard let c = OnboardModel.candidate(trip), let n = RideDetect.nearby(
+            fixes,
+            c,
+            now: nowMs,
+            dest: app.to?.coordinate
+        ) else {
             state = .fail(.gps, line: trip.line)
             return
         }
         state = .idle
-        await choose(Pick(trip: trip, at: AppClock.now.timeIntervalSince1970, match: n.match, next: OnboardModel.nextStop(trip, n.match),
-                          distM: n.distM, track: false, turn: n.turn, toward: n.toward))
+        await choose(Pick(
+            trip: trip,
+            at: AppClock.now.timeIntervalSince1970,
+            match: n.match,
+            next: OnboardModel.nextStop(trip, n.match),
+            distM: n.distM,
+            track: false,
+            turn: n.turn,
+            toward: n.toward
+        ))
     }
 }

@@ -83,7 +83,9 @@ struct Settings: Codable, Equatable, Sendable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let d = Settings.init()
-        func v<T: Decodable>(_ k: CodingKeys, _ def: T) -> T { (try? c.decodeIfPresent(T.self, forKey: k)) ?? def }
+        func v<T: Decodable>(_ k: CodingKeys, _ def: T) -> T {
+            (try? c.decodeIfPresent(T.self, forKey: k)) ?? def
+        }
         stepFree = v(.stepFree, d.stepFree); fewerStairs = v(.fewerStairs, d.fewerStairs)
         noEscalators = v(.noEscalators, d.noEscalators); wheelchair = v(.wheelchair, d.wheelchair)
         walkKmh = Settings.nearestPreset(v(.walkKmh, d.walkKmh)).kmh; autoSpeed = v(.autoSpeed, d.autoSpeed)
@@ -94,7 +96,7 @@ struct Settings: Codable, Equatable, Sendable {
         let extra = v(.extraChangeMin, d.extraChangeMin), walk = v(.maxWalkMin, d.maxWalkMin)
         extraChangeMin = Settings.extraChangeRange.contains(extra) ? extra : d.extraChangeMin
         maxWalkMin = Settings.maxWalkRange.contains(walk) ? walk : d.maxWalkMin
-        lessOutside = v(.lessOutside, d.lessOutside); 
+        lessOutside = v(.lessOutside, d.lessOutside)
         // (a type or a layer this build does not know is left out, not the whole list)
         modes = Settings.types(v(.modes, [String]()).compactMap(TransportMode.init(rawValue:)))
         if let hidden = try? c.decodeIfPresent([String].self, forKey: .mapHidden) {
@@ -104,16 +106,22 @@ struct Settings: Codable, Equatable, Sendable {
         map3d = v(.map3d, d.map3d); twoFingerTurn = v(.twoFingerTurn, d.twoFingerTurn)
         alightBuzz = v(.alightBuzz, d.alightBuzz); tripNotice = v(.tripNotice, d.tripNotice)
         haptics = v(.haptics, d.haptics)
-        firstPerson = v(.firstPerson, d.firstPerson); newcomer = v(.newcomer, d.newcomer); lowVision = v(.lowVision, d.lowVision)
-        freeFood = v(.freeFood, d.freeFood); women = v(.women, d.women); adaptiveSport = v(.adaptiveSport, d.adaptiveSport)
+        firstPerson = v(.firstPerson, d.firstPerson); newcomer = v(.newcomer, d.newcomer); lowVision = v(
+            .lowVision,
+            d.lowVision
+        )
+        freeFood = v(.freeFood, d.freeFood); women = v(.women, d.women); adaptiveSport = v(
+            .adaptiveSport,
+            d.adaptiveSport
+        )
         fareTracking = v(.fareTracking, d.fareTracking); searchHistory = v(.searchHistory, d.searchHistory)
         #if DEBUG
-        devOptions = v(.devOptions, d.devOptions)
+            devOptions = v(.devOptions, d.devOptions)
         #endif
         language = v(.language, d.language); appearance = v(.appearance, d.appearance)
     }
 
-    static let extraChangeRange = 0...15, maxWalkRange = 5...60, maxWalkStep = 5
+    static let extraChangeRange = 0 ... 15, maxWalkRange = 5 ... 60, maxWalkStep = 5
 
     /// The transport types as they are kept: nil for all of them, and for none, as there is no journey without one.
     static func types(_ on: some Sequence<TransportMode>) -> [TransportMode]? {
@@ -179,7 +187,10 @@ final class SettingsStore {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        let data = defaults.data(forKey: Self.key), read = data.flatMap { try? JSONDecoder().decode(Settings.self, from: $0) }
+        let data = defaults.data(forKey: Self.key), read = data.flatMap { try? JSONDecoder().decode(
+            Settings.self,
+            from: $0
+        ) }
         settings = read ?? Settings()
         // (one value that cannot be read is left out by itself; here none could be: the next change must not write over them)
         if let data, read == nil { defaults.set(data, forKey: Stored.damaged(Self.key)) }

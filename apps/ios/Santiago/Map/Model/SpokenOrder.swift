@@ -18,7 +18,11 @@ nonisolated struct SpokenOrder {
         func isMoved(from was: View) -> Bool {
             guard follows == was.follows else { return true }
             if follows != nil { return abs(zoom - was.zoom) >= 0.5 }
-            return abs(zoom - was.zoom) > 0.05 || LiveGeo.turn(heading, was.heading) > 1 || abs(pitch - was.pitch) > 1 || LiveGeo.distM(center, was.center) > 8 * metresPerPoint
+            return abs(zoom - was.zoom) > 0.05 || LiveGeo
+                .turn(heading, was.heading) > 1 || abs(pitch - was.pitch) > 1 || LiveGeo.distM(
+                    center,
+                    was.center
+                ) > 8 * metresPerPoint
         }
     }
 

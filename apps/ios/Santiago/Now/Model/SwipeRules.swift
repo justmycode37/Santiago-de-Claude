@@ -26,7 +26,9 @@ nonisolated struct SwipeRules: Equatable, Sendable {
     }
 
     /// How much of the way to the point where something comes of it: 1 is there.
-    func share(_ x: CGFloat) -> CGFloat { x > 0 ? x / Self.button : goesAtOnce ? -x / long : 0 }
+    func share(_ x: CGFloat) -> CGFloat {
+        x > 0 ? x / Self.button : goesAtOnce ? -x / long : 0
+    }
 
     /// What comes of it as the finger lets go at `x`, by where it would come to rest: a flick is enough, and one back takes it back.
     /// - Parameter isPast: the point was felt (`HapticPoint`): what trembles there is past it
@@ -46,5 +48,7 @@ nonisolated struct SwipeRules: Equatable, Sendable {
         return isOpen || !isInwards || (isRightToLeft ? screen - from : from) > edge
     }
 
-    private static func heavy(_ x: CGFloat, beyond free: CGFloat) -> CGFloat { x <= free ? x : free + (x - free) * 0.2 }
+    private static func heavy(_ x: CGFloat, beyond free: CGFloat) -> CGFloat {
+        x <= free ? x : free + (x - free) * 0.2
+    }
 }

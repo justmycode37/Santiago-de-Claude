@@ -70,18 +70,17 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * Lean UX matrix validating core phone & wide-screen flows across compact localized large-font,
- * RTL, dark mode, wide side-sheet, and opt-in Liquid Glass states.
+ * Lean UX matrix validating core phone & wide-screen flows across compact localized large-font, RTL, dark mode, wide
+ * side-sheet, and opt-in Liquid Glass states.
  *
- * Run fast behavioral assertions with `:app:testDebugUnitTest --tests "*.PhoneExperienceTest"`.
- * Add `-PsantiagoScreens` to emit fresh PNGs under `apps/android/app/build/reports/screens/ux_*.png`.
+ * Run fast behavioral assertions with `:app:testDebugUnitTest --tests "*.PhoneExperienceTest"`. Add `-PsantiagoScreens`
+ * to emit fresh PNGs under `apps/android/app/build/reports/screens/ux_*.png`.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class PhoneExperienceTest {
-    @get:Rule
-    val ui = createEmptyComposeRule()
+    @get:Rule val ui = createEmptyComposeRule()
 
     private lateinit var host: ActivityController<ComponentActivity>
     private lateinit var model: Planner
@@ -144,12 +143,13 @@ class PhoneExperienceTest {
         awaitExperienceDictionary(ui, host.get(), "de")
 
         // Home: search trigger and top-end chrome controls stay inside viewport without overlap.
-        val searchBounds = ui.onNodeWithText(label("Search places"))
-            .assertReachableWithinRoot(ui, "DE compact search pill")
-        val moreBounds = ui.onNodeWithContentDescription(label("More"))
-            .assertReachableWithinRoot(ui, "DE compact More button")
-        val locateBounds = ui.onNodeWithContentDescription(label("Show my location"))
-            .assertReachableWithinRoot(ui, "DE compact Locate button")
+        val searchBounds =
+            ui.onNodeWithText(label("Search places")).assertReachableWithinRoot(ui, "DE compact search pill")
+        val moreBounds =
+            ui.onNodeWithContentDescription(label("More")).assertReachableWithinRoot(ui, "DE compact More button")
+        val locateBounds =
+            ui.onNodeWithContentDescription(label("Show my location"))
+                .assertReachableWithinRoot(ui, "DE compact Locate button")
         assertRectsDoNotOverlap("Search pill", searchBounds, "More button", moreBounds)
         assertRectsDoNotOverlap("More button", moreBounds, "Locate button", locateBounds)
         saveExperienceScreenshot(ui, "ux_compact_de_large_home")
@@ -171,9 +171,7 @@ class PhoneExperienceTest {
         settingsList.performScrollToNode(hasTestTag(LIQUID_GLASS_TOGGLE_TAG))
         val glassToggle = ui.onNodeWithTag(LIQUID_GLASS_TOGGLE_TAG)
         glassToggle.assertReachableHorizontally(ui, "DE Liquid Glass toggle")
-        glassToggle
-            .assert(isToggleable())
-            .assertIsOff()
+        glassToggle.assert(isToggleable()).assertIsOff()
 
         // Journey results -> details -> save journey at compact 360dp / 1.4x German font.
         ui.runOnIdle {
@@ -183,8 +181,9 @@ class PhoneExperienceTest {
         }
         awaitPlan()
 
-        val closeResultsBounds = ui.onNodeWithContentDescription(label("Close journey"))
-            .assertReachableWithinRoot(ui, "DE Results close button")
+        val closeResultsBounds =
+            ui.onNodeWithContentDescription(label("Close journey"))
+                .assertReachableWithinRoot(ui, "DE Results close button")
         val firstCard = ui.onNode(journeyCardMatcher("IC 1"))
         val firstCardBounds = firstCard.assertReachableHorizontally(ui, "DE IC 1 journey card")
         assertRectsDoNotOverlap("Results close button", closeResultsBounds, "IC 1 card", firstCardBounds)
@@ -194,12 +193,12 @@ class PhoneExperienceTest {
         ui.waitUntil(5_000) { model.panel == Panel.Details }
         ui.waitForIdle()
 
-        val startBounds = ui.onNodeWithText(label("Start"))
-            .assertReachableWithinRoot(ui, "DE Details Start button")
+        val startBounds = ui.onNodeWithText(label("Start")).assertReachableWithinRoot(ui, "DE Details Start button")
         val saveBtn = ui.onNodeWithContentDescription(label("Save journey"))
         val saveBounds = saveBtn.assertReachableWithinRoot(ui, "DE Save journey button")
-        val closeDetailsBounds = ui.onNodeWithContentDescription(label("Close journey"))
-            .assertReachableWithinRoot(ui, "DE Details close button")
+        val closeDetailsBounds =
+            ui.onNodeWithContentDescription(label("Close journey"))
+                .assertReachableWithinRoot(ui, "DE Details close button")
         assertRectsDoNotOverlap("Details Start", startBounds, "Save journey", saveBounds)
         assertRectsDoNotOverlap("Details Start", startBounds, "Close journey", closeDetailsBounds)
         saveExperienceScreenshot(ui, "ux_compact_de_large_details")
@@ -231,8 +230,8 @@ class PhoneExperienceTest {
         ui.waitForIdle()
         val inputNode = ui.onNode(hasSetTextAction())
         val inputBounds = inputNode.assertReachableWithinRoot(ui, "FR Search input")
-        val backBounds = ui.onNodeWithContentDescription(label("Back"))
-            .assertReachableWithinRoot(ui, "FR Search back button")
+        val backBounds =
+            ui.onNodeWithContentDescription(label("Back")).assertReachableWithinRoot(ui, "FR Search back button")
         assertRectsDoNotOverlap("Search back button", backBounds, "Search input", inputBounds)
 
         inputNode.performTextInput("Ber")
@@ -241,7 +240,8 @@ class PhoneExperienceTest {
             model.searchReply?.items?.any { it.name == "Bern" } == true
         }
         ui.waitForIdle()
-        ui.onAllNodesWithText("Bern", substring = true, useUnmergedTree = true).onFirst()
+        ui.onAllNodesWithText("Bern", substring = true, useUnmergedTree = true)
+            .onFirst()
             .assertReachableHorizontally(ui, "FR Search Bern result")
         saveExperienceScreenshot(ui, "ux_compact_fr_large_search")
 
@@ -259,10 +259,10 @@ class PhoneExperienceTest {
         ui.onNodeWithText("Café Aare").assertReachableHorizontally(ui, "FR Saved favorite")
         val savedTripMatcher = hasText("Bern", substring = true) and hasText("Zürich HB", substring = true)
         savedList.performScrollToNode(savedTripMatcher)
-        ui.onAllNodes(savedTripMatcher).onFirst()
-            .assertReachableHorizontally(ui, "FR Saved journey row")
+        ui.onAllNodes(savedTripMatcher).onFirst().assertReachableHorizontally(ui, "FR Saved journey row")
         savedList.performScrollToNode(hasText("Olten", substring = true))
-        ui.onAllNodesWithText("Olten", substring = true).onFirst()
+        ui.onAllNodesWithText("Olten", substring = true)
+            .onFirst()
             .assertReachableHorizontally(ui, "FR Saved history row")
         saveExperienceScreenshot(ui, "ux_compact_fr_large_saved")
 
@@ -290,20 +290,19 @@ class PhoneExperienceTest {
 
         val root = rootViewport(ui)
         // 3-tab floating bar mirrors horizontally in RTL: Settings (end) on left, Satellite (start) on right.
-        val barBounds = ui.onNodeWithTag(BAR_SURFACE_TAG, useUnmergedTree = true)
-            .assertReachableWithinRoot(ui, "RTL floating bar")
-        val satelliteBounds = ui.onNodeWithContentDescription(label("Satellite"))
-            .assertReachableWithinRoot(ui, "RTL Satellite tab")
-        val mapsBounds = ui.onNodeWithContentDescription(label("Maps"))
-            .assertReachableWithinRoot(ui, "RTL Maps tab")
-        val settingsBounds = ui.onNodeWithContentDescription(label("Settings"))
-            .assertReachableWithinRoot(ui, "RTL Settings tab")
+        val barBounds =
+            ui.onNodeWithTag(BAR_SURFACE_TAG, useUnmergedTree = true).assertReachableWithinRoot(ui, "RTL floating bar")
+        val satelliteBounds =
+            ui.onNodeWithContentDescription(label("Satellite")).assertReachableWithinRoot(ui, "RTL Satellite tab")
+        val mapsBounds = ui.onNodeWithContentDescription(label("Maps")).assertReachableWithinRoot(ui, "RTL Maps tab")
+        val settingsBounds =
+            ui.onNodeWithContentDescription(label("Settings")).assertReachableWithinRoot(ui, "RTL Settings tab")
         assertTrue(
             "RTL bar tabs must mirror: Settings(${settingsBounds.center.x}) < Maps(${mapsBounds.center.x}) < Satellite(${satelliteBounds.center.x})",
             settingsBounds.center.x < mapsBounds.center.x && mapsBounds.center.x < satelliteBounds.center.x,
         )
-        val searchPillBounds = ui.onNodeWithText(label("Search places"))
-            .assertReachableWithinRoot(ui, "RTL Search pill")
+        val searchPillBounds =
+            ui.onNodeWithText(label("Search places")).assertReachableWithinRoot(ui, "RTL Search pill")
         assertRectsDoNotOverlap("RTL Search pill", searchPillBounds, "RTL floating bar", barBounds)
         saveExperienceScreenshot(ui, "ux_rtl_home")
 
@@ -311,8 +310,8 @@ class PhoneExperienceTest {
         ui.onNodeWithContentDescription(label("Settings")).performClick()
         ui.waitUntil(5_000) { model.panel == Panel.Settings }
         ui.waitForIdle()
-        val closeBounds = ui.onNodeWithContentDescription(label("Close"))
-            .assertReachableWithinRoot(ui, "RTL Settings close button")
+        val closeBounds =
+            ui.onNodeWithContentDescription(label("Close")).assertReachableWithinRoot(ui, "RTL Settings close button")
         assertTrue(
             "In RTL, end-aligned Settings close button ($closeBounds) must sit on the left half of $root",
             closeBounds.center.x < root.center.x,
@@ -325,10 +324,9 @@ class PhoneExperienceTest {
             model.search(start = false)
         }
         ui.waitForIdle()
-        val searchBackBounds = ui.onNodeWithContentDescription(label("Back"))
-            .assertReachableWithinRoot(ui, "RTL Search back button")
-        val searchInputBounds = ui.onNode(hasSetTextAction())
-            .assertReachableWithinRoot(ui, "RTL Search input")
+        val searchBackBounds =
+            ui.onNodeWithContentDescription(label("Back")).assertReachableWithinRoot(ui, "RTL Search back button")
+        val searchInputBounds = ui.onNode(hasSetTextAction()).assertReachableWithinRoot(ui, "RTL Search input")
         assertTrue(
             "In RTL, start-aligned Search back button ($searchBackBounds) must sit on the right half of $root",
             searchBackBounds.center.x > root.center.x,
@@ -347,27 +345,30 @@ class PhoneExperienceTest {
         mountPhoneExperience(host.get(), ui, model)
 
         // Dispatch a realistic 48dp bottom system navigation bar inset (mdpi: 1dp = 1px).
-        val insets = WindowInsetsCompat.Builder()
-            .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, 48))
-            .build()
+        val insets =
+            WindowInsetsCompat.Builder()
+                .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, 48))
+                .build()
         ViewCompat.dispatchApplyWindowInsets(host.get().window.decorView, insets)
         ui.waitForIdle()
 
         ui.runOnIdle { model.show(PhoneExperienceFixtures.boardStation) }
         awaitDeparture("Wabern")
 
-        val barBounds = ui.onNodeWithTag(BAR_SURFACE_TAG, useUnmergedTree = true)
-            .assertReachableWithinRoot(ui, "Dark board floating bar")
+        val barBounds =
+            ui.onNodeWithTag(BAR_SURFACE_TAG, useUnmergedTree = true)
+                .assertReachableWithinRoot(ui, "Dark board floating bar")
         assertTrue(
             "Floating bar bottom (${barBounds.bottom}) must clear 48dp nav bar inset",
             barBounds.bottom <= 892f - 48f,
         )
-        val directionsBounds = ui.onNodeWithText("Directions")
-            .assertReachableWithinRoot(ui, "Dark board Directions pill")
+        val directionsBounds =
+            ui.onNodeWithText("Directions").assertReachableWithinRoot(ui, "Dark board Directions pill")
         val wabernNode = ui.onNode(boardDepartureRowMatcher("Wabern"))
         val wabernBounds = wabernNode.assertReachableWithinRoot(ui, "Dark board Wabern departure")
-        val wabernFollowBounds = ui.onNode(boardFollowButtonMatcher("Wabern"))
-            .assertReachableWithinRoot(ui, "Dark board Wabern follow button")
+        val wabernFollowBounds =
+            ui.onNode(boardFollowButtonMatcher("Wabern"))
+                .assertReachableWithinRoot(ui, "Dark board Wabern follow button")
         assertTrue(
             "Board Wabern follow button ($wabernFollowBounds) must meet 48dp touch target",
             wabernFollowBounds.width >= 47.5f && wabernFollowBounds.height >= 47.5f,
@@ -397,10 +398,11 @@ class PhoneExperienceTest {
             model.trip?.tripId == "ux-tram-A" && model.panel is Panel.TripInfo
         }
         ui.waitForIdle()
-        val tripBarBounds = ui.onNodeWithTag(BAR_SURFACE_TAG, useUnmergedTree = true)
-            .assertReachableWithinRoot(ui, "Dark trip floating bar")
-        val followVehicleBounds = ui.onNodeWithText("Follow vehicle")
-            .assertReachableWithinRoot(ui, "Dark trip Follow vehicle action")
+        val tripBarBounds =
+            ui.onNodeWithTag(BAR_SURFACE_TAG, useUnmergedTree = true)
+                .assertReachableWithinRoot(ui, "Dark trip floating bar")
+        val followVehicleBounds =
+            ui.onNodeWithText("Follow vehicle").assertReachableWithinRoot(ui, "Dark trip Follow vehicle action")
         assertClearsAbove("Trip Follow vehicle", followVehicleBounds, "Floating bar", tripBarBounds)
         saveExperienceScreenshot(ui, "ux_dark_trip")
 
@@ -425,14 +427,18 @@ class PhoneExperienceTest {
         awaitPlan()
 
         val root = rootViewport(ui)
-        val sheetBounds = ui.onNodeWithTag(SHEET_SURFACE_TAG, useUnmergedTree = true)
-            .assertReachableWithinRoot(ui, "Wide results side sheet")
-        val barBounds = ui.onNodeWithTag(BAR_SURFACE_TAG, useUnmergedTree = true)
-            .assertReachableWithinRoot(ui, "Wide floating bar")
-        val locateBounds = ui.onNodeWithContentDescription("Show my location")
-            .assertReachableWithinRoot(ui, "Wide locate button")
+        val sheetBounds =
+            ui.onNodeWithTag(SHEET_SURFACE_TAG, useUnmergedTree = true)
+                .assertReachableWithinRoot(ui, "Wide results side sheet")
+        val barBounds =
+            ui.onNodeWithTag(BAR_SURFACE_TAG, useUnmergedTree = true).assertReachableWithinRoot(ui, "Wide floating bar")
+        val locateBounds =
+            ui.onNodeWithContentDescription("Show my location").assertReachableWithinRoot(ui, "Wide locate button")
 
-        assertTrue("Side sheet width (${sheetBounds.width}) should stay constrained (<= 430dp)", sheetBounds.width <= 430f)
+        assertTrue(
+            "Side sheet width (${sheetBounds.width}) should stay constrained (<= 430dp)",
+            sheetBounds.width <= 430f,
+        )
         assertTrue("Side sheet must leave open map space on the right", sheetBounds.right < root.width * 0.6f)
         assertRectsDoNotOverlap("Wide side sheet", sheetBounds, "Wide floating bar", barBounds)
         assertRectsDoNotOverlap("Wide side sheet", sheetBounds, "Wide locate button", locateBounds)
@@ -440,7 +446,10 @@ class PhoneExperienceTest {
 
         val firstCard = ui.onNode(journeyCardMatcher("IC 1"))
         val firstCardBounds = firstCard.assertReachableWithinRoot(ui, "Wide IC 1 journey card")
-        assertTrue("Wide IC 1 card must stay inside the start side sheet", firstCardBounds.right <= sheetBounds.right + 2f)
+        assertTrue(
+            "Wide IC 1 card must stay inside the start side sheet",
+            firstCardBounds.right <= sheetBounds.right + 2f,
+        )
         firstCard.performClick()
         ui.waitUntil(5_000) { model.panel == Panel.Details }
         ui.waitForIdle()
@@ -451,8 +460,7 @@ class PhoneExperienceTest {
         // Settings uses centered max-width column on wide displays.
         ui.runOnIdle { model.push(Panel.Settings) }
         ui.waitForIdle()
-        val settingsListBounds = ui.onNodeWithTag("settings-list")
-            .assertReachableWithinRoot(ui, "Wide settings list")
+        val settingsListBounds = ui.onNodeWithTag("settings-list").assertReachableWithinRoot(ui, "Wide settings list")
         assertTrue(
             "Settings list width (${settingsListBounds.width}) should remain centered/constrained on 840dp",
             settingsListBounds.width <= 660f,
@@ -493,7 +501,11 @@ class PhoneExperienceTest {
             }
         }
         ui.waitForIdle()
-        assertEquals("High-contrast fallback must provide false via LocalLiquidGlassEnabled", false, effectiveUnderHighContrast)
+        assertEquals(
+            "High-contrast fallback must provide false via LocalLiquidGlassEnabled",
+            false,
+            effectiveUnderHighContrast,
+        )
         assertTrue("High-contrast fallback must preserve persisted opt-in preference", model.settings.liquidGlass)
         model.settings.setLiquidGlass(false)
 
@@ -516,8 +528,9 @@ class PhoneExperienceTest {
 
         val toggle = ui.onNodeWithTag(LIQUID_GLASS_TOGGLE_TAG)
         val toggleBounds = toggle.assertReachableWithinRoot(ui, "Liquid Glass toggle")
-        val settingsBarBounds = ui.onNodeWithTag(BAR_SURFACE_TAG, useUnmergedTree = true)
-            .assertReachableWithinRoot(ui, "Settings floating bar")
+        val settingsBarBounds =
+            ui.onNodeWithTag(BAR_SURFACE_TAG, useUnmergedTree = true)
+                .assertReachableWithinRoot(ui, "Settings floating bar")
         assertClearsAbove("Liquid Glass toggle", toggleBounds, "Floating bar", settingsBarBounds)
         toggle.assert(isToggleable()).assertIsOff().performClick()
         ui.waitForIdle()
@@ -570,7 +583,10 @@ class PhoneExperienceTest {
                                     Box(Modifier.fillMaxSize().padding(12.dp)) {
                                         PlannerBar(model, Modifier.align(Alignment.TopCenter))
                                         MapButtons(model, Modifier.align(Alignment.TopEnd).padding(top = 66.dp))
-                                        MapBottomBar(model, Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp))
+                                        MapBottomBar(
+                                            model,
+                                            Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp),
+                                        )
                                     }
                                 }
                             }
@@ -583,7 +599,11 @@ class PhoneExperienceTest {
             assertEquals("Default glass tone must stay Auto", GlassTone.Auto, model.settings.glassAppearance.tone)
             assertEquals("LocalLiquidGlassEnabled must match opted-in value", glassEnabled, providedGlass)
             assertEquals("Real light SantiagoTheme palette must stay active", false, observedDarkPalette)
-            assertEquals("Auto glass tone in light theme must resolve LocalGlassLight to true", true, observedGlassLight)
+            assertEquals(
+                "Auto glass tone in light theme must resolve LocalGlassLight to true",
+                true,
+                observedGlassLight,
+            )
             val expectedInk = if (glassEnabled) GlassDayColors.Ink else checkNotNull(observedBaseInk)
             assertEquals(
                 if (glassEnabled) "Light glass chrome must use day glass ink"
@@ -593,12 +613,14 @@ class PhoneExperienceTest {
             )
 
             val labelPrefix = if (glassEnabled) "glass-on light" else "glass-off light"
-            val searchBounds = ui.onNodeWithText("Search places")
-                .assertReachableWithinRoot(ui, "$labelPrefix search pill")
-            val locateBounds = ui.onNodeWithContentDescription("Show my location")
-                .assertReachableWithinRoot(ui, "$labelPrefix locate button")
-            val barBounds = ui.onNodeWithTag(BAR_SURFACE_TAG, useUnmergedTree = true)
-                .assertReachableWithinRoot(ui, "$labelPrefix bottom bar")
+            val searchBounds =
+                ui.onNodeWithText("Search places").assertReachableWithinRoot(ui, "$labelPrefix search pill")
+            val locateBounds =
+                ui.onNodeWithContentDescription("Show my location")
+                    .assertReachableWithinRoot(ui, "$labelPrefix locate button")
+            val barBounds =
+                ui.onNodeWithTag(BAR_SURFACE_TAG, useUnmergedTree = true)
+                    .assertReachableWithinRoot(ui, "$labelPrefix bottom bar")
             ui.onNodeWithContentDescription("Satellite").assertReachableWithinRoot(ui, "$labelPrefix Satellite")
             ui.onNodeWithContentDescription("Maps").assertReachableWithinRoot(ui, "$labelPrefix Maps")
             ui.onNodeWithContentDescription("Settings").assertReachableWithinRoot(ui, "$labelPrefix Settings")
@@ -613,14 +635,12 @@ class PhoneExperienceTest {
     }
 
     private fun assertGlassBoardReachable(tag: String) {
-        val barBounds = ui.onNodeWithTag(BAR_SURFACE_TAG, useUnmergedTree = true)
-            .assertReachableWithinRoot(ui, "$tag bar")
-        val dirBounds = ui.onNodeWithText("Directions")
-            .assertReachableWithinRoot(ui, "$tag Directions")
-        val rowBounds = ui.onNode(boardDepartureRowMatcher("Wabern"))
-            .assertReachableWithinRoot(ui, "$tag Wabern row")
-        val followBounds = ui.onNode(boardFollowButtonMatcher("Wabern"))
-            .assertReachableWithinRoot(ui, "$tag Wabern follow")
+        val barBounds =
+            ui.onNodeWithTag(BAR_SURFACE_TAG, useUnmergedTree = true).assertReachableWithinRoot(ui, "$tag bar")
+        val dirBounds = ui.onNodeWithText("Directions").assertReachableWithinRoot(ui, "$tag Directions")
+        val rowBounds = ui.onNode(boardDepartureRowMatcher("Wabern")).assertReachableWithinRoot(ui, "$tag Wabern row")
+        val followBounds =
+            ui.onNode(boardFollowButtonMatcher("Wabern")).assertReachableWithinRoot(ui, "$tag Wabern follow")
         assertTrue(
             "$tag Wabern follow button ($followBounds) must meet 48dp touch target",
             followBounds.width >= 47.5f && followBounds.height >= 47.5f,

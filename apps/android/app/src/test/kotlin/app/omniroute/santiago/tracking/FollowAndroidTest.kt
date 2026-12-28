@@ -32,22 +32,44 @@ import org.robolectric.shadows.ShadowAlarmManager
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class FollowAndroidTest {
-    private val app: Application get() = ApplicationProvider.getApplicationContext()
-    private val alarms get() = shadowOf(app.getSystemService(AlarmManager::class.java)!!)
-    private val notifications get() = app.getSystemService(NotificationManager::class.java)!!
-    private val saved get() = app.getSharedPreferences("santiago.follow", Context.MODE_PRIVATE)
-    private val now get() = System.currentTimeMillis()
-    private val options = PlanOptions.newBuilder().setWheelchair(true).setStairs(Stairs.STAIRS_NEVER)
-        .setEscalators(false).setWalkSpeed(0.8f).setMaxTransfers(0).build()
+    private val app: Application
+        get() = ApplicationProvider.getApplicationContext()
+
+    private val alarms
+        get() = shadowOf(app.getSystemService(AlarmManager::class.java)!!)
+
+    private val notifications
+        get() = app.getSystemService(NotificationManager::class.java)!!
+
+    private val saved
+        get() = app.getSharedPreferences("santiago.follow", Context.MODE_PRIVATE)
+
+    private val now
+        get() = System.currentTimeMillis()
+
+    private val options =
+        PlanOptions.newBuilder()
+            .setWheelchair(true)
+            .setStairs(Stairs.STAIRS_NEVER)
+            .setEscalators(false)
+            .setWalkSpeed(0.8f)
+            .setMaxTransfers(0)
+            .build()
 
     private fun journey(laterSeconds: Long = 0L): Journey {
         val ride = TestTrips.ride(now / 1000 - TestTrips.T + laterSeconds)
-        return Journey.newBuilder().setId("test").setDep(ride.from.dep).setArr(ride.to.arr)
-            .addLegs(Leg.newBuilder().setRide(ride)).build()
+        return Journey.newBuilder()
+            .setId("test")
+            .setDep(ride.from.dep)
+            .setArr(ride.to.arr)
+            .addLegs(Leg.newBuilder().setRide(ride))
+            .build()
     }
 
-    @Before fun setUp() {
-        shadowOf(app).denyPermissions(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+    @Before
+    fun setUp() {
+        shadowOf(app)
+            .denyPermissions(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
         shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         ShadowAlarmManager.setAutoSchedule(false)
         ShadowAlarmManager.setCanScheduleExactAlarms(true)
@@ -55,7 +77,8 @@ class FollowAndroidTest {
         Follow.preferences(true, true, false, app, options)
     }
 
-    @After fun stop() {
+    @After
+    fun stop() {
         Follow.stop(app)
         ShadowAlarmManager.setAutoSchedule(true)
     }
@@ -63,7 +86,8 @@ class FollowAndroidTest {
     @Suppress("DEPRECATION")
     private fun broadcast() = Intent(shadowOf(alarms.scheduledAlarms.single().operation).savedIntent)
 
-    @Test fun deniedLocationInstallsAnExplicitExactAlarmThatCanBeCancelledAndRestored() {
+    @Test
+    fun deniedLocationInstallsAnExplicitExactAlarmThatCanBeCancelledAndRestored() {
         Follow.start(app, journey(), "Alpha", "Gamma")
         val alarm = alarms.scheduledAlarms.single()
         assertEquals(Follow.timetableAlerts().single().atMs, alarm.triggerAtMs)
@@ -80,7 +104,8 @@ class FollowAndroidTest {
         assertTrue(alarms.scheduledAlarms.isEmpty())
     }
 
-    @Test fun withoutExactAccessSchedulesAnIdleAllowedFallback() {
+    @Test
+    fun withoutExactAccessSchedulesAnIdleAllowedFallback() {
         ShadowAlarmManager.setCanScheduleExactAlarms(false)
         Follow.start(app, journey(), "Alpha", "Gamma")
         val alarm = alarms.scheduledAlarms.single()
@@ -89,7 +114,8 @@ class FollowAndroidTest {
         assertEquals(Follow.timetableAlerts().single().atMs, alarm.triggerAtMs)
     }
 
-    @Test fun receiverRejectsSupersededAndReplayedBroadcastsAndClearsOnStop() {
+    @Test
+    fun receiverRejectsSupersededAndReplayedBroadcastsAndClearsOnStop() {
         Follow.start(app, journey(), "Alpha", "Gamma")
         val key = saved.getString("alarmKey", null)!!
         val alert = TimedAlert(TimetableAlerts.STOP_ID, now - 1_000, "Next", "Exit here")
@@ -99,9 +125,16 @@ class FollowAndroidTest {
         val fresh = broadcast()
         val receiver = FollowAlarm()
         receiver.onReceive(app, old)
-        assertTrue(notifications.activeNotifications.none { it.notification.extras.getCharSequence(Notification.EXTRA_TITLE) == "Next" })
+        assertTrue(
+            notifications.activeNotifications.none {
+                it.notification.extras.getCharSequence(Notification.EXTRA_TITLE) == "Next"
+            },
+        )
         receiver.onReceive(app, fresh)
-        val posted = notifications.activeNotifications.single { it.notification.extras.getCharSequence(Notification.EXTRA_TITLE) == "Next" }
+        val posted =
+            notifications.activeNotifications.single {
+                it.notification.extras.getCharSequence(Notification.EXTRA_TITLE) == "Next"
+            }
         assertEquals("Current", posted.notification.extras.getCharSequence(Notification.EXTRA_TEXT))
         assertTrue(posted.notification.timeoutAfter in 1..TimetableAlerts.STOP_LEAD_MS)
         notifications.cancel(posted.id)
@@ -111,7 +144,8 @@ class FollowAndroidTest {
         assertTrue(notifications.activeNotifications.isEmpty())
     }
 
-    @Test fun sessionRestoresItsOwnOptionsAndUpdatesAllSubsequentManualRequests() {
+    @Test
+    fun sessionRestoresItsOwnOptionsAndUpdatesAllSubsequentManualRequests() {
         val j = journey()
         Follow.start(app, j, "Alpha", "Gamma")
         val changed = options.toBuilder().setWalkSpeed(1.2f).setTransferMarginS(180).build()
@@ -121,15 +155,20 @@ class FollowAndroidTest {
         assertEquals(changed, FollowRouting.decode(encoded))
         Follow.stop(app)
         Follow.preferences(true, true, false, app, options)
-        saved.edit().putString("journey", Base64.encodeToString(j.toByteArray(), Base64.NO_WRAP))
-            .putLong("startedAt", now).putString("options", encoded).apply()
+        saved
+            .edit()
+            .putString("journey", Base64.encodeToString(j.toByteArray(), Base64.NO_WRAP))
+            .putLong("startedAt", now)
+            .putString("options", encoded)
+            .apply()
         Follow.restore(app, startService = false)
         assertEquals(changed, Follow.replanRequest()?.options)
         assertNotNull(saved.getString("alarmKey", null))
         assertEquals(1, alarms.scheduledAlarms.size)
     }
 
-    @Test fun notificationOnlyChangesKeepCustomRouteOptions() {
+    @Test
+    fun notificationOnlyChangesKeepCustomRouteOptions() {
         val chosen = options.toBuilder().setWalkSpeed(1.3f).build()
         Follow.start(app, journey(), "Alpha", "Gamma", options = chosen)
         Follow.preferences(false, true, false, app, options)
@@ -139,7 +178,8 @@ class FollowAndroidTest {
         assertEquals(updated, Follow.replanRequest()?.options)
     }
 
-    @Test fun preAndroid16OngoingCountdownAndQuietServiceProtectTripDetails() {
+    @Test
+    fun preAndroid16OngoingCountdownAndQuietServiceProtectTripDetails() {
         val j = journey()
         Follow.start(app, j, "Alpha", "Gamma")
         val state = Follow.state.value!!
@@ -158,7 +198,8 @@ class FollowAndroidTest {
         assertEquals(1, quiet.actions.size)
     }
 
-    @Test fun timetableCountdownExpiresAndAnOldStopActionCannotEndANewJourney() {
+    @Test
+    fun timetableCountdownExpiresAndAnOldStopActionCannotEndANewJourney() {
         Follow.start(app, journey(), "Alpha", "Gamma")
         val first = notifications.activeNotifications.single().notification
         assertTrue(first.timeoutAfter in 350_000L..360_000L)
@@ -176,7 +217,8 @@ class FollowAndroidTest {
         assertTrue(notifications.activeNotifications.isEmpty())
     }
 
-    @Test fun serviceTakeoverKeepsTheFallbackBookingAndLosingItKeepsExactlyOneAlarm() {
+    @Test
+    fun serviceTakeoverKeepsTheFallbackBookingAndLosingItKeepsExactlyOneAlarm() {
         // Outside the live polling window. No transport request is sent by the service loop.
         Follow.start(app, journey(laterSeconds = 7200), "Alpha", "Gamma")
         val previous = broadcast().action
@@ -193,10 +235,15 @@ class FollowAndroidTest {
         assertEquals(1, alarms.scheduledAlarms.size)
         assertEquals(previous, broadcast().action)
         Follow.preferences(false, true, false, app)
-        assertTrue(notifications.activeNotifications.none { it.notification.channelId == "follow-live" && it.id != FollowNotifications.ONGOING_ID })
+        assertTrue(
+            notifications.activeNotifications.none {
+                it.notification.channelId == "follow-live" && it.id != FollowNotifications.ONGOING_ID
+            },
+        )
     }
 
-    @Test fun correctedTransitTimeMovesRealAlarmsAndCountdownBackToPhoneTime() {
+    @Test
+    fun correctedTransitTimeMovesRealAlarmsAndCountdownBackToPhoneTime() {
         Follow.start(app, journey(), "Alpha", "Gamma")
         val planned = alarms.scheduledAlarms.single().triggerAtMs
         val action = broadcast().action

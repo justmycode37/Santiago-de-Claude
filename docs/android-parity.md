@@ -12,7 +12,7 @@ The most useful first. "Classic" means that the website inside the Android app h
 | --- | --- | --- | --- |
 | Start page "Now": when to leave for home, work and saved trips | yes | yes | Classic |
 | Last way home, and "Last connection" when choosing a time | yes | yes | Classic |
-| Stops on the way, with time to stay | yes | yes | Classic. A shared trip keeps one |
+| Stops on the way, with time to stay | yes | yes | Classic. A shared trip keeps one, but "Replan" on the way goes straight to the end |
 | Join a friend's shared trip from where you are | yes | yes | Classic |
 | Explore: ideas for today, tomorrow and the weekend | yes | yes | Classic |
 | Bell that hears of delays on every page of the app, with "5 more minutes" and "Find another way" | yes | no | The bell hears of them only while its trip is on screen |
@@ -34,7 +34,7 @@ Small differences in how the same trip is shown are in [shared/example-trips/kno
 | Task | Native | Classic or different |
 | --- | --- | --- |
 | Plan a trip, time, options, alternatives | Yes. Same walking, accessibility, mode and hill options as the web settings | Classic opens the current journey when asked |
-| Search places, categories, coordinates, Swiss grid | The engine ranks the main results. German, French and Italian labels for place types are resolved locally, preserving names and addresses. If the engine fails, the app searches local stations and bundled amenities. You can then choose to send the search text to swisstopo. | Classic also uses Photon and OSM for engines missing particular capabilities ([external-services.md](external-services.md)) |
+| Search places, categories, coordinates, Swiss grid | The engine ranks the main results (without the server the [engine in the app](../apps/android/docs/engine.md) does). German, French and Italian labels for place types are resolved locally, preserving names and addresses. If the engine fails, the app searches local stations and bundled amenities. You can then choose to send the search text to swisstopo. | Classic also uses Photon and OSM for engines missing particular capabilities ([external-services.md](external-services.md)) |
 | Departures at a stop, coaches, crowding | Yes, with transport.opendata.ch as a fallback where the engine has none | "Show it in the web app" on a station opens that stop's board in Classic |
 | Follow a trip, get-off alert, lock screen notice | Yes, `FollowService` and `FollowAlarm` | Classic uses `RemindPlugin` for its own get-off alerts and trip notification |
 | Departure reminder (bell) | Yes. The bell follows changes to the first boarding call and survives a later missed transfer. | The two views share a single pending departure alarm through `DepartureBridge`. Its notification returns to the view that scheduled it. |
@@ -97,7 +97,7 @@ Native to Classic uses only addresses the web already reads. `ClassicHandoff.fra
 - Native uses the platform `LocationManager` with no Play services. The visible map prefers the fused provider on Android 12 and later and otherwise GPS and network. Approximate permission is accepted.
 - The service asks for fused, otherwise GPS when precise and network at five seconds or slower. `FixPolicy` rejects stale or out-of-order samples and the visible map drops fixes older than two minutes.
 - Classic's WebView grants location to its own origin as soon as coarse permission exists.
-- A position goes to the engine only inside a request, such as a trip start. Live vehicles are asked for by map area.
+- A position goes to the server only inside a request, such as a trip start, and as the squares of the map that the [engine in the app](../apps/android/docs/engine.md) loads. Live vehicles are asked for by map area.
 - Fare lookup sends station ids and scheduled times. A place share carries a name and a pin only. Cleartext HTTP is off.
 - Sign recognition runs on the phone. The camera loads ONNX Runtime when processing frames. Its automatic telemetry provider is removed and telemetry is disabled on the runtime environment. Up to five confirmed live sign readings are eligible for the next station view for two minutes. The indoor tracker requires a recent, accurate fix near that station to use them. It can compare a line and destination against cached departures. Neither camera frames nor sign text are uploaded by this flow.
 

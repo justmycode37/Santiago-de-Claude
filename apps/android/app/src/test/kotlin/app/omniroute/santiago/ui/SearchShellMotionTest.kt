@@ -57,8 +57,7 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class SearchShellMotionTest {
-    @get:Rule
-    val ui = createEmptyComposeRule()
+    @get:Rule val ui = createEmptyComposeRule()
 
     private lateinit var host: ActivityController<ComponentActivity>
     private lateinit var model: Planner
@@ -97,7 +96,9 @@ class SearchShellMotionTest {
                         CompositionLocalProvider(
                             LocalReducedMotion provides reduced,
                             LocalLayoutDirection provides if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr,
-                        ) { Santiago(model, dark = false) }
+                        ) {
+                            Santiago(model, dark = false)
+                        }
                     }
                 }
             }
@@ -115,8 +116,8 @@ class SearchShellMotionTest {
     }
 
     /**
-     * [ms] of virtual time and three frames more, each announced as on a device. A single jump of the clock leaves
-     * what runOnIdle wrote unannounced until after it, so a transition would only just have begun.
+     * [ms] of virtual time and three frames more, each announced as on a device. A single jump of the clock leaves what
+     * runOnIdle wrote unannounced until after it, so a transition would only just have begun.
      */
     private fun settle(ms: Long = 800L) = repeat(((ms + 15L) / 16L).toInt() + 3) { frame() }
 
@@ -132,8 +133,10 @@ class SearchShellMotionTest {
     private fun assertNear(message: String, expected: Rect, actual: Rect) {
         assertTrue(
             "$message: expected $expected, was $actual",
-            abs(expected.left - actual.left) <= 1.5f && abs(expected.top - actual.top) <= 1.5f &&
-                abs(expected.right - actual.right) <= 1.5f && abs(expected.bottom - actual.bottom) <= 1.5f,
+            abs(expected.left - actual.left) <= 1.5f &&
+                abs(expected.top - actual.top) <= 1.5f &&
+                abs(expected.right - actual.right) <= 1.5f &&
+                abs(expected.bottom - actual.bottom) <= 1.5f,
         )
     }
 
@@ -381,7 +384,8 @@ class SearchShellMotionTest {
     fun draggingAPinOffTheSharedPlateDropsItsGlassUntilTheBarIsSolidAgain() {
         mount(glass = true)
         assertEquals(1, plates().size)
-        val pin = ui.onNodeWithContentDescription("Destination pin: drag it onto the map, or tap it and then tap the map")
+        val pin =
+            ui.onNodeWithContentDescription("Destination pin: drag it onto the map, or tap it and then tap the map")
         pin.performTouchInput {
             down(center)
             moveTo(Offset(180f, 320f))
@@ -396,8 +400,7 @@ class SearchShellMotionTest {
         assertEquals(1, plates().size)
     }
 
-    private fun GlassEntry.focusInRoot() =
-        Offset(left + (right - left) * focusX, top + (bottom - top) * focusY)
+    private fun GlassEntry.focusInRoot() = Offset(left + (right - left) * focusX, top + (bottom - top) * focusY)
 
     private fun assertUnder(message: String, finger: Offset, plate: GlassEntry) {
         val at = plate.focusInRoot()
@@ -445,11 +448,9 @@ class SearchShellMotionTest {
         assertNull(model.panel)
     }
 
-    @Test
-    fun theGlassGivesWayUnderTheFingerAndSpringsBack() = theGlassGivesWayUnderTheFinger(rtl = false)
+    @Test fun theGlassGivesWayUnderTheFingerAndSpringsBack() = theGlassGivesWayUnderTheFinger(rtl = false)
 
-    @Test
-    fun theGlassGivesWayUnderTheFingerAndSpringsBackInRtl() = theGlassGivesWayUnderTheFinger(rtl = true)
+    @Test fun theGlassGivesWayUnderTheFingerAndSpringsBackInRtl() = theGlassGivesWayUnderTheFinger(rtl = true)
 
     @Test
     fun aTapStillOpensSearchOnceAndTheGlassIsAtRestThere() {
@@ -512,7 +513,8 @@ class SearchShellMotionTest {
         settle()
         assertNull(model.panel)
 
-        val pin = ui.onNodeWithContentDescription("Destination pin: drag it onto the map, or tap it and then tap the map")
+        val pin =
+            ui.onNodeWithContentDescription("Destination pin: drag it onto the map, or tap it and then tap the map")
         pin.performTouchInput { down(center) }
         repeat(10) { frame() }
         assertEquals("The pin has its own answer", 0f, plate.press, 0f)

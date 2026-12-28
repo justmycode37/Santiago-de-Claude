@@ -90,9 +90,8 @@ import kante.v1.Occupancy
 import kante.v1.QuayAccess
 
 /**
- * Web-faithful light/dark board, trip, and formation palette mirrored from `index.html`
- * (`:root`, `.kj`, `.pf-pop`). Preserves the host sheet's [surface] so there is no seam below
- * the sheet handle.
+ * Web-faithful light/dark board, trip, and formation palette mirrored from `index.html` (`:root`, `.kj`, `.pf-pop`).
+ * Preserves the host sheet's [surface] so there is no seam below the sheet handle.
  */
 @Immutable
 internal data class BoardPalette(
@@ -133,79 +132,81 @@ internal data class BoardPalette(
     val platformDotBorder: Color,
 )
 
-private val LightBoardPalette = BoardPalette(
-    isDark = false,
-    surface = Color(0xFFFFFFFF),
-    card = Color(0xFFF3F4F6),
-    tonal = Color(0xFFECEEF1),
-    tonal2 = Color(0xFFDFE2E7),
-    ink = Color(0xFF14161A),
-    ink2 = Color(0xFF4A515C),
-    ink3 = Color(0xFF68707D),
-    line = Color(0xFFE3E5E9),
-    hair = Color(0x1F3C3C43),
-    dot = Color(0xFFA3A9B4),
-    brand = Color(0xFFFFD34B),
-    onBrand = Color(0xFF344D77),
-    brandTint = Color(0xFFFFF2C9),
-    navy = Color(0xFF344D77),
-    accentInk = Color(0xFF344D77),
-    you = Color(0xFF0A84FF),
-    alert = Color(0xFFA8456B),
-    alertContainer = Color(0xFFF7EAEF),
-    warn = Color(0xFFA64826),
-    warnTextOnTint = Color(0xFFA64826),
-    warnContainer = Color(0xFFFFEAE3),
-    ok = Color(0xFF344D77),
-    okContainer = Color(0xFFE9EBF0),
-    live = Color(0xFF1B7F4E),
-    firstClassBand = Color(0xFF9E7B00),
-    diningBand = Color(0xFFC81D25),
-    crowdLow = Color(0xFF1B7F4E),
-    crowdMedium = Color(0xFFB7791F),
-    crowdHigh = Color(0xFFA8456B),
-    accessibleOk = Color(0xFF1B7F4E),
-    platformDotBg = Color(0xFFFFFFFF),
-    platformDotFg = Color(0xFF3A3A3C),
-    platformDotBorder = Color(0x2E000000),
-)
+private val LightBoardPalette =
+    BoardPalette(
+        isDark = false,
+        surface = Color(0xFFFFFFFF),
+        card = Color(0xFFF3F4F6),
+        tonal = Color(0xFFECEEF1),
+        tonal2 = Color(0xFFDFE2E7),
+        ink = Color(0xFF14161A),
+        ink2 = Color(0xFF4A515C),
+        ink3 = Color(0xFF68707D),
+        line = Color(0xFFE3E5E9),
+        hair = Color(0x1F3C3C43),
+        dot = Color(0xFFA3A9B4),
+        brand = Color(0xFFFFD34B),
+        onBrand = Color(0xFF344D77),
+        brandTint = Color(0xFFFFF2C9),
+        navy = Color(0xFF344D77),
+        accentInk = Color(0xFF344D77),
+        you = Color(0xFF0A84FF),
+        alert = Color(0xFFA8456B),
+        alertContainer = Color(0xFFF7EAEF),
+        warn = Color(0xFFA64826),
+        warnTextOnTint = Color(0xFFA64826),
+        warnContainer = Color(0xFFFFEAE3),
+        ok = Color(0xFF344D77),
+        okContainer = Color(0xFFE9EBF0),
+        live = Color(0xFF1B7F4E),
+        firstClassBand = Color(0xFF9E7B00),
+        diningBand = Color(0xFFC81D25),
+        crowdLow = Color(0xFF1B7F4E),
+        crowdMedium = Color(0xFFB7791F),
+        crowdHigh = Color(0xFFA8456B),
+        accessibleOk = Color(0xFF1B7F4E),
+        platformDotBg = Color(0xFFFFFFFF),
+        platformDotFg = Color(0xFF3A3A3C),
+        platformDotBorder = Color(0x2E000000),
+    )
 
-private val DarkBoardPalette = BoardPalette(
-    isDark = true,
-    surface = Color(0xFF16191E),
-    card = Color(0xFF1F2329),
-    tonal = Color(0xFF262A31),
-    tonal2 = Color(0xFF333842),
-    ink = Color(0xFFF2F3F5),
-    ink2 = Color(0xFFBCC2CC),
-    ink3 = Color(0xFF9299A5),
-    line = Color(0xFF2C3139),
-    hair = Color(0x1AFFFFFF),
-    dot = Color(0xFF5F6672),
-    brand = Color(0xFFFFD34B),
-    onBrand = Color(0xFF344D77),
-    brandTint = Color(0xFF4E4629),
-    navy = Color(0xFF4A6AA3),
-    accentInk = Color(0xFF9DB4DD),
-    you = Color(0xFF0A84FF),
-    alert = Color(0xFFE28CAD),
-    alertContainer = Color(0xFF402936),
-    warn = Color(0xFFFF7241),
-    warnTextOnTint = Color(0xFFFF8E67),
-    warnContainer = Color(0xFF452B25),
-    ok = Color(0xFF9DB4DD),
-    okContainer = Color(0xFF2A3851),
-    live = Color(0xFF66D19E),
-    firstClassBand = Color(0xFFE8B600),
-    diningBand = Color(0xFFE05252),
-    crowdLow = Color(0xFF66D19E),
-    crowdMedium = Color(0xFFF0B44C),
-    crowdHigh = Color(0xFFE28CAD),
-    accessibleOk = Color(0xFF66D19E),
-    platformDotBg = Color(0xFF2C2C2E),
-    platformDotFg = Color(0xFFF2F3F5),
-    platformDotBorder = Color(0x29FFFFFF),
-)
+private val DarkBoardPalette =
+    BoardPalette(
+        isDark = true,
+        surface = Color(0xFF16191E),
+        card = Color(0xFF1F2329),
+        tonal = Color(0xFF262A31),
+        tonal2 = Color(0xFF333842),
+        ink = Color(0xFFF2F3F5),
+        ink2 = Color(0xFFBCC2CC),
+        ink3 = Color(0xFF9299A5),
+        line = Color(0xFF2C3139),
+        hair = Color(0x1AFFFFFF),
+        dot = Color(0xFF5F6672),
+        brand = Color(0xFFFFD34B),
+        onBrand = Color(0xFF344D77),
+        brandTint = Color(0xFF4E4629),
+        navy = Color(0xFF4A6AA3),
+        accentInk = Color(0xFF9DB4DD),
+        you = Color(0xFF0A84FF),
+        alert = Color(0xFFE28CAD),
+        alertContainer = Color(0xFF402936),
+        warn = Color(0xFFFF7241),
+        warnTextOnTint = Color(0xFFFF8E67),
+        warnContainer = Color(0xFF452B25),
+        ok = Color(0xFF9DB4DD),
+        okContainer = Color(0xFF2A3851),
+        live = Color(0xFF66D19E),
+        firstClassBand = Color(0xFFE8B600),
+        diningBand = Color(0xFFE05252),
+        crowdLow = Color(0xFF66D19E),
+        crowdMedium = Color(0xFFF0B44C),
+        crowdHigh = Color(0xFFE28CAD),
+        accessibleOk = Color(0xFF66D19E),
+        platformDotBg = Color(0xFF2C2C2E),
+        platformDotFg = Color(0xFFF2F3F5),
+        platformDotBorder = Color(0x29FFFFFF),
+    )
 
 internal fun boardPaletteFor(isDark: Boolean, hostSurface: Color? = null): BoardPalette {
     val base = if (isDark) DarkBoardPalette else LightBoardPalette
@@ -220,13 +221,10 @@ internal fun rememberBoardPalette(): BoardPalette {
 }
 
 /**
- * Honors both `LocalReducedMotion` (provided by `SantiagoTheme`) and Android's "Remove animations"
- * system setting (`prefers-reduced-motion: reduce`), plus disables infinite transitions in
- * inspection/test previews.
+ * Honors both `LocalReducedMotion` (provided by `SantiagoTheme`) and Android's "Remove animations" system setting
+ * (`prefers-reduced-motion: reduce`), plus disables infinite transitions in inspection/test previews.
  */
-@Composable
-internal fun rememberBoardReducedMotion(): Boolean =
-    LocalInspectionMode.current || rememberReducedMotion()
+@Composable internal fun rememberBoardReducedMotion(): Boolean = LocalInspectionMode.current || rememberReducedMotion()
 
 @Composable
 internal fun BoardExpandVisibility(
@@ -238,16 +236,18 @@ internal fun BoardExpandVisibility(
     AnimatedVisibility(
         visible = visible,
         modifier = modifier,
-        enter = if (reduced) {
-            fadeIn(tween(140))
-        } else {
-            expandVertically(SantiagoMotion.sizeSpring(false)) + fadeIn(tween(180))
-        },
-        exit = if (reduced) {
-            fadeOut(tween(120))
-        } else {
-            shrinkVertically(SantiagoMotion.sizeSpring(false)) + fadeOut(tween(140))
-        },
+        enter =
+            if (reduced) {
+                fadeIn(tween(140))
+            } else {
+                expandVertically(SantiagoMotion.sizeSpring(false)) + fadeIn(tween(180))
+            },
+        exit =
+            if (reduced) {
+                fadeOut(tween(120))
+            } else {
+                shrinkVertically(SantiagoMotion.sizeSpring(false)) + fadeOut(tween(140))
+            },
     ) {
         content()
     }
@@ -276,8 +276,8 @@ internal fun badgeStyleFor(line: Line?, headsign: String = ""): BadgeStyle {
 internal fun modeIconVector(mode: Mode?): ImageVector = BoardIcons.forMode(mode)
 
 /**
- * Web-faithful Swiss line badge (`.kj .badge`, `.kj .badge.lg`) with tabular numerals and
- * WCAG contrast-preserving inset outline when the badge color would otherwise merge into the sheet.
+ * Web-faithful Swiss line badge (`.kj .badge`, `.kj .badge.lg`) with tabular numerals and WCAG contrast-preserving
+ * inset outline when the badge color would otherwise merge into the sheet.
  */
 @Composable
 internal fun LineBadge(
@@ -293,15 +293,16 @@ internal fun LineBadge(
     val shape = RoundedCornerShape(if (large) 6.dp else 4.dp)
     val drawIcon = showModeIcon && line != null && showBoardModeIcon(line, label)
     Row(
-        modifier = modifier
-            .widthIn(min = if (large) 36.dp else 32.dp)
-            .heightIn(min = if (large) 28.dp else 21.dp)
-            .background(style.container, shape)
-            .then(if (style.border != null) Modifier.border(1.dp, style.border, shape) else Modifier)
-            .padding(
-                horizontal = if (large) 7.dp else 6.dp,
-                vertical = if (large) 3.dp else 2.dp,
-            ),
+        modifier =
+            modifier
+                .widthIn(min = if (large) 36.dp else 32.dp)
+                .heightIn(min = if (large) 28.dp else 21.dp)
+                .background(style.container, shape)
+                .then(if (style.border != null) Modifier.border(1.dp, style.border, shape) else Modifier)
+                .padding(
+                    horizontal = if (large) 7.dp else 6.dp,
+                    vertical = if (large) 3.dp else 2.dp,
+                ),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
     ) {
@@ -327,8 +328,8 @@ internal fun LineBadge(
 }
 
 /**
- * Web-faithful platform chip (`.pf-pl`, `.pf-pl.changed`) with crisp warning triangle and
- * high-contrast dark-mode tinting when a departure moved to a different platform today.
+ * Web-faithful platform chip (`.pf-pl`, `.pf-pl.changed`) with crisp warning triangle and high-contrast dark-mode
+ * tinting when a departure moved to a different platform today.
  */
 @Composable
 internal fun PlatformChip(
@@ -347,26 +348,30 @@ internal fun PlatformChip(
     val displayText = if (sectorText != null) "$label $sectorText" else label
     val a11y = platformDescription(rememberBoardWords(), nounKey, label, plannedLabel, sectors).orEmpty()
 
-    val containerColor by animateColorAsState(
-        targetValue = if (changed) palette.warnContainer else palette.platformDotBg,
-        animationSpec = SantiagoMotion.easeTween(180, reduced),
-        label = "platBg",
-    )
-    val borderColor by animateColorAsState(
-        targetValue = if (changed) palette.warn.copy(alpha = 0.65f) else palette.platformDotBorder,
-        animationSpec = SantiagoMotion.easeTween(180, reduced),
-        label = "platBorder",
-    )
-    val contentColor by animateColorAsState(
-        targetValue = if (changed) palette.warnTextOnTint else palette.ink,
-        animationSpec = SantiagoMotion.easeTween(180, reduced),
-        label = "platFg",
-    )
-    val sectorColor by animateColorAsState(
-        targetValue = if (changed) palette.warnTextOnTint else palette.ink2,
-        animationSpec = SantiagoMotion.easeTween(180, reduced),
-        label = "platSectorFg",
-    )
+    val containerColor by
+        animateColorAsState(
+            targetValue = if (changed) palette.warnContainer else palette.platformDotBg,
+            animationSpec = SantiagoMotion.easeTween(180, reduced),
+            label = "platBg",
+        )
+    val borderColor by
+        animateColorAsState(
+            targetValue = if (changed) palette.warn.copy(alpha = 0.65f) else palette.platformDotBorder,
+            animationSpec = SantiagoMotion.easeTween(180, reduced),
+            label = "platBorder",
+        )
+    val contentColor by
+        animateColorAsState(
+            targetValue = if (changed) palette.warnTextOnTint else palette.ink,
+            animationSpec = SantiagoMotion.easeTween(180, reduced),
+            label = "platFg",
+        )
+    val sectorColor by
+        animateColorAsState(
+            targetValue = if (changed) palette.warnTextOnTint else palette.ink2,
+            animationSpec = SantiagoMotion.easeTween(180, reduced),
+            label = "platSectorFg",
+        )
 
     val chipShape = RoundedCornerShape(6.dp)
     Column(
@@ -375,11 +380,11 @@ internal fun PlatformChip(
         horizontalAlignment = Alignment.End,
     ) {
         Row(
-            modifier = Modifier
-                .defaultMinSize(minWidth = 28.dp, minHeight = 24.dp)
-                .background(containerColor, chipShape)
-                .border(if (changed) 1.5.dp else 1.dp, borderColor, chipShape)
-                .padding(horizontal = 6.dp, vertical = 2.dp),
+            modifier =
+                Modifier.defaultMinSize(minWidth = 28.dp, minHeight = 24.dp)
+                    .background(containerColor, chipShape)
+                    .border(if (changed) 1.5.dp else 1.dp, borderColor, chipShape)
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
         ) {
@@ -437,34 +442,36 @@ internal fun WheelchairBadge(
     val labelKey = quayAccessKey(access) ?: return
     val palette = rememberBoardPalette()
     val translated = tr(labelKey)
-    val (icon, tint, bg) = when (access) {
-        QuayAccess.QUAY_ACCESS_AUTONOMOUS -> Triple(
-            Icons.Rounded.Accessible,
-            palette.accessibleOk,
-            palette.accessibleOk.copy(alpha = if (palette.isDark) 0.16f else 0.11f),
-        )
-        QuayAccess.QUAY_ACCESS_ASSISTED,
-        QuayAccess.QUAY_ACCESS_ASSISTED_ON_NOTICE,
-        -> Triple(Icons.Rounded.Accessible, palette.warnTextOnTint, palette.warnContainer)
-        QuayAccess.QUAY_ACCESS_NOT_ACCESSIBLE -> Triple(
-            Icons.Rounded.NotAccessible,
-            palette.alert,
-            palette.alertContainer,
-        )
-        else -> return
-    }
+    val (icon, tint, bg) =
+        when (access) {
+            QuayAccess.QUAY_ACCESS_AUTONOMOUS ->
+                Triple(
+                    Icons.Rounded.Accessible,
+                    palette.accessibleOk,
+                    palette.accessibleOk.copy(alpha = if (palette.isDark) 0.16f else 0.11f),
+                )
+            QuayAccess.QUAY_ACCESS_ASSISTED,
+            QuayAccess.QUAY_ACCESS_ASSISTED_ON_NOTICE ->
+                Triple(Icons.Rounded.Accessible, palette.warnTextOnTint, palette.warnContainer)
+            QuayAccess.QUAY_ACCESS_NOT_ACCESSIBLE ->
+                Triple(
+                    Icons.Rounded.NotAccessible,
+                    palette.alert,
+                    palette.alertContainer,
+                )
+            else -> return
+        }
     Row(
-        modifier = modifier
-            .then(
-                if (!compact) {
-                    Modifier
-                        .background(bg, RoundedCornerShape(6.dp))
-                        .padding(horizontal = 7.dp, vertical = 2.dp)
-                } else {
-                    Modifier
-                },
-            )
-            .clearAndSetSemantics { contentDescription = translated },
+        modifier =
+            modifier
+                .then(
+                    if (!compact) {
+                        Modifier.background(bg, RoundedCornerShape(6.dp)).padding(horizontal = 7.dp, vertical = 2.dp)
+                    } else {
+                        Modifier
+                    },
+                )
+                .clearAndSetSemantics { contentDescription = translated },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -510,9 +517,7 @@ internal fun CrowdingForecast(occupancy: Occupancy, modifier: Modifier = Modifie
     }
 }
 
-/**
- * Web-faithful crowding forecast meter (`.kj .crowd-forecast`, `.kj .crowd-bars`).
- */
+/** Web-faithful crowding forecast meter (`.kj .crowd-forecast`, `.kj .crowd-bars`). */
 @Composable
 internal fun OccupancyMeter(
     occupancy: Occupancy,
@@ -561,11 +566,12 @@ private fun OccupancyClassPill(
     word: String?,
 ) {
     val palette = rememberBoardPalette()
-    val activeColor = when (level) {
-        1 -> palette.crowdLow
-        2 -> palette.crowdMedium
-        else -> palette.crowdHigh
-    }
+    val activeColor =
+        when (level) {
+            1 -> palette.crowdLow
+            2 -> palette.crowdMedium
+            else -> palette.crowdHigh
+        }
     val inactiveColor = palette.tonal2
 
     Row(
@@ -578,11 +584,11 @@ private fun OccupancyClassPill(
         ) {
             for (bar in 1..3) {
                 Box(
-                    modifier = Modifier
-                        .width(3.dp)
-                        .height((1 + bar * 3).dp)
-                        .clip(RoundedCornerShape(1.dp))
-                        .background(if (bar <= level) activeColor else inactiveColor),
+                    modifier =
+                        Modifier.width(3.dp)
+                            .height((1 + bar * 3).dp)
+                            .clip(RoundedCornerShape(1.dp))
+                            .background(if (bar <= level) activeColor else inactiveColor),
                 )
             }
         }
@@ -597,9 +603,8 @@ private fun OccupancyClassPill(
 }
 
 /**
- * Live telemetry dot (`.kj .live-dot`). Set [pulse] true only on a single status indicator (never
- * per list row) so scrolling boards stay zero-cost; pulsing uses draw-phase alpha and stops under
- * reduced motion.
+ * Live telemetry dot (`.kj .live-dot`). Set [pulse] true only on a single status indicator (never per list row) so
+ * scrolling boards stay zero-cost; pulsing uses draw-phase alpha and stops under reduced motion.
  */
 @Composable
 internal fun LiveDot(
@@ -609,31 +614,37 @@ internal fun LiveDot(
 ) {
     val palette = rememberBoardPalette()
     val reduced = rememberBoardReducedMotion()
-    val pulseMod = if (live && pulse && !reduced) {
-        val transition = rememberInfiniteTransition(label = "liveDotPulse")
-        val animatedAlpha = transition.animateFloat(
-            initialValue = 1f,
-            targetValue = 0.35f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 800, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse,
-            ),
-            label = "liveDotAlpha",
-        )
-        Modifier.graphicsLayer { alpha = animatedAlpha.value }
-    } else {
-        Modifier
-    }
+    val pulseMod =
+        if (live && pulse && !reduced) {
+            val transition = rememberInfiniteTransition(label = "liveDotPulse")
+            val animatedAlpha =
+                transition.animateFloat(
+                    initialValue = 1f,
+                    targetValue = 0.35f,
+                    animationSpec =
+                        infiniteRepeatable(
+                            animation = tween(durationMillis = 800, easing = FastOutSlowInEasing),
+                            repeatMode = RepeatMode.Reverse,
+                        ),
+                    label = "liveDotAlpha",
+                )
+            Modifier.graphicsLayer { alpha = animatedAlpha.value }
+        } else {
+            Modifier
+        }
     Box(
-        modifier = modifier
-            .size(7.dp)
-            .then(pulseMod)
-            .clip(CircleShape)
-            .background(if (live) palette.live else palette.dot),
+        modifier =
+            modifier.size(7.dp).then(pulseMod).clip(CircleShape).background(if (live) palette.live else palette.dot),
     )
 }
 
-internal enum class BoardTagStyle { NEUTRAL, LEVEL, OK, WARN, ALERT }
+internal enum class BoardTagStyle {
+    NEUTRAL,
+    LEVEL,
+    OK,
+    WARN,
+    ALERT,
+}
 
 /** Matches `.kj .tag` (compact 4dp-radius metadata chip for floor levels and live telemetry notes). */
 @Composable
@@ -643,18 +654,20 @@ internal fun BoardTag(
     modifier: Modifier = Modifier,
 ) {
     val palette = rememberBoardPalette()
-    val (bg, fg, weight) = when (style) {
-        BoardTagStyle.NEUTRAL -> Triple(palette.tonal, palette.ink2, FontWeight.Medium)
-        BoardTagStyle.LEVEL -> Triple(palette.tonal, palette.ink, FontWeight.Bold)
-        BoardTagStyle.OK -> Triple(palette.okContainer, palette.ok, FontWeight.Medium)
-        BoardTagStyle.WARN -> Triple(palette.warnContainer, palette.warnTextOnTint, FontWeight.Medium)
-        BoardTagStyle.ALERT -> Triple(palette.alertContainer, palette.alert, FontWeight.Bold)
-    }
+    val (bg, fg, weight) =
+        when (style) {
+            BoardTagStyle.NEUTRAL -> Triple(palette.tonal, palette.ink2, FontWeight.Medium)
+            BoardTagStyle.LEVEL -> Triple(palette.tonal, palette.ink, FontWeight.Bold)
+            BoardTagStyle.OK -> Triple(palette.okContainer, palette.ok, FontWeight.Medium)
+            BoardTagStyle.WARN -> Triple(palette.warnContainer, palette.warnTextOnTint, FontWeight.Medium)
+            BoardTagStyle.ALERT -> Triple(palette.alertContainer, palette.alert, FontWeight.Bold)
+        }
     Box(
-        modifier = modifier
-            .heightIn(min = 20.dp)
-            .background(bg, RoundedCornerShape(4.dp))
-            .padding(horizontal = 6.dp, vertical = 1.dp),
+        modifier =
+            modifier
+                .heightIn(min = 20.dp)
+                .background(bg, RoundedCornerShape(4.dp))
+                .padding(horizontal = 6.dp, vertical = 1.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -671,8 +684,8 @@ internal fun BoardTag(
 }
 
 /**
- * Matches `.kj .round-btn` and `.pf-widget`: `44dp` accessible touch target wrapping a `34dp`
- * tonal circular button with subtle press scale and reduced-motion respect.
+ * Matches `.kj .round-btn` and `.pf-widget`: `44dp` accessible touch target wrapping a `34dp` tonal circular button
+ * with subtle press scale and reduced-motion respect.
  */
 @Composable
 internal fun BoardRoundButton(
@@ -689,39 +702,42 @@ internal fun BoardRoundButton(
     val reduced = rememberBoardReducedMotion()
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed && enabled && !reduced) 0.92f else 1f,
-        animationSpec = SantiagoMotion.springTween(180, reduced),
-        label = "boardRoundScale",
-    )
-    val bg by animateColorAsState(
-        targetValue = if (pressed && enabled) palette.tonal2 else containerColor,
-        animationSpec = SantiagoMotion.easeTween(120, reduced),
-        label = "boardRoundBg",
-    )
+    val scale by
+        animateFloatAsState(
+            targetValue = if (pressed && enabled && !reduced) 0.92f else 1f,
+            animationSpec = SantiagoMotion.springTween(180, reduced),
+            label = "boardRoundScale",
+        )
+    val bg by
+        animateColorAsState(
+            targetValue = if (pressed && enabled) palette.tonal2 else containerColor,
+            animationSpec = SantiagoMotion.easeTween(120, reduced),
+            label = "boardRoundBg",
+        )
     Box(
-        modifier = modifier
-            .size(maxOf(48.dp, visualSize))
-            .clip(CircleShape)
-            .clickable(
-                enabled = enabled,
-                role = Role.Button,
-                interactionSource = interaction,
-                indication = null,
-                onClick = onClick,
-            )
-            .semantics { this.contentDescription = contentDescription }
-            .alpha(if (enabled) 1f else 0.38f),
+        modifier =
+            modifier
+                .size(maxOf(48.dp, visualSize))
+                .clip(CircleShape)
+                .clickable(
+                    enabled = enabled,
+                    role = Role.Button,
+                    interactionSource = interaction,
+                    indication = null,
+                    onClick = onClick,
+                )
+                .semantics { this.contentDescription = contentDescription }
+                .alpha(if (enabled) 1f else 0.38f),
         contentAlignment = Alignment.Center,
     ) {
         Box(
-            modifier = Modifier
-                .size(visualSize)
-                .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                }
-                .background(bg, CircleShape),
+            modifier =
+                Modifier.size(visualSize)
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                    }
+                    .background(bg, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             CompositionLocalProvider(LocalContentColor provides contentColor) {
@@ -756,56 +772,62 @@ internal fun BoardActionPill(
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
 
-    val targetBg = when (style) {
-        BoardPillStyle.PRIMARY -> palette.ink
-        BoardPillStyle.BRAND -> palette.brand
-        BoardPillStyle.TONAL -> if (pressed && enabled) palette.tonal2 else palette.tonal
-        BoardPillStyle.ACTIVE -> palette.navy
-    }
-    val targetFg = when (style) {
-        BoardPillStyle.PRIMARY -> palette.surface
-        BoardPillStyle.BRAND -> palette.onBrand
-        BoardPillStyle.TONAL -> palette.ink
-        BoardPillStyle.ACTIVE -> Color.White
-    }
-    val bg by animateColorAsState(
-        targetValue = targetBg,
-        animationSpec = SantiagoMotion.easeTween(160, reduced),
-        label = "pillBg",
-    )
-    val fg by animateColorAsState(
-        targetValue = targetFg,
-        animationSpec = SantiagoMotion.easeTween(160, reduced),
-        label = "pillFg",
-    )
-    val scale by animateFloatAsState(
-        targetValue = if (pressed && enabled && !reduced) 0.96f else 1f,
-        animationSpec = SantiagoMotion.springTween(180, reduced),
-        label = "pillScale",
-    )
+    val targetBg =
+        when (style) {
+            BoardPillStyle.PRIMARY -> palette.ink
+            BoardPillStyle.BRAND -> palette.brand
+            BoardPillStyle.TONAL -> if (pressed && enabled) palette.tonal2 else palette.tonal
+            BoardPillStyle.ACTIVE -> palette.navy
+        }
+    val targetFg =
+        when (style) {
+            BoardPillStyle.PRIMARY -> palette.surface
+            BoardPillStyle.BRAND -> palette.onBrand
+            BoardPillStyle.TONAL -> palette.ink
+            BoardPillStyle.ACTIVE -> Color.White
+        }
+    val bg by
+        animateColorAsState(
+            targetValue = targetBg,
+            animationSpec = SantiagoMotion.easeTween(160, reduced),
+            label = "pillBg",
+        )
+    val fg by
+        animateColorAsState(
+            targetValue = targetFg,
+            animationSpec = SantiagoMotion.easeTween(160, reduced),
+            label = "pillFg",
+        )
+    val scale by
+        animateFloatAsState(
+            targetValue = if (pressed && enabled && !reduced) 0.96f else 1f,
+            animationSpec = SantiagoMotion.springTween(180, reduced),
+            label = "pillScale",
+        )
 
     Box(
-        modifier = modifier
-            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-            .clickable(
-                enabled = enabled,
-                role = Role.Button,
-                interactionSource = interaction,
-                indication = null,
-                onClick = onClick,
-            )
-            .alpha(if (enabled) 1f else 0.4f),
+        modifier =
+            modifier
+                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                .clickable(
+                    enabled = enabled,
+                    role = Role.Button,
+                    interactionSource = interaction,
+                    indication = null,
+                    onClick = onClick,
+                )
+                .alpha(if (enabled) 1f else 0.4f),
         contentAlignment = Alignment.Center,
     ) {
         Row(
-            modifier = Modifier
-                .heightIn(min = 36.dp)
-                .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                }
-                .background(bg, RoundedCornerShape(18.dp))
-                .padding(horizontal = 13.dp, vertical = 7.dp),
+            modifier =
+                Modifier.heightIn(min = 36.dp)
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                    }
+                    .background(bg, RoundedCornerShape(18.dp))
+                    .padding(horizontal = 13.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
@@ -831,8 +853,8 @@ internal fun BoardActionPill(
 }
 
 /**
- * Matches `.chip` / `.chip.toggle` (`index.html:775-803`) with `44dp` tap height envelope,
- * smooth navy selection transition, and selected semantics.
+ * Matches `.chip` / `.chip.toggle` (`index.html:775-803`) with `44dp` tap height envelope, smooth navy selection
+ * transition, and selected semantics.
  */
 @Composable
 internal fun BoardFilterPill(
@@ -847,47 +869,52 @@ internal fun BoardFilterPill(
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
 
-    val bg by animateColorAsState(
-        targetValue = when {
-            selected -> palette.navy
-            pressed -> palette.tonal2
-            else -> palette.tonal
-        },
-        animationSpec = SantiagoMotion.easeTween(180, reduced),
-        label = "filterPillBg",
-    )
-    val fg by animateColorAsState(
-        targetValue = if (selected) Color.White else palette.ink,
-        animationSpec = SantiagoMotion.easeTween(180, reduced),
-        label = "filterPillFg",
-    )
-    val scale by animateFloatAsState(
-        targetValue = if (pressed && !reduced) 0.96f else 1f,
-        animationSpec = SantiagoMotion.springTween(180, reduced),
-        label = "filterPillScale",
-    )
+    val bg by
+        animateColorAsState(
+            targetValue =
+                when {
+                    selected -> palette.navy
+                    pressed -> palette.tonal2
+                    else -> palette.tonal
+                },
+            animationSpec = SantiagoMotion.easeTween(180, reduced),
+            label = "filterPillBg",
+        )
+    val fg by
+        animateColorAsState(
+            targetValue = if (selected) Color.White else palette.ink,
+            animationSpec = SantiagoMotion.easeTween(180, reduced),
+            label = "filterPillFg",
+        )
+    val scale by
+        animateFloatAsState(
+            targetValue = if (pressed && !reduced) 0.96f else 1f,
+            animationSpec = SantiagoMotion.springTween(180, reduced),
+            label = "filterPillScale",
+        )
 
     Box(
-        modifier = modifier
-            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-            .clickable(
-                role = Role.Button,
-                interactionSource = interaction,
-                indication = null,
-                onClick = onClick,
-            )
-            .semantics { this.selected = selected },
+        modifier =
+            modifier
+                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                .clickable(
+                    role = Role.Button,
+                    interactionSource = interaction,
+                    indication = null,
+                    onClick = onClick,
+                )
+                .semantics { this.selected = selected },
         contentAlignment = Alignment.Center,
     ) {
         Row(
-            modifier = Modifier
-                .heightIn(min = 32.dp)
-                .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                }
-                .background(bg, RoundedCornerShape(16.dp))
-                .padding(horizontal = 12.dp, vertical = 6.dp),
+            modifier =
+                Modifier.heightIn(min = 32.dp)
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                    }
+                    .background(bg, RoundedCornerShape(16.dp))
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
@@ -926,9 +953,7 @@ internal fun CompactSheetHeader(
     val palette = rememberBoardPalette()
     val reduced = rememberBoardReducedMotion()
     Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+        modifier = modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         leading()
@@ -1006,9 +1031,7 @@ internal fun StaleNoticeBanner(
 ) {
     val palette = rememberBoardPalette()
     Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp),
+        modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
         shape = RoundedCornerShape(12.dp),
         color = palette.warnContainer,
         contentColor = palette.warnTextOnTint,
@@ -1028,16 +1051,14 @@ internal fun StaleNoticeBanner(
                 fontSize = 13.sp,
                 lineHeight = 17.sp,
                 style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
-                modifier = Modifier
-                    .weight(1f)
-                    .semantics { liveRegion = LiveRegionMode.Polite },
+                modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
             )
             Box(
-                modifier = Modifier
-                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .clickable(role = Role.Button, onClick = onRetry)
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                modifier =
+                    Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(role = Role.Button, onClick = onRetry)
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
@@ -1053,9 +1074,9 @@ internal fun StaleNoticeBanner(
 }
 
 /**
- * Lightweight draw-phase shimmer matching `.kj .skeleton` (`kshimmer 1.4s linear infinite`).
- * Returns null under reduced motion or test inspection mode so zero per-frame work runs;
- * callers read [State.value] inside [drawBehind] to avoid recomposition per frame.
+ * Lightweight draw-phase shimmer matching `.kj .skeleton` (`kshimmer 1.4s linear infinite`). Returns null under reduced
+ * motion or test inspection mode so zero per-frame work runs; callers read [State.value] inside [drawBehind] to avoid
+ * recomposition per frame.
  */
 @Composable
 internal fun rememberBoardShimmerProgress(): State<Float>? {
@@ -1065,10 +1086,11 @@ internal fun rememberBoardShimmerProgress(): State<Float>? {
     return transition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1400, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
+        animationSpec =
+            infiniteRepeatable(
+                animation = tween(durationMillis = 1400, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
         label = "boardSkeletonOffset",
     )
 }
@@ -1087,11 +1109,12 @@ internal fun Modifier.boardSkeletonFill(
     val span = size.width * 1.5f
     val startX = -span + (size.width + span * 2f) * progress
     drawRoundRect(
-        brush = Brush.linearGradient(
-            colors = listOf(palette.tonal, palette.tonal2, palette.tonal),
-            start = Offset(startX, 0f),
-            end = Offset(startX + span, 0f),
-        ),
+        brush =
+            Brush.linearGradient(
+                colors = listOf(palette.tonal, palette.tonal2, palette.tonal),
+                start = Offset(startX, 0f),
+                end = Offset(startX + span, 0f),
+            ),
         cornerRadius = radius,
     )
 }
@@ -1104,10 +1127,8 @@ internal fun SheetLoadingState(
     val palette = rememberBoardPalette()
     val shimmer = rememberBoardShimmerProgress()
     Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp)
-            .clearAndSetSemantics {
+        modifier =
+            modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).clearAndSetSemantics {
                 contentDescription = message
                 liveRegion = LiveRegionMode.Polite
             },
@@ -1121,46 +1142,42 @@ internal fun SheetLoadingState(
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     Box(
-                        modifier = Modifier
-                            .width(52.dp)
-                            .height(16.dp)
-                            .boardSkeletonFill(palette, shimmer, cornerRadius = 5.dp),
+                        modifier =
+                            Modifier.width(52.dp)
+                                .height(16.dp)
+                                .boardSkeletonFill(palette, shimmer, cornerRadius = 5.dp),
                     )
                     Box(
-                        modifier = Modifier
-                            .width(38.dp)
-                            .height(12.dp)
-                            .boardSkeletonFill(palette, shimmer, cornerRadius = 4.dp),
+                        modifier =
+                            Modifier.width(38.dp)
+                                .height(12.dp)
+                                .boardSkeletonFill(palette, shimmer, cornerRadius = 4.dp),
                     )
                 }
                 Box(
-                    modifier = Modifier
-                        .width(36.dp)
-                        .height(22.dp)
-                        .boardSkeletonFill(palette, shimmer, cornerRadius = 5.dp),
+                    modifier =
+                        Modifier.width(36.dp).height(22.dp).boardSkeletonFill(palette, shimmer, cornerRadius = 5.dp),
                 )
                 Column(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
                     Box(
-                        modifier = Modifier
-                            .fillMaxWidth(if (index % 2 == 0) 0.82f else 0.64f)
-                            .height(16.dp)
-                            .boardSkeletonFill(palette, shimmer, cornerRadius = 5.dp),
+                        modifier =
+                            Modifier.fillMaxWidth(if (index % 2 == 0) 0.82f else 0.64f)
+                                .height(16.dp)
+                                .boardSkeletonFill(palette, shimmer, cornerRadius = 5.dp),
                     )
                     Box(
-                        modifier = Modifier
-                            .fillMaxWidth(0.45f)
-                            .height(12.dp)
-                            .boardSkeletonFill(palette, shimmer, cornerRadius = 4.dp),
+                        modifier =
+                            Modifier.fillMaxWidth(0.45f)
+                                .height(12.dp)
+                                .boardSkeletonFill(palette, shimmer, cornerRadius = 4.dp),
                     )
                 }
                 Box(
-                    modifier = Modifier
-                        .width(30.dp)
-                        .height(24.dp)
-                        .boardSkeletonFill(palette, shimmer, cornerRadius = 6.dp),
+                    modifier =
+                        Modifier.width(30.dp).height(24.dp).boardSkeletonFill(palette, shimmer, cornerRadius = 6.dp),
                 )
             }
         }
@@ -1186,17 +1203,12 @@ internal fun SheetErrorState(
     val badgeBg = if (isOffline) palette.warnContainer else palette.alertContainer
     val badgeFg = if (isOffline) palette.warnTextOnTint else palette.alert
     Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 24.dp, vertical = 24.dp),
+        modifier = modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Box(
-            modifier = Modifier
-                .size(44.dp)
-                .clip(CircleShape)
-                .background(badgeBg),
+            modifier = Modifier.size(44.dp).clip(CircleShape).background(badgeBg),
             contentAlignment = Alignment.Center,
         ) {
             Icon(

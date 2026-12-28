@@ -36,7 +36,8 @@ nonisolated struct TripLine: Equatable, Sendable {
 
     /// How wide each part is on a line of `width` points: by its time, the shortest ones at least so that they can be seen.
     func spans(width: CGFloat) -> [Span] {
-        var least = parts.enumerated().map { n, p -> CGFloat in p.line != nil ? 26 : n == 0 || n == parts.count - 1 ? 17 : 16 }
+        var least = parts.enumerated()
+            .map { n, p -> CGFloat in p.line != nil ? 26 : n == 0 || n == parts.count - 1 ? 17 : 16 }
         let all = least.reduce(0, +)
         var widths = least, fixed = Set<Int>()
         if all >= width {
@@ -45,8 +46,12 @@ nonisolated struct TripLine: Equatable, Sendable {
         } else {
             while true {
                 let free = parts.indices.filter { !fixed.contains($0) }
-                let seconds = free.reduce(0) { $0 + parts[$1].end - parts[$1].start }, room = width - fixed.reduce(0) { $0 + least[$1] }
-                for i in free { widths[i] = seconds > 0 ? room * (parts[i].end - parts[i].start) / seconds : room / CGFloat(free.count) }
+                let seconds = free.reduce(0) { $0 + parts[$1].end - parts[$1].start },
+                    room = width - fixed.reduce(0) { $0 + least[$1] }
+                for i in free {
+                    widths[i] = seconds > 0 ? room * (parts[i].end - parts[i].start) / seconds : room /
+                        CGFloat(free.count)
+                }
                 let short = free.filter { widths[$0] < least[$0] }
                 if short.isEmpty { break }
                 for i in short { widths[i] = least[i] }
@@ -79,7 +84,9 @@ nonisolated extension TripLine {
 
     /// The time that a share (0…1) of the trip stands for (`TripFollower.share`: GPS and the vehicle know better than the clock how far
     /// along you are).
-    func time(at share: Double) -> Double { departure + min(1, max(0, share)) * (arrival - departure) }
+    func time(at share: Double) -> Double {
+        departure + min(1, max(0, share)) * (arrival - departure)
+    }
 }
 
 nonisolated extension JourneyTimeline {

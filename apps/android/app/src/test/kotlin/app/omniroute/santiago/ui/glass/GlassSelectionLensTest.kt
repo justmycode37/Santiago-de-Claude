@@ -56,8 +56,7 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class GlassSelectionLensTest {
-    @get:Rule
-    val ui = createEmptyComposeRule()
+    @get:Rule val ui = createEmptyComposeRule()
     private lateinit var host: ActivityController<ComponentActivity>
 
     private val x = mutableFloatStateOf(0f)
@@ -83,8 +82,7 @@ class GlassSelectionLensTest {
             CompositionLocalProvider(LocalGlassLight provides light, LocalReducedMotion provides reduced) {
                 Box(Modifier.size(330.dp, 70.dp).background(ground).testTag("strip")) {
                     Box(
-                        Modifier
-                            .absoluteOffset { IntOffset(20 + x.floatValue.roundToInt(), 12) }
+                        Modifier.absoluteOffset { IntOffset(20 + x.floatValue.roundToInt(), 12) }
                             .size(88.dp, 46.dp)
                             .liquidSelectionLens(23.dp, { open.floatValue }),
                     )
@@ -94,7 +92,9 @@ class GlassSelectionLensTest {
         ui.waitForIdle()
     }
 
-    /** Moves the lens [by] a frame and lays every frame out, as a display does: only a layout tells it that it moved. */
+    /**
+     * Moves the lens [by] a frame and lays every frame out, as a display does: only a layout tells it that it moved.
+     */
     private fun drag(by: Float, frames: Int): Bitmap {
         repeat(frames) {
             ui.runOnUiThread { x.floatValue += by }
@@ -276,18 +276,22 @@ class GlassSelectionLensTest {
             val material = GlassMaterial.of(GlassKind.BAR, GlassStyle.adjusted(day))
             val ink = if (day) Color(0xFF1A1D21) else Color.White
             for (tile in mapTiles) {
-                val linear = floatArrayOf(
-                    GlassOptics.toLinear(((tile shr 16) and 0xFF) / 255f),
-                    GlassOptics.toLinear(((tile shr 8) and 0xFF) / 255f),
-                    GlassOptics.toLinear((tile and 0xFF) / 255f),
-                )
+                val linear =
+                    floatArrayOf(
+                        GlassOptics.toLinear(((tile shr 16) and 0xFF) / 255f),
+                        GlassOptics.toLinear(((tile shr 8) and 0xFF) / 255f),
+                        GlassOptics.toLinear((tile and 0xFF) / 255f),
+                    )
                 val out = FloatArray(3)
                 GlassOptics.interiorSrgb(linear, material, out)
                 val glass = Color(out[0].coerceIn(0f, 1f), out[1].coerceIn(0f, 1f), out[2].coerceIn(0f, 1f), 1f)
                 val rest = selectionRestFill(day).compositeOver(glass)
                 val pillContrast = contrast(rest, glass)
                 val minPillContrast = if (day) 1.38 else 1.75
-                assertTrue("day=$day tile=#%06X pill contrast=$pillContrast".format(tile), pillContrast >= minPillContrast)
+                assertTrue(
+                    "day=$day tile=#%06X pill contrast=$pillContrast".format(tile),
+                    pillContrast >= minPillContrast,
+                )
                 val inkContrast = contrast(ink, rest)
                 val minInkContrast = if (day) 7.5 else 4.5
                 assertTrue("day=$day tile=#%06X ink contrast=$inkContrast".format(tile), inkContrast >= minInkContrast)
@@ -333,7 +337,10 @@ class GlassSelectionLensTest {
         ui.waitForIdle()
         val nightLifted = shot()
         val liftedTl = nightLifted.peakLuma(27, 19)
-        assertTrue("active night droplet must lift clearly past resting rim ($liftedTl vs $nightTl)", liftedTl > nightTl + 20)
+        assertTrue(
+            "active night droplet must lift clearly past resting rim ($liftedTl vs $nightTl)",
+            liftedTl > nightTl + 20,
+        )
 
         // Day resting pill: ~18% ink shade + 1dp directional slate rim + subtle top-left inner glint.
         light = true
@@ -354,7 +361,10 @@ class GlassSelectionLensTest {
         assertTrue("day slate rim shades stronger on bottom edge ($dayBotRim < $dayTopRim)", dayBotRim < dayTopRim - 6)
         val dayTlRim = dayRest.minLuma(27, 19)
         val dayBrRim = dayRest.minLuma(101, 51)
-        assertTrue("day diagonal slate rim deepens toward bottom-right ($dayBrRim < $dayTlRim)", dayBrRim < dayTlRim - 8)
+        assertTrue(
+            "day diagonal slate rim deepens toward bottom-right ($dayBrRim < $dayTlRim)",
+            dayBrRim < dayTlRim - 8,
+        )
         val dayTopGlint = dayRest.luma(64, 13)
         val dayBotInner = dayRest.luma(64, 56)
         assertTrue(

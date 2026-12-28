@@ -2,12 +2,13 @@ package app.omniroute.santiago.i18n
 
 /**
  * Offline German (Swiss spelling), French and Italian text for stops, departures, trains, journeys, live trip
- * following, stations (floors, platforms, step-by-step walks) and sign matching.
- * Format and rules: see [NativeStringsCore].
+ * following, stations (floors, platforms, step-by-step walks) and sign matching. Format and rules: see
+ * [NativeStringsCore].
  */
 internal object NativeStringsTransit {
     /** Search, stops, vehicles, departures, journeys and trip following. */
-    const val TRIPS: String = """
+    const val TRIPS: String =
+        """
 # Search and places
 3D stations when tilted || 3D-Bahnhöfe bei geneigter Karte || Gares en 3D lors de l’inclinaison || Stazioni 3D con la mappa inclinata
 Choose on map || Auf der Karte wählen || Choisir sur la carte || Scegli sulla mappa
@@ -121,6 +122,12 @@ Live || Echtzeit || En direct || In tempo reale
 Looks like you are on || Du bist wohl in || Vous semblez être dans || Sembra che tu sia su
 Looks like you are on another vehicle. || Du bist wohl in einem anderen Fahrzeug. || Vous semblez être dans un autre véhicule. || Sembra che tu sia su un altro veicolo.
 Next stop || Nächster Halt || Prochain arrêt || Prossima fermata
+Not enough time to change at {1} || Zu wenig Zeit zum Umsteigen in {1} || Pas assez de temps pour changer à {1} || Tempo insufficiente per cambiare a {1}
+{1} leaves {2} || {1} fährt um {2} || {1} part à {2} || {1} parte alle {2}
+{1} no longer stops at {2} || {1} hält nicht mehr in {2} || {1} ne s’arrête plus à {2} || {1} non ferma più a {2}
+Board the section for {1}. Train splits at {2}. || Nehmen Sie den Zugteil nach {1}. Zugteilung in {2}. || Montez dans la partie du train pour {1}. Le train se sépare à {2}. || Salire sulla sezione del treno per {1}. Il treno si divide a {2}.
+Stay in the section for {1}. Train splits at {2}. || Bleiben Sie im Zugteil nach {1}. Zugteilung in {2}. || Restez dans la partie du train pour {1}. Le train se sépare à {2}. || Restare nella sezione del treno per {1}. Il treno si divide a {2}.
+Stay {1} || Aufenthalt {1} || Arrêt {1} || Sosta {1}
 Not enough time to change. || Zu wenig Zeit zum Umsteigen. || Pas assez de temps pour changer. || Tempo insufficiente per il cambio.
 Platform changed || Abfahrtsort geändert || Changement de voie ou de quai || Binario o corsia cambiati
 Recenter || Zentrieren || Recentrer || Ricentra
@@ -173,8 +180,12 @@ near the way there || nahe am Weg dorthin || près du chemin pour y aller || vic
 platform || Gleis || voie || binario
 """
 
-    /** Newer trip, formation and indoor-position strings, plus French gaps in `shared/i18n/fr.json` (German and Italian match the web files). */
-    const val RECENT: String = """
+    /**
+     * Newer trip, formation and indoor-position strings, plus French gaps in `shared/i18n/fr.json` (German and Italian
+     * match the web files).
+     */
+    const val RECENT: String =
+        """
 # Formation, 3D platform, indoor position
 Schematic walls || Schematische Wände || Murs schématiques || Pareti schematiche
 Show details || Details anzeigen || Afficher les détails || Mostra dettagli
@@ -246,7 +257,8 @@ Only the text you typed is sent to swisstopo (geo.admin.ch). Not your location, 
 """
 
     /** Vehicle explorer, coach position on the platform, departure reminders and walk alerts. */
-    const val VEHICLES: String = """
+    const val VEHICLES: String =
+        """
 # Vehicle explorer
 Trip details || Fahrtdetails || Détails du trajet || Dettagli della corsa
 Show line || Linie anzeigen || Afficher la ligne || Mostra la linea

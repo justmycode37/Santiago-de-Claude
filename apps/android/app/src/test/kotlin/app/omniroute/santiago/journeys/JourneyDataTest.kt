@@ -1,11 +1,11 @@
 package app.omniroute.santiago.journeys
 
+import java.io.IOException
 import kante.v1.WalkKind
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Test
-import java.io.IOException
 
 class JourneyDataTest {
     private val table = parseShelters("1000 0:1i")
@@ -13,7 +13,8 @@ class JourneyDataTest {
 
     @After fun clear() = JourneyData.resetForTest(null) { System.nanoTime() / 1_000_000 }
 
-    @Test fun failedReadIsAskedAgainOnlyAfterTheCooldown() = runBlocking {
+    @Test
+    fun failedReadIsAskedAgainOnlyAfterTheCooldown() = runBlocking {
         var reads = 0
         JourneyData.resetForTest({ if (++reads == 1) throw IOException("busy") else table }) { now }
         JourneyData.ensureShelters()!!.join()
@@ -28,9 +29,15 @@ class JourneyDataTest {
         assertNull(JourneyData.ensureShelters())
     }
 
-    @Test fun aBuildWithoutTheTableIsNotAskedAgain() = runBlocking {
+    @Test
+    fun aBuildWithoutTheTableIsNotAskedAgain() = runBlocking {
         var reads = 0
-        JourneyData.resetForTest({ reads++; null }) { now }
+        JourneyData.resetForTest({
+            reads++
+            null
+        }) {
+            now
+        }
         JourneyData.ensureShelters()!!.join()
         now += 10 * JourneyData.RETRY_MS
         assertNull(JourneyData.ensureShelters())
@@ -39,13 +46,15 @@ class JourneyDataTest {
         assertTrue(JourneyData.shelters.isEmpty())
     }
 
-    @Test fun awaitStartsTheReadForAColdRestoredJourney() = runBlocking {
+    @Test
+    fun awaitStartsTheReadForAColdRestoredJourney() = runBlocking {
         JourneyData.resetForTest({ table }) { now }
         JourneyData.await()
         assertEquals(table, JourneyData.knownShelters)
     }
 
-    @Test fun unknownRoofsGiveNoMinutesOutsideAndNoOutsideRanking() {
+    @Test
+    fun unknownRoofsGiveNoMinutesOutsideAndNoOutsideRanking() {
         JourneyData.resetForTest(null) { now }
         val fast = trip("fast", walk(0, 120, WalkKind.WALK_KIND_ACCESS), ride("A", 900, 1500, "1000:0:1"))
         val slow = trip("slow", walk(0, 120, WalkKind.WALK_KIND_ACCESS), ride("B", 300, 1800, "2000:0:1"))

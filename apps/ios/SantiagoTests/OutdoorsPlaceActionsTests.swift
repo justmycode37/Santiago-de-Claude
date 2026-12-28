@@ -21,18 +21,37 @@ final class OutdoorsPlaceActionsTests: XCTestCase {
         try? FileManager.default.removeItem(at: folder)
     }
 
-    private func place(_ name: String, _ p: SportPoint, _ kind: AppPlace.Kind = .poi) -> AppPlace { AppPlace(id: name, name: name, coordinate: p.coordinate, kind: kind) }
+    private func place(_ name: String, _ p: SportPoint, _ kind: AppPlace.Kind = .poi) -> AppPlace {
+        AppPlace(
+            id: name,
+            name: name,
+            coordinate: p.coordinate,
+            kind: kind
+        )
+    }
 
     func testTheActionsOfAPlaceInASkiArea() async throws {
-        let app = AppModel(kante: KanteClient(baseURL: nil)), defaults = try XCTUnwrap(UserDefaults(suiteName: suite)), files = Self.files
+        let app = AppModel(kante: KanteClient(baseURL: nil)), defaults = try XCTUnwrap(UserDefaults(suiteName: suite)),
+            files = Self.files
         var here: SportPoint? = SportPoint(8, 46.0178)
-        let store = SportStore(.ski, recorder: SportRecorder(.ski, defaults: defaults, folder: folder), lifts: LiftStates(defaults: defaults, fetch: { _ in throw URLError(.notConnectedToInternet) }),
-                               files: SiteFiles { files[$0].map { Data($0.utf8) } }, you: { here })
+        let store = SportStore(
+            .ski,
+            recorder: SportRecorder(.ski, defaults: defaults, folder: folder),
+            lifts: LiftStates(defaults: defaults, fetch: { _ in throw URLError(.notConnectedToInternet) }),
+            files: SiteFiles { files[$0].map { Data($0.utf8) } },
+            you: { here }
+        )
         let ski = SportPlaceActions(app: app, store: store), addons = PlaceAddons()
         addons.add(ski)
         addons.add(ski)
-        let hut = place("Hut", SportPoint(8.012, 46.009)), pin = place(SearchStore.pinName, SportPoint(8.012, 46.009), .pin)
-        func ids(_ p: AppPlace) -> [String] { addons.actions(for: p).map(\.id) }
+        let hut = place("Hut", SportPoint(8.012, 46.009)), pin = place(
+            SearchStore.pinName,
+            SportPoint(8.012, 46.009),
+            .pin
+        )
+        func ids(_ p: AppPlace) -> [String] {
+            addons.actions(for: p).map(\.id)
+        }
 
         XCTAssertEqual(ids(hut), [], "the add-on is off")
         store.setOn(true)
@@ -70,7 +89,8 @@ final class OutdoorsPlaceActionsTests: XCTestCase {
     func testSkiDayFromTheSearch() throws {
         let suite = "ski-day-search", defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let app = AppModel(kante: KanteClient(baseURL: nil)), search = SearchStore(history: SearchHistory(defaults: defaults))
+        let app = AppModel(kante: KanteClient(baseURL: nil)),
+            search = SearchStore(history: SearchHistory(defaults: defaults))
         search.attach(app)
         app.page = .now
         search.setQuery("Skitag")

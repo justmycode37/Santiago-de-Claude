@@ -10,7 +10,9 @@ struct LocalEngineTests {
     private nonisolated final class Core: EngineCore {
         let world: World
         var has: [String] = [], isLive = false
-        init(_ world: World) { self.world = world }
+        init(_ world: World) {
+            self.world = world
+        }
         /// (what broke is not asked anything any more)
         private var isBroken = false
         private func used(_ r: EngineReply) -> EngineReply {
@@ -18,12 +20,18 @@ struct LocalEngineTests {
             if r == .broken { isBroken = true }
             return r
         }
-        func ask(_ method: String, _ request: Data) -> EngineReply { used(said(method)) }
+        func ask(_ method: String, _ request: Data) -> EngineReply {
+            used(said(method))
+        }
         private func said(_ method: String) -> EngineReply {
             world.change { $0.asked.append(method) }
             if let r = world.now.replies[method] { return r }
             let missing = world.now.wants.filter { !has.contains($0) }
-            return missing.isEmpty ? .done(Data("\(method) \(has.sorted().joined(separator: ","))\(isLive ? " live" : "")".utf8)) : .wants(missing)
+            return missing
+                .isEmpty ? .done(
+                    Data("\(method) \(has.sorted().joined(separator: ","))\(isLive ? " live" : "")".utf8)
+                ) :
+                .wants(missing)
         }
         func add(_ name: String, _ data: Data?) -> EngineReply {
             if data == Data("bad".utf8) { return .failed("bad") }
@@ -37,26 +45,51 @@ struct LocalEngineTests {
             world.change { $0.now = now }
             return .done(Data())
         }
-        func giveUp() { world.change { $0.givenUp += 1 } }
+        func giveUp() {
+            world.change { $0.givenUp += 1 }
+        }
+        func rest() -> EngineReply {
+            world.change { $0.rested += 1 }
+            return used(.done(Data()))
+        }
     }
     /// The server and what was asked of it and of the library.
     private nonisolated final class World: Sendable {
         struct State {
-            var isOff = false, page = false, release = "00000000000000aa", format = 2, hasLive = true, etag = "a", t = 1000.0
-            var wants: [String] = [], replies: [String: EngineReply] = [:], bad: [String] = [], slowMs = 0, profilesMs = 0
-            var asked: [String] = [], loaded: [String] = [], opened = 0, givenUp = 0, misused = 0, now: Double?
+            var isOff = false, page = false, release = "00000000000000aa", format = 2, hasLive = true, etag = "a",
+                t = 1000.0
+            /// It keeps what it unpacks, and that is good.
+            var keeps = false, isKeptGood = true, hasRoom = true, restS = 60.0
+            var wants: [String] = [], replies: [String: EngineReply] = [:], bad: [String] = [], slowMs = 0,
+                profilesMs = 0
+            var asked: [String] = [], loaded: [String] = [], opened = 0, givenUp = 0, rested = 0, misused = 0,
+                now: Double?
         }
         private let state = Mutex(State())
         let folder = FileManager.default.temporaryDirectory.appending(path: "kante-\(UUID().uuidString)")
         var now: State { state.withLock { $0 } }
-        func change(_ body: (inout State) -> Void) { state.withLock { body(&$0) } }
+        func change(_ body: (inout State) -> Void) {
+            state.withLock { body(&$0) }
+        }
         deinit { try? FileManager.default.removeItem(at: folder) }
 
         func engine() -> LocalEngine {
-            LocalEngine(.init(server: URL(string: "https://engine.test")!, folder: folder, format: 2, open: { _ in
-                self.change { $0.opened += 1 }
-                return Core(self)
-            }, get: { try await self.answer($0) }, clock: { self.now.t }))
+            LocalEngine(.init(
+                server: URL(string: "https://engine.test")!,
+                folder: folder,
+                format: 2,
+                open: { folder, _, base in
+                    let s = self.now
+                    if base == nil, !s.isKeptGood { return nil }
+                    if s.keeps { try Data("kept".utf8).write(to: folder.appending(path: "base.kept")) }
+                    self.change { $0.opened += 1 }
+                    return Core(self)
+                },
+                get: { try await self.answer($0) },
+                clock: { self.now.t },
+                hasRoom: { self.now.hasRoom },
+                restS: now.restS
+            ))
         }
         private func answer(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
             let path = r.url!.path(), s = now
@@ -65,16 +98,26 @@ struct LocalEngineTests {
             if s.slowMs > 0, path.contains("ground") { try await Task.sleep(for: .milliseconds(s.slowMs)) }
             if s.profilesMs > 0, path == "/live/profiles" { try await Task.sleep(for: .milliseconds(s.profilesMs)) }
             func say(_ code: Int, _ text: String = "", _ headers: [String: String] = [:]) -> (Data, HTTPURLResponse) {
-                (Data(text.utf8), HTTPURLResponse(url: r.url!, statusCode: code, httpVersion: nil, headerFields: headers)!)
+                (
+                    Data(text.utf8),
+                    HTTPURLResponse(url: r.url!, statusCode: code, httpVersion: nil, headerFields: headers)!
+                )
             }
             if s.page { return say(200, "<html>") }
             switch path {
-            case "/client/release.json": return say(200, #"{"format":\#(s.format),"release":"\#(s.release)","trips":"1","feed":"20261219","more":1}"#)
+            case "/client/release.json": return say(
+                    200,
+                    #"{"format":\#(s.format),"release":"\#(s.release)","trips":"1","feed":"20261219","more":1}"#
+                )
             case "/live/now":
                 guard s.hasLive else { return say(404) }
                 if r.value(forHTTPHeaderField: "If-None-Match") == s.etag { return say(304) }
                 return say(200, "now", ["ETag": s.etag, "Date": "Mon, 28 Dec 2026 01:00:00 GMT"])
-            default: return s.bad.contains(where: path.contains) ? say(200, "bad") : path.hasPrefix("/client/\(s.release)/") || path.hasPrefix("/live/") ? say(200, "file") : say(404)
+            default: return s.bad.contains(where: path.contains) ? say(200, "bad") : path
+                .hasPrefix("/client/\(s.release)/") || path.hasPrefix("/live/") ? say(
+                    200,
+                    "file"
+                ) : say(404)
             }
         }
         /// (it opens beside the caller)
@@ -85,15 +128,23 @@ struct LocalEngineTests {
             return e
         }
     }
-    private static func until(_ what: () -> Bool) async { for _ in 0..<400 where !what() { try? await Task.sleep(for: .milliseconds(5)) } }
-    private nonisolated static func done(_ s: String) -> LocalEngine.Answer { .done(Data(s.utf8), isLive: s.hasSuffix(" live")) }
+    private static func until(_ what: () -> Bool) async {
+        for _ in 0 ..< 400 where !what() { try? await Task.sleep(for: .milliseconds(5)) }
+    }
+    private nonisolated static func done(_ s: String) -> LocalEngine.Answer {
+        .done(
+            Data(s.utf8),
+            isLive: s.hasSuffix(" live")
+        )
+    }
 
     @Test func loadsWhatAQuestionWantsAndKeepsIt() async {
         let w = World(), e = await w.opened()
         w.change { $0.wants = ["ground/1", "near/2"] }
         #expect(await e.ask("Plan", Data(), alone: false) == Self.done("Plan ground/1,near/2 live"))
         #expect(w.now.now == 1_798_419_600)
-        #expect(w.now.loaded.filter { $0.hasSuffix(".bin") }.sorted() == ["base", "ground/1", "near/2"].map { "/client/00000000000000aa/\($0).bin" })
+        #expect(w.now.loaded.filter { $0.hasSuffix(".bin") }.sorted() == ["base", "ground/1", "near/2"]
+            .map { "/client/00000000000000aa/\($0).bin" })
         // Another start without the server: the same answer, by the timetable.
         w.change { ($0.isOff, $0.loaded) = (true, []) }
         let later = await w.opened()
@@ -108,10 +159,88 @@ struct LocalEngineTests {
     @Test func leavesTheServerWhatIsTheServers() async {
         let w = World(), e = await w.opened()
         w.change { $0.replies = ["Search": .wants(["server"]), "Reach": .refused(3, "no"), "GetTrip": .failed("?")] }
-        #expect(await e.ask("Search", Data(), alone: false) == .none)
+        #expect(await e.ask("Search", Data(), alone: false) == .servers)
         #expect(await e.ask("Reach", Data(), alone: false) == .refused(3, "no"))
         #expect(await e.ask("GetTrip", Data(), alone: false) == .none)
         #expect(e.isReady && w.now.opened == 1 && w.now.givenUp == 2)
+    }
+
+    @Test func opensWithWhatItUnpackedAnotherTime() async {
+        let w = World()
+        w.change { $0.keeps = true }
+        _ = await w.opened()
+        let base = w.folder.appending(path: "00000000000000aa/base.bin")
+        try? FileManager.default.removeItem(at: base)
+        w.change { $0.loaded = [] }
+        _ = await w.opened()
+        #expect(w.now.opened == 2 && !w.now.loaded.contains { $0.hasSuffix("base.bin") })
+        // It is no good after all: with the file.
+        w.change { $0.isKeptGood = false }
+        _ = await w.opened()
+        #expect(w.now.opened == 3 && w.now.loaded.contains { $0.hasSuffix("base.bin") })
+    }
+
+    @Test func whatABrokenOneUnpackedIsNotKept() async {
+        let w = World()
+        w.change { ($0.keeps, $0.replies) = (true, ["Reach": .broken]) }
+        let e = await w.opened()
+        w.change { $0.keeps = false }
+        #expect(await e.ask("Reach", Data(), alone: false) == .none)
+        await Self.until { w.now.opened == 2 && e.isReady }
+        #expect(w.now.opened == 2)
+        #expect(!FileManager.default.fileExists(atPath: w.folder.appending(path: "00000000000000aa/base.kept").path))
+    }
+
+    @Test func givesBackMemoryInAPause() async {
+        let w = World()
+        w.change { $0.restS = 0.05 }
+        let e = await w.opened()
+        #expect(w.now.rested == 0)
+        _ = await e.ask("Plan", Data(), alone: false)
+        await Self.until { w.now.rested == 1 }
+        #expect(w.now.rested == 1 && e.isReady)
+    }
+
+    @Test func whenMemoryIsShortItRestsFirstAndClosesIfThatWasNotEnough() async {
+        let w = World(), e = await w.opened()
+        await e.memoryIsShort()
+        #expect(e.isReady && w.now.rested == 1)
+        w.change { $0.t += 100 }
+        await e.memoryIsShort()
+        #expect(e.isReady && w.now.rested == 2)
+        w.change { $0.t += 10 }
+        await e.memoryIsShort()
+        #expect(!e.isReady)
+        await e.isInFront(true)
+        await Self.until { e.isReady }
+        #expect(e.isReady)
+    }
+
+    @Test func restsAlsoAfterAQuestionWithoutLiveData() async {
+        let w = World()
+        w.change { $0.restS = 0.05 }
+        let e = await w.opened()
+        await e.prepare(Data())
+        await Self.until { w.now.asked.contains("Prepare") }
+        w.change { ($0.hasLive, $0.t) = (false, $0.t + 100) }
+        #expect(await e.ask("Plan", Data(), alone: false) == .noLive)
+        await Self.until { w.now.rested == 1 }
+        #expect(w.now.rested == 1)
+    }
+
+    @Test func waitsUntilThereIsRoom() async {
+        let w = World(), e = w.engine()
+        w.change { $0.hasRoom = false }
+        await e.isInFront(true)
+        await Self.until { !w.now.loaded.isEmpty }
+        try? await Task.sleep(for: .milliseconds(30))
+        #expect(!e.isReady && w.now.opened == 0)
+        w.change { ($0.hasRoom, $0.t) = (true, $0.t + 61) }
+        await e.again()
+        await Self.until { e.isReady }
+        #expect(e.isReady)
+        #expect(!EngineRoom.isIn(3_000_000_000) && EngineRoom.isIn(3_700_000_000))
+        #expect(EngineRoom.ways(3_700_000_000) == 150_000 && EngineRoom.ways(7_900_000_000) == 0)
     }
 
     @Test func anotherFormatIsNotForIt() async {
@@ -126,7 +255,9 @@ struct LocalEngineTests {
 
     @Test func liveDataIsAskedForAgainWhenItIsOld() async {
         let w = World(), e = await w.opened()
-        func times() -> Int { w.now.loaded.filter { $0 == "/live/now" }.count }
+        func times() -> Int {
+            w.now.loaded.filter { $0 == "/live/now" }.count
+        }
         _ = await e.ask("Plan", Data(), alone: false)
         w.change { $0.t += 10 }
         _ = await e.ask("Plan", Data(), alone: false)
@@ -147,7 +278,11 @@ struct LocalEngineTests {
         let w = World(), e = await w.opened()
         w.change { ($0.release, $0.t) = ("00000000000000bb", $0.t + 3600) }
         _ = await e.ask("Plan", Data(), alone: false)
-        await Self.until { w.now.opened == 2 && !FileManager.default.fileExists(atPath: w.folder.appending(path: "00000000000000aa").path) }
+        await Self
+            .until {
+                w.now.opened == 2 && !FileManager.default
+                    .fileExists(atPath: w.folder.appending(path: "00000000000000aa").path)
+            }
         #expect(w.now.opened == 2 && e.isReady)
         #expect(!FileManager.default.fileExists(atPath: w.folder.appending(path: "00000000000000aa").path))
         #expect(FileManager.default.fileExists(atPath: w.folder.appending(path: "00000000000000bb/base.bin").path))
@@ -254,10 +389,24 @@ struct LocalEngineTests {
         }
         var times: Int { asked.withLock { $0 } }
     }
-    private static func answer(_ sides: EngineSides, _ method: String, _ request: Data, isServers: Bool, _ server: Server) async throws -> Data {
-        try await sides.answer(method, request, isServers: isServers, read: { if $0 == Data("bad".utf8) { throw URLError(.cannotDecodeRawData) }; return $0 }, there: server.answer).0
+    private static func answer(
+        _ sides: EngineSides,
+        _ method: String,
+        _ request: Data,
+        isServers: Bool,
+        _ server: Server
+    ) async throws -> Data {
+        try await sides.answer(
+            method,
+            request,
+            isServers: isServers,
+            read: { if $0 == Data("bad".utf8) { throw URLError(.cannotDecodeRawData) }; return $0 },
+            there: server.answer
+        ).0
     }
-    private static func text(_ d: Data) -> String { String(decoding: d, as: UTF8.self) }
+    private static func text(_ d: Data) -> String {
+        String(decoding: d, as: UTF8.self)
+    }
 
     @Test func theAppAnswersFirst() async throws {
         let w = World(), sides = EngineSides(await w.opened(), clock: { w.now.t }), server = Server()
@@ -267,14 +416,20 @@ struct LocalEngineTests {
         #expect(Self.text(try await Self.answer(sides, "Search", Data(), isServers: true, server)) == "server")
         w.change { $0.replies = ["GetTrip": .refused(KanteError.notFound, "no"), "Reach": .refused(3, "no")] }
         #expect(Self.text(try await Self.answer(sides, "GetTrip", Data(), isServers: false, server)) == "server")
-        let no = await #expect(throws: KanteError.self) { try await Self.answer(sides, "Reach", Data(), isServers: false, server) }
+        let no = await #expect(throws: KanteError.self) { try await Self.answer(
+            sides,
+            "Reach",
+            Data(),
+            isServers: false,
+            server
+        ) }
         #expect(no?.reason == .refused && no?.code == 3)
         #expect(server.times == 2)
     }
 
     @Test func theServerHelpsOutWhenItTakesLong() async throws {
         let w = World(), sides = EngineSides(await w.opened(), clock: { w.now.t }), server = Server()
-        for n in 1...3 {
+        for n in 1 ... 3 {
             w.change { ($0.wants, $0.slowMs) = (["ground/\(n)"], 900) }
             #expect(Self.text(try await Self.answer(sides, "Reverse", Data(), isServers: false, server)) == "server")
         }
@@ -283,7 +438,8 @@ struct LocalEngineTests {
         #expect(Self.text(try await Self.answer(sides, "Reverse", Data(), isServers: false, server)) == "server")
         #expect(w.now.asked.isEmpty)
         w.change { $0.t += 301 }
-        #expect(Self.text(try await Self.answer(sides, "Reverse", Data(), isServers: false, server)).hasPrefix("Reverse"))
+        #expect(Self.text(try await Self.answer(sides, "Reverse", Data(), isServers: false, server))
+            .hasPrefix("Reverse"))
     }
 
     @Test func aServerThatOnlyHangsIsNotWaitedForLong() async throws {
@@ -350,7 +506,13 @@ struct LocalEngineTests {
         // Nobody can: what the server's silence was is told.
         w.change { $0.replies = ["Plan": .wants(["server"])] }
         server.isOff.withLock { $0 = true }
-        let gone = await #expect(throws: KanteError.self) { try await Self.answer(sides, "Plan", Data(), isServers: false, server) }
+        let gone = await #expect(throws: KanteError.self) { try await Self.answer(
+            sides,
+            "Plan",
+            Data(),
+            isServers: false,
+            server
+        ) }
         #expect(gone?.reason == .down)
     }
 
@@ -358,7 +520,7 @@ struct LocalEngineTests {
         var e = EngineEnds()
         e.started(at: 1e6, build: "1")
         #expect(!e.isTooOften && e.times == 0)
-        for _ in 0..<2 { e.isOpen = true; e.started(at: 1e6 + 100, build: "1") }
+        for _ in 0 ..< 2 { e.isOpen = true; e.started(at: 1e6 + 100, build: "1") }
         #expect(e.isTooOften && !e.isOpen)
         var other = e
         other.isOpen = true

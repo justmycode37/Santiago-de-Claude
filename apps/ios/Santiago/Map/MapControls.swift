@@ -18,13 +18,17 @@ struct MapControls: View {
     }
 
     var body: some View {
-        let shown = MapButtons.shown(room: room, isTurned: isTurned, hasLevels: app.map.levels.station != nil), isOpen = app.map.levels.isListed && shown.contains(.levels)
+        let shown = MapButtons.shown(room: room, isTurned: isTurned, hasLevels: app.map.levels.station != nil),
+            isOpen = app.map.levels.isListed && shown.contains(.levels)
         GlassEffectContainer(spacing: 6) {
             VStack(alignment: .trailing, spacing: MapButtons.gap) {
                 ForEach(shown, id: \.self) { b in
                     button(b).transition(still ? .opacity : .opacity.combined(with: .scale(scale: 0.8)))
                 }
-                if isOpen { LevelFan(room: room.map { $0 - CGFloat(shown.count) * (MapButtons.size + MapButtons.gap) }, width: end - 12).transition(still ? .opacity : .opacity.combined(with: .scale(scale: 0.8, anchor: .topTrailing))) }
+                if isOpen { LevelFan(
+                    room: room.map { $0 - CGFloat(shown.count) * (MapButtons.size + MapButtons.gap) },
+                    width: end - 12
+                ).transition(still ? .opacity : .opacity.combined(with: .scale(scale: 0.8, anchor: .topTrailing))) }
             }
         }
         .frame(width: MapButtons.size, alignment: .topTrailing)
@@ -34,7 +38,9 @@ struct MapControls: View {
         .animation(.easeOut(duration: 0.2), value: shown)
         .animation(still ? .easeOut(duration: 0.15) : .bouncy(duration: 0.35, extraBounce: 0.05), value: isOpen)
         #if DEBUG
-        .onChange(of: app.map.levels.station?.key, initial: true) { if DebugScene.showsLevels { app.map.levels.isListed = true } }
+            .onChange(of: app.map.levels.station?.key, initial: true) {
+                if DebugScene.showsLevels { app.map.levels.isListed = true }
+            }
         #endif
     }
 
@@ -56,7 +62,9 @@ private struct MapTurn: View {
 
     private final class Ears {}
 
-    private func hear(_ heading: Double) { if (min(heading, 360 - heading) > 1) != isTurned { isTurned.toggle() } }
+    private func hear(_ heading: Double) {
+        if (min(heading, 360 - heading) > 1) != isTurned { isTurned.toggle() }
+    }
 
     var body: some View {
         Color.clear.onAppear {
@@ -79,17 +87,22 @@ struct LocateButton: View {
     private var isOnMap: Bool { app.page == .map }
 
     var body: some View {
-        RoundGlassButton(isOnMap ? symbol : "location", label: isOnMap ? label : "Show where I am", isOn: isOnMap && (map.follow != .none || tracking.camera.isHere), action: locate)
-            .onChange(of: app.location.isAuthorized) { _, may in
-                if may, wantsToFollow { map.arrivalIsFelt = true; app.page = .map; map.follow = .location }
-                wantsToFollow = false
-            }
-            .alert(Text("Location is off"), isPresented: $asksForLocation) {
-                Button("Settings") { if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) } }
-                Button("Not now", role: .cancel) {}
-            } message: {
-                Text("Allow it in Settings to see where you are and plan from there.")
-            }
+        RoundGlassButton(
+            isOnMap ? symbol : "location",
+            label: isOnMap ? label : "Show where I am",
+            isOn: isOnMap && (map.follow != .none || tracking.camera.isHere),
+            action: locate
+        )
+        .onChange(of: app.location.isAuthorized) { _, may in
+            if may, wantsToFollow { map.arrivalIsFelt = true; app.page = .map; map.follow = .location }
+            wantsToFollow = false
+        }
+        .alert(Text("Location is off"), isPresented: $asksForLocation) {
+            Button("Settings") { if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) } }
+            Button("Not now", role: .cancel) {}
+        } message: {
+            Text("Allow it in Settings to see where you are and plan from there.")
+        }
     }
 
     private var symbol: String {

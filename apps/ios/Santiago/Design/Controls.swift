@@ -30,11 +30,16 @@ struct RoundGlassLabel: View {
     @ScaledMetric(relativeTo: .body) private var size = 18.0
     @Environment(\.accessibilityReduceMotion) private var still
 
-    init(_ symbol: String, isOn: Bool = false) { (self.symbol, self.isOn) = (symbol, isOn) }
+    init(_ symbol: String, isOn: Bool = false) {
+        (self.symbol, self.isOn) = (symbol, isOn)
+    }
 
     var body: some View {
         Image(symbol: symbol)
-            .font(.system(size: min(max(size, 18), 24), weight: .medium)) // (grows with the text as far as the circle has room)
+            .font(.system(
+                size: min(max(size, 18), 24),
+                weight: .medium
+            )) // (grows with the text as far as the circle has room)
             .foregroundStyle(isOn ? Palette.accentInk : Color.primary)
             .contentTransition(still ? .opacity : .symbolEffect(.replace))
             .frame(width: RoundGlassButton.size, height: RoundGlassButton.size)
@@ -49,7 +54,9 @@ struct ChipStyle: PrimitiveButtonStyle {
     var on = false
     var haptic: Haptic? = .select
 
-    func makeBody(configuration: Configuration) -> some View { configuration.felt(haptic).buttonStyle(ChipLook(on: on)) }
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.felt(haptic).buttonStyle(ChipLook(on: on))
+    }
 }
 
 /// How it looks alone, for a `Menu`: what is chosen in it is felt.
@@ -79,13 +86,16 @@ struct ChipLook: ButtonStyle {
 
 extension PrimitiveButtonStyle where Self == ChipStyle {
     /// - Parameter haptic: nil where what comes of the tap is felt
-    static func chip(on: Bool = false, haptic: Haptic? = .select) -> ChipStyle { ChipStyle(on: on, haptic: haptic) }
+    static func chip(on: Bool = false, haptic: Haptic? = .select) -> ChipStyle {
+        ChipStyle(on: on, haptic: haptic)
+    }
 }
 
 extension View {
     /// The one filled button of a screen (Start, Directions, Continue): a large glass capsule in the accent.
     func mainButton() -> some View {
-        buttonStyle(.feltProminent).buttonBorderShape(.capsule).controlSize(.large).tint(Palette.accent).foregroundStyle(Palette.onAccent)
+        buttonStyle(.feltProminent).buttonBorderShape(.capsule).controlSize(.large).tint(Palette.accent)
+            .foregroundStyle(Palette.onAccent)
     }
 }
 
@@ -108,7 +118,9 @@ struct FootBar<Others: View>: View {
             layout {
                 if let title {
                     Button(action: action) {
-                        Text(title).fontWeight(.semibold).multilineTextAlignment(.center).lineLimit(size.isAccessibilitySize ? 4 : 2).minimumScaleFactor(0.6).frame(maxWidth: .infinity)
+                        Text(title).fontWeight(.semibold).multilineTextAlignment(.center)
+                            .lineLimit(size.isAccessibilitySize ? 4 : 2).minimumScaleFactor(0.6)
+                            .frame(maxWidth: .infinity)
                     }
                     .mainButton()
                     .disabled(isBusy)
@@ -166,14 +178,19 @@ struct CardActionLabel: View {
         .padding(.horizontal, 7)
         .foregroundStyle(prominent ? AnyShapeStyle(Palette.onAccent) : AnyShapeStyle(Palette.accentInk))
         .frame(maxWidth: .infinity, minHeight: 56)
-        .background(prominent ? AnyShapeStyle(Palette.accent) : AnyShapeStyle(.fill.tertiary), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(
+            prominent ? AnyShapeStyle(Palette.accent) : AnyShapeStyle(.fill.tertiary),
+            in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+        )
         .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 }
 
 /// A tap dims what is pressed, nothing else.
 struct PressFade: PrimitiveButtonStyle {
-    func makeBody(configuration: Configuration) -> some View { configuration.felt().buttonStyle(PressFadeLook()) }
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.felt().buttonStyle(PressFadeLook())
+    }
 }
 
 /// How it looks alone, for a `Menu` or a link.
@@ -186,7 +203,9 @@ struct PressFadeLook: ButtonStyle {
 /// Words alone that are a button, in the accent: as `PressFade`, and underlined where the traveller has asked iOS for Button Shapes. Not for a
 /// row, a card or a chip, which have a shape.
 struct WordsButtonStyle: PrimitiveButtonStyle {
-    func makeBody(configuration: Configuration) -> some View { configuration.felt().buttonStyle(WordsLook()) }
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.felt().buttonStyle(WordsLook())
+    }
 }
 
 private struct WordsLook: ButtonStyle {
@@ -199,7 +218,9 @@ private struct WordsLook: ButtonStyle {
 
 extension View {
     /// Words alone on a line that can be tapped: a line high to look at, 44 to touch. For what is in a button's or a link's label.
-    func wordsReach() -> some View { contentShape([.interaction, .accessibility], Rectangle().inset(by: -12)) }
+    func wordsReach() -> some View {
+        contentShape([.interaction, .accessibility], Rectangle().inset(by: -12))
+    }
 }
 
 extension PrimitiveButtonStyle where Self == WordsButtonStyle {
@@ -208,7 +229,9 @@ extension PrimitiveButtonStyle where Self == WordsButtonStyle {
 
 /// A row that is a button: lit while pressed, tappable over its whole width.
 struct RowButtonStyle: PrimitiveButtonStyle {
-    func makeBody(configuration: Configuration) -> some View { configuration.felt().buttonStyle(RowLook()) }
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.felt().buttonStyle(RowLook())
+    }
 }
 
 private struct RowLook: ButtonStyle {
@@ -264,7 +287,9 @@ struct LiveDot: View {
 extension View {
     /// The symbol in front of a row's words: its column grows with the letters, and at the accessibility sizes it goes and the words have the row (as `SettingLabel`).
     /// - Parameter width: at the normal text size
-    func rowSymbol(width: CGFloat = 28) -> some View { modifier(RowSymbol(width: width)) }
+    func rowSymbol(width: CGFloat = 28) -> some View {
+        modifier(RowSymbol(width: width))
+    }
 }
 
 private struct RowSymbol: ViewModifier {

@@ -3,10 +3,29 @@ import XCTest
 @testable import Santiago
 
 final class EventsTests: XCTestCase {
-    private func event(_ id: String, cat: EventKind = .language, when: String = "Tuesdays, 09:30–11:30", through: String? = nil,
-                       tags: [String] = [], lat: Double = 47.0, lon: Double = 8.0, area: Bool? = nil) -> CommunityEvent {
-        CommunityEvent(id: id, cat: cat, title: id, lat: lat, lon: lon, city: "Zürich", venue: "Venue 1", when: when, through: through,
-                       cost: "Free", attendance: "Drop in", about: "", audience: "", tags: tags, url: "https://example.ch", areaOnly: area)
+    private func event(_ id: String, cat: EventKind = .language, when: String = "Tuesdays, 09:30–11:30",
+                       through: String? = nil,
+                       tags: [String] = [], lat: Double = 47.0, lon: Double = 8.0,
+                       area: Bool? = nil) -> CommunityEvent
+    {
+        CommunityEvent(
+            id: id,
+            cat: cat,
+            title: id,
+            lat: lat,
+            lon: lon,
+            city: "Zürich",
+            venue: "Venue 1",
+            when: when,
+            through: through,
+            cost: "Free",
+            attendance: "Drop in",
+            about: "",
+            audience: "",
+            tags: tags,
+            url: "https://example.ch",
+            areaOnly: area
+        )
     }
 
     /// 2026-12-08 12:00 Swiss time
@@ -24,29 +43,71 @@ final class EventsTests: XCTestCase {
         XCTAssertEqual(events[0].cat, .food)
         XCTAssertNil(events[0].end)
         XCTAssertEqual(events[1].areaOnly, true)
-        XCTAssertEqual(events[1].imageURL?.absoluteString, "https://justmycode37.github.io/Santiago-de-Claude/event-images/bern/a.webp")
+        XCTAssertEqual(
+            events[1].imageURL?.absoluteString,
+            "https://justmycode37.github.io/Santiago-de-Claude/event-images/bern/a.webp"
+        )
     }
 
     func testASeriesIsOneRowAtItsNextDate() {
-        func film(_ id: String, _ when: String) -> CommunityEvent { var e = event(id, when: when); e.title = "Film night"; return e }
-        let all = [film("feb", "23 Feb 2027 · 20:30–23:00"), film("jan", "26 Jan 2027 · 20:30–23:00"), film("dec", "12 Dec 2026 · 20:30–23:00"),
-                   event("café"), event("near", when: "12 Jan 2027 · 18:00–19:00", lat: 46.91)]
+        func film(_ id: String,
+                  _ when: String) -> CommunityEvent
+        {
+            var e = event(id, when: when); e.title = "Film night"; return e
+        }
+        let all = [
+            film("feb", "23 Feb 2027 · 20:30–23:00"),
+            film("jan", "26 Jan 2027 · 20:30–23:00"),
+            film("dec", "12 Dec 2026 · 20:30–23:00"),
+            event("café"),
+            event("near", when: "12 Jan 2027 · 18:00–19:00", lat: 46.91)
+        ]
         let here = CLLocationCoordinate2D(latitude: 46.9, longitude: 8.0)
         let nearest = EventsScreen.arrange(all, query: "", range: nil, order: .nearest, here: here, now: now)
         XCTAssertEqual(nearest.map(\.id), ["near", "dec", "café"])
         XCTAssertEqual(nearest.map(\.more), [0, 2, 0])
-        XCTAssertTrue(nearest.allSatisfy { $0.when == $0.event.whenLine && $0.place.hasSuffix(" · Venue 1 · Zürich") }, "the rows' lines are ready")
+        XCTAssertTrue(
+            nearest.allSatisfy { $0.when == $0.event.whenLine && $0.place.hasSuffix(" · Venue 1 · Zürich") },
+            "the rows' lines are ready"
+        )
         XCTAssertEqual(nearest[0].worded(withDistance: false).place, "Venue 1 · Zürich")
-        XCTAssertEqual(EventsScreen.arrange(all, query: "", range: nil, order: .soonest, here: here, now: now).map(\.id), ["dec", "near", "café"])
-        let february = (from: EventDates.iso("2027-02-01T00:00:00+01:00")!, to: EventDates.iso("2027-02-28T23:59:59+01:00")!)
-        XCTAssertEqual(EventsScreen.arrange([all[0], all[1]], query: "film", range: february, order: .nearest, here: here, now: now).map(\.id), ["feb"])
+        XCTAssertEqual(
+            EventsScreen.arrange(all, query: "", range: nil, order: .soonest, here: here, now: now).map(\.id),
+            ["dec", "near", "café"]
+        )
+        let february = (
+            from: EventDates.iso("2027-02-01T00:00:00+01:00")!,
+            to: EventDates.iso("2027-02-28T23:59:59+01:00")!
+        )
+        XCTAssertEqual(
+            EventsScreen
+                .arrange([all[0], all[1]], query: "film", range: february, order: .nearest, here: here, now: now)
+                .map(\.id),
+            ["feb"]
+        )
     }
 
     func testAnOrganisersDateIsSortedAndFoldedToo() {
-        func talk(_ id: String, _ when: String) -> CommunityEvent { var e = event(id, when: when); e.title = "Talk"; return e }
-        let all = [event("weekly"), talk("b", "12 Feb 2027 · 13.30 - 16.30 Uhr"), talk("a", "05 Feb 2027 · 13.30 - 16.30 Uhr"),
-                   event("course", when: "05 Dec 2025 – 31 Dec 2026 · Session times by arrangement"), event("late", when: "1 Mar 2027 · 10:00–11:00")]
-        let rows = EventsScreen.arrange(all, query: "", range: nil, order: .soonest, here: .init(latitude: 47, longitude: 8), now: now)
+        func talk(_ id: String,
+                  _ when: String) -> CommunityEvent
+        {
+            var e = event(id, when: when); e.title = "Talk"; return e
+        }
+        let all = [
+            event("weekly"),
+            talk("b", "12 Feb 2027 · 13.30 - 16.30 Uhr"),
+            talk("a", "05 Feb 2027 · 13.30 - 16.30 Uhr"),
+            event("course", when: "05 Dec 2025 – 31 Dec 2026 · Session times by arrangement"),
+            event("late", when: "1 Mar 2027 · 10:00–11:00")
+        ]
+        let rows = EventsScreen.arrange(
+            all,
+            query: "",
+            range: nil,
+            order: .soonest,
+            here: .init(latitude: 47, longitude: 8),
+            now: now
+        )
         XCTAssertEqual(rows.map(\.id), ["course", "a", "late", "weekly"])
         XCTAssertEqual(rows.map(\.more), [0, 1, 0, 0])
     }
@@ -65,7 +126,10 @@ final class EventsTests: XCTestCase {
         let sport = event("sport", cat: .sport, tags: ["adaptive-sport"])
         let all = [food, women, sport]
         XCTAssertEqual(EventFilter.visible(all, tags: [], newcomer: false, now: now).count, 3)
-        XCTAssertEqual(EventFilter.visible(all, tags: ["free-food", "women"], newcomer: false, now: now).map(\.id), ["food", "women"])
+        XCTAssertEqual(
+            EventFilter.visible(all, tags: ["free-food", "women"], newcomer: false, now: now).map(\.id),
+            ["food", "women"]
+        )
         XCTAssertEqual(EventFilter.visible(all, tags: ["blind-low-vision"], newcomer: false, now: now), [])
     }
 
@@ -73,7 +137,10 @@ final class EventsTests: XCTestCase {
         let course = event("course", tags: ["newcomers", "language"])
         let cafe = event("cafe", cat: .community, tags: ["community"])
         XCTAssertEqual(EventFilter.visible([course, cafe], tags: [], newcomer: false, now: now).map(\.id), ["cafe"])
-        XCTAssertEqual(EventFilter.visible([course, cafe], tags: [], newcomer: true, now: now).map(\.id), ["course", "cafe"])
+        XCTAssertEqual(
+            EventFilter.visible([course, cafe], tags: [], newcomer: true, now: now).map(\.id),
+            ["course", "cafe"]
+        )
     }
 
     func testSettingsTagsFeedTheFilter() {
@@ -81,7 +148,10 @@ final class EventsTests: XCTestCase {
         s.lowVision = true
         let bbz = event("bbz", cat: .community, tags: ["blind-low-vision"])
         let other = event("other", tags: ["women"])
-        XCTAssertEqual(EventFilter.visible([bbz, other], tags: s.eventTags, newcomer: s.newcomer, now: now).map(\.id), ["bbz"])
+        XCTAssertEqual(
+            EventFilter.visible([bbz, other], tags: s.eventTags, newcomer: s.newcomer, now: now).map(\.id),
+            ["bbz"]
+        )
     }
 
     func testReadingDatesFromText() throws {
@@ -163,7 +233,10 @@ final class EventsTests: XCTestCase {
         guard let data = try? Data(contentsOf: url) else { throw XCTSkip("data file not found next to the sources") }
         let events = EventsStore.parse(data)
         XCTAssertGreaterThan(events.count, 1000)
-        XCTAssertTrue(events.allSatisfy { !$0.id.isEmpty && !$0.title.isEmpty && (45...48).contains($0.lat) && (5...11).contains($0.lon) })
+        XCTAssertTrue(events
+            .allSatisfy {
+                !$0.id.isEmpty && !$0.title.isEmpty && (45 ... 48).contains($0.lat) && (5 ... 11).contains($0.lon)
+            })
         XCTAssertEqual(Set(events.map(\.id)).count, events.count)
     }
 }

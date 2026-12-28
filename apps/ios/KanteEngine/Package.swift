@@ -5,7 +5,17 @@ import Foundation
 import PackageDescription
 
 let library = "KanteEngine.xcframework"
-let isHere = FileManager.default.fileExists(atPath: URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent(library).path)
-let target: Target = isHere ? .binaryTarget(name: "KanteEngine", path: library) : .target(name: "NoKanteEngine", path: "none")
+let isHere = FileManager.default
+    .fileExists(atPath: URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent(library)
+        .path)
+let target: Target = isHere ? .binaryTarget(name: "KanteEngine", path: library) : .target(
+    name: "NoKanteEngine",
+    path: "none"
+)
 
-let package = Package(name: "KanteEngine", platforms: [.iOS(.v26)], products: [.library(name: "KanteEngine", targets: [target.name])], targets: [target])
+let package = Package(
+    name: "KanteEngine",
+    platforms: [.iOS(.v26)],
+    products: [.library(name: "KanteEngine", targets: [target.name])],
+    targets: [target]
+)

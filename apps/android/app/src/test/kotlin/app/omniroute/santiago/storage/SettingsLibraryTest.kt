@@ -9,9 +9,9 @@ import app.omniroute.santiago.community.PrefsValues
 import app.omniroute.santiago.community.communityGroupKeys
 import app.omniroute.santiago.community.communityLayersFlow
 import app.omniroute.santiago.hiking.FileHikeStore
+import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.sports.Sport
 import app.omniroute.santiago.sports.SportsStore
-import app.omniroute.santiago.kante.coord
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -23,11 +23,16 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class SettingsLibraryTest {
-    private val app: Context get() = ApplicationProvider.getApplicationContext()
-    private val base get() = sharedKeys.associateWith { null as String? }
+    private val app: Context
+        get() = ApplicationProvider.getApplicationContext()
+
+    private val base
+        get() = sharedKeys.associateWith { null as String? }
+
     private val places = """{"v":1,"items":[{"id":"h1","role":"home","t":1,"p":{"title":"Home","ll":[7.44,46.95]}}]}"""
 
-    @Test fun resetKeepsLibraryLanguageIntroAndAddonsButClearsSettings() {
+    @Test
+    fun resetKeepsLibraryLanguageIntroAndAddonsButClearsSettings() {
         val db = WebStorage(app)
         db["saved-places-v1"] = places
         db["onboarding"] = "done"
@@ -52,7 +57,8 @@ class SettingsLibraryTest {
         assertEquals(1, Library(db).apply { load() }.places.size)
     }
 
-    @Test fun startedIntroStaysUnfinishedAndOldEventTagsCarryOver() {
+    @Test
+    fun startedIntroStaysUnfinishedAndOldEventTagsCarryOver() {
         val db = WebStorage(app)
         db["onboarding"] = "started"
         db["lastLocation"] = "[7.44,46.95]"
@@ -68,12 +74,27 @@ class SettingsLibraryTest {
         assertFalse(Settings(db).apply { load() }.prefs.women)
     }
 
-    @Test fun unreadableUpcomingJourneysSurviveEditsOfOtherJourneys() {
+    @Test
+    fun unreadableUpcomingJourneysSurviveEditsOfOtherJourneys() {
         val db = WebStorage(app)
         val future = System.currentTimeMillis() / 1000 + 86_400
-        db["saved-journeys-v1"] = JSONObject().put("v", 1).put("items", org.json.JSONArray()
-            .put(JSONObject().put("id", "newer").put("j", JSONObject().put("format", 9)).put("dep", future).put("arr", future))
-            .put(JSONObject().put("id", "gone").put("j", JSONObject()).put("dep", 1).put("arr", 2))).toString()
+        db["saved-journeys-v1"] =
+            JSONObject()
+                .put("v", 1)
+                .put(
+                    "items",
+                    org.json
+                        .JSONArray()
+                        .put(
+                            JSONObject()
+                                .put("id", "newer")
+                                .put("j", JSONObject().put("format", 9))
+                                .put("dep", future)
+                                .put("arr", future),
+                        )
+                        .put(JSONObject().put("id", "gone").put("j", JSONObject()).put("dep", 1).put("arr", 2)),
+                )
+                .toString()
         val library = Library(db).apply { load() }
         assertTrue(library.trips.isEmpty())
         library.removeTrip("missing")
@@ -82,15 +103,19 @@ class SettingsLibraryTest {
         assertEquals("newer", kept.getJSONObject(0).getString("id"))
     }
 
-    @Test fun aDelayedJourneyExtendsItsExpiryWithoutChangingWhatWasBooked() {
+    @Test
+    fun aDelayedJourneyExtendsItsExpiryWithoutChangingWhatWasBooked() {
         val db = WebStorage(app)
         val now = (System.currentTimeMillis() / 1000).toInt()
         val library = Library(db).apply { load() }
-        val journey = kante.v1.SharedJourney.newBuilder()
-            .setFrom(kante.v1.ShareEnd.newBuilder().setTitle("Bern").setPos(coord(46.95, 7.44)))
-            .setTo(kante.v1.ShareEnd.newBuilder().setTitle("Biel").setPos(coord(47.13, 7.24)))
-            .setMode(kante.v1.TimeMode.TIME_MODE_DEPART).setAt(now + 60)
-            .setRides("train|20270115|1|4").build()
+        val journey =
+            kante.v1.SharedJourney.newBuilder()
+                .setFrom(kante.v1.ShareEnd.newBuilder().setTitle("Bern").setPos(coord(46.95, 7.44)))
+                .setTo(kante.v1.ShareEnd.newBuilder().setTitle("Biel").setPos(coord(47.13, 7.24)))
+                .setMode(kante.v1.TimeMode.TIME_MODE_DEPART)
+                .setAt(now + 60)
+                .setRides("train|20270115|1|4")
+                .build()
         val arrival = now + 2400
         assertTrue(library.saveTrip(journey, now + 90, arrival))
         val entry = requireNotNull(library.findTrip(journey))
@@ -107,7 +132,8 @@ class SettingsLibraryTest {
         assertTrue(reloaded.trips.isEmpty())
     }
 
-    @Test fun legacyMtbHistoryIsImportedOnceAndNotWrittenBack() = runBlocking {
+    @Test
+    fun legacyMtbHistoryIsImportedOnceAndNotWrittenBack() = runBlocking {
         val db = WebStorage(app)
         val legacy = """{"2026-07-01":{"down2:-10":{"s":60,"m":300,"dz":-30,"top":25}}}"""
         val web = base + (LEGACY_MTB_HISTORY to legacy)
@@ -115,24 +141,37 @@ class SettingsLibraryTest {
         val history = JSONObject(SportsStore.of(app).history(Sport.BIKE)!!)
         assertTrue(history.getJSONObject("2026-07-01").has("down2:-10"))
         var sent: Map<String, String?>? = null
-        assertTrue(db.reconcile(web, true) { sent = it; true })
+        assertTrue(
+            db.reconcile(web, true) {
+                sent = it
+                true
+            },
+        )
         assertNull(sent)
         // Deleting the rides natively clears both keys, so they cannot return.
         SportsStore.of(app).setHistory(Sport.BIKE, null)
-        assertTrue(db.reconcile(web, true) { sent = it; true })
+        assertTrue(
+            db.reconcile(web, true) {
+                sent = it
+                true
+            },
+        )
         assertEquals(mapOf("ext:mtb:history2" to null, LEGACY_MTB_HISTORY to null), sent)
     }
 
-    @Test fun oneMalformedHikeDoesNotBlockTheOthers() = runBlocking {
+    @Test
+    fun oneMalformedHikeDoesNotBlockTheOthers() = runBlocking {
         val db = WebStorage(app)
-        val hikes = """[{"name":"Bern","stretch":"","id":"g:b1","points":[[7.4,46.9],[7.5,47.1]]},
+        val hikes =
+            """[{"name":"Bern","stretch":"","id":"g:b1","points":[[7.4,46.9],[7.5,47.1]]},
             {"name":"Broken","stretch":"","id":"g:x","points":[[999,999]]}]"""
         assertTrue(db.reconcile(base + (HIKES_KEY to hikes), false) { error("read only") })
         assertEquals(listOf("Bern"), FileHikeStore(app).load().map { it.name })
         assertFalse(db.needsImport)
     }
 
-    @Test fun permanentlyUnreadableRecordStopsCostingEveryLaunchButKeepsTheRest() = runBlocking {
+    @Test
+    fun permanentlyUnreadableRecordStopsCostingEveryLaunchButKeepsTheRest() = runBlocking {
         val db = WebStorage(app)
         val web = base + mapOf(HIKES_KEY to "[{\"id\"", "app-language" to "fr")
         repeat(3) {
@@ -145,7 +184,8 @@ class SettingsLibraryTest {
         assertTrue(FileHikeStore(app).load().isEmpty())
     }
 
-    @Test fun communityLayersSyncClassicMapHiddenAndSurviveBroadFilterUpdates() = runBlocking {
+    @Test
+    fun communityLayersSyncClassicMapHiddenAndSurviveBroadFilterUpdates() = runBlocking {
         app.getSharedPreferences(PrefsValues.FILE, Context.MODE_PRIVATE).edit().clear().commit()
         val community = CommunityEngine.of(app).settings
         community.setFilters(EventFilters(kinds = setOf("sport"), languageCourses = true))
@@ -153,13 +193,14 @@ class SettingsLibraryTest {
 
         val db = WebStorage(app)
         val initialHidden = communityGroupKeys() - setOf("events", "health")
-        db["app-settings"] = Preferences(lowVision = true).encode()
-            .put("mapHidden", org.json.JSONArray(initialHidden)).toString()
+        db["app-settings"] =
+            Preferences(lowVision = true).encode().put("mapHidden", org.json.JSONArray(initialHidden)).toString()
 
-        val settings = Settings(db, app).apply {
-            load()
-            applyCommunitySettings(app)
-        }
+        val settings =
+            Settings(db, app).apply {
+                load()
+                applyCommunitySettings(app)
+            }
         community.awaitPersisted()
         assertEquals(setOf("events", "health"), communityLayersFlow(app).value.on)
         assertEquals(
@@ -186,8 +227,11 @@ class SettingsLibraryTest {
         assertEquals(setOf("events", "water"), CommunitySettings(PrefsValues(app)).layers().on)
         assertEquals(
             EventFilters(
-                newcomer = true, lowVision = true, freeFood = true,
-                kinds = setOf("sport"), languageCourses = true,
+                newcomer = true,
+                lowVision = true,
+                freeFood = true,
+                kinds = setOf("sport"),
+                languageCourses = true,
             ),
             CommunitySettings(PrefsValues(app)).filters(),
         )

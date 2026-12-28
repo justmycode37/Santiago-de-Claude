@@ -26,30 +26,40 @@ import org.robolectric.shadows.ShadowSensor
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class PositionTest {
-    private val app: Application get() = ApplicationProvider.getApplicationContext()
-    private val manager get() = app.getSystemService(LocationManager::class.java)!!
-    private val shadow get() = shadowOf(manager)
+    private val app: Application
+        get() = ApplicationProvider.getApplicationContext()
+
+    private val manager
+        get() = app.getSystemService(LocationManager::class.java)!!
+
+    private val shadow
+        get() = shadowOf(manager)
+
     private val fixes = mutableListOf<Fix>()
     private val raw = mutableListOf<Location>()
     private val headings = mutableListOf<Float>()
     private val position by lazy { Position(app, { fixes += it }, { raw += it }, { headings += it }) }
 
-    @Before fun setup() {
+    @Before
+    fun setup() {
         org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMinutes(3))
-        shadowOf(app).grantPermissions(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION)
+        shadowOf(app)
+            .grantPermissions(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION)
         shadow.setLocationEnabled(true)
         for (p in listOf("fused", "gps", "network")) shadow.setProviderEnabled(p, true)
     }
 
-    private fun sample(provider: String, metres: Float = 5f, age: Long = 0) = Location(provider).apply {
-        latitude = 46.94877
-        longitude = 7.43931
-        accuracy = metres
-        elapsedRealtimeNanos = TimeUnit.MILLISECONDS.toNanos(SystemClock.elapsedRealtime() - age)
-        time = System.currentTimeMillis() - age
-    }
+    private fun sample(provider: String, metres: Float = 5f, age: Long = 0) =
+        Location(provider).apply {
+            latitude = 46.94877
+            longitude = 7.43931
+            accuracy = metres
+            elapsedRealtimeNanos = TimeUnit.MILLISECONDS.toNanos(SystemClock.elapsedRealtime() - age)
+            time = System.currentTimeMillis() - age
+        }
 
-    @Test fun fineUsesHighAccuracyAndGpsCacheEvenIfFusedHasNoSample() {
+    @Test
+    fun fineUsesHighAccuracyAndGpsCacheEvenIfFusedHasNoSample() {
         shadow.setLastKnownLocation("gps", sample("gps", age = 2_000))
         shadow.setLastKnownLocation("network", sample("network", 500f))
         assertTrue(position.start())
@@ -64,18 +74,23 @@ class PositionTest {
         assertEquals(1, fixes.size)
     }
 
-    @Test fun coarseDoesNotReadTheGpsCacheOrRequestHighAccuracy() {
+    @Test
+    fun coarseDoesNotReadTheGpsCacheOrRequestHighAccuracy() {
         shadowOf(app).denyPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
         shadow.setLastKnownLocation("gps", sample("gps"))
         shadow.setLastKnownLocation("network", sample("network", 800f))
         assertTrue(position.start())
-        assertEquals(LocationRequest.QUALITY_BALANCED_POWER_ACCURACY, shadow.getLocationRequests("fused").single().quality)
+        assertEquals(
+            LocationRequest.QUALITY_BALANCED_POWER_ACCURACY,
+            shadow.getLocationRequests("fused").single().quality,
+        )
         assertTrue(shadow.getLocationRequests("gps").isEmpty())
         assertEquals("network", raw.single().provider)
         position.stop()
     }
 
-    @Test fun staleInvalidAndDuplicateFixesAreDiscarded() {
+    @Test
+    fun staleInvalidAndDuplicateFixesAreDiscarded() {
         shadow.setLastKnownLocation("fused", sample("fused", age = 121_000L))
         assertTrue(position.start())
         position.onLocationChanged(sample("gps").apply { latitude = Double.NaN })
@@ -92,13 +107,16 @@ class PositionTest {
         position.stop()
     }
 
-    @Test fun deniedPermissionRegistersNothing() {
-        shadowOf(app).denyPermissions(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION)
+    @Test
+    fun deniedPermissionRegistersNothing() {
+        shadowOf(app)
+            .denyPermissions(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION)
         assertFalse(position.start())
         assertTrue(shadow.locationUpdateListeners.isEmpty())
     }
 
-    @Test fun noFusedServiceUsesGpsAndNetwork() {
+    @Test
+    fun noFusedServiceUsesGpsAndNetwork() {
         shadow.setProviderEnabled("fused", false)
         assertTrue(position.start())
         assertEquals(1, shadow.getLocationRequests("gps").size)
@@ -107,7 +125,8 @@ class PositionTest {
         assertTrue(shadow.locationUpdateListeners.isEmpty())
     }
 
-    @Test fun backgroundDotUsesBalancedPowerWithoutJumpingRecentGpsAndAutoSlowsOnlyWhenStill() {
+    @Test
+    fun backgroundDotUsesBalancedPowerWithoutJumpingRecentGpsAndAutoSlowsOnlyWhenStill() {
         // Visible dot starts at 1 s HIGH_ACCURACY with 0 m min distance.
         assertTrue(position.configure(PositionMode.HIGH_ACCURACY_AUTO, compass = false))
         val walkingReq = shadow.getLocationRequests("fused").single()
@@ -142,20 +161,24 @@ class PositionTest {
         val countBeforeCoarse = fixes.size
         val rawBeforeCoarse = raw.size
         org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(20))
-        position.onLocationChanged(sample("network", metres = 60f, age = 0).apply {
-            latitude = 46.9490 // ~25 m away, inside 60 + 5 m uncertainty
-            longitude = 7.43931
-        })
+        position.onLocationChanged(
+            sample("network", metres = 60f, age = 0).apply {
+                latitude = 46.9490 // ~25 m away, inside 60 + 5 m uncertainty
+                longitude = 7.43931
+            },
+        )
         assertEquals(countBeforeCoarse, fixes.size)
         // A trip being followed judges coarse fixes for itself, so it still gets this one.
         assertEquals(rawBeforeCoarse + 1, raw.size)
 
         // A genuine 500 m move IS accepted even from a coarse fix.
         org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(10))
-        position.onLocationChanged(sample("network", metres = 60f, age = 0).apply {
-            latitude = 46.9535 // ~525 m away
-            longitude = 7.43931
-        })
+        position.onLocationChanged(
+            sample("network", metres = 60f, age = 0).apply {
+                latitude = 46.9535 // ~525 m away
+                longitude = 7.43931
+            },
+        )
         assertEquals(countBeforeCoarse + 1, fixes.size)
 
         // Returning dot to screen restores 1 s HIGH_ACCURACY immediately.
@@ -169,7 +192,8 @@ class PositionTest {
         assertTrue(shadow.getLocationRequests("fused").isEmpty())
     }
 
-    @Test fun compassTogglesIndependentlyAndIgnoresRestingSubThresholdNoise() {
+    @Test
+    fun compassTogglesIndependentlyAndIgnoresRestingSubThresholdNoise() {
         val sensorManager = app.getSystemService(SensorManager::class.java)!!
         val shadowSensors = shadowOf(sensorManager)
         val rotationSensor = ShadowSensor.newInstance(Sensor.TYPE_ROTATION_VECTOR)
@@ -189,11 +213,12 @@ class PositionTest {
         var ts = 1_000_000_000L
         for (i in 0 until 600) {
             val jitterDeg = if (i % 2 == 0) 1.0f else -1.0f
-            val event: SensorEvent = SensorEventBuilder.newBuilder()
-                .setSensor(rotationSensor)
-                .setTimestamp(ts)
-                .setValues(rotationVectorForYawDeg(90f + jitterDeg))
-                .build()
+            val event: SensorEvent =
+                SensorEventBuilder.newBuilder()
+                    .setSensor(rotationSensor)
+                    .setTimestamp(ts)
+                    .setValues(rotationVectorForYawDeg(90f + jitterDeg))
+                    .build()
             position.onSensorChanged(event)
             ts += 100_000_000L
         }
@@ -217,7 +242,8 @@ class PositionTest {
         position.stop()
     }
 
-    @Test fun jitteredCompassEventsKeepFullTenHzRateWithoutHalving() {
+    @Test
+    fun jitteredCompassEventsKeepFullTenHzRateWithoutHalving() {
         val sensorManager = app.getSystemService(SensorManager::class.java)!!
         val shadowSensors = shadowOf(sensorManager)
         val rotationSensor = ShadowSensor.newInstance(Sensor.TYPE_ROTATION_VECTOR)
@@ -239,11 +265,12 @@ class PositionTest {
                 strict100MsCount++
                 lastStrictNs = tsNs
             }
-            val event = SensorEventBuilder.newBuilder()
-                .setSensor(rotationSensor)
-                .setTimestamp(tsNs)
-                .setValues(rotationVectorForYawDeg((i * 15f) % 360f))
-                .build()
+            val event =
+                SensorEventBuilder.newBuilder()
+                    .setSensor(rotationSensor)
+                    .setTimestamp(tsNs)
+                    .setValues(rotationVectorForYawDeg((i * 15f) % 360f))
+                    .build()
             position.onSensorChanged(event)
             tsNs += intervalsMs[i % intervalsMs.size] * 1_000_000L
         }

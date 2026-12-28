@@ -1,17 +1,21 @@
 package app.omniroute.santiago.sports
 
 /**
- * What one sports panel keeps while it is off screen (a journey checked by transit, then Back): the area open, its tab and
- * filters, the place picked, the route with its ends and the alternative chosen, the map's last box and the sheet's height.
+ * What one sports panel keeps while it is off screen (a journey checked by transit, then Back): the area open, its tab
+ * and filters, the place picked, the route with its ends and the alternative chosen, the map's last box and the sheet's
+ * height.
  *
- * Give [SportsSheet] the same object each time the same panel comes back. It holds plain values only: no Activity, no job,
- * no callback, not your position (a route endpoint at "Your position" uses a fresh fix on return) and not the lift status
- * (read again when it is on). Nothing is read or fetched while the sheet is closed.
+ * Give [SportsSheet] the same object each time the same panel comes back. It holds plain values only: no Activity, no
+ * job, no callback, not your position (a route endpoint at "Your position" uses a fresh fix on return) and not the lift
+ * status (read again when it is on). Nothing is read or fetched while the sheet is closed.
  */
 class SportsSheetMemory {
     internal var saved: SportsSnapshot? = null
 
-    /** The last trip request the sheet acted on: the same one again is not opened again (that would reset what was chosen). */
+    /**
+     * The last trip request the sheet acted on: the same one again is not opened again (that would reset what was
+     * chosen).
+     */
     internal var tripId: Long? = null
 
     /** The sheet's detent (peek, half, most). */

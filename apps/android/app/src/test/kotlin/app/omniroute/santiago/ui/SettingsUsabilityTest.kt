@@ -76,8 +76,7 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 class SettingsUsabilityTest {
-    @get:Rule
-    val ui = createEmptyComposeRule()
+    @get:Rule val ui = createEmptyComposeRule()
 
     private lateinit var host: ActivityController<ComponentActivity>
     private lateinit var model: Planner
@@ -129,13 +128,14 @@ class SettingsUsabilityTest {
         ui.waitForIdle()
     }
 
-    private fun place(index: Int): Place = Place.newBuilder()
-        .setName("Station $index")
-        .setId("st:test:$index")
-        .setPos(coord(46.94 + index * 0.001, 7.43 + index * 0.001))
-        .setKind(PlaceKind.PLACE_KIND_STATION)
-        .addModes(Mode.MODE_RAIL)
-        .build()
+    private fun place(index: Int): Place =
+        Place.newBuilder()
+            .setName("Station $index")
+            .setId("st:test:$index")
+            .setPos(coord(46.94 + index * 0.001, 7.43 + index * 0.001))
+            .setKind(PlaceKind.PLACE_KIND_STATION)
+            .addModes(Mode.MODE_RAIL)
+            .build()
 
     @Test
     fun sectionKeysAndActiveSectionStaySynchronized() {
@@ -152,10 +152,11 @@ class SettingsUsabilityTest {
         assertTrue(keys.indexOf("reset-group") > keys.indexOf("dev-group"))
         assertNull(resolveSettingsSectionIndex(keys, "missing"))
 
-        val dynamicSubset = listOf(
-            SettingsSectionTarget("saved-head", "Saved places"),
-            SettingsSectionTarget("dev-head", "Dev"),
-        )
+        val dynamicSubset =
+            listOf(
+                SettingsSectionTarget("saved-head", "Saved places"),
+                SettingsSectionTarget("dev-head", "Dev"),
+            )
         val subsetKeys = settingsListItemKeys(dynamicSubset)
         assertEquals(1, resolveSettingsSectionIndex(subsetKeys, "saved-head"))
         assertEquals(4, resolveSettingsSectionIndex(subsetKeys, "dev-head"))
@@ -172,9 +173,10 @@ class SettingsUsabilityTest {
         WindowCompat.setDecorFitsSystemWindows(host.get().window, false)
         mountSantiago(reducedMotion = true)
         val decor = host.get().window.decorView
-        val insets = WindowInsetsCompat.Builder()
-            .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, 48))
-            .build()
+        val insets =
+            WindowInsetsCompat.Builder()
+                .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, 48))
+                .build()
         ViewCompat.dispatchApplyWindowInsets(decor, insets)
         ui.runOnIdle { model.push(Panel.Settings) }
         ui.waitForIdle()
@@ -290,7 +292,8 @@ class SettingsUsabilityTest {
         ui.runOnIdle { model.push(Panel.Addons) }
         ui.waitForIdle()
 
-        val description = "Explore Swiss station layouts in 3D and follow your journey through the station floor by floor."
+        val description =
+            "Explore Swiss station layouts in 3D and follow your journey through the station floor by floor."
         val about = ui.onNode(hasTestTag(addonAboutTag("station-3d")) and hasText("About this add-on"))
         about.assertIsDisplayed()
         assertTrue(
@@ -528,17 +531,25 @@ class SettingsUsabilityTest {
 
         val navNode = ui.onNodeWithContentDescription(jumpLabel, useUnmergedTree = true).fetchSemanticsNode()
         val closeNode = ui.onNodeWithContentDescription(closeLabel, useUnmergedTree = true).fetchSemanticsNode()
-        val titleNode = ui.onNode(
-            SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading) and hasText(settingsTitle),
-        ).fetchSemanticsNode()
+        val titleNode =
+            ui.onNode(
+                    SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading) and hasText(settingsTitle),
+                )
+                .fetchSemanticsNode()
 
         assertEquals(collapsedLabel, navNode.config.getOrNull(SemanticsProperties.StateDescription))
         assertTrue(SemanticsActions.OnClick in navNode.config)
         assertTrue(SemanticsActions.OnClick in closeNode.config)
         assertTrue(navNode.children.isEmpty())
         assertTrue(closeNode.children.isEmpty())
-        assertTrue("RTL header should mirror Close < Navigator < Title", closeNode.boundsInRoot.center.x < navNode.boundsInRoot.center.x)
-        assertTrue("RTL header should mirror Navigator < Title", navNode.boundsInRoot.center.x < titleNode.boundsInRoot.center.x)
+        assertTrue(
+            "RTL header should mirror Close < Navigator < Title",
+            closeNode.boundsInRoot.center.x < navNode.boundsInRoot.center.x,
+        )
+        assertTrue(
+            "RTL header should mirror Navigator < Title",
+            navNode.boundsInRoot.center.x < titleNode.boundsInRoot.center.x,
+        )
 
         // Open navigator: verify exact menu order, translated labels, sizing, selection, and clean dismissal.
         ui.onNodeWithContentDescription(jumpLabel, useUnmergedTree = true).performClick()
@@ -555,13 +566,14 @@ class SettingsUsabilityTest {
         var previousTop = Float.NEGATIVE_INFINITY
         for (target in settingsSectionTargets) {
             val expectedTitle = engine.translate(target.title)
-            val item = ui.onNodeWithTag("settings-nav-${target.key}")
-                .assertIsDisplayed()
-                .assert(hasText(expectedTitle))
+            val item = ui.onNodeWithTag("settings-nav-${target.key}").assertIsDisplayed().assert(hasText(expectedTitle))
             val bounds = item.fetchSemanticsNode().boundsInRoot
             assertTrue("Expected ${target.key} height >= 48f, got ${bounds.height}", bounds.height >= 48f)
             assertTrue("Expected ${target.key} width <= 360f, got ${bounds.width}", bounds.width <= 360f)
-            assertTrue("Expected ${target.key} below previous item ($previousTop -> ${bounds.top})", bounds.top > previousTop)
+            assertTrue(
+                "Expected ${target.key} below previous item ($previousTop -> ${bounds.top})",
+                bounds.top > previousTop,
+            )
             previousTop = bounds.top
         }
 
@@ -582,24 +594,51 @@ class SettingsUsabilityTest {
     fun normalMotionSectionJumpToDevExposesLiquidGlassAboveInsetsAndBottomBar() {
         assertEquals(
             0,
-            trailingSectionOverflowPx(contentOffset = 500, contentSize = 100, viewportEndOffset = 700, afterContentPadding = 98),
+            trailingSectionOverflowPx(
+                contentOffset = 500,
+                contentSize = 100,
+                viewportEndOffset = 700,
+                afterContentPadding = 98,
+            ),
         )
         assertEquals(
             38,
-            trailingSectionOverflowPx(contentOffset = 540, contentSize = 100, viewportEndOffset = 700, afterContentPadding = 98),
+            trailingSectionOverflowPx(
+                contentOffset = 540,
+                contentSize = 100,
+                viewportEndOffset = 700,
+                afterContentPadding = 98,
+            ),
         )
         assertEquals(
             20,
-            trailingSectionOverflowPx(contentOffset = 20, contentSize = 200, viewportEndOffset = 200, afterContentPadding = 98),
+            trailingSectionOverflowPx(
+                contentOffset = 20,
+                contentSize = 200,
+                viewportEndOffset = 200,
+                afterContentPadding = 98,
+            ),
         )
         // Empty padding above the first row may scroll away too, but only as far as it is needed.
         assertEquals(
             36,
-            trailingSectionOverflowPx(contentOffset = 20, contentSize = 200, viewportEndOffset = 200, afterContentPadding = 98, blankTop = 16),
+            trailingSectionOverflowPx(
+                contentOffset = 20,
+                contentSize = 200,
+                viewportEndOffset = 200,
+                afterContentPadding = 98,
+                blankTop = 16,
+            ),
         )
         assertEquals(
             28,
-            trailingSectionOverflowPx(contentOffset = 20, contentSize = 110, viewportEndOffset = 200, afterContentPadding = 98, blankTop = 16),
+            trailingSectionOverflowPx(
+                contentOffset = 20,
+                contentSize = 110,
+                viewportEndOffset = 200,
+                afterContentPadding = 98,
+                blankTop = 16,
+            ),
         )
 
         repeat(25) { i ->
@@ -614,10 +653,11 @@ class SettingsUsabilityTest {
         assertEquals(false, observedReducedMotion)
 
         val decor = host.get().window.decorView
-        val insets = WindowInsetsCompat.Builder()
-            .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, 24, 0, 0))
-            .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, 48))
-            .build()
+        val insets =
+            WindowInsetsCompat.Builder()
+                .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, 24, 0, 0))
+                .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, 48))
+                .build()
         ViewCompat.dispatchApplyWindowInsets(decor, insets)
         ui.runOnIdle { model.push(Panel.Settings) }
         ui.waitForIdle()
@@ -661,10 +701,8 @@ class SettingsUsabilityTest {
 
         ui.onNodeWithText("Dev").assertIsDisplayed()
         val barBounds = ui.onNodeWithTag(BAR_SURFACE_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-        val toggleWithBarBounds = ui.onNodeWithTag(LIQUID_GLASS_TOGGLE_TAG)
-            .assertIsDisplayed()
-            .fetchSemanticsNode()
-            .boundsInRoot
+        val toggleWithBarBounds =
+            ui.onNodeWithTag(LIQUID_GLASS_TOGGLE_TAG).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         assertTrue(
             "Expected Liquid Glass row bottom (${toggleWithBarBounds.bottom}) to clear bar top (${barBounds.top})",
             toggleWithBarBounds.bottom <= barBounds.top - 24f,
@@ -732,10 +770,12 @@ class SettingsUsabilityTest {
     /** The row is taller than the padded space here, so it must still show whole between header and bar. */
     private fun assertHugeTextDevRowIsWholeAboveBar(reducedMotion: Boolean, layoutDirection: LayoutDirection) {
         val (list, toggle) = jumpToDevWithBar(reducedMotion, fontScale = 1.8f, layoutDirection = layoutDirection)
-        val title = ui.onNode(
-            hasText("Liquid Glass") and hasAnyAncestor(hasTestTag(LIQUID_GLASS_TOGGLE_TAG)),
-            useUnmergedTree = true,
-        ).fetchSemanticsNode()
+        val title =
+            ui.onNode(
+                    hasText("Liquid Glass") and hasAnyAncestor(hasTestTag(LIQUID_GLASS_TOGGLE_TAG)),
+                    useUnmergedTree = true,
+                )
+                .fetchSemanticsNode()
         // positionInRoot is not clipped by the list, unlike boundsInRoot.
         assertTrue(
             "Row title (${title.positionInRoot.y}) must not scroll under the header (${list.top})",
@@ -767,10 +807,11 @@ class SettingsUsabilityTest {
         model.settings.update(model.settings.prefs.copy(alternativeSettings = true))
         WindowCompat.setDecorFitsSystemWindows(host.get().window, false)
         mountSantiago(reducedMotion = reducedMotion, layoutDirection = layoutDirection, fontScale = fontScale)
-        val insets = WindowInsetsCompat.Builder()
-            .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, 24, 0, 0))
-            .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, 48))
-            .build()
+        val insets =
+            WindowInsetsCompat.Builder()
+                .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, 24, 0, 0))
+                .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, 48))
+                .build()
         ViewCompat.dispatchApplyWindowInsets(host.get().window.decorView, insets)
         ui.runOnIdle { model.push(Panel.Settings) }
         ui.waitForIdle()

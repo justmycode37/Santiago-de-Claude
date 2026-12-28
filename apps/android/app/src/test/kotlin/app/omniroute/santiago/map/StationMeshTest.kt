@@ -1,7 +1,15 @@
 package app.omniroute.santiago.map
 
 import app.omniroute.santiago.kante.coord
+import java.io.File
+import java.util.zip.GZIPInputStream
 import kante.v1.BBox
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.ln
+import kotlin.math.tan
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -10,33 +18,42 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
-import java.io.File
-import java.util.zip.GZIPInputStream
-import kotlin.math.PI
-import kotlin.math.abs
-import kotlin.math.cos
-import kotlin.math.hypot
-import kotlin.math.ln
-import kotlin.math.tan
 
 class StationMeshTest {
     private val bern = StationFrame(7.4391, 46.9488)
-    private val corners = listOf(
-        StationPoint(0.0, 0.0, 4.0), StationPoint(12.0, 0.0, 4.0),
-        StationPoint(12.0, 8.0, 4.0), StationPoint(0.0, 8.0, 4.0),
-    )
+    private val corners =
+        listOf(
+            StationPoint(0.0, 0.0, 4.0),
+            StationPoint(12.0, 0.0, 4.0),
+            StationPoint(12.0, 8.0, 4.0),
+            StationPoint(0.0, 8.0, 4.0),
+        )
 
-    private fun square(x: Double, y: Double, s: Double, z: Double = 0.0) = listOf(
-        StationPoint(x, y, z), StationPoint(x + s, y, z),
-        StationPoint(x + s, y + s, z), StationPoint(x, y + s, z),
-    )
+    private fun square(x: Double, y: Double, s: Double, z: Double = 0.0) =
+        listOf(
+            StationPoint(x, y, z),
+            StationPoint(x + s, y, z),
+            StationPoint(x + s, y + s, z),
+            StationPoint(x, y + s, z),
+        )
 
-    private fun projection(pitch: Double = 0.0, bearing: Double = 0.0) = MapProjection3d(
-        1000, 1600, 2.0, bern.longitude, bern.latitude, 17.0,
-        bearing, pitch, 36.86989764584402, 423.0, 625.0,
-    )
+    private fun projection(pitch: Double = 0.0, bearing: Double = 0.0) =
+        MapProjection3d(
+            1000,
+            1600,
+            2.0,
+            bern.longitude,
+            bern.latitude,
+            17.0,
+            bearing,
+            pitch,
+            36.86989764584402,
+            423.0,
+            625.0,
+        )
 
-    @Test fun offsetsRespectTheModelFrameAndProjectToThePaddedTarget() {
+    @Test
+    fun offsetsRespectTheModelFrameAndProjectToThePaddedTarget() {
         val east = 65.0
         val north = 20.0
         val vertex = floatArrayOf(0f, 0f, 0f, bern.x(east).toFloat(), bern.y(north).toFloat(), 0f)
@@ -55,7 +72,8 @@ class StationMeshTest {
         assertEquals(625 - x * pixelsAround, xy[3].toDouble(), 0.001)
     }
 
-    @Test fun pitchPlacesFloorsBelowAndRoofsAboveTheMapAndClipsBehindTheCamera() {
+    @Test
+    fun pitchPlacesFloorsBelowAndRoofsAboveTheMapAndClipsBehindTheCamera() {
         val xyz = floatArrayOf(0f, 0f, -5f, 0f, 0f, 5f, 0f, -2000f, 0f)
         val xy = FloatArray(6)
         val clip = IntArray(3)
@@ -67,10 +85,13 @@ class StationMeshTest {
         assertFalse(view.project(bern, floatArrayOf(3000f, 0f, 0f), FloatArray(2), IntArray(1)))
     }
 
-    @Test fun aDoubleSidedRoofKeepsItsBorderWithoutShowingTheTriangulation() {
+    @Test
+    fun aDoubleSidedRoofKeepsItsBorderWithoutShowingTheTriangulation() {
         val builder = StationMeshBuilder("roof", bern)
-        builder.exterior(corners + StationPoint(0.01, 0.0, 4.0),
-            intArrayOf(0, 1, 2, 2, 1, 4, 4, 2, 3, 3, 2, 0))
+        builder.exterior(
+            corners + StationPoint(0.01, 0.0, 4.0),
+            intArrayOf(0, 1, 2, 2, 1, 4, 4, 2, 3, 3, 2, 0),
+        )
         val mesh = builder.finish(emptyList())!!
         assertEquals(4 * 3, mesh.vertices.size)
         assertEquals(2 * 3, mesh.triangles.size)
@@ -80,7 +101,8 @@ class StationMeshTest {
         assertTrue(mesh.shades.all { it in 256..511 })
     }
 
-    @Test fun aGableKeepsTheRidgeAndCorruptIndicesAreRejected() {
+    @Test
+    fun aGableKeepsTheRidgeAndCorruptIndicesAreRejected() {
         val builder = StationMeshBuilder("gable", bern)
         val peak = corners + StationPoint(6.0, 0.0, 9.0) + StationPoint(6.0, 8.0, 9.0)
         builder.exterior(peak, intArrayOf(0, 4, 5, 5, 3, 0, 4, 1, 2, 2, 5, 4))
@@ -93,7 +115,8 @@ class StationMeshTest {
         assertNull(empty.finish(emptyList()))
     }
 
-    @Test fun thinCanopiesDoNotDrawDuplicateEdges() {
+    @Test
+    fun thinCanopiesDoNotDrawDuplicateEdges() {
         val builder = StationMeshBuilder("canopy", bern)
         val faces = intArrayOf(0, 1, 2, 2, 3, 0)
         builder.exterior(corners, faces)
@@ -101,39 +124,64 @@ class StationMeshTest {
         assertEquals(8, builder.finish(emptyList())!!.outlines.size)
     }
 
-    @Test fun coplanarTJunctionSeamsAcrossSplitRoofAreDropped() {
+    @Test
+    fun coplanarTJunctionSeamsAcrossSplitRoofAreDropped() {
         val builder = StationMeshBuilder("split", bern)
         // One large triangle (0, 2, 3) meets two smaller triangles (0, 1, 4) and (1, 2, 4) along diagonal (0, 2).
-        val pts = listOf(
-            StationPoint(0.0, 0.0, 10.0),
-            StationPoint(20.0, 0.0, 10.0),
-            StationPoint(20.0, 20.0, 10.0),
-            StationPoint(0.0, 20.0, 10.0),
-            StationPoint(10.0, 10.0, 10.0),
-        )
+        val pts =
+            listOf(
+                StationPoint(0.0, 0.0, 10.0),
+                StationPoint(20.0, 0.0, 10.0),
+                StationPoint(20.0, 20.0, 10.0),
+                StationPoint(0.0, 20.0, 10.0),
+                StationPoint(10.0, 10.0, 10.0),
+            )
         builder.exterior(pts, intArrayOf(0, 2, 3, 0, 1, 4, 1, 2, 4))
         val mesh = builder.finish(emptyList())!!
         assertEquals(8, mesh.outlines.size)
         assertEquals(0, mesh.creases.size)
     }
 
-    @Test fun subdividedParallelSlabUndersideDoesNotDoubleEdges() {
+    @Test
+    fun subdividedParallelSlabUndersideDoesNotDoubleEdges() {
         val builder = StationMeshBuilder("subdivided-slab", bern)
         // Top slab: 20x10 at z=6.0. Underside at z=5.75 split along its 20 m edge into two 10 m pieces.
-        val pts = listOf(
-            // Top (0..3)
-            StationPoint(0.0, 0.0, 6.0), StationPoint(20.0, 0.0, 6.0),
-            StationPoint(20.0, 10.0, 6.0), StationPoint(0.0, 10.0, 6.0),
-            // Underside (4..9) with midpoints along y=0 and y=10
-            StationPoint(0.0, 0.0, 5.75), StationPoint(10.0, 0.0, 5.75), StationPoint(20.0, 0.0, 5.75),
-            StationPoint(20.0, 10.0, 5.75), StationPoint(10.0, 10.0, 5.75), StationPoint(0.0, 10.0, 5.75),
-        )
+        val pts =
+            listOf(
+                // Top (0..3)
+                StationPoint(0.0, 0.0, 6.0),
+                StationPoint(20.0, 0.0, 6.0),
+                StationPoint(20.0, 10.0, 6.0),
+                StationPoint(0.0, 10.0, 6.0),
+                // Underside (4..9) with midpoints along y=0 and y=10
+                StationPoint(0.0, 0.0, 5.75),
+                StationPoint(10.0, 0.0, 5.75),
+                StationPoint(20.0, 0.0, 5.75),
+                StationPoint(20.0, 10.0, 5.75),
+                StationPoint(10.0, 10.0, 5.75),
+                StationPoint(0.0, 10.0, 5.75),
+            )
         builder.exterior(
             pts,
             intArrayOf(
-                0, 1, 2, 0, 2, 3,
-                4, 5, 8, 4, 8, 9,
-                5, 6, 7, 5, 7, 8,
+                0,
+                1,
+                2,
+                0,
+                2,
+                3,
+                4,
+                5,
+                8,
+                4,
+                8,
+                9,
+                5,
+                6,
+                7,
+                5,
+                7,
+                8,
             ),
         )
         val mesh = builder.finish(emptyList())!!
@@ -141,7 +189,8 @@ class StationMeshTest {
         assertEquals(0, mesh.creases.size)
     }
 
-    @Test fun overlappingExteriorMeshIsSkipped() {
+    @Test
+    fun overlappingExteriorMeshIsSkipped() {
         val builder = StationMeshBuilder("overlap", bern)
         val outer = square(0.0, 0.0, 30.0, z = 8.0)
         val inner = square(6.0, 6.0, 12.0, z = 12.0)
@@ -153,19 +202,24 @@ class StationMeshTest {
         assertEquals(8, mesh.outlines.size)
     }
 
-    @Test fun floorShapesMergeAdjacentSlabsAndDropScraps() {
-        val shapes = floorShapes(listOf(
-            square(0.0, 0.0, 20.0),
-            square(21.0, 0.0, 20.0),
-            square(70.0, 0.0, 20.0),
-            square(120.0, 0.0, 4.0),
-        ))
+    @Test
+    fun floorShapesMergeAdjacentSlabsAndDropScraps() {
+        val shapes =
+            floorShapes(
+                listOf(
+                    square(0.0, 0.0, 20.0),
+                    square(21.0, 0.0, 20.0),
+                    square(70.0, 0.0, 20.0),
+                    square(120.0, 0.0, 4.0),
+                ),
+            )
         val outers = shapes.filter { !it.hole }
         assertEquals(2, outers.size)
         assertTrue(floorShapes(listOf(square(0.0, 0.0, 4.0))).isEmpty())
     }
 
-    @Test fun undergroundGeometryPartitionsBeforeAboveGroundAndGeneratesVeil() {
+    @Test
+    fun undergroundGeometryPartitionsBeforeAboveGroundAndGeneratesVeil() {
         val builder = StationMeshBuilder("layered", bern)
         builder.mergedLevel(-5.0, listOf(square(0.0, 0.0, 30.0, z = -5.0)))
         builder.exterior(square(0.0, 0.0, 20.0, z = 8.0), intArrayOf(0, 1, 2, 0, 2, 3))
@@ -189,7 +243,8 @@ class StationMeshTest {
         }
     }
 
-    @Test fun fallbackVolumesPreserveMeasuredBuildingsOnlyWhereUncovered() {
+    @Test
+    fun fallbackVolumesPreserveMeasuredBuildingsOnlyWhereUncovered() {
         val builder = StationMeshBuilder("fallback", bern)
         builder.stationFloors(listOf(square(0.0, 0.0, 100.0)))
         // Real roof covers (0..30, 0..30)
@@ -207,7 +262,8 @@ class StationMeshTest {
         assertTrue(mesh.footprints.size >= 3)
     }
 
-    @Test fun largeRoofEmitsSpatiallyDistributedRoofSamplesAndFootprints() {
+    @Test
+    fun largeRoofEmitsSpatiallyDistributedRoofSamplesAndFootprints() {
         val builder = StationMeshBuilder("large-hall", bern)
         val cols = 6
         val rows = 4
@@ -220,13 +276,19 @@ class StationMeshTest {
             val b = a + 1
             val c = a + (cols + 1) + 1
             val d = a + (cols + 1)
-            idx.add(a); idx.add(b); idx.add(c)
-            idx.add(a); idx.add(c); idx.add(d)
+            idx.add(a)
+            idx.add(b)
+            idx.add(c)
+            idx.add(a)
+            idx.add(c)
+            idx.add(d)
         }
         builder.exterior(pts, idx.toIntArray())
         val mesh = builder.finish(emptyList())!!
-        assertTrue("Expected multi-cell roofSamples for 180x120 m roof, got ${mesh.roofSamples.size}",
-            mesh.roofSamples.size >= 4)
+        assertTrue(
+            "Expected multi-cell roofSamples for 180x120 m roof, got ${mesh.roofSamples.size}",
+            mesh.roofSamples.size >= 4,
+        )
         val spanX = mesh.roofSamples.maxOf { it.x } - mesh.roofSamples.minOf { it.x }
         val spanY = mesh.roofSamples.maxOf { it.y } - mesh.roofSamples.minOf { it.y }
         assertTrue("Expected samples spread across roof X ($spanX m)", spanX >= 90.0)
@@ -235,7 +297,8 @@ class StationMeshTest {
         assertEquals(2 * (cols + rows) * 2, mesh.outlines.size) // Internal grid seams dropped; only perimeter remains
     }
 
-    @Test fun fadesAndLookPreserveWebMaterialAlphaHierarchyAndSmoothTilt() {
+    @Test
+    fun fadesAndLookPreserveWebMaterialAlphaHierarchyAndSmoothTilt() {
         val fades = StationFades()
         // Flat or zoomed out: invisible
         fades.update(zoom = 14.0, pitch = 45.0, hasRoute = false)
@@ -284,17 +347,24 @@ class StationMeshTest {
         assertEquals(1f, arrivalFade(0L, animate = false), 1e-6f)
     }
 
-    @Test fun actualStationAssetsSupplyRealRoofsAndOnlyExplicitUndergroundLevels() {
-        val dir = listOf("build/santiagoAssets/public", "../../web/dist", "../web/dist")
-            .map(::File).firstOrNull { File(it, "stations3d/exterior/index.json").isFile }
+    @Test
+    fun actualStationAssetsSupplyRealRoofsAndOnlyExplicitUndergroundLevels() {
+        val dir =
+            listOf("build/santiagoAssets/public", "../../web/dist", "../web/dist").map(::File).firstOrNull {
+                File(it, "stations3d/exterior/index.json").isFile
+            }
         assumeTrue("Generate the web assets for this integration check", dir != null)
         val entries = dir!!.listFiles()!!
         val pack = entries.single { it.name.startsWith("platforms-") && it.extension == "bin" }
         val platforms = GZIPInputStream(pack.inputStream()).use { Platforms.decode(it.readBytes()) }
-        val assets = StationAssets(
-            platforms, File(dir, "stations3d").list()!!.first { it.startsWith("layouts-") },
-            "station-ghosts",
-        ) { name -> File(dir, name).readText() }
+        val assets =
+            StationAssets(
+                platforms,
+                File(dir, "stations3d").list()!!.first { it.startsWith("layouts-") },
+                "station-ghosts",
+            ) { name ->
+                File(dir, name).readText()
+            }
         val box = BBox.newBuilder().setSouthWest(coord(46.947, 7.436)).setNorthEast(coord(46.951, 7.442)).build()
         assertEquals("bern", assets.nearest(coord(46.9488, 7.4391), box).first())
         val station = assets.load("bern")!!
@@ -305,8 +375,10 @@ class StationMeshTest {
         assertTrue(station.walls.isNotEmpty())
         assertTrue(station.columns.isNotEmpty())
         assertTrue(station.hasUnder && station.veil.size == 3)
-        assertTrue("Bern multi-tile roofs need distributed samples, got ${station.roofSamples.size}",
-            station.roofSamples.size >= 12)
+        assertTrue(
+            "Bern multi-tile roofs need distributed samples, got ${station.roofSamples.size}",
+            station.roofSamples.size >= 12,
+        )
         assertTrue(station.footprints.isNotEmpty())
         // Samples should cover the central Bern roof near the station origin as well as outer halls
         assertTrue(station.roofSamples.take(24).any { hypot(it.x - 20.0, it.y - 45.0) < 40.0 })

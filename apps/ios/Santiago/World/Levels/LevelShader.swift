@@ -3,16 +3,27 @@ nonisolated enum LevelShader {
     /// `LevelTone`'s order: light, dark.
     private static let tones: [(UInt32, UInt32)] = [
         // floor, platform, side, wall, top, room, roof, step, riser
-        (0xFFFFFF, 0x55585A), (0xFBFBFB, 0x505355), (0xC9CCCE, 0x303234), (0xE3E5E7, 0x494C4E), (0xB3B7BA, 0x7A7E80), (0xCFD0D1, 0x3C3F41), (0xDCDDDE, 0x45484A), (0xF6F7F7, 0x5E6163), (0xC1C3C4, 0x383B3D),
+        (0xFFFFFF, 0x55585A), (0xFBFBFB, 0x505355), (0xC9CCCE, 0x303234), (0xE3E5E7, 0x494C4E), (0xB3B7BA, 0x7A7E80), (
+            0xCFD0D1,
+            0x3C3F41
+        ), (0xDCDDDE, 0x45484A), (0xF6F7F7, 0x5E6163), (0xC1C3C4, 0x383B3D),
         // belt, arrow, rail, track, line, post, pane, pillar, rim, soil
-        (0xB0B3B4, 0x2A2D2F), (0xFFFFFF, 0xB9BDBF), (0x8D9295, 0x8C9093), (0xBABCBC, 0x1D1E1E), (0xFFFFFF, 0xB4B6B8), (0x9A9EA1, 0x8A8D90), (0xD5DDE1, 0x8A9BA3), (0xBCC0C3, 0x65686A), (0xDADCDD, 0x2C2E2F), (0xC8C9CA, 0x1C1D1E),
+        (0xB0B3B4, 0x2A2D2F), (0xFFFFFF, 0xB9BDBF), (0x8D9295, 0x8C9093), (0xBABCBC, 0x1D1E1E), (0xFFFFFF, 0xB4B6B8), (
+            0x9A9EA1,
+            0x8A8D90
+        ), (0xD5DDE1, 0x8A9BA3), (0xBCC0C3, 0x65686A), (0xDADCDD, 0x2C2E2F), (0xC8C9CA, 0x1C1D1E),
         // earth, lip
         (0xD0D1D2, 0x2A2C2D), (0xFAFAFA, 0x56595B),
     ]
 
     static var source: String {
-        func rgb(_ h: UInt32) -> String { "float3(\(Float(h >> 16 & 255) / 255), \(Float(h >> 8 & 255) / 255), \(Float(h & 255) / 255))" }
-        return "constant float3 tones[2][\(tones.count)] = {{\(tones.map { rgb($0.0) }.joined(separator: ", "))}, {\(tones.map { rgb($0.1) }.joined(separator: ", "))}};\n" + body
+        func rgb(_ h: UInt32)
+            -> String
+        {
+            "float3(\(Float(h >> 16 & 255) / 255), \(Float(h >> 8 & 255) / 255), \(Float(h & 255) / 255))"
+        }
+        return "constant float3 tones[2][\(tones.count)] = {{\(tones.map { rgb($0.0) }.joined(separator: ", "))}, {\(tones.map { rgb($0.1) }.joined(separator: ", "))}};\n" +
+            body
     }
 
     private static let body = """

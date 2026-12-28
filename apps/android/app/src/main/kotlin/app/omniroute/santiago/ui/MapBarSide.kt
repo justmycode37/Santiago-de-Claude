@@ -33,19 +33,20 @@ internal class ScreenTouch {
     var down by mutableStateOf(false)
 }
 
-internal fun Modifier.watchTouch(touch: ScreenTouch): Modifier = pointerInput(touch) {
-    awaitEachGesture {
-        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-        touch.down = true
-        try {
-            do {
-                val event = awaitPointerEvent(PointerEventPass.Initial)
-            } while (event.changes.any { it.pressed })
-        } finally {
-            touch.down = false
+internal fun Modifier.watchTouch(touch: ScreenTouch): Modifier =
+    pointerInput(touch) {
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            touch.down = true
+            try {
+                do {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                } while (event.changes.any { it.pressed })
+            } finally {
+                touch.down = false
+            }
         }
     }
-}
 
 /**
  * How far the bar's slot starts in from the leading edge to stay clear of a side pane. A pane that comes or goes moves
@@ -58,13 +59,15 @@ internal fun rememberBarSide(side: Dp, window: Dp, touch: ScreenTouch, reducedMo
     val target by rememberUpdatedState(side)
     LaunchedEffect(shown, touch, reducedMotion) {
         // The finger is only asked about while the bar has somewhere to go: otherwise a touch wakes nothing here.
-        snapshotFlow { target.takeUnless { it != shown.value && touch.down } }.collectLatest { goal ->
-            when {
-                goal == null || goal == shown.value -> Unit // already there: a tween would still run its full length
-                reducedMotion -> shown.snapTo(goal)
-                else -> shown.animateTo(goal, tween(BAR_SIDE_GLIDE_MS, easing = PageEase))
+        snapshotFlow { target.takeUnless { it != shown.value && touch.down } }
+            .collectLatest { goal ->
+                when {
+                    goal == null || goal == shown.value ->
+                        Unit // already there: a tween would still run its full length
+                    reducedMotion -> shown.snapTo(goal)
+                    else -> shown.animateTo(goal, tween(BAR_SIDE_GLIDE_MS, easing = PageEase))
+                }
             }
-        }
     }
     return shown.asState()
 }

@@ -15,7 +15,9 @@ nonisolated struct CoverTurn: Equatable {
 
     /// What was up has gone. The place stays free until `next`, at a later moment: what was asked for while this one still went has been
     /// dropped by the system and comes only if it is asked for anew.
-    mutating func gone() { host = nil }
+    mutating func gone() {
+        host = nil
+    }
 
     /// The sheet over the map has gone, with what it showed.
     mutating func sheetGone() {

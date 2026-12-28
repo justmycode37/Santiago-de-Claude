@@ -1,5 +1,6 @@
 """How wide the bridges are, for `make-bridges.py`: the survey's lines have a class of road, not the bridge. Its outline is in the cadastral survey where that is open, or in OpenStreetMap (`bridge_sources.py`), with footways and parapets: a town's bridge is twice as wide as
 its roadway (Lorrainebrücke in Bern: 18 m, and 9 m of a road "8m Strasse")."""
+
 import numpy as np
 
 # Metres a bridge may reach beyond the usual edge on one side (footways, cycle lanes, a platform); what is wider is the outline of something else, or of several bridges.
@@ -14,10 +15,13 @@ def reach(carriers, rings, step=3):
     """How far the outline round it reaches to the left and to the right of every place of the carriers (`bridge_build.Carriers`), not a number where none is its own.
     - Returns: left, right, one for each of `carriers.p`"""
     from scipy.spatial import cKDTree
+
     n, left, right = len(carriers.p), np.full(len(carriers.p), np.nan), np.full(len(carriers.p), np.nan)
-    if not rings: return left, right
+    if not rings:
+        return left, right
     # The outlines' edges in parts of 6 m at most, each with its outline.
-    a = np.concatenate([r[:-1, :2] for r in rings]); b = np.concatenate([r[1:, :2] for r in rings])
+    a = np.concatenate([r[:-1, :2] for r in rings])
+    b = np.concatenate([r[1:, :2] for r in rings])
     ring = np.repeat(np.arange(len(rings)), [len(r) - 1 for r in rings])
     k = np.maximum(1, np.ceil(np.hypot(*(b - a).T) / 6)).astype(int)
     i = np.repeat(np.arange(len(k)), k)
@@ -30,11 +34,12 @@ def reach(carriers, rings, step=3):
     some = np.flatnonzero((np.round(s) % step == 0) | (s < END) | (carriers.long[of] - s < END))
     rows = []
     for u in range(0, len(some), 40_000):
-        x = some[u:u + 40_000]
+        x = some[u : u + 40_000]
         wide = np.maximum(carriers.left[x], carriers.right[x]) + MORE + 4
         near = tree.query_ball_point(carriers.p[x, :2], np.hypot(wide, 3))
         m = np.fromiter(map(len, near), int, len(near))
-        if not m.sum(): continue
+        if not m.sum():
+            continue
         q, e = np.repeat(x, m), np.concatenate([np.asarray(v, int) for v in near if len(v)])
         p, d = carriers.p[q, :2], carriers.d[q]
         # (metres ahead and to the right of the place, of both ends of the edge)
@@ -48,9 +53,11 @@ def reach(carriers, rings, step=3):
         # (all of them up to there: beyond it some are not found, and it could not be said what is inside)
         on = np.abs(o) < np.maximum(carriers.left[q], carriers.right[q]) + MORE + 4
         rows.append(np.column_stack([q, ring[e], o])[on])
-    if not rows: return left, right
+    if not rows:
+        return left, right
     r = np.concatenate(rows)
-    if not len(r): return left, right
+    if not len(r):
+        return left, right
     r = r[np.lexsort([r[:, 2], r[:, 1], r[:, 0]])]
     # For each place and outline: it is inside if there is an odd number of edges to its left; and the nearest to either side.
     first = np.flatnonzero(np.r_[True, (np.diff(r[:, 0]) != 0) | (np.diff(r[:, 1]) != 0)])
@@ -81,6 +88,7 @@ def beside(carriers, reach_=30.0, high=3.0):
     """How much room there is to the left and to the right of every place before the next one at that height begins: up to halfway between the usual edges of the two.
     - Returns: left, right, infinite where nothing is"""
     from scipy.spatial import cKDTree
+
     some = np.flatnonzero(np.round(carriers.s) % 3 == 0)
     left, right = np.full(len(carriers.p), np.inf), np.full(len(carriers.p), np.inf)
     P, D, of = carriers.p[some], carriers.d[some], carriers.of[some]
@@ -113,11 +121,13 @@ def widened(carriers, rings_of):
             s, l, r = carriers.s[u:v], a[u:v], b[u:v]
             known = np.isfinite(l)
             inner = known & (s >= min(END, s[-1] / 3)) & (s <= s[-1] - min(END, s[-1] / 3))
-            if not inner.any(): inner = known
+            if not inner.any():
+                inner = known
             usual = carriers.left[u:v] + carriers.right[u:v]
             # (much narrower than what runs on it, or much wider: it is of something else)
             total = np.median((l + r)[inner]) / np.median(usual)
-            if total < 0.6: continue
+            if total < 0.6:
+                continue
             source[i] = k
             for own, new, side in ((L, l, 0), (R, r, 1)):
                 w = np.interp(s, s[inner], _calm(new[inner]))
@@ -133,9 +143,11 @@ def widened(carriers, rings_of):
 def _calm(v, n=5):
     """Without what only one or two places have: a stair beside it, a corner."""
     from scipy.ndimage import median_filter
+
     return median_filter(v, min(n, len(v) | 1), mode="nearest")
 
 
 def _most(v, n):
     from scipy.ndimage import maximum_filter1d
+
     return maximum_filter1d(v, 2 * n + 1, mode="nearest")

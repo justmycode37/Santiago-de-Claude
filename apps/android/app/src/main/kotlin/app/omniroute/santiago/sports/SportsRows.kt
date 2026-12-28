@@ -1,18 +1,19 @@
 package app.omniroute.santiago.sports
 
 /**
- * The journey list's Ski down / Ride down and Ski there / Ride there rows, the part that reads journeys (journey-rows.ts and
- * the downRow() / thereRow() of apps/web/src/extensions/ski/index.ts and mtb/index.ts): which sport may offer one, which journey of a
- * list it names, and whether it wins. Journeys come in as [Conn] (SportsConnections.kt reads Kante's), so this stays plain
- * Kotlin and is tested on the JVM.
+ * The journey list's Ski down / Ride down and Ski there / Ride there rows, the part that reads journeys
+ * (journey-rows.ts and the downRow() / thereRow() of apps/web/src/extensions/ski/index.ts and mtb/index.ts): which
+ * sport may offer one, which journey of a list it names, and whether it wins. Journeys come in as [Conn]
+ * (SportsConnections.kt reads Kante's), so this stays plain Kotlin and is tested on the JVM.
  */
 object SportsRows {
     /** A stop a journey's last ride gets off at: its name, where its platform is, and the platform as a key. */
     data class Stop(val name: String, val at: LngLat, val key: String)
 
     /**
-     * A journey as the rows read it: `index` into its list (-1: the walk all the way), when it leaves and arrives and when its
-     * last ride gets there (live, ms), whether it is sound (no ride cancelled, no change missed), its parts, its last ride's stop.
+     * A journey as the rows read it: `index` into its list (-1: the walk all the way), when it leaves and arrives and
+     * when its last ride gets there (live, ms), whether it is sound (no ride cancelled, no change missed), its parts,
+     * its last ride's stop.
      */
     data class Conn(
         val index: Int,
@@ -25,20 +26,24 @@ object SportsRows {
         val walkOnly: Boolean = false,
     ) {
         /** The walk at the end, s (0: it ends with a ride). */
-        val lastWalkS: Double get() = parts.lastOrNull()?.takeIf { it.walk }?.seconds ?: 0.0
-    }
-
-    /** Which sport's rows the trip may have: with both add-ons on, ski in ski season and bike outside it; null: none. */
-    fun sportFor(ski: Boolean, bike: Boolean, askedMs: Long): Sport? = when {
-        ski && bike -> if (SportsTrips.skiSeason(askedMs)) Sport.SKI else Sport.BIKE
-        ski -> Sport.SKI
-        bike -> Sport.BIKE
-        else -> null
+        val lastWalkS: Double
+            get() = parts.lastOrNull()?.takeIf { it.walk }?.seconds ?: 0.0
     }
 
     /**
-     * Of `list` (`ok`: of these only), the one that arrives first of those sound that leave at `atMs` or later (on foot all the
-     * way: leaving at `atMs`, at any time), with when it arrives, ms.
+     * Which sport's rows the trip may have: with both add-ons on, ski in ski season and bike outside it; null: none.
+     */
+    fun sportFor(ski: Boolean, bike: Boolean, askedMs: Long): Sport? =
+        when {
+            ski && bike -> if (SportsTrips.skiSeason(askedMs)) Sport.SKI else Sport.BIKE
+            ski -> Sport.SKI
+            bike -> Sport.BIKE
+            else -> null
+        }
+
+    /**
+     * Of `list` (`ok`: of these only), the one that arrives first of those sound that leave at `atMs` or later (on foot
+     * all the way: leaving at `atMs`, at any time), with when it arrives, ms.
      */
     fun firstIn(list: List<Conn>, atMs: Long, ok: (Conn) -> Boolean = { true }): Pair<Conn, Long>? {
         var best: Pair<Conn, Long>? = null
@@ -50,25 +55,35 @@ object SportsRows {
         return best
     }
 
-    /** The time Ski there compares from: the start of the minute asked (a journey leaving in it is one to compare with), ms. */
+    /**
+     * The time Ski there compares from: the start of the minute asked (a journey leaving in it is one to compare with),
+     * ms.
+     */
     fun thereAt(askedMs: Long?, nowMs: Long): Long = SportsTrips.downAt(askedMs, nowMs - 59_999, 0.0)
 
     /** The walk at the end of the first direct journey, s, for [SportsTrips.there]; null: no direct journey. */
-    fun lastWalkS(direct: List<Conn>, askedMs: Long?, nowMs: Long): Double? = firstIn(direct, thereAt(askedMs, nowMs))?.first?.lastWalkS
+    fun lastWalkS(direct: List<Conn>, askedMs: Long?, nowMs: Long): Double? =
+        firstIn(direct, thereAt(askedMs, nowMs))?.first?.lastWalkS
 
-    /** The Ski down row's journey: of those from the valley, the first that arrives of those you are down for; null: no row. */
+    /**
+     * The Ski down row's journey: of those from the valley, the first that arrives of those you are down for; null: no
+     * row.
+     */
     fun downFirst(d: SportsTrips.Down, on: List<Conn>, askedMs: Long?, nowMs: Long): Pair<Conn, Long>? =
         firstIn(on, SportsTrips.downAt(askedMs, nowMs, d.s))
 
-    /** A top with the journeys to it and the way on from each stop they get off at (key → time with its buffer, as shown). */
+    /**
+     * A top with the journeys to it and the way on from each stop they get off at (key → time with its buffer, as
+     * shown).
+     */
     class TopPlan(val top: SportsTrips.Top, val on: List<Conn>, val from: Map<String, Pair<Double, Double>>)
 
     /** The Ski there row: to a top, then on, arriving at `arriveMs`; `moving`: the time on skis (bike) as shown. */
     data class There(val top: SportsTrips.Top, val conn: Conn, val moving: Double, val arriveMs: Long)
 
     /**
-     * The quickest way to a top and on from the stop its journey gets off at (each stop's own time), when that arrives a
-     * minute or more before the direct journeys (`direct`) do; null otherwise (a lift that goes there already wins).
+     * The quickest way to a top and on from the stop its journey gets off at (each stop's own time), when that arrives
+     * a minute or more before the direct journeys (`direct`) do; null otherwise (a lift that goes there already wins).
      */
     fun bestThere(plans: List<TopPlan>, direct: List<Conn>, askedMs: Long?, nowMs: Long): There? {
         val at = thereAt(askedMs, nowMs)

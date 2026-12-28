@@ -44,19 +44,24 @@ pub mod flat {
     #[macro_export]
     macro_rules! flat_enum {
         ($t:ty : $repr:ty) => {
-            const _: () = assert!(std::mem::size_of::<$t>() == std::mem::size_of::<$repr>(), concat!("repr of ", stringify!($t)));
+            const _: () =
+                assert!(std::mem::size_of::<$t>() == std::mem::size_of::<$repr>(), concat!("repr of ", stringify!($t)));
             unsafe impl $crate::flat::Flat for $t {}
         };
     }
 
-    pub struct Mapping { map: memmap2::Mmap }
+    pub struct Mapping {
+        map: memmap2::Mmap,
+    }
 
     impl Mapping {
         pub fn open(file: &std::fs::File) -> std::io::Result<Mapping> {
             // SAFETY: cache files are written atomically via temp+rename and mapped read-only.
             Ok(Mapping { map: unsafe { memmap2::Mmap::map(file)? } })
         }
-        pub fn bytes(&self) -> &[u8] { &self.map }
+        pub fn bytes(&self) -> &[u8] {
+            &self.map
+        }
         pub fn advise_random(&self) {
             #[cfg(unix)]
             let _ = self.map.advise(memmap2::Advice::Random);
@@ -68,54 +73,125 @@ pub mod flat {
         }
     }
 
-    enum Repr<T> { Owned(Vec<T>), Mapped { map: Arc<Mapping>, ptr: *const T, len: usize } }
+    enum Repr<T> {
+        Owned(Vec<T>),
+        Mapped { map: Arc<Mapping>, ptr: *const T, len: usize },
+    }
 
-    pub struct Arr<T: Flat> { r: Repr<T> }
+    pub struct Arr<T: Flat> {
+        r: Repr<T>,
+    }
 
     // SAFETY: mapped `Arr` only reads immutable memory kept alive by `Arc<Mapping>`.
     unsafe impl<T: Flat> Send for Arr<T> {}
     unsafe impl<T: Flat> Sync for Arr<T> {}
 
     impl<T: Flat> Arr<T> {
-        pub const fn new() -> Self { Arr { r: Repr::Owned(Vec::new()) } }
-        pub fn with_capacity(n: usize) -> Self { Arr { r: Repr::Owned(Vec::with_capacity(n)) } }
+        pub const fn new() -> Self {
+            Arr { r: Repr::Owned(Vec::new()) }
+        }
+        pub fn with_capacity(n: usize) -> Self {
+            Arr { r: Repr::Owned(Vec::with_capacity(n)) }
+        }
         pub fn to_mut(&mut self) -> &mut Vec<T> {
-            if let Repr::Mapped { .. } = self.r { self.r = Repr::Owned(self.as_slice().to_vec()); }
-            match &mut self.r { Repr::Owned(v) => v, Repr::Mapped { .. } => unreachable!() }
+            if let Repr::Mapped { .. } = self.r {
+                self.r = Repr::Owned(self.as_slice().to_vec());
+            }
+            match &mut self.r {
+                Repr::Owned(v) => v,
+                Repr::Mapped { .. } => unreachable!(),
+            }
         }
         pub fn into_vec(self) -> Vec<T> {
-            match self.r { Repr::Owned(v) => v, Repr::Mapped { .. } => self.as_slice().to_vec() }
+            match self.r {
+                Repr::Owned(v) => v,
+                Repr::Mapped { .. } => self.as_slice().to_vec(),
+            }
         }
-        #[inline] pub fn as_slice(&self) -> &[T] {
+        #[inline]
+        pub fn as_slice(&self) -> &[T] {
             match &self.r {
                 Repr::Owned(v) => v,
                 // SAFETY: validated bounds, alignment, and `Flat` invariant on deserialize.
                 Repr::Mapped { ptr, len, .. } => unsafe { std::slice::from_raw_parts(*ptr, *len) },
             }
         }
-        pub fn release(&self) { if let Repr::Mapped { map, .. } = &self.r { map.release(); } }
-        pub fn is_mapped(&self) -> bool { matches!(self.r, Repr::Mapped { .. }) }
-        pub fn heap_bytes(&self) -> usize {
-            match &self.r { Repr::Owned(v) => v.capacity() * std::mem::size_of::<T>(), Repr::Mapped { .. } => 0 }
+        pub fn release(&self) {
+            if let Repr::Mapped { map, .. } = &self.r {
+                map.release();
+            }
         }
-        pub fn push(&mut self, x: T) { self.to_mut().push(x) }
-        pub fn pop(&mut self) -> Option<T> { self.to_mut().pop() }
-        pub fn extend_from_slice(&mut self, xs: &[T]) { self.to_mut().extend_from_slice(xs) }
-        pub fn clear(&mut self) { *self = Arr::new(); }
-        pub fn truncate(&mut self, n: usize) { if n < self.len() { self.to_mut().truncate(n); } }
-        pub fn resize(&mut self, n: usize, x: T) { self.to_mut().resize(n, x) }
-        pub fn reserve(&mut self, n: usize) { self.to_mut().reserve(n) }
-        pub fn insert(&mut self, i: usize, x: T) { self.to_mut().insert(i, x) }
-        pub fn remove(&mut self, i: usize) -> T { self.to_mut().remove(i) }
-        pub fn retain(&mut self, f: impl FnMut(&T) -> bool) { self.to_mut().retain(f) }
-        pub fn dedup(&mut self) where T: PartialEq { self.to_mut().dedup() }
-        pub fn shrink_to_fit(&mut self) { if let Repr::Owned(v) = &mut self.r { v.shrink_to_fit(); } }
-        pub fn capacity(&self) -> usize { match &self.r { Repr::Owned(v) => v.capacity(), Repr::Mapped { len, .. } => *len } }
-        pub fn append(&mut self, other: &mut Vec<T>) { self.to_mut().append(other) }
-        pub fn drain<R: std::ops::RangeBounds<usize>>(&mut self, r: R) -> std::vec::Drain<'_, T> { self.to_mut().drain(r) }
+        pub fn is_mapped(&self) -> bool {
+            matches!(self.r, Repr::Mapped { .. })
+        }
+        pub fn heap_bytes(&self) -> usize {
+            match &self.r {
+                Repr::Owned(v) => v.capacity() * std::mem::size_of::<T>(),
+                Repr::Mapped { .. } => 0,
+            }
+        }
+        pub fn push(&mut self, x: T) {
+            self.to_mut().push(x)
+        }
+        pub fn pop(&mut self) -> Option<T> {
+            self.to_mut().pop()
+        }
+        pub fn extend_from_slice(&mut self, xs: &[T]) {
+            self.to_mut().extend_from_slice(xs)
+        }
+        pub fn clear(&mut self) {
+            *self = Arr::new();
+        }
+        pub fn truncate(&mut self, n: usize) {
+            if n < self.len() {
+                self.to_mut().truncate(n);
+            }
+        }
+        pub fn resize(&mut self, n: usize, x: T) {
+            self.to_mut().resize(n, x)
+        }
+        pub fn reserve(&mut self, n: usize) {
+            self.to_mut().reserve(n)
+        }
+        pub fn insert(&mut self, i: usize, x: T) {
+            self.to_mut().insert(i, x)
+        }
+        pub fn remove(&mut self, i: usize) -> T {
+            self.to_mut().remove(i)
+        }
+        pub fn retain(&mut self, f: impl FnMut(&T) -> bool) {
+            self.to_mut().retain(f)
+        }
+        pub fn dedup(&mut self)
+        where
+            T: PartialEq,
+        {
+            self.to_mut().dedup()
+        }
+        pub fn shrink_to_fit(&mut self) {
+            if let Repr::Owned(v) = &mut self.r {
+                v.shrink_to_fit();
+            }
+        }
+        pub fn capacity(&self) -> usize {
+            match &self.r {
+                Repr::Owned(v) => v.capacity(),
+                Repr::Mapped { len, .. } => *len,
+            }
+        }
+        pub fn append(&mut self, other: &mut Vec<T>) {
+            self.to_mut().append(other)
+        }
+        pub fn drain<R: std::ops::RangeBounds<usize>>(&mut self, r: R) -> std::vec::Drain<'_, T> {
+            self.to_mut().drain(r)
+        }
     }
 
-    impl<T: Flat> Default for Arr<T> { fn default() -> Self { Arr::new() } }
+    impl<T: Flat> Default for Arr<T> {
+        fn default() -> Self {
+            Arr::new()
+        }
+    }
     impl<T: Flat> Clone for Arr<T> {
         fn clone(&self) -> Self {
             match &self.r {
@@ -126,39 +202,104 @@ pub mod flat {
     }
     impl<T: Flat> Deref for Arr<T> {
         type Target = [T];
-        #[inline] fn deref(&self) -> &[T] { self.as_slice() }
+        #[inline]
+        fn deref(&self) -> &[T] {
+            self.as_slice()
+        }
     }
-    impl<T: Flat> DerefMut for Arr<T> { #[inline] fn deref_mut(&mut self) -> &mut [T] { self.to_mut() } }
-    impl<T: Flat> AsRef<[T]> for Arr<T> { fn as_ref(&self) -> &[T] { self } }
-    impl<T: Flat> std::borrow::Borrow<[T]> for Arr<T> { fn borrow(&self) -> &[T] { self } }
-    impl<T: Flat + fmt::Debug> fmt::Debug for Arr<T> { fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { self.as_slice().fmt(f) } }
-    impl<T: Flat + PartialEq> PartialEq for Arr<T> { fn eq(&self, o: &Self) -> bool { self.as_slice() == o.as_slice() } }
+    impl<T: Flat> DerefMut for Arr<T> {
+        #[inline]
+        fn deref_mut(&mut self) -> &mut [T] {
+            self.to_mut()
+        }
+    }
+    impl<T: Flat> AsRef<[T]> for Arr<T> {
+        fn as_ref(&self) -> &[T] {
+            self
+        }
+    }
+    impl<T: Flat> std::borrow::Borrow<[T]> for Arr<T> {
+        fn borrow(&self) -> &[T] {
+            self
+        }
+    }
+    impl<T: Flat + fmt::Debug> fmt::Debug for Arr<T> {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            self.as_slice().fmt(f)
+        }
+    }
+    impl<T: Flat + PartialEq> PartialEq for Arr<T> {
+        fn eq(&self, o: &Self) -> bool {
+            self.as_slice() == o.as_slice()
+        }
+    }
     impl<T: Flat + Eq> Eq for Arr<T> {}
-    impl<T: Flat + PartialEq> PartialEq<Vec<T>> for Arr<T> { fn eq(&self, o: &Vec<T>) -> bool { self.as_slice() == o.as_slice() } }
-    impl<T: Flat + std::hash::Hash> std::hash::Hash for Arr<T> { fn hash<H: std::hash::Hasher>(&self, h: &mut H) { self.as_slice().hash(h) } }
-    impl<T: Flat> From<Vec<T>> for Arr<T> { fn from(v: Vec<T>) -> Self { Arr { r: Repr::Owned(v) } } }
-    impl<T: Flat> From<&[T]> for Arr<T> { fn from(v: &[T]) -> Self { Arr { r: Repr::Owned(v.to_vec()) } } }
-    impl<T: Flat> From<Arr<T>> for Vec<T> { fn from(a: Arr<T>) -> Self { a.into_vec() } }
-    impl<T: Flat> FromIterator<T> for Arr<T> { fn from_iter<I: IntoIterator<Item = T>>(it: I) -> Self { Arr { r: Repr::Owned(it.into_iter().collect()) } } }
-    impl<T: Flat> Extend<T> for Arr<T> { fn extend<I: IntoIterator<Item = T>>(&mut self, it: I) { self.to_mut().extend(it) } }
-    impl<'a, T: Flat> Extend<&'a T> for Arr<T> { fn extend<I: IntoIterator<Item = &'a T>>(&mut self, it: I) { self.to_mut().extend(it.into_iter().copied()) } }
+    impl<T: Flat + PartialEq> PartialEq<Vec<T>> for Arr<T> {
+        fn eq(&self, o: &Vec<T>) -> bool {
+            self.as_slice() == o.as_slice()
+        }
+    }
+    impl<T: Flat + std::hash::Hash> std::hash::Hash for Arr<T> {
+        fn hash<H: std::hash::Hasher>(&self, h: &mut H) {
+            self.as_slice().hash(h)
+        }
+    }
+    impl<T: Flat> From<Vec<T>> for Arr<T> {
+        fn from(v: Vec<T>) -> Self {
+            Arr { r: Repr::Owned(v) }
+        }
+    }
+    impl<T: Flat> From<&[T]> for Arr<T> {
+        fn from(v: &[T]) -> Self {
+            Arr { r: Repr::Owned(v.to_vec()) }
+        }
+    }
+    impl<T: Flat> From<Arr<T>> for Vec<T> {
+        fn from(a: Arr<T>) -> Self {
+            a.into_vec()
+        }
+    }
+    impl<T: Flat> FromIterator<T> for Arr<T> {
+        fn from_iter<I: IntoIterator<Item = T>>(it: I) -> Self {
+            Arr { r: Repr::Owned(it.into_iter().collect()) }
+        }
+    }
+    impl<T: Flat> Extend<T> for Arr<T> {
+        fn extend<I: IntoIterator<Item = T>>(&mut self, it: I) {
+            self.to_mut().extend(it)
+        }
+    }
+    impl<'a, T: Flat> Extend<&'a T> for Arr<T> {
+        fn extend<I: IntoIterator<Item = &'a T>>(&mut self, it: I) {
+            self.to_mut().extend(it.into_iter().copied())
+        }
+    }
     impl<'a, T: Flat> IntoIterator for &'a Arr<T> {
         type Item = &'a T;
         type IntoIter = std::slice::Iter<'a, T>;
-        fn into_iter(self) -> Self::IntoIter { self.as_slice().iter() }
+        fn into_iter(self) -> Self::IntoIter {
+            self.as_slice().iter()
+        }
     }
     impl<'a, T: Flat> IntoIterator for &'a mut Arr<T> {
         type Item = &'a mut T;
         type IntoIter = std::slice::IterMut<'a, T>;
-        fn into_iter(self) -> Self::IntoIter { self.to_mut().iter_mut() }
+        fn into_iter(self) -> Self::IntoIter {
+            self.to_mut().iter_mut()
+        }
     }
     impl<T: Flat> IntoIterator for Arr<T> {
         type Item = T;
         type IntoIter = std::vec::IntoIter<T>;
-        fn into_iter(self) -> Self::IntoIter { self.into_vec().into_iter() }
+        fn into_iter(self) -> Self::IntoIter {
+            self.into_vec().into_iter()
+        }
     }
 
-    pub(crate) struct Sink { pub w: Box<dyn std::io::Write>, pub pos: u64 }
+    pub(crate) struct Sink {
+        pub w: Box<dyn std::io::Write>,
+        pub pos: u64,
+    }
 
     thread_local! {
         static SINK: RefCell<Option<Sink>> = const { RefCell::new(None) };
@@ -169,7 +310,13 @@ pub mod flat {
 
     pub(crate) fn with_sink<R>(sink: Sink, f: impl FnOnce() -> R) -> (R, Sink) {
         struct Guard(Option<Option<Sink>>);
-        impl Drop for Guard { fn drop(&mut self) { if let Some(prev) = self.0.take() { SINK.with(|s| *s.borrow_mut() = prev); } } }
+        impl Drop for Guard {
+            fn drop(&mut self) {
+                if let Some(prev) = self.0.take() {
+                    SINK.with(|s| *s.borrow_mut() = prev);
+                }
+            }
+        }
         let mut guard = Guard(Some(SINK.with(|s| s.borrow_mut().replace(sink))));
         let r = f();
         let sink = SINK.with(|s| std::mem::replace(&mut *s.borrow_mut(), guard.0.take().unwrap())).expect("sink");
@@ -178,7 +325,11 @@ pub mod flat {
 
     pub(crate) fn with_source<R>(map: Arc<Mapping>, f: impl FnOnce() -> R) -> R {
         struct Guard(Option<Arc<Mapping>>);
-        impl Drop for Guard { fn drop(&mut self) { SOURCE.with(|s| *s.borrow_mut() = self.0.take()); } }
+        impl Drop for Guard {
+            fn drop(&mut self) {
+                SOURCE.with(|s| *s.borrow_mut() = self.0.take());
+            }
+        }
         let _guard = Guard(SOURCE.with(|s| s.borrow_mut().replace(map)));
         f()
     }
@@ -194,7 +345,9 @@ pub mod flat {
                     sink.pos += pad;
                     let off = sink.pos;
                     // SAFETY: `T: Flat` has no uninitialized padding bytes.
-                    let bytes = unsafe { std::slice::from_raw_parts(self.as_ptr() as *const u8, std::mem::size_of_val(self.as_slice())) };
+                    let bytes = unsafe {
+                        std::slice::from_raw_parts(self.as_ptr() as *const u8, std::mem::size_of_val(self.as_slice()))
+                    };
                     sink.w.write_all(bytes)?;
                     sink.pos += bytes.len() as u64;
                     Ok((off, self.len() as u64))
@@ -235,33 +388,64 @@ pub mod flat {
 
     /// Packed string array backed by `Arr<u32>` offsets + `Arr<u8>` bytes.
     #[derive(Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-    pub struct Strs { off: Arr<u32>, bytes: Arr<u8> }
+    pub struct Strs {
+        off: Arr<u32>,
+        bytes: Arr<u8>,
+    }
 
     impl Strs {
-        pub fn new() -> Strs { Strs::default() }
+        pub fn new() -> Strs {
+            Strs::default()
+        }
         pub fn push(&mut self, s: impl AsRef<str>) {
-            if self.off.is_empty() { self.off.push(0); }
+            if self.off.is_empty() {
+                self.off.push(0);
+            }
             self.bytes.extend_from_slice(s.as_ref().as_bytes());
             self.off.push(u32::try_from(self.bytes.len()).expect("strings over 4 GB"));
         }
-        #[inline] pub fn len(&self) -> usize { self.off.len().saturating_sub(1) }
-        #[inline] pub fn is_empty(&self) -> bool { self.len() == 0 }
-        #[inline] pub fn get(&self, i: usize) -> Option<&str> {
+        #[inline]
+        pub fn len(&self) -> usize {
+            self.off.len().saturating_sub(1)
+        }
+        #[inline]
+        pub fn is_empty(&self) -> bool {
+            self.len() == 0
+        }
+        #[inline]
+        pub fn get(&self, i: usize) -> Option<&str> {
             let (a, b) = (*self.off.get(i)?, *self.off.get(i + 1)?);
             Some(std::str::from_utf8(&self.bytes[a as usize..b as usize]).unwrap_or(""))
         }
-        pub fn iter(&self) -> impl ExactSizeIterator<Item = &str> + DoubleEndedIterator + Clone + '_ { (0..self.len()).map(|i| &self[i]) }
-        pub fn heap_bytes(&self) -> usize { self.off.heap_bytes() + self.bytes.heap_bytes() }
-        pub fn first(&self) -> Option<&str> { self.get(0) }
-        pub fn last(&self) -> Option<&str> { self.len().checked_sub(1).map(|i| &self[i]) }
-        pub fn to_vec(&self) -> Vec<String> { self.iter().map(str::to_string).collect() }
+        pub fn iter(&self) -> impl ExactSizeIterator<Item = &str> + DoubleEndedIterator + Clone + '_ {
+            (0..self.len()).map(|i| &self[i])
+        }
+        pub fn heap_bytes(&self) -> usize {
+            self.off.heap_bytes() + self.bytes.heap_bytes()
+        }
+        pub fn first(&self) -> Option<&str> {
+            self.get(0)
+        }
+        pub fn last(&self) -> Option<&str> {
+            self.len().checked_sub(1).map(|i| &self[i])
+        }
+        pub fn to_vec(&self) -> Vec<String> {
+            self.iter().map(str::to_string).collect()
+        }
     }
 
     impl std::ops::Index<usize> for Strs {
         type Output = str;
-        #[inline] fn index(&self, i: usize) -> &str { self.get(i).unwrap_or_else(|| panic!("string {i} of {}", self.len())) }
+        #[inline]
+        fn index(&self, i: usize) -> &str {
+            self.get(i).unwrap_or_else(|| panic!("string {i} of {}", self.len()))
+        }
     }
-    impl fmt::Debug for Strs { fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { f.debug_list().entries(self.iter()).finish() } }
+    impl fmt::Debug for Strs {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.debug_list().entries(self.iter()).finish()
+        }
+    }
     impl<S: AsRef<str>> FromIterator<S> for Strs {
         fn from_iter<I: IntoIterator<Item = S>>(it: I) -> Self {
             let mut s = Strs::new();
@@ -270,12 +454,24 @@ pub mod flat {
             s
         }
     }
-    impl<S: AsRef<str>> Extend<S> for Strs { fn extend<I: IntoIterator<Item = S>>(&mut self, it: I) { for x in it { self.push(x.as_ref()); } } }
-    impl From<Vec<String>> for Strs { fn from(v: Vec<String>) -> Strs { v.iter().collect() } }
+    impl<S: AsRef<str>> Extend<S> for Strs {
+        fn extend<I: IntoIterator<Item = S>>(&mut self, it: I) {
+            for x in it {
+                self.push(x.as_ref());
+            }
+        }
+    }
+    impl From<Vec<String>> for Strs {
+        fn from(v: Vec<String>) -> Strs {
+            v.iter().collect()
+        }
+    }
     impl<'a> IntoIterator for &'a Strs {
         type Item = &'a str;
         type IntoIter = Box<dyn Iterator<Item = &'a str> + 'a>;
-        fn into_iter(self) -> Self::IntoIter { Box::new(self.iter()) }
+        fn into_iter(self) -> Self::IntoIter {
+            Box::new(self.iter())
+        }
     }
 
     /// Flat UTF-8 byte buffer read in place by byte ranges.
@@ -283,15 +479,36 @@ pub mod flat {
     pub struct Text(Arr<u8>);
 
     impl Text {
-        pub fn new() -> Text { Text::default() }
-        pub fn push_str(&mut self, s: &str) { self.0.extend_from_slice(s.as_bytes()) }
-        pub fn heap_bytes(&self) -> usize { self.0.heap_bytes() }
-        #[inline] pub fn slice(&self, a: usize, b: usize) -> &str { self.0.get(a..b).and_then(|b| std::str::from_utf8(b).ok()).unwrap_or("") }
-        pub fn len(&self) -> usize { self.0.len() }
-        pub fn is_empty(&self) -> bool { self.0.is_empty() }
+        pub fn new() -> Text {
+            Text::default()
+        }
+        pub fn push_str(&mut self, s: &str) {
+            self.0.extend_from_slice(s.as_bytes())
+        }
+        pub fn heap_bytes(&self) -> usize {
+            self.0.heap_bytes()
+        }
+        #[inline]
+        pub fn slice(&self, a: usize, b: usize) -> &str {
+            self.0.get(a..b).and_then(|b| std::str::from_utf8(b).ok()).unwrap_or("")
+        }
+        pub fn len(&self) -> usize {
+            self.0.len()
+        }
+        pub fn is_empty(&self) -> bool {
+            self.0.is_empty()
+        }
     }
-    impl From<String> for Text { fn from(s: String) -> Text { Text(Arr::from(s.into_bytes())) } }
-    impl fmt::Debug for Text { fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { String::from_utf8_lossy(&self.0).fmt(f) } }
+    impl From<String> for Text {
+        fn from(s: String) -> Text {
+            Text(Arr::from(s.into_bytes()))
+        }
+    }
+    impl fmt::Debug for Text {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            String::from_utf8_lossy(&self.0).fmt(f)
+        }
+    }
 
     #[cfg(test)]
     mod tests {
@@ -309,12 +526,15 @@ pub mod flat {
                     let mut t = s.serialize_tuple(2)?;
                     t.serialize_element(&self.0)?;
                     crate::io::save(&self.1, "v1", &Arr::from(vec![9u32, 8, 7])).map_err(serde::ser::Error::custom)?;
-                    let _ = catch_unwind(AssertUnwindSafe(|| with_sink(Sink { w: Box::new(Vec::<u8>::new()), pos: 0 }, || panic!())));
+                    let _ = catch_unwind(AssertUnwindSafe(|| {
+                        with_sink(Sink { w: Box::new(Vec::<u8>::new()), pos: 0 }, || panic!())
+                    }));
                     t.serialize_element(&self.2)?;
                     t.end()
                 }
             }
-            crate::io::save(&outer_p, "v1", &Outer(Arr::from(vec![1, 2]), inner_p.clone(), Arr::from(vec![3, 4]))).unwrap();
+            crate::io::save(&outer_p, "v1", &Outer(Arr::from(vec![1, 2]), inner_p.clone(), Arr::from(vec![3, 4])))
+                .unwrap();
             assert_eq!(crate::io::load::<Arr<u32>>(&inner_p, "v1").unwrap().as_slice(), &[9, 8, 7]);
             let (a, b): (Arr<u32>, Arr<u32>) = crate::io::load(&outer_p, "v1").unwrap();
             assert_eq!((a.as_slice(), b.as_slice()), (&[1, 2][..], &[3, 4][..]));
@@ -325,7 +545,9 @@ pub mod flat {
             );
             let head = bincode::serialize(&(ALIGN, 2u64)).unwrap();
             with_source(m1, || {
-                with_source(m2.clone(), || assert_eq!(bincode::deserialize::<Arr<u32>>(&head).unwrap().as_slice(), &[9, 8]));
+                with_source(m2.clone(), || {
+                    assert_eq!(bincode::deserialize::<Arr<u32>>(&head).unwrap().as_slice(), &[9, 8])
+                });
                 let _ = catch_unwind(AssertUnwindSafe(|| with_source(m2, || panic!())));
                 let out: Arr<u32> = bincode::deserialize(&head).unwrap();
                 assert!(matches!(out.r, Repr::Mapped { .. }) && out.as_slice() == [1, 2]);
@@ -351,20 +573,28 @@ pub mod io {
     const TRAILER: usize = 32;
 
     pub fn save<T: Serialize>(path: &Path, schema: &str, value: &T) -> Result<()> {
-        if let Some(dir) = path.parent() { std::fs::create_dir_all(dir)?; }
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
         let tmp = path.with_extension("tmp");
         {
-            let mut w = BufWriter::with_capacity(8 << 20, File::create(&tmp).with_context(|| format!("create {}", tmp.display()))?);
+            let mut w = BufWriter::with_capacity(
+                8 << 20,
+                File::create(&tmp).with_context(|| format!("create {}", tmp.display()))?,
+            );
             let s = schema.as_bytes();
             w.write_all(MAGIC)?;
             w.write_all(&(s.len() as u32).to_le_bytes())?;
             w.write_all(s)?;
             let (pos, mut header) = ((MAGIC.len() + 4 + s.len()) as u64, Vec::new());
-            let (r, Sink { mut w, pos }) = flat::with_sink(Sink { w: Box::new(w), pos }, || bincode::serialize_into(&mut header, value));
+            let (r, Sink { mut w, pos }) =
+                flat::with_sink(Sink { w: Box::new(w), pos }, || bincode::serialize_into(&mut header, value));
             r?;
             w.write_all(&header)?;
             let len = pos + header.len() as u64 + TRAILER as u64;
-            for v in [pos, header.len() as u64, len] { w.write_all(&v.to_le_bytes())?; }
+            for v in [pos, header.len() as u64, len] {
+                w.write_all(&v.to_le_bytes())?;
+            }
             w.write_all(END)?;
             w.flush()?;
         }
@@ -376,29 +606,44 @@ pub mod io {
         let file = File::open(path).with_context(|| format!("open {}", path.display()))?;
         let map = Arc::new(Mapping::open(&file).with_context(|| format!("map {}", path.display()))?);
         let (b, head) = (map.bytes(), MAGIC.len() + 4);
-        if b.len() < head + TRAILER || &b[..MAGIC.len()] != MAGIC { bail!("{}: not a Kante cache file (rebuild the data)", path.display()); }
+        if b.len() < head + TRAILER || &b[..MAGIC.len()] != MAGIC {
+            bail!("{}: not a Kante cache file (rebuild the data)", path.display());
+        }
         let n = u32::from_le_bytes(b[8..12].try_into().unwrap()) as usize;
         let got = b.get(head..head + n).unwrap_or_default();
         if got != schema.as_bytes() {
-            bail!("{}: schema {:?} but expected {:?}; rebuild the data", path.display(), String::from_utf8_lossy(got), schema);
+            bail!(
+                "{}: schema {:?} but expected {:?}; rebuild the data",
+                path.display(),
+                String::from_utf8_lossy(got),
+                schema
+            );
         }
         let t = &b[b.len() - TRAILER..];
         let word = |i: usize| u64::from_le_bytes(t[i * 8..i * 8 + 8].try_into().unwrap());
         let (off, len, total) = (word(0), word(1), word(2));
-        if &t[24..] != END || total != b.len() as u64 || off.checked_add(len).is_none_or(|e| e + TRAILER as u64 != total) {
+        if &t[24..] != END
+            || total != b.len() as u64
+            || off.checked_add(len).is_none_or(|e| e + TRAILER as u64 != total)
+        {
             bail!("{}: cut short or damaged (rebuild the data)", path.display());
         }
-        flat::with_source(map.clone(), || bincode::deserialize(&b[off as usize..(off + len) as usize])).with_context(|| format!("read {}", path.display()))
+        flat::with_source(map.clone(), || bincode::deserialize(&b[off as usize..(off + len) as usize]))
+            .with_context(|| format!("read {}", path.display()))
     }
 
     pub fn schema_of(path: &Path) -> Option<String> {
         let mut r = File::open(path).ok()?;
         let (mut magic, mut len) = ([0u8; 8], [0u8; 4]);
         r.read_exact(&mut magic).ok()?;
-        if &magic != MAGIC { return None; }
+        if &magic != MAGIC {
+            return None;
+        }
         r.read_exact(&mut len).ok()?;
         let n = u32::from_le_bytes(len) as usize;
-        if n > 256 { return None; }
+        if n > 256 {
+            return None;
+        }
         let mut s = vec![0u8; n];
         r.read_exact(&mut s).ok()?;
         String::from_utf8(s).ok()
@@ -475,13 +720,17 @@ pub mod mem {
         #[inline]
         unsafe fn alloc(&self, l: Layout) -> *mut u8 {
             let p = System.alloc(l);
-            if !p.is_null() { grew(l.size()); }
+            if !p.is_null() {
+                grew(l.size());
+            }
             p
         }
         #[inline]
         unsafe fn alloc_zeroed(&self, l: Layout) -> *mut u8 {
             let p = System.alloc_zeroed(l);
-            if !p.is_null() { grew(l.size()); }
+            if !p.is_null() {
+                grew(l.size());
+            }
             p
         }
         #[inline]
@@ -493,24 +742,50 @@ pub mod mem {
         unsafe fn realloc(&self, p: *mut u8, l: Layout, new: usize) -> *mut u8 {
             let q = System.realloc(p, l, new);
             if !q.is_null() {
-                if new >= l.size() { grew(new - l.size()); } else { LIVE.fetch_sub(l.size() - new, Relaxed); }
+                if new >= l.size() {
+                    grew(new - l.size());
+                } else {
+                    LIVE.fetch_sub(l.size() - new, Relaxed);
+                }
             }
             q
         }
     }
 
-    pub fn heap() -> usize { LIVE.load(Relaxed) }
-    pub fn heap_peak() -> usize { PEAK.load(Relaxed) }
-    pub fn reset_peak() { PEAK.store(LIVE.load(Relaxed), Relaxed); }
+    pub fn heap() -> usize {
+        LIVE.load(Relaxed)
+    }
+    pub fn heap_peak() -> usize {
+        PEAK.load(Relaxed)
+    }
+    pub fn reset_peak() {
+        PEAK.store(LIVE.load(Relaxed), Relaxed);
+    }
 
     #[derive(Clone, Copy, Debug, Default)]
-    pub struct Os { pub private: u64, pub file: u64, pub resident: u64, pub peak_resident: u64 }
+    pub struct Os {
+        pub private: u64,
+        pub file: u64,
+        pub resident: u64,
+        pub peak_resident: u64,
+    }
 
     #[cfg(target_os = "linux")]
     pub fn os() -> Os {
         let s = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
-        let kb = |k: &str| s.lines().find_map(|l| l.strip_prefix(k)).and_then(|v| v.split_whitespace().next()?.parse::<u64>().ok()).unwrap_or(0) * 1024;
-        Os { private: kb("RssAnon:"), file: kb("RssFile:") + kb("RssShmem:"), resident: kb("VmRSS:"), peak_resident: kb("VmHWM:") }
+        let kb = |k: &str| {
+            s.lines()
+                .find_map(|l| l.strip_prefix(k))
+                .and_then(|v| v.split_whitespace().next()?.parse::<u64>().ok())
+                .unwrap_or(0)
+                * 1024
+        };
+        Os {
+            private: kb("RssAnon:"),
+            file: kb("RssFile:") + kb("RssShmem:"),
+            resident: kb("VmRSS:"),
+            peak_resident: kb("VmHWM:"),
+        }
     }
 
     #[cfg(windows)]
@@ -518,9 +793,17 @@ pub mod mem {
         #[repr(C)]
         #[derive(Default)]
         struct Counters {
-            cb: u32, page_fault_count: u32, peak_working_set: usize, working_set: usize,
-            quota_peak_paged_pool: usize, quota_paged_pool: usize, quota_peak_non_paged_pool: usize,
-            quota_non_paged_pool: usize, pagefile: usize, peak_pagefile: usize, private: usize,
+            cb: u32,
+            page_fault_count: u32,
+            peak_working_set: usize,
+            working_set: usize,
+            quota_peak_paged_pool: usize,
+            quota_paged_pool: usize,
+            quota_peak_non_paged_pool: usize,
+            quota_non_paged_pool: usize,
+            pagefile: usize,
+            peak_pagefile: usize,
+            private: usize,
         }
         #[link(name = "kernel32")]
         extern "system" {
@@ -529,27 +812,44 @@ pub mod mem {
         }
         let mut c = Counters { cb: std::mem::size_of::<Counters>() as u32, ..Default::default() };
         // SAFETY: pseudo handle and properly sized `Counters` buffer.
-        if unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), &mut c, c.cb) } == 0 { return Os::default(); }
+        if unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), &mut c, c.cb) } == 0 {
+            return Os::default();
+        }
         Os {
-            private: c.private as u64, file: (c.working_set as u64).saturating_sub(c.private as u64),
-            resident: c.working_set as u64, peak_resident: c.peak_working_set as u64,
+            private: c.private as u64,
+            file: (c.working_set as u64).saturating_sub(c.private as u64),
+            resident: c.working_set as u64,
+            peak_resident: c.peak_working_set as u64,
         }
     }
 
     #[cfg(not(any(target_os = "linux", windows)))]
-    pub fn os() -> Os { Os::default() }
+    pub fn os() -> Os {
+        Os::default()
+    }
 
-    pub fn mb(b: impl TryInto<u64>) -> f64 { b.try_into().unwrap_or(0) as f64 / 1e6 }
+    pub fn mb(b: impl TryInto<u64>) -> f64 {
+        b.try_into().unwrap_or(0) as f64 / 1e6
+    }
     pub fn line() -> String {
         let o = os();
         format!(
             "heap {:.0} MB (peak {:.0}), private {:.0} MB, file-backed {:.0} MB, resident {:.0} MB (peak {:.0})",
-            mb(heap()), mb(heap_peak()), mb(o.private), mb(o.file), mb(o.resident), mb(o.peak_resident)
+            mb(heap()),
+            mb(heap_peak()),
+            mb(o.private),
+            mb(o.file),
+            mb(o.resident),
+            mb(o.peak_resident)
         )
     }
-    pub fn report() -> bool { std::env::var_os("KANTE_MEM").is_some_and(|v| !v.is_empty() && v != "0") }
+    pub fn report() -> bool {
+        std::env::var_os("KANTE_MEM").is_some_and(|v| !v.is_empty() && v != "0")
+    }
     pub fn step<T>(what: &str, f: impl FnOnce() -> T) -> T {
-        if !report() { return f(); }
+        if !report() {
+            return f();
+        }
         let (h0, r) = (heap(), f());
         eprintln!("  mem: {what}: +{:.1} MB heap; {}", (heap() as f64 - h0 as f64) / 1e6, line());
         r
@@ -569,13 +869,22 @@ pub mod mem {
     }
     pub fn scratch_line() -> String {
         let parts: Vec<String> = (0..4)
-            .map(|k| format!("{} {:.0} MB in {}", SCRATCH_NAMES[k], SCRATCH[k].load(Relaxed) as f64 / 1e6, SCRATCH_N[k].load(Relaxed)))
+            .map(|k| {
+                format!(
+                    "{} {:.0} MB in {}",
+                    SCRATCH_NAMES[k],
+                    SCRATCH[k].load(Relaxed) as f64 / 1e6,
+                    SCRATCH_N[k].load(Relaxed)
+                )
+            })
             .collect();
         format!("scratch: {}", parts.join(", "))
     }
 
     #[derive(Default, Debug)]
-    pub struct Kept<const K: usize> { bytes: usize }
+    pub struct Kept<const K: usize> {
+        bytes: usize,
+    }
 
     impl<const K: usize> Kept<K> {
         pub fn set(&mut self, bytes: usize) {
@@ -585,5 +894,9 @@ pub mod mem {
             }
         }
     }
-    impl<const K: usize> Drop for Kept<K> { fn drop(&mut self) { self.set(0); } }
+    impl<const K: usize> Drop for Kept<K> {
+        fn drop(&mut self) {
+            self.set(0);
+        }
+    }
 }

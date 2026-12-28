@@ -10,14 +10,27 @@ nonisolated struct NearbyStop: Identifiable, Hashable, Sendable {
     /// Metres from the point to its nearest edge.
     var distance: Double
 
-    static func == (a: NearbyStop, b: NearbyStop) -> Bool { a.id == b.id }
+    static func == (a: NearbyStop, b: NearbyStop) -> Bool {
+        a.id == b.id
+    }
     /// The distance as it is shown, to ten metres.
     var shownDistance: Double { (distance / 10).rounded() * 10 }
-    func looksLike(_ s: NearbyStop) -> Bool { id == s.id && name == s.name && shownDistance == s.shownDistance }
-    func hash(into hasher: inout Hasher) { hasher.combine(id) }
+    func looksLike(_ s: NearbyStop) -> Bool {
+        id == s.id && name == s.name && shownDistance == s.shownDistance
+    }
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(id)
+    }
 
     var place: AppPlace {
-        AppPlace(id: "stop:\(id)", name: name, coordinate: coordinate, kind: .stop, kanteID: id.hasPrefix("st:") ? id : Station.id(uic: id), symbol: "tram.fill")
+        AppPlace(
+            id: "stop:\(id)",
+            name: name,
+            coordinate: coordinate,
+            kind: .stop,
+            kanteID: id.hasPrefix("st:") ? id : Station.id(uic: id),
+            symbol: "tram.fill"
+        )
     }
 }
 
@@ -28,7 +41,13 @@ protocol StopDirectory: AnyObject {
 }
 
 extension StopDirectory {
-    func nearestStops(to c: CLLocationCoordinate2D, count: Int) async -> [NearbyStop] { await nearestStops(to: c, count: count, within: NearbyDepartures.nearM) }
+    func nearestStops(to c: CLLocationCoordinate2D, count: Int) async -> [NearbyStop] {
+        await nearestStops(
+            to: c,
+            count: count,
+            within: NearbyDepartures.nearM
+        )
+    }
 }
 
 /// The departures of the three stops nearest to you (apps/web/src/app/home.ts): the next vehicle of each line and direction, four a stop, asked
@@ -54,7 +73,10 @@ final class NearbyDepartures {
     /// The stops are those of the last time (`NearbyKept`): where you are now is not known, or not looked up yet.
     private(set) var isShowingKept = false
 
-    @ObservationIgnored private let ask: @Sendable (NearbyStop) async throws -> (departures: [BoardDeparture], raw: Kante_V1_DeparturesResponse?)
+    @ObservationIgnored private let ask: @Sendable (NearbyStop) async throws -> (
+        departures: [BoardDeparture],
+        raw: Kante_V1_DeparturesResponse?
+    )
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private let secs: () -> Double
     @ObservationIgnored private let defaults: UserDefaults
@@ -72,7 +94,11 @@ final class NearbyDepartures {
     @ObservationIgnored private var keptAt: ContinuousClock.Instant?
     /// (written away from the main thread)
     @ObservationIgnored private(set) var saving: Task<Void, Never>?
-    private nonisolated struct Unkept: Sendable { let answers: [(stop: NearbyStop, answer: Kante_V1_DeparturesResponse)], at: Date, isRough: Bool, generation: Int }
+    private nonisolated struct Unkept: Sendable { let answers: [
+        (stop: NearbyStop, answer: Kante_V1_DeparturesResponse)
+    ],
+        at: Date, isRough: Bool, generation: Int
+    }
     /// Counts the boards that say something else.
     private var changes = 0
     @ObservationIgnored private var version = 0
@@ -84,7 +110,8 @@ final class NearbyDepartures {
     /// Moving by less than this keeps the stops.
     private static let moved = 65.0
     /// Seconds between two questions.
-    static var every: Double { ProcessInfo.processInfo.isLowPowerModeEnabled ? NearbyBoard.savingS : NearbyBoard.everyS }
+    static var every: Double { ProcessInfo.processInfo.isLowPowerModeEnabled ? NearbyBoard.savingS : NearbyBoard.everyS
+    }
     /// Back on the page it asks at once, but for an answer that has only just come.
     static let justS = 5.0
     /// While the page stays on show they are kept no more often than this, in seconds: some 20 KB each time.
@@ -93,7 +120,13 @@ final class NearbyDepartures {
     /// - Parameters:
     ///   - ask: the departures of a stop, which are not kept
     ///   - boards: where they are asked for else, and those are
-    init(now: @escaping () -> Date = { AppClock.now }, secs: @escaping () -> Double = NowRetry.clock, defaults: UserDefaults = .standard, boards: DepartureBoardLoader? = nil, ask: (@Sendable (NearbyStop) async throws -> [BoardDeparture])? = nil) {
+    init(
+        now: @escaping () -> Date = { AppClock.now },
+        secs: @escaping () -> Double = NowRetry.clock,
+        defaults: UserDefaults = .standard,
+        boards: DepartureBoardLoader? = nil,
+        ask: (@Sendable (NearbyStop) async throws -> [BoardDeparture])? = nil
+    ) {
         (self.now, self.secs) = (now, secs)
         self.defaults = defaults
         deletions = NearbyKept.deletions(of: defaults)
@@ -121,8 +154,15 @@ final class NearbyDepartures {
         for entry in snap.entries {
             guard let response = try? Kante_V1_DeparturesResponse(serializedBytes: entry.board) else { continue }
             let board = NearbyBoard(departures: DepartureBoard.board(response), at: savedDate, isKept: true)
-            if case .departures(let services, _) = NearbyBoard.shown(board, failed: false, every: Self.every, now: at), !services.isEmpty {
-                let ns = NearbyStop(id: entry.id, name: entry.name, coordinate: CLLocationCoordinate2D(latitude: entry.lat, longitude: entry.lon), distance: 0)
+            if case .departures(let services, _) = NearbyBoard.shown(board, failed: false, every: Self.every, now: at),
+               !services.isEmpty
+            {
+                let ns = NearbyStop(
+                    id: entry.id,
+                    name: entry.name,
+                    coordinate: CLLocationCoordinate2D(latitude: entry.lat, longitude: entry.lon),
+                    distance: 0
+                )
                 restored.append(Stop(stop: ns))
                 kept[ns.id] = board
             }
@@ -135,7 +175,9 @@ final class NearbyDepartures {
     }
 
     /// Whether the heading may say "From here": those of the last time only are once you are known to be there.
-    func showsHereHeading(hasFix: Bool) -> Bool { !isShowingKept || hasFix }
+    func showsHereHeading(hasFix: Bool) -> Bool {
+        !isShowingKept || hasFix
+    }
     var showsDistance: Bool { !isRough && !isShowingKept }
 
     /// How many times what is kept was deleted (observed).
@@ -164,7 +206,14 @@ final class NearbyDepartures {
         if case .rough(let at, let within) = place, Self.isElsewhere(at, than: there, within: within) { dropKept() }
     }
     /// None of the stops is near.
-    private static func isElsewhere(_ here: LatLon, than stops: [LatLon], within: Double = 0) -> Bool { stops.allSatisfy { $0.metres(to: here) > max(within, nearM) } }
+    private static func isElsewhere(_ here: LatLon, than stops: [LatLon],
+                                    within: Double = 0) -> Bool
+    {
+        stops.allSatisfy { $0.metres(to: here) > max(
+            within,
+            nearM
+        ) }
+    }
 
     /// Something is shown, or was looked for.
     var isStarted: Bool { anchor != nil }
@@ -180,11 +229,18 @@ final class NearbyDepartures {
     }
 
     /// While the page is on show: renewed again and again, where the traveller is by then. Not known, it is looked for as `HereLook` says.
-    func run(_ finder: HereFinder, _ location: LocationService, directory: () -> StopDirectory?, rest: ((Double) async -> Void)? = nil) async {
+    func run(
+        _ finder: HereFinder,
+        _ location: LocationService,
+        directory: () -> StopDirectory?,
+        rest: ((Double) async -> Void)? = nil
+    ) async {
         let rest = rest ?? { await location.rest($0) }
         finder.update(location)
         // (a moment for the new fix: the last one may be from another town)
-        for _ in 0..<Int(StartPosition.waitS) where location.isAuthorized && finder.place == .looking && !Task.isCancelled {
+        for _ in 0 ..< Int(StartPosition.waitS)
+            where location.isAuthorized && finder.place == .looking && !Task.isCancelled
+        {
             await rest(HereLook.lookS)
             finder.update(location)
         }
@@ -192,22 +248,35 @@ final class NearbyDepartures {
         while !Task.isCancelled {
             await refresh(finder, location, directory: directory(), after: after)
             after = Self.every
-            await rest(isStarted ? NowRetry.pause(stops.map(\.retry), at: secs(), most: left(of: after)) : HereLook.pauseS(finder.place))
+            await rest(isStarted ? NowRetry.pause(stops.map(\.retry), at: secs(), most: left(of: after)) : HereLook
+                .pauseS(finder.place))
             await askMissing()
         }
         keep() // (the page was left, or the app)
     }
 
     /// What is left of so many seconds since the last answers (a good place may have ended the rest just before).
-    private func left(of seconds: Double) -> Double { refreshed.map { min(seconds, max(1, seconds - $0.duration(to: .now) / .seconds(1))) } ?? seconds }
+    private func left(of seconds: Double) -> Double {
+        refreshed.map { min(
+            seconds,
+            max(1, seconds - $0.duration(to: .now) / .seconds(1))
+        ) } ?? seconds
+    }
 
     /// For the stops near the traveller, or those in the circle they are in. (Where the place is lost on the way, in a tunnel, those of before stay:
     /// they are nearer than such a circle says. But not where they lie outside of it: that is another town.)
-    func refresh(_ finder: HereFinder, _ location: LocationService, directory: StopDirectory?, after: Double = NearbyBoard.everyS, force: Bool = false) async {
+    func refresh(
+        _ finder: HereFinder,
+        _ location: LocationService,
+        directory: StopDirectory?,
+        after: Double = NearbyBoard.everyS,
+        force: Bool = false
+    ) async {
         finder.update(location)
         validateKept(place: finder.place, goodFix: location.goodFix)
         if case .rough(let at, let within) = finder.place,
-           isRough || !location.isPrecise || anchor.map({ LatLon($0).metres(to: at) > within }) ?? true {
+           isRough || !location.isPrecise || anchor.map({ LatLon($0).metres(to: at) > within }) ?? true
+        {
             await refresh(near: at.coordinate, within: within, directory: directory, after: after, force: force)
         } else { await refresh(near: location.goodFix?.coordinate, directory: directory, after: after, force: force) }
     }
@@ -220,21 +289,33 @@ final class NearbyDepartures {
 
     /// Renews what is shown for the stops near `c`: when it moved, when it is older than `after` seconds, or when asked to. nil, not known
     /// where that is just now: those of before. `within`: only the stops so near, in metres, as `c` is no more than the middle of a rough place.
-    func refresh(near place: CLLocationCoordinate2D?, within: Double? = nil, directory: StopDirectory?, after: Double = NearbyBoard.everyS, force: Bool = false) async {
+    func refresh(
+        near place: CLLocationCoordinate2D?,
+        within: Double? = nil,
+        directory: StopDirectory?,
+        after: Double = NearbyBoard.everyS,
+        force: Bool = false
+    ) async {
         if deletions != timesDeleted { dropKept() }
         // (what was asked for before they were deleted is not kept either, whenever its answer comes)
         let generation = NearbyKept.generation(of: defaults)
         guard let directory, let c = place ?? anchor else { return }
         let within = place == nil ? circle : within
         let here = CLLocation(latitude: c.latitude, longitude: c.longitude)
-        let hasMoved = anchor.map { here.distance(from: CLLocation(latitude: $0.latitude, longitude: $0.longitude)) > Self.moved } ?? true || (within == nil) != (circle == nil)
+        let hasMoved = anchor
+            .map { here.distance(from: CLLocation(latitude: $0.latitude, longitude: $0.longitude)) > Self.moved } ??
+            true || (within == nil) != (circle == nil)
         if !hasMoved, !force, let refreshed, refreshed.duration(to: .now) < .seconds(after) { return }
         version += 1
         let request = version
         let was = (anchor, circle)
         (anchor, circle) = (c, within)
         if stops.isEmpty, phase != .loading, hasMoved { phase = .loading }
-        let near = await directory.nearestStops(to: c, count: 3, within: within.map { min($0, Self.farthestM) } ?? Self.nearM)
+        let near = await directory.nearestStops(
+            to: c,
+            count: 3,
+            within: within.map { min($0, Self.farthestM) } ?? Self.nearM
+        )
         guard request == version else { return }
         guard !Task.isCancelled else { // (left while it was looked up: anew when the page is back)
             ((anchor, circle), refreshed) = (was, nil)
@@ -252,7 +333,12 @@ final class NearbyDepartures {
         if request == version {
             refreshed = Task.isCancelled ? nil : .now
             if let since, generation == NearbyKept.generation(of: defaults) {
-                unkept = Unkept(answers: stops.compactMap { s in answers[s.id].map { (stop: s.stop, answer: $0) } }, at: since, isRough: within != nil, generation: generation)
+                unkept = Unkept(
+                    answers: stops.compactMap { s in answers[s.id].map { (stop: s.stop, answer: $0) } },
+                    at: since,
+                    isRough: within != nil,
+                    generation: generation
+                )
                 if !Task.isCancelled { keep(atOnce: false) }
             }
         }
@@ -266,21 +352,33 @@ final class NearbyDepartures {
     }
 
     /// The boards of these stops, side by side. `request`: a newer one makes them worthless.
-    private func askFor(_ near: [NearbyStop], _ request: Int) async -> (answers: [String: Kante_V1_DeparturesResponse], since: Date?) {
+    private func askFor(_ near: [NearbyStop],
+                        _ request: Int) async -> (answers: [String: Kante_V1_DeparturesResponse], since: Date?)
+    {
         var answers: [String: Kante_V1_DeparturesResponse] = [:], since: Date?
-        await withTaskGroup(of: NowAnswer<(departures: [BoardDeparture], raw: Kante_V1_DeparturesResponse?)>.self) { group in
-            for s in near { group.addTask { [ask] in do { return NowAnswer(id: s.id, result: .success(try await ask(s))) } catch { return NowAnswer(id: s.id, result: .failure(error)) } } }
+        await withTaskGroup(of: NowAnswer<(departures: [BoardDeparture], raw: Kante_V1_DeparturesResponse?)>
+            .self)
+        { group in
+            for s in near { group.addTask { [ask] in
+                do { return NowAnswer(id: s.id, result: .success(try await ask(s))) } catch { return NowAnswer(
+                    id: s.id,
+                    result: .failure(error)
+                ) }
+            } }
             for await a in group {
                 let id = a.id
                 // (cancelled is not failed: the page was left)
-                guard request == version, !Task.isCancelled, let i = stops.firstIndex(where: { $0.id == id }) else { continue }
+                guard request == version, !Task.isCancelled,
+                      let i = stops.firstIndex(where: { $0.id == id }) else { continue }
                 switch a.result {
                 case .success(let answer):
                     let new = NearbyBoard(departures: answer.departures, at: now()), old = kept[id]
                     kept[id] = new
                     if let raw = answer.raw { (answers[id], since) = (raw, since ?? new.at) }
                     // (one that was shown with its age is live again)
-                    if old.map({ !$0.looksLike(new, now: new.at) || $0.isOld(new.at, every: Self.every) }) ?? true { changes += 1 }
+                    if old
+                        .map({ !$0.looksLike(new, now: new.at) || $0.isOld(new.at, every: Self.every) }) ??
+                        true { changes += 1 }
                     if stops[i].retry.isFailing { stops[i].retry = NowRetry() }
                 case .failure(let error): stops[i].retry.miss(error, at: secs())
                 }
@@ -292,7 +390,8 @@ final class NearbyDepartures {
     /// Keeps what the last questions brought for the next start, unless it was deleted since they were asked: as the page is left, and now and then while it is on show
     /// (the app can be ended at any time).
     func keep(atOnce: Bool = true) {
-        guard let new = unkept, atOnce || keptAt.map({ $0.duration(to: .now) >= .seconds(Self.keepS) }) ?? true else { return }
+        guard let new = unkept,
+              atOnce || keptAt.map({ $0.duration(to: .now) >= .seconds(Self.keepS) }) ?? true else { return }
         unkept = nil
         guard mayKeep(), !AppClock.shared.isSimulated else { return }
         keptAt = .now
@@ -302,9 +401,18 @@ final class NearbyDepartures {
             let t = new.at.timeIntervalSince1970
             let entries: [NearbyKept.Entry] = new.answers.compactMap { stop, answer in
                 guard let data = NearbyKept.pack(answer, now: t) else { return nil }
-                return NearbyKept.Entry(id: stop.id, name: stop.name, lat: stop.coordinate.latitude, lon: stop.coordinate.longitude, board: data)
+                return NearbyKept.Entry(
+                    id: stop.id,
+                    name: stop.name,
+                    lat: stop.coordinate.latitude,
+                    lon: stop.coordinate.longitude,
+                    board: data
+                )
             }
-            await NearbyKept(isRough: new.isRough, at: t, entries: entries).writeIfCurrent(generation: new.generation, defaults)
+            await NearbyKept(isRough: new.isRough, at: t, entries: entries).writeIfCurrent(
+                generation: new.generation,
+                defaults
+            )
         }
     }
 }
@@ -314,7 +422,12 @@ struct LargeHeading<Trailing: View>: View {
     let title: LocalizedStringKey
     @ViewBuilder var trailing: () -> Trailing
 
-    init(_ title: LocalizedStringKey, @ViewBuilder trailing: @escaping () -> Trailing) { (self.title, self.trailing) = (title, trailing) }
+    init(_ title: LocalizedStringKey, @ViewBuilder trailing: @escaping () -> Trailing) {
+        (self.title, self.trailing) = (
+            title,
+            trailing
+        )
+    }
 
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
@@ -328,7 +441,9 @@ struct LargeHeading<Trailing: View>: View {
 }
 
 extension LargeHeading where Trailing == EmptyView {
-    init(_ title: LocalizedStringKey) { self.init(title) { EmptyView() } }
+    init(_ title: LocalizedStringKey) {
+        self.init(title) { EmptyView() }
+    }
 }
 
 /// "From here" on Now.
@@ -344,15 +459,28 @@ struct NearbyDeparturesView: View {
             if model.isRough { RoughPlaceLine() }
             switch model.phase {
             case .loading where finder.place == .missing:
-                QuietRow(symbol: "location.slash", title: Text("No location found"), detail: Text("Search for a stop or a place instead.")) { app.searching = true }
+                QuietRow(
+                    symbol: "location.slash",
+                    title: Text("No location found"),
+                    detail: Text("Search for a stop or a place instead.")
+                ) { app.searching = true }
             case .loading: NearbySkeleton()
             case .noStops:
                 Text("No stops near you").foregroundStyle(.secondary).padding(.vertical, 12)
             case .shown:
-                MinuteView(isOn: isOnShow, goes: model.stops.flatMap { model.board($0)?.goes(after: AppClock.now) ?? [] }) { now in
+                MinuteView(
+                    isOn: isOnShow,
+                    goes: model.stops.flatMap { model.board($0)?.goes(after: AppClock.now) ?? [] }
+                ) { now in
                     VStack(alignment: .leading, spacing: 0) {
                         ForEach(model.stops) { s in
-                            NearbyStopSection(entry: s, board: model.board(s), now: now, isOnline: app.journeys.isOnline, showsDistance: model.showsDistance) {
+                            NearbyStopSection(
+                                entry: s,
+                                board: model.board(s),
+                                now: now,
+                                isOnline: app.journeys.isOnline,
+                                showsDistance: model.showsDistance
+                            ) {
                                 Task { await model.again(s, directory: app.stops) }
                             }
                         }
@@ -362,7 +490,10 @@ struct NearbyDeparturesView: View {
         }
         .onChange(of: model.timesDeleted) { _, _ in model.dropKept() }
         .onChange(of: finder.place) { _, place in model.validateKept(place: place, goodFix: app.location.goodFix) }
-        .onChange(of: app.location.hasGoodFix) { _, _ in model.validateKept(place: finder.place, goodFix: app.location.goodFix) }
+        .onChange(of: app.location.hasGoodFix) { _, _ in model.validateKept(
+            place: finder.place,
+            goodFix: app.location.goodFix
+        ) }
         // (it looks where you are by itself: a task for each new place would ask many times a minute in a moving train. The connection
         // lost or back: at once, so that the note is right and the departures are live again)
         .task(id: [isOnShow, app.journeys.isOnline]) {
@@ -383,7 +514,8 @@ private struct RoughPlaceLine: View {
             Button { app.location.askForPrecise(to: .plan) } label: {
                 HStack(spacing: 6) {
                     line
-                    Image(systemName: "chevron.forward").font(.caption.weight(.medium)).foregroundStyle(.tertiary).accessibilityHidden(true)
+                    Image(systemName: "chevron.forward").font(.caption.weight(.medium)).foregroundStyle(.tertiary)
+                        .accessibilityHidden(true)
                 }
                 .multilineTextAlignment(.leading)
                 .frame(minHeight: 44)
@@ -419,13 +551,19 @@ private struct NearbyStopSection: View {
                 .frame(minHeight: 44)
             }
             .buttonStyle(.row)
-            switch NearbyBoard.shown(board, failed: entry.retry.isSaid(isOnline: isOnline), every: NearbyDepartures.every, now: now) {
+            switch NearbyBoard.shown(
+                board,
+                failed: entry.retry.isSaid(isOnline: isOnline),
+                every: NearbyDepartures.every,
+                now: now
+            ) {
             case .loading: NearbySkeleton(rows: 2)
             case .unavailable:
                 if isOnline {
                     FlowRows(spacing: 14) {
                         note(Text("Departures unavailable"))
-                        Button("Try again", action: again).font(.subheadline.weight(.medium)).foregroundStyle(Palette.accentInk).buttonStyle(PressFade())
+                        Button("Try again", action: again).font(.subheadline.weight(.medium))
+                            .foregroundStyle(Palette.accentInk).buttonStyle(PressFade())
                             .padding(.vertical, 8).contentShape(Rectangle().inset(by: -6))
                     }
                 } else {
@@ -436,7 +574,8 @@ private struct NearbyStopSection: View {
                 ForEach(services) { d in
                     ThinLine()
                     NearbyDepartureRow(departure: d, now: now, stale: asOf != nil) {
-                        if d.cancelled || d.api.tripID.isEmpty { openBoard() } else { search.openVehicle("\(d.api.tripID)|\(d.api.serviceDate)") }
+                        if d.cancelled || d.api.tripID.isEmpty { openBoard() }
+                        else { search.openVehicle("\(d.api.tripID)|\(d.api.serviceDate)") }
                     }
                 }
                 if let asOf { note(Text(line: DeparturesModel.staleNote(since: asOf, isOnline: isOnline))) }
@@ -445,7 +584,9 @@ private struct NearbyStopSection: View {
         .padding(.bottom, 14)
     }
 
-    private func openBoard() { app.open(.departures(entry.stop.place)) }
+    private func openBoard() {
+        app.open(.departures(entry.stop.place))
+    }
 
     private func note(_ text: Text) -> some View {
         text.font(.subheadline).foregroundStyle(.secondary).padding(.vertical, 8)
@@ -464,7 +605,8 @@ struct LargeLineBadge: View {
     var body: some View {
         let color = LineColors.color(for: line)
         HStack(spacing: 5) {
-            Image(systemName: line.mode.symbol.replacingOccurrences(of: ".fill", with: "")).font(.footnote.weight(.semibold))
+            Image(systemName: line.mode.symbol.replacingOccurrences(of: ".fill", with: ""))
+                .font(.footnote.weight(.semibold))
             Text(verbatim: line.label.isEmpty ? "?" : line.label).font(.title3.bold()).fixedSize()
         }
         .lineLimit(1)
@@ -514,11 +656,15 @@ struct NearbyDepartureRow: View {
 
     private var direction: some View {
         VStack(alignment: .leading, spacing: 1) {
-            Text(verbatim: departure.towards).font(.body.weight(.semibold)).lineLimit(typeSize.isAccessibilitySize ? 4 : 3).multilineTextAlignment(.leading)
+            Text(verbatim: departure.towards).font(.body.weight(.semibold))
+                .lineLimit(typeSize.isAccessibilitySize ? 4 : 3).multilineTextAlignment(.leading)
             if let p = departure.platform {
                 if let planned = departure.plannedPlatform {
-                    Text(line: "\(departure.noun) \(planned) → \(p)").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.alert)
-                        .accessibilityLabel(Text(verbatim: "\(departure.noun) \(p), \(String(localized: "not \(planned)"))"))
+                    Text(line: "\(departure.noun) \(planned) → \(p)").font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Palette.alert)
+                        .accessibilityLabel(
+                            Text(verbatim: "\(departure.noun) \(p), \(String(localized: "not \(planned)"))")
+                        )
                 } else {
                     Text(verbatim: "\(departure.noun) \(p)").font(.subheadline).foregroundStyle(.secondary)
                 }
@@ -527,16 +673,23 @@ struct NearbyDepartureRow: View {
     }
 
     @ViewBuilder private var time: some View {
-        let minutes = NowOption.minutes(departure.date.timeIntervalSince1970, now: now.timeIntervalSince1970) // (rounded down, as on the cards)
+        let minutes = NowOption
+            .minutes(departure.date.timeIntervalSince1970,
+                     now: now.timeIntervalSince1970) // (rounded down, as on the cards)
         Group {
             if departure.cancelled {
                 Text("Cancelled").font(.body.weight(.semibold)).foregroundStyle(Palette.alert)
             } else if let minutes {
-                if minutes == 0 { Text("Now") } else { Text(verbatim: SwissTime.minutes(minutes)).contentTransition(.numericText(countsDown: true)) }
+                if minutes == 0 { Text("Now") }
+                else { Text(verbatim: SwissTime.minutes(minutes)).contentTransition(.numericText(countsDown: true))
+                }
             } else {
                 VStack(alignment: .trailing, spacing: 0) {
                     Text(verbatim: SwissTime.clock(departure.date))
-                    if let day = NowOption.otherDay(departure.date.timeIntervalSince1970, now: now.timeIntervalSince1970) { Text(verbatim: day).font(.subheadline).foregroundStyle(.secondary) }
+                    if let day = NowOption.otherDay(
+                        departure.date.timeIntervalSince1970,
+                        now: now.timeIntervalSince1970
+                    ) { Text(verbatim: day).font(.subheadline).foregroundStyle(.secondary) }
                 }
             }
         }
@@ -553,7 +706,7 @@ private struct NearbySkeleton: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            ForEach(0..<rows, id: \.self) { _ in
+            ForEach(0 ..< rows, id: \.self) { _ in
                 HStack(spacing: 14) {
                     RoundedRectangle(cornerRadius: 10).frame(width: 76, height: 38)
                     VStack(alignment: .leading, spacing: 6) {

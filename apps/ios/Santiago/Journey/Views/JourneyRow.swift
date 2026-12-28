@@ -25,7 +25,8 @@ struct JourneyRow: View {
             JourneyRowPair {
                 JourneyChainView(chain: row.chain)
             } trailing: {
-                if let b = row.board, !b.platform.label.isEmpty { PlatformSign(platform: b.platform, full: true).font(.subheadline) }
+                if let b = row.board,
+                   !b.platform.label.isEmpty { PlatformSign(platform: b.platform, full: true).font(.subheadline) }
             }
             .opacity(pale)
             WrapLayout(spacing: 10, lineSpacing: 4) {
@@ -62,7 +63,8 @@ struct JourneyRow: View {
     private var when: some View {
         Text(verbatim: row.cancelled ? row.title : row.state ?? "")
             .font(.subheadline.weight(.semibold)).monospacedDigit()
-            .foregroundStyle(row.cancelled ? AnyShapeStyle(Palette.alert) : row.gone ? AnyShapeStyle(.secondary) : AnyShapeStyle(Palette.accentInk))
+            .foregroundStyle(row.cancelled ? AnyShapeStyle(Palette.alert) : row
+                .gone ? AnyShapeStyle(.secondary) : AnyShapeStyle(Palette.accentInk))
             .contentTransition(.numericText())
             .opacity(row.cancelled ? 1 : pale)
     }
@@ -86,7 +88,8 @@ struct JourneyRow: View {
     /// "Direct · Board 19:07". A line breaks between the parts, not in one.
     private var words: some View {
         let parts = [row.changes, row.boards.map { String(localized: "Board \($0)") }].compactMap(\.self)
-        return PartsText(parts.map { size.isAccessibilitySize ? $0 : $0.replacingOccurrences(of: " ", with: "\u{A0}") }.joined(separator: "\u{A0}· "))
+        return PartsText(parts.map { size.isAccessibilitySize ? $0 : $0.replacingOccurrences(of: " ", with: "\u{A0}") }
+            .joined(separator: "\u{A0}· "))
             .foregroundStyle(.secondary).monospacedDigit().fixedSize(horizontal: false, vertical: true)
     }
 }
@@ -107,7 +110,9 @@ struct JourneyTile: ViewModifier {
 }
 
 extension View {
-    func journeyTile() -> some View { modifier(JourneyTile()) }
+    func journeyTile() -> some View {
+        modifier(JourneyTile())
+    }
 }
 
 /// Side by side; the second under the first with very large text, or where the first needs the width.
@@ -117,7 +122,11 @@ struct JourneyRowPair<Leading: View, Trailing: View>: View {
     @Environment(\.dynamicTypeSize) private var size
 
     var body: some View {
-        let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 10))
+        let layout = size
+            .isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(
+                alignment: .firstTextBaseline,
+                spacing: 10
+            ))
         layout {
             leading().frame(maxWidth: size.isAccessibilitySize ? nil : .infinity, alignment: .leading)
             trailing().fixedSize(horizontal: !size.isAccessibilitySize, vertical: true)
@@ -136,8 +145,10 @@ struct JourneyRowFlags: View {
     }
 
     private func flag(_ text: String, _ color: Color) -> some View {
-        Label { Text(verbatim: text).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "exclamationmark.triangle.fill") }
-            .labelStyle(TightLabel()).fontWeight(.semibold).foregroundStyle(color)
+        Label { Text(verbatim: text).fixedSize(horizontal: false, vertical: true) } icon: {
+            Image(systemName: "exclamationmark.triangle.fill")
+        }
+        .labelStyle(TightLabel()).fontWeight(.semibold).foregroundStyle(color)
     }
 }
 
@@ -148,12 +159,19 @@ struct JourneyRowNotes: View {
 
     var body: some View {
         if let alert = row.alert {
-            let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
+            let layout = size
+                .isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) :
+                AnyLayout(HStackLayout(
+                    alignment: .firstTextBaseline,
+                    spacing: 8
+                ))
             layout {
-                Label { Text(verbatim: alert.text).lineLimit(size.isAccessibilitySize ? 3 : 1) } icon: { Image(systemName: "exclamationmark.triangle.fill") }
-                    .labelStyle(TightLabel())
-                    .font(.subheadline)
-                    .foregroundStyle(alert.severity == .severe ? Palette.alert : Palette.warn)
+                Label { Text(verbatim: alert.text).lineLimit(size.isAccessibilitySize ? 3 : 1) } icon: {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                }
+                .labelStyle(TightLabel())
+                .font(.subheadline)
+                .foregroundStyle(alert.severity == .severe ? Palette.alert : Palette.warn)
                 if row.isAlertTranslated { Text("Translated").font(.footnote).foregroundStyle(.secondary).fixedSize() }
             }
         }
@@ -173,7 +191,9 @@ struct MeetingLine: View {
         VStack(alignment: .leading, spacing: 4) {
             if let scale { JoinArt(scale: scale).frame(height: 26) }
             WrapLayout(spacing: 8, lineSpacing: 2) {
-                Text("\(Text(verbatim: meeting.stop).fontWeight(.semibold)) \(SwissTime.clock(UInt32(max(0, meeting.at))))")
+                Text(
+                    "\(Text(verbatim: meeting.stop).fontWeight(.semibold)) \(SwissTime.clock(UInt32(max(0, meeting.at))))"
+                )
                 Text(verbatim: meeting.text).foregroundStyle(.secondary)
             }
             .font(.subheadline)
@@ -187,18 +207,33 @@ private struct JoinArt: View {
     var body: some View {
         Canvas { context, size in
             let w = size.width - 8, x = { (v: Double) in 4 + v * w }
-            let end = x(scale.end), meet = x(scale.meet), start = x(scale.mineStart), bend = min(meet, start + max(0, meet - start) - 14)
+            let end = x(scale.end), meet = x(scale.meet), start = x(scale.mineStart), bend = min(
+                meet,
+                start + max(0, meet - start) - 14
+            )
             var theirs = Path()
             theirs.move(to: CGPoint(x: x(scale.theirsStart), y: 6))
             theirs.addLine(to: CGPoint(x: end, y: 6))
-            context.stroke(theirs, with: .color(.secondary), style: StrokeStyle(lineWidth: 3, lineCap: .round, dash: [5, 5]))
+            context.stroke(
+                theirs,
+                with: .color(.secondary),
+                style: StrokeStyle(lineWidth: 3, lineCap: .round, dash: [5, 5])
+            )
             var mine = Path()
             mine.move(to: CGPoint(x: start, y: 21))
             if bend > start {
                 mine.addLine(to: CGPoint(x: bend, y: 21))
-                mine.addCurve(to: CGPoint(x: meet, y: 11), control1: CGPoint(x: bend + 8, y: 21), control2: CGPoint(x: meet - 8, y: 11))
+                mine.addCurve(
+                    to: CGPoint(x: meet, y: 11),
+                    control1: CGPoint(x: bend + 8, y: 21),
+                    control2: CGPoint(x: meet - 8, y: 11)
+                )
             } else {
-                mine.addCurve(to: CGPoint(x: meet, y: 11), control1: CGPoint(x: start, y: 13), control2: CGPoint(x: start, y: 11))
+                mine.addCurve(
+                    to: CGPoint(x: meet, y: 11),
+                    control1: CGPoint(x: start, y: 13),
+                    control2: CGPoint(x: start, y: 11)
+                )
             }
             mine.addLine(to: CGPoint(x: end, y: 11))
             context.stroke(mine, with: .color(Palette.accentInk), style: StrokeStyle(lineWidth: 3, lineCap: .round))
@@ -218,7 +253,7 @@ struct JourneySkeleton: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: JourneyTile.gap) {
-            ForEach(0..<4, id: \.self) { _ in
+            ForEach(0 ..< 4, id: \.self) { _ in
                 VStack(alignment: .leading, spacing: 10) {
                     HStack { bar(130, 20); Spacer(); bar(90, 18) }
                     HStack(spacing: 6) { bar(44, 22); bar(44, 22); Spacer(); bar(96, 12) }

@@ -13,7 +13,8 @@ class PisteViewportTest {
     private val ih = 2000
     private val eps = 0.01f
 
-    @Test fun fitCentresTheWideMapVertically() {
+    @Test
+    fun fitCentresTheWideMapVertically() {
         val v = PisteViewport.fit(vw, vh, iw, ih)
         assertEquals(0.27f, v.k, eps)
         assertEquals(0f, v.x, eps)
@@ -21,7 +22,8 @@ class PisteViewportTest {
         assertTrue(v.isFit(vw, vh, iw, ih))
     }
 
-    @Test fun panningNeverLeavesTheViewport() {
+    @Test
+    fun panningNeverLeavesTheViewport() {
         val fit = PisteViewport.fit(vw, vh, iw, ih)
         val z = fit.zoomAt(vw / 2, vh / 2, fit.k * 4, vw, vh, iw, ih)
         val far = z.panBy(1e6f, 1e6f, vw, vh, iw, ih)
@@ -32,14 +34,16 @@ class PisteViewportTest {
         assertEquals(vh - ih * z.k, other.y, eps)
     }
 
-    @Test fun anAxisSmallerThanTheViewportStaysCentred() {
+    @Test
+    fun anAxisSmallerThanTheViewportStaysCentred() {
         val fit = PisteViewport.fit(vw, vh, iw, ih)
         val moved = fit.panBy(0f, -500f, vw, vh, iw, ih)
         assertEquals(fit.y, moved.y, eps)
         assertEquals(fit.x, moved.x, eps)
     }
 
-    @Test fun zoomKeepsThePointUnderTheFingers() {
+    @Test
+    fun zoomKeepsThePointUnderTheFingers() {
         val fit = PisteViewport.fit(vw, vh, iw, ih)
         val z = fit.zoomAt(vw / 2, vh / 2, fit.k * 3, vw, vh, iw, ih)
         val c = z.zoomAt(500f, 900f, z.k * 2, vw, vh, iw, ih)
@@ -48,7 +52,8 @@ class PisteViewportTest {
         assertEquals((900f - z.y) / z.k, (900f - c.y) / c.k, 0.5f)
     }
 
-    @Test fun zoomIsBoundedAndZoomingOutRestoresTheCentredFit() {
+    @Test
+    fun zoomIsBoundedAndZoomingOutRestoresTheCentredFit() {
         val fit = PisteViewport.fit(vw, vh, iw, ih)
         val max = fit.zoomAt(0f, 0f, 1e6f, vw, vh, iw, ih)
         assertEquals(fit.k * PisteViewport.MAX_ZOOM, max.k, eps)
@@ -58,7 +63,8 @@ class PisteViewportTest {
         assertEquals(fit.y, back.y, eps)
     }
 
-    @Test fun rotationRefitsAndReboundsTheView() {
+    @Test
+    fun rotationRefitsAndReboundsTheView() {
         val z = PisteViewport.fit(vw, vh, iw, ih).zoomAt(vw / 2, vh / 2, 1f, vw, vh, iw, ih)
         val land = z.bounded(vh, vw, iw, ih)
         assertTrue(land.x <= 0f && land.x >= vh - iw * land.k)
@@ -68,7 +74,8 @@ class PisteViewportTest {
         assertEquals(PisteViewport.fit(vh, vw, iw, ih).y, small.y, eps)
     }
 
-    @Test fun centreOnPutsTheDotInTheMiddleWhereTheMapAllows() {
+    @Test
+    fun centreOnPutsTheDotInTheMiddleWhereTheMapAllows() {
         val fit = PisteViewport.fit(vw, vh, iw, ih)
         val c = fit.centreOn(2000f, 1000f, fit.k * 3, vw, vh, iw, ih)
         assertEquals(vw / 2, c.x + 2000f * c.k, eps)
@@ -78,7 +85,8 @@ class PisteViewportTest {
         assertFalse(edge.isFit(vw, vh, iw, ih))
     }
 
-    @Test fun degenerateSizesDoNotDivideByZero() {
+    @Test
+    fun degenerateSizesDoNotDivideByZero() {
         assertEquals(1f, PisteViewport.fitScale(0f, 100f, 10, 10), eps)
         assertEquals(1f, PisteViewport.fitScale(100f, 100f, 0, 10), eps)
     }

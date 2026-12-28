@@ -7,7 +7,8 @@ import org.junit.Test
 class GuidanceAccessTest {
     private val allowed = GuidanceAccessState(location = true, notifications = true, live = true, alerts = true)
 
-    @Test fun respectsNotificationChoicesAndAndroidOverrides() {
+    @Test
+    fun respectsNotificationChoicesAndAndroidOverrides() {
         assertFalse(allowed.blocked(true, true))
         val denied = allowed.copy(notifications = false)
         assertFalse(denied.blocked(false, false))
@@ -17,7 +18,8 @@ class GuidanceAccessTest {
         assertTrue(allowed.copy(alerts = false).blocked(true, false))
     }
 
-    @Test fun liveChannelAppliesOnlyToAnOngoingLocationNotification() {
+    @Test
+    fun liveChannelAppliesOnlyToAnOngoingLocationNotification() {
         val blockedLive = allowed.copy(live = false)
         assertTrue(blockedLive.blocked(true, true))
         assertFalse(blockedLive.blocked(false, true))

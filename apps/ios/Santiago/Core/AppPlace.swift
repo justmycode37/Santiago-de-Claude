@@ -38,8 +38,18 @@ nonisolated struct AppPlace: Identifiable, Hashable, Codable, Sendable {
     }
 
     /// (`ownName`: goes before `name`)
-    init(id: String = UUID().uuidString, name: String = "", ownName: OwnName? = nil, subtitle: String? = nil, coordinate: CLLocationCoordinate2D,
-         kind: Kind, kanteID: String? = nil, symbol: String? = nil, category: String? = nil, info: [String: String]? = nil) {
+    init(
+        id: String = UUID().uuidString,
+        name: String = "",
+        ownName: OwnName? = nil,
+        subtitle: String? = nil,
+        coordinate: CLLocationCoordinate2D,
+        kind: Kind,
+        kanteID: String? = nil,
+        symbol: String? = nil,
+        category: String? = nil,
+        info: [String: String]? = nil
+    ) {
         self.id = id
         given = ownName?.english ?? name
         self.ownName = ownName

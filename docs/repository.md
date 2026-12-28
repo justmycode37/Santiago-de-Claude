@@ -8,7 +8,7 @@ One shared engine, and an app of its own for each platform around it.
 | `apps/ios/` | The iPhone app, in Swift. [More](../apps/ios/README.md) |
 | `apps/android/` | The Android app, in Kotlin. [More](../apps/android/README.md) |
 | `apps/android-web/` | The website packed as an Android app, from before the native one. [More](../apps/android-web/README.md) |
-| `engine/` | The journey planner all of them use, called Kante. `rust/`: its program, for the server, the browser and the iPhone. `proto/`: its API, from which every app's code for it is made (`npm run proto`). `client/`: the browser's build. `scripts/`, `tools/`: its data and its checks. [More](../engine/README.md) |
+| `engine/` | The journey planner all of them use, called Kante. `rust/`: its program, for the server, the browser, the iPhone and Android. `proto/`: its API, from which every app's code for it is made (`npm run proto`). `client/`: the browser's build. `scripts/`, `tools/`: its data and its checks. [More](../engine/README.md) |
 | `shared/` | What the apps share, written once |
 | `shared/i18n/` | The translations: German, French, Italian |
 | `shared/fixtures/` | Files that tests of more than one app read |
@@ -19,7 +19,7 @@ One shared engine, and an app of its own for each platform around it.
 | `docs/` | Everything written about the apps; what concerns only one of them is in that app's folder |
 | `.github/` | GitHub's checks, and the publishing of the website |
 
-At the top are only the files that have to be there: `README.md`, `AGENTS.md`, `package.json`, `package-lock.json`, `.gitignore`, `.gitattributes`.
+At the top are only the files that have to be there: `README.md`, `AGENTS.md`, `package.json`, `package-lock.json`, `.gitignore`, `.gitattributes`, `.git-blame-ignore-revs`, and the formatters' `biome.json` and `ruff.toml`.
 
 In `data/`:
 
@@ -59,7 +59,7 @@ node ../layout-script/layout/carry.mjs .     # on your branch, with everything c
 
 It brings the last `next` before the move into your branch, moves your files too, and records the move as merged. After that `git merge origin/next` works as always.
 
-Files that git does not know (built programs, the engine's data, keys) stay in the old folders, where git goes on ignoring them. `node ../layout-script/layout/local.mjs .` moves them to the new ones, in any checkout from before.
+Files that git does not know (built programs, the engine's data, keys) stay in the old folders, where git goes on ignoring them. `node ../layout-script/layout/local.mjs .` moves them to the new ones, in any checkout from before. On Windows, stop Gradle first (`./gradlew --stop`): it holds its files.
 
 **The archive** (old experiments, research notes, the pitch film; 193 MB, read by nothing) is no longer in the tree. It too is in that commit:
 
