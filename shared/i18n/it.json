@@ -312,6 +312,7 @@
 "Finding where you are…": "Ricerca della posizione…",
 "No public transport connection found for this trip.": "Nessun collegamento di trasporto pubblico trovato per questo viaggio.",
 "The {1} from {2} no longer runs.": "La partenza delle {1} da {2} non c’è più.",
+"The {1} from {2} is now line {3}": "La partenza delle {1} da {2} è ora la linea {3}",
 "Now leaves {1} at {2} instead of {3}": "Ora parte da {1} alle {2} invece che alle {3}",
 "This older link doesn’t say which trains. These leave around its time.": "Questo vecchio link non dice quali treni. Ecco quelli che partono intorno alla sua ora.",
 "The shared connection is no longer offered.": "Il collegamento condiviso non è più offerto.",

@@ -29,6 +29,9 @@ the last stop. A place is a station's number or a point to about a metre and a h
 It does not say names (the engine knows what a station is called and what is at a point), the sender's settings, or a description. The numbers are packed one after the other without gaps
 and written in letters and digits, so that a message app takes all of it for the link and nothing in it is ever escaped.
 
+A trip is shared from its first stop to its last, not from where the sender stands. Only where there is no such stop does the link say the point itself: on foot all the way, and where a
+place one goes by is on the walk to the first stop or is that stop (likewise at the end). A walk is shared at the time one sets out.
+
 The minute of departure starts over after four years: the one nearest to now is meant.
 
 ## The questions
@@ -49,6 +52,7 @@ together from them ([`plan/restore.rs`](../engine/rust/crates/answer/src/plan/re
 
 - the same stations, the same line, the same minute: that ride;
 - the same line up to 15 minutes earlier or later, and not before one is there: that ride, and `choice.changes` says so (`stop`, `dep`, `dep_now`);
+- another line at that very minute, and nothing else then: that ride, as the line may have been given another name, and `choice.changes` says so (`line_now`);
 - none: `choice.changes` has the ride without `dep_now`, `choice.wanted` is empty, and the offers are what a search finds.
 
 `choice.wanted` is the id of the trip, which is among the offers, and the best one too. Then the app keeps the names of the rides it was given (`rides`) in place of those of the link.
@@ -57,6 +61,7 @@ together from them ([`plan/restore.rs`](../engine/rust/crates/answer/src/plan/re
 | --- | --- |
 | a ride is gone | The 14:05 from Olten no longer runs. |
 | a ride was moved | Now leaves Olten at 14:07 instead of 14:05 |
+| it is of another line | The 14:05 from Olten is now line 7 |
 | the link or its places cannot be read | This shared journey could not be read. |
 
 The names of the ends come from `Reverse`: with `station` for a station, with a position for a point.

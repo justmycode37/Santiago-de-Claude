@@ -2646,6 +2646,13 @@ export declare type WantedChange = Message<"kante.v1.WantedChange"> & {
    * @generated from field: optional uint32 dep_now = 3;
    */
   depNow?: number | undefined;
+
+  /**
+   * It is of another line by now, at the same minute.
+   *
+   * @generated from field: optional string line_now = 4;
+   */
+  lineNow?: string | undefined;
 };
 
 /**

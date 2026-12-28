@@ -188,7 +188,7 @@ export function viaDropped(rest?: JourneyVia | null) {
     });
     link = '';
     planLayer.open({ d: reading });
-    syncJourneyLayers(wanted && { d: wanted.d, h: linkOf(wanted.d) ?? undefined });
+    syncJourneyLayers(wanted && { d: wanted.d });
   }
   entriesNoted();
 }

@@ -114,4 +114,6 @@ fn an_older_link_still_says_from_where_to_where_and_when() {
     assert_eq!((t.rides, t.at, t.via[0].stay), (None, u32::from_str_radix("tqqrk0", 36).unwrap(), 200));
     assert_eq!((t.from.lat, t.to.id), (Some(46.949), station(3000).id));
     assert_eq!(read(&link.replace('~', "%7E"), NOW).unwrap().via, t.via);
+    let its_own = read(&link.replace("Olten", "Olten%7EOst"), NOW).unwrap(); // (one of a title)
+    assert_eq!(its_own.via[0].end.title.as_deref(), Some("Olten~Ost"));
 }
