@@ -37,6 +37,12 @@
    "          export SANTIAGO_RESOURCES=\"$PWD/apps/ios/Santiago/Resources/Data\" TOUR_FILM_OUT=\"$PWD/shots\"\n"
   ]
  ],
+ "apps/android-web/README.md": [
+  [
+   "Gradle rebuilds the site in `dist/` without local configuration and copies the app\n",
+   "Gradle rebuilds the site in `apps/web/dist/` without local configuration and copies the app\n"
+  ]
+ ],
  "apps/android-web/app/build.gradle": [
   [
    "    workingDir rootDir.parentFile\n",
@@ -201,6 +207,12 @@
   [
    "$script:RepoRoot = Split-Path -Parent $script:AndroidDir\n",
    "$script:RepoRoot = Split-Path -Parent (Split-Path -Parent $script:AndroidDir)\n"
+  ]
+ ],
+ "apps/android/tools/BUILD.md": [
+  [
+   "- The web step regenerates `dist/`. Android assets and Gradle outputs go in the build directories.\n",
+   "- The web step regenerates `apps/web/dist/`. Android assets and Gradle outputs go in the build directories.\n"
   ]
  ],
  "apps/android/tools/Build-LocalApk.ps1": [
@@ -413,6 +425,12 @@
    "ROOT = Path(__file__).resolve().parents[4]\n"
   ]
  ],
+ "apps/web/index.html": [
+  [
+   "  <!-- Installable as an app: the manifest and icons are in the repository root (node scripts/build.mts --icons draws the PNGs) -->\n",
+   "  <!-- Installable as an app: the manifest and icons are in this folder (node apps/web/scripts/build.mts --icons draws the PNGs) -->\n"
+  ]
+ ],
  "apps/web/scripts/build.mts": [
   [
    "// Builds the site into dist/: node scripts/build.mts [--release [--no-config] | --pack-platforms | --icons]\n",
@@ -526,6 +544,10 @@
   ]
  ],
  "apps/web/tests/test-util.mts": [
+  [
+   "// Shared test harness, module-mock helpers, storage/station stubs, and Kante protobuf fixture builders for tools/test_*.mts.\n",
+   "// Shared test harness, module-mock helpers, storage/station stubs, and Kante protobuf fixture builders for the tests beside it.\n"
+  ],
   [
    "export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');\n",
    "/** The top of the repository, and the web app's own folder. */\nexport const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..'), WEB = path.join(ROOT, 'apps/web');\n"
@@ -761,6 +783,66 @@
    "    KANTE_OCCUPANCY=$ROOT/occupancy timeout 1200 \"$repo/engine/scripts/fetch-data.sh\" --occupancy \\\n"
   ]
  ],
+ "docs/development.md": [
+  [
+   "npm run dev     # builds dist/, serves http://localhost:8000, rebuilds when you save a file\nnpm run check   # check the types, and that the copies of the shared data are up to date\n",
+   "npm run dev     # builds apps/web/dist/, serves http://localhost:8000, rebuilds when you save a file\nnpm run check   # check the types, that the copies of the shared data are up to date and that every file is where it belongs\n"
+  ],
+  [
+   "npm run build   # dist/ once, without the dev server\n",
+   "npm run build   # apps/web/dist/ once, without the dev server\n"
+  ],
+  [
+   "`python3 tools/serve.py` serves the same `dist/` gzipped and cached.\n",
+   "`python3 tools/serve.py` serves the same `apps/web/dist/` gzipped and cached. It needs HTTPS in front (e.g. `tailscale serve`) for GPS, camera and compass.\n\nCopy `apps/web/config.example.js` to `apps/web/config.js` (gitignored) to point `kanteUrl` at a local Kante engine instead of `https://kante.omniroute.app` (or pass `?kante=http://127.0.0.1:8080` / `?kante=off` in the URL).\n"
+  ],
+  [
+   "## Where things are\n\n",
+   "## Where things are\n\nThe whole repository: [repository.md](repository.md). What the website's build makes of its sources, and under which address:\n\n"
+  ],
+  [
+   "| `*.html` | copied, with each line `<!-- build: apps/web/src/… -->` replaced by that script |\n| `*.css`, the `.js` files in the repository root (generated data, `config.js`) | copied as they are; `config.js` only by a local build (a release publishes none; with `--no-config`, as for GitHub Pages, it also leaves its `<script>` out of the pages) |\n",
+   "| `apps/web/*.html` | copied, with each line `<!-- build: src/… -->` replaced by that script |\n| `apps/web/styles/*.css`, the lists in `data/events/`, `apps/web/config.js` | copied to the top of the site; `config.js` only by a local build (a release publishes none; with `--no-config`, as for GitHub Pages, it also leaves its `<script>` out of the pages) |\n"
+  ],
+  [
+   "| `data/stations3d/layouts/<5 digits>.json` (the station layouts, packs of up to 60) | `data/stations3d/layouts-<hash>/<uic>.json` as well: a file a station, in a folder named by their content (`apps/web/src/station-route.ts`); the packs stay, for a page of the deploy before |\n",
+   "| `data/stations3d/layouts/<5 digits>.json` (the station layouts, packs of up to 60) | `stations3d/layouts-<hash>/<uic>.json` as well: a file a station, in a folder named by their content (`apps/web/src/station-route.ts`); the packs stay, for a page of the deploy before |\n"
+  ],
+  [
+   "The pages still name `config.js`, for one put into `dist/` after the build (an app package's, with `appUrl`:\n",
+   "The pages still name `config.js`, for one put into `apps/web/dist/` after the build (an app package's, with `appUrl`:\n"
+  ],
+  [
+   "fails (a syntax error while `npm run dev` runs) leaves `dist/` as it was.\n",
+   "fails (a syntax error while `npm run dev` runs) leaves `apps/web/dist/` as it was.\n"
+  ],
+  [
+   "(`data/stations3d/layouts-<hash>/<uic>.json`, `i18n-<hash>/<lang>.json`): the modules know these names through esbuild's\n",
+   "(`stations3d/layouts-<hash>/<uic>.json`, `i18n-<hash>/<lang>.json`): the modules know these names through esbuild's\n"
+  ]
+ ],
+ "docs/station3d-solid.md": [
+  [
+   "Use fresh cache paths when updating inputs. The generated database in `data/stations3d/layouts/` is available under the [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/), with data from [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), SBB Open Data and ATLAS. Each pack groups station IDs by their first five digits; the build also writes each station as a file of its own (`data/stations3d/layouts-<hash>/<uic>.json`, the same form with only that station, in a folder named by the content of all of them), and the app fetches only the stations it shows. To open a generated layout directly, use e.g. `apps/web/station3d-solid.html?key=rail-8509251` for Samedan.\n",
+   "Use fresh cache paths when updating inputs. The generated database in `data/stations3d/layouts/` is available under the [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/), with data from [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), SBB Open Data and ATLAS. Each pack groups station IDs by their first five digits; the build also writes each station as a file of its own (`stations3d/layouts-<hash>/<uic>.json`, the same form with only that station, in a folder named by the content of all of them), and the app fetches only the stations it shows. To open a generated layout directly, use e.g. `apps/web/station3d-solid.html?key=rail-8509251` for Samedan.\n"
+  ]
+ ],
+ "docs/stop-positions.md": [
+  [
+   "`apps/web/scripts/build.mts` turns it into `dist/platforms-<hash>.bin` on every build, named by its content so a page only\n",
+   "`apps/web/scripts/build.mts` turns it into `apps/web/dist/platforms-<hash>.bin` on every build, named by its content so a page only\n"
+  ],
+  [
+   "The file is unzipped and read in a worker (`apps/web/src/app/platforms-worker.ts`, built as `dist/platforms-worker-<hash>.js`),\n",
+   "The file is unzipped and read in a worker (`apps/web/src/app/platforms-worker.ts`, built as `apps/web/dist/platforms-worker-<hash>.js`),\n"
+  ]
+ ],
+ "engine/README.md": [
+  [
+   "`--app <dir>` serves the app's `dist/` beside the API (`--app none`: the API only). A page address falls back to\n",
+   "`--app <dir>` serves the app's `apps/web/dist/` beside the API (`--app none`: the API only). A page address falls back to\n"
+  ]
+ ],
  "engine/client/build.sh": [
   [
    "cd \"$(dirname \"$0\")/../engine\"\n",
@@ -853,6 +935,10 @@
   [
    "const TSCONFIGS = ['tsconfig.json', 'apps/web/src/pages', 'apps/web/src/sw', 'scripts', 'tools', 'tools/tsconfig.page.json'];\n",
    "const TESTS = 'apps/web/tests';\nconst TSCONFIGS = ['apps/web', 'apps/web/src/pages', 'apps/web/src/sw', 'apps/web/scripts', 'apps/web/tests', 'apps/web/tests/tsconfig.page.json', 'tools', 'tools/tsconfig.page.json'];\n"
+  ],
+  [
+   "    { name: 'the copies of the shared data', args: ['tools/shared.mts', '--check'] }]\n",
+   "    { name: 'the copies of the shared data', args: ['tools/shared.mts', '--check'] },\n    { name: 'where the files are', args: ['tools/check-layout.mts'] }]\n"
   ],
   [
    "    ? fs.readdirSync(path.join(ROOT, 'tools'))\n",

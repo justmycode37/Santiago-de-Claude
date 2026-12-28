@@ -92,7 +92,7 @@ export function rewriter(files, archiveUrl = ARCHIVE) {
     return body.replace(TOKEN, (whole, dots, rest, at) => {
       const tail = /[.\-,]+$/.exec(rest)?.[0] ?? '', h = rest.slice(0, rest.length - tail.length), before = body.slice(Math.max(0, at - 60), at);
       if (!h || h === '.') return whole;
-      if (/#include\s*<$/.test(before) || /^kante\/v1\b/.test(h) || (/^models\/hf\b/.test(h) && /['"`]$/.test(before)) || (m.code && !dots && /["'`]$/.test(before))) return whole;
+      if (/#include\s*<$/.test(before) || /^kante\/v1\b/.test(h) || (/^models\/hf\b/.test(h) && /['"`]$/.test(before)) || (m.code && !dots && (/\.(kt|swift|java)$/.test(file) ? /["']$/ : /["'`]$/).test(before))) return whole;
       const back = (s) => s + tail, link = isMd && /\]\($/.test(before);
       if (dots || link) { // from the file's own folder
         const abs = P.normalize(dir + dots + h) + (h.endsWith('/') && !P.normalize(dir + dots + h).endsWith('/') ? '/' : '');

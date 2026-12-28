@@ -2,6 +2,7 @@
 // patches.json and new/ are made by keep.mjs from edits done by hand in a practice tree.
 import fs from 'node:fs';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 const HERE = import.meta.dirname, NEW = path.join(HERE, 'new');
 export const isGenerated = (f) => /^data\/(bridges|event-images|landmarks3d|map-places|models\/hf|mtb|ski|stop-images|vehicles3d|events|stops|map|places)\/.*\.(js|json|geojson)$|^data\/stations3d\/.*\.(js|json)$|package-lock\.json$|^apps\/web\/profile-website\/|^shared\/i18n\/|^tools\/(search-eval|display-bench|station3d_data|scan-ocr-bench)\/.*\.(json|jsonl|geojson|csv)$|\/Fixtures\/|\.xcstrings$|^apps\/ios\/Santiago\/Resources\/|\/pb\/kante\/|Cargo\.lock$/.test(f);
 /** These go into the last commit, not with the paths. */
@@ -23,3 +24,6 @@ export function patch(name, text, list = PATCHES[name] ?? []) {
   }
   return [s.slice(1), wrong];
 }
+export const hash = (s) => createHash('sha256').update(s.replaceAll('\r\n', '\n')).digest('hex').slice(0, 16);
+/** What the files written anew as a whole were before (after the rules). */
+export const WAS = fs.existsSync(path.join(HERE, 'was.json')) ? JSON.parse(fs.readFileSync(path.join(HERE, 'was.json'), 'utf8')) : {};

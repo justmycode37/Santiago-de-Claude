@@ -7,7 +7,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { moved } from './map.mjs';
 import { rewriter } from './rewrite.mjs';
-import { NEWS, PATCHES, isDoc, isGenerated, newText, patch } from './patches.mjs';
+import { NEWS, PATCHES, WAS, hash, isDoc, isGenerated, newText, patch } from './patches.mjs';
 const [target, ...opts] = process.argv.slice(2);
 if (!target) { console.error('node layout/move.mjs <checkout of next> [--no-commit] [--report file]'); process.exit(2); }
 const ROOT = path.resolve(target), at = (f) => path.join(ROOT, f), noCommit = opts.includes('--no-commit'), practice = opts.includes('--practice'), report = opts[opts.indexOf('--report') + 1];
@@ -65,7 +65,15 @@ const edit = (t, change) => {
   const crlf = raw.includes('\r\n'), was = crlf ? raw.replaceAll('\r\n', '\n') : raw, is = change(was);
   if (is !== was) { fs.writeFileSync(at(t), crlf ? is.replaceAll('\n', '\r\n') : is); changed.add(t); }
 };
-for (const [f, t] of plan) if (t && t !== '.gitattributes' && TEXT.test(f) && !isGenerated(t)) edit(t, (s) => rw.text(f, s, (a, b) => notes.push(`${t}\t${a}\t${b}`)));
+// (a heading with a path in it has another anchor afterwards: the links to it follow)
+const slug = (h) => h.replace(/`/g, '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').trim().toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, '').replace(/ /g, '-');
+const heads = (s) => [...s.matchAll(/^#{1,6} (.*)$/gm)].map((h) => slug(h[1])), anchors = new Map(), texts = plan.filter(([f, t]) => t && t !== '.gitattributes' && TEXT.test(f) && !isGenerated(t));
+for (const [f, t] of texts) edit(t, (s) => {
+  const is = rw.text(f, s, (a, b) => notes.push(`${t}\t${a}\t${b}`));
+  if (t.endsWith('.md')) { const now = heads(is); heads(s).forEach((h, i) => { if (h !== now[i]) anchors.set(`${path.posix.basename(t)}#${h}`, now[i]); }); }
+  return is;
+});
+for (const [, t] of texts) edit(t, (s) => s.replace(/([\w-]+\.md)?#([\w-]{8,})/g, (all, file, h) => { const now = anchors.get(`${file ?? path.posix.basename(t)}#${h}`); return now ? `${file ?? ''}#${now}` : all; }));
 if (practice) { // (for keep.mjs: what the rules alone make)
   git('add', '-A');
   git('update-ref', 'refs/layout/rules', git('commit-tree', git('write-tree').trim(), '-m', 'rules').trim());
@@ -76,7 +84,9 @@ const handWork = (docs) => {
     if (!fs.existsSync(at(t))) { wrong.push(`${t} is not there any more`); continue; }
     edit(t, (s) => { const [is, bad] = patch(t, s); wrong.push(...bad); return is; });
   }
-  for (const t of NEWS) if (isDoc(t) === docs) { fs.mkdirSync(path.dirname(at(t)), { recursive: true }); fs.writeFileSync(at(t), newText(t)); }
+  for (const t of NEWS) if (isDoc(t) === docs) {
+    if (WAS[t] && WAS[t] !== hash(fs.readFileSync(at(t), 'utf8'))) wrong.push(`${t} is written anew as a whole, but what it was has changed: bring that over`);
+    fs.mkdirSync(path.dirname(at(t)), { recursive: true }); fs.writeFileSync(at(t), newText(t)); }
   if (wrong.length && !practice) throw new Error(`${wrong.join('\n\n')}\n(look at what changed there, edit it in a practice tree, then keep.mjs)`);
 };
 handWork(false);

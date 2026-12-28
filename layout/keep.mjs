@@ -3,10 +3,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { patch } from './patches.mjs';
+import { hash, patch } from './patches.mjs';
 const ROOT = path.resolve(process.argv[2]), HERE = import.meta.dirname, WHOLE = new Set(['README.md']);
 const git = (...a) => execFileSync('git', ['-c', 'core.safecrlf=false', '-c', 'core.longpaths=true', ...a], { cwd: ROOT, maxBuffer: 1 << 28 }).toString();
-const lf = (s) => s.replaceAll('\r\n', '\n'), out = {}, news = [];
+const lf = (s) => s.replaceAll('\r\n', '\n'), out = {}, news = [], was0 = {};
 git('add', '-A', '-N');
 const changes = git('diff', '--no-renames', '--name-status', 'refs/layout/rules').split('\n').filter(Boolean).map((l) => l.split('\t'));
 fs.rmSync(path.join(HERE, 'new'), { recursive: true, force: true });
@@ -14,6 +14,7 @@ for (const [how, f] of changes) {
   if (f.startsWith('archive/')) continue;
   if (how === 'D') throw new Error(`${f} was deleted: not something this knows`);
   const is = lf(fs.readFileSync(path.join(ROOT, f), 'utf8'));
+  if (how !== 'A' && WHOLE.has(f)) was0[f] = hash(git('show', `refs/layout/rules:${f}`));
   if (how === 'A' || WHOLE.has(f)) { fs.mkdirSync(path.join(HERE, 'new', path.dirname(f)), { recursive: true }); fs.writeFileSync(path.join(HERE, 'new', f), is); news.push(f); continue; }
   const was = lf(git('show', `refs/layout/rules:${f}`)), lines = was.split('\n'), now = is.split('\n');
   // hunks of whole lines: [start, end) in the old, [start, end) in the new
@@ -39,4 +40,5 @@ for (const [how, f] of changes) {
   if (wrong.length || got !== is) throw new Error(`${f}: the patches do not give what is there\n${wrong[0] ?? ''}`);
 }
 fs.writeFileSync(path.join(HERE, 'patches.json'), JSON.stringify(out, null, 1) + '\n');
+fs.writeFileSync(path.join(HERE, 'was.json'), JSON.stringify(was0, null, 1) + '\n');
 console.log(`${Object.keys(out).length} files, ${Object.values(out).reduce((n, h) => n + h.length, 0)} places; new: ${news.join(', ') || 'none'}`);
