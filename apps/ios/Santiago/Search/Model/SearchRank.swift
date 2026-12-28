@@ -31,16 +31,20 @@ nonisolated enum SearchRank {
     static func nudgeNearYou(text: String, list: [SearchResult], nearestFirst: Bool, here: LatLon?) -> [SearchResult] {
         guard !nearestFirst, let here, list.count >= 2 else { return list }
         let typed = Folding.fold(text), kms = list.map { here.km(to: $0.position) }
-        let nearestNamed = typed.isEmpty ? .infinity : zip(list, kms).filter { names($0.0.title).contains(typed) }.map(\.1).min() ?? .infinity
+        let nearestNamed = typed.isEmpty ? .infinity : zip(list, kms).filter { names($0.0.title).contains(typed) }
+            .map(\.1).min() ?? .infinity
         return list.indices.map { i -> (r: SearchResult, s: Double) in
-            let exact = !typed.isEmpty && Folding.fold(list[i].title) == typed && !(kms[i] > sameNameKm && nearestNamed < kms[i] / 10)
+            let exact = !typed.isEmpty && Folding
+                .fold(list[i].title) == typed && !(kms[i] > sameNameKm && nearestNamed < kms[i] / 10)
             return (list[i], Double(i) + (exact ? 0 : pull(km: kms[i])))
         }.stableSorted { $0.s < $1.s }.map(\.r)
     }
 
     // MARK: Combining the sources
 
-    private static func isNear(_ a: LatLon, _ b: LatLon, _ m: Double) -> Bool { a.metres(to: b) < m }
+    private static func isNear(_ a: LatLon, _ b: LatLon, _ m: Double) -> Bool {
+        a.metres(to: b) < m
+    }
 
     /// The same thing from two sources: the same name at the same spot, or the same address.
     static func sameAs(_ a: SearchResult, _ b: SearchResult) -> Bool {
@@ -49,8 +53,12 @@ nonisolated enum SearchRank {
     }
 
     /// A stop, a bike station, a car park: how you get somewhere. "Bahnhof" the restaurant is not one of them.
-    private static let getThereRe = Rx(#"\b(bike|bicycle|velo|parking|car park|charging|car sharing|car rental|taxi|fuel|petrol)"#)
-    private static func getsYouThere(_ r: SearchResult) -> Bool { r.kind == .station || getThereRe.test(Folding.fold(r.category ?? "")) }
+    private static let getThereRe =
+        Rx(#"\b(bike|bicycle|velo|parking|car park|charging|car sharing|car rental|taxi|fuel|petrol)"#)
+    private static func getsYouThere(_ r: SearchResult) -> Bool {
+        r.kind == .station || getThereRe
+            .test(Folding.fold(r.category ?? ""))
+    }
 
     /// A well-known place counts as nearer: half the distance for every 15 over a prominence of 50.
     static func fameKey(_ r: SearchResult, prominence: Int?) -> Double {
@@ -78,29 +86,58 @@ nonisolated enum SearchRank {
         var online = sources.online
         let q = PlaceSearch.splitOpenNow(PlaceCategory.withoutNearPhrase(text)).text
         // "Parc" the stop, not every park
-        if online?.category != nil, let top = sources.kante?.first, Folding.fold(top.title) == Folding.fold(q), PlaceCategory.match(q, whole: true) == nil { online?.category = nil }
-        let category = online?.category, rest = combineOthers(text: text, swiss: sources.swisstopo ?? [], online: online, local: sources.local)
+        if online?.category != nil, let top = sources.kante?.first, Folding.fold(top.title) == Folding.fold(q),
+           PlaceCategory.match(
+               q,
+               whole: true
+           ) == nil { online?.category = nil }
+        let category = online?.category, rest = combineOthers(
+            text: text,
+            swiss: sources.swisstopo ?? [],
+            online: online,
+            local: sources.local
+        )
         guard let kante = sources.kante, !kante.isEmpty else { return Combined(results: rest, category: category) }
         guard !sources.local.kinds.isEmpty || category != nil else {
             return Combined(results: kante + rest.filter { r in !kante.contains { sameAs($0, r) } }, category: category)
         }
         // the places of that kind from all sources, nearest first; then the rest. A place found online that the engine has too
         // keeps the engine's row, which has its cuisine, icon and photo.
-        func same(_ k: SearchResult, _ r: SearchResult) -> Bool { sameAs(k, r) && getsYouThere(k) == getsYouThere(r) }
+        func same(_ k: SearchResult, _ r: SearchResult) -> Bool {
+            sameAs(k, r) && getsYouThere(k) == getsYouThere(r)
+        }
         let kept = rest.filter { r in !(r.fromOSM && kante.contains { same($0, r) }) }
         let fresh = kante.filter { k in !kept.contains { same(k, $0) } }
-        func isPlace(_ r: SearchResult) -> Bool { r.isPlace && r.distance != nil }
-        let near = kept.filter { $0.origin == .place }.map { r in (r, fameKey(r, prominence: r.prominence ?? kante.first { same($0, r) }?.prominence)) }
+        func isPlace(_ r: SearchResult) -> Bool {
+            r.isPlace && r.distance != nil
+        }
+        let near = kept.filter { $0.origin == .place }.map { r in (
+            r,
+            fameKey(r, prominence: r.prominence ?? kante.first { same($0, r) }?.prominence)
+        ) }
             + fresh.filter(isPlace).map { ($0, fameKey($0, prominence: $0.prominence)) }
-        return Combined(results: near.stableSorted { $0.1 < $1.1 }.map(\.0) + kept.filter { $0.origin != .place } + fresh.filter { !isPlace($0) }, category: category)
+        return Combined(
+            results: near.stableSorted { $0.1 < $1.1 }.map(\.0) + kept.filter { $0.origin != .place } + fresh
+                .filter { !isPlace($0) },
+            category: category
+        )
     }
 
     /// The others: the bundled places and those online, and swisstopo's.
-    private static func combineOthers(text: String, swiss: [SearchResult], online: PlaceAnswer?, local: BundledPlaces.Matches) -> [SearchResult] {
+    private static func combineOthers(
+        text: String,
+        swiss: [SearchResult],
+        online: PlaceAnswer?,
+        local: BundledPlaces.Matches
+    ) -> [SearchResult] {
         let (kinds, names) = (local.kinds, local.names), own = kinds + names
         let found = (online?.results ?? []).filter { p in
             !(local.toilets && local.toiletSpots.contains { isNear($0, p.position, 50) })
-                && !own.contains { Folding.fold($0.title) == Folding.fold(p.title) && isNear($0.position, p.position, 150) }
+                && !own.contains { Folding.fold($0.title) == Folding.fold(p.title) && isNear(
+                    $0.position,
+                    p.position,
+                    150
+                ) }
         }
         let allFar = found.allSatisfy { $0.distance != nil }
         let places: [SearchResult]
@@ -112,18 +149,31 @@ nonisolated enum SearchRank {
             places = kinds + found + names
         }
         // a place swisstopo also knows keeps the place (it has the category and the distance)
-        let s = swiss.filter { r in !places.contains { Folding.fold($0.title) == Folding.fold(r.title) && isNear($0.position, r.position, 150) } }
+        let s = swiss.filter { r in !places.contains { Folding.fold($0.title) == Folding.fold(r.title) && isNear(
+            $0.position,
+            r.position,
+            150
+        ) } }
         // Places first for "restaurant", "Migros", "Einstein Kaffee"; swisstopo first for "Bern", "3011", "Kramgasse 1": whichever
         // top result has more of the typed words in its name, swisstopo on a tie if its name is the query
         let qw = Folding.words(text)
         func matched(_ r: SearchResult?) -> Double {
             guard let r else { return 0 }
             let tw = Folding.words(r.title)
-            return Double(qw.count { w in tw.contains { $0.hasPrefix(w) || ($0.utf8.count >= 3 && w.hasPrefix($0)) } }) / Double(max(qw.count, 1))
+            return Double(
+                qw.count { w in tw.contains { $0.hasPrefix(w) || ($0.utf8.count >= 3 && w.hasPrefix($0)) } }
+            ) /
+                Double(max(
+                    qw.count,
+                    1
+                ))
         }
         let pm = matched(places.first), sm = matched(s.first)
         let placesFirst = !kinds.isEmpty || online?.category != nil
-            || (!digit.test(text) && !places.isEmpty && (pm > sm || (pm == sm && pm > 0 && Folding.fold(s.first?.title ?? "") != Folding.fold(text))))
+            ||
+            (!digit.test(text) && !places
+                .isEmpty &&
+                (pm > sm || (pm == sm && pm > 0 && Folding.fold(s.first?.title ?? "") != Folding.fold(text))))
         return placesFirst ? places + s : s + places
     }
 

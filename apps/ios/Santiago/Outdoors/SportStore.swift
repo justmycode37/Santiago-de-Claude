@@ -67,8 +67,15 @@ final class SportStore {
     /// Where you are, or were not long ago.
     private let you: () -> SportPoint?
 
-    init(_ sport: Sport, recorder: SportRecorder? = nil, lifts: LiftStates? = nil, files: SiteFiles = .live, patience: SportWatch.Patience = .init(), now: @escaping () -> Date = { AppClock.now },
-         you: @escaping () -> SportPoint?) {
+    init(
+        _ sport: Sport,
+        recorder: SportRecorder? = nil,
+        lifts: LiftStates? = nil,
+        files: SiteFiles = .live,
+        patience: SportWatch.Patience = .init(),
+        now: @escaping () -> Date = { AppClock.now },
+        you: @escaping () -> SportPoint?
+    ) {
         self.sport = sport
         self.recorder = recorder ?? SportRecorder(sport)
         self.lifts = sport == .ski ? lifts ?? LiftStates() : nil
@@ -143,7 +150,9 @@ final class SportStore {
     }
 
     @concurrent
-    private static func read<T: Sendable>(_ files: SiteFiles, _ path: String, _ parse: @Sendable (Data) throws -> T) async -> T? {
+    private static func read<T: Sendable>(_ files: SiteFiles, _ path: String,
+                                          _ parse: @Sendable (Data) throws -> T) async -> T?
+    {
         guard let data = await files.load(path) else { return nil }
         return try? parse(data)
     }
@@ -151,13 +160,24 @@ final class SportStore {
     // MARK: Areas
 
     /// The areas a place is in, or within `margin` of, the nearest first.
-    func areas(at p: SportPoint, margin: Double = SportGeo.margin) -> [SportAreaInfo] { SportAreas.at(areas, loaded: loaded, p, margin: margin) }
+    func areas(at p: SportPoint, margin: Double = SportGeo.margin) -> [SportAreaInfo] {
+        SportAreas.at(
+            areas,
+            loaded: loaded,
+            p,
+            margin: margin
+        )
+    }
 
     func load(_ id: String) async -> SportArea? {
         if let area = loaded[id] { return area }
         if let task = loading[id] { return await task.value }
         let task = Task { [weak self, files, sport] () -> SportArea? in
-            let area = await Self.read(files, "\(sport.rawValue)/\(id).json") { try SportParsing.area($0, id: id, sport: sport) }
+            let area = await Self.read(files, "\(sport.rawValue)/\(id).json") { try SportParsing.area(
+                $0,
+                id: id,
+                sport: sport
+            ) }
             guard let self, !Task.isCancelled, isOn else { return nil }
             loading[id] = nil
             if let area { loaded[id] = area }
@@ -193,14 +213,18 @@ final class SportStore {
     }
 
     /// The lift company's piste maps of an area.
-    func pisteMaps(_ area: String) -> [PisteMap] { maps[area] ?? [] }
+    func pisteMaps(_ area: String) -> [PisteMap] {
+        maps[area] ?? []
+    }
 
     // MARK: Where you are
 
     var position: SportPoint? { you() }
     var isPositionKnown: Bool { you() != nil }
     /// Where you are, also while only this store has heard of it.
-    private var place: SportPoint? { you() ?? here.flatMap { abs(now().timeIntervalSince($0.at)) <= SportWatch.oldS ? $0.point : nil } }
+    private var place: SportPoint? {
+        you() ?? here.flatMap { abs(now().timeIntervalSince($0.at)) <= SportWatch.oldS ? $0.point : nil }
+    }
     private func around(_ p: SportPoint, within m: Double = SportGeo.reachM) -> SportAround {
         SportAround(areas, loaded: loaded, p, margin: max(SportGeo.reachM, m) / SportGeo.mPerDeg, sport)
     }
@@ -219,16 +243,31 @@ final class SportStore {
         // (one pass over the area's lines, a few thousand pieces, for all that is asked of them)
         let around = around(p, within: measures ? watch.reachM(accuracy: fix.accuracy) ?? 0 : 0)
         arrive(around)
-        let snap = around.at(margin: sport.snapM / SportGeo.mPerDeg), area = ask(snap) ? snap.first.flatMap { loaded[$0.id] } : nil
-        look(fix, around, height: height, measured: measures && recorder.record(fix, in: area, sight: area.flatMap { around.sight(of: $0.id) }, simulated: simulated))
+        let snap = around.at(margin: sport.snapM / SportGeo.mPerDeg),
+            area = ask(snap) ? snap.first.flatMap { loaded[$0.id] } : nil
+        look(
+            fix,
+            around,
+            height: height,
+            measured: measures && recorder.record(
+                fix,
+                in: area,
+                sight: area.flatMap { around.sight(of: $0.id) },
+                simulated: simulated
+            )
+        )
         // A way without a start waits for you to be known, or to come to its area.
-        if let way, way.from == nil, !way.isLoading, now() >= again, way.areas.contains(where: { $0.box.contains(p, margin: SportGeo.margin) }) { plan() }
+        if let way, way.from == nil, !way.isLoading, now() >= again, way.areas.contains(where: { $0.box.contains(
+            p,
+            margin: SportGeo.margin
+        ) }) { plan() }
     }
 
     /// Whether a fix is worth looking at: each while your speed is measured, else (in a hut, or for the map only) once you moved or a
     /// while has passed. Rough ones say nothing of your speed.
     private func isNews(_ fix: LiveFix, _ p: SportPoint, isMeasured: Bool) -> Bool {
-        guard let seen, !isMeasured || fix.accuracy > SportWatch.vagueM, (0..<SportWatch.restS * 1000).contains(fix.time - seen.time) else { return true }
+        guard let seen, !isMeasured || fix.accuracy > SportWatch.vagueM,
+              (0 ..< SportWatch.restS * 1000).contains(fix.time - seen.time) else { return true }
         return SportGeo.distM(seen.point, p) > SportWatch.restM
     }
 
@@ -271,20 +310,44 @@ final class SportStore {
 
     /// Whether you are where something is to be measured, or shown closely.
     /// `isAsked`: "Measure again" was tapped, at night too.
-    private func look(_ fix: LiveFix? = nil, _ around: SportAround? = nil, height: Double? = nil, measured: Bool = false, isAsked: Bool = false) {
+    private func look(
+        _ fix: LiveFix? = nil,
+        _ around: SportAround? = nil,
+        height: Double? = nil,
+        measured: Bool = false,
+        isAsked: Bool = false
+    ) {
         guard isOn else { return }
         let p = fix.map { SportPoint($0.coordinate) } ?? place
         if recorder.isOn, !isStoppedToday {
             // (without a fix, how accurate the place is is not known: it may begin there, but only a fix can say that you left)
-            let near = p.flatMap { p in watch.reachM(accuracy: fix?.accuracy ?? 0).map { m in (around ?? self.around(p, within: m)).isNear(within: m) } }
-            let isHome = p.flatMap { p in home().map { SportGeo.distM($0, p) <= SportWatch.homeM + (fix?.accuracy ?? 0) } } == true
-            watch.step(isNear: near, fix: fix, height: height, isInside: p.map { p in areas.contains { $0.box.contains(p) } } == true, isHome: isHome,
-                       measured: measured, mayBegin: isAsked || watch.level != .off || mayBegin)
+            let near = p.flatMap { p in watch.reachM(accuracy: fix?.accuracy ?? 0).map { m in (around ?? self.around(
+                p,
+                within: m
+            )).isNear(within: m) } }
+            let isHome = p
+                .flatMap { p in home().map { SportGeo.distM($0, p) <= SportWatch.homeM + (fix?.accuracy ?? 0) } } ==
+                true
+            watch.step(
+                isNear: near,
+                fix: fix,
+                height: height,
+                isInside: p.map { p in areas.contains { $0.box.contains(p) } } == true,
+                isHome: isHome,
+                measured: measured,
+                mayBegin: isAsked || watch.level != .off || mayBegin
+            )
         } else {
             watch = SportWatch(patience: patience)
         }
         settle()
-        let shows = p.map { p in view.map { $0.zoom >= Self.minZoom && $0.box.contains(p) } == true && areas.contains { $0.box.contains(p, margin: SportGeo.margin) } } == true
+        let shows = p
+            .map { p in
+                view.map { $0.zoom >= Self.minZoom && $0.box.contains(p) } == true && areas.contains { $0.box.contains(
+                    p,
+                    margin: SportGeo.margin
+                ) }
+            } == true
         if showsYou != shows { showsYou = shows }
     }
 
@@ -436,7 +499,9 @@ final class SportStore {
         replan()
     }
 
-    func replan() { if way != nil { plan() } }
+    func replan() {
+        if way != nil { plan() }
+    }
 
     /// How ways are found now: with your pace, and the waits known.
     var routing: SportRouting {
@@ -464,7 +529,9 @@ final class SportStore {
             // (once its trails are known, the nearest area may be another; the one tapped stays first)
             let order = areas(at: asked.to.point).map(\.id)
             let ranked = have.sorted { a, b in
-                func rank(_ x: SportArea) -> Int { x.id == tapped?.id ? -1 : order.firstIndex(of: x.id) ?? order.count }
+                func rank(_ x: SportArea) -> Int {
+                    x.id == tapped?.id ? -1 : order.firstIndex(of: x.id) ?? order.count
+                }
                 return rank(a) < rank(b)
             }
             let lost = near.filter { a in !have.contains { $0.id == a.id } }, position = you()
@@ -472,7 +539,15 @@ final class SportStore {
                 await lifts.ready(ranked.filter { $0.box.contains(begin, margin: SportGeo.margin) })
                 guard number == planNumber else { return }
             }
-            let pick = await Self.pick(ranked, lost: lost, start: asked.start, you: position, to: asked.to.point, down: asked.trip == .start, routing)
+            let pick = await Self.pick(
+                ranked,
+                lost: lost,
+                start: asked.start,
+                you: position,
+                to: asked.to.point,
+                down: asked.trip == .start,
+                routing
+            )
             guard number == planNumber, var w = way else { return }
             guard let pick else { return fail(sport.areaNotLoaded) }
             let before = w.fit == shownFit ? w.route?.hardest : nil
@@ -492,8 +567,12 @@ final class SportStore {
     @ObservationIgnored private var shownFit = -1
 
     private func message(_ w: Way, located: Bool) -> String {
-        guard let from = w.from else { return w.trip != nil ? sport.noStart : sport.howToStart(area: located ? w.area : nil) }
-        return w.trip != nil ? sport.noWayOnTrip(from: from.title, liftStates: lifts?.isOn == true) : sport.noWay(from: from.title, picked: w.start != nil)
+        guard let from = w.from
+        else { return w.trip != nil ? sport.noStart : sport.howToStart(area: located ? w.area : nil) }
+        return w.trip != nil ? sport.noWayOnTrip(from: from.title, liftStates: lifts?.isOn == true) : sport.noWay(
+            from: from.title,
+            picked: w.start != nil
+        )
     }
 
     private func fail(_ text: String) {
@@ -504,19 +583,35 @@ final class SportStore {
     }
 
     @concurrent
-    private static func pick(_ near: [SportArea], lost: [SportAreaInfo], start: SportStart?, you: SportPoint?, to: SportPoint, down: Bool, _ routing: SportRouting) async -> SportAreas.Pick? {
-        SportAreas.pick(near: near, lost: lost, start: start, you: you, margin: SportGeo.margin) { routing.options($0, from: $1, to: to, down: down) }
+    private static func pick(
+        _ near: [SportArea],
+        lost: [SportAreaInfo],
+        start: SportStart?,
+        you: SportPoint?,
+        to: SportPoint,
+        down: Bool,
+        _ routing: SportRouting
+    ) async -> SportAreas.Pick? {
+        SportAreas.pick(near: near, lost: lost, start: start, you: you, margin: SportGeo.margin) { routing.options(
+            $0,
+            from: $1,
+            to: to,
+            down: down
+        ) }
     }
 
     /// "Lifts are usually closed now.", under a way on skis asked for now.
     var closedNote: String? {
-        sport == .ski && way?.trip == nil && way?.route != nil && !SportTrip.areLiftHours(now()) ? String(localized: "Lifts are usually closed now.") : nil
+        sport == .ski && way?.trip == nil && way?.route != nil && !SportTrip
+            .areLiftHours(now()) ? String(localized: "Lifts are usually closed now.") : nil
     }
 
     // MARK: On the map
 
     /// Whether a way can start where you are, or at the start picked, for a place in these areas: else "Go there" plans a journey.
-    func canStart(for end: End, tripStart: SportPoint?) -> Bool { begins(areas(for: end), tripStart).on }
+    func canStart(for end: End, tripStart: SportPoint?) -> Bool {
+        begins(areas(for: end), tripStart).on
+    }
 
     private func areas(for end: End) -> [SportAreaInfo] {
         let near = areas(at: end.point)
@@ -526,7 +621,11 @@ final class SportStore {
 
     private func begins(_ list: [SportAreaInfo], _ tripStart: SportPoint?) -> (on: Bool, outside: Bool) {
         let start = way?.trip == nil ? (way?.start ?? picked)?.point : nil, you = you()
-        func held(_ p: SportPoint?) -> Bool { p.map { p in list.contains { $0.box.contains(p, margin: SportGeo.margin) } } ?? false }
+        func held(_ p: SportPoint?) -> Bool {
+            p.map { p in
+                list.contains { $0.box.contains(p, margin: SportGeo.margin) }
+            } ?? false
+        }
         let begin = start ?? tripStart ?? you, outside = begin != nil && !held(begin)
         return (!outside && held(start ?? you), outside)
     }

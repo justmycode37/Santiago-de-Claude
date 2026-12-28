@@ -19,7 +19,9 @@ final class JourneyStoreTests: XCTestCase {
         var shares: [Kante_V1_SharedJourney] { lock.withLock { _shares } }
         var walks: Int { lock.withLock { _walks } }
         var trips: [String] { lock.withLock { _trips } }
-        var meta: Kante_V1_Meta? = .with { $0.features = ["via", "via_place"]; $0.validFrom = "2026-12-01"; $0.validTo = "2026-12-12" }
+        var meta: Kante_V1_Meta? = .with {
+            $0.features = ["via", "via_place"]; $0.validFrom = "2026-12-01"; $0.validTo = "2026-12-12"
+        }
         var plan: (Kante_V1_PlanRequest) throws -> Kante_V1_PlanResponse = { _ in .init() }
         var trip: (Kante_V1_TripRequest) throws -> Kante_V1_Trip = { _ in throw KanteError(reason: .down) }
         var share: () throws -> Kante_V1_SharedJourney = { throw KanteError(reason: .down) }
@@ -40,8 +42,17 @@ final class JourneyStoreTests: XCTestCase {
                               await self.gate?.wait()
                               return try answer.get()
                           },
-                          walk: { r in self.lock.withLock { self._walks += 1 }; if self.isHeld(r) { await self.walkGate?.wait() }; return .with { $0.durationS = 240; $0.distanceM = 300; $0.geometry = self.walkGeometry } },
-                          trip: { r in self.lock.withLock { self._trips.append(r.id) }; return try self.trip(r) }, saveShare: { s in self.lock.withLock { self._shares.append(s) }; return .with { $0.id = "Ab3dE6fG9h" } }, share: { _ in
+                          walk: { r in
+                              self.lock.withLock { self._walks += 1 }; if self
+                                  .isHeld(r) { await self.walkGate?.wait() }; return .with {
+                                  $0.durationS = 240; $0.distanceM = 300; $0.geometry = self.walkGeometry
+                              }
+                          },
+                          trip: { r in self.lock.withLock { self._trips.append(r.id) }; return try self.trip(r) },
+                          saveShare: { s in
+                              self.lock.withLock { self._shares.append(s) }; return .with { $0.id = "Ab3dE6fG9h" }
+                          },
+                          share: { _ in
                               await self.gate?.wait()
                               return try self.share()
                           })
@@ -50,8 +61,12 @@ final class JourneyStoreTests: XCTestCase {
     /// Holds answers back until it is opened.
     private actor Gate {
         private var isOpen = false, waiting: [CheckedContinuation<Void, Never>] = []
-        func wait() async { if !isOpen { await withCheckedContinuation { waiting.append($0) } } }
-        func open() { isOpen = true; waiting.forEach { $0.resume() }; waiting = [] }
+        func wait() async {
+            if !isOpen { await withCheckedContinuation { waiting.append($0) } }
+        }
+        func open() {
+            isOpen = true; waiting.forEach { $0.resume() }; waiting = []
+        }
     }
 
     private var app: AppModel! { didSet { apps.append(app) } }
@@ -59,8 +74,18 @@ final class JourneyStoreTests: XCTestCase {
     private var apps: [AppModel] = []
     private var engine: Answers!, defaults: UserDefaults!, store: JourneyStore!
     private let suite = "journey-store-tests"
-    private let bern = AppPlace(id: "b", name: "Home", coordinate: .init(latitude: 46.94, longitude: 7.43), kind: .address)
-    private let zurich = AppPlace(id: "z", name: "Work", coordinate: .init(latitude: 47.38, longitude: 8.55), kind: .address)
+    private let bern = AppPlace(
+        id: "b",
+        name: "Home",
+        coordinate: .init(latitude: 46.94, longitude: 7.43),
+        kind: .address
+    )
+    private let zurich = AppPlace(
+        id: "z",
+        name: "Work",
+        coordinate: .init(latitude: 47.38, longitude: 8.55),
+        kind: .address
+    )
 
     override func setUp() async throws {
         defaults = UserDefaults(suiteName: suite)
@@ -77,17 +102,35 @@ final class JourneyStoreTests: XCTestCase {
     }
 
     /// No station has a model, unless a test gives one.
-    private func newStore(stations: @escaping @Sendable (String) async throws -> Station3D.Model = { _ in throw KanteError(reason: .off) }) -> JourneyStore {
+    private func newStore(stations: @escaping @Sendable (String) async throws -> Station3D.Model = { _ in
+        throw KanteError(reason: .off)
+    }) -> JourneyStore {
         let engine = engine!
-        return JourneyStore(app: app, shelter: .empty, engine: engine.engine, stations: StationWalks(load: stations), defaults: defaults, now: { engine.now }, online: { engine.isOnline },
-                            fetch: { _ in engine.fetched += 1; return nil })
+        return JourneyStore(
+            app: app,
+            shelter: .empty,
+            engine: engine.engine,
+            stations: StationWalks(load: stations),
+            defaults: defaults,
+            now: { engine.now },
+            online: { engine.isOnline },
+            fetch: { _ in engine.fetched += 1; return nil }
+        )
     }
-    private func paged(_ j: Kante_V1_Journey) -> Kante_V1_PlanResponse { .with { $0.journeys = [j]; $0.later = "p" } }
+    private func paged(_ j: Kante_V1_Journey) -> Kante_V1_PlanResponse {
+        .with { $0.journeys = [j]; $0.later = "p" }
+    }
     /// Lets what waits for the main actor run.
-    private func turns() async { for _ in 0..<50 { await Task.yield() }; try? await Task.sleep(for: .milliseconds(20)) }
+    private func turns() async {
+        for _ in 0 ..< 50 { await Task.yield() }; try? await Task.sleep(for: .milliseconds(20))
+    }
 
-    private func answer(_ js: Kante_V1_Journey...) { engine.plan = { _ in .with { $0.journeys = js } } }
-    private func plan() async { store.plan(); await store.settled() }
+    private func answer(_ js: Kante_V1_Journey...) {
+        engine.plan = { _ in .with { $0.journeys = js } }
+    }
+    private func plan() async {
+        store.plan(); await store.settled()
+    }
 
     func testAPlanHasItsJourneysAsSteps() async {
         answer(Fx.direct("a", dep: 10), Fx.direct("b", dep: 40))
@@ -114,8 +157,13 @@ final class JourneyStoreTests: XCTestCase {
         let bern = CLLocationCoordinate2D(latitude: 46.9488, longitude: 7.4391)
         return Fx.journey("a", [
             Fx.walk(.access, dep: Fx.at(0), arr: Fx.at(9), from: .init(latitude: 46.9461, longitude: 7.4391), to: bern),
-            Fx.ride("ic", line: Fx.ic, headsign: "Zürich HB", from: Fx.call(1, "Bern", id: "st:Parentch:1:sloid:7000", label: "1", dep: Fx.at(10), pos: bern),
-                    to: Fx.call(5, "Nowhere", id: "st:Parentch:1:sloid:99999", arr: Fx.at(60))),
+            Fx.ride(
+                "ic",
+                line: Fx.ic,
+                headsign: "Zürich HB",
+                from: Fx.call(1, "Bern", id: "st:Parentch:1:sloid:7000", label: "1", dep: Fx.at(10), pos: bern),
+                to: Fx.call(5, "Nowhere", id: "st:Parentch:1:sloid:99999", arr: Fx.at(60))
+            ),
         ])
     }
     /// The train goes from another platform, which the timetable has at the very same spot.
@@ -141,7 +189,11 @@ final class JourneyStoreTests: XCTestCase {
         store.stationS = 0.05
         answer(fromBern)
         await plan()
-        engine.walkGeometry = Polyline.encode([.init(latitude: 46.9461, longitude: 7.4391), .init(latitude: 46.9470, longitude: 7.4380), .init(latitude: 46.9488, longitude: 7.4391)])
+        engine.walkGeometry = Polyline.encode([
+            .init(latitude: 46.9461, longitude: 7.4391),
+            .init(latitude: 46.9470, longitude: 7.4380),
+            .init(latitude: 46.9488, longitude: 7.4391)
+        ])
         try await trainLeaves(from: "3")
         XCTAssertEqual(store.timeline?.steps[0].isStations, false)
         XCTAssertEqual(store.timeline?.steps[0].walkS, 240, "the engine's")
@@ -151,9 +203,13 @@ final class JourneyStoreTests: XCTestCase {
         XCTAssertEqual(walk.geometry, engine.walkGeometry)
 
         await gate.open()
-        for _ in 0..<100 where store.timeline?.steps[0].isStations != true { try? await Task.sleep(for: .milliseconds(50)) }
+        for _ in 0 ..< 100
+            where store.timeline?.steps[0].isStations != true { try? await Task.sleep(for: .milliseconds(50)) }
         XCTAssertEqual(store.timeline?.steps[0].isStations, true, "it has come")
-        XCTAssertEqual(store.timeline?.steps[0].walkS.map { Int32($0) }, store.journey(id: "a")?.parts[0].walk?.durationS)
+        XCTAssertEqual(
+            store.timeline?.steps[0].walkS.map { Int32($0) },
+            store.journey(id: "a")?.parts[0].walk?.durationS
+        )
     }
 
     /// The engine is asked in the meantime, and the station's own way comes before its answer: that one stays.
@@ -162,17 +218,25 @@ final class JourneyStoreTests: XCTestCase {
         store = newStore { key in await station.wait(); return try StationWayTests.madeUp(key) }
         store.stationS = 0.05
         engine.walkGate = street
-        engine.isHeld = { !$0.to.quay.isEmpty } // (the whole walk to the platform; the one to the station's edge is answered)
-        engine.walkGeometry = Polyline.encode([.init(latitude: 46.9461, longitude: 7.4391), .init(latitude: 46.9470, longitude: 7.4380), .init(latitude: 46.9488, longitude: 7.4391)])
+        engine
+            .isHeld = {
+                !$0.to.quay.isEmpty
+            } // (the whole walk to the platform; the one to the station's edge is answered)
+        engine.walkGeometry = Polyline.encode([
+            .init(latitude: 46.9461, longitude: 7.4391),
+            .init(latitude: 46.9470, longitude: 7.4380),
+            .init(latitude: 46.9488, longitude: 7.4391)
+        ])
         answer(fromBern)
         await plan()
         try await trainLeaves(from: "3", waits: false)
-        for _ in 0..<100 where engine.walks < 1 { try? await Task.sleep(for: .milliseconds(20)) }
+        for _ in 0 ..< 100 where engine.walks < 1 { try? await Task.sleep(for: .milliseconds(20)) }
         XCTAssertEqual(engine.walks, 1, "the engine is being asked")
         XCTAssertEqual(store.timeline?.steps[0].isStations, false)
 
         await station.open()
-        for _ in 0..<100 where store.timeline?.steps[0].isStations != true { try? await Task.sleep(for: .milliseconds(50)) }
+        for _ in 0 ..< 100
+            where store.timeline?.steps[0].isStations != true { try? await Task.sleep(for: .milliseconds(50)) }
         XCTAssertEqual(store.timeline?.steps[0].isStations, true)
         let seconds = try XCTUnwrap(store.timeline?.steps[0].walkS)
         await street.open()
@@ -188,15 +252,23 @@ final class JourneyStoreTests: XCTestCase {
         store = newStore { key in await gate.wait(); return try StationWayTests.madeUp(key) }
         answer(fromBern)
         await plan()
-        let f = TripFollower(try XCTUnwrap(store.timelines["a"]), options: .init(plan: app.settings.settings.planOptions), destination: zurich.coordinate, startsElsewhere: true)
-        let ask = try XCTUnwrap(f.stationAsk(0) { [settings = app.settings.settings] in settings.stationPrefs(day: $0) })
+        let f = TripFollower(
+            try XCTUnwrap(store.timelines["a"]),
+            options: .init(plan: app.settings.settings.planOptions),
+            destination: zurich.coordinate,
+            startsElsewhere: true
+        )
+        let ask = try XCTUnwrap(f.stationAsk(0) { [settings = app.settings.settings] in
+            settings.stationPrefs(day: $0)
+        })
         let store = store!, one = Task { await store.ways([ask]) }, two = Task { await store.ways([ask]) }
         await turns()
         await gate.open()
         let first = await one.value, second = await two.value
         XCTAssertNotNil(first[ask])
         XCTAssertNotNil(second[ask])
-        for _ in 0..<100 where store.timeline?.steps[0].isStations != true { try? await Task.sleep(for: .milliseconds(50)) }
+        for _ in 0 ..< 100
+            where store.timeline?.steps[0].isStations != true { try? await Task.sleep(for: .milliseconds(50)) }
         XCTAssertEqual(store.timeline?.steps[0].isStations, true, "and the list has it")
         XCTAssertEqual(engine.walks, 1, "the street to the station, once")
     }
@@ -205,13 +277,17 @@ final class JourneyStoreTests: XCTestCase {
     func testTheLiveTimesDoNotWaitForAWalk() async throws {
         let gate = Gate()
         engine.walkGate = gate
-        engine.walkGeometry = Polyline.encode([.init(latitude: 46.9461, longitude: 7.4391), .init(latitude: 46.9470, longitude: 7.4380), .init(latitude: 46.9488, longitude: 7.4391)])
+        engine.walkGeometry = Polyline.encode([
+            .init(latitude: 46.9461, longitude: 7.4391),
+            .init(latitude: 46.9470, longitude: 7.4380),
+            .init(latitude: 46.9488, longitude: 7.4391)
+        ])
         answer(fromBern)
         await plan()
         try await trainLeaves(from: "3", waits: false)
         XCTAssertEqual(store.timeline?.rides.first?.from.quay.label, "3")
         XCTAssertFalse(store.asking)
-        for _ in 0..<100 where engine.walks < 1 { try? await Task.sleep(for: .milliseconds(20)) }
+        for _ in 0 ..< 100 where engine.walks < 1 { try? await Task.sleep(for: .milliseconds(20)) }
         XCTAssertEqual(engine.walks, 1)
         try await trainLeaves(from: "5", waits: false)
         XCTAssertEqual(store.timeline?.rides.first?.from.quay.label, "5", "the walk to 3 is still being asked for")
@@ -225,7 +301,15 @@ final class JourneyStoreTests: XCTestCase {
     }
 
     /// A reminder to leave for `t`, as the bell sets it.
-    private func reminder(_ t: JourneyTimeline) -> TripReminders.Leave { .init(trip: TripReminders.tripID(t), at: t.start, body: "", journey: store.keepable(t), kept: KeptJourney(t, at: engine.now)) }
+    private func reminder(_ t: JourneyTimeline) -> TripReminders.Leave {
+        .init(
+            trip: TripReminders.tripID(t),
+            at: t.start,
+            body: "",
+            journey: store.keepable(t),
+            kept: KeptJourney(t, at: engine.now)
+        )
+    }
     /// Its journey is asked for once.
     private func ask(for l: TripReminders.Leave) async {
         store.awaitedPace = 0
@@ -235,7 +319,11 @@ final class JourneyStoreTests: XCTestCase {
             return !isAsked
         }
     }
-    private var cancelled: (Kante_V1_TripRequest) throws -> Kante_V1_Trip { { r in .with { ($0.tripID, $0.serviceDate, $0.cancelled) = (r.id, r.date, true) } } }
+    private var cancelled: (Kante_V1_TripRequest) throws -> Kante_V1_Trip { { r in .with { (
+        $0.tripID,
+        $0.serviceDate,
+        $0.cancelled
+    ) = (r.id, r.date, true) } } }
 
     /// A reminder is set for a journey that is not the chosen one, and other pages are on show.
     func testAJourneyThatIsWaitedForIsKeptUpToDate() async throws {
@@ -245,7 +333,8 @@ final class JourneyStoreTests: XCTestCase {
         await plan()
         app.path = [.events]
         store.select(id: "a")
-        let l = reminder(try XCTUnwrap(store.timelines["b"])), ride = try XCTUnwrap(store.timelines["b"]?.rides.first), call = ride.from
+        let l = reminder(try XCTUnwrap(store.timelines["b"])), ride = try XCTUnwrap(store.timelines["b"]?.rides.first),
+            call = ride.from
         engine.trip = { r in
             .with {
                 ($0.tripID, $0.serviceDate, $0.liveInfo.state) = (r.id, r.date, .observed)
@@ -265,7 +354,11 @@ final class JourneyStoreTests: XCTestCase {
         await store.poll()
         await store.walked()
         XCTAssertEqual(engine.walks, 1, "the walk to the platform that moved while it was not chosen")
-        XCTAssertEqual(store.awaited?.timeline.steps[0].walkS, store.timelines["b"]?.steps[0].walkS, "the reminder goes by it")
+        XCTAssertEqual(
+            store.awaited?.timeline.steps[0].walkS,
+            store.timelines["b"]?.steps[0].walkS,
+            "the reminder goes by it"
+        )
         // the chosen one too, with something over it
         engine.trip = cancelled
         XCTAssertFalse(store.isOpen)
@@ -278,7 +371,10 @@ final class JourneyStoreTests: XCTestCase {
     func testAReminderHasItsJourneyWithoutThePage() async throws {
         answer(Fx.direct("a", dep: 10), Fx.direct("b", dep: 40))
         await plan()
-        let t = try XCTUnwrap(store.timelines["b"]), l = try JSONDecoder().decode(TripReminders.Leave.self, from: JSONEncoder().encode(reminder(t)))
+        let t = try XCTUnwrap(store.timelines["b"]), l = try JSONDecoder().decode(
+            TripReminders.Leave.self,
+            from: JSONEncoder().encode(reminder(t))
+        )
         engine.trip = { _ in throw KanteError(reason: .down) }
         await ask(for: l)
         XCTAssertEqual(store.awaited?.isKnown, true, "it is on the page")
@@ -350,7 +446,11 @@ final class JourneyStoreTests: XCTestCase {
             store = newStore()
             engine.trip = cancelled
             await ask(for: l)
-            switch await store.reopen(kept, orShow: l.kept) { case .found(let j): return j.id; case .gone: return "gone"; case .unanswered: return "unanswered" }
+            switch await store
+                .reopen(kept, orShow: l.kept)
+            {
+            case .found(let j): return j.id; case .gone: return "gone"; case .unanswered: return "unanswered"
+            }
         }
         answer(Fx.direct("c", dep: 60))
         var found = await reopen()
@@ -381,18 +481,30 @@ final class JourneyStoreTests: XCTestCase {
     func testAJourneysNewScreenAsksForItsLiveTimes() async throws {
         answer(Fx.direct("a", dep: 10))
         await plan()
-        try await Task.sleep(for: .milliseconds(100)) // (the store's own round has begun, with nothing on show: the next is in half a minute)
+        try await Task
+            .sleep(for: .milliseconds(
+                100
+            )) // (the store's own round has begun, with nothing on show: the next is in half a minute)
         engine.trip = { r in .with { ($0.tripID, $0.serviceDate, $0.cancelled) = (r.id, r.date, true) } }
         app.page = .now
         app.path = [.journeys, .journeyDetail("a")]
         XCTAssertNil(store.timeline?.rides.first?.trouble())
-        let live = LiveServices(app: app, defaults: defaults), window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
-        window.rootViewController = UIHostingController(rootView: JourneyDetailScreen(journeyID: "a").environment(\.page, .now).environment(\.route, .journeyDetail("a"))
-            .environment(app!).environment(store!).environment(app.settings).environment(SearchStore()).environment(FareStore(defaults: defaults))
-            .environment(Addons(defaults: defaults, existingDevice: false)).environment(live.onboard).environment(live.tracking).environment(live.reminders))
+        let live = LiveServices(app: app, defaults: defaults),
+            window =
+            UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+                    .first))
+        window.rootViewController = UIHostingController(rootView: JourneyDetailScreen(journeyID: "a").environment(
+            \.page,
+            .now
+        ).environment(\.route, .journeyDetail("a"))
+            .environment(app!).environment(store!).environment(app.settings).environment(SearchStore())
+            .environment(FareStore(defaults: defaults))
+            .environment(Addons(defaults: defaults, existingDevice: false)).environment(live.onboard)
+            .environment(live.tracking).environment(live.reminders))
         window.isHidden = false
         defer { window.isHidden = true }
-        for _ in 0..<500 where store.timeline?.rides.first?.trouble() == nil { try await Task.sleep(for: .milliseconds(10)) }
+        for _ in 0 ..< 500
+            where store.timeline?.rides.first?.trouble() == nil { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertEqual(store.timeline?.rides.first?.trouble(), .cancelled)
     }
 
@@ -406,7 +518,8 @@ final class JourneyStoreTests: XCTestCase {
         XCTAssertEqual(store.timeline?.steps[0].isStations, false)
         XCTAssertEqual(store.timeline?.steps[0].minutes, 9)
         await gate.open()
-        for _ in 0..<100 where store.timeline?.steps[0].isStations != true { try? await Task.sleep(for: .milliseconds(50)) }
+        for _ in 0 ..< 100
+            where store.timeline?.steps[0].isStations != true { try? await Task.sleep(for: .milliseconds(50)) }
         let step = try XCTUnwrap(store.timeline?.steps[0]), seconds = try XCTUnwrap(step.walkS)
         XCTAssertTrue(step.isStations)
         XCTAssertEqual(Int32(seconds), store.journey(id: "a")?.parts[0].walk?.durationS)
@@ -430,14 +543,25 @@ final class JourneyStoreTests: XCTestCase {
         store = newStore { key in await gate.wait(); return try StationWayTests.madeUp(key) }
         answer(Fx.journey("a", [
             Fx.walk(.access, dep: Fx.at(0), arr: Fx.at(9), from: .init(latitude: 46.9461, longitude: 7.4391), to: bern),
-            Fx.ride("ic", line: Fx.ic, headsign: "Zürich HB", from: Fx.call(1, "Bern", id: "st:Parentch:1:sloid:7000", label: "1", dep: Fx.at(10), pos: bern),
-                    to: Fx.call(5, "Nowhere", id: "st:Parentch:1:sloid:99999", arr: Fx.at(60))),
+            Fx.ride(
+                "ic",
+                line: Fx.ic,
+                headsign: "Zürich HB",
+                from: Fx.call(1, "Bern", id: "st:Parentch:1:sloid:7000", label: "1", dep: Fx.at(10), pos: bern),
+                to: Fx.call(5, "Nowhere", id: "st:Parentch:1:sloid:99999", arr: Fx.at(60))
+            ),
         ]))
         await plan()
         store.followedID = "a"
-        var f = TripFollower(try XCTUnwrap(store.timelines["a"]), options: .init(plan: app.settings.settings.planOptions), destination: zurich.coordinate, startsElsewhere: true)
+        var f = TripFollower(
+            try XCTUnwrap(store.timelines["a"]),
+            options: .init(plan: app.settings.settings.planOptions),
+            destination: zurich.coordinate,
+            startsElsewhere: true
+        )
         store.followed(f.trip)
-        let prefs: (String?) -> StationRouter.Prefs = { [settings = app.settings.settings] in settings.stationPrefs(day: $0) }
+        let prefs: (String?) -> StationRouter
+            .Prefs = { [settings = app.settings.settings] in settings.stationPrefs(day: $0) }
         let ask = try XCTUnwrap(f.stationAsk(0, prefs: prefs)), planned = store.timeline?.steps[0].walkS
         await gate.open()
         let ways = await store.ways([ask]), way = try XCTUnwrap(ways[ask])
@@ -459,7 +583,9 @@ final class JourneyStoreTests: XCTestCase {
 
     /// The map goes to the ends of a trip the traveller asked for, not for one the app plans again by itself.
     func testTheMapHearsOfATripAsItIsAskedFor() async {
-        func lat() -> [Double]? { store.asked?.map(\.latitude) }
+        func lat() -> [Double]? {
+            store.asked?.map(\.latitude)
+        }
         answer(Fx.direct("a", dep: 10))
         store.plan()
         XCTAssertEqual(store.phase, .loading)
@@ -471,7 +597,15 @@ final class JourneyStoreTests: XCTestCase {
         store.plan()
         XCTAssertNil(lat(), "the same way at another time")
         await store.settled()
-        store.via = JourneyVia(place: JourneyEnd(AppPlace(id: "o", name: "Olten", coordinate: .init(latitude: 47.35, longitude: 7.9), kind: .address)), stayS: 0)
+        store.via = JourneyVia(
+            place: JourneyEnd(AppPlace(
+                id: "o",
+                name: "Olten",
+                coordinate: .init(latitude: 47.35, longitude: 7.9),
+                kind: .address
+            )),
+            stayS: 0
+        )
         store.plan()
         XCTAssertEqual(lat(), [46.94, 47.35, 47.38])
         await store.settled()
@@ -479,7 +613,15 @@ final class JourneyStoreTests: XCTestCase {
 
     /// Planned from the place the iPhone was locked at: once more from the first position of now, and only once.
     func testATripFromAnOldPositionIsPlannedAgain() async {
-        func fix(_ lat: Double, age: Double) { app.location.pretend(CLLocation(coordinate: .init(latitude: lat, longitude: 7.44), altitude: 0, horizontalAccuracy: 8, verticalAccuracy: 5, timestamp: Date(timeIntervalSinceNow: -age))) }
+        func fix(_ lat: Double, age: Double) {
+            app.location.pretend(CLLocation(
+                coordinate: .init(latitude: lat, longitude: 7.44),
+                altitude: 0,
+                horizontalAccuracy: 8,
+                verticalAccuracy: 5,
+                timestamp: Date(timeIntervalSinceNow: -age)
+            ))
+        }
         answer(Fx.direct("a", dep: 10))
         app.from = nil
         fix(46.95, age: 3 * 3600)
@@ -501,7 +643,15 @@ final class JourneyStoreTests: XCTestCase {
 
     /// Its second plan gets no answer: the list from close by stays, one from another place does not.
     func testTheListStaysWhereTheBetterPositionGetsNoAnswer() async {
-        func fix(_ lat: Double, age: Double) { app.location.pretend(CLLocation(coordinate: .init(latitude: lat, longitude: 7.44), altitude: 0, horizontalAccuracy: 8, verticalAccuracy: 5, timestamp: Date(timeIntervalSinceNow: -age))) }
+        func fix(_ lat: Double, age: Double) {
+            app.location.pretend(CLLocation(
+                coordinate: .init(latitude: lat, longitude: 7.44),
+                altitude: 0,
+                horizontalAccuracy: 8,
+                verticalAccuracy: 5,
+                timestamp: Date(timeIntervalSinceNow: -age)
+            ))
+        }
         app.from = nil
         for (lat, stays) in [(46.955, true), (46.97, false)] {
             store.clear()
@@ -527,7 +677,8 @@ final class JourneyStoreTests: XCTestCase {
         await plan()
         let kept = store.keepable(try XCTUnwrap(store.timelines["b"]))
         func reopen() async -> String {
-            switch await store.reopen(kept) { case .found(let j): j.id; case .gone: "gone"; case .unanswered: "unanswered" }
+            switch await store
+                .reopen(kept) { case .found(let j): j.id; case .gone: "gone"; case .unanswered: "unanswered" }
         }
         store.end()
         var found = await reopen()
@@ -556,7 +707,13 @@ final class JourneyStoreTests: XCTestCase {
     /// A notification opens it after the app was ended: from where it starts, not from its first stop, or the walk there would be missing.
     func testAKeptJourneyIsLookedForFromWhereItStarts() async throws {
         app.from = nil
-        app.location.pretend(CLLocation(coordinate: .init(latitude: 46.9461, longitude: 7.4391), altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5, timestamp: engine.now))
+        app.location.pretend(CLLocation(
+            coordinate: .init(latitude: 46.9461, longitude: 7.4391),
+            altitude: 0,
+            horizontalAccuracy: 5,
+            verticalAccuracy: 5,
+            timestamp: engine.now
+        ))
         answer(Fx.direct("b", dep: 40))
         await plan()
         let t = try XCTUnwrap(store.timelines["b"]), kept = store.keepable(t)
@@ -566,21 +723,35 @@ final class JourneyStoreTests: XCTestCase {
         store.end()
         guard case .found = await store.reopen(kept) else { return XCTFail("not found") }
         XCTAssertEqual(try XCTUnwrap(engine.plans.last?.from.pos).coordinate.latitude, 46.9461, accuracy: 1e-6)
-        XCTAssertEqual(store.followed("b")?.startsHere, true, "not from a place they chose: another way starts where they are by then")
+        XCTAssertEqual(
+            store.followed("b")?.startsHere,
+            true,
+            "not from a place they chose: another way starts where they are by then"
+        )
     }
 
     /// What is kept knows where they stood. A link made of it once it is open again does not: it is from the stop, as any other.
     func testALinkToAKeptJourneyDoesNotTellWhereTheyStood() async throws {
         app.from = nil
-        app.location.pretend(CLLocation(coordinate: .init(latitude: 46.9461, longitude: 7.4391), altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5, timestamp: engine.now))
+        app.location.pretend(CLLocation(
+            coordinate: .init(latitude: 46.9461, longitude: 7.4391),
+            altitude: 0,
+            horizontalAccuracy: 5,
+            verticalAccuracy: 5,
+            timestamp: engine.now
+        ))
         answer(Fx.direct("b", dep: 40))
         await plan()
-        let t = try XCTUnwrap(store.timelines["b"]), own = try XCTUnwrap(store.followed("b")), kept = store.keepable(t, of: own)
+        let t = try XCTUnwrap(store.timelines["b"]), own = try XCTUnwrap(store.followed("b")), kept = store.keepable(
+            t,
+            of: own
+        )
         let k = KeptTrip(journey: kept, end: t.end, trip: own, plan: KeptJourney(t, at: engine.now))
         for isReminder in [false, true] {
             store = newStore()
             (app.from, app.to) = (nil, nil)
-            guard case .found(let j) = isReminder ? await store.reopen(kept) : await store.goOn(k) else { return XCTFail("not there") }
+            guard case .found(let j) = isReminder ? await store.reopen(kept) : await store.goOn(k)
+            else { return XCTFail("not there") }
             let count = engine.shares.count, link = await store.share(j)
             XCTAssertNotNil(link)
             XCTAssertEqual(engine.shares.count, count + 1)
@@ -596,7 +767,12 @@ final class JourneyStoreTests: XCTestCase {
         answer(Fx.direct("a", dep: 10), Fx.direct("b", dep: 40))
         await plan()
         let t = try XCTUnwrap(store.timelines["b"]), own = try XCTUnwrap(store.followed("b"))
-        let k = KeptTrip(journey: store.keepable(t, of: own), end: t.end, trip: own, plan: KeptJourney(t, at: engine.now))
+        let k = KeptTrip(
+            journey: store.keepable(t, of: own),
+            end: t.end,
+            trip: own,
+            plan: KeptJourney(t, at: engine.now)
+        )
         store = newStore()
         (app.from, app.to) = (nil, nil)
         engine.plan = { _ in throw KanteError(reason: .down) }
@@ -614,19 +790,31 @@ final class JourneyStoreTests: XCTestCase {
     /// It is found by where they stood as it was kept. By now they are elsewhere: another plan goes from there, as soon as that is known, and is not
     /// made for that alone.
     func testAKeptJourneyIsPlannedAnewFromWhereTheyAre() async throws {
-        func here(_ lat: Double) { app.location.pretend(CLLocation(coordinate: .init(latitude: lat, longitude: 7.4391), altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5, timestamp: engine.now)) }
+        func here(_ lat: Double) {
+            app.location.pretend(CLLocation(
+                coordinate: .init(latitude: lat, longitude: 7.4391),
+                altitude: 0,
+                horizontalAccuracy: 5,
+                verticalAccuracy: 5,
+                timestamp: engine.now
+            ))
+        }
         app.from = nil
         here(46.9461)
         answer(Fx.direct("b", dep: 40))
         await plan()
-        let t = try XCTUnwrap(store.timelines["b"]), own = try XCTUnwrap(store.followed("b")), kept = store.keepable(t, of: own)
+        let t = try XCTUnwrap(store.timelines["b"]), own = try XCTUnwrap(store.followed("b")), kept = store.keepable(
+            t,
+            of: own
+        )
         let k = KeptTrip(journey: kept, end: t.end, trip: own, plan: KeptJourney(t, at: engine.now, withLive: true))
         for (isReminder, isKnown) in [(true, true), (false, true), (true, false), (false, false)] {
             let what = "reminder: \(isReminder), position: \(isKnown)"
             app = AppModel(kante: KanteClient(baseURL: nil))
             store = newStore()
             if isKnown { here(46.99) }
-            guard case .found = isReminder ? await store.reopen(kept) : await store.goOn(k) else { return XCTFail("not there, \(what)") }
+            guard case .found = isReminder ? await store.reopen(kept) : await store.goOn(k)
+            else { return XCTFail("not there, \(what)") }
             if !isKnown {
                 XCTAssertNotNil(app.origin, "it has a start all the same, \(what)")
                 here(46.99)
@@ -647,7 +835,13 @@ final class JourneyStoreTests: XCTestCase {
     /// that time, and so does a new plan before it leaves.
     func testThePickedTimeStaysUntilThePositionIsKnown() async throws {
         app.from = nil
-        app.location.pretend(CLLocation(coordinate: .init(latitude: 46.9461, longitude: 7.4391), altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5, timestamp: engine.now))
+        app.location.pretend(CLLocation(
+            coordinate: .init(latitude: 46.9461, longitude: 7.4391),
+            altitude: 0,
+            horizontalAccuracy: 5,
+            verticalAccuracy: 5,
+            timestamp: engine.now
+        ))
         let asked = JourneyStore.TimeQuery(arriveBy: true, date: Date(kante: Fx.at(180)))
         store.query = asked
         answer(Fx.direct("b", dep: 40))
@@ -655,7 +849,13 @@ final class JourneyStoreTests: XCTestCase {
         let t = try XCTUnwrap(store.timelines["b"]), own = try XCTUnwrap(store.followed("b"))
         XCTAssertTrue(own.startsHere)
         XCTAssertEqual(store.asked(for: own), asked)
-        let k = KeptTrip(journey: store.keepable(t, of: own), end: t.end, trip: own, asked: asked, plan: KeptJourney(t, at: engine.now, withLive: true))
+        let k = KeptTrip(
+            journey: store.keepable(t, of: own),
+            end: t.end,
+            trip: own,
+            asked: asked,
+            plan: KeptJourney(t, at: engine.now, withLive: true)
+        )
         app = AppModel(kante: KanteClient(baseURL: nil))
         store = newStore()
         guard case .found = await store.goOn(k) else { return XCTFail("not there") }
@@ -672,12 +872,21 @@ final class JourneyStoreTests: XCTestCase {
     /// The trip before was planned from a rough position. Its page looks whether to plan again while the kept journey is being read: that one goes on.
     func testAKeptJourneyIsNotLostToTheTripBefore() async throws {
         func here(isRough: Bool) {
-            app.location.pretend(CLLocation(coordinate: .init(latitude: 46.9461, longitude: 7.4391), altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5, timestamp: engine.now), isRough: isRough)
+            app.location.pretend(
+                CLLocation(coordinate: .init(latitude: 46.9461, longitude: 7.4391), altitude: 0, horizontalAccuracy: 5,
+                           verticalAccuracy: 5, timestamp: engine.now),
+                isRough: isRough
+            )
         }
         answer(Fx.direct("b", dep: 40))
         await plan()
         let t = try XCTUnwrap(store.timelines["b"]), own = try XCTUnwrap(store.followed("b"))
-        let k = KeptTrip(journey: store.keepable(t, of: own), end: t.end, trip: own, plan: KeptJourney(t, at: engine.now, withLive: true))
+        let k = KeptTrip(
+            journey: store.keepable(t, of: own),
+            end: t.end,
+            trip: own,
+            plan: KeptJourney(t, at: engine.now, withLive: true)
+        )
         app.from = nil
         here(isRough: true)
         XCTAssertTrue(app.isStartRough)
@@ -694,13 +903,26 @@ final class JourneyStoreTests: XCTestCase {
 
     /// The trip before was planned from an old position: that it is another by now is nothing to the kept journey.
     func testAKeptJourneyIsNotPlannedAgainForTheTripBefore() async throws {
-        func fix(_ lat: Double, age: Double) { app.location.pretend(CLLocation(coordinate: .init(latitude: lat, longitude: 7.44), altitude: 0, horizontalAccuracy: 8, verticalAccuracy: 5, timestamp: Date(timeIntervalSinceNow: -age))) }
+        func fix(_ lat: Double, age: Double) {
+            app.location.pretend(CLLocation(
+                coordinate: .init(latitude: lat, longitude: 7.44),
+                altitude: 0,
+                horizontalAccuracy: 8,
+                verticalAccuracy: 5,
+                timestamp: Date(timeIntervalSinceNow: -age)
+            ))
+        }
         app.from = nil
         fix(46.95, age: 3 * 3600)
         answer(Fx.direct("b", dep: 40))
         await plan()
         let t = try XCTUnwrap(store.timelines["b"]), own = try XCTUnwrap(store.followed("b"))
-        let k = KeptTrip(journey: store.keepable(t, of: own), end: t.end, trip: own, plan: KeptJourney(t, at: engine.now, withLive: true))
+        let k = KeptTrip(
+            journey: store.keepable(t, of: own),
+            end: t.end,
+            trip: own,
+            plan: KeptJourney(t, at: engine.now, withLive: true)
+        )
         guard case .found = await store.goOn(k) else { return XCTFail("not there") }
         fix(46.80, age: 0)
         store.positionCame()
@@ -714,7 +936,12 @@ final class JourneyStoreTests: XCTestCase {
         answer(Fx.direct("a", dep: 10), Fx.direct("b", dep: 40))
         await plan()
         let t = try XCTUnwrap(store.timelines["b"]), own = try XCTUnwrap(store.followed("b"))
-        let k = KeptTrip(journey: store.keepable(t, of: own), end: t.end, trip: own, plan: KeptJourney(t, at: engine.now, withLive: true))
+        let k = KeptTrip(
+            journey: store.keepable(t, of: own),
+            end: t.end,
+            trip: own,
+            plan: KeptJourney(t, at: engine.now, withLive: true)
+        )
         store = newStore()
         engine.now += 60
         guard case .found = await store.goOn(k) else { return XCTFail("not there") }
@@ -729,7 +956,11 @@ final class JourneyStoreTests: XCTestCase {
 
     /// The time they picked stays, and the followed journey is one of the list for it, also where the planner has it there no more.
     func testAFollowedJourneyGoesOnWithTheTimeThatWasPicked() async throws {
-        let picked: [JourneyStore.TimeQuery] = [.init(date: Date(kante: Fx.at(5))), .init(arriveBy: true, date: Date(kante: Fx.at(180))), .init()]
+        let picked: [JourneyStore.TimeQuery] = [
+            .init(date: Date(kante: Fx.at(5))),
+            .init(arriveBy: true, date: Date(kante: Fx.at(180))),
+            .init()
+        ]
         for asked in picked {
             store = newStore()
             (app.from, app.to, store.query) = (bern, zurich, asked)
@@ -738,7 +969,13 @@ final class JourneyStoreTests: XCTestCase {
             let t = try XCTUnwrap(store.timelines["b"]), own = try XCTUnwrap(store.followed("b"))
             XCTAssertEqual(store.asked(for: own), asked)
             let deadline = store.deadline
-            let k = KeptTrip(journey: store.keepable(t, of: own), end: t.end, trip: own, asked: asked, plan: KeptJourney(t, at: engine.now, withLive: true))
+            let k = KeptTrip(
+                journey: store.keepable(t, of: own),
+                end: t.end,
+                trip: own,
+                asked: asked,
+                plan: KeptJourney(t, at: engine.now, withLive: true)
+            )
             store = newStore()
             (app.from, app.to) = (nil, nil)
             guard case .found = await store.goOn(k) else { return XCTFail("not there") }
@@ -763,12 +1000,22 @@ final class JourneyStoreTests: XCTestCase {
         answer(its)
         await plan()
         let t = try XCTUnwrap(store.timelines["b"]), own = try XCTUnwrap(store.followed("b")), kept = store.keepable(t)
-        var record = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(XCTUnwrap(KeptJourney(t, at: engine.now)))) as? [String: Any])
+        var record = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(XCTUnwrap(KeptJourney(
+            t,
+            at: engine.now
+        )))) as? [String: Any])
         record["record"] = Data([0xff]).base64EncodedString()
-        let unreadable = try JSONDecoder().decode(KeptJourney.self, from: JSONSerialization.data(withJSONObject: record))
+        let unreadable = try JSONDecoder().decode(
+            KeptJourney.self,
+            from: JSONSerialization.data(withJSONObject: record)
+        )
         XCTAssertNil(unreadable.timeline(to: "Zürich HB"))
         engine.now = Date(kante: Fx.at(39))
-        engine.plan = { r in .with { $0.journeys = [r.hasTime && !r.arriveBy && r.time <= t.journey.dep ? its : Fx.direct("a", dep: 45)] } }
+        engine
+            .plan = { r in .with { $0.journeys = [r.hasTime && !r.arriveBy && r.time <= t.journey.dep ? its : Fx.direct(
+                "a",
+                dep: 45
+            )] } }
         for picked in [JourneyTimeQuery(), at100] {
             for plan in [nil, unreadable] {
                 store = newStore()
@@ -787,7 +1034,15 @@ final class JourneyStoreTests: XCTestCase {
 
     /// A position comes just as the plan has been answered, and "Your location" is there from then on: it is still their trip.
     func testAPositionThatComesWithTheAnswerDoesNotLoseTheKeptJourney() async throws {
-        func here() { app.location.pretend(CLLocation(coordinate: .init(latitude: 46.9461, longitude: 7.4391), altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5, timestamp: engine.now)) }
+        func here() {
+            app.location.pretend(CLLocation(
+                coordinate: .init(latitude: 46.9461, longitude: 7.4391),
+                altitude: 0,
+                horizontalAccuracy: 5,
+                verticalAccuracy: 5,
+                timestamp: engine.now
+            ))
+        }
         app.from = nil
         here()
         answer(Fx.direct("b", dep: 40))
@@ -817,13 +1072,13 @@ final class JourneyStoreTests: XCTestCase {
         await plan()
         let kept = store.keepable(try XCTUnwrap(store.timelines["b"])), store = store!
         async let found = store.reopen(kept)
-        for _ in 0..<200 where store.phase != .loading { await Task.yield() }
+        for _ in 0 ..< 200 where store.phase != .loading { await Task.yield() }
         store.plan(keepSelection: true)
         guard case .found(let j) = await found else { return XCTFail() }
         XCTAssertEqual(j.id, "b")
         // (they plan another trip meanwhile: neither found nor gone)
         async let other = store.reopen(kept)
-        for _ in 0..<200 where store.phase != .loading { await Task.yield() }
+        for _ in 0 ..< 200 where store.phase != .loading { await Task.yield() }
         app.to = AppPlace(name: "Chur", coordinate: .init(latitude: 46.85, longitude: 9.53), kind: .pin)
         store.plan()
         guard case .unanswered = await other else { return XCTFail() }
@@ -847,7 +1102,10 @@ final class JourneyStoreTests: XCTestCase {
         XCTAssertEqual(store.phase, .noRoute)
         store.query.date = Date(kante: Fx.noon + 10 * 86400)
         await plan()
-        XCTAssertEqual(store.phase, .failed("The timetable for Fri 18 Dec isn't available yet — it covers trips until Sat 12 Dec."))
+        XCTAssertEqual(
+            store.phase,
+            .failed("The timetable for Fri 18 Dec isn't available yet — it covers trips until Sat 12 Dec.")
+        )
         store.query.date = nil
         app.from = AppPlace(name: "Next door", coordinate: zurich.coordinate, kind: .pin)
         await plan()
@@ -875,7 +1133,8 @@ final class JourneyStoreTests: XCTestCase {
         var said: [String] = []
         store.announce = { said.append($0) }
         app.path = [.journeys]
-        let first = Kante_V1_PlanResponse.with { $0.journeys = [Fx.direct("a", dep: 10), Fx.direct("b", dep: 40)]; $0.later = "p" }
+        let first = Kante_V1_PlanResponse
+            .with { $0.journeys = [Fx.direct("a", dep: 10), Fx.direct("b", dep: 40)]; $0.later = "p" }
         engine.plan = { $0.page.isEmpty ? first : .with { $0.journeys = [Fx.direct("c", dep: 70)] } }
         await plan()
         XCTAssertEqual(said.count, 1)
@@ -931,12 +1190,23 @@ final class JourneyStoreTests: XCTestCase {
     /// A day outside the timetable is refused with OUT_OF_RANGE: said with the days there are, and not asked again.
     /// Any other refusal is a trip without a journey.
     func testADayOutsideTheTimetable() async {
-        engine.plan = { _ in throw KanteError(reason: .refused, code: KanteError.outOfRange, message: "no timetable for 2026-12-18") }
+        engine.plan = { _ in throw KanteError(
+            reason: .refused,
+            code: KanteError.outOfRange,
+            message: "no timetable for 2026-12-18"
+        ) }
         store.query.date = Date(kante: Fx.noon + 10 * 86400)
         await plan()
-        XCTAssertEqual(store.phase, .failed("The timetable for Fri 18 Dec isn't available yet — it covers trips until Sat 12 Dec."))
+        XCTAssertEqual(
+            store.phase,
+            .failed("The timetable for Fri 18 Dec isn't available yet — it covers trips until Sat 12 Dec.")
+        )
         XCTAssertEqual(engine.plans.count, 1)
-        engine.plan = { _ in throw KanteError(reason: .refused, code: KanteError.invalidArgument, message: "coordinate outside the supported area") }
+        engine.plan = { _ in throw KanteError(
+            reason: .refused,
+            code: KanteError.invalidArgument,
+            message: "coordinate outside the supported area"
+        ) }
         store.query.date = nil
         await plan()
         XCTAssertEqual(store.phase, .noRoute)
@@ -979,7 +1249,10 @@ final class JourneyStoreTests: XCTestCase {
         XCTAssertEqual(engine.plans.count, 5, "the list again, and later ones")
         // to be there by a time: earlier ones too
         let early = Fx.direct("e", dep: 20)
-        engine.plan = { r in r.page == "e" ? .with { $0.journeys = [early] } : r.page.isEmpty ? .with { ($0.journeys, $0.earlier) = ([off], "e") } : .init() }
+        engine.plan = { r in r.page == "e" ? .with { $0.journeys = [early] } : r.page.isEmpty ? .with { (
+            $0.journeys,
+            $0.earlier
+        ) = ([off], "e") } : .init() }
         store.query = .init(arriveBy: true, date: Date(kante: Fx.at(120)))
         await plan()
         XCTAssertEqual(store.deadline, Double(Fx.at(120)))
@@ -1057,9 +1330,20 @@ final class JourneyStoreTests: XCTestCase {
         {"connections":[{"sections":[{"journey":{"category":"IC"},"departure":{"station":{"id":"8507000"},"departure":"2026-12-08T12:10:00+0100"},
         "arrival":{"station":{"id":"8503000"},"arrival":"2026-12-08T13:06:00+0100"}}]}]}
         """
-        return JourneyStore(app: app, shelter: .empty, engine: answers.engine, stations: StationWalks { _ in throw KanteError(reason: .off) }, defaults: defaults, now: { answers.now }, online: { answers.isOnline }) { r in
+        return JourneyStore(
+            app: app,
+            shelter: .empty,
+            engine: answers.engine,
+            stations: StationWalks { _ in throw KanteError(reason: .off) },
+            defaults: defaults,
+            now: { answers.now },
+            online: { answers.isOnline }
+        ) { r in
             try await before()
-            return Data((r.httpMethod == "POST" ? #"{"currency":"CHF","fares":{"2nd":{"full":51,"halfFare":25.5}}}"# : connection).utf8)
+            return Data((r
+                    .httpMethod == "POST" ? #"{"currency":"CHF","fares":{"2nd":{"full":51,"halfFare":25.5}}}"# :
+                    connection)
+                .utf8)
         }
     }
 
@@ -1124,20 +1408,38 @@ final class JourneyStoreTests: XCTestCase {
         engine.meta?.features = ["via", "via_place"]
         let js = [Fx.direct("a", dep: 10)]
         engine.plan = { r in
-            if !r.via.isEmpty { throw KanteError(reason: .refused, code: 3, message: "a via station or place is an end of the journey") }
+            if !r.via.isEmpty { throw KanteError(
+                reason: .refused,
+                code: 3,
+                message: "a via station or place is an end of the journey"
+            ) }
             return .with { $0.journeys = js }
         }
         await plan()
-        XCTAssertEqual(store.notice?.text, "Pin is too close to the start or destination to route through it. Planned without it this time.")
+        XCTAssertEqual(
+            store.notice?.text,
+            "Pin is too close to the start or destination to route through it. Planned without it this time."
+        )
         XCTAssertNil(store.timeline?.via)
     }
 
     /// The bodies of the rows on the trip's card, and the list in its options.
     func testStopsOnTheWayAreAddedMovedAndTakenOff() {
-        func end(_ name: String, _ latitude: Double) -> JourneyEnd { JourneyEnd(title: name, latitude: latitude, longitude: 7.5) }
-        func now() -> [String] { store.vias.map { "\($0.place.title) \($0.stayS / 60)" } }
+        func end(_ name: String, _ latitude: Double) -> JourneyEnd {
+            JourneyEnd(
+                title: name,
+                latitude: latitude,
+                longitude: 7.5
+            )
+        }
+        func now() -> [String] {
+            store.vias.map { "\($0.place.title) \($0.stayS / 60)" }
+        }
         engine.meta?.features = ["via", "via_place"]
-        for (i, name) in ["A", "B", "C", "D"].enumerated() { store.vias.put(end(name, 47 + Double(i) / 100), at: store.vias.count) }
+        for (i, name) in ["A", "B", "C", "D"].enumerated() { store.vias.put(
+            end(name, 47 + Double(i) / 100),
+            at: store.vias.count
+        ) }
         XCTAssertEqual(now(), ["A 0", "B 0", "C 0"], "three at most")
         store.vias.setStay(600, at: 1)
         store.vias.move(at: 1, to: 0)
@@ -1162,19 +1464,38 @@ final class JourneyStoreTests: XCTestCase {
     /// With several none is left out: which one would it be?
     func testSeveralViasAreRefusedWithTheReason() async {
         engine.meta?.features = ["via", "via_place"]
-        store.via = .chain([("A", 47.0), ("B", 47.1)].map { JourneyVia(place: JourneyEnd(title: $0.0, latitude: $0.1, longitude: 7.5), stayS: 0) })
+        store.via = .chain([("A", 47.0), ("B", 47.1)].map { JourneyVia(
+            place: JourneyEnd(title: $0.0, latitude: $0.1, longitude: 7.5),
+            stayS: 0
+        ) })
         answer(Fx.direct("a", dep: 10))
         await plan()
         XCTAssertEqual(engine.plans.last?.via.count, 2)
         let asked = engine.plans.count
-        engine.plan = { _ in throw KanteError(reason: .refused, code: 3, message: "a via station or place is an end of the journey") }
+        engine.plan = { _ in throw KanteError(
+            reason: .refused,
+            code: 3,
+            message: "a via station or place is an end of the journey"
+        ) }
         await plan()
         XCTAssertEqual(engine.plans.count, asked + 1, "not asked again without them")
-        XCTAssertEqual(store.phase, .failed("A via stop is too close to the start or destination. Remove it, or choose one further away."))
+        XCTAssertEqual(
+            store.phase,
+            .failed("A via stop is too close to the start or destination. Remove it, or choose one further away.")
+        )
         XCTAssertFalse(store.canRetry)
-        engine.plan = { _ in throw KanteError(reason: .refused, code: 3, message: "two via places in a row are within walking distance") }
+        engine.plan = { _ in throw KanteError(
+            reason: .refused,
+            code: 3,
+            message: "two via places in a row are within walking distance"
+        ) }
         await plan()
-        XCTAssertEqual(store.phase, .failed("Two via stops in a row are within walking distance of each other. Keep one of them, with a stay long enough for both."))
+        XCTAssertEqual(
+            store.phase,
+            .failed(
+                "Two via stops in a row are within walking distance of each other. Keep one of them, with a stay long enough for both."
+            )
+        )
         XCTAssertEqual(store.vias.count, 2, "they stay, to be changed")
     }
 
@@ -1225,7 +1546,12 @@ final class JourneyStoreTests: XCTestCase {
 
     /// All three pages are always there: what is open on one that is not in front, or under the search, neither asks nor counts.
     func testOnlyTheScreenInFrontIsLookedAt() {
-        let search = SearchStore(), board = SheetRoute.departures(AppPlace(id: "8507000", name: "Bern", coordinate: bern.coordinate, kind: .stop))
+        let search = SearchStore(), board = SheetRoute.departures(AppPlace(
+            id: "8507000",
+            name: "Bern",
+            coordinate: bern.coordinate,
+            kind: .stop
+        ))
         app.page = .now
         XCTAssertTrue(app.isLookedAt(.now, nil, search), "the page itself")
         app.open(board)
@@ -1280,16 +1606,25 @@ final class JourneyStoreTests: XCTestCase {
             let search: SearchStore, asked: () -> Void
             @Environment(AppModel.self) private var app
             var body: some View {
-                Color.clear.boardTurns(BoardTurn(stop: "b", isLookedAt: app.isLookedAt(.now, nil, search)), every: 0.02) {} ask: { asked() }
+                Color.clear.boardTurns(
+                    BoardTurn(stop: "b", isLookedAt: app.isLookedAt(.now, nil, search)),
+                    every: 0.02
+                ) {} ask: { asked() }
             }
         }
         var asked = 0
         app.page = .now
-        let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
-        window.rootViewController = UIHostingController(rootView: Board(search: SearchStore()) { asked += 1 }.environment(app!))
+        let window =
+            UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+                    .first))
+        window
+            .rootViewController = UIHostingController(rootView: Board(search: SearchStore()) { asked += 1 }
+                .environment(app!))
         window.isHidden = false
         defer { window.isHidden = true }
-        func asks(_ n: Int) async throws { for _ in 0..<500 where asked < n { try await Task.sleep(for: .milliseconds(20)) } }
+        func asks(_ n: Int) async throws {
+            for _ in 0 ..< 500 where asked < n { try await Task.sleep(for: .milliseconds(20)) }
+        }
 
         try await asks(3)
         XCTAssertGreaterThanOrEqual(asked, 3)
@@ -1328,13 +1663,22 @@ final class JourneyStoreTests: XCTestCase {
         XCTAssertEqual(model.phase, .loaded)
         XCTAssertNotNil(model.staleNote)
         XCTAssertEqual(DeparturesModel.staleNote(since: Date(kante: Fx.noon), isOnline: true), "Departures as of 12:00")
-        XCTAssertEqual(DeparturesModel.staleNote(since: Date(kante: Fx.noon), isOnline: false), "No connection · departures as of 12:00")
+        XCTAssertEqual(
+            DeparturesModel.staleNote(since: Date(kante: Fx.noon), isOnline: false),
+            "No connection · departures as of 12:00"
+        )
     }
 
     // MARK: Links and saved journeys
 
     private func link(_ j: Kante_V1_Journey) -> SharedJourney {
-        SharedJourney(from: JourneyEnd(bern), to: JourneyEnd(zurich), arriveBy: false, at: Int(Fx.at(0)), rides: Journey(j).ridesKey)
+        SharedJourney(
+            from: JourneyEnd(bern),
+            to: JourneyEnd(zurich),
+            arriveBy: false,
+            at: Int(Fx.at(0)),
+            rides: Journey(j).ridesKey
+        )
     }
 
     func testALinkOpensItsJourneyUntilAnotherTripIsChosen() async throws {
@@ -1427,12 +1771,19 @@ final class JourneyStoreTests: XCTestCase {
     }
 
     func testALinkOfAnyTimeDoesNotStopTheApp() async {
-        await store.open(link: URL(string: "https://justmycode37.github.io/Santiago-de-Claude/#r=a1z141z3~~A~~B~~~7~47~8~47.5")!)
+        await store
+            .open(
+                link: URL(string: "https://justmycode37.github.io/Santiago-de-Claude/#r=a1z141z3~~A~~B~~~7~47~8~47.5")!
+            )
         XCTAssertEqual(store.notice?.text, SharedJourney.Message.unreadable)
     }
 
     func testALinkThatCannotBeRead() async {
-        for (error, text) in [(KanteError(reason: .refused), SharedJourney.Message.notKept), (KanteError(reason: .down), SharedJourney.Message.offline), (KanteError(reason: .off), SharedJourney.Message.off)] {
+        for (error, text) in [
+            (KanteError(reason: .refused), SharedJourney.Message.notKept),
+            (KanteError(reason: .down), SharedJourney.Message.offline),
+            (KanteError(reason: .off), SharedJourney.Message.off)
+        ] {
             engine.share = { throw error }
             await store.open(link: URL(string: "https://kante.omniroute.app/s/Ab3dE6fG9h")!)
             XCTAssertEqual(store.notice?.text, text)
@@ -1474,7 +1825,11 @@ final class JourneyStoreTests: XCTestCase {
 
     /// Ski day opens the very journey it speaks of over its page, and back from it leads there, on whichever page and under whatever card that is.
     func testAJourneyOfSkiDayIsOpenedOverIt() async {
-        let bern = JourneyEnd(title: "Bern", latitude: 46.949, longitude: 7.439), lift = JourneyEnd(title: "Weglosen", latitude: 47.02, longitude: 8.79)
+        let bern = JourneyEnd(title: "Bern", latitude: 46.949, longitude: 7.439), lift = JourneyEnd(
+            title: "Weglosen",
+            latitude: 47.02,
+            longitude: 8.79
+        )
         let under: [SheetRoute] = [.outdoor(.area(.ski, "hoch-ybrig")), .outdoor(.skiDay("hoch-ybrig"))]
         let b = Journey(Fx.direct("b", dep: 40))
         answer(Fx.direct("a", dep: 10), Fx.direct("b", dep: 40))
@@ -1507,16 +1862,35 @@ final class JourneyStoreTests: XCTestCase {
     func testAJourneyLongOverIsNotKept() {
         let now = Int(Date().timeIntervalSince1970), hour = 3600
         func entry(_ rides: String, arrives: Int) -> SavedJourney {
-            let j = SharedJourney(from: JourneyEnd(title: "Bern", latitude: 46.949, longitude: 7.4391), to: JourneyEnd(title: "Basel SBB", latitude: 47.5476, longitude: 7.5895),
-                                  arriveBy: false, at: now + arrives - hour, rides: rides, description: rides)
+            let j = SharedJourney(
+                from: JourneyEnd(title: "Bern", latitude: 46.949, longitude: 7.4391),
+                to: JourneyEnd(title: "Basel SBB", latitude: 47.5476, longitude: 7.5895),
+                arriveBy: false,
+                at: now + arrives - hour,
+                rides: rides,
+                description: rides
+            )
             return SavedJourney(id: rides, j: j, dep: now + arrives - hour, arr: now + arrives, t: now * 1000)
         }
-        func kept() -> [String] { SavedJourneyLog.read(defaults).items.map(\.id) }
-        defaults.set(SavedJourneyLog(items: [entry("ic|1", arrives: -30 * hour), entry("ic|2", arrives: -3 * hour), entry("ic|3", arrives: hour / 2)]).data, forKey: SavedJourneyLog.key)
+        func kept() -> [String] {
+            SavedJourneyLog.read(defaults).items.map(\.id)
+        }
+        defaults.set(
+            SavedJourneyLog(items: [
+                entry("ic|1", arrives: -30 * hour),
+                entry("ic|2", arrives: -3 * hour),
+                entry("ic|3", arrives: hour / 2)
+            ]).data,
+            forKey: SavedJourneyLog.key
+        )
         let saved = SavedJourneyStore(defaults: defaults)
         XCTAssertEqual(kept(), ["ic|2", "ic|3"])
         XCTAssertEqual(saved.list(now: Date()).map(\.id), ["ic|3"])
-        XCTAssertEqual(saved.list(now: Date(timeIntervalSinceNow: Double(-40 * hour))).map(\.id), ["ic|1", "ic|2", "ic|3"], "the store has them all, as it read them")
+        XCTAssertEqual(
+            saved.list(now: Date(timeIntervalSinceNow: Double(-40 * hour))).map(\.id),
+            ["ic|1", "ic|2", "ic|3"],
+            "the store has them all, as it read them"
+        )
         let data = defaults.data(forKey: SavedJourneyLog.key)
         _ = SavedJourneyStore(defaults: defaults)
         XCTAssertEqual(defaults.data(forKey: SavedJourneyLog.key), data, "nothing to write")
@@ -1597,7 +1971,15 @@ final class JourneyStoreTests: XCTestCase {
 
     /// Every departure has left and nobody knows where they are now: nothing is planned from where the iPhone was locked.
     func testAListThatHasGoneWaitsForANewPosition() async {
-        func fix(age: Double) { app.location.pretend(CLLocation(coordinate: bern.coordinate, altitude: 0, horizontalAccuracy: 8, verticalAccuracy: 5, timestamp: Date(timeIntervalSinceNow: -age))) }
+        func fix(age: Double) {
+            app.location.pretend(CLLocation(
+                coordinate: bern.coordinate,
+                altitude: 0,
+                horizontalAccuracy: 8,
+                verticalAccuracy: 5,
+                timestamp: Date(timeIntervalSinceNow: -age)
+            ))
+        }
         store.startPace = 0.01
         app.from = nil
         fix(age: 600)
@@ -1627,7 +2009,12 @@ final class JourneyStoreTests: XCTestCase {
             j.legs = j.legs.map { l in
                 var l = l
                 if var w = l.walkLeg { (w.dep, w.arr) = (w.dep + by, w.arr + by); l.walk = w }
-                if var r = l.rideLeg { (r.from.dep, r.from.aimedDep, r.to.arr, r.to.aimedArr) = (r.from.dep + by, r.from.aimedDep + by, r.to.arr + by, r.to.aimedArr + by); l.ride = r }
+                if var r = l.rideLeg { (r.from.dep, r.from.aimedDep, r.to.arr, r.to.aimedArr) = (
+                    r.from.dep + by,
+                    r.from.aimedDep + by,
+                    r.to.arr + by,
+                    r.to.aimedArr + by
+                ); l.ride = r }
                 return l
             }
             return .with { $0.journeys = [j] }
@@ -1643,7 +2030,15 @@ final class JourneyStoreTests: XCTestCase {
 
     /// Planned from a rough place: once the exact one is known the same trip is planned from there, once.
     func testTheExactStartPlansTheTripAgain() async {
-        func fix(_ accuracy: Double) -> CLLocation { CLLocation(coordinate: bern.coordinate, altitude: 0, horizontalAccuracy: accuracy, verticalAccuracy: 5, timestamp: Date()) }
+        func fix(_ accuracy: Double) -> CLLocation {
+            CLLocation(
+                coordinate: bern.coordinate,
+                altitude: 0,
+                horizontalAccuracy: accuracy,
+                verticalAccuracy: 5,
+                timestamp: Date()
+            )
+        }
         app.from = nil
         app.location.pretend(fix(9))
         app.location.changed(.authorizedWhenInUse, isPrecise: false)
@@ -1655,7 +2050,7 @@ final class JourneyStoreTests: XCTestCase {
         XCTAssertEqual(engine.plans.count, 1)
         app.location.changed(.authorizedWhenInUse, isPrecise: true)
         app.location.pretend(fix(9))
-        for _ in 0..<2 { store.planIfNeeded(); await store.settled() }
+        for _ in 0 ..< 2 { store.planIfNeeded(); await store.settled() }
         XCTAssertEqual(engine.plans.count, 2)
     }
 
@@ -1767,7 +2162,12 @@ final class JourneyStoreTests: XCTestCase {
     }
 
     func testTheMapDrawsTheTripThatIsFollowed() {
-        func followed(_ path: [SheetRoute], selected: Bool = true) -> Bool { JourneyMapLayer.showsFollowed(path, hasSelected: selected) }
+        func followed(_ path: [SheetRoute], selected: Bool = true) -> Bool {
+            JourneyMapLayer.showsFollowed(
+                path,
+                hasSelected: selected
+            )
+        }
         XCTAssertTrue(followed([.journeys, .journeyDetail("a"), .tracking("a")]))
         XCTAssertTrue(followed([]))
         XCTAssertFalse(followed([.journeys]), "another trip is being looked at")
@@ -1877,7 +2277,13 @@ final class JourneyStoreTests: XCTestCase {
     /// "Replan" while journey `id` is followed.
     private func replan(_ id: String, here: CLLocationCoordinate2D?, been: Int = 0) throws {
         let trip = try XCTUnwrap(store.followed(id)), t = try XCTUnwrap(store.timelines[id])
-        store.replan(trip.ahead(on: t, place: here.map { _ in StepPlace(i: 1, kmIn: 1) }, here: here, been: been, now: engine.now.timeIntervalSince1970), isFromHere: here != nil)
+        store.replan(
+            trip
+                .ahead(on: t, place: here.map { _ in
+                    StepPlace(i: 1, kmIn: 1)
+                }, here: here, been: been, now: engine.now.timeIntervalSince1970),
+            isFromHere: here != nil
+        )
     }
 
     func testReplanningLeavesNowFromHere() async throws {
@@ -1885,7 +2291,10 @@ final class JourneyStoreTests: XCTestCase {
         store.query = JourneyTimeQuery(arriveBy: true, date: Date(kante: Fx.at(70)))
         answer(Fx.direct("a", dep: 10))
         await plan()
-        app.location.locationManager(CLLocationManager(), didUpdateLocations: [CLLocation(latitude: 47.1, longitude: 7.6)])
+        app.location.locationManager(
+            CLLocationManager(),
+            didUpdateLocations: [CLLocation(latitude: 47.1, longitude: 7.6)]
+        )
         await turns()
         // no answer: all of the trip is as it was
         engine.plan = { _ in throw KanteError(reason: .down) }
@@ -1920,7 +2329,10 @@ final class JourneyStoreTests: XCTestCase {
         await plan()
         let trip = try XCTUnwrap(store.followed("a"))
         engine.plan = { _ in .init() }
-        store.replan(trip.by([JourneyVia(place: JourneyEnd(title: "Pin", latitude: 47, longitude: 7.5), stayS: 600)]), isFromHere: false)
+        store.replan(
+            trip.by([JourneyVia(place: JourneyEnd(title: "Pin", latitude: 47, longitude: 7.5), stayS: 600)]),
+            isFromHere: false
+        )
         await store.settled()
         XCTAssertTrue(store.wentBack)
         XCTAssertEqual(store.phase, .loaded)
@@ -1934,7 +2346,11 @@ final class JourneyStoreTests: XCTestCase {
 
     /// The traveller has closed the trip, or is planning another one, while it is followed: the new way still goes where they are going.
     func testAFollowedTripIsPlannedOnWhateverIsOnThePage() async throws {
-        let stay = JourneyVia(place: JourneyEnd(title: "Pin", latitude: 47, longitude: 7.5), stayS: 600), here = CLLocationCoordinate2D(latitude: 47.1, longitude: 7.6)
+        let stay = JourneyVia(place: JourneyEnd(title: "Pin", latitude: 47, longitude: 7.5), stayS: 600),
+            here = CLLocationCoordinate2D(
+                latitude: 47.1,
+                longitude: 7.6
+            )
         store.via = stay
         answer(Fx.direct("a", dep: 10))
         await plan()
@@ -1942,7 +2358,10 @@ final class JourneyStoreTests: XCTestCase {
         XCTAssertEqual(trip.from, JourneyEnd(bern))
         XCTAssertFalse(trip.startsHere)
         XCTAssertEqual(trip.via, stay)
-        app.location.locationManager(CLLocationManager(), didUpdateLocations: [CLLocation(latitude: 47.1, longitude: 7.6)])
+        app.location.locationManager(
+            CLLocationManager(),
+            didUpdateLocations: [CLLocation(latitude: 47.1, longitude: 7.6)]
+        )
         await turns()
         var next = trip
         (next.from, next.startsHere) = (JourneyEnd(title: JourneyEnd.yourLocation, at: here), true)
@@ -1980,7 +2399,12 @@ final class JourneyStoreTests: XCTestCase {
     func testAPlanUnderWayIsNotLostToAReplanWithoutAnAnswer() async throws {
         answer(Fx.direct("a", dep: 10))
         await plan()
-        let trip = try XCTUnwrap(store.followed("a")), other = AppPlace(id: "o", name: "Olten", coordinate: .init(latitude: 47.35, longitude: 7.9), kind: .address)
+        let trip = try XCTUnwrap(store.followed("a")), other = AppPlace(
+            id: "o",
+            name: "Olten",
+            coordinate: .init(latitude: 47.35, longitude: 7.9),
+            kind: .address
+        )
         app.to = other
         store.plan()
         XCTAssertEqual(store.phase, .loading)
@@ -2047,7 +2471,9 @@ final class JourneyStoreTests: XCTestCase {
     /// "Last connection" in the time sheet.
     func testTheLastConnectionOfAnEvening() async throws {
         XCTAssertTrue(store.hasLastConnection)
-        let minute = Int(try XCTUnwrap(SwissTime.moment(date: "2026-12-09", time: "00:31")).timeIntervalSince1970) / 60 - Int(Fx.noon) / 60
+        let minute = Int(try XCTUnwrap(SwissTime.moment(date: "2026-12-09", time: "00:31")).timeIntervalSince1970) /
+            60 -
+            Int(Fx.noon) / 60
         var night = Fx.direct("last", dep: minute)
         night.dep = Fx.at(minute - 3, 40)
         engine.plan = { _ in .with { $0.journeys = [Fx.direct("early", dep: 60), night] } }

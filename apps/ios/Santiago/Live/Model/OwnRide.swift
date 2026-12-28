@@ -31,7 +31,10 @@ nonisolated struct OwnRide: Sendable {
     private(set) var late: Double?
     private var lateAt = 0.0
     /// Since when the fixes are beside the way, or somebody walks at the stop.
-    private var off: [(t: Double, at: CLLocationCoordinate2D, beside: Double)] = [], walked: (since: Double, from: Double)?
+    private var off: [(t: Double, at: CLLocationCoordinate2D, beside: Double)] = [], walked: (
+        since: Double,
+        from: Double
+    )?
     /// After a gap: a place far from where it is thought to be, until a second fix says the same.
     private var strange: (t: Double, s: Double)?
     /// Since when somebody goes on foot, and from where.
@@ -43,7 +46,9 @@ nonisolated struct OwnRide: Sendable {
     private(set) var out: Out?
     var isLeft: Bool { out != nil }
 
-    private struct Coast: Sendable { var s: Double, v: Double, t: Double, since: Double, late: Double, extra: Double, arrived: Double? }
+    private struct Coast: Sendable { var s: Double, v: Double, t: Double, since: Double, late: Double, extra: Double,
+                                         arrived: Double?
+    }
 
     enum Tuning {
         /// A fix as accurate as this (m) says where the vehicle is.
@@ -61,20 +66,42 @@ nonisolated struct OwnRide: Sendable {
     }
 
     /// - Parameter shown: where the map has it now: it goes on from there
-    init(id: String, way: OwnWay, length: Double, run: Int = 0, at fix: LiveFix, place s: Double, seat: Double? = nil, shown: Double? = nil) {
+    init(
+        id: String,
+        way: OwnWay,
+        length: Double,
+        run: Int = 0,
+        at fix: LiveFix,
+        place s: Double,
+        seat: Double? = nil,
+        shown: Double? = nil
+    ) {
         (self.id, self.way, self.length, self.run) = (id, way, length, run)
         seatVariance = pow(length / 4, 2)
         let t = fix.time / 1000
         fixedAt = t
-        filter = OwnFilter(at: s, speed: fix.speed ?? 0, t: t, sigma: max(5, fix.accuracy), speedSigma: fix.speed == nil ? 8 : 1.5, pull: Self.pull(way.mode))
+        filter = OwnFilter(
+            at: s,
+            speed: fix.speed ?? 0,
+            t: t,
+            sigma: max(5, fix.accuracy),
+            speedSigma: fix.speed == nil ? 8 : 1.5,
+            pull: Self.pull(way.mode)
+        )
         if let seat { self.seat = room(seat); seatVariance = pow(12, 2) }
         seatDrawn = self.seat
         place = shown
     }
 
-    private static func pull(_ m: Kante_V1_Mode) -> Double { switch m { case .rail: 0.45; case .boat, .cableway, .lift, .funicular: 0.3; default: 0.8 } }
+    private static func pull(_ m: Kante_V1_Mode)
+        -> Double
+    {
+        switch m { case .rail: 0.45; case .boat, .cableway, .lift, .funicular: 0.3; default: 0.8 }
+    }
     /// Nobody sits before the front or behind the rear.
-    private func room(_ x: Double) -> Double { let most = max(0, length / 2 - 3); return min(most, max(-most, x)) }
+    private func room(_ x: Double) -> Double {
+        let most = max(0, length / 2 - 3); return min(most, max(-most, x))
+    }
 
     // MARK: What comes in
 
@@ -88,12 +115,21 @@ nonisolated struct OwnRide: Sendable {
         // (the same place on it: where more of its way is known, that is longer or shorter by some metres)
         func new(_ k: Int) -> Double? {
             guard let m = marks[k], let s = way.metres(of: m) else { return nil }
-            guard k < 3, m.share > 0, m.share < 1, let old = was.metres(of: m), let p = was.point(at: old), let hit = way.project(p, run: way.run(at: s), in: (s - 150) ... (s + 150)), abs(hit.right) < 15 else { return s }
+            guard k < 3, m.share > 0, m.share < 1, let old = was.metres(of: m), let p = was.point(at: old),
+                  let hit = way.project(
+                      p,
+                      run: way.run(at: s),
+                      in: (s - 150) ... (s + 150)
+                  ), abs(hit.right) < 15 else { return s }
             return hit.s
         }
         // (the engine has it later than before: that is what was measured already, and not added to it. What it says beyond that is news)
-        if case let p = way.pieces[way.index(at: new(1) ?? new(0) ?? way.start)], p.isTimed, let then = times[p.seq], case let more = p.hop.arr - then, abs(more) > 1 {
-            func told(_ l: Double) -> Double { l > 0 ? max(0, l - more) : min(0, l - more) }
+        if case let p = way.pieces[way.index(at: new(1) ?? new(0) ?? way.start)], p.isTimed, let then = times[p.seq],
+           case let more = p.hop.arr - then, abs(more) > 1
+        {
+            func told(_ l: Double) -> Double {
+                l > 0 ? max(0, l - more) : min(0, l - more)
+            }
             late = late.map(told)
             if let c = coast { coast!.late = told(c.late) }
         }
@@ -108,7 +144,10 @@ nonisolated struct OwnRide: Sendable {
 
     /// The middle of the vehicle at `now` by the fixes alone.
     private func middle(_ now: Double) -> (s: Double, v: Double)? {
-        filter.map { f in let x = f.ahead(to: now), b = way.bounds(ofRun: run); return (min(b.upperBound, max(b.lowerBound, x.s - seat)), x.v) }
+        filter.map { f in let x = f.ahead(to: now), b = way.bounds(ofRun: run); return (
+            min(b.upperBound, max(b.lowerBound, x.s - seat)),
+            x.v
+        ) }
     }
 
     /// - Parameter stands: where the middle of the vehicle is when it stands at the stop at a metre of the way (some halt with their front at a mark)
@@ -119,8 +158,18 @@ nonisolated struct OwnRide: Sendable {
         let guess = filter?.ahead(to: t).s ?? 0, wide = 150 + 4 * fix.accuracy + 15 * min(60, t - (filter?.t ?? t))
         // (after a tunnel it may be anywhere on it)
         let isBlind = coast != nil, b = way.bounds(ofRun: run), gap = t - (filter?.t ?? t)
-        let range = isBlind ? (min(guess, b.upperBound) - 3000 - 60 * gap) ... (b.upperBound + OwnWay.beyond) : (guess - wide) ... (guess + wide), most = max(30, 2.5 * fix.accuracy)
-        guard let hit = isBlind ? again(fix, range, most, gap) : way.project(fix.coordinate, run: run, in: range), abs(hit.right) < most else { return beside(fix, t, guess) }
+        let range = isBlind ? (min(guess, b.upperBound) - 3000 - 60 * gap) ... (b.upperBound + OwnWay.beyond) :
+            (guess - wide) ... (guess + wide), most = max(
+                30,
+                2.5 * fix.accuracy
+            )
+        guard let hit = isBlind ? again(fix, range, most, gap) : way.project(fix.coordinate, run: run, in: range),
+              abs(hit.right) < most
+        else { return beside(
+            fix,
+            t,
+            guess
+        ) }
         off = []
         if t - fixedAt > 35 { (overdue, foot) = (nil, nil) }
         fixedAt = t
@@ -131,9 +180,28 @@ nonisolated struct OwnRide: Sendable {
             let v = fix.speed ?? c.v
             if fix.accuracy > 25, miss > 600 { return }
             // (further off than it can have gone wrong in that time: a second one has to say the same)
-            if miss > 60 + 8 * gap + fix.accuracy, strange.map({ t - $0.t < 60 && abs(hit.s - $0.s - v * (t - $0.t)) < 60 + 6 * (t - $0.t) }) != true { strange = (t, hit.s); return }
-            filter = OwnFilter(at: hit.s, speed: v, t: t, sigma: max(4, fix.accuracy), speedSigma: fix.speed == nil ? 6 : 1.5, pull: Self.pull(way.mode))
-        } else if filter?.take(at: hit.s, accuracy: fix.accuracy, speed: fix.speed, speedAccuracy: fix.speedAccuracy, t: t) == .off { return }
+            if miss > 60 + 8 * gap + fix.accuracy,
+               strange
+                   .map({ t - $0.t < 60 && abs(hit.s - $0.s - v * (t - $0.t)) < 60 + 6 * (t - $0.t) }) != true
+            { strange = (
+                t,
+                hit.s
+            ); return }
+            filter = OwnFilter(
+                at: hit.s,
+                speed: v,
+                t: t,
+                sigma: max(4, fix.accuracy),
+                speedSigma: fix.speed == nil ? 6 : 1.5,
+                pull: Self.pull(way.mode)
+            )
+        } else if filter?.take(
+            at: hit.s,
+            accuracy: fix.accuracy,
+            speed: fix.speed,
+            speedAccuracy: fix.speedAccuracy,
+            t: t
+        ) == .off { return }
         strange = nil
         coast = nil
         stand(t, fix, stands, before?.s)
@@ -151,7 +219,8 @@ nonisolated struct OwnRide: Sendable {
         let to = (coast?.s ?? 0) + seat
         func odd(_ h: OwnWay.Hit) -> Double {
             let turned = (fix.speed ?? 0) > 2.5 ? fix.course.map { LiveGeo.turn($0, h.course) } ?? 0 : 0
-            return pow(h.right / (4 + fix.accuracy), 2) / 2 + pow((h.s - to) / (80 + 6 * gap), 2) / 2 + (turned > 50 ? 20 : 0)
+            return pow(h.right / (4 + fix.accuracy), 2) / 2 + pow((h.s - to) / (80 + 6 * gap), 2) / 2 +
+                (turned > 50 ? 20 : 0)
         }
         return way.passes(fix.coordinate, run: run, in: range, within: most).min { odd($0) < odd($1) }
     }
@@ -160,11 +229,17 @@ nonisolated struct OwnRide: Sendable {
     private mutating func beside(_ fix: LiveFix, _ t: Double, _ guess: Double) {
         // (how fast they go is right all the same; but whoever is out of it may go on in another one)
         if let v = fix.speed, t - (off.first?.t ?? t) < 60 { filter?.go(on: v, fix.speedAccuracy, to: t) }
-        guard let near = way.project(fix.coordinate, run: run, in: (guess - 1500) ... (guess + 1500)), fix.accuracy <= Tuning.sharp || abs(near.right) > Tuning.clear * fix.accuracy else { return }
+        guard let near = way.project(fix.coordinate, run: run, in: (guess - 1500) ... (guess + 1500)),
+              fix.accuracy <= Tuning.sharp || abs(near.right) > Tuning.clear * fix.accuracy else { return }
         off.append((t, fix.coordinate, abs(near.right)))
         guard let a = off.first, off.count >= Tuning.beside.fixes, t - a.t >= Tuning.beside.seconds else { return }
-        let gone = LiveGeo.distM(a.at, fix.coordinate), pace = gone / (t - a.t), isSlow = pace < 2.2 && (fix.speed ?? pace) < 2.3
-        if isSlow && (gone > 25 + fix.accuracy / 2 || halt != nil && t - a.t > Tuning.beside.standing) || abs(near.right) > max(300, a.beside + 150) || t - a.t > Tuning.beside.atMost { out = .beside }
+        let gone = LiveGeo.distM(a.at, fix.coordinate), pace = gone / (t - a.t),
+            isSlow = pace < 2.2 && (fix.speed ?? pace) < 2.3
+        if isSlow && (gone > 25 + fix.accuracy / 2 || halt != nil && t - a.t > Tuning.beside.standing) ||
+            abs(near.right) > max(
+                300,
+                a.beside + 150
+            ) || t - a.t > Tuning.beside.atMost { out = .beside }
     }
 
     /// No vehicle goes at the pace of somebody on foot for more than a minute.
@@ -179,13 +254,26 @@ nonisolated struct OwnRide: Sendable {
 
     /// At the end of a run the train goes back the way it came, and who sat in front sits at the back.
     private mutating func turned(_ fix: LiveFix) -> Bool {
-        guard run + 1 < way.runCount, let f = filter, case let end = way.bounds(ofRun: run).upperBound, case let isThere = halt?.stop == end, isThere || (coast?.s ?? f.s - seat) > end - 60,
+        guard run + 1 < way.runCount, let f = filter, case let end = way.bounds(ofRun: run).upperBound,
+              case let isThere = halt?.stop == end, isThere || (coast?.s ?? f.s - seat) > end - 60,
               case let least = max(fix.speed == nil ? 25 : 12, 1.2 * fix.accuracy), (fix.speed ?? 2) > 1.5,
-              let old = way.project(fix.coordinate, run: run, in: (end - 700) ... (end + OwnWay.beyond)), old.s < (isThere ? end + seat : f.s) - least,
-              let hit = way.project(fix.coordinate, run: run + 1, in: (end - OwnWay.beyond) ... (end + 900)), abs(hit.right) < max(30, 2.5 * fix.accuracy) else { return false }
+              let old = way.project(fix.coordinate, run: run, in: (end - 700) ... (end + OwnWay.beyond)),
+              old.s < (isThere ? end + seat : f.s) - least,
+              let hit = way.project(fix.coordinate, run: run + 1, in: (end - OwnWay.beyond) ... (end + 900)),
+              abs(hit.right) < max(
+                  30,
+                  2.5 * fix.accuracy
+              ) else { return false }
         turn()
         fixedAt = fix.time / 1000
-        filter = OwnFilter(at: hit.s, speed: fix.speed ?? 3, t: fixedAt, sigma: max(4, fix.accuracy), speedSigma: 1.5, pull: Self.pull(way.mode))
+        filter = OwnFilter(
+            at: hit.s,
+            speed: fix.speed ?? 3,
+            t: fixedAt,
+            sigma: max(4, fix.accuracy),
+            speedSigma: 1.5,
+            pull: Self.pull(way.mode)
+        )
         coast = nil
         place = max(place ?? end, end)
         return true
@@ -202,7 +290,8 @@ nonisolated struct OwnRide: Sendable {
         let u = fix.speed ?? f.v
         // (it has gone on without a signal)
         if let h = halt, abs(f.s - seat - h.stop) > length + 150 { isAtHalt = false }
-        let stop = way.stops.map { ($0, abs(stands($0) + seat - f.s)) }.min { $0.1 < $1.1 }, isThere = stop.map { $0.1 < length / 2 + 60 } ?? false
+        let stop = way.stops.map { ($0, abs(stands($0) + seat - f.s)) }.min { $0.1 < $1.1 },
+            isThere = stop.map { $0.1 < length / 2 + 60 } ?? false
         // (through the standing train one walks as well: they are out of it once they are beyond its ends, or still go about there when it should be gone)
         if let u = fix.speed, u > 0.5, u < 2.3, isThere, halt != nil, walked == nil { walked = (t, f.s) }
         if u >= 2.3 { walked = nil }
@@ -232,7 +321,8 @@ nonisolated struct OwnRide: Sendable {
         } else { return }
         let seen = f.s - stands(s)
         guard abs(seen) < length / 2 + 40 else { return }
-        let before = seatVariance + pow(Tuning.walksOff, 2), r = pow(Tuning.haltsOff, 2) + pow(f.sigma, 2), g = before / (before + r)
+        let before = seatVariance + pow(Tuning.walksOff, 2), r = pow(Tuning.haltsOff, 2) + pow(f.sigma, 2),
+            g = before / (before + r)
         seat = room(seat + g * (seen - seat))
         seatVariance = before * (1 - g)
     }
@@ -282,7 +372,10 @@ nonisolated struct OwnRide: Sendable {
         // Standing, it stands: the fixes wander about by some metres.
         if to.v < 0.3, speed < 0.3, gap < 5 { speed = 0; return Now(s: was, v: 0, seat: seatDrawn) }
         // (ahead of its place it goes slower until that has come: it does not stand still while the train goes)
-        let want = max(0, to.v > 3 ? 0.35 * to.v : 0, min(to.v + gap / 1.5, max(1.6 * to.v, to.v + 6))), pull = min(4, 1.5 + abs(gap) / 20)
+        let want = max(0, to.v > 3 ? 0.35 * to.v : 0, min(to.v + gap / 1.5, max(1.6 * to.v, to.v + 6))), pull = min(
+            4,
+            1.5 + abs(gap) / 20
+        )
         speed = max(0, speed + min(pull * dt, max(-pull * dt, want - speed)))
         place = was + speed * dt
         return Now(s: place!, v: speed, seat: seatDrawn)
@@ -293,11 +386,16 @@ nonisolated struct OwnRide: Sendable {
         if coast == nil {
             guard let f = filter, let m = middle(f.t) else { return }
             // (one that was still speeding up goes on doing so, but no train that is fast already gets much faster; else it keeps its speed at first)
-            let usual = profile(m.s, running: true), extra = usual.map { m.v < 1 || f.a > 0.3 ? max(m.v, min($0, max(m.v + 3, 28))) - $0 : m.v - $0 } ?? 0
+            let usual = profile(m.s, running: true), extra = usual.map { m.v < 1 || f.a > 0.3 ? max(
+                m.v,
+                min($0, max(m.v + 3, 28))
+            ) - $0 : m.v - $0 } ?? 0
             var c = Coast(s: m.s, v: max(0, m.v), t: f.t, since: f.t, late: late ?? 0, extra: extra, arrived: nil)
             // (one that was about to halt at a stop does, though it may be a little beyond the place where they do)
             let halts = m.s + m.v * m.v / (2 * OwnMotion.of(way.mode).brake)
-            if m.v < 1 || f.a < -0.15, let e = way.stops.min(by: { abs($0 - halts) < abs($1 - halts) }), abs(e - halts) < 70, e > m.s - 70 {
+            if m.v < 1 || f.a < -0.15, let e = way.stops.min(by: { abs($0 - halts) < abs($1 - halts) }),
+               abs(e - halts) < 70, e > m.s - 70
+            {
                 if m.v < 1 || e <= m.s + 1 { (c.s, c.v, c.arrived) = (e, 0, stop?.since ?? f.t) }
                 c.extra = 0
             }
@@ -305,9 +403,11 @@ nonisolated struct OwnRide: Sendable {
         }
         guard var c = coast else { return }
         while c.t < now - 1e-6 {
-            let dt = min(now - c.t > 30 ? 1 : 0.25, now - c.t), t = c.t + dt, k = way.index(at: c.s + 0.3), p = way.pieces[k], motion = p.hop.way?.motion
+            let dt = min(now - c.t > 30 ? 1 : 0.25, now - c.t), t = c.t + dt, k = way.index(at: c.s + 0.3),
+                p = way.pieces[k], motion = p.hop.way?.motion
             c.t = t
-            let own = OwnMotion.of(way.mode), up = motion?.accel ?? own.accel, down = motion?.brake ?? own.brake, late = c.late * exp(-(t - c.since) / Tuning.backS)
+            let own = OwnMotion.of(way.mode), up = motion?.accel ?? own.accel, down = motion?.brake ?? own.brake,
+                late = c.late * exp(-(t - c.since) / Tuning.backS)
             if c.s >= way.end - 0.5 { (c.s, c.v) = (way.end, 0); continue }
             if c.s - p.start < 0.5, c.v < 0.5 {
                 // At a stop, until it leaves.
@@ -318,9 +418,13 @@ nonisolated struct OwnRide: Sendable {
                 (c.arrived, c.v, c.s) = (nil, 0.5, p.start + min(0.6, p.length / 2))
             }
             let left = p.end - c.s, soon = (2 * down * max(0, left)).squareRoot()
-            let usual = profile(c.s, running: true) ?? max(5, c.v), keeps = exp(-(t - c.since) / Tuning.keepS), extra = c.extra * keeps
+            let usual = profile(c.s, running: true) ?? max(5, c.v), keeps = exp(-(t - c.since) / Tuning.keepS),
+                extra = c.extra * keeps
             let behind = way.timed(at: t - late).map { ($0 - c.s) / 60 } ?? 0
-            let want = min(soon, max(0.2 * usual, usual + extra + (1 - keeps) * min(0.25 * usual, max(-0.25 * usual, behind))))
+            let want = min(
+                soon,
+                max(0.2 * usual, usual + extra + (1 - keeps) * min(0.25 * usual, max(-0.25 * usual, behind)))
+            )
             c.v = max(0, c.v + min(up * dt, max(-1.4 * down * dt, want - c.v)))
             c.s = min(p.end, c.s + max(c.v, 0.2) * dt)
             if p.end - c.s < 0.3 { (c.s, c.v) = (p.end, 0) }
@@ -333,14 +437,18 @@ nonisolated struct OwnRide: Sendable {
     /// How fast it goes there by its times; `running`: between speeding up and braking.
     private func profile(_ s: Double, running: Bool = false) -> Double? {
         let p = way.pieces[way.index(at: s + 0.3)]
-        guard let m = p.hop.way?.motion, case let x = max(1, s - p.start), case let left = max(0, p.end - s) else { return nil }
+        guard let m = p.hop.way?.motion, case let x = max(1, s - p.start),
+              case let left = max(0, p.end - s) else { return nil }
         return running ? m.cruise : min(m.cruise, (2 * m.accel * x).squareRoot(), (2 * m.brake * left).squareRoot())
     }
 
     // MARK: What follows from it
 
     /// Whether the phone says where it is, or only the times do.
-    func isSeen(_ now: Double) -> Bool { filter.map { now - $0.t <= ($0.v < 0.4 && stop == nil ? Tuning.blindStanding : Tuning.blind) } ?? false }
+    func isSeen(_ now: Double) -> Bool {
+        filter
+            .map { now - $0.t <= ($0.v < 0.4 && stop == nil ? Tuning.blindStanding : Tuning.blind) } ?? false
+    }
     /// The place of the middle now, without moving anything.
     var middle: Double { place ?? (filter.map { $0.s - seat } ?? way.start) }
     var isStanding: Bool { speed < 0.3 }
@@ -349,17 +457,27 @@ nonisolated struct OwnRide: Sendable {
     /// The metre of the stop it stands at.
     private var standsAt: Double? { stoodSince.flatMap { since in halt.flatMap { $0.since == since ? $0.stop : nil } } }
     /// The stop from which it has not gone on, though somebody may walk about there: which, and since when.
-    var waits: (seq: Int, since: Double)? { isAtHalt ? halt.flatMap { h in way.pieces.first { abs($0.end - h.stop) < 0.5 }.map { ($0.seq, h.from) } } : nil }
+    var waits: (seq: Int, since: Double)? { isAtHalt ? halt.flatMap { h in
+        way.pieces.first { abs($0.end - h.stop) < 0.5 }.map { (
+            $0.seq,
+            h.from
+        ) }
+    } : nil }
     /// It stands at a stop: which, and since when.
     var stop: (seq: Int, since: Double)? {
-        guard let since = stoodSince, let h = halt, h.since == since, let k = way.pieces.firstIndex(where: { abs($0.end - h.stop) < 0.5 }) else { return nil }
+        guard let since = stoodSince, let h = halt, h.since == since,
+              let k = way.pieces.firstIndex(where: { abs($0.end - h.stop) < 0.5 }) else { return nil }
         return (way.pieces[k].seq, h.from)
     }
 
     /// Whether it should have gone long ago from the stop where they still are, for so long (s). It leaves none before its time, nor before it has stood there for a while.
     mutating func isOver(_ t: Double, by most: Double) -> Bool {
-        guard let w = waits, let k = way.pieces.firstIndex(where: { $0.seq == w.seq }) else { overdue = nil; return false }
-        let isLast = k + 1 >= way.pieces.count || !way.pieces[k + 1].isTimed, goes = isLast ? w.since : max(w.since + 30, way.pieces[k + 1].hop.dep), wait = isLast ? 60 : most
+        guard let w = waits,
+              let k = way.pieces.firstIndex(where: { $0.seq == w.seq }) else { overdue = nil; return false }
+        let isLast = k + 1 >= way.pieces.count || !way.pieces[k + 1].isTimed, goes = isLast ? w.since : max(
+            w.since + 30,
+            way.pieces[k + 1].hop.dep
+        ), wait = isLast ? 60 : most
         guard t > goes else { overdue = nil; return false }
         overdue = overdue ?? t
         // (seen there for a while after that)
@@ -370,11 +488,13 @@ nonisolated struct OwnRide: Sendable {
     /// When it is at the stops to come, as late as it is now: what it stands longer than it has to it makes up for, and it leaves none before its time.
     func times(at now: Double) -> [Times] {
         guard let late, !way.isEmpty else { return [] }
-        let m = middle, l = isSeen(now) ? late : late * exp(-(now - lateAt) / Tuning.backS), least = OwnMotion.of(way.mode).dwell
+        let m = middle, l = isSeen(now) ? late : late * exp(-(now - lateAt) / Tuning.backS),
+            least = OwnMotion.of(way.mode).dwell
         var on = l, out: [Times] = []
         let at = stop.flatMap { s in way.pieces.firstIndex { $0.seq == s.seq } } ?? way.index(at: m)
-        for k in at..<way.pieces.count {
-            let p = way.pieces[k], next = way.pieces.indices.contains(k + 1) && way.pieces[k + 1].isTimed ? way.pieces[k + 1].hop.dep : nil
+        for k in at ..< way.pieces.count {
+            let p = way.pieces[k],
+                next = way.pieces.indices.contains(k + 1) && way.pieces[k + 1].isTimed ? way.pieces[k + 1].hop.dep : nil
             if out.isEmpty, m >= p.end - 3 || stop?.seq == p.seq {
                 // (it stands there)
                 let there = stop?.since ?? p.hop.arr

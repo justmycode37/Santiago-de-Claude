@@ -21,14 +21,23 @@ struct LeaveBell: View {
             .fixedSize()
             .accessibilityLabel(isSet ? "Reminder set: cancel it" : "Remind me when to leave")
             .alert(Text("Notifications are off"), isPresented: $isRefused) {
-                Button("Settings") { if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) } }
+                Button("Settings") {
+                    if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) }
+                }
                 Button("Not now", role: .cancel) {}
             } message: { Text("Allow them in Settings to be reminded when to leave.") }
         }
     }
 
     /// While there is time for one, and the journey is not followed yet.
-    func isOffered(by reminders: ReminderCenter, _ tracking: TrackingStore) -> Bool { !tracking.follows(timeline.journey.id) && reminders.rules.offersLeave(timeline, now: now) }
+    func isOffered(by reminders: ReminderCenter,
+                   _ tracking: TrackingStore) -> Bool
+    {
+        !tracking.follows(timeline.journey.id) && reminders.rules.offersLeave(
+            timeline,
+            now: now
+        )
+    }
 
     /// (felt here: the reminder also goes by itself, once its time has come)
     private func toggle() {
@@ -51,12 +60,19 @@ struct LeaveReminders: View {
         let followed = tracking.trip
         ForEach(reminders.rules.waiting(now: now).filter { followed.map($0.isOf) != true }, id: \.trip) { l in
             let time = Guidance.clock(l.at)
-            QuietRow(symbol: l.trouble == nil ? "bell" : "exclamationmark.triangle", title: l.trouble.map { Text(verbatim: TripReminders.title($0)) } ?? Text("Reminder set"),
-                     detail: Text(line: [l.destination, l.trouble != nil || l.isSnoozed == true ? time : String(localized: "Leave at \(time)")].filter { !$0.isEmpty }.joined(separator: " · ")),
-                     putAway: {
-                         withAnimation(.smooth) { reminders.takeBack(l) }
-                         Haptics.play(.toggle(false))
-                     }, putAwayLabel: "Reminder set: cancel it") { reminders.open(l) }
+            QuietRow(
+                symbol: l.trouble == nil ? "bell" : "exclamationmark.triangle",
+                title: l.trouble.map { Text(verbatim: TripReminders.title($0)) } ?? Text("Reminder set"),
+                detail: Text(line: [
+                    l.destination,
+                    l.trouble != nil || l.isSnoozed == true ? time : String(localized: "Leave at \(time)")
+                ].filter { !$0.isEmpty }.joined(separator: " · ")),
+                putAway: {
+                    withAnimation(.smooth) { reminders.takeBack(l) }
+                    Haptics.play(.toggle(false))
+                },
+                putAwayLabel: "Reminder set: cancel it"
+            ) { reminders.open(l) }
         }
     }
 }

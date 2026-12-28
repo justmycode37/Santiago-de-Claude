@@ -36,22 +36,41 @@ nonisolated struct OwnFilter: Sendable {
 
     private mutating func predict(to now: Double) {
         while t < now - 1e-6 {
-            let dt = min(0.5, now - t), T = Self.lasts, e = exp(-dt / T), g = T * (1 - e), h = T * (dt - g), q = 2 * pull * pull / T
+            let dt = min(0.5, now - t), T = Self.lasts, e = exp(-dt / T), g = T * (1 - e), h = T * (dt - g),
+                q = 2 * pull * pull / T
             (s, v, a) = (s + v * dt + a * h, v + a * g, a * e)
             let (ss, sv, sa, vv, va, aa) = (p[0], p[1], p[2], p[3], p[4], p[5])
             // F = [1 dt h; 0 1 g; 0 0 e]
-            let r0 = (ss + dt * sv + h * sa, sv + dt * vv + h * va, sa + dt * va + h * aa), r1 = (sv + g * sa, vv + g * va, va + g * aa)
-            p = [r0.0 + dt * r0.1 + h * r0.2 + q * pow(dt, 5) / 20, r0.1 + g * r0.2 + q * pow(dt, 4) / 8, e * r0.2 + q * pow(dt, 3) / 6,
-                 r1.1 + g * r1.2 + q * pow(dt, 3) / 3, e * r1.2 + q * dt * dt / 2, e * e * aa + q * dt]
+            let r0 = (ss + dt * sv + h * sa, sv + dt * vv + h * va, sa + dt * va + h * aa), r1 = (
+                sv + g * sa,
+                vv + g * va,
+                va + g * aa
+            )
+            p = [
+                r0.0 + dt * r0.1 + h * r0.2 + q * pow(dt, 5) / 20,
+                r0.1 + g * r0.2 + q * pow(dt, 4) / 8,
+                e * r0.2 + q * pow(dt, 3) / 6,
+                r1.1 + g * r1.2 + q * pow(dt, 3) / 3,
+                e * r1.2 + q * dt * dt / 2,
+                e * e * aa + q * dt
+            ]
             t += dt
         }
     }
 
     /// One number that was measured: of the place (`k` 0) or the speed (1).
     private mutating func measure(_ k: Int, _ z: Double, _ sigma: Double) {
-        let row = k == 0 ? [p[0], p[1], p[2]] : [p[1], p[3], p[4]], w = row[k] + sigma * sigma, g = row.map { $0 / w }, d = z - (k == 0 ? s : v)
+        let row = k == 0 ? [p[0], p[1], p[2]] : [p[1], p[3], p[4]], w = row[k] + sigma * sigma, g = row.map { $0 / w },
+            d = z - (k == 0 ? s : v)
         s += g[0] * d; v += g[1] * d; a += g[2] * d
-        p = [p[0] - g[0] * row[0], p[1] - g[0] * row[1], p[2] - g[0] * row[2], p[3] - g[1] * row[1], p[4] - g[1] * row[2], p[5] - g[2] * row[2]]
+        p = [
+            p[0] - g[0] * row[0],
+            p[1] - g[0] * row[1],
+            p[2] - g[0] * row[2],
+            p[3] - g[1] * row[1],
+            p[4] - g[1] * row[2],
+            p[5] - g[2] * row[2]
+        ]
     }
 
     enum Taken: Sendable { case yes, late, off, anew }
@@ -63,7 +82,10 @@ nonisolated struct OwnFilter: Sendable {
         next.predict(to: at)
         // (the first ones after a tunnel are often far off: one alone moves nothing. Between houses they may be off for a minute and all agree: whoever was sure of the place for long goes on by the speed, which is right then)
         if abs(z - next.s) > 3 * hypot(next.sigma, sigma) + 14 {
-            out = out.filter { at - $0.t < 75 && abs(z - $0.s - next.v * (at - $0.t)) < 3 * sigma + 20 + 6 * min(12, at - $0.t) } + [(at, z)]
+            out = out.filter { at - $0.t < 75 && abs(z - $0.s - next.v * (at - $0.t)) < 3 * sigma + 20 + 6 * min(
+                12,
+                at - $0.t
+            ) } + [(at, z)]
             let least = speed == nil ? 8 : min(Self.doubts, max(6, (t - since) / 3))
             guard out.count >= 3, at - out[0].t >= least - 4 else {
                 if let speed { go(on: speed, speedAccuracy, to: at) }
@@ -96,5 +118,7 @@ nonisolated struct OwnFilter: Sendable {
     }
 
     /// The way before it has become so much longer.
-    mutating func move(by d: Double) { out = out.map { ($0.t, $0.s + d) }; s += d }
+    mutating func move(by d: Double) {
+        out = out.map { ($0.t, $0.s + d) }; s += d
+    }
 }

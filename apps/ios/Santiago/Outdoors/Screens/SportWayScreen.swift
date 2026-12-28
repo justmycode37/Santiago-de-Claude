@@ -11,7 +11,11 @@ struct SportWayScreen: View {
 
     var body: some View {
         let store = outdoors.store(sport), way = store.way
-        OutdoorCard(title: Text(verbatim: way?.to.title ?? sport.routeTitle), subtitle: way?.from.map { Text("from \($0.title)") }, onClose: { app.close(.way(sport)) }) {
+        OutdoorCard(
+            title: Text(verbatim: way?.to.title ?? sport.routeTitle),
+            subtitle: way?.from.map { Text("from \($0.title)") },
+            onClose: { app.close(.way(sport)) }
+        ) {
             if let way {
                 if let route = way.route {
                     options(store, way)
@@ -23,7 +27,11 @@ struct SportWayScreen: View {
                         HStack(spacing: 10) { ProgressView(); Text("Looking for a way…").foregroundStyle(.secondary) }
                             .frame(maxWidth: .infinity).padding(.vertical, 40)
                     } else if let message = way.message {
-                        SheetNote(way.from == nil ? "Where do you start?" : "No way there", detail: Text(verbatim: message), symbol: way.from == nil ? "mappin.and.ellipse" : sport.symbol)
+                        SheetNote(
+                            way.from == nil ? "Where do you start?" : "No way there",
+                            detail: Text(verbatim: message),
+                            symbol: way.from == nil ? "mappin.and.ellipse" : sport.symbol
+                        )
                     }
                     if way.from != nil, !way.isLoading { busyNote(store) }
                     pace(store)
@@ -40,10 +48,13 @@ struct SportWayScreen: View {
         return VStack(spacing: 4) {
             ForEach(Array(way.options.enumerated()), id: \.offset) { i, r in
                 if isChoice {
-                    Button { if i != way.chosen { Haptics.play(.select) }; store.choose(i) } label: { option(r, isOn: i == way.chosen) }
-                        .buttonStyle(PressFade())
-                        .accessibilityElement(children: .combine)
-                        .accessibilityAddTraits(i == way.chosen ? .isSelected : [])
+                    Button { if i != way.chosen { Haptics.play(.select) }; store.choose(i) } label: { option(
+                        r,
+                        isOn: i == way.chosen
+                    ) }
+                    .buttonStyle(PressFade())
+                    .accessibilityElement(children: .combine)
+                    .accessibilityAddTraits(i == way.chosen ? .isSelected : [])
                 } else {
                     option(r, isOn: nil).accessibilityElement(children: .combine)
                 }
@@ -61,16 +72,25 @@ struct SportWayScreen: View {
             // (where the dots of the steps are)
             GradeDot(ink: r.usesWays ? sport.ink(r.hardest) : r.liftCount > 0 ? .lift : .walk).frame(width: dot)
             VStack(alignment: .leading, spacing: 1) {
-                Text(verbatim: SportText.minutes(r.seconds)).font(isOn == nil ? .title2.bold() : .headline).monospacedDigit().contentTransition(.numericText())
+                Text(verbatim: SportText.minutes(r.seconds)).font(isOn == nil ? .title2.bold() : .headline)
+                    .monospacedDigit().contentTransition(.numericText())
                 PartsText(SportText.label(r, sport)).font(.subheadline).foregroundStyle(.secondary)
             }
             .multilineTextAlignment(.leading)
             Spacer(minLength: 8)
-            if isOn == true { Image(systemName: "checkmark").font(.body.weight(.medium)).foregroundStyle(Palette.accentInk).accessibilityHidden(true) }
+            if isOn ==
+                true
+            {
+                Image(systemName: "checkmark").font(.body.weight(.medium)).foregroundStyle(Palette.accentInk)
+                    .accessibilityHidden(true)
+            }
         }
         .padding(.horizontal, isOn == nil ? 0 : 14).padding(.vertical, 8)
         .frame(maxWidth: .infinity, minHeight: 56)
-        .background(isOn == true ? AnyShapeStyle(.fill.tertiary) : AnyShapeStyle(.clear), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .background(
+            isOn == true ? AnyShapeStyle(.fill.tertiary) : AnyShapeStyle(.clear),
+            in: RoundedRectangle(cornerRadius: 20, style: .continuous)
+        )
         .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 
@@ -88,9 +108,14 @@ struct SportWayScreen: View {
             // (the number as text: "%lld steps" are stairs, another word in German, French and Italian)
             SheetHeading(steps.count == 1 ? "One step" : "\(String(steps.count)) steps").padding(.top, -12)
             ForEach(steps) { s in
-                Button { app.map.fit(route.legs[s.id].path.map(\.coordinate), maxZoom: 16, padding: Outdoors.mapPadding) } label: { SportStepRow(step: s, sport: sport) }
-                    .buttonStyle(.row)
-                    .accessibilityHint("Shows it on the map")
+                Button {
+                    app.map.fit(route.legs[s.id].path.map(\.coordinate), maxZoom: 16, padding: Outdoors.mapPadding)
+                } label: { SportStepRow(
+                    step: s,
+                    sport: sport
+                ) }
+                .buttonStyle(.row)
+                .accessibilityHint("Shows it on the map")
             }
             busyNote(store).padding(.top, 10)
         }
@@ -110,16 +135,19 @@ struct SportWayScreen: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(store.recorder.paces) { p in
-                        Button { if p.name != picked { Haptics.play(.select) }; store.pace = p } label: { Text(verbatim: p.shownName) }
-                            .buttonStyle(.chip(on: p.name == picked))
-                            .accessibilityLabel(Text(verbatim: p.label(sport)))
-                            .accessibilityAddTraits(p.name == picked ? .isSelected : [])
+                        Button { if p.name != picked { Haptics.play(.select) }; store.pace = p } label: {
+                            Text(verbatim: p.shownName)
+                        }
+                        .buttonStyle(.chip(on: p.name == picked))
+                        .accessibilityLabel(Text(verbatim: p.label(sport)))
+                        .accessibilityAddTraits(p.name == picked ? .isSelected : [])
                     }
                 }
             }
             .scrollClipDisabled()
             .knowsItsDrag()
-            Text(verbatim: store.pace.label(sport)).font(.footnote).foregroundStyle(.secondary).accessibilityHidden(true)
+            Text(verbatim: store.pace.label(sport)).font(.footnote).foregroundStyle(.secondary)
+                .accessibilityHidden(true)
         }
     }
 }
@@ -144,7 +172,8 @@ struct SportStepRow: View {
             .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
                 Text(verbatim: step.title)
-                PartsText(step.title == step.what ? step.detail : "\(step.what) · \(step.detail)").font(.subheadline).monospacedDigit().foregroundStyle(.secondary)
+                PartsText(step.title == step.what ? step.detail : "\(step.what) · \(step.detail)").font(.subheadline)
+                    .monospacedDigit().foregroundStyle(.secondary)
             }
             .multilineTextAlignment(.leading)
         }

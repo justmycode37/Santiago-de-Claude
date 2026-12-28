@@ -33,13 +33,23 @@ nonisolated extension SavedRide {
 
     /// nil where the trip does not make its two stops.
     init?(_ trip: Kante_V1_Trip, _ ask: Ask) {
-        guard let a = trip.calls.first(where: { $0.seq == ask.from }), let b = trip.calls.first(where: { $0.seq == ask.to }),
+        guard let a = trip.calls.first(where: { $0.seq == ask.from }),
+              let b = trip.calls.first(where: { $0.seq == ask.to }),
               let dep = a.expectedDep ?? a.timetabledDep, let arr = b.expectedArr ?? b.timetabledArr else { return nil }
         let line = ShownLine(trip.line, to: trip.headsign)
-        self.init(label: line.label, from: a.stopName, to: b.stopName, dep: Double(dep), arr: Double(arr), late: max(0, a.lateMinutes(arrival: false)), category: line.category,
-                  off: trip.cancelled ? .cancelled : a.skipped ? .from : b.skipped ? .to : nil)
+        self.init(
+            label: line.label,
+            from: a.stopName,
+            to: b.stopName,
+            dep: Double(dep),
+            arr: Double(arr),
+            late: max(0, a.lateMinutes(arrival: false)),
+            category: line.category,
+            off: trip.cancelled ? .cancelled : a.skipped ? .from : b.skipped ? .to : nil
+        )
         let now = QuayText.split(a.quay.label).num, plan = a.hasPlannedLabel ? QuayText.split(a.plannedLabel).num : ""
-        if !now.isEmpty { quay = .init(kind: .init(line), label: now, planned: plan.isEmpty || plan == now ? nil : plan) }
+        if !now
+            .isEmpty { quay = .init(kind: .init(line), label: now, planned: plan.isEmpty || plan == now ? nil : plan) }
     }
 }
 
@@ -49,12 +59,19 @@ nonisolated struct SavedWritten: Equatable, Sendable {
     var before = 0.0, after = 0.0
 
     init(_ s: SavedJourney) {
-        let lines = (s.j.description ?? "").components(separatedBy: "\n"), ends = lines[0].components(separatedBy: " – ").map(Self.time)
+        let lines = (s.j.description ?? "").components(separatedBy: "\n"),
+            ends = lines[0].components(separatedBy: " – ").map(Self.time)
         var first: Double?, last: Double?
         for line in lines.dropFirst() {
             guard let m = line.wholeMatch(of: #/(\d\d?:\d\d) (.*) → (\d\d?:\d\d) (.*) · (.*)/#) else { continue }
             let dep = Self.time(m.1), arr = Self.time(m.3), at = Double(s.dep) + Self.gap(ends.first ?? nil, dep)
-            rides.append(SavedRide(label: String(m.5), from: String(m.2), to: String(m.4), dep: at, arr: at + Self.gap(dep, arr)))
+            rides.append(SavedRide(
+                label: String(m.5),
+                from: String(m.2),
+                to: String(m.4),
+                dep: at,
+                arr: at + Self.gap(dep, arr)
+            ))
             (first, last) = (first ?? dep, arr)
         }
         guard !rides.isEmpty else { return }
@@ -65,7 +82,8 @@ nonisolated struct SavedWritten: Equatable, Sendable {
     }
 
     private static func time(_ s: some StringProtocol) -> Double? {
-        guard let m = String(s).firstMatch(of: #/(\d\d?):(\d\d)/#), let h = Double(m.1), let min = Double(m.2) else { return nil }
+        guard let m = String(s).firstMatch(of: #/(\d\d?):(\d\d)/#), let h = Double(m.1),
+              let min = Double(m.2) else { return nil }
         return h * 3600 + min * 60
     }
     /// From one time of day to a later one, over midnight too.
@@ -99,8 +117,10 @@ nonisolated struct SavedSays: Hashable, Sendable {
 
     init(_ s: SavedJourney, heard: SavedHeard?, now: Double) {
         let w = SavedWritten(s), n = max(w.rides.count, heard?.rides.count ?? 0)
-        func told(_ i: Int) -> SavedRide? { heard.flatMap { $0.rides.indices.contains(i) ? $0.rides[i] : nil } }
-        rides = (0..<n).compactMap { i in
+        func told(_ i: Int) -> SavedRide? {
+            heard.flatMap { $0.rides.indices.contains(i) ? $0.rides[i] : nil }
+        }
+        rides = (0 ..< n).compactMap { i in
             let was = w.rides.indices.contains(i) ? w.rides[i] : nil
             guard var ride = told(i) else { return was }
             // (a vehicle's trip may only say "S": the line keeps the name it was saved with)
@@ -114,9 +134,14 @@ nonisolated struct SavedSays: Hashable, Sendable {
         stage = arrive <= now ? .there : (first?.dep ?? leave) <= now - NowOption.grace ? .gone : .ahead
         guard stage != .there else { return }
         // (a ride that has left took them along, whatever is heard of it now; where they get off matters until then)
-        if let r = rides.first(where: { r in r.off.map { ($0 == .to ? r.arr : r.dep + NowOption.grace) > now } ?? false }), let why = r.off {
+        if let r = rides
+            .first(where: { r in r.off.map { ($0 == .to ? r.arr : r.dep + NowOption.grace) > now } ?? false }),
+           let why = r.off
+        {
             off = .ride(why, r)
-        } else if let i = rides.indices.dropFirst().first(where: { rides[$0].off == nil && rides[$0].dep > now && rides[$0].dep < rides[$0 - 1].arr }) {
+        } else if let i = rides.indices.dropFirst()
+            .first(where: { rides[$0].off == nil && rides[$0].dep > now && rides[$0].dep < rides[$0 - 1].arr })
+        {
             off = .missed(rides[i])
         }
     }
@@ -150,7 +175,8 @@ nonisolated struct SavedSays: Hashable, Sendable {
     /// After how long its live times are asked for again: often only where they matter; long before, once is enough for the platform.
     func restS(now: Double) -> Double {
         let left = leave - now
-        return stage == .there ? .infinity : left < 3600 ? 90 : left < 6 * 3600 ? 600 : left < 36 * 3600 ? 3600 : .infinity
+        return stage == .there ? .infinity : left < 3600 ? 90 : left < 6 * 3600 ? 600 : left < 36 * 3600 ? 3600 :
+            .infinity
     }
     /// - Parameters:
     ///   - asked: when it was last heard of
@@ -191,10 +217,20 @@ nonisolated struct SavedCard: Identifiable, Hashable, Sendable {
     /// together, but for pinned ones, which are never left out.
     static func placed(_ cards: [SavedCard], now: Double, all: Bool = false) -> Placed {
         let pinned = cards.filter(\.isPinned), rest = cards.filter { !$0.isPinned }
-        let order = rest.filter { $0.says.stage != .there } + rest.filter { $0.says.stage == .there }, room = max(0, most - pinned.count)
+        let order = rest.filter { $0.says.stage != .there } + rest.filter { $0.says.stage == .there }, room = max(
+            0,
+            most - pinned.count
+        )
         let shown = all ? order : Array(order.prefix(room))
-        func isSoon(_ c: SavedCard) -> Bool { c.says.stage != .there && c.says.leave - now < soonS }
-        return Placed(above: pinned + shown.filter(isSoon), below: shown.filter { !isSoon($0) }, more: order.count - shown.count, isLong: all && order.count > room)
+        func isSoon(_ c: SavedCard) -> Bool {
+            c.says.stage != .there && c.says.leave - now < soonS
+        }
+        return Placed(
+            above: pinned + shown.filter(isSoon),
+            below: shown.filter { !isSoon($0) },
+            more: order.count - shown.count,
+            isLong: all && order.count > room
+        )
     }
 }
 
@@ -207,11 +243,16 @@ nonisolated struct JourneyPins: Equatable, Sendable {
 
     static func read(_ defaults: UserDefaults) -> JourneyPins {
         var pins = JourneyPins()
-        for p in Stored.read(Pin.self, defaults: defaults, key: key) where !p.id.isEmpty && p.id.count <= 40 && !pins.ids.contains(p.id) { pins.ids.append(p.id) }
+        for p in Stored.read(Pin.self, defaults: defaults, key: key)
+            where !p.id.isEmpty && p.id.count <= 40 && !pins.ids.contains(p.id) { pins.ids.append(p.id) }
         return pins
     }
     func write(_ defaults: UserDefaults) {
-        if ids.isEmpty { defaults.removeObject(forKey: Self.key) } else { Stored.write(ids.map(Pin.init), defaults: defaults, key: Self.key) }
+        if ids.isEmpty { defaults.removeObject(forKey: Self.key) } else { Stored.write(
+            ids.map(Pin.init),
+            defaults: defaults,
+            key: Self.key
+        ) }
     }
 
     /// - Parameter there: the journeys that are saved: the pin of one that is over goes with the next change

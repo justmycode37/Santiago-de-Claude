@@ -10,11 +10,23 @@ struct TripLiveActivity: Widget {
         ActivityConfiguration(for: TripActivityAttributes.self) { context in
             TripBanner(now: context.state, words: context.attributes.words, isStale: context.isStale)
         } dynamicIsland: { context in
-            let now = context.state, words = context.attributes.words, hasSides = now.tone != .trouble && now.tone != .arrived
+            let now = context.state, words = context.attributes.words,
+                hasSides = now.tone != .trouble && now.tone != .arrived
             return DynamicIsland {
-                DynamicIslandExpandedRegion(.leading) { if hasSides { TripWhat(now: now, words: words, side: .what).padding(.leading, 6).padding(.top, 4) } }
-                DynamicIslandExpandedRegion(.trailing) { if hasSides { TripWhat(now: now, words: words, side: .when).padding(.trailing, 6).padding(.top, 4) } }
-                DynamicIslandExpandedRegion(.bottom) { TripIslandFoot(now: now, words: words, isStale: context.isStale) }
+                DynamicIslandExpandedRegion(.leading) {
+                    if hasSides { TripWhat(now: now, words: words, side: .what).padding(
+                        .leading,
+                        6
+                    ).padding(.top, 4) }
+                }
+                DynamicIslandExpandedRegion(.trailing) {
+                    if hasSides { TripWhat(now: now, words: words, side: .when).padding(
+                        .trailing,
+                        6
+                    ).padding(.top, 4) }
+                }
+                DynamicIslandExpandedRegion(.bottom) { TripIslandFoot(now: now, words: words, isStale: context.isStale)
+                }
             } compactLeading: {
                 TripIslandSign(now: now).padding(.leading, 2)
             } compactTrailing: {
@@ -37,7 +49,11 @@ private struct TripBanner: View {
 
     var body: some View {
         Group {
-            if family == .small { TripSmallCard(now: now, words: words, isStale: isStale) } else { TripLockCard(now: now, words: words, isStale: isStale) }
+            if family == .small { TripSmallCard(now: now, words: words, isStale: isStale) } else { TripLockCard(
+                now: now,
+                words: words,
+                isStale: isStale
+            ) }
         }
         // (iOS lets the wallpaper through its own tint)
         .background(TripGround.color)

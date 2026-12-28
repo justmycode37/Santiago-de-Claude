@@ -25,9 +25,15 @@ struct PageStack<Root: View>: View {
                 .toolbar(.hidden, for: .navigationBar)
                 .navigationDestination(for: SheetRoute.self) { route in
                     SheetDestination(route: route)
-                        .safeAreaInset(edge: .top, spacing: 0) { if tracking.isAsking { TripQuestions().padding(.horizontal, ShellSize.side).padding(.vertical, 6) } }
+                        .safeAreaInset(edge: .top, spacing: 0) { if tracking.isAsking { TripQuestions().padding(
+                            .horizontal,
+                            ShellSize.side
+                        ).padding(.vertical, 6) } }
                         .background { NavigationFinder(behind: behind) }
-                        .safeAreaBar(edge: .bottom, spacing: 0) { BarRoom(height: app.hasKeyboard ? 1 : ShellSize.tabs + 10 - app.footInset + (tracking.isTracking ? app.stripHeight + ShellSize.gap : 0)) }
+                        .safeAreaBar(edge: .bottom, spacing: 0) {
+                            BarRoom(height: app.hasKeyboard ? 1 : ShellSize.tabs + 10 - app
+                                .footInset + (tracking.isTracking ? app.stripHeight + ShellSize.gap : 0))
+                        }
                         .blurredFoot(strip: tracking.isTracking ? app.stripHeight : nil)
                         .containerBackground(Palette.sheet, for: .navigation)
                 }
@@ -45,7 +51,12 @@ struct PageFrame<Content: View>: View {
     @ViewBuilder let content: () -> Content
     @Environment(AppModel.self) private var app
 
-    init(_ title: LocalizedStringKey, @ViewBuilder content: @escaping () -> Content) { (self.title, self.content) = (title, content) }
+    init(_ title: LocalizedStringKey, @ViewBuilder content: @escaping () -> Content) {
+        (self.title, self.content) = (
+            title,
+            content
+        )
+    }
 
     var body: some View {
         ScrollView {
@@ -61,7 +72,10 @@ struct PageFrame<Content: View>: View {
         .sceneScroll()
         .softEdges()
         .safeAreaBar(edge: .top, spacing: 0) { BarRoom(height: RoundGlassButton.size + 6) } // (the round buttons)
-        .safeAreaBar(edge: .bottom, spacing: 0) { BarRoom(height: ShellSize.tabs + ShellSize.gap + app.stripHeight + 10 - app.footInset - Self.clear) } // (the strip and the tabs)
+        .safeAreaBar(edge: .bottom, spacing: 0) {
+            BarRoom(height: ShellSize.tabs + ShellSize.gap + app.stripHeight + 10 - app.footInset - Self
+                .clear)
+        } // (the strip and the tabs)
         .blurredFoot(strip: app.stripHeight)
     }
 
@@ -74,23 +88,36 @@ extension View {
     /// - Parameter hasPhotos: they keep their own colours under it
     func blurredFoot(strip: CGFloat?, hasPhotos: Bool = false) -> some View {
         scrollEdgeEffectHidden(true, for: .bottom)
-            .overlayPreferenceValue(HasOwnFoot.self, alignment: .bottom) { if !$0 { PageFoot(strip: strip, hasPhotos: hasPhotos) } }
+            .overlayPreferenceValue(HasOwnFoot.self, alignment: .bottom) { if !$0 { PageFoot(
+                strip: strip,
+                hasPhotos: hasPhotos
+            ) } }
     }
 
     /// While the search is open: behind its field, which stands on the keyboard, and between the two.
     func blurredField(strip: CGFloat) -> some View {
         scrollEdgeEffectHidden(true, for: .bottom)
-            .overlay(alignment: .bottom) { EdgeBlur(edge: .bottom, span: EdgeReach.field(gap: ShellSize.field, strip: strip)).offset(y: EdgeReach.under) }
+            .overlay(alignment: .bottom) { EdgeBlur(
+                edge: .bottom,
+                span: EdgeReach.field(gap: ShellSize.field, strip: strip)
+            ).offset(y: EdgeReach.under) }
     }
 
     /// The bar with buttons at the foot of an opened screen. One blur goes from behind it down to the edge of the screen, or of the sheet over the map, between
     /// what scrolls and the buttons.
-    func footBar(hasPhotos: Bool = false, @ViewBuilder _ bar: () -> some View) -> some View { modifier(FootBarRoom(hasPhotos: hasPhotos, bar: bar())) }
+    func footBar(hasPhotos: Bool = false, @ViewBuilder _ bar: () -> some View) -> some View {
+        modifier(FootBarRoom(
+            hasPhotos: hasPhotos,
+            bar: bar()
+        ))
+    }
 }
 
 private struct HasOwnFoot: PreferenceKey {
     static let defaultValue = false
-    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
+    static func reduce(value: inout Bool, nextValue: () -> Bool) {
+        value = value || nextValue()
+    }
 }
 
 private struct FootBarRoom<Bar: View>: ViewModifier {
@@ -111,13 +138,20 @@ private struct FootBarRoom<Bar: View>: ViewModifier {
             // (over the bar's room and under the bar: what lies under a `safeAreaBar` is not blurred, only paler)
             content
                 .safeAreaBar(edge: .bottom, spacing: 0) { BarRoom(height: height) }
-                .overlay(alignment: .bottom) { PageFoot(strip: tracking.isTracking ? app.stripHeight : nil, bar: height, hasPhotos: hasPhotos) }
+                .overlay(alignment: .bottom) { PageFoot(
+                    strip: tracking.isTracking ? app.stripHeight : nil,
+                    bar: height,
+                    hasPhotos: hasPhotos
+                ) }
                 .overlay(alignment: .bottom) { measured }
                 .preference(key: HasOwnFoot.self, value: true)
         }
     }
 
-    private var measured: some View { VStack(spacing: 0) { bar }.onGeometryChange(for: CGFloat.self) { $0.size.height.rounded() } action: { height = $0 } }
+    private var measured: some View {
+        VStack(spacing: 0) { bar }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded() } action: { height = $0 }
+    }
 }
 
 /// The same in the sheet over the map, where only the buttons are at the foot: large words would stand in others between them.
@@ -128,8 +162,12 @@ private struct SheetFoot: View {
     var body: some View {
         if bar > 0 {
             GeometryReader { g in
-                EdgeBlur(edge: .bottom, span: EdgeReach.sheet(bar: bar, safe: g.safeAreaInsets.bottom), tint: contrast == .increased ? 0.95 : EdgeReach.overGlass)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom).ignoresSafeArea()
+                EdgeBlur(
+                    edge: .bottom,
+                    span: EdgeReach.sheet(bar: bar, safe: g.safeAreaInsets.bottom),
+                    tint: contrast == .increased ? 0.95 : EdgeReach.overGlass
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom).ignoresSafeArea()
             }
             .allowsHitTesting(false)
         }
@@ -145,7 +183,11 @@ private struct PageFoot: View {
     @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
-        EdgeBlur(edge: .bottom, span: EdgeReach.page(tabs: ShellSize.tabs, gap: ShellSize.gap, strip: strip, bar: bar), tint: contrast == .increased ? 0.95 : hasPhotos ? EdgeReach.overPhotos : EdgeReach.colour)
-            .frame(maxHeight: .infinity, alignment: .bottom).ignoresSafeArea()
+        EdgeBlur(
+            edge: .bottom,
+            span: EdgeReach.page(tabs: ShellSize.tabs, gap: ShellSize.gap, strip: strip, bar: bar),
+            tint: contrast == .increased ? 0.95 : hasPhotos ? EdgeReach.overPhotos : EdgeReach.colour
+        )
+        .frame(maxHeight: .infinity, alignment: .bottom).ignoresSafeArea()
     }
 }

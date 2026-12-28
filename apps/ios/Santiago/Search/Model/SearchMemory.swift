@@ -13,7 +13,9 @@ nonisolated protocol SearchEngine: Sendable {
 }
 
 nonisolated extension SearchEngine {
-    func has(_ feature: String) -> Bool { knownMeta?.features.contains(feature) == true }
+    func has(_ feature: String) -> Bool {
+        knownMeta?.features.contains(feature) == true
+    }
 
     /// `has`, waiting up to a second and a half for the engine to say what it can do.
     func can(_ feature: String) async -> Bool {
@@ -35,21 +37,39 @@ nonisolated final class LiveSearchEngine: SearchEngine, @unchecked Sendable {
     private let lock = NSLock()
     private var downAt: Double?
 
-    init(_ client: KanteClient) { self.client = client }
+    init(_ client: KanteClient) {
+        self.client = client
+    }
 
     private static var now: Double { ProcessInfo.processInfo.systemUptime }
     /// (the engine in the app goes on while the server rests)
-    var isAvailable: Bool { client.baseURL != nil && (client.sides?.local.isReady == true || lock.withLock { downAt.map { Self.now - $0 >= Self.restS } ?? true }) }
+    var isAvailable: Bool {
+        client
+            .baseURL != nil &&
+            (client.sides?.local.isReady == true || lock
+                .withLock { downAt.map { Self.now - $0 >= Self.restS } ?? true })
+    }
     var knownMeta: Kante_V1_Meta? { client.knownMeta }
-    func ready() async -> Kante_V1_Meta? { await client.ready() }
+    func ready() async -> Kante_V1_Meta? {
+        await client.ready()
+    }
     /// The device is online again: the engine is asked again at once.
     func wake() {
         lock.withLock { downAt = nil }
         client.wake()
     }
 
-    func search(_ r: Kante_V1_SearchRequest, quiet: Bool) async throws -> Kante_V1_SearchResponse { try await call(quiet) { try await self.client.search(r) } }
-    func reverse(_ r: Kante_V1_ReverseRequest) async throws -> Kante_V1_Place { try await call(false) { try await self.client.reverse(r) } }
+    func search(_ r: Kante_V1_SearchRequest,
+                quiet: Bool) async throws
+        -> Kante_V1_SearchResponse
+    {
+        try await call(quiet) { try await self.client.search(r) }
+    }
+    func reverse(_ r: Kante_V1_ReverseRequest) async throws
+        -> Kante_V1_Place
+    {
+        try await call(false) { try await self.client.reverse(r) }
+    }
 
     private func call<T>(_ quiet: Bool, _ ask: () async throws -> T) async throws -> T {
         do {
@@ -100,7 +120,8 @@ nonisolated enum SearchHTTP {
     struct Failure: Error { var status: Int }
 
     static func check(_ response: URLResponse) throws {
-        if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) { throw Failure(status: http.statusCode) }
+        if let http = response as? HTTPURLResponse,
+           !(200 ..< 300).contains(http.statusCode) { throw Failure(status: http.statusCode) }
     }
 
     /// The device's language when it is one of `supported`, else English.
@@ -121,12 +142,18 @@ nonisolated final class AnswerMemory: @unchecked Sendable {
     private var lastID = 0
     private let now: @Sendable () -> Double
 
-    init(now: @escaping @Sendable () -> Double = { ProcessInfo.processInfo.systemUptime }) { self.now = now }
+    init(now: @escaping @Sendable () -> Double = { ProcessInfo.processInfo.systemUptime }) {
+        self.now = now
+    }
 
     /// Whether the key has an answer, or one on its way.
-    func has(_ key: String) -> Bool { lock.withLock { fresh(key) != nil } }
+    func has(_ key: String) -> Bool {
+        lock.withLock { fresh(key) != nil }
+    }
 
-    private func fresh(_ key: String) -> Entry? { entries[key].flatMap { now() - $0.at < Self.keepS ? $0 : nil } }
+    private func fresh(_ key: String) -> Entry? {
+        entries[key].flatMap { now() - $0.at < Self.keepS ? $0 : nil }
+    }
 
     func kept<T: Sendable>(_ key: String, _ ask: @escaping @Sendable () async throws -> T) async throws -> T {
         let entry: Entry = lock.withLock {
@@ -154,7 +181,8 @@ nonisolated final class AnswerMemory: @unchecked Sendable {
 
 nonisolated enum Within {
     /// How the search waits: its pauses and time limits. The tests stop it, so that no result depends on how fast the machine is.
-    nonisolated(unsafe) static var sleep: @Sendable (_ seconds: Double) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }
+    nonisolated(unsafe) static var sleep: @Sendable (_ seconds: Double) async throws
+        -> Void = { try await Task.sleep(for: .seconds($0)) }
 
     /// What `op` gives, or nil when it takes longer: it is left to finish then, nobody waits for it. Cancelled, `op` is as well, and
     /// nil is there at once; `op` does not begin where that was so before.

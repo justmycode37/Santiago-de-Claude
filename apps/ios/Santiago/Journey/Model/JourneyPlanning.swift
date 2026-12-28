@@ -18,8 +18,12 @@ nonisolated struct Offers: Sendable {
 nonisolated enum JourneyPlanning {
     /// A ride of the journey is cancelled; one with a cancelled ride stays in the list, marked, but is never the one
     /// shown first and never pushes another out.
-    static func isCancelled(_ j: Kante_V1_Journey) -> Bool { j.legs.contains { $0.rideLeg?.cancelled == true } }
-    static func isMissed(_ j: Kante_V1_Journey) -> Bool { j.alerts.contains { $0.kind == .missedConnection } }
+    static func isCancelled(_ j: Kante_V1_Journey) -> Bool {
+        j.legs.contains { $0.rideLeg?.cancelled == true }
+    }
+    static func isMissed(_ j: Kante_V1_Journey) -> Bool {
+        j.alerts.contains { $0.kind == .missedConnection }
+    }
 
     /// The engine's journeys worth showing, and walking all the way when it offers it. A journey whose change is
     /// missed with the current delays is left out where another one works.
@@ -49,7 +53,10 @@ nonisolated enum JourneyPlanning {
 
     /// Every part of it is there: a ride without the stop to get on or off, or a leg that is neither ride nor walk, is nothing to travel by.
     static func isWhole(_ j: Kante_V1_Journey) -> Bool {
-        !j.legs.isEmpty && j.legs.allSatisfy { leg in leg.rideLeg.map { $0.hasFrom && $0.hasTo && $0.from.hasQuay && $0.to.hasQuay } ?? (leg.walkLeg != nil) }
+        !j.legs.isEmpty && j.legs
+            .allSatisfy { leg in
+                leg.rideLeg.map { $0.hasFrom && $0.hasTo && $0.from.hasQuay && $0.to.hasQuay } ?? (leg.walkLeg != nil)
+            }
     }
 
     /// A journey that goes back in time (a ride reaching a stop before the one before it, a ride or walk starting
@@ -106,7 +113,11 @@ nonisolated enum JourneyPlanning {
     static func prune(_ list: [Journey], lessOutside: Bool, shelter: Shelter) -> [Journey] {
         let long = Dictionary(list.map { ($0.id, !$0.longWalks.isEmpty) }, uniquingKeysWith: { a, _ in a })
         func warmer(_ b: Journey, _ a: Journey) -> Bool {
-            !lessOutside || (b.outside ?? OutsideModel.outside(of: b, shelter: shelter)).cost <= (a.outside ?? OutsideModel.outside(of: a, shelter: shelter)).cost + 30
+            !lessOutside || (b.outside ?? OutsideModel.outside(of: b, shelter: shelter))
+                .cost <= (a.outside ?? OutsideModel.outside(
+                    of: a,
+                    shelter: shelter
+                )).cost + 30
         }
         return list.filter { a in
             a.cancelled || !list.contains { b in
@@ -117,12 +128,17 @@ nonisolated enum JourneyPlanning {
         }
     }
 
-    static func byDeparture(_ a: Journey, _ b: Journey) -> Bool { a.dep < b.dep }
+    static func byDeparture(_ a: Journey, _ b: Journey) -> Bool {
+        a.dep < b.dep
+    }
 
     /// Which journey of `fresh` takes the place of one of `list`: it makes the same rides (its times moved by a live
     /// update since: another id). Old id to new id, only where the ids differ.
     static func replacements(in list: [Journey], by fresh: [Journey]) -> [String: String] {
-        let again = Dictionary(fresh.filter { !$0.ridesKey.isEmpty }.map { ($0.ridesKey, $0) }, uniquingKeysWith: { _, b in b })
+        let again = Dictionary(
+            fresh.filter { !$0.ridesKey.isEmpty }.map { ($0.ridesKey, $0) },
+            uniquingKeysWith: { _, b in b }
+        )
         var out: [String: String] = [:]
         for old in list where !old.ridesKey.isEmpty {
             if let j = again[old.ridesKey], j.id != old.id { out[old.id] = j.id }
@@ -133,14 +149,20 @@ nonisolated enum JourneyPlanning {
     /// Merges a page of earlier or later journeys into the list: one that makes the same rides as one already there
     /// (its times moved by a live update since: another id) replaces it. `keep` are ids that stay in the list; one
     /// that has been replaced stays as its replacement.
-    static func merge(_ list: [Journey], with fresh: [Journey], keep: [String], lessOutside: Bool, shelter: Shelter) -> [Journey] {
-        let again = Dictionary(fresh.filter { !$0.ridesKey.isEmpty }.map { ($0.ridesKey, $0) }, uniquingKeysWith: { _, b in b })
+    static func merge(_ list: [Journey], with fresh: [Journey], keep: [String], lessOutside: Bool,
+                      shelter: Shelter) -> [Journey]
+    {
+        let again = Dictionary(
+            fresh.filter { !$0.ridesKey.isEmpty }.map { ($0.ridesKey, $0) },
+            uniquingKeysWith: { _, b in b }
+        )
         let moved = replacements(in: list, by: fresh)
         let kept = list.filter { again[$0.ridesKey] == nil || $0.ridesKey.isEmpty }
         var out = prune(kept + fresh, lessOutside: lessOutside, shelter: shelter)
         // the one shown first stays, whatever the new page beats
         for id in keep.map({ moved[$0] ?? $0 }) {
-            if let j = list.first(where: { $0.id == id }) ?? again.values.first(where: { $0.id == id }), !out.contains(where: { $0.id == j.id }) { out.append(j) }
+            if let j = list.first(where: { $0.id == id }) ?? again.values.first(where: { $0.id == id }),
+               !out.contains(where: { $0.id == j.id }) { out.append(j) }
         }
         return out.sorted(by: byDeparture)
     }
@@ -151,7 +173,8 @@ nonisolated enum JourneyPlanning {
     static func aliases(old: [Journey], known: [String: String], new: [Journey]) -> [String: String] {
         var out: [String: String] = [:]
         for o in old {
-            let match = o.isWalkOnly ? new.first(where: \.isWalkOnly) : (o.ridesKey.isEmpty ? nil : new.first { $0.ridesKey == o.ridesKey })
+            let match = o.isWalkOnly ? new
+                .first(where: \.isWalkOnly) : (o.ridesKey.isEmpty ? nil : new.first { $0.ridesKey == o.ridesKey })
             if let j = match, j.id != o.id { out[o.id] = j.id }
         }
         for (k, v) in known {
@@ -167,7 +190,10 @@ nonisolated enum JourneyPlanning {
     static func keeping(_ keep: Journey?, in result: PlanResult) -> (list: [Journey], kept: Journey?) {
         guard let keep else { return (result.list, nil) }
         if keep.isWalkOnly { return (result.list, result.walk) }
-        if !keep.ridesKey.isEmpty, let j = result.list.first(where: { $0.ridesKey == keep.ridesKey }) { return (result.list, j) }
+        if !keep.ridesKey.isEmpty, let j = result.list.first(where: { $0.ridesKey == keep.ridesKey }) { return (
+            result.list,
+            j
+        ) }
         return ((result.list + [keep]).sorted(by: byDeparture), keep)
     }
 
@@ -213,8 +239,11 @@ nonisolated extension JourneyPlanning {
     /// so the trip ends at the station, not at a door near its middle), at a time ("leave at" or "arrive by"; nil:
     /// now), with the traveller's routing options.
     /// `viaByPlace`: the engine takes any place as a via (or has not said yet); an older one only stations.
-    static func request(from: CLLocationCoordinate2D, to: CLLocationCoordinate2D, toKanteID: String?, at time: Date?, arriveBy: Bool,
-                        options: Kante_V1_PlanOptions, via: JourneyVia? = nil, viaByPlace: Bool = true) -> Kante_V1_PlanRequest {
+    static func request(from: CLLocationCoordinate2D, to: CLLocationCoordinate2D, toKanteID: String?, at time: Date?,
+                        arriveBy: Bool,
+                        options: Kante_V1_PlanOptions, via: JourneyVia? = nil,
+                        viaByPlace: Bool = true) -> Kante_V1_PlanRequest
+    {
         var r = Kante_V1_PlanRequest()
         var origin = Kante_V1_PlaceRef()
         origin.pos = Kante_V1_Coord(from)
@@ -250,11 +279,23 @@ nonisolated extension JourneyPlanning {
     /// Every journey the engine offers for the trip, the walk, and the one shown first; nil when it offers nothing.
     /// With `lessOutside` the one shown first is the one with the least time outside that is little later
     /// (`OutsideModel.pickLessOutside`).
-    static func result(answer: Kante_V1_PlanResponse, extra: Kante_V1_PlanResponse?, request: Kante_V1_PlanRequest,
-                       lessOutside: Bool, shelter: Shelter, wanted: PlanResult.Wanted? = nil, leftOut: (answer: Bool, extra: Bool) = (false, false)) -> PlanResult? {
+    static func result(
+        answer: Kante_V1_PlanResponse,
+        extra: Kante_V1_PlanResponse?,
+        request: Kante_V1_PlanRequest,
+        lessOutside: Bool,
+        shelter: Shelter,
+        wanted: PlanResult.Wanted? = nil,
+        leftOut: (answer: Bool, extra: Bool) = (false, false)
+    ) -> PlanResult? {
         let res = lessOutside ? combine(answer, extra: extra) : answer
         let arriveBy = request.arriveBy, own = Set(answer.journeys.map(Journey.ridesKey))
-        var offers = offers(res, arriveBy: arriveBy, time: request.hasTime ? request.time : nil, via: !request.via.isEmpty && !leftOut.answer)
+        var offers = offers(
+            res,
+            arriveBy: arriveBy,
+            time: request.hasTime ? request.time : nil,
+            via: !request.via.isEmpty && !leftOut.answer
+        )
         for i in offers.list.indices {
             offers.list[i].outside = OutsideModel.outside(of: offers.list[i], shelter: shelter)
             offers.list[i].viaLeftOut = own.contains(offers.list[i].ridesKey) ? leftOut.answer : leftOut.extra
@@ -269,14 +310,20 @@ nonisolated extension JourneyPlanning {
         let shared = wanted.flatMap { $0.rides.isEmpty ? offers.walk : find($0, in: offers.list, arriveBy: arriveBy) }
         var best = shared ?? first
         if wanted == nil, lessOutside, best.id != offers.walk?.id {
-            best = OutsideModel.pickLessOutside(offers.list.filter { !$0.cancelled && !$0.missedConnection }, fastest: best, arriveBy: arriveBy, shelter: shelter)
+            best = OutsideModel.pickLessOutside(
+                offers.list.filter { !$0.cancelled && !$0.missedConnection },
+                fastest: best,
+                arriveBy: arriveBy,
+                shelter: shelter
+            )
         }
         var list = prune(offers.list, lessOutside: lessOutside, shelter: shelter)
         // the one shown first stays, whatever else there is
         if best.id != offers.walk?.id, !list.contains(where: { $0.id == best.id }) { list.append(best) }
         list.sort(by: byDeparture)
         return PlanResult(list: list, walk: offers.walk, best: best,
-                          earlier: res.hasEarlier && !res.earlier.isEmpty ? res.earlier : nil, later: res.hasLater && !res.later.isEmpty ? res.later : nil,
+                          earlier: res.hasEarlier && !res.earlier.isEmpty ? res.earlier : nil,
+                          later: res.hasLater && !res.later.isEmpty ? res.later : nil,
                           shared: shared, wanted: wanted, request: request)
     }
 
@@ -285,30 +332,59 @@ nonisolated extension JourneyPlanning {
     static func find(_ want: PlanResult.Wanted, in all: [Journey], arriveBy: Bool) -> Journey? {
         best(all.filter { SharedJourney.sameRides($0.ridesKey, want.rides) }, arriveBy: arriveBy)
             ?? best(all.filter { SharedJourney.makesRides($0.ridesKey, want.rides) }, arriveBy: arriveBy)
-            ?? want.core.flatMap { core in best(all.filter { SharedJourney.makesRides($0.ridesKey, core) }, arriveBy: arriveBy) }
+            ?? want.core.flatMap { core in best(
+                all.filter { SharedJourney.makesRides($0.ridesKey, core) },
+                arriveBy: arriveBy
+            ) }
     }
 
     /// `old` with a page of earlier or later journeys. `chosen`: one on show that stays in the list.
-    static func adding(_ page: Kante_V1_PlanResponse?, earlier: Bool, to old: PlanResult, leftOut: Bool, chosen: Journey? = nil, lessOutside: Bool, shelter: Shelter)
-        -> (result: PlanResult, moved: [String: String]) {
+    static func adding(
+        _ page: Kante_V1_PlanResponse?,
+        earlier: Bool,
+        to old: PlanResult,
+        leftOut: Bool,
+        chosen: Journey? = nil,
+        lessOutside: Bool,
+        shelter: Shelter
+    )
+        -> (result: PlanResult, moved: [String: String])
+    {
         var r = old
         let arriveBy = old.request.arriveBy, seen = Set(old.list.map(\.id))
-        var fresh = page.map { offers($0, arriveBy: arriveBy, time: old.request.hasTime ? old.request.time : nil).list.filter { !seen.contains($0.id) } } ?? []
+        var fresh = page
+            .map {
+                offers($0, arriveBy: arriveBy, time: old.request.hasTime ? old.request.time : nil).list
+                    .filter { !seen.contains($0.id) }
+            } ?? []
         for i in fresh.indices {
             fresh[i].outside = OutsideModel.outside(of: fresh[i], shelter: shelter)
             fresh[i].viaLeftOut = leftOut
         }
         // a journey the page makes again under a new id (its times moved): the new one takes its place
         let moved = replacements(in: old.list, by: fresh)
-        func now(_ j: Journey) -> Journey { moved[j.id].flatMap { id in fresh.first { $0.id == id } } ?? j }
+        func now(_ j: Journey) -> Journey {
+            moved[j.id].flatMap { id in fresh.first { $0.id == id } } ?? j
+        }
         r.best = now(old.best)
         r.shared = old.shared.map(now)
-        if r.shared == nil, let want = old.wanted, !want.rides.isEmpty, let found = find(want, in: fresh, arriveBy: arriveBy) {
+        if r.shared == nil, let want = old.wanted, !want.rides.isEmpty, let found = find(
+            want,
+            in: fresh,
+            arriveBy: arriveBy
+        ) {
             r.shared = found
             r.best = found
         }
-        r.list = merge(old.list, with: fresh, keep: [r.best.id, r.shared?.id, chosen?.id].compactMap { $0 }, lessOutside: lessOutside, shelter: shelter)
-        let next = page.flatMap { earlier ? ($0.hasEarlier ? $0.earlier : nil) : ($0.hasLater ? $0.later : nil) }.flatMap { $0.isEmpty ? nil : $0 }
+        r.list = merge(
+            old.list,
+            with: fresh,
+            keep: [r.best.id, r.shared?.id, chosen?.id].compactMap { $0 },
+            lessOutside: lessOutside,
+            shelter: shelter
+        )
+        let next = page.flatMap { earlier ? ($0.hasEarlier ? $0.earlier : nil) : ($0.hasLater ? $0.later : nil) }
+            .flatMap { $0.isEmpty ? nil : $0 }
         if earlier { r.earlier = next } else { r.later = next }
         return (r, moved)
     }
@@ -317,7 +393,12 @@ nonisolated extension JourneyPlanning {
 // The engine's own choice.
 nonisolated extension JourneyPlanning {
     /// What the engine chooses by; `shown`: its choice so far, for a page.
-    static func choose(lessOutside: Bool, asSent: Bool = false, wanted: PlanResult.Wanted?, shown: Kante_V1_Choice? = nil) -> Kante_V1_Choose {
+    static func choose(
+        lessOutside: Bool,
+        asSent: Bool = false,
+        wanted: PlanResult.Wanted?,
+        shown: Kante_V1_Choice? = nil
+    ) -> Kante_V1_Choose {
         .with { c in
             c.lessOutside = lessOutside
             c.asSent = asSent
@@ -331,7 +412,10 @@ nonisolated extension JourneyPlanning {
 
     /// The journeys of an answer (and its walk), with the engine's word on the time outside.
     private static func journeys(_ res: Kante_V1_PlanResponse, leftOut: Bool) -> [Journey] {
-        let weighed = Dictionary(res.choice.offers.map { ($0.id, Double($0.outsideMs) / 1000) }, uniquingKeysWith: { a, _ in a })
+        let weighed = Dictionary(
+            res.choice.offers.map { ($0.id, Double($0.outsideMs) / 1000) },
+            uniquingKeysWith: { a, _ in a }
+        )
         return (res.journeys + (res.hasWalkOnly ? [res.walkOnly] : [])).filter(isWhole).map { api in
             var j = Journey(api)
             if api.hasOutside { j.outside = Outside(api.outside, cost: weighed[api.id] ?? 0) }
@@ -341,28 +425,57 @@ nonisolated extension JourneyPlanning {
     }
 
     /// The list as the engine chose it; nil when it offers nothing.
-    static func chosen(_ res: Kante_V1_PlanResponse, request: Kante_V1_PlanRequest, wanted: PlanResult.Wanted? = nil, leftOut: Bool = false) -> PlanResult? {
+    static func chosen(
+        _ res: Kante_V1_PlanResponse,
+        request: Kante_V1_PlanRequest,
+        wanted: PlanResult.Wanted? = nil,
+        leftOut: Bool = false
+    ) -> PlanResult? {
         let all = journeys(res, leftOut: leftOut), choice = res.choice
-        func of(_ id: String) -> Journey? { all.first { $0.id == id } }
+        func of(_ id: String) -> Journey? {
+            all.first { $0.id == id }
+        }
         guard let best = of(choice.best) else { return nil }
-        return PlanResult(list: choice.offers.compactMap { of($0.id) }, walk: res.hasWalkOnly ? of(res.walkOnly.id) : nil, best: best,
-                          earlier: res.earlier.isEmpty ? nil : res.earlier, later: res.later.isEmpty ? nil : res.later,
-                          shared: choice.hasWanted ? of(choice.wanted) : nil, wanted: wanted, request: request, choice: choice)
+        return PlanResult(
+            list: choice.offers.compactMap { of($0.id) },
+            walk: res.hasWalkOnly ? of(res.walkOnly.id) : nil,
+            best: best,
+            earlier: res.earlier.isEmpty ? nil : res.earlier,
+            later: res.later.isEmpty ? nil : res.later,
+            shared: choice.hasWanted ? of(choice.wanted) : nil,
+            wanted: wanted,
+            request: request,
+            choice: choice
+        )
     }
 
     /// `old` with a page the engine chose from. What it does not know of stays: `chosen`, one on show, and those kept here (`keeping`).
-    static func adding(_ page: Kante_V1_PlanResponse, earlier: Bool, toChoice old: PlanResult, leftOut: Bool, chosen: Journey?) -> (result: PlanResult, moved: [String: String]) {
+    static func adding(
+        _ page: Kante_V1_PlanResponse,
+        earlier: Bool,
+        toChoice old: PlanResult,
+        leftOut: Bool,
+        chosen: Journey?
+    ) -> (result: PlanResult, moved: [String: String]) {
         var r = old
         let fresh = journeys(page, leftOut: leftOut), moved = replacements(in: old.list, by: fresh)
-        func of(_ id: String) -> Journey? { (fresh + old.list + [old.walk].compactMap { $0 }).first { $0.id == id } }
+        func of(_ id: String) -> Journey? {
+            (fresh + old.list + [old.walk].compactMap { $0 }).first { $0.id == id }
+        }
         r.list = page.choice.offers.compactMap { of($0.id) }
-        let known = Set((old.choice?.offers ?? []).map(\.id)), listed = Set(r.list.map(\.id)), rides = Set(r.list.map(\.ridesKey))
-        let kept = old.list.filter { ($0.id == chosen?.id || !known.contains($0.id)) && !listed.contains($0.id) && ($0.ridesKey.isEmpty || !rides.contains($0.ridesKey)) }
+        let known = Set((old.choice?.offers ?? []).map(\.id)), listed = Set(r.list.map(\.id)),
+            rides = Set(r.list.map(\.ridesKey))
+        let kept = old.list
+            .filter {
+                ($0.id == chosen?.id || !known.contains($0.id)) && !listed
+                    .contains($0.id) && ($0.ridesKey.isEmpty || !rides.contains($0.ridesKey))
+            }
         if !kept.isEmpty { r.list = (r.list + kept).sorted(by: byDeparture) }
         r.best = of(page.choice.best) ?? old.best
         if page.choice.hasWanted { r.shared = of(page.choice.wanted) ?? old.shared }
         r.choice = page.choice
-        if earlier { r.earlier = page.earlier.isEmpty ? nil : page.earlier } else { r.later = page.later.isEmpty ? nil : page.later }
+        if earlier { r.earlier = page.earlier.isEmpty ? nil : page.earlier }
+        else { r.later = page.later.isEmpty ? nil : page.later }
         return (r, moved)
     }
 }
@@ -376,13 +489,22 @@ nonisolated struct JourneyPlanner: Sendable {
     var chooses = false
 
     /// What the engine says where the via is too close to an end to route through it.
-    static func isViaAtEnd(_ e: Error) -> Bool { (e as? KanteError)?.message?.contains("a via station or place is an end of the journey") == true }
+    static func isViaAtEnd(_ e: Error) -> Bool {
+        (e as? KanteError)?.message?
+            .contains("a via station or place is an end of the journey") == true
+    }
 
     /// Why the engine plans nothing through several vias, in words; nil for anything else. (A single one too close to an end is left out instead.)
     static func viaRefusal(_ e: Error) -> String? {
-        if isViaAtEnd(e) { return String(localized: "A via stop is too close to the start or destination. Remove it, or choose one further away.") }
+        if isViaAtEnd(e) {
+            return String(
+                localized: "A via stop is too close to the start or destination. Remove it, or choose one further away."
+            )
+        }
         guard (e as? KanteError)?.message?.contains("two via places in a row") == true else { return nil }
-        return String(localized: "Two via stops in a row are within walking distance of each other. Keep one of them, with a stay long enough for both.")
+        return String(
+            localized: "Two via stops in a row are within walking distance of each other. Keep one of them, with a stay long enough for both."
+        )
     }
 
     /// The engine's answer, and whether the via was left out for it; nil when it has no way (it refuses). Throws when it
@@ -401,27 +523,61 @@ nonisolated struct JourneyPlanner: Sendable {
 
     /// The journeys for a request; `wanted`: the rides of a link or a saved journey, shown first where they are offered.
     /// `asSent`: the request has the sender's options, so what it finds is not changed by "Less outside".
-    func journeys(_ request: Kante_V1_PlanRequest, lessOutside: Bool, wanted: PlanResult.Wanted? = nil, asSent: Bool = false) async throws -> PlanResult? {
+    func journeys(
+        _ request: Kante_V1_PlanRequest,
+        lessOutside: Bool,
+        wanted: PlanResult.Wanted? = nil,
+        asSent: Bool = false
+    ) async throws -> PlanResult? {
         var asked = request
         asked.choose = JourneyPlanning.choose(lessOutside: lessOutside, asSent: asSent, wanted: wanted)
         async let first = ask(asked)
-        async let second = lessOutside && !asSent && !chooses ? (try? ask(JourneyPlanning.closerRequest(request))) ?? nil : nil
+        async let second = lessOutside && !asSent && !chooses ? (try? ask(JourneyPlanning.closerRequest(request))) ??
+            nil : nil
         let (a, e) = try await (first, second)
         try Task.checkCancellation()
         guard let a else { return nil }
-        if a.answer.hasChoice { return JourneyPlanning.chosen(a.answer, request: request, wanted: wanted, leftOut: a.leftOut) }
-        return JourneyPlanning.result(answer: a.answer, extra: e?.answer, request: request, lessOutside: lessOutside, shelter: shelter, wanted: wanted,
-                                      leftOut: (a.leftOut, e?.leftOut ?? false))
+        if a.answer.hasChoice { return JourneyPlanning.chosen(
+            a.answer,
+            request: request,
+            wanted: wanted,
+            leftOut: a.leftOut
+        ) }
+        return JourneyPlanning.result(
+            answer: a.answer,
+            extra: e?.answer,
+            request: request,
+            lessOutside: lessOutside,
+            shelter: shelter,
+            wanted: wanted,
+            leftOut: (a.leftOut, e?.leftOut ?? false)
+        )
     }
 
     /// The page before or after; nil where there is none.
-    @concurrent func more(_ r: PlanResult, earlier: Bool, chosen: Journey? = nil, lessOutside: Bool) async throws -> (result: PlanResult, moved: [String: String])? {
+    @concurrent func more(_ r: PlanResult, earlier: Bool, chosen: Journey? = nil,
+                          lessOutside: Bool) async throws -> (result: PlanResult, moved: [String: String])?
+    {
         guard let cursor = earlier ? r.earlier : r.later else { return nil }
         var page = r.request
         page.page = cursor
         page.choose = JourneyPlanning.choose(lessOutside: lessOutside, wanted: r.wanted, shown: r.choice)
         let res = try await ask(page)
-        if let res, res.answer.hasChoice { return JourneyPlanning.adding(res.answer, earlier: earlier, toChoice: r, leftOut: res.leftOut, chosen: chosen) }
-        return JourneyPlanning.adding(res?.answer, earlier: earlier, to: r, leftOut: res?.leftOut ?? false, chosen: chosen, lessOutside: lessOutside, shelter: shelter)
+        if let res, res.answer.hasChoice { return JourneyPlanning.adding(
+            res.answer,
+            earlier: earlier,
+            toChoice: r,
+            leftOut: res.leftOut,
+            chosen: chosen
+        ) }
+        return JourneyPlanning.adding(
+            res?.answer,
+            earlier: earlier,
+            to: r,
+            leftOut: res?.leftOut ?? false,
+            chosen: chosen,
+            lessOutside: lessOutside,
+            shelter: shelter
+        )
     }
 }

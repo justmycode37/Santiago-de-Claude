@@ -60,7 +60,7 @@ final class IndoorNavigatorTests: XCTestCase {
 
     /// Another station opened, or the view closed, while the new session hears the signs that were read before: it is not the one that goes on.
     func testAStationLeftWhileItHearsTheSignsIsNotFollowed() async {
-        for turns in 0..<40 {
+        for turns in 0 ..< 40 {
             let n = IndoorNavigator(), a = View(), b = View()
             n.sign("Gleis 1")
             var began = false, wasOpen = false
@@ -71,7 +71,7 @@ final class IndoorNavigatorTests: XCTestCase {
             }
             // (asked for first in any case; only how far it has come by the time of the second differs)
             while !began { await Task.yield() }
-            for _ in 0..<turns { await Task.yield() }
+            for _ in 0 ..< turns { await Task.yield() }
             let s = await n.opened(station("b"), day: nil, by: b)
             await first.value
             XCTAssertTrue(wasOpen, "after \(turns) turns")
@@ -83,7 +83,7 @@ final class IndoorNavigatorTests: XCTestCase {
             m.sign("Gleis 1")
             let late = Task { began = true; return await m.opened(station("a"), day: nil, by: a) }
             while !began { await Task.yield() }
-            for _ in 0..<turns { await Task.yield() }
+            for _ in 0 ..< turns { await Task.yield() }
             let isOpen = m.session != nil
             m.closed(by: a)
             let left = await late.value

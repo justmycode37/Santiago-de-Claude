@@ -15,7 +15,13 @@ nonisolated struct LevelRails: Sendable {
     init(_ lines: [(line: [XY], up: Double, floor: Int)]) {
         rails = lines.compactMap { l in
             guard let a = l.line.first, l.line.count > 1 else { return nil }
-            return Rail(line: l.line, low: l.line.reduce(a, simd_min) - Self.beside, high: l.line.reduce(a, simd_max) + Self.beside, up: l.up, floor: l.floor)
+            return Rail(
+                line: l.line,
+                low: l.line.reduce(a, simd_min) - Self.beside,
+                high: l.line.reduce(a, simd_max) + Self.beside,
+                up: l.up,
+                floor: l.floor
+            )
         }
     }
 
@@ -27,21 +33,29 @@ nonisolated struct LevelRails: Sendable {
                 let way = simd_normalize(end - before)
                 return stride(from: 5.0, through: 200, by: 5).first { !isOpen(r.floor, end + way * $0) }.map { d in
                     let out = end + way * d
-                    return Rail(line: [end, out], low: simd_min(end, out) - Self.beside, high: simd_max(end, out) + Self.beside, up: r.up, floor: r.floor)
+                    return Rail(
+                        line: [end, out],
+                        low: simd_min(end, out) - Self.beside,
+                        high: simd_max(end, out) + Self.beside,
+                        up: r.up,
+                        floor: r.floor
+                    )
                 }
             }
         }
     }
 
     /// The track nearest to a place in or before the station, as far as `reach` metres away, and how far that is.
-    func nearest(to p: XY, sea: Double, on isOne: (Int) -> Bool, reach: Double) -> (floor: Int, up: Double, away: Double)? {
+    func nearest(to p: XY, sea: Double, on isOne: (Int) -> Bool,
+                 reach: Double) -> (floor: Int, up: Double, away: Double)?
+    {
         var best: (cost: Double, floor: Int, up: Double, away: Double)?
         for r in [rails, onward].joined() where isOne(r.floor) && abs(sea - r.up) < Self.over * 2 {
             // (of two stations one below the other it is the one as high)
             let high = abs(sea - r.up) * 2, least = simd_length(simd_max(simd_max(r.low - p, p - r.high), .zero))
             guard least < reach, least + high < best?.cost ?? .infinity else { continue }
             var away = Double.infinity
-            for i in 1..<r.line.count { away = min(away, Plane.distance(p, r.line[i - 1], r.line[i])) }
+            for i in 1 ..< r.line.count { away = min(away, Plane.distance(p, r.line[i - 1], r.line[i])) }
             if away < reach, away + high < best?.cost ?? .infinity { best = (away + high, r.floor, r.up, away) }
         }
         return best.map { ($0.floor, $0.up, $0.away) }
@@ -53,9 +67,11 @@ nonisolated struct LevelRails: Sendable {
     /// The track a vehicle is on: the nearest, and of two one above the other the one nearer to its height.
     func rail(at p: XY, sea: Double) -> (floor: Int, up: Double)? {
         var best: (cost: Double, floor: Int, up: Double)?
-        for r in rails where p.x > r.low.x && p.y > r.low.y && p.x < r.high.x && p.y < r.high.y && abs(sea - r.up) < Self.over {
+        for r in rails
+            where p.x > r.low.x && p.y > r.low.y && p.x < r.high.x && p.y < r.high.y && abs(sea - r.up) < Self.over
+        {
             var away = Double.infinity
-            for i in 1..<r.line.count { away = min(away, Plane.distance(p, r.line[i - 1], r.line[i])) }
+            for i in 1 ..< r.line.count { away = min(away, Plane.distance(p, r.line[i - 1], r.line[i])) }
             let cost = away + abs(sea - r.up) / 2
             if away < Self.beside, cost < best?.cost ?? .infinity { best = (cost, r.floor, r.up) }
         }
@@ -66,7 +82,7 @@ nonisolated struct LevelRails: Sendable {
     func floor(at p: XY, where isOn: (Int) -> Bool) -> Int? {
         var best: (away: Double, floor: Int)?
         for r in rails where p.x > r.low.x && p.y > r.low.y && p.x < r.high.x && p.y < r.high.y && isOn(r.floor) {
-            for i in 1..<r.line.count {
+            for i in 1 ..< r.line.count {
                 let away = Plane.distance(p, r.line[i - 1], r.line[i])
                 if away < min(Self.beside, best?.away ?? .infinity) { best = (away, r.floor) }
             }
@@ -93,7 +109,8 @@ nonisolated struct LevelSight {
     func sees(_ c: CLLocationCoordinate2D, isUnder: Bool) -> Bool {
         let p = scene.frame.metres(c)
         guard scene.mesh.floors[floor].field.contains(p) else { return true }
-        return scene.rails.floor(at: p) { (scene.levels[$0].id < 0) == isUnder }.map { $0 == floor } ?? (!isUnder && scene.levels[floor].id == 0)
+        return scene.rails.floor(at: p) { (scene.levels[$0].id < 0) == isUnder }
+            .map { $0 == floor } ?? (!isUnder && scene.levels[floor].id == 0)
     }
 
     /// Whether what stands on the land there has to go: the land is open there, or it is between the eye and the level.
@@ -114,17 +131,33 @@ nonisolated struct LevelSight {
     /// all that is under the ground. One on another level goes where this one is open.
     func seen(_ parts: [Traffic.Coach], round zero: LocalFrame) -> [Traffic.Coach] {
         let field = scene.mesh.floors[floor].field, ramp = LineRide.ramp, reach = ramp + LevelRails.beside
-        func at(_ v: SIMD3<Float>) -> SIMD2<Double> { scene.frame.metres(zero.place(SIMD2(Double(v.x), Double(v.y)))) }
-        let all = parts.map { c in (p: at((c.rear + c.front) / 2), sea: Double(c.rear.z + c.front.z) / 2) }, isIn = all.map { field.contains($0.p) }
+        func at(_ v: SIMD3<Float>) -> SIMD2<Double> {
+            scene.frame.metres(zero.place(SIMD2(Double(v.x), Double(v.y))))
+        }
+        let all = parts.map { c in (p: at((c.rear + c.front) / 2), sea: Double(c.rear.z + c.front.z) / 2) },
+            isIn = all.map { field.contains($0.p) }
         // Where it is on a track of the station; most of its parts say on which level. One that is under the ground and only comes, or has nearly left, is on that of the track it goes to.
-        let votes = parts.indices.reduce(into: [Int: Int]()) { n, i in if isIn[i], !parts[i].isBar, let r = scene.rails.rail(at: all[i].p, sea: all[i].sea) { n[r.floor, default: 0] += 1 } }
+        let votes = parts.indices
+            .reduce(into: [Int: Int]()) { n, i in if isIn[i], !parts[i].isBar, let r = scene.rails.rail(
+                at: all[i].p,
+                sea: all[i].sea
+            ) { n[r.floor, default: 0] += 1 } }
         var rail = votes.max { ($0.value, -$0.key) < ($1.value, -$1.key) }?.key
         if rail == nil, scene.levels[floor].id < 0 {
-            rail = parts.flatMap { [$0.rear, $0.front] }.filter { Double($0.z) < scene.sea - 3 }.compactMap { scene.rails.nearest(to: at($0), sea: Double($0.z), on: { scene.levels[$0].id < 0 }, reach: reach) }.min { $0.away < $1.away }?.floor
+            rail = parts.flatMap { [$0.rear, $0.front] }.filter { Double($0.z) < scene.sea - 3 }
+                .compactMap { scene.rails.nearest(
+                    to: at($0),
+                    sea: Double($0.z),
+                    on: { scene.levels[$0].id < 0 },
+                    reach: reach
+                ) }.min { $0.away < $1.away }?.floor
         }
-        guard rail != nil || isIn.contains(true) else { return zip(parts, all).filter { !stands(before: $1.p, $1.sea) }.map(\.0) }
+        guard rail != nil || isIn.contains(true)
+        else { return zip(parts, all).filter { !stands(before: $1.p, $1.sea) }.map(\.0) }
         // (a tram over the square has no track among the station's: that goes by its height)
-        guard (rail ?? parts.indices.first { isIn[$0] }.flatMap { i in abs(all[i].sea - up) < 1.5 ? floor : nil }) == floor else {
+        guard (rail ?? parts.indices.first { isIn[$0] }.flatMap { i in abs(all[i].sea - up) < 1.5 ? floor : nil }) ==
+            floor
+        else {
             return parts.indices.compactMap { i in
                 guard !isIn[i], !stands(before: all[i].p, all[i].sea) else { return nil }
                 var c = parts[i]
@@ -136,7 +169,8 @@ nonisolated struct LevelSight {
         }
         // (each end by itself, and only by where it is: two parts that meet are as high there, and nothing jumps as it goes. The journey's line comes to the level over as many metres)
         func lifted(_ v: SIMD3<Float>) -> SIMD3<Float> {
-            guard let r = scene.rails.nearest(to: at(v), sea: Double(v.z), on: { $0 == rail }, reach: reach) else { return v }
+            guard let r = scene.rails.nearest(to: at(v), sea: Double(v.z), on: { $0 == rail }, reach: reach)
+            else { return v }
             let t = max(0, r.away - LevelRails.beside) / ramp
             return SIMD3(v.x, v.y, v.z + Float((r.up - Double(v.z)) * (1 - t * t * (3 - 2 * t))))
         }

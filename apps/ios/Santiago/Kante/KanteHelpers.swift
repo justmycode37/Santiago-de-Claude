@@ -72,7 +72,9 @@ nonisolated enum Polyline {
             out.unicodeScalars.append(UnicodeScalar(UInt8(r + 63)))
         }
         // (so far out only for a path that is not one; the step between two, doubled, still fits)
-        func whole(_ v: Double) -> Int64 { v.isNaN ? 0 : Int64(min(max(v.rounded(), -1e18), 1e18)) }
+        func whole(_ v: Double) -> Int64 {
+            v.isNaN ? 0 : Int64(min(max(v.rounded(), -1e18), 1e18))
+        }
         for p in points {
             let lat = whole(p.latitude * f), lon = whole(p.longitude * f)
             put(lat - plat)
@@ -121,7 +123,9 @@ nonisolated enum ModeWord: String, Sendable, CaseIterable {
 
 nonisolated extension Date {
     /// A Unix-seconds time of the API.
-    init(kante seconds: UInt32) { self.init(timeIntervalSince1970: TimeInterval(seconds)) }
+    init(kante seconds: UInt32) {
+        self.init(timeIntervalSince1970: TimeInterval(seconds))
+    }
     /// It as such a time; one outside what the API can say becomes its first or last.
     var kanteSeconds: UInt32 {
         let s = timeIntervalSince1970.rounded()
@@ -145,6 +149,10 @@ nonisolated enum SwissTime {
     }
 
     /// "14:05" in Swiss time.
-    static func clock(_ date: Date) -> String { hm.withLock { $0.string(from: date) } }
-    static func clock(_ seconds: UInt32) -> String { seconds == 0 ? "" : clock(Date(kante: seconds)) }
+    static func clock(_ date: Date) -> String {
+        hm.withLock { $0.string(from: date) }
+    }
+    static func clock(_ seconds: UInt32) -> String {
+        seconds == 0 ? "" : clock(Date(kante: seconds))
+    }
 }

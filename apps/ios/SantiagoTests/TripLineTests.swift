@@ -4,7 +4,11 @@ import XCTest
 
 /// The trip as a slim line (apps/web/src/app/pill.ts `barLayout`).
 final class TripLineTests: XCTestCase {
-    private let ic = ShownLine(category: "IC", number: "8", operator: "SBB"), s3 = ShownLine(category: "S", number: "3", operator: "SBB")
+    private let ic = ShownLine(category: "IC", number: "8", operator: "SBB"), s3 = ShownLine(
+        category: "S",
+        number: "3",
+        operator: "SBB"
+    )
 
     /// Walk 6 min, IC 30 min, change 10 min, S3 20 min, walk 3 min.
     private var trip: TripLine { TripLine(departure: 240, arrival: 4380, rides: [(ic, 600, 2400), (s3, 3000, 4200)]) }
@@ -23,7 +27,10 @@ final class TripLineTests: XCTestCase {
             XCTAssertEqual(s.first?.from, 0)
             XCTAssertEqual(Double(s.last!.to), width, accuracy: 0.001)
             for (a, b) in zip(s, s.dropFirst()) { XCTAssertEqual(a.to, b.from) }
-            if width >= 120 { XCTAssertTrue(zip(t.parts, s).allSatisfy { $1.to - $1.from >= ($0.line == nil ? 15.99 : 25.99) }, "\(width)") }
+            if width >= 120 { XCTAssertTrue(
+                zip(t.parts, s).allSatisfy { $1.to - $1.from >= ($0.line == nil ? 15.99 : 25.99) },
+                "\(width)"
+            ) }
         }
         let wide = t.spans(width: 600).map { $0.to - $0.from }
         XCTAssertGreaterThan(wide[1], wide[3]) // (30 minutes are longer than 20)

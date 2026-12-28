@@ -7,12 +7,19 @@ import Testing
 @MainActor
 struct StartPositionTests {
     private func fix(_ lat: Double, age: Double, accuracy: Double = 10) -> CLLocation {
-        CLLocation(coordinate: .init(latitude: lat, longitude: 7.44), altitude: 0, horizontalAccuracy: accuracy, verticalAccuracy: 5, timestamp: Date(timeIntervalSinceNow: -age))
+        CLLocation(
+            coordinate: .init(latitude: lat, longitude: 7.44),
+            altitude: 0,
+            horizontalAccuracy: accuracy,
+            verticalAccuracy: 5,
+            timestamp: Date(timeIntervalSinceNow: -age)
+        )
     }
 
     @Test func theNewPositionIsTheStart() async {
         var known = fix(46.95, age: 3 * 3600)
-        let new = fix(47.38, age: 0), now = Date() // (a clock that stands: other tests can hold the main actor for minutes)
+        let new = fix(47.38, age: 0),
+            now = Date() // (a clock that stands: other tests can hold the main actor for minutes)
         let coming = Task { try? await Task.sleep(for: .seconds(1)); known = new }
         #expect(await StartPosition.wait { StartPosition.isCurrent(known, now: now) })
         #expect(known === new, "the plan starts at the new one")
@@ -25,7 +32,10 @@ struct StartPositionTests {
         #expect(start.duration(to: .now) >= .seconds(0.3))
         #expect(StartPosition.plansAgain(from: known, at: fix(47.38, age: 0)))
         #expect(!StartPosition.plansAgain(from: known, at: fix(46.9502, age: 0)), "20 m on: the same journeys")
-        #expect([46.955, 46.97].map { StartPosition.staysUseful(from: known, at: fix($0, age: 0)) } == [true, false], "560 m and 2.2 km")
+        #expect(
+            [46.955, 46.97].map { StartPosition.staysUseful(from: known, at: fix($0, age: 0)) } == [true, false],
+            "560 m and 2.2 km"
+        )
     }
 
     @Test func whatCountsAsNow() {
@@ -33,6 +43,9 @@ struct StartPositionTests {
         #expect(StartPosition.isCurrent(fix(46.95, age: 30)))
         #expect(!StartPosition.isCurrent(fix(46.95, age: 130)))
         #expect(!StartPosition.isCurrent(fix(46.95, age: 0, accuracy: 3000)), "a first guess")
-        #expect(StartPosition.isCurrent(fix(46.95, age: 0, accuracy: 3000), isPrecise: false), "without the exact position there is no better one")
+        #expect(
+            StartPosition.isCurrent(fix(46.95, age: 0, accuracy: 3000), isPrecise: false),
+            "without the exact position there is no better one"
+        )
     }
 }

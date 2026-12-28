@@ -17,9 +17,17 @@ final class ReminderCenter: NSObject {
         var journey: SharedJourney?
     }
 
-    var rules: TripReminders { didSet { if rules.leave != oldValue.leave || rules.snoozed != oldValue.snoozed || rules.stops != oldValue.stops { keep() } } }
+    var rules: TripReminders {
+        didSet {
+            if rules.leave != oldValue.leave || rules.snoozed != oldValue.snoozed || rules.stops != oldValue
+                .stops { keep() }
+        }
+    }
     /// The reminder of tonight's last way home; also once it has come, until its ride leaves.
-    private(set) var lastWay: LastWayReminder? { didSet { defaults.set(lastWay.flatMap { try? JSONEncoder().encode($0) }, forKey: Self.lastWayKey) } }
+    private(set) var lastWay: LastWayReminder? { didSet { defaults.set(
+        lastWay.flatMap { try? JSONEncoder().encode($0) },
+        forKey: Self.lastWayKey
+    ) } }
     /// Notifications are switched off for the app in the system's Settings.
     private(set) var isDenied = false
     @ObservationIgnored var acted: ((Answer) -> Void)?
@@ -29,13 +37,26 @@ final class ReminderCenter: NSObject {
     @ObservationIgnored private let center: NoticeCenter
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let now: () -> Double
-    private static let leaveKey = "santiago.leave", snoozedKey = "santiago.snoozed", stopsKey = "santiago.stops", lastWayKey = "santiago.lastway"
+    private static let leaveKey = "santiago.leave", snoozedKey = "santiago.snoozed", stopsKey = "santiago.stops",
+                       lastWayKey = "santiago.lastway"
 
     /// - Parameter now: the clock the notices' times go by
     init(center: NoticeCenter = SystemNotices(), defaults: UserDefaults = .standard, now: @escaping () -> Double) {
         (self.center, self.defaults, self.now) = (center, defaults, now)
-        func kept<V: Decodable>(_ key: String, _: V.Type) -> V? { defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(V.self, from: $0) } }
-        func ahead(_ key: String) -> TripReminders.Leave? { kept(key, TripReminders.Leave.self).flatMap { max($0.at, $0.ends) > now() ? $0 : nil } }
+        func kept<V: Decodable>(_ key: String,
+                                _: V.Type) -> V?
+        {
+            defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(
+                V.self,
+                from: $0
+            ) }
+        }
+        func ahead(_ key: String) -> TripReminders.Leave? {
+            kept(key, TripReminders.Leave.self).flatMap { max(
+                $0.at,
+                $0.ends
+            ) > now() ? $0 : nil }
+        }
         rules = TripReminders(leave: ahead(Self.leaveKey), snoozed: ahead(Self.snoozedKey),
                               stops: kept(Self.stopsKey, [String: TripReminders.Stop].self) ?? [:])
         lastWay = kept(Self.lastWayKey, LastWayReminder.self).flatMap { $0.isOver(now: now()) ? nil : $0 }
@@ -61,7 +82,7 @@ final class ReminderCenter: NSObject {
     @discardableResult
     func allow() async -> Bool {
         #if DEBUG
-        if DebugScene.requested != nil { return true } // (the question would cover the scene)
+            if DebugScene.requested != nil { return true } // (the question would cover the scene)
         #endif
         let may = await center.authorize()
         isDenied = !may
@@ -89,7 +110,13 @@ final class ReminderCenter: NSObject {
     private nonisolated static let tripKey = "trip", journeyKey = "journey"
     private func request(_ n: TripNotice, info: [String: Any]? = nil) -> UNNotificationRequest {
         let c = UNMutableNotificationContent()
-        (c.title, c.body, c.sound, c.categoryIdentifier, c.threadIdentifier) = (n.title, n.body, .default, n.kind.rawValue, "santiago.trip")
+        (c.title, c.body, c.sound, c.categoryIdentifier, c.threadIdentifier) = (
+            n.title,
+            n.body,
+            .default,
+            n.kind.rawValue,
+            "santiago.trip"
+        )
         if let info { c.userInfo = info } else if n.kind == .leave || n.kind == .off, let l = rules.leave {
             // (all of the journey goes with it: the app may be started for the answer)
             c.userInfo = [Self.tripKey: l.trip]
@@ -98,7 +125,11 @@ final class ReminderCenter: NSObject {
         // (breaks through a Focus: each is of use now or not at all)
         c.interruptionLevel = .timeSensitive
         let wait = n.at.map { $0 - now() } ?? 0
-        return UNNotificationRequest(identifier: n.id, content: c, trigger: wait >= 1 ? UNTimeIntervalNotificationTrigger(timeInterval: wait, repeats: false) : nil)
+        return UNNotificationRequest(
+            identifier: n.id,
+            content: c,
+            trigger: wait >= 1 ? UNTimeIntervalNotificationTrigger(timeInterval: wait, repeats: false) : nil
+        )
     }
 
     /// The app's language was changed.
@@ -107,14 +138,40 @@ final class ReminderCenter: NSObject {
         if let l = lastWay, l.comes > now() { run([.book(l.notice)]) }
     }
     /// The words on the buttons as they are now: a change says that `relabel()` is due (a language's words may come one by one).
-    static var words: [String] { categories.sorted { $0.identifier < $1.identifier }.flatMap { $0.actions.map(\.title) } }
+    static var words: [String] {
+        categories.sorted { $0.identifier < $1.identifier }.flatMap { $0.actions.map(\.title) }
+    }
 
     private static var categories: Set<UNNotificationCategory> {
-        func button(_ a: Action, _ title: String, opens: Bool) -> UNNotificationAction { .init(identifier: a.rawValue, title: title, options: opens ? [.foreground] : []) }
+        func button(_ a: Action, _ title: String, opens: Bool) -> UNNotificationAction {
+            .init(
+                identifier: a.rawValue,
+                title: title,
+                options: opens ? [.foreground] : []
+            )
+        }
         let replan = button(.replan, String(localized: "Find another way"), opens: true)
-        func category(_ k: TripNotice.Kind, _ actions: [UNNotificationAction]) -> UNNotificationCategory { .init(identifier: k.rawValue, actions: actions, intentIdentifiers: []) }
-        return [category(.leave, [button(.start, String(localized: "Start"), opens: true), button(.snooze, String(localized: "5 more minutes"), opens: false)]),
-                category(.off, []), category(.stop, []), category(.change, [replan]), category(.missed, [replan]), category(.home, [])]
+        func category(_ k: TripNotice.Kind, _ actions: [UNNotificationAction]) -> UNNotificationCategory {
+            .init(
+                identifier: k.rawValue,
+                actions: actions,
+                intentIdentifiers: []
+            )
+        }
+        return [
+            category(
+                .leave,
+                [
+                    button(.start, String(localized: "Start"), opens: true),
+                    button(.snooze, String(localized: "5 more minutes"), opens: false)
+                ]
+            ),
+            category(.off, []),
+            category(.stop, []),
+            category(.change, [replan]),
+            category(.missed, [replan]),
+            category(.home, [])
+        ]
     }
 
     // MARK: The last way home
@@ -157,7 +214,8 @@ final class ReminderCenter: NSObject {
 
     /// Whether a notification says at once that a ride of `t` is off, so that nothing else has to.
     func saysOff(_ t: JourneyTimeline) -> Bool {
-        !isDenied && rules.leave?.trouble == nil && rules.isLeaveMoving(now: now()) && rules.isLeave(of: t) && TripReminders.offNotice(t) != nil
+        !isDenied && rules.leave?.trouble == nil && rules.isLeaveMoving(now: now()) && rules
+            .isLeave(of: t) && TripReminders.offNotice(t) != nil
     }
 
     /// What stands where a pin was set is known by now.
@@ -166,19 +224,29 @@ final class ReminderCenter: NSObject {
         new.namePins(named)
         if new != rules { rules = new }
     }
-    func takeBack(_ l: TripReminders.Leave) { run(rules.dropLeave(ofTrip: l.trip)) }
+    func takeBack(_ l: TripReminders.Leave) {
+        run(rules.dropLeave(ofTrip: l.trip))
+    }
     /// To the journey it is about, as with a tap on its notification.
-    func open(_ l: TripReminders.Leave) { acted?(Answer(kind: .leave, action: nil, trip: l.trip, journey: l.journey)) }
+    func open(_ l: TripReminders.Leave) {
+        acted?(Answer(kind: .leave, action: nil, trip: l.trip, journey: l.journey))
+    }
 
     /// What the traveller answered to a notification. ("5 more minutes" is mostly pressed on a locked iPhone: iOS may put the app to sleep as soon as this is done.)
     /// - Parameter ago: so many seconds ago, where the app could not hear it at once
     func answer(_ content: UNNotificationContent, _ id: String, ago: Double = 0) async {
         guard let kind = TripNotice.Kind(rawValue: content.categoryIdentifier) else { return }
         let info = content.userInfo, action = Action(rawValue: id), trip = info[Self.tripKey] as? String
-        let journey = (info[Self.journeyKey] as? Data).flatMap { try? JSONDecoder().decode(SharedJourney.self, from: $0) }
+        let journey = (info[Self.journeyKey] as? Data)
+            .flatMap { try? JSONDecoder().decode(SharedJourney.self, from: $0) }
         if action == .snooze {
             let kept = info.reduce(into: [String: Any]()) { if let k = $1.key as? String { $0[k] = $1.value } }
-            let again = rules.snooze(TripNotice(id: TripReminders.leaveID, kind: .leave, title: content.title, body: content.body), trip: trip ?? "", journey: journey, now: now() - ago)
+            let again = rules.snooze(
+                TripNotice(id: TripReminders.leaveID, kind: .leave, title: content.title, body: content.body),
+                trip: trip ?? "",
+                journey: journey,
+                now: now() - ago
+            )
             return await center.book(request(again, info: kept))
         }
         acted?(Answer(kind: kind, action: action, trip: trip, journey: journey))
@@ -198,12 +266,17 @@ final class ReminderCenter: NSObject {
 }
 
 extension ReminderCenter: UNUserNotificationCenterDelegate {
-    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent n: UNNotification) async -> UNNotificationPresentationOptions {
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                            willPresent n: UNNotification) async -> UNNotificationPresentationOptions
+    {
         let id = n.request.identifier, category = n.request.content.categoryIdentifier
         return await MainActor.run { self.shown(id, category) }
     }
 
-    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive r: UNNotificationResponse) async {
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        didReceive r: UNNotificationResponse
+    ) async {
         nonisolated(unsafe) let content = r.notification.request.content
         let id = r.actionIdentifier
         await answer(content, id)

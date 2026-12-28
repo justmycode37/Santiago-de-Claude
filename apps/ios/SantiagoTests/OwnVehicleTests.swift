@@ -7,22 +7,48 @@ import Testing
 /// The vehicle the phone is in among the others on the map, and what the app knows of a ride's vehicle by itself.
 struct OwnVehicleTests {
     private let zero = CLLocationCoordinate2D(latitude: 46.95, longitude: 7.44)
-    private func at(_ e: Double, _ n: Double = 0) -> CLLocationCoordinate2D { LiveGeo.offset(zero, east: e, north: n) }
-    private func way(_ pts: CLLocationCoordinate2D...) -> HopWayData { HopWayData(path: Polyline.encode(pts, precision: Polyline.hopPrecision)) }
-    private func train(_ id: String, _ hop: VehicleHop) -> MapVehicle {
-        MapVehicle(id: id, hop: hop, make: .of(mode: .rail, category: "S", operator: "SBB", name: "S1"), line: ShownLine(category: "S", number: "1"), headsign: "")
+    private func at(_ e: Double, _ n: Double = 0) -> CLLocationCoordinate2D {
+        LiveGeo.offset(zero, east: e, north: n)
     }
-    private func east(_ c: CLLocationCoordinate2D) -> Double { LiveGeo.xy(c, from: zero).x }
+    private func way(_ pts: CLLocationCoordinate2D...) -> HopWayData {
+        HopWayData(path: Polyline.encode(
+            pts,
+            precision: Polyline.hopPrecision
+        ))
+    }
+    private func train(_ id: String, _ hop: VehicleHop) -> MapVehicle {
+        MapVehicle(
+            id: id,
+            hop: hop,
+            make: .of(mode: .rail, category: "S", operator: "SBB", name: "S1"),
+            line: ShownLine(category: "S", number: "1"),
+            headsign: ""
+        )
+    }
+    private func east(_ c: CLLocationCoordinate2D) -> Double {
+        LiveGeo.xy(c, from: zero).x
+    }
 
     /// Two trains on one track, by their times one in the other: the other one makes way, whichever is in front.
     @Test(arguments: [-60.0, 60]) func theOthersMakeWay(ahead: Double) throws {
-        let line = way(at(0), at(8000)), hop = VehicleHop(from: at(0), to: at(8000), dep: 0, arr: 400, nextSeq: 2, way: line, mode: .rail)
+        let line = way(at(0), at(8000)), hop = VehicleHop(
+            from: at(0),
+            to: at(8000),
+            dep: 0,
+            arr: 400,
+            nextSeq: 2,
+            way: line,
+            mode: .rail
+        )
         var late = hop
         (late.dep, late.arr) = (hop.dep - ahead / 20, hop.arr - ahead / 20)
         let all = [train("own", hop), train("other", late)], layout = VehicleLayout()
-        layout.own = ("own", { _, t in VehicleMotion.Shown(hop: hop, f: t * 20 / 8000, coordinate: at(t * 20), speed: 20) })
+        layout.own = (
+            "own",
+            { _, t in VehicleMotion.Shown(hop: hop, f: t * 20 / 8000, coordinate: at(t * 20), speed: 20) }
+        )
         var placed: [VehicleLayout.Placed] = []
-        for k in 0..<400 {
+        for k in 0 ..< 400 {
             let t = 100 + Double(k) / 20
             layout.step(all, at: t, clock: t)
             placed = layout.place(all, clock: t) { _, _ in .yes }
@@ -34,7 +60,15 @@ struct OwnVehicleTests {
 
     /// Near a buffer and at a tram's mark what is drawn is elsewhere than the times say: the phone's place is where it is drawn.
     @Test func isDrawnWhereItIs() throws {
-        var hop = VehicleHop(from: at(0), to: at(600), dep: 0, arr: 60, nextSeq: 1, way: way(at(0), at(600)), mode: .tram)
+        var hop = VehicleHop(
+            from: at(0),
+            to: at(600),
+            dep: 0,
+            arr: 60,
+            nextSeq: 1,
+            way: way(at(0), at(600)),
+            mode: .tram
+        )
         hop.lineName = "9"
         let bodies = VehicleBodies()
         bodies.stopMark = { p, _ in p }
@@ -42,15 +76,19 @@ struct OwnVehicleTests {
         own.take(hop)
         for s in stride(from: 60.0, through: 570, by: 15) {
             let (h, f, before) = try #require(own.hop(at: s, length: 42, bodies: bodies))
-            #expect(abs(east(try #require(bodies.middle(h, share: f, length: 42, before: before, back: 0)).at) - s) < 0.5)
+            #expect(abs(east(try #require(bodies.middle(h, share: f, length: 42, before: before, back: 0)).at) - s) <
+                0.5)
         }
         #expect(abs(own.stands(at: own.end, length: 42, bodies: bodies) - (own.end - 21)) < 0.5)
     }
 
     /// The box round two rides was small enough for the engine, but not with its margin: then nobody was asked, and the ride's own train was missing.
     @Test func aLongJourneyHasItsVehicles() throws {
-        func c(_ lat: Double, _ lon: Double) -> CLLocationCoordinate2D { .init(latitude: lat, longitude: lon) }
-        let first = [c(47.5000, 8.7240), c(47.3780, 8.5400)], second = [c(47.3780, 8.5400), c(46.9490, 7.4390)], both = try #require(LiveBox.watched([first]))
+        func c(_ lat: Double, _ lon: Double) -> CLLocationCoordinate2D {
+            .init(latitude: lat, longitude: lon)
+        }
+        let first = [c(47.5000, 8.7240), c(47.3780, 8.5400)], second = [c(47.3780, 8.5400), c(46.9490, 7.4390)],
+            both = try #require(LiveBox.watched([first]))
         #expect(both.contains(point: first[0]))
         let box = try #require(LiveBox.watched([first, second])), asked = try #require(VehicleMotion.askable(box, 0.3))
         #expect(asked.isAskable)
@@ -75,10 +113,20 @@ struct OwnVehicleTests {
     @Test func theRideHasItsVehicleWithoutAnAnswer() throws {
         var line = Kante_V1_Line()
         line.mode = .rail
-        let path = [at(0), at(1000), at(2000), at(5000)], calls = [call(3, path[0], arr: nil, dep: 100), call(4, path[2], arr: 200, dep: 240), call(6, path[3], arr: 400, dep: nil)]
+        let path = [at(0), at(1000), at(2000), at(5000)], calls = [
+            call(3, path[0], arr: nil, dep: 100),
+            call(4, path[2], arr: 200, dep: 240),
+            call(6, path[3], arr: 400, dep: nil)
+        ]
         let hops = OwnPlan.hops(calls, path, [0, 2, 3], line), paths = HopPaths()
         #expect(hops.map(\.nextSeq) == [4, 6])
-        func east(_ t: Double) throws -> Double { self.east(VehicleMotion.position(try #require(OwnPlan.hop(hops, at: t)), at: t, paths: paths)) }
+        func east(_ t: Double) throws -> Double {
+            self.east(VehicleMotion.position(
+                try #require(OwnPlan.hop(hops, at: t)),
+                at: t,
+                paths: paths
+            ))
+        }
         #expect(OwnPlan.hop(hops, at: 5) == nil && OwnPlan.hop(hops, at: 500) == nil)
         #expect(abs(try east(60)) < 1)
         #expect(abs(try east(150) - 1000) < 30)
@@ -90,7 +138,11 @@ struct OwnVehicleTests {
 
     @Test func theTimesFollowThePlaceOfTheVehicle() {
         var trip = Kante_V1_Trip()
-        trip.calls = [call(3, at(0), arr: nil, dep: 100), call(4, at(2000), arr: 200, dep: 240), call(6, at(5000), arr: 400, dep: nil)]
+        trip.calls = [
+            call(3, at(0), arr: nil, dep: 100),
+            call(4, at(2000), arr: 200, dep: 240),
+            call(6, at(5000), arr: 400, dep: nil)
+        ]
         let now = OwnPlan.corrected(trip, by: [.init(seq: 4, arr: 380, dep: 405), .init(seq: 6, arr: 565, dep: nil)])
         #expect(now.calls.map { $0.hasArr ? $0.arr : 0 } == [0, 380, 565])
         #expect(now.calls[1].dep == 405 && now.calls[1].aimedArr == 200 && now.calls[1].hasForecast(arrival: true))
@@ -103,23 +155,37 @@ struct OwnVehicleTests {
         var trip = Kante_V1_Trip()
         trip.calls = [call(3, at(0), arr: nil, dep: 100), call(4, at(2000), arr: 200, dep: nil)]
         trip.liveInfo.state = .timetable
-        #expect(OwnPlan.corrected(trip, by: [.init(seq: 4, arr: 380, dep: nil)], isSeen: true).liveInfo.state == .observed)
-        #expect(OwnPlan.corrected(trip, by: [.init(seq: 4, arr: 380, dep: nil)], isSeen: false).liveInfo.state == .predicted)
+        #expect(OwnPlan.corrected(trip, by: [.init(seq: 4, arr: 380, dep: nil)], isSeen: true).liveInfo
+            .state == .observed)
+        #expect(OwnPlan.corrected(trip, by: [.init(seq: 4, arr: 380, dep: nil)], isSeen: false).liveInfo
+            .state == .predicted)
         trip.liveInfo.state = .predicted
-        #expect(OwnPlan.corrected(trip, by: [.init(seq: 4, arr: 380, dep: nil)], isSeen: false).liveInfo.state == .predicted)
+        #expect(OwnPlan.corrected(trip, by: [.init(seq: 4, arr: 380, dep: nil)], isSeen: false).liveInfo
+            .state == .predicted)
     }
 
     /// "16:19", "16:19 +1" and "16:20 +1" within a minute: another minute is said only once it is clearly another one, and seconds are never far off.
     @Test func theMinuteThatIsSaidIsSteady() {
         var own = OwnTimes(), said: [Double] = [], dice = Dice(4)
-        for k in 0..<120 { said.append(own.take([.init(seq: 4, arr: 60_000 + 8 * sin(Double(k) / 3) + dice.bell(3), dep: nil)], of: "a")[0].arr) }
+        for k in 0 ..< 120 { said.append(own.take(
+            [.init(seq: 4, arr: 60_000 + 8 * sin(Double(k) / 3) + dice.bell(3), dep: nil)],
+            of: "a"
+        )[0].arr) }
         #expect(Set(said.dropFirst().map { Int($0 / 60) }).count == 1)
         #expect(said.allSatisfy { abs($0 - 60_000) < 40 })
         // clearly later, clearly earlier
-        #expect(own.take([.init(seq: 4, arr: 60_085, dep: 60_100)], of: "a")[0] == .init(seq: 4, arr: 60_085, dep: 60_100))
+        #expect(own.take([.init(seq: 4, arr: 60_085, dep: 60_100)], of: "a")[0] == .init(
+            seq: 4,
+            arr: 60_085,
+            dep: 60_100
+        ))
         #expect(own.take([.init(seq: 4, arr: 60_055, dep: nil)], of: "a")[0].arr == 60_060)
         #expect(own.take([.init(seq: 4, arr: 60_030, dep: nil)], of: "a")[0].arr == 60_030)
-        #expect(OwnTimes.steady(60_059.9, was: 60_010) == 60_059.9 && OwnTimes.steady(60_079, was: 60_010) == 60_059 && OwnTimes.steady(60_081, was: 60_010) == 60_081)
+        #expect(OwnTimes.steady(60_059.9, was: 60_010) == 60_059.9 && OwnTimes
+            .steady(60_079, was: 60_010) == 60_059 && OwnTimes.steady(
+                60_081,
+                was: 60_010
+            ) == 60_081)
     }
 
     /// Its times are sure when somebody has seen it within the last minutes; and it is another plan when its times are, not with each answer.

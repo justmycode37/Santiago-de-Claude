@@ -2,7 +2,9 @@ import SwiftUI
 
 extension View {
     /// Tells the journeys when the app comes back and goes away, and ends the trip once its page is left. (Links to shared ones: `AppRouter`.)
-    func journeyLinks() -> some View { modifier(JourneyLinks()) }
+    func journeyLinks() -> some View {
+        modifier(JourneyLinks())
+    }
 }
 
 private struct JourneyLinks: ViewModifier {
@@ -13,7 +15,8 @@ private struct JourneyLinks: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onChange(of: scene) { _, phase in
-                if phase == .active { Task { await store.returned() } } else if phase == .background { store.keepCopy() }
+                if phase == .active { Task { await store.returned() } }
+                else if phase == .background { store.keepCopy() }
             }
             .onChange(of: app.paths) { old, now in if old.isLeft(in: now, \.isTrip) { left() } }
     }

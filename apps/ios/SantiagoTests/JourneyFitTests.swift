@@ -18,8 +18,16 @@ final class JourneyFitTests: XCTestCase {
 
     func testANewTripAndAnotherJourneyFitTheMap() {
         let a = JourneyFit.key(trip: 1, journey: ride("a", dep: 10))
-        XCTAssertTrue(JourneyFit.shouldFit(last: a, key: JourneyFit.key(trip: 2, journey: ride("a", dep: 10)), focused: false))
-        XCTAssertTrue(JourneyFit.shouldFit(last: a, key: JourneyFit.key(trip: 1, journey: ride("c", dep: 40)), focused: false))
+        XCTAssertTrue(JourneyFit.shouldFit(
+            last: a,
+            key: JourneyFit.key(trip: 2, journey: ride("a", dep: 10)),
+            focused: false
+        ))
+        XCTAssertTrue(JourneyFit.shouldFit(
+            last: a,
+            key: JourneyFit.key(trip: 1, journey: ride("c", dep: 40)),
+            focused: false
+        ))
     }
 
     func testAfterTheTripsEndsTheMapMovesOnlyWhereItMust() {

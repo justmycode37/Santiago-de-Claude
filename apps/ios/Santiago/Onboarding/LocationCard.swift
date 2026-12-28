@@ -14,11 +14,23 @@ struct LocationCard: View {
                 ViewThatFits(in: .vertical) {
                     words
                     ScrollView { words.padding(.bottom, 20) }.scrollBounceBehavior(.basedOnSize)
-                        .mask { Color.black.overlay(alignment: .bottom) { LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 20).blendMode(.destinationOut) }.compositingGroup() }
+                        .mask { Color.black.overlay(alignment: .bottom) { LinearGradient(
+                            colors: [.clear, .black],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        ).frame(height: 20).blendMode(.destinationOut) }.compositingGroup() }
                 }
-                Button { location.start() } label: { Text("Continue").font(.headline).frame(maxWidth: .infinity, minHeight: 30) }
-                    .mainButton()
-                LanguageOfferLine { app.openSettings(at: .language) } // (the tour has it too, but does not come where something else opened the app)
+                Button { location.start() } label: { Text("Continue").font(.headline).frame(
+                    maxWidth: .infinity,
+                    minHeight: 30
+                ) }
+                .mainButton()
+                LanguageOfferLine {
+                    app
+                        .openSettings(
+                            at: .language
+                        )
+                } // (the tour has it too, but does not come where something else opened the app)
             }
             .padding(18)
             .glassEffect(.regular, in: .rect(cornerRadius: 30))
@@ -36,8 +48,10 @@ struct LocationCard: View {
             Image(systemName: "location").font(.title2).rowSymbol()
             VStack(alignment: .leading, spacing: 3) {
                 Text("Start from where you are").font(.headline).wholeText()
-                Text("Your location shows the stops around you and starts journeys there. You can also type a start yourself.")
-                    .font(.subheadline).foregroundStyle(.secondary).wholeText()
+                Text(
+                    "Your location shows the stops around you and starts journeys there. You can also type a start yourself."
+                )
+                .font(.subheadline).foregroundStyle(.secondary).wholeText()
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

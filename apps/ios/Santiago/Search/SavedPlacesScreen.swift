@@ -22,7 +22,8 @@ struct SavedPlacesScreen: View {
                         search.saved.order(ids)
                     }
                 if favs.count < SavedLog.maxFavs {
-                    Button("Add a place", systemImage: "plus") { search.assignFromPage(.fav) }.foregroundStyle(Palette.accentInk)
+                    Button("Add a place", systemImage: "plus") { search.assignFromPage(.fav) }
+                        .foregroundStyle(Palette.accentInk)
                 }
             } header: {
                 editable("Starred places", hasButton: !favs.isEmpty)
@@ -33,7 +34,11 @@ struct SavedPlacesScreen: View {
                 Section {
                     ForEach(trips) { t in
                         Button { search.openTrip(t) } label: {
-                            RowLabel(title: Text(verbatim: t.title), subtitle: t.subtitle, icon: SearchIcon(symbol: "bookmark"))
+                            RowLabel(
+                                title: Text(verbatim: t.title),
+                                subtitle: t.subtitle,
+                                icon: SearchIcon(symbol: "bookmark")
+                            )
                         }
                         .buttonStyle(.row)
                         .groupedRow()
@@ -57,19 +62,32 @@ struct SavedPlacesScreen: View {
             VStack(alignment: .leading, spacing: 10) { Text(title); if hasButton { edit.padding(.bottom, 10) } }
         }
     }
-    private var edit: some View { EditButton().buttonStyle(.words).font(.body).foregroundStyle(Palette.accentInk).frame(minHeight: 44).contentShape(Rectangle()).padding(.vertical, -10) }
+    private var edit: some View {
+        EditButton().buttonStyle(.words).font(.body).foregroundStyle(Palette.accentInk).frame(minHeight: 44)
+            .contentShape(Rectangle()).padding(
+                .vertical,
+                -10
+            )
+    }
 
     @ViewBuilder private func role(_ role: SavedRole) -> some View {
         // (large text needs the whole width: its button goes below)
-        let row = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 12))
+        let row = typeSize
+            .isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) :
+            AnyLayout(HStackLayout(spacing: 12))
         if let s = search.saved.get(role) {
             row {
                 RowLabel(title: Text(role.word), subtitle: s.p.title, icon: role.icon)
-                Button { search.assignFromPage(role) } label: { Text("Change").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle()) }
-                    .buttonStyle(.words).foregroundStyle(Palette.accentInk)
-                    .accessibilityLabel(role == .home ? Text("Change home") : Text("Change work"))
+                Button { search.assignFromPage(role) } label: {
+                    Text("Change").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.words).foregroundStyle(Palette.accentInk)
+                .accessibilityLabel(role == .home ? Text("Change home") : Text("Change work"))
             }
-            .swipeActions { Button("Remove", systemImage: "trash", role: .destructive) { search.removeSaved(s) }.tint(Palette.alertGround) }
+            .swipeActions {
+                Button("Remove", systemImage: "trash", role: .destructive) { search.removeSaved(s) }
+                    .tint(Palette.alertGround)
+            }
             .contextMenu {
                 Button("Change", systemImage: "pencil") { search.assignFromPage(role) }
                 Button("Remove", systemImage: "trash", role: .destructive) { search.removeSaved(s) }
@@ -77,9 +95,11 @@ struct SavedPlacesScreen: View {
         } else {
             row {
                 RowLabel(title: Text(role.word), subtitle: "Not set", icon: role.icon)
-                Button { search.assignFromPage(role) } label: { Text("Set").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle()) }
-                    .buttonStyle(.words).foregroundStyle(Palette.accentInk)
-                    .accessibilityLabel(role == .home ? Text("Set home") : Text("Set work"))
+                Button { search.assignFromPage(role) } label: {
+                    Text("Set").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.words).foregroundStyle(Palette.accentInk)
+                .accessibilityLabel(role == .home ? Text("Set home") : Text("Set work"))
             }
         }
     }
@@ -122,11 +142,14 @@ struct SavedPlaceEditor: View {
                     TextField(text: $name, prompt: Text(verbatim: place.p.title)) { Text("Name") }
                         .submitLabel(.done)
                         .onSubmit(save)
-                        .onChange(of: name) { _, new in if new.count > SavedLog.maxName { name = String(new.prefix(SavedLog.maxName)) } }
+                        .onChange(of: name) { _, new in
+                            if new.count > SavedLog.maxName { name = String(new.prefix(SavedLog.maxName)) }
+                        }
                 } header: {
                     Text("Name")
                 } footer: {
-                    PartsText([place.p.title, SearchWords.line(place.p.sub)].filter { !$0.isEmpty }.joined(separator: " · "))
+                    PartsText([place.p.title, SearchWords.line(place.p.sub)].filter { !$0.isEmpty }
+                        .joined(separator: " · "))
                 }
                 Section {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: min(cell, 84)), spacing: 8)], spacing: 8) {
@@ -137,7 +160,8 @@ struct SavedPlaceEditor: View {
                     Text("Symbol")
                 }
                 Section {
-                    Button("Remove", role: .destructive) { dismiss(); search.removeSaved(place) }.foregroundStyle(Palette.alert)
+                    Button("Remove", role: .destructive) { dismiss(); search.removeSaved(place) }
+                        .foregroundStyle(Palette.alert)
                 }
             }
             .navigationTitle(Text("Saved place"))
@@ -156,7 +180,10 @@ struct SavedPlaceEditor: View {
                 .font(.system(size: 20))
                 .foregroundStyle(symbol == icon ? AnyShapeStyle(Palette.accentInk) : AnyShapeStyle(.primary))
                 .frame(width: 46, height: 46)
-                .background(symbol == icon ? AnyShapeStyle(Palette.accent.opacity(0.18)) : AnyShapeStyle(.fill.tertiary), in: Circle())
+                .background(
+                    symbol == icon ? AnyShapeStyle(Palette.accent.opacity(0.18)) : AnyShapeStyle(.fill.tertiary),
+                    in: Circle()
+                )
         }
         .buttonStyle(PressFade())
         .accessibilityLabel(Text(verbatim: SavedIcon.name(symbol)))

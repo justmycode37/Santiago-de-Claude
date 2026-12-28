@@ -20,8 +20,16 @@ nonisolated struct WorldLine: Sendable, Equatable {
     var way: [CLLocationCoordinate2D] { plain.isEmpty ? ways.first ?? [] : plain }
 
     static func == (a: Self, b: Self) -> Bool {
-        a.trim == b.trim && a.tunnels == b.tunnels && a.on == b.on && a.ride == b.ride && a.heights.count == b.heights.count && zip(a.heights, b.heights).allSatisfy { $0.bitPattern == $1.bitPattern } && a.ways.count == b.ways.count
-            && zip(a.ways, b.ways).allSatisfy { p, q in p.count == q.count && zip(p, q).allSatisfy { $0.latitude == $1.latitude && $0.longitude == $1.longitude } }
+        a.trim == b.trim && a.tunnels == b.tunnels && a.on == b.on && a.ride == b.ride && a.heights.count == b.heights
+            .count && zip(
+                a.heights,
+                b.heights
+            ).allSatisfy { $0.bitPattern == $1.bitPattern } && a.ways.count == b.ways.count
+            && zip(a.ways, b.ways)
+            .allSatisfy { p, q in
+                p.count == q.count && zip(p, q)
+                    .allSatisfy { $0.latitude == $1.latitude && $0.longitude == $1.longitude }
+            }
     }
 }
 
@@ -75,7 +83,14 @@ nonisolated struct WorldLines: Sendable {
         }
     }
 
-    private mutating func add(_ way: [CLLocationCoordinate2D], _ line: WorldLine, _ index: Int, _ frame: LocalFrame, _ up: Double, _ share: Double) {
+    private mutating func add(
+        _ way: [CLLocationCoordinate2D],
+        _ line: WorldLine,
+        _ index: Int,
+        _ frame: LocalFrame,
+        _ up: Double,
+        _ share: Double
+    ) {
         guard way.count > 1 else { return }
         let p = way.map { SIMD2(LocalFrame.x($0.longitude), LocalFrame.y($0.latitude)) }, eye = SIMD2(frame.x, frame.y)
         let lengths = zip(p, p.dropFirst()).map { simd_length($1 - $0) / frame.metre }, all = lengths.reduce(0, +)
@@ -86,23 +101,30 @@ nonisolated struct WorldLines: Sendable {
         let first = tunnels.count
         func along(_ s: Double) -> SIMD2<Double> {
             var done = 0.0
-            for (i, l) in lengths.enumerated() where l > 0 { if done + l >= s { return p[i] + (p[i + 1] - p[i]) * max(0, (s - done) / l) }; done += l }
+            for (i, l) in lengths.enumerated() where l > 0 { if done + l >= s { return p[i] + (p[i + 1] - p[i]) * max(
+                0,
+                (s - done) / l
+            ) }; done += l }
             return p[p.count - 1]
         }
         /// - Parameter room: metres to the line's end or to the next tunnel
         func portal(_ s: Double, _ way: Double, _ room: Double) -> Portal {
-            let far = min(Self.outside, max(0, room)), here = along(s + way * far), there = along(s + way * (far / 2)), d = (here - there) * LocalFrame.equatorM
+            let far = min(Self.outside, max(0, room)), here = along(s + way * far), there = along(s + way * (far / 2)),
+                d = (here - there) * LocalFrame.equatorM
             return Portal(outside: here, toward: SIMD2(d.x, -d.y))
         }
         tunnels += line.tunnels.map { t in
             let a = t.lowerBound * all, b = t.upperBound * all
             // (between two tunnels: half way to the other)
-            let before = line.tunnels.filter { $0.upperBound <= t.lowerBound && $0 != t }.map { (a - $0.upperBound * all) / 2 }.min() ?? a
-            let after = line.tunnels.filter { $0.lowerBound >= t.upperBound && $0 != t }.map { ($0.lowerBound * all - b) / 2 }.min() ?? all - b
+            let before = line.tunnels.filter { $0.upperBound <= t.lowerBound && $0 != t }
+                .map { (a - $0.upperBound * all) / 2 }.min() ?? a
+            let after = line.tunnels.filter { $0.lowerBound >= t.upperBound && $0 != t }
+                .map { ($0.lowerBound * all - b) / 2 }.min() ?? all - b
             return Tunnel(from: a, to: b, line: index, portals: [portal(a, -1, before), portal(b, 1, after)])
         }
         /// Portals and the ends of the drawn part are corners whatever the distance.
-        let fixed = ([from, to] + tunnels[first...].flatMap { [$0.from, $0.to] }).filter { $0 >= from && $0 <= to }.sorted()
+        let fixed = ([from, to] + tunnels[first...].flatMap { [$0.from, $0.to] }).filter { $0 >= from && $0 <= to }
+            .sorted()
         var next = 0, done = 0.0, last = -Double.infinity, isFirst = true
         func step(_ q: SIMD2<Double>) -> Double {
             let d = simd_length(SIMD2(simd_length(q - eye) / frame.metre, up)) * share
@@ -114,12 +136,19 @@ nonisolated struct WorldLines: Sendable {
         ///   - i: the point it is after, and which share of the way to the next one it is on
         func put(_ q: SIMD2<Double>, _ s: Double, _ i: Int, _ part: Double) {
             var h: Double?
-            if !heights.isEmpty, case let a = Double(heights[i]), case let b = Double(heights[min(i + 1, heights.count - 1)]), !a.isNaN, part == 0 || !b.isNaN { h = part == 0 ? a : a + (b - a) * part }
+            if !heights.isEmpty, case let a = Double(heights[i]), case let b = Double(heights[min(
+                i + 1,
+                heights.count - 1
+            )]), !a.isNaN, part == 0 || !b.isNaN { h = part == 0 ? a : a + (b - a) * part }
             // (a lift: one place, and another height)
-            guard s >= from, s <= to, isFirst || s > last + 0.01 || h != nil && corners.last?.height != h else { return }
+            guard s >= from, s <= to,
+                  isFirst || s > last + 0.01 || h != nil && corners.last?.height != h else { return }
             let t = h == nil ? tunnels[first...].firstIndex { s >= $0.from && s <= $0.to } : nil
             var c = Corner(at: q, along: s, line: index, starts: isFirst, tunnel: t, height: h, point: i, part: part)
-            if let t { let x = Float(min(1, max(0, min(s - tunnels[t].from, tunnels[t].to - s)) / LineRide.turns)); c.deep = x * x * (3 - 2 * x) }
+            if let t {
+                let x = Float(min(1, max(0, min(s - tunnels[t].from, tunnels[t].to - s)) / LineRide.turns)); c
+                    .deep = x * x * (3 - 2 * x)
+            }
             corners.append(c)
             (last, isFirst) = (s, false)
         }
@@ -127,13 +156,23 @@ nonisolated struct WorldLines: Sendable {
             guard l > 0 else { if !heights.isEmpty { put(p[i], done, i, 0) }; continue }
             defer { done += l }
             guard done + l >= from, done <= to else { continue }
-            func at(_ s: Double) -> SIMD2<Double> { p[i] + (p[i + 1] - p[i]) * min(1, max(0, (s - done) / l)) }
+            func at(_ s: Double) -> SIMD2<Double> {
+                p[i] + (p[i + 1] - p[i]) * min(1, max(0, (s - done) / l))
+            }
             /// The corner of the line itself: where the steps would cut it off to the eye.
             var s = done
             let near = step(p[i])
-            if i == 0 || near <= Self.nearest * 2 || !heights.isEmpty || Self.bend(p, i) / frame.metre > near * 0.1 { put(p[i], done, i, 0) }
+            if i == 0 || near <= Self.nearest * 2 || !heights.isEmpty || Self.bend(p, i) / frame
+                .metre > near * 0.1
+            { put(
+                p[i],
+                done,
+                i,
+                0
+            ) }
             while true {
-                let k = step(at(s)), stop = (s / k + 1e-9).rounded(.down) * k + k, mark = next < fixed.count ? fixed[next] : .infinity
+                let k = step(at(s)), stop = (s / k + 1e-9).rounded(.down) * k + k,
+                    mark = next < fixed.count ? fixed[next] : .infinity
                 s = min(stop, mark)
                 guard s <= done + l else { break }
                 if s == mark { next += 1 }
@@ -163,7 +202,12 @@ nonisolated struct WorldLines: Sendable {
     }
 
     /// A place on Mercator's square.
-    static func place(_ at: SIMD2<Double>) -> CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: atan(sinh(.pi * (1 - 2 * at.y))) * 180 / .pi, longitude: at.x * 360 - 180) }
+    static func place(_ at: SIMD2<Double>) -> CLLocationCoordinate2D {
+        CLLocationCoordinate2D(
+            latitude: atan(sinh(.pi * (1 - 2 * at.y))) * 180 / .pi,
+            longitude: at.x * 360 - 180
+        )
+    }
 
     /// Metres of rock over a line in a tunnel, and how far from the portal it is that deep.
     static let cover = 4.0, ramp = 60.0
@@ -185,12 +229,17 @@ nonisolated struct WorldLines: Sendable {
             guard let t = corners[i].tunnel else { i += 1; continue }
             var e = i
             while e + 1 < corners.count, !corners[e + 1].starts, corners[e + 1].tunnel == t { e += 1 }
-            let tunnel = tunnels[t], ends = tunnel.portals.map { way(Self.place($0.outside), $0.toward, tunnel.line) }, a = ends[0], b = ends[1]
-            for k in i...e {
+            let tunnel = tunnels[t], ends = tunnel.portals.map { way(Self.place($0.outside), $0.toward, tunnel.line) },
+                a = ends[0], b = ends[1]
+            for k in i ... e {
                 let s = corners[k].along, share = min(1, max(0, (s - tunnel.from) / max(tunnel.to - tunnel.from, 1e-9)))
                 // (a gap is better than a line over the mountain)
                 guard let from = a ?? b, let to = b ?? a else { out[k] = nil; continue }
-                let straight = from + (to - from) * share, inside = max(0, min(s - tunnel.from, tunnel.to - s)), deep = min(1, inside / Self.ramp) * Self.cover
+                let straight = from + (to - from) * share, inside = max(0, min(s - tunnel.from, tunnel.to - s)),
+                    deep = min(
+                        1,
+                        inside / Self.ramp
+                    ) * Self.cover
                 out[k] = min(straight, max((land[k] ?? straight) - deep, straight - inside * Self.dip))
             }
             i = e + 1
@@ -202,7 +251,13 @@ nonisolated struct WorldLines: Sendable {
 nonisolated extension WorldLines {
     /// Lays one of the lines on its ride.
     /// - Parameter cum: metres of the line up to each of its points, where it has others than the ride's way
-    mutating func ride(_ line: Int, _ r: LineRide, _ h: LineRide.Heights, cum: [Double]? = nil, land: (CLLocationCoordinate2D) -> (sea: Double, off: Double)?) {
+    mutating func ride(
+        _ line: Int,
+        _ r: LineRide,
+        _ h: LineRide.Heights,
+        cum: [Double]? = nil,
+        land: (CLLocationCoordinate2D) -> (sea: Double, off: Double)?
+    ) {
         /// Where a level of a station has it, and how much higher that is.
         var pins: [(along: Double, up: Double)] = []
         let own = corners.indices.filter { corners[$0].line == line }
@@ -222,7 +277,8 @@ nonisolated extension WorldLines {
         for c in own where !corners[c].isLevel {
             guard let sea = corners[c].height else { continue }
             let s = corners[c].along
-            guard let pin = pins.min(by: { abs($0.along - s) < abs($1.along - s) }), case let away = abs(pin.along - s) / LineRide.ramp, away < 1 else { continue }
+            guard let pin = pins.min(by: { abs($0.along - s) < abs($1.along - s) }),
+                  case let away = abs(pin.along - s) / LineRide.ramp, away < 1 else { continue }
             corners[c].height = sea + pin.up * (1 - away * away * (3 - 2 * away))
             // (nor is it in its tunnel at once)
             corners[c].deep *= Float(min(1, away * LineRide.ramp / LineRide.turns))

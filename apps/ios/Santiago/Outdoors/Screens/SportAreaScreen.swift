@@ -11,7 +11,11 @@ struct SportAreaScreen: View {
 
     var body: some View {
         let store = outdoors.store(sport), info = store.areas.first { $0.id == id }
-        OutdoorCard(title: Text(verbatim: info?.shortName ?? sport.areaTitle), subtitle: info.map { _ in Text(verbatim: sport.areaTitle) }, onClose: { app.close(.area(sport, id)) }) {
+        OutdoorCard(
+            title: Text(verbatim: info?.shortName ?? sport.areaTitle),
+            subtitle: info.map { _ in Text(verbatim: sport.areaTitle) },
+            onClose: { app.close(.area(sport, id)) }
+        ) {
             SportAreaLoader(store: store, id: id) { SportAreaContent(store: store, area: $0) }
         }
         .onChange(of: info, initial: true) { _, info in
@@ -40,7 +44,8 @@ private struct SportAreaContent: View {
             Text(verbatim: SportText.season(AppClock.now)).font(.subheadline)
         }
         if sport == .ski { SkiDayRow { app.open(.outdoor(.skiDay(area.id))) } }
-        if store.saysItMeasures(app.location) { SportMeasuringRow(store: store) } else if store.saysItEnded(app.location) { SportMeasuringEnded(store: store) }
+        if store.saysItMeasures(app.location) { SportMeasuringRow(store: store) }
+        else if store.saysItEnded(app.location) { SportMeasuringEnded(store: store) }
         OutdoorFacts(facts: [
             .init(id: "lifts", label: "Lifts", value: "\(lifts.count)"),
             .init(id: "places", label: "Places", value: "\(area.places.count)"),
@@ -86,7 +91,8 @@ private struct SportAreaContent: View {
                 Toggle(isOn: Binding(get: { lifts.isOn }, set: { store.setLiftStates($0) })) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Lift busyness")
-                        Text("Which lifts are open, and about how long the wait is (an estimate).").font(.footnote).foregroundStyle(.secondary)
+                        Text("Which lifts are open, and about how long the wait is (an estimate).").font(.footnote)
+                            .foregroundStyle(.secondary)
                     }
                 }
                 .tint(Palette.accent)
@@ -122,9 +128,13 @@ private struct SportAreaContent: View {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(maps.enumerated()), id: \.offset) { i, m in
                     Button { outdoors.open(m, of: area.info, openURL) } label: {
-                        OutdoorRow(title: maps.count > 1 ? String(localized: "Piste map \(i + 1)") : String(localized: "Piste map"),
-                                    detail: m.url.host()) {
-                            Image(systemName: m.isPicture ? "chevron.forward" : "arrow.up.right").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                        OutdoorRow(
+                            title: maps
+                                .count > 1 ? String(localized: "Piste map \(i + 1)") : String(localized: "Piste map"),
+                            detail: m.url.host()
+                        ) {
+                            Image(systemName: m.isPicture ? "chevron.forward" : "arrow.up.right")
+                                .font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
                                 .accessibilityLabel(m.isPicture ? Text(verbatim: "") : Text("Opens in the browser"))
                         }
                     }
@@ -143,16 +153,24 @@ private struct SportAreaContent: View {
                 }
                 .buttonStyle(.row)
             }
-            if !showsAllPlaces, area.places.count > Self.few { ShowAllButton(count: area.places.count, isOn: $showsAllPlaces) }
+            if !showsAllPlaces, area.places.count > Self.few { ShowAllButton(
+                count: area.places.count,
+                isOn: $showsAllPlaces
+            ) }
         }
     }
 }
 
 extension SportStore {
     /// Your speed is measured right now, or would be had you not stopped it.
-    func saysItMeasures(_ location: LocationService) -> Bool { location.isPrecise && (watching != .off || isStoppedToday) }
+    func saysItMeasures(_ location: LocationService) -> Bool {
+        location
+            .isPrecise && (watching != .off || isStoppedToday)
+    }
     /// It ended by itself.
-    func saysItEnded(_ location: LocationService) -> Bool { location.isPrecise && hasEnded }
+    func saysItEnded(_ location: LocationService) -> Bool {
+        location.isPrecise && hasEnded
+    }
 }
 
 /// That your speed is measured, also with the phone locked, and how to stop it: what the blue sign in the status bar is there for.
@@ -164,14 +182,20 @@ struct SportMeasuringRow: View {
         let isStopped = store.isStoppedToday, isSki = store.sport == .ski
         VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(isStopped ? "Your speed is not measured today" : isSki ? "Measuring your skiing speed" : "Measuring your riding speed")
+                Text(isStopped ? "Your speed is not measured today" : isSki ? "Measuring your skiing speed" :
+                    "Measuring your riding speed")
                     .font(.subheadline.weight(.semibold))
-                Text(isStopped ? (isSki ? "You stopped it. It starts again tomorrow in a ski area." : "You stopped it. It starts again tomorrow in a bike area.")
-                    : "Also with your iPhone locked, until you leave the area or nothing is measured for a while. Kept only on this device.")
+                Text(isStopped ?
+                    (isSki ? "You stopped it. It starts again tomorrow in a ski area." :
+                        "You stopped it. It starts again tomorrow in a bike area.")
+                    :
+                    "Also with your iPhone locked, until you leave the area or nothing is measured for a while. Kept only on this device.")
                     .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             .accessibilityElement(children: .combine)
-            Button(isStopped ? "Measure again" : "Stop measuring") { if isStopped { store.measureAgain() } else { store.stopMeasuring() } }.buttonStyle(.chip())
+            Button(isStopped ? "Measure again" : "Stop measuring") {
+                if isStopped { store.measureAgain() } else { store.stopMeasuring() }
+            }.buttonStyle(.chip())
         }
     }
 }
@@ -194,7 +218,8 @@ struct LiftStateText: View {
     let isOpen: Bool
 
     var body: some View {
-        Text(isOpen ? "Open" : "Closed").font(.subheadline.weight(.medium)).foregroundStyle(isOpen ? Palette.live : Palette.alert)
+        Text(isOpen ? "Open" : "Closed").font(.subheadline.weight(.medium))
+            .foregroundStyle(isOpen ? Palette.live : Palette.alert)
     }
 }
 
@@ -207,7 +232,10 @@ private struct SlopesBar: View {
         GeometryReader { g in
             let room = g.size.width - 2 * CGFloat(figures.rows.count - 1), least: CGFloat = 4
             // (a short one still shows, and takes that from the others)
-            let widths = figures.rows.map { max(least, room * $0.km / max(figures.km, 0.001)) }, sum = widths.reduce(0, +)
+            let widths = figures.rows.map { max(least, room * $0.km / max(figures.km, 0.001)) }, sum = widths.reduce(
+                0,
+                +
+            )
             HStack(spacing: 2) {
                 ForEach(Array(figures.rows.enumerated()), id: \.offset) { i, r in
                     Rectangle().fill(Color(sport.ink(r.grade))).frame(width: max(0, widths[i] * room / sum))

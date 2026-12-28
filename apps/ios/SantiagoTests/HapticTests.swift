@@ -25,7 +25,7 @@ struct HapticTests {
             patterns += 1
             let made = try #require(try h.pattern())
             #expect(made.duration > 0 && made.duration < 1.2 && h.length < 1.2, "\(h) \(made.duration)")
-            for p in pulses { #expect(0...1 ~= p.strength && 0...1 ~= p.sharpness && p.at >= 0 && p.length >= 0) }
+            for p in pulses { #expect(0 ... 1 ~= p.strength && 0 ... 1 ~= p.sharpness && p.at >= 0 && p.length >= 0) }
         }
         #expect(patterns == 2)
     }
@@ -60,7 +60,11 @@ struct HapticTests {
         var gate = HapticGate()
         return turns.compactMap { t in
             for h in t.asked { _ = gate.ask(h) }
-            return gate.next(at: t.at).map { Felt(haptic: $0.haptic, from: t.at + $0.wait, to: t.at + $0.wait + $0.haptic.length) }
+            return gate.next(at: t.at).map { Felt(
+                haptic: $0.haptic,
+                from: t.at + $0.wait,
+                to: t.at + $0.wait + $0.haptic.length
+            ) }
         }
     }
 
@@ -77,9 +81,18 @@ struct HapticTests {
     }
 
     @Test func nothingTwiceAtOnce() {
-        #expect(felt([(1, [.swap]), (1.01, [.select]), (1.06, [.swap]), (1.11, [.select])]).map(\.from) == [1, 1.11], "one in a tenth of a second")
-        #expect(felt([(1, [.success]), (1.1, [.select]), (1.4, [.select])]).map(\.from) == [1, 1.4], "nothing lighter into a notice")
-        #expect(felt([(2, [.getOff]), (2.9, [.failure]), (2.9, [.next]), (3.2, [.next])]).map(\.from) == [2, 3.2], "nothing into the pattern")
+        #expect(
+            felt([(1, [.swap]), (1.01, [.select]), (1.06, [.swap]), (1.11, [.select])]).map(\.from) == [1, 1.11],
+            "one in a tenth of a second"
+        )
+        #expect(
+            felt([(1, [.success]), (1.1, [.select]), (1.4, [.select])]).map(\.from) == [1, 1.4],
+            "nothing lighter into a notice"
+        )
+        #expect(
+            felt([(2, [.getOff]), (2.9, [.failure]), (2.9, [.next]), (3.2, [.next])]).map(\.from) == [2, 3.2],
+            "nothing into the pattern"
+        )
         let late = felt([(1, [.select]), (1.01, [.failure]), (1.02, [.success]), (1.1, [.getOff])])
         #expect(late.map(\.haptic) == [.select, .failure, .getOff], "what says more is felt all the same, after it")
         for (a, b) in zip(late, late.dropFirst()) { #expect(a.to <= b.from + 0.000_001, "\(a) \(b)") }
@@ -104,18 +117,51 @@ struct HapticTests {
             return felt
         }
     }
-    private func hand(_ events: [(at: Double, Hand.Event)]) -> [Haptic] { var h = Hand(); return h.see(events) }
+    private func hand(_ events: [(at: Double, Hand.Event)]) -> [Haptic] {
+        var h = Hand(); return h.see(events)
+    }
 
     @Test func oneTouchOneAnswer() {
         #expect(hand([(0, .answers([.snap])), (5, .answers([.open]))]) == [], "what the app does by itself")
-        #expect(hand([(0, .down), (0.4, .up), (0.41, .answers([.snap])), (0.8, .answers([.snap]))]) == [.snap], "the sheet let go, then its card grows")
-        #expect(hand([(0, .down), (0.1, .up), (0.1, .answers([.open, .select])), (0.3, .answers([.snap]))]) == [.open], "a row opens a card, and the sheet comes up")
-        #expect(hand([(0, .down), (0.1, .up), (0.1, .answers([.select, .open]))]) == [.open], "whichever is asked for first")
-        #expect(hand([(0, .down), (0.1, .up), (0.1, .plays([.toggle(true)])), (0.12, .answers([.select]))]) == [.toggle(true)], "the star, and its button a turn later")
-        #expect(hand([(0, .down), (0.5, .plays([.lift])), (0.6, .answers([.open])), (0.9, .up), (0.95, .answers([.open]))]) == [.lift], "a long press drops a pin, and its card opens")
+        #expect(
+            hand([(0, .down), (0.4, .up), (0.41, .answers([.snap])), (0.8, .answers([.snap]))]) == [.snap],
+            "the sheet let go, then its card grows"
+        )
+        #expect(
+            hand([(0, .down), (0.1, .up), (0.1, .answers([.open, .select])), (0.3, .answers([.snap]))]) == [.open],
+            "a row opens a card, and the sheet comes up"
+        )
+        #expect(
+            hand([(0, .down), (0.1, .up), (0.1, .answers([.select, .open]))]) == [.open],
+            "whichever is asked for first"
+        )
+        #expect(
+            hand([(0, .down), (0.1, .up), (0.1, .plays([.toggle(true)])), (0.12, .answers([.select]))]) ==
+                [.toggle(true)],
+            "the star, and its button a turn later"
+        )
+        #expect(
+            hand(
+                [(0, .down), (0.5, .plays([.lift])), (0.6, .answers([.open])), (0.9, .up), (0.95, .answers([.open]))]
+            ) ==
+                [.lift],
+            "a long press drops a pin, and its card opens"
+        )
         #expect(hand([(0, .down), (0.1, .up), (1, .answers([.snap]))]) == [], "too late to be its answer")
-        #expect(hand([(0, .down), (0.1, .up), (0.1, .answers([.open])), (1, .down), (1.4, .up), (1.4, .answers([.snap]))]) == [.open, .snap], "the next touch has its own")
-        #expect(hand([(0, .down), (0.1, .up), (0.1, .answers([.start])), (9, .plays([.getOff]))]) == [.start, .getOff], "what matters on the way needs no touch")
+        #expect(
+            hand(
+                [(0, .down), (0.1, .up), (0.1, .answers([.open])), (1, .down), (1.4, .up), (1.4, .answers([.snap]))]
+            ) ==
+                [
+                    .open,
+                    .snap
+                ],
+            "the next touch has its own"
+        )
+        #expect(
+            hand([(0, .down), (0.1, .up), (0.1, .answers([.start])), (9, .plays([.getOff]))]) == [.start, .getOff],
+            "what matters on the way needs no touch"
+        )
     }
 
     @Test func thePointIsFeltOncePerPassing() {

@@ -19,9 +19,12 @@ nonisolated struct TrainSplit: Sendable, Equatable {
         for i in legs.indices.dropFirst() {
             let before = legs[i - 1], leg = legs[i], here = leg.from.quay
             guard leg.stayOnBoard, before.line.mode == .rail, leg.line.mode == .rail,
-                  !here.stationID.isEmpty, here.stationID == before.to.quay.stationID, !here.stationName.isEmpty else { continue }
-            let parts = before.headsign.split(separator: "|", omittingEmptySubsequences: false).map { Self.destinationKey(String($0)) }
-            guard parts.count >= 2, !parts.contains(""), Set(parts).count == parts.count, parts.contains(Self.destinationKey(leg.headsign)) else { continue }
+                  !here.stationID.isEmpty, here.stationID == before.to.quay.stationID,
+                  !here.stationName.isEmpty else { continue }
+            let parts = before.headsign.split(separator: "|", omittingEmptySubsequences: false)
+                .map { Self.destinationKey(String($0)) }
+            guard parts.count >= 2, !parts.contains(""), Set(parts).count == parts.count,
+                  parts.contains(Self.destinationKey(leg.headsign)) else { continue }
             next = i
             at = here.stationName
             destination = leg.headsign.trimmingCharacters(in: .whitespaces)

@@ -31,14 +31,21 @@ final class OwnVehicle {
         if era != AppClock.shared.era { era = AppClock.shared.era; reset() }
         // (its time as the engine's clock has it)
         fix.time += (now() - AppClock.now.timeIntervalSince1970) * 1000
-        tracker.take(fix, stands: { [bodies = layout.bodies] in $0.stands(at: $2, length: $1, bodies: bodies) }, shown: { [layout] id in
-            layout.shown[id].map { s in s.hop.standing ? (s.hop.nextSeq, 1) : (s.hop.nextSeq, s.f) }
-        })
+        tracker.take(
+            fix,
+            stands: { [bodies = layout.bodies] in $0.stands(at: $2, length: $1, bodies: bodies) },
+            shown: { [layout] id in
+                layout.shown[id].map { s in s.hop.standing ? (s.hop.nextSeq, 1) : (s.hop.nextSeq, s.f) }
+            }
+        )
         look()
     }
     /// - Parameter others: those that are not on the map, as while a journey is followed: they may be in one of them, and not in the one of their journey
     func know(_ all: [MapVehicle], others: [OwnTracker.Near] = []) {
-        tracker.know(all.map { .init(id: $0.id, hop: $0.hop, length: $0.make.length, isLive: $0.live) } + others, at: now())
+        tracker.know(
+            all.map { .init(id: $0.id, hop: $0.hop, length: $0.make.length, isLive: $0.live) } + others,
+            at: now()
+        )
         look()
     }
     func plan(_ p: OwnTracker.Plan?) {
@@ -83,7 +90,8 @@ final class OwnVehicle {
     private func carry() {
         // (it changes by little, and seldom: half a metre is not seen)
         let to = tracker.ride.map { MapModel.Carried(vehicle: $0.id, metres: $0.seatDrawn) }
-        guard to?.vehicle != map.carried?.vehicle || abs((to?.metres ?? 0) - (map.carried?.metres ?? 0)) > 0.5 else { return }
+        guard to?.vehicle != map.carried?.vehicle || abs((to?.metres ?? 0) - (map.carried?.metres ?? 0)) > 0.5
+        else { return }
         map.carried = to
     }
 
@@ -110,8 +118,19 @@ final class OwnVehicle {
         guard let now = tracker.show(at: tNow), let r = tracker.ride else { return nil }
         last = now
         guard let (hop, f, before) = r.way.hop(at: now.s, length: r.length, bodies: layout.bodies) else { return nil }
-        var new = VehicleMotion.Shown(hop: hop, f: f, coordinate: VehicleMotion.point(hop, share: f, paths: layout.bodies.paths), speed: now.v, before: before)
-        if now.jumped, fade == nil, let was, LiveGeo.distM(was.coordinate, new.coordinate) > VehicleMotion.beside { fade = (tNow, was) }
+        var new = VehicleMotion.Shown(
+            hop: hop,
+            f: f,
+            coordinate: VehicleMotion.point(hop, share: f, paths: layout.bodies.paths),
+            speed: now.v,
+            before: before
+        )
+        if now.jumped, fade == nil, let was,
+           LiveGeo.distM(was.coordinate, new.coordinate) > VehicleMotion.beside
+        { fade = (
+            tNow,
+            was
+        ) }
         guard let on = fade else { return new }
         let c = tNow - on.since
         if c >= VehicleMotion.changeS || c < 0 { fade = nil; return new }
@@ -120,7 +139,15 @@ final class OwnVehicle {
             (old.change, old.speed) = (c, 0)
             return old
         }
-        new = VehicleMotion.Shown(hop: hop, f: f, coordinate: new.coordinate, speed: now.v, before: before, change: c, left: LiveGeo.distM(on.was.coordinate, new.coordinate) > VehicleMotion.far ? nil : on.was.coordinate)
+        new = VehicleMotion.Shown(
+            hop: hop,
+            f: f,
+            coordinate: new.coordinate,
+            speed: now.v,
+            before: before,
+            change: c,
+            left: LiveGeo.distM(on.was.coordinate, new.coordinate) > VehicleMotion.far ? nil : on.was.coordinate
+        )
         return new
     }
 }

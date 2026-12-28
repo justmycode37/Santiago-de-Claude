@@ -13,7 +13,9 @@ final class DotStand {
     private var toward = SIMD2<Double>.zero, last: CLLocationCoordinate2D?
     private var seen: (at: CLLocationCoordinate2D, version: Int)?
 
-    init(_ host: MapHost) { self.host = host }
+    init(_ host: MapHost) {
+        self.host = host
+    }
 
     /// Another fix. → where the dot goes: beside the bridge or the line it stands on it would hang in the air.
     func take(_ f: Footing.Fix) -> CLLocationCoordinate2D {
@@ -30,7 +32,12 @@ final class DotStand {
         turn(fix, way)
         if let way { fix.goes = way.line.kind == .ride ? .rides(way.line.way) : .walks(under: way.line.kind == .under) }
         var all = world.footings(at: fix.at, toward: toward)
-        if let way, way.line.kind == .ride, let sea = Self.sea(way, world) { all.append(.init(on: .ride, way: way.line.way, sea: sea, at: way.at)) }
+        if let way, way.line.kind == .ride, let sea = Self.sea(way, world) { all.append(.init(
+            on: .ride,
+            way: way.line.way,
+            sea: sea,
+            at: way.at
+        )) }
         return footing.take(fix, all)?.at ?? fix.at
     }
 
@@ -45,7 +52,13 @@ final class DotStand {
     private static func sea(_ s: JourneyLead.Spot, _ world: MapWorld) -> Double? {
         if s.line.isOnRope { return world.stand(at: s.at, toward: s.toward, .cableway, under: false)?.sea }
         guard let mode = s.line.ride else { return world.land(at: s.at) }
-        return world.height(along: s.line.coordinates, mode, metres: (s.km - s.line.from) * 1000, at: s.at) ?? world.stand(at: s.at, toward: s.toward, mode, under: false)?.sea
+        return world.height(along: s.line.coordinates, mode, metres: (s.km - s.line.from) * 1000, at: s.at) ?? world
+            .stand(
+                at: s.at,
+                toward: s.toward,
+                mode,
+                under: false
+            )?.sea
     }
 
     /// Metres above the sea where the dot is this moment; nil: nothing is known there.
@@ -53,7 +66,8 @@ final class DotStand {
         guard let host, let world = host.world else { return nil }
         let now = CACurrentMediaTime(), version = world.standVersion &* 31 &+ (host.model.levels.floor ?? -1)
         // (the dot, its foot and its cone are at one place)
-        if let seen, seen.at.latitude == c.latitude, seen.at.longitude == c.longitude, seen.version == version { return height.seen(now) }
+        if let seen, seen.at.latitude == c.latitude, seen.at.longitude == c.longitude,
+           seen.version == version { return height.seen(now) }
         seen = (c, version)
         if fix == nil { fix = host.model.fix }
         if world.standVersion != self.version, fix != nil {
@@ -62,7 +76,11 @@ final class DotStand {
             DispatchQueue.main.async { [weak host] in host?.model.stands(at: at) }
             seen = (c, version)
         }
-        return height.set(raw(c, world, now), isCalm: UIAccessibility.isReduceMotionEnabled || host.model.isAsleep, now: now)
+        return height.set(
+            raw(c, world, now),
+            isCalm: UIAccessibility.isReduceMotionEnabled || host.model.isAsleep,
+            now: now
+        )
     }
 
     private func raw(_ c: CLLocationCoordinate2D, _ world: MapWorld, _ now: Double) -> Double? {
@@ -70,10 +88,14 @@ final class DotStand {
         switch footing.on {
         case nil: return world.land(at: c)
         case let p? where p.on == .land: return world.land(at: c) ?? p.sea
-        case let p? where p.on == .ride: return host?.lead?.spot(c, now: now, within: 60).flatMap { Self.sea($0, world) } ?? p.sea
+        case let p?
+            where p.on == .ride: return host?.lead?.spot(c, now: now, within: 60).flatMap { Self.sea($0, world) } ?? p
+            .sea
         case let p?: return Footing.same(p, among: world.footings(at: c, toward: toward))?.sea ?? p.sea
         }
     }
 
-    func isMoving(_ now: Double) -> Bool { height.isMoving(now) }
+    func isMoving(_ now: Double) -> Bool {
+        height.isMoving(now)
+    }
 }

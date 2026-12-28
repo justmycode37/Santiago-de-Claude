@@ -22,11 +22,24 @@ final class FlatSight {
 
     init(_ gpu: WorldGPU) {
         self.gpu = gpu
-        nothing = gpu.device.makeTexture(descriptor: .texture2DDescriptor(pixelFormat: .bgra8Unorm, width: 1, height: 1, mipmapped: false))
+        nothing = gpu.device.makeTexture(descriptor: .texture2DDescriptor(
+            pixelFormat: .bgra8Unorm,
+            width: 1,
+            height: 1,
+            mipmapped: false
+        ))
     }
 
     /// (a chip that cannot do it has none, and the world waits for its own pictures: the simulator is one)
-    func build() async { program = try? await gpu.pipeline(try await gpu.library(Self.source), "sightVertex", "sightFragment", into: .map, isSilent: true) }
+    func build() async {
+        program = try? await gpu.pipeline(
+            try await gpu.library(Self.source),
+            "sightVertex",
+            "sightFragment",
+            into: .map,
+            isSilent: true
+        )
+    }
     var isPossible: Bool { program != nil || isStoodIn }
 
     /// There is one, of this camera.
@@ -44,12 +57,18 @@ final class FlatSight {
     }
     private var isOver = false
     /// From the next frame on there is none: this one has been told of it already.
-    func end() { isOver = used != nil }
+    func end() {
+        isOver = used != nil
+    }
     /// The ground has pictures of its own everywhere, the map looks different now, or nobody looks at 3D any more.
-    func leave() { (used, coming, spare, isWhole, isNew, isOver) = (nil, nil, nil, false, false, false) }
+    func leave() {
+        (used, coming, spare, isWhole, isNew, isOver) = (nil, nil, nil, false, false, false)
+    }
 
     /// No more are taken for now, or memory is short: the second one goes, a screen's worth. The one in use stays.
-    func rests() { (coming, spare) = (nil, nil) }
+    func rests() {
+        (coming, spare) = (nil, nil)
+    }
     /// How many it keeps, for the tests.
     var kept: Int { (used == nil ? 0 : 1) + (spare == nil ? 0 : 1) }
 
@@ -67,7 +86,12 @@ final class FlatSight {
     /// (never the one in use)
     private func room(_ pixels: SIMD2<Int>) -> (any MTLTexture)? {
         if let p = spare, p.width == pixels.x, p.height == pixels.y { return p }
-        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: pixels.x, height: pixels.y, mipmapped: true)
+        let d = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .bgra8Unorm,
+            width: pixels.x,
+            height: pixels.y,
+            mipmapped: true
+        )
         d.usage = [.shaderRead, .shaderWrite, .renderTarget]
         d.storageMode = .private
         spare = gpu.device.makeTexture(descriptor: d)
@@ -90,11 +114,16 @@ final class FlatSight {
     }
 
     #if DEBUG && targetEnvironment(simulator)
-    /// Another map takes it, where the chip cannot (`SightStandIn`).
-    var isStoodIn = false
-    func stand(in p: any MTLTexture, _ camera: MapCamera, isWhole: Bool, ground: Int) { _ = comes(Taken(picture: p, view: FlatView(camera), ground: ground), whole: isWhole) }
+        /// Another map takes it, where the chip cannot (`SightStandIn`).
+        var isStoodIn = false
+        func stand(in p: any MTLTexture, _ camera: MapCamera, isWhole: Bool, ground: Int) {
+            _ = comes(
+                Taken(picture: p, view: FlatView(camera), ground: ground),
+                whole: isWhole
+            )
+        }
     #else
-    private let isStoodIn = false
+        private let isStoodIn = false
     #endif
 
     /// Its smaller pictures, for what is seen from the side.

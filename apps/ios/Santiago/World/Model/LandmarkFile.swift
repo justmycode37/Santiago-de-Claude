@@ -54,27 +54,45 @@ nonisolated struct LandmarkFile: Sendable {
 
     init(_ data: Data) throws {
         guard data.count >= Self.head else { throw Failure.notALandmark }
-        func at<T: BitwiseCopyable>(_ i: Int, _: T.Type = T.self) -> T { data.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: i, as: T.self) } }
-        func three(_ i: Int) -> SIMD3<Float> { SIMD3(at(i), at(i + 4), at(i + 8)) }
+        func at<T: BitwiseCopyable>(_ i: Int, _: T.Type = T.self) -> T {
+            data.withUnsafeBytes { $0.loadUnaligned(
+                fromByteOffset: i,
+                as: T.self
+            ) }
+        }
+        func three(_ i: Int) -> SIMD3<Float> {
+            SIMD3(at(i), at(i + 4), at(i + 8))
+        }
         guard at(0, UInt32.self) == 0x314d_4c53, at(4, UInt16.self) == 2 else { throw Failure.notALandmark }
-        let count = Int(at(6, UInt16.self)), ids = Int(at(76, UInt16.self)), idsAt = Self.head + count * Self.row, from = idsAt + ids * 16
-        packed = from..<from + Int(at(80, UInt32.self))
-        guard (1...8).contains(count), data.count >= packed.upperBound else { throw Failure.damaged }
+        let count = Int(at(6, UInt16.self)), ids = Int(at(76, UInt16.self)), idsAt = Self.head + count * Self.row,
+            from = idsAt + ids * 16
+        packed = from ..< from + Int(at(80, UInt32.self))
+        guard (1 ... 8).contains(count), data.count >= packed.upperBound else { throw Failure.damaged }
         origin = CLLocationCoordinate2D(latitude: at(16), longitude: at(8))
         (foot, top, reach) = (at(24), at(28), at(32))
         (middle, step, low, high) = (three(36), at(48), three(52), three(64))
         guard step.isFinite, step > 0, CLLocationCoordinate2DIsValid(origin) else { throw Failure.damaged }
         var end = 0
-        levels = try (0..<count).reversed().map { k -> Level in
-            func number(_ i: Int) -> Int { Int(at(Self.head + k * Self.row + i, UInt32.self)) }
+        levels = try (0 ..< count).reversed().map { k -> Level in
+            func number(_ i: Int) -> Int {
+                Int(at(Self.head + k * Self.row + i, UInt32.self))
+            }
             let n = number(0), m = number(4), places = number(12), changes = number(16), looks = number(20)
             guard m % 3 == 0, places <= n, changes <= n, looks <= changes else { throw Failure.damaged }
             let from = end
             end += 5 * n + 6 * places + 3 * changes + 5 * looks + 3 * m
-            return Level(vertices: n, indices: m, error: at(Self.head + k * Self.row + 8), places: places, changes: changes, looks: looks, columns: from..<end)
+            return Level(
+                vertices: n,
+                indices: m,
+                error: at(Self.head + k * Self.row + 8),
+                places: places,
+                changes: changes,
+                looks: looks,
+                columns: from ..< end
+            )
         }.reversed()
         guard end <= Self.limit else { throw Failure.damaged }
-        replaces = (0..<ids).map { i in "ID_" + UUID(uuid: at(idsAt + i * 16)).uuidString }
+        replaces = (0 ..< ids).map { i in "ID_" + UUID(uuid: at(idsAt + i * 16)).uuidString }
         self.data = data
     }
 
@@ -87,10 +105,22 @@ nonisolated struct LandmarkFile: Sendable {
                 let from = UnsafeRawBufferPointer(rebasing: bytes[packed])
                 guard let to = out.baseAddress, let p = from.baseAddress else { return 0 }
                 // (as a stream, for it may stop before the end: the finer levels come last)
-                var s = compression_stream(dst_ptr: to, dst_size: 0, src_ptr: p.assumingMemoryBound(to: UInt8.self), src_size: 0, state: nil)
-                guard compression_stream_init(&s, COMPRESSION_STREAM_DECODE, COMPRESSION_LZMA) == COMPRESSION_STATUS_OK else { return 0 }
+                var s = compression_stream(
+                    dst_ptr: to,
+                    dst_size: 0,
+                    src_ptr: p.assumingMemoryBound(to: UInt8.self),
+                    src_size: 0,
+                    state: nil
+                )
+                guard compression_stream_init(&s, COMPRESSION_STREAM_DECODE, COMPRESSION_LZMA) == COMPRESSION_STATUS_OK
+                else { return 0 }
                 defer { compression_stream_destroy(&s) }
-                (s.dst_ptr, s.dst_size, s.src_ptr, s.src_size) = (to, all, p.assumingMemoryBound(to: UInt8.self), from.count)
+                (s.dst_ptr, s.dst_size, s.src_ptr, s.src_size) = (
+                    to,
+                    all,
+                    p.assumingMemoryBound(to: UInt8.self),
+                    from.count
+                )
                 return compression_stream_process(&s, 0) == COMPRESSION_STATUS_ERROR ? 0 : all - s.dst_size
             }
             guard filled == all else { throw Failure.damaged }
@@ -98,10 +128,11 @@ nonisolated struct LandmarkFile: Sendable {
         return try raw.withUnsafeBufferPointer { all in
             var columns = Columns(all: UnsafeBufferPointer(rebasing: all[l.columns]))
             let place = try columns.numbers(n, under: l.places), xyz = columns.places(l.places)
-            let change = columns.next(n), look = try columns.numbers(l.changes, under: l.looks), looks = columns.looks(l.looks), light = columns.next(n)
+            let change = columns.next(n), look = try columns.numbers(l.changes, under: l.looks),
+                looks = columns.looks(l.looks), light = columns.next(n)
             var turn = -1, shade: UInt8 = 0
             let vertices = try [LandmarkVertex](unsafeUninitializedCapacity: n) { out, filled in
-                for k in 0..<n {
+                for k in 0 ..< n {
                     if change[k] != 0 { turn += 1 }
                     guard look.indices.contains(turn) else { throw Failure.damaged }
                     var v = looks[Int(look[turn])]
@@ -121,11 +152,13 @@ nonisolated struct LandmarkFile: Sendable {
         let all: UnsafeBufferPointer<UInt8>
         private var at = 0
 
-        init(all: UnsafeBufferPointer<UInt8>) { self.all = all }
+        init(all: UnsafeBufferPointer<UInt8>) {
+            self.all = all
+        }
 
         mutating func next(_ n: Int) -> UnsafeBufferPointer<UInt8> {
             defer { at += n }
-            return UnsafeBufferPointer(rebasing: all[at..<at + n])
+            return UnsafeBufferPointer(rebasing: all[at ..< at + n])
         }
 
         /// Three bytes each, the low ones of all first: 0 for a new number, one more than the highest so far, else how far below that it is.
@@ -133,7 +166,7 @@ nonisolated struct LandmarkFile: Sendable {
             let low = next(n), middle = next(n), high = next(n)
             var new = 0, wrong = false
             let a = [UInt32](unsafeUninitializedCapacity: n) { out, filled in
-                for k in 0..<n {
+                for k in 0 ..< n {
                     let below = Int(low[k]) | Int(middle[k]) << 8 | Int(high[k]) << 16
                     var v = new - below
                     if below == 0 { new += 1 }
@@ -148,10 +181,12 @@ nonisolated struct LandmarkFile: Sendable {
 
         /// Differences to the one before, as is what follows here.
         mutating func places(_ n: Int) -> [(Int16, Int16, Int16)] {
-            let p = (0..<6).map { _ in next(n) }
+            let p = (0 ..< 6).map { _ in next(n) }
             var x: Int16 = 0, y: Int16 = 0, z: Int16 = 0
-            return (0..<n).map { k in
-                func step(_ i: Int) -> Int16 { Int16(bitPattern: UInt16(p[i][k]) | UInt16(p[i + 1][k]) << 8) }
+            return (0 ..< n).map { k in
+                func step(_ i: Int) -> Int16 {
+                    Int16(bitPattern: UInt16(p[i][k]) | UInt16(p[i + 1][k]) << 8)
+                }
                 x &+= step(0); y &+= step(2); z &+= step(4)
                 return (x, y, z)
             }
@@ -160,8 +195,10 @@ nonisolated struct LandmarkFile: Sendable {
         mutating func looks(_ n: Int) -> [LandmarkVertex] {
             let material = next(n), tone = next(n), nx = next(n), ny = next(n), nz = next(n)
             var v = LandmarkVertex(x: 0, y: 0, z: 0, material: 0, shade: 0, nx: 0, ny: 0, nz: 0, tone: 0)
-            func turn(_ a: Int8, _ by: UInt8) -> Int8 { Int8(bitPattern: UInt8(bitPattern: a) &+ by) }
-            return (0..<n).map { k in
+            func turn(_ a: Int8, _ by: UInt8) -> Int8 {
+                Int8(bitPattern: UInt8(bitPattern: a) &+ by)
+            }
+            return (0 ..< n).map { k in
                 v.material &+= material[k]; v.tone &+= tone[k]
                 (v.nx, v.ny, v.nz) = (turn(v.nx, nx[k]), turn(v.ny, ny[k]), turn(v.nz, nz[k]))
                 return v
@@ -172,12 +209,22 @@ nonisolated struct LandmarkFile: Sendable {
     /// What a level covers, seen from above.
     func footprint(_ v: [LandmarkVertex], _ i: [UInt32]) -> Footprint? {
         let s = Self.stretch(latitude: origin.latitude)
-        func at(_ k: Int) -> SIMD2<Double> { let c = v[Int(i[k])]; return SIMD2(Double(middle.x + step * Float(c.x)), Double(middle.y + step * Float(c.y))) * s }
-        return Footprint(LocalFrame(origin), stride(from: 0, to: i.count - 2, by: 3).lazy.map { (at($0), at($0 + 1), at($0 + 2)) })
+        func at(_ k: Int) -> SIMD2<Double> {
+            let c = v[Int(i[k])]; return SIMD2(
+                Double(middle.x + step * Float(c.x)),
+                Double(middle.y + step * Float(c.y))
+            ) * s
+        }
+        return Footprint(
+            LocalFrame(origin),
+            stride(from: 0, to: i.count - 2, by: 3).lazy.map { (at($0), at($0 + 1), at($0 + 2)) }
+        )
     }
 
     /// Whether 16 bits are enough for a level's corners. The last of their numbers, 0xffff, names none: Metal begins a new strip there.
-    func isNarrow(_ i: Int) -> Bool { levels.indices.contains(i) && levels[i].vertices < 1 << 16 }
+    func isNarrow(_ i: Int) -> Bool {
+        levels.indices.contains(i) && levels[i].vertices < 1 << 16
+    }
 
     /// The model is in true metres; the world's metres are those of Mercator's map, which takes the earth for a ball: 2 ‰ less to the east here
     /// and 1 ‰ more to the north. Models and the surveyed buildings round them only fit when both are stretched the same way.
@@ -204,13 +251,15 @@ nonisolated struct LandmarkIndex: Decodable, Sendable {
         /// Where its deck ends on the land.
         let ends: [End]?
         /// Where the plain buildings go by their place, too, if the survey has other numbers today.
-        func covers(_ place: Footprint?) -> Footprint? { bridge == true ? nil : place }
+        func covers(_ place: Footprint?) -> Footprint? {
+            bridge == true ? nil : place
+        }
         var origin: CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: lat, longitude: lon) }
 
         /// The box the whole model stands in, metres from its origin, z above the sea. How deep it goes its file says: a castle's walls reach
         /// far below the ground at its origin, a bridge's piers too. Until the file is read, the box ends a little under the foot.
         func box(_ file: LandmarkFile?) -> (low: SIMD3<Double>, high: SIMD3<Double>) {
-            let r = Double(reach) * 1.002       // (drawn, it is up to 1.6 ‰ longer: `LandmarkFile.stretch`)
+            let r = Double(reach) * 1.002 // (drawn, it is up to 1.6 ‰ longer: `LandmarkFile.stretch`)
             return (SIMD3(-r, -r, Double(file?.low.z ?? foot - 15)), SIMD3(r, r, Double(top)))
         }
     }
@@ -228,7 +277,9 @@ nonisolated struct LandmarkIndex: Decodable, Sendable {
         /// Metres the deck goes on beyond the line; how much the way behind it turns to the left in a metre (nil: as the line does).
         var on: Double? = nil, bend: Double? = nil
         /// By this it is found: the piece, and which of its ends.
-        static func key(_ piece: UInt32, _ end: Int) -> UInt64 { UInt64(piece) << 1 | UInt64(end) }
+        static func key(_ piece: UInt32, _ end: Int) -> UInt64 {
+            UInt64(piece) << 1 | UInt64(end)
+        }
         var key: UInt64? { UInt32(piece, radix: 16).map { Self.key($0, end) } }
     }
 
@@ -254,9 +305,17 @@ nonisolated struct LandmarkIndex: Decodable, Sendable {
     let materials: [Material]
     let landmarks: [Entry]
 
-    init(_ data: Data) throws { self = try JSONDecoder().decode(Self.self, from: data) }
+    init(_ data: Data) throws {
+        self = try JSONDecoder().decode(Self.self, from: data)
+    }
 
     /// Where the decks of its bridges end, by `End.key`.
-    var ends: [UInt64: End] { Dictionary(landmarks.flatMap { $0.ends ?? [] }.compactMap { e in e.key.map { ($0, e) } }) { a, _ in a } }
-    var cuts: [LandCut] { landmarks.flatMap { $0.ground ?? [] }.compactMap { LandCut(most: $0.max, least: $0.min, polygon: $0.polygon) } }
+    var ends: [UInt64: End] { Dictionary(landmarks.flatMap { $0.ends ?? [] }.compactMap { e in
+        e.key.map { ($0, e) }
+    }) { a, _ in a } }
+    var cuts: [LandCut] { landmarks.flatMap { $0.ground ?? [] }.compactMap { LandCut(
+        most: $0.max,
+        least: $0.min,
+        polygon: $0.polygon
+    ) } }
 }

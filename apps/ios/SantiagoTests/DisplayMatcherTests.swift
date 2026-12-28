@@ -4,7 +4,9 @@ import XCTest
 
 /// The vehicle-display matcher (AR/Core), with the cases of the web app's tools/test_arcore.mts.
 final class DisplayMatcherTests: XCTestCase {
-    private func t(_ text: String, _ x: Double, _ y: Double, _ w: Double, _ h: Double, _ score: Double = 0.9) -> SeenText {
+    private func t(_ text: String, _ x: Double, _ y: Double, _ w: Double, _ h: Double,
+                   _ score: Double = 0.9) -> SeenText
+    {
         SeenText(text: text, box: TextBox(x, y, w, h), score: score)
     }
 
@@ -52,7 +54,10 @@ final class DisplayMatcherTests: XCTestCase {
     func testSameDestination() {
         XCTAssertFalse(DisplayText.sameDestination("Bern, Bahnhof", "Bern Wankdorf, Bahnhof"))
         XCTAssertFalse(DisplayCandidate.sameDisplay(DisplayCandidate(line: "10", destination: "Bern, Bahnhof"),
-                                                    DisplayCandidate(line: "10", destination: "Bern Wankdorf, Bahnhof")))
+                                                    DisplayCandidate(
+                                                        line: "10",
+                                                        destination: "Bern Wankdorf, Bahnhof"
+                                                    )))
         XCTAssertTrue(DisplayText.sameDestination("Wabern, Tram-Endstation", "Wabern,Tram-Endstation"))
         XCTAssertTrue(DisplayText.sameDestination("Bern, Wankdorf Bahnhof", "Bern, Wankdorf Bhf"))
     }
@@ -60,7 +65,10 @@ final class DisplayMatcherTests: XCTestCase {
     // MARK: One frame against a board
 
     func testMatchLineAndDestination() {
-        let m = DisplayMatcher.match([t("9", 0.1, 0.1, 0.05, 0.08), t("Wabern", 0.2, 0.1, 0.3, 0.08)], candidates: board)
+        let m = DisplayMatcher.match(
+            [t("9", 0.1, 0.1, 0.05, 0.08), t("Wabern", 0.2, 0.1, 0.3, 0.08)],
+            candidates: board
+        )
         XCTAssertEqual(m.outcome, .matched)
         XCTAssertTrue(m.best!.candidate.destination.hasPrefix("Wabern"))
     }
@@ -78,7 +86,10 @@ final class DisplayMatcherTests: XCTestCase {
 
     func testUnlistedAndAdverts() {
         XCTAssertEqual(DisplayMatcher.match([t("Bümpliz", 0.2, 0.1, 0.3, 0.08)], candidates: board).outcome, .unlisted)
-        XCTAssertNotEqual(DisplayMatcher.match([t("AARE DACH AG", 0.2, 0.6, 0.3, 0.03)], candidates: board).outcome, .matched)
+        XCTAssertNotEqual(
+            DisplayMatcher.match([t("AARE DACH AG", 0.2, 0.6, 0.3, 0.03)], candidates: board).outcome,
+            .matched
+        )
     }
 
     func testNotYoursNamesEveryEqualDeparture() {
@@ -103,11 +114,22 @@ final class DisplayMatcherTests: XCTestCase {
         XCTAssertEqual(r.destination, "wabern")
         XCTAssertFalse(r.ambiguous)
         XCTAssertFalse(r.outOfService)
-        let closed = VehicleReader.read([t("Ausser Betrieb", 0.1, 0.1, 0.4, 0.08)], detection: det, others: [], at: 0, frameID: "b")
+        let closed = VehicleReader.read(
+            [t("Ausser Betrieb", 0.1, 0.1, 0.4, 0.08)],
+            detection: det,
+            others: [],
+            at: 0,
+            frameID: "b"
+        )
         XCTAssertTrue(closed.outOfService)
         // the route number right of the destination
-        let suffix = VehicleReader.read([t("Wabern", 0.1, 0.1, 0.3, 0.08), t("9", 0.45, 0.1, 0.05, 0.08)], detection: det, others: [],
-                                        at: 0, frameID: "c")
+        let suffix = VehicleReader.read(
+            [t("Wabern", 0.1, 0.1, 0.3, 0.08), t("9", 0.45, 0.1, 0.05, 0.08)],
+            detection: det,
+            others: [],
+            at: 0,
+            frameID: "c"
+        )
         XCTAssertEqual(suffix.line, "9")
         XCTAssertEqual(suffix.destination, "wabern")
     }
@@ -115,8 +137,13 @@ final class DisplayMatcherTests: XCTestCase {
     func testTextInAnotherVehicleIsNotThisOnes() {
         let det = VehicleDetection(box: TextBox(0, 0, 0.5, 1), score: 1)
         // centred where the two vehicles overlap
-        let r = VehicleReader.read([t("9 Wabern", 0.32, 0.1, 0.15, 0.08)], detection: det, others: [TextBox(0.3, 0, 0.5, 1)],
-                                   at: 0, frameID: "d")
+        let r = VehicleReader.read(
+            [t("9 Wabern", 0.32, 0.1, 0.15, 0.08)],
+            detection: det,
+            others: [TextBox(0.3, 0, 0.5, 1)],
+            at: 0,
+            frameID: "d"
+        )
         XCTAssertNil(r.line)
         XCTAssertTrue(r.observed.isEmpty)
     }
@@ -126,7 +153,7 @@ final class DisplayMatcherTests: XCTestCase {
     private var frameNo = 0
     private func frames(_ texts: [SeenText], _ n: Int) -> [DisplayReading] {
         let det = VehicleDetection(box: TextBox(0, 0, 1, 1), score: 1)
-        return (0..<n).map { i in
+        return (0 ..< n).map { i in
             frameNo += 1
             return VehicleReader.read(texts, detection: det, others: [], at: Double(i) * 0.5, frameID: "f\(frameNo)")
         }
@@ -142,12 +169,21 @@ final class DisplayMatcherTests: XCTestCase {
         XCTAssertTrue(d10.observed?.contains("Wabern") == true)
         XCTAssertEqual(VehicleReader.decide(r9, lastSeen: 1, expected: exp9, now: 5).state, .unknown, "stale readings")
         let blank = frames([t("Linie", 0.1, 0.1, 0.1, 0.05)], 3)
-        XCTAssertEqual(VehicleReader.decide(blank, lastSeen: 1, expected: exp9, now: 1).state, .unknown, "never wrong from nothing")
+        XCTAssertEqual(
+            VehicleReader.decide(blank, lastSeen: 1, expected: exp9, now: 1).state,
+            .unknown,
+            "never wrong from nothing"
+        )
     }
 
     func testShortTurnIsNamed() {
         let b = board + [DisplayCandidate(line: "10", destination: "Bern, Zytglogge")]
-        let exp = RideExpectation(line: "10", destination: "Ostermundigen, Rüti", board: b, stopsBefore: ["Bern, Zytglogge"])
+        let exp = RideExpectation(
+            line: "10",
+            destination: "Ostermundigen, Rüti",
+            board: b,
+            stopsBefore: ["Bern, Zytglogge"]
+        )
         let rs = frames([t("10", 0.1, 0.1, 0.05, 0.08), t("Zytglogge", 0.2, 0.1, 0.3, 0.08)], 3)
         let d = VehicleReader.decide(rs, lastSeen: 1, expected: exp, now: 1)
         XCTAssertEqual(d.state, .wrong)
@@ -157,10 +193,22 @@ final class DisplayMatcherTests: XCTestCase {
     func testCredibleContradiction() {
         let exp = RideExpectation(line: "9", destination: "Wabern, Tram-Endstation")
         func reading(_ line: String?, _ dest: String?) -> DisplayReading {
-            DisplayReading(frameID: "x", at: 0, line: line, destination: dest, outOfService: false, ambiguous: false, raw: [],
-                           observed: [], frameQuality: 1)
+            DisplayReading(
+                frameID: "x",
+                at: 0,
+                line: line,
+                destination: dest,
+                outOfService: false,
+                ambiguous: false,
+                raw: [],
+                observed: [],
+                frameQuality: 1
+            )
         }
-        XCTAssertFalse(VehicleReader.credibleContradiction(reading("9", "wabem"), expected: exp), "a misread of the right one")
+        XCTAssertFalse(
+            VehicleReader.credibleContradiction(reading("9", "wabem"), expected: exp),
+            "a misread of the right one"
+        )
         XCTAssertFalse(VehicleReader.credibleContradiction(reading("9", "wabe"), expected: exp), "a cut-off read")
         XCTAssertTrue(VehicleReader.credibleContradiction(reading("10", "ostermundigen"), expected: exp))
         XCTAssertFalse(VehicleReader.credibleContradiction(reading("9", "via"), expected: exp))

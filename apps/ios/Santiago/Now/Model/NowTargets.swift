@@ -17,7 +17,9 @@ nonisolated struct NowTarget: Identifiable, Hashable, Sendable {
     var isPinned = false
 
     /// The same place keeps its card, whatever put it there.
-    var id: String { kind == .route ? "route:\(to.kanteID ?? String(format: "%.4f,%.4f", to.lat, to.lon))" : kind.rawValue }
+    var id: String {
+        kind == .route ? "route:\(to.kanteID ?? String(format: "%.4f,%.4f", to.lat, to.lon))" : kind.rawValue
+    }
 }
 
 /// Which places get a card, and in what order. All of it is worked out on the phone from what is kept there: Home and Work, the search
@@ -38,9 +40,19 @@ nonisolated enum NowTargets {
     ///   - here: where you are; nil while nobody knows
     ///   - hour: of the day in Switzerland, 0 … 23
     ///   - hourOf: the hour a time (Unix milliseconds) was in
-    static func targets(pins: [NowPin] = [], saved: [SavedPlace], journeys: [HistoryPlace] = [], history: [HistoryEntry], here: LatLon?, hour: Int, now: Double,
-                        hourOf: (Double) -> Int) -> [NowTarget] {
-        func isHere(_ p: HistoryPlace) -> Bool { here.map { $0.metres(to: p.position) < hereM } ?? false }
+    static func targets(
+        pins: [NowPin] = [],
+        saved: [SavedPlace],
+        journeys: [HistoryPlace] = [],
+        history: [HistoryEntry],
+        here: LatLon?,
+        hour: Int,
+        now: Double,
+        hourOf: (Double) -> Int
+    ) -> [NowTarget] {
+        func isHere(_ p: HistoryPlace) -> Bool {
+            here.map { $0.metres(to: p.position) < hereM } ?? false
+        }
         var out: [NowTarget] = []
         func add(_ t: NowTarget) {
             guard !isHere(t.to), !out.contains(where: { isSame($0.to, t.to) }) else { return }
@@ -49,7 +61,11 @@ nonisolated enum NowTargets {
 
         // to work in the morning, home for the rest of the day
         for role in hour < 12 && hour >= 3 ? [SavedRole.work, .home] : [.home, .work] {
-            if let s = saved.first(where: { $0.role == role }) { add(NowTarget(kind: role == .home ? .home : .work, source: .savedPlace(s.id), to: s.p)) }
+            if let s = saved.first(where: { $0.role == role }) { add(NowTarget(
+                kind: role == .home ? .home : .work,
+                source: .savedPlace(s.id),
+                to: s.p
+            )) }
         }
         // (a place that is Home or Work already is not a route as well, also while you are there)
         let own = saved.filter { $0.role != .fav }.map(\.p)
@@ -57,11 +73,21 @@ nonisolated enum NowTargets {
             // at its end already: the way back
             let end = isHere(to) ? from : to
             // (rounded as a pin is kept: pinned, it is the same card, by its `id`)
-            if let end = end?.rounded, !own.contains(where: { isSame($0, end) }) { add(NowTarget(kind: .route, source: source, to: end)) }
+            if let end = end?.rounded, !own.contains(where: { isSame($0, end) }) { add(NowTarget(
+                kind: .route,
+                source: source,
+                to: end
+            )) }
         }
 
         let usual = history.filter { HistoryLog.score($0, now: now) >= HistoryLog.frequentMin }
-        func rank(_ e: HistoryEntry) -> (Int, Double, Double) { (isAround(hourOf(e.t), hour) ? 1 : 0, HistoryLog.score(e, now: now), e.t) }
+        func rank(_ e: HistoryEntry) -> (Int, Double, Double) {
+            (
+                isAround(hourOf(e.t), hour) ? 1 : 0,
+                HistoryLog.score(e, now: now),
+                e.t
+            )
+        }
         for e in usual.sorted(by: { rank($0) > rank($1) }) {
             switch e.item {
             case .trip(let f, let t): addRoute(.history(e.id), from: f, to: t)
@@ -82,14 +108,19 @@ nonisolated enum NowTargets {
             card.isPinned = true
             top.append(card)
         }
-        let rest = out.filter { o in !top.contains { isSame($0.to, o.to) } && (o.kind != .route || !journeys.contains { isSame($0, o.to) }) }
+        let rest = out
+            .filter { o in !top.contains { isSame($0.to, o.to) } && (o.kind != .route || !journeys.contains { isSame(
+                $0,
+                o.to
+            ) }) }
         return top + rest.prefix(max(0, most - top.count))
     }
 
     /// While the page is looked at the cards keep their places: the pinned ones, then those still there, as they stood, then the new ones.
     static func keepingOrder(_ old: [NowTarget], _ new: [NowTarget]) -> [NowTarget] {
         let rest = new.filter { !$0.isPinned }
-        return new.filter(\.isPinned) + old.compactMap { o in rest.first { $0.id == o.id } } + rest.filter { n in !old.contains { $0.id == n.id } }
+        return new.filter(\.isPinned) + old.compactMap { o in rest.first { $0.id == o.id } } + rest
+            .filter { n in !old.contains { $0.id == n.id } }
     }
 
     /// One place, perhaps under two names.

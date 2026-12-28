@@ -31,7 +31,12 @@ final class FollowCamera {
     @ObservationIgnored private var wasUnseen = false
     @ObservationIgnored private var loop: Task<Void, Never>?
     @ObservationIgnored private var glide: FollowGlide?
-    @ObservationIgnored private var seen: (fixAt: Double?, place: CLLocationCoordinate2D, at: Double, mode: Kante_V1_Mode?)?
+    @ObservationIgnored private var seen: (
+        fixAt: Double?,
+        place: CLLocationCoordinate2D,
+        at: Double,
+        mode: Kante_V1_Mode?
+    )?
     /// How near it would be without them, and how much nearer they chose.
     @ObservationIgnored private var usual = FollowCam.walkZoom
     @ObservationIgnored private var zoomBias = 0.0
@@ -103,7 +108,9 @@ final class FollowCamera {
     }
 
     /// A fix has come.
-    func noted() { if state == .on { step() } }
+    func noted() {
+        if state == .on { step() }
+    }
 
     private func touched(_ g: MapGesture) {
         guard state == .on, g == .zoom || g == .pitch else { return }
@@ -118,15 +125,20 @@ final class FollowCamera {
         held = nil
         guard var g = glide else { return }
         if byHand {
-            if let h, h.tilts { if abs(pitch - h.tiltFrom) >= Self.tiltSlop { isFlat = pitch < h.tiltFrom } } else { zoomBias = zoom - usual }
+            if let h,
+               h.tilts { if abs(pitch - h.tiltFrom) >= Self.tiltSlop { isFlat = pitch < h.tiltFrom } }
+            else { zoomBias = zoom - usual }
             g.hold(zoom: zoom, pitch: pitch)
-        } else if abs(zoom - usual - zoomBias) > 0.02 { zoomBias = zoom - usual } else { isFlat = pitch < Self.tiltSlop }
+        } else if abs(zoom - usual - zoomBias) > 0.02 { zoomBias = zoom - usual }
+        else { isFlat = pitch < Self.tiltSlop }
         g.lie(zoom: near, pitch: tilt, at: CACurrentMediaTime(), atOnce: true)
         glide = g
     }
     #if DEBUG
-    /// For the scenes: as if fingers had left the map so near.
-    func pretendPinch(to zoom: Double) { chose(zoom, tilt, byHand: true) }
+        /// For the scenes: as if fingers had left the map so near.
+        func pretendPinch(to zoom: Double) {
+            chose(zoom, tilt, byHand: true)
+        }
     #endif
     private var near: Double { min(MapZoom.max, max(MapZoom.min, usual + zoomBias)) }
     private var tilt: Double { isFlat ? 0 : app.map.levels.level != nil ? FollowCam.levelPitch : FollowCam.pitch }
@@ -144,7 +156,12 @@ final class FollowCamera {
         let carried = vehicle()
         let now = CACurrentMediaTime()
         if let carried, stood.map({ LiveGeo.distM($0.at, carried) < Self.creeps }) != true { stood = (carried, now) }
-        return MapSteer(shot: glide!.shot(at: now, with: carried), mode: seen?.mode, isVehicle: carried != nil, isStill: glide!.isStill(at: now) && (carried == nil || now - stood!.since > Self.standsS))
+        return MapSteer(
+            shot: glide!.shot(at: now, with: carried),
+            mode: seen?.mode,
+            isVehicle: carried != nil,
+            isStill: glide!.isStill(at: now) && (carried == nil || now - stood!.since > Self.standsS)
+        )
     }
 
     private func step() {
@@ -163,20 +180,34 @@ final class FollowCamera {
         let asWalked = zoom(here, free: max(0, view.size.height - app.map.insets.top - app.map.insets.bottom), view)
         usual = !here.onRide && app.map.levels.level != nil ? max(asWalked, FollowCam.levelZoom) : asWalked
         trustsCompass = FollowCam.trusts(spread: app.location.headingSpread, before: trustsCompass)
-        let facing = app.location.heading.map { FollowCam.Heading(deg: $0, spread: app.location.headingSpread) }.flatMap { trustsCompass || (here.bearing == nil && !here.isOld) ? $0 : nil }
+        let facing = app.location.heading.map { FollowCam.Heading(deg: $0, spread: app.location.headingSpread) }
+            .flatMap { trustsCompass || (here.bearing == nil && !here.isOld) ? $0 : nil }
         // (where they are not yet, it does not matter how they hold the phone)
         let way = now == nil ? nil : FollowCam.heading(onRide: here.onRide, course: course(), compass: facing)
         let turn = FollowCam.target(onRide: here.onRide, lineBearing: here.bearing, heading: way)
         guard var g = glide, !isFound else {
-            glide = FollowGlide(here.position, .init(heading: turn?.deg ?? view.heading, zoom: near, pitch: tilt), onRide: here.onRide, at: time)
+            glide = FollowGlide(
+                here.position,
+                .init(heading: turn?.deg ?? view.heading, zoom: near, pitch: tilt),
+                onRide: here.onRide,
+                at: time
+            )
             (seen, wasUnseen) = ((here.fixAt, here.position, time, here.mode), false)
-            app.map.goAlong(at: FollowCam.dotAt, by: self, chosen: { [weak self] in self?.chose($0, $1, byHand: $2) }) { [weak self] in self?.steer() }
+            app.map
+                .goAlong(at: FollowCam.dotAt, by: self, chosen: { [weak self] in
+                    self?.chose($0, $1, byHand: $2)
+                }) { [weak self] in self?.steer() }
             return
         }
         let isNew = seen?.fixAt != here.fixAt
         if isNew || seen?.place.isSame(as: here.position) != true || time - (seen?.at ?? 0) > Self.againS {
             // (who stood when they were last measured still does. One that comes as good as with the last is taken with the next look)
-            if g.note(here.position, speed: isNew || FixGlide.stands(here.speed) ? here.speed : nil, accuracy: here.accuracy, at: time) { seen = (here.fixAt, here.position, time, here.mode) }
+            if g.note(
+                here.position,
+                speed: isNew || FixGlide.stands(here.speed) ? here.speed : nil,
+                accuracy: here.accuracy,
+                at: time
+            ) { seen = (here.fixAt, here.position, time, here.mode) }
         }
         seen?.mode = here.mode
         if let turn { g.turn(to: turn.deg, deadband: turn.deadband, onRide: here.onRide) }
@@ -195,13 +226,26 @@ final class FollowCamera {
     private func zoom(_ here: Here, free: Double, _ view: MapViewport) -> Double {
         guard !here.onRide else {
             walkZoom = nil
-            return FollowCam.zoom(onRide: true, spanM: here.span?.metres, stops: here.span?.stops ?? .max, width: view.size.width)
+            return FollowCam.zoom(
+                onRide: true,
+                spanM: here.span?.metres,
+                stops: here.span?.stops ?? .max,
+                width: view.size.width
+            )
         }
         let time = CACurrentMediaTime()
         if insets.now != app.map.insets { insets = (app.map.insets, time) }
         if let walkZoom, free <= walkZoom.free + Self.moreFree { return walkZoom.zoom }
-        guard let bend = here.bend, time - insets.since >= Self.settledS else { return walkZoom?.zoom ?? FollowCam.walkZoom }
-        let seen = FollowCam.ahead(below: 0, above: free * (FollowCam.dotAt - 0.08), height: view.size.height, zoom: FollowCam.walkZoom, latitude: here.position.latitude, pitch: isFlat ? 0 : FollowCam.pitch)
+        guard let bend = here.bend,
+              time - insets.since >= Self.settledS else { return walkZoom?.zoom ?? FollowCam.walkZoom }
+        let seen = FollowCam.ahead(
+            below: 0,
+            above: free * (FollowCam.dotAt - 0.08),
+            height: view.size.height,
+            zoom: FollowCam.walkZoom,
+            latitude: here.position.latitude,
+            pitch: isFlat ? 0 : FollowCam.pitch
+        )
         let z = FollowCam.walkZoom(bend: bend, seen: seen)
         walkZoom = (z, free)
         return z

@@ -13,19 +13,30 @@ nonisolated extension StationPlan {
         for s in shownSlabs(at: id) {
             let r = s.rings[0], b = Plane.Box(r), step = max(4, ((b.x1 - b.x0) * (b.y1 - b.y0) / 60).squareRoot())
             for x in stride(from: b.x0 + step / 2, to: b.x1, by: step) {
-                for y in stride(from: b.y0 + step / 2, to: b.y1, by: step) where Plane.isInside(XY(x, y), r) { pts.append(XY(x, y)) }
+                for y in stride(from: b.y0 + step / 2, to: b.y1, by: step)
+                    where Plane.isInside(XY(x, y), r)
+                { pts.append(XY(
+                    x,
+                    y
+                )) }
             }
         }
         let found = pts.isEmpty ? nil : levels.drop { $0.id <= id }.first { up in
             let over = slabs(at: up.id)
-            return Double(pts.count { p in over.contains { Plane.isInside(p, $0.rings[0]) } }) >= max(1, Double(pts.count) / 6)
+            return Double(pts.count { p in over.contains { Plane.isInside(p, $0.rings[0]) } }) >= max(
+                1,
+                Double(pts.count) / 6
+            )
         }
         overLevels[id] = .some(found)
         return found
     }
 
     func roomHeight(_ level: Double) -> Double {
-        guard let lv = self.level(level.rounded()) ?? self.level(level), let up = levelOver(lv.id) else { return min(Self.roomMax, 2.4) }
+        guard let lv = self.level(level.rounded()) ?? self.level(level), let up = levelOver(lv.id) else { return min(
+            Self.roomMax,
+            2.4
+        ) }
         let room = (up.z - lv.z) * stretch - slabThickness(up.id) - 0.05
         return min(Self.roomMax, room > 0.5 ? room : 2.4)
     }
@@ -47,7 +58,13 @@ nonisolated extension StationPlan {
             let a = N[e.a], c = N[e.b], da = a.level - lv.id, dc = c.level - lv.id
             if abs(da) <= 1.2 || abs(dc) <= 1.2 || da * dc <= 0 { clip(a.xy, z(a.level), c.xy, z(c.level), Self.doorM) }
         }
-        if let pts = route?.points { for (a, b) in zip(pts, pts.dropFirst()) { clip(a.xy, z(a.level), b.xy, z(b.level), 2.2) } }
+        if let pts = route?.points { for (a, b) in zip(pts, pts.dropFirst()) { clip(
+            a.xy,
+            z(a.level),
+            b.xy,
+            z(b.level),
+            2.2
+        ) } }
         for c in solid.connectors where c.kind != "elevator" {
             let gap = max(Self.doorM, (c.width == 0 ? 1.5 : c.width) + 0.8)
             for (a, b) in zip(c.pts, c.pts.dropFirst()) { clip(XY(a.x, a.y), a.z, XY(b.x, b.y), b.z, gap) }
@@ -68,15 +85,23 @@ nonisolated extension StationPlan {
                 grid.first(from: a, to: b) { seg in
                     let c = cross[seg.tag], e = c.b - c.a, den = d.x * e.y - d.y * e.x, el = hypot(e.x, e.y)
                     if el < 1e-6 { return false }
-                    func off(_ p: XY) -> Double { abs((p.x - a.x) * d.y - (p.y - a.y) * d.x) }
-                    func at(_ p: XY) -> Double { ((p.x - a.x) * d.x + (p.y - a.y) * d.y) / (L * L) }
+                    func off(_ p: XY) -> Double {
+                        abs((p.x - a.x) * d.y - (p.y - a.y) * d.x)
+                    }
+                    func at(_ p: XY) -> Double {
+                        ((p.x - a.x) * d.x + (p.y - a.y) * d.y) / (L * L)
+                    }
                     if abs(den) / (L * el) < 0.17 {
                         if min(off(c.a), off(c.b)) / L > 0.4 { return false }
                         let s0 = at(c.a), s1 = at(c.b)
-                        if max(s0, s1) >= -0.02 && min(s0, s1) <= 1.02 { cut.append((min(s0, s1) - 0.5 / L, max(s0, s1) + 0.5 / L)) }
+                        if max(s0, s1) >= -0.02 && min(s0, s1) <= 1.02 { cut.append((
+                            min(s0, s1) - 0.5 / L,
+                            max(s0, s1) + 0.5 / L
+                        )) }
                         return false
                     }
-                    let t = ((c.a.x - a.x) * e.y - (c.a.y - a.y) * e.x) / den, u = ((c.a.x - a.x) * d.y - (c.a.y - a.y) * d.x) / den
+                    let t = ((c.a.x - a.x) * e.y - (c.a.y - a.y) * e.x) / den,
+                        u = ((c.a.x - a.x) * d.y - (c.a.y - a.y) * d.x) / den
                     if t < -0.5 / L || t > 1 + 0.5 / L || u < -0.05 || u > 1.05 { return false }
                     let half = min(c.gap / 2 / max(abs(den) / (L * el), 0.35), 4) / L
                     cut.append((t - half, t + half))
@@ -85,11 +110,17 @@ nonisolated extension StationPlan {
                 cut.sort { $0.0 < $1.0 }
                 var gaps: [(Double, Double)] = []
                 for c in cut {
-                    if let last = gaps.last, c.0 - last.1 < 1.2 / L { gaps[gaps.count - 1].1 = max(last.1, c.1) } else { gaps.append(c) }
+                    if let last = gaps.last,
+                       c.0 - last.1 < 1.2 / L { gaps[gaps.count - 1].1 = max(last.1, c.1) } else { gaps.append(c) }
                 }
                 var t0 = 0.0, cutBefore = s == 0
                 func piece(_ u0: Double, _ u1: Double, _ cutAfter: Bool) {
-                    if u1 - u0 > 0.02 / L && !((u1 - u0) * L < 1 && cutBefore && cutAfter && !gaps.isEmpty) { out.append([a + d * u0, a + d * u1]) }
+                    if u1 - u0 > 0.02 / L &&
+                        !((u1 - u0) * L < 1 && cutBefore && cutAfter && !gaps.isEmpty)
+                    { out.append([
+                        a + d * u0,
+                        a + d * u1
+                    ]) }
                 }
                 for (c0, c1) in gaps where t0 < 1 {
                     if c0 > t0 { piece(t0, min(c0, 1), true) }
@@ -102,14 +133,18 @@ nonisolated extension StationPlan {
     }
 
     /// Pieces of a line, about 2 m each, for which a test holds; `offset` metres to its left.
-    static func runs(of line: [XY], closed: Bool, offset: Double = 0, where test: (_ middle: XY, _ normal: XY) -> Bool) -> [[XY]] {
+    static func runs(of line: [XY], closed: Bool, offset: Double = 0,
+                     where test: (_ middle: XY, _ normal: XY) -> Bool) -> [[XY]]
+    {
         var out: [[XY]] = [], run: [XY] = []
-        func flush() { if run.count > 1 { out.append(run) }; run = [] }
-        for k in 0..<(closed ? line.count : max(0, line.count - 1)) {
+        func flush() {
+            if run.count > 1 { out.append(run) }; run = []
+        }
+        for k in 0 ..< (closed ? line.count : max(0, line.count - 1)) {
             let a = line[k], b = line[(k + 1) % line.count], L = Plane.length(a, b)
             if L < 0.05 { continue }
             let nrm = XY(-(b.y - a.y), b.x - a.x) / L, n = max(1, Int((L / 2).rounded(.up)))
-            for j in 0..<n {
+            for j in 0 ..< n {
                 let f0 = Double(j) / Double(n), f1 = Double(j + 1) / Double(n)
                 if test(a + (b - a) * ((f0 + f1) / 2), nrm) {
                     if run.isEmpty { run.append(a + (b - a) * f0 + nrm * offset) }
@@ -124,7 +159,10 @@ nonisolated extension StationPlan {
         shownSlabs(at: level).flatMap { Self.runs(of: $0.rings[0], closed: true) { p, _ in near(p) } }
     }
 
-    func shownWalls(_ kind: String) -> [Solid.Wall] { solid.walls.filter { $0.kind == kind && onLevel($0.level) && lineIn($0.line) } }
+    func shownWalls(_ kind: String) -> [Solid.Wall] {
+        solid.walls
+            .filter { $0.kind == kind && onLevel($0.level) && lineIn($0.line) }
+    }
 
     /// The walls of each floor with their doorways.
     func enclose() {
@@ -132,16 +170,22 @@ nonisolated extension StationPlan {
         for lv in levels where onLevel(lv.id) {
             var lines = shownWalls("wall").filter { $0.level == lv.id }.map(\.line)
             if lv.id < 0 {
-                let measured = (av?.walls ?? []).filter { $0.level == lv.id && lineIn($0.line) }.map(\.line), known = Self.grid(measured)
-                lines += measured + edgeRuns(lv.id) { !(known.isNear($0, within: 1.8) || tracks(on: lv.id).isNear($0, within: 4.5)) }
+                let measured = (av?.walls ?? []).filter { $0.level == lv.id && lineIn($0.line) }.map(\.line),
+                    known = Self.grid(measured)
+                lines += measured + edgeRuns(lv.id) { !(known.isNear($0, within: 1.8) || tracks(on: lv.id).isNear(
+                    $0,
+                    within: 4.5
+                )) }
             } else { lines += shownWalls("edge").filter { $0.level == lv.id }.map(\.line) }
             let open = withDoors(lines, crossings(lv, height: roomHeight(lv.id)))
-            let pillars = (av?.pillars ?? []).filter { $0.level == lv.id && lineIn($0.ring) }.map { Plane.loop($0.ring) }
+            let pillars = (av?.pillars ?? []).filter { $0.level == lv.id && lineIn($0.ring) }
+                .map { Plane.loop($0.ring) }
             let keepOff = shownWalls("rail").filter { $0.level == lv.id }.map(\.line) + liftBoxes(z: lv.z, r: 0.95)
             let shops = blocks.filter { solid.rooms[$0].level == lv.id }
             openWalls[lv.id] = open
             walls[lv.id] = Self.grid(open + pillars + keepOff + shops.map { Plane.loop(solid.rooms[$0].ring) },
-                                     tags: open.map { _ in -1 } + pillars.map { _ in -1 } + keepOff.map { _ in Self.railing } + shops)
+                                     tags: open.map { _ in -1 } + pillars.map { _ in -1 } + keepOff
+                                         .map { _ in Self.railing } + shops)
         }
     }
 
@@ -163,15 +207,20 @@ nonisolated extension StationPlan {
         var p = p
         if let i = room(at: p, level.rounded()) {
             let r = Plane.loop(solid.rooms[i].ring)
-            let q = zip(r, r.dropFirst()).map { a, b in a + (b - a) * Plane.along(p, a, b) }.min { Plane.length($0, p) < Plane.length($1, p) } ?? p
+            let q = zip(r, r.dropFirst()).map { a, b in a + (b - a) * Plane.along(p, a, b) }
+                .min { Plane.length($0, p) < Plane.length(
+                    $1,
+                    p
+                ) } ?? p
             p = q + (q - p) / max(Plane.length(p, q), 1e-4) * d
         }
-        for _ in 0..<2 {
+        for _ in 0 ..< 2 {
             var push = XY.zero, best = 0.0
             W.each(around: p, within: d) { s in
                 let e = s.b - s.a, len = hypot(e.x, e.y)
                 if len < 1e-6 { return }
-                let v = p - (s.a + e * Plane.along(p, s.a, s.b)), q = hypot(v.x, v.y), n = q < 1e-4 ? XY(-e.y, e.x) / len : v / q
+                let v = p - (s.a + e * Plane.along(p, s.a, s.b)), q = hypot(v.x, v.y),
+                    n = q < 1e-4 ? XY(-e.y, e.x) / len : v / q
                 if q < d && d - q > best { best = d - q; push = n * best }
             }
             if push == .zero { break }

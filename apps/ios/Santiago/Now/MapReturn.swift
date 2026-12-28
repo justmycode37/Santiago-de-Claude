@@ -14,7 +14,9 @@ final class MapReturn {
     /// The view to go back to; nil when there is none, or the map was panned.
     var view: MapViewport? { kept?.view }
 
-    func keep(for vehicle: String) { kept = map.viewport.map { (vehicle, $0, map.follow) } }
+    func keep(for vehicle: String) {
+        kept = map.viewport.map { (vehicle, $0, map.follow) }
+    }
 
     /// The sheet went from one screen to another. Back from the vehicle's card, `willReturn` is called and the map goes back; when
     /// something else took its place, the map stays where it is.
@@ -23,6 +25,11 @@ final class MapReturn {
         kept = nil
         guard old.last == .vehicle(k.vehicle), path == Array(old.dropLast()) else { return }
         willReturn()
-        if k.follow == .none { map.setCamera(center: k.view.center, zoom: k.view.zoom, heading: k.view.heading, pitch: k.view.pitch) } else { map.follow = k.follow }
+        if k.follow == .none { map.setCamera(
+            center: k.view.center,
+            zoom: k.view.zoom,
+            heading: k.view.heading,
+            pitch: k.view.pitch
+        ) } else { map.follow = k.follow }
     }
 }

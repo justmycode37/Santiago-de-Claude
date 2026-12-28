@@ -27,8 +27,11 @@ nonisolated struct OwnPlan: Sendable {
         isLive = trip?.isLive ?? leg.calls.contains { $0.live }
         isSure = trip.map(Self.isSure) ?? false
         hops = []
-        if let trip, trip.pathAt.count == trip.calls.count, let a = trip.calls.firstIndex(where: { $0.seq == leg.from.seq }), let b = trip.calls.lastIndex(where: { $0.seq == leg.to.seq }), a < b {
-            let some = max(0, a - Self.more.before)...min(trip.calls.count - 1, b + Self.more.after)
+        if let trip, trip.pathAt.count == trip.calls.count,
+           let a = trip.calls.firstIndex(where: { $0.seq == leg.from.seq }),
+           let b = trip.calls.lastIndex(where: { $0.seq == leg.to.seq }), a < b
+        {
+            let some = max(0, a - Self.more.before) ... min(trip.calls.count - 1, b + Self.more.after)
             hops = Self.hops(Array(trip.calls[some]), Polyline.decode(trip.path), trip.pathAt[some].map(Int.init), line)
         }
         if hops.isEmpty { hops = Self.hops(leg.calls, Polyline.decode(leg.path), leg.pathAt.map(Int.init), line) }
@@ -37,7 +40,8 @@ nonisolated struct OwnPlan: Sendable {
 
     /// Its times are those of somebody who has seen it, and not long ago: it is not a quarter of an hour elsewhere.
     static func isSure(_ trip: Kante_V1_Trip) -> Bool {
-        guard trip.hasLiveInfo, case let l = trip.liveInfo, !l.inaccurate, !l.congestion, l.hasAgeS, l.ageS <= 300 else { return false }
+        guard trip.hasLiveInfo, case let l = trip.liveInfo, !l.inaccurate, !l.congestion, l.hasAgeS,
+              l.ageS <= 300 else { return false }
         return l.state == .observed || l.state == .predicted && l.hasObservedSeq
     }
     /// What of a trip makes another plan: its stops, their times, and how much is known of it.
@@ -50,17 +54,38 @@ nonisolated struct OwnPlan: Sendable {
         return h.finalize()
     }
 
-    static func hops(_ calls: [Kante_V1_StopCall], _ path: [CLLocationCoordinate2D], _ at: [Int], _ line: Kante_V1_Line) -> [VehicleHop] {
-        let hasWay = path.count > 1 && at.count == calls.count && at.allSatisfy(path.indices.contains) && zip(at, at.dropFirst()).allSatisfy { $0 <= $1 }
+    static func hops(_ calls: [Kante_V1_StopCall], _ path: [CLLocationCoordinate2D], _ at: [Int],
+                     _ line: Kante_V1_Line) -> [VehicleHop]
+    {
+        let hasWay = path.count > 1 && at.count == calls.count && at.allSatisfy(path.indices.contains) && zip(
+            at,
+            at.dropFirst()
+        ).allSatisfy { $0 <= $1 }
         let stops = calls.indices.filter { !calls[$0].skipped && calls[$0].quay.hasPos }
         var out: [VehicleHop] = [], last = -Double.infinity
         for (a, b) in zip(stops, stops.dropFirst()) {
             let from = calls[a], to = calls[b]
-            guard let dep = from.live(arrival: false) ?? from.live(arrival: true), let arr = to.live(arrival: true) ?? to.live(arrival: false) else { continue }
-            let points = hasWay && at[b] > at[a] ? Array(path[at[a]...at[b]]) : nil, leaves = max(dep, last), comes = max(arr, leaves)
+            guard let dep = from.live(arrival: false) ?? from.live(arrival: true),
+                  let arr = to.live(arrival: true) ?? to.live(arrival: false) else { continue }
+            let points = hasWay && at[b] > at[a] ? Array(path[at[a] ... at[b]]) : nil, leaves = max(dep, last),
+                comes = max(
+                    arr,
+                    leaves
+                )
             last = comes
-            let way = points.map { p in HopWayData(path: Polyline.encode(p, precision: Polyline.hopPrecision), side: .of(line.mode)) } ?? HopWayData()
-            var hop = VehicleHop(from: from.quay.pos.coordinate, to: to.quay.pos.coordinate, dep: leaves, arr: comes, nextSeq: Int(to.seq), way: way, mode: line.mode)
+            let way = points.map { p in HopWayData(
+                path: Polyline.encode(p, precision: Polyline.hopPrecision),
+                side: .of(line.mode)
+            ) } ?? HopWayData()
+            var hop = VehicleHop(
+                from: from.quay.pos.coordinate,
+                to: to.quay.pos.coordinate,
+                dep: leaves,
+                arr: comes,
+                nextSeq: Int(to.seq),
+                way: way,
+                mode: line.mode
+            )
             (hop.lineName, hop.onRequest) = (line.name, to.onRequest)
             out.append(hop)
         }
@@ -72,21 +97,46 @@ nonisolated struct OwnPlan: Sendable {
         hops.indices.map { k in
             var v = hops[k]
             if k > 0 { v.behind = hops[k - 1].way }
-            if k + 1 < hops.count, case let n = hops[k + 1] { v.onward = OnwardHop(nextSeq: n.nextSeq, to: n.to, dep: n.dep, arr: n.arr, way: n.way ?? HopWayData()) }
+            if k + 1 < hops.count, case let n = hops[k + 1] { v.onward = OnwardHop(
+                nextSeq: n.nextSeq,
+                to: n.to,
+                dep: n.dep,
+                arr: n.arr,
+                way: n.way ?? HopWayData()
+            ) }
             return v
         }
     }
-    static func alone(_ hops: [VehicleHop]) -> [VehicleHop] { hops.map { var v = $0; (v.behind, v.onward) = (nil, nil); return v } }
+    static func alone(_ hops: [VehicleHop]) -> [VehicleHop] {
+        hops.map { var v = $0; (v.behind, v.onward) = (
+            nil,
+            nil
+        ); return v }
+    }
 
     /// Where it is by its times, as an answer would tell it; nil: it does not run yet, or not any more, on the part that is known.
     static func hop(_ hops: [VehicleHop], at t: Double) -> VehicleHop? {
         guard let first = hops.first, let last = hops.last, t > first.dep - 90, t < last.arr + 90 else { return nil }
         let k = hops.lastIndex { $0.dep <= t } ?? 0
-        var v = linked(Array(hops[max(0, k - 1)...min(hops.count - 1, k + 1)]))[k > 0 ? 1 : 0]
+        var v = linked(Array(hops[max(0, k - 1) ... min(hops.count - 1, k + 1)]))[k > 0 ? 1 : 0]
         if t < first.dep {
             // (it stands where it begins)
-            let n = OnwardHop(nextSeq: first.nextSeq, to: first.to, dep: first.dep, arr: first.arr, way: first.way ?? HopWayData())
-            v = VehicleHop(from: first.from, to: first.from, dep: first.dep, arr: first.dep, nextSeq: first.nextSeq - 1, onward: n, mode: first.mode)
+            let n = OnwardHop(
+                nextSeq: first.nextSeq,
+                to: first.to,
+                dep: first.dep,
+                arr: first.arr,
+                way: first.way ?? HopWayData()
+            )
+            v = VehicleHop(
+                from: first.from,
+                to: first.from,
+                dep: first.dep,
+                arr: first.dep,
+                nextSeq: first.nextSeq - 1,
+                onward: n,
+                mode: first.mode
+            )
             v.lineName = first.lineName
         }
         return v
@@ -100,7 +150,9 @@ nonisolated struct OwnPlan: Sendable {
         let by = Dictionary(times.map { ($0.seq, $0) }) { a, _ in a }
         for k in out.calls.indices {
             guard let x = by[Int(out.calls[k].seq)], !out.calls[k].skipped else { continue }
-            func time(_ t: Double) -> UInt32 { UInt32(max(0, t.rounded(.down))) }
+            func time(_ t: Double) -> UInt32 {
+                UInt32(max(0, t.rounded(.down)))
+            }
             if out.calls[k].hasArr {
                 if !out.calls[k].hasAimedArr { out.calls[k].aimedArr = out.calls[k].arr }
                 out.calls[k].arr = time(x.arr)
@@ -111,7 +163,11 @@ nonisolated struct OwnPlan: Sendable {
             }
             out.calls[k].live = true
         }
-        if out.hasLiveInfo { if isSeen { out.liveInfo.state = .observed } else if !out.isLive { out.liveInfo.state = .predicted } }
+        if out
+            .hasLiveInfo
+        {
+            if isSeen { out.liveInfo.state = .observed } else if !out.isLive { out.liveInfo.state = .predicted }
+        }
         return out
     }
 }

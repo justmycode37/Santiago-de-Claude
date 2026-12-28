@@ -15,16 +15,33 @@ final class GroundMaker {
         case map(dark: Bool, decks: Bool)
         /// Where there is something, and the finest level of pages of it.
         var bounds: MercatorRect {
-            self == .photo ? MercatorRect(west: LocalFrame.x(4.75), north: LocalFrame.y(48.74), east: LocalFrame.x(11.60), south: LocalFrame.y(45.22)) // (PHOTOS in scripts/build-map-style.mjs)
-                : MercatorRect(west: LocalFrame.x(4.6), north: LocalFrame.y(48.5), east: LocalFrame.x(12.2), south: LocalFrame.y(45.0))
+            self == .photo ? MercatorRect(
+                west: LocalFrame.x(4.75),
+                north: LocalFrame.y(48.74),
+                east: LocalFrame.x(11.60),
+                south: LocalFrame.y(45.22)
+            ) // (PHOTOS in scripts/build-map-style.mjs)
+                : MercatorRect(
+                    west: LocalFrame.x(4.6),
+                    north: LocalFrame.y(48.5),
+                    east: LocalFrame.x(12.2),
+                    south: LocalFrame.y(45.0)
+                )
         }
         var last: Int { GroundPages.last }
-        var look: Int { switch self { case .photo: 1; case let .map(dark, decks): 2 + (dark ? 1 : 0) + (decks ? 2 : 0) } }
+        var look: Int {
+            switch self { case .photo: 1; case let .map(dark, decks): 2 + (dark ? 1 : 0) + (decks ? 2 : 0) }
+        }
         /// That of the pages above the level from which on bridges are left out.
         var coarse: Int { switch self { case .photo: 1; case let .map(dark, _): 2 + (dark ? 1 : 0) } }
     }
 
-    private final class Tile { let blob: TileBlob; var used: Int; init(_ blob: TileBlob, _ used: Int) { (self.blob, self.used) = (blob, used) } }
+    private final class Tile { let blob: TileBlob; var used: Int; init(_ blob: TileBlob, _ used: Int) {
+        (
+            self.blob,
+            self.used
+        ) = (blob, used)
+    } }
     /// The tiles as they came, by source and place.
     private var tiles: [TileQueue.Job: Tile] = [:]
     private var nothing: Set<TileQueue.Job> = []
@@ -45,14 +62,23 @@ final class GroundMaker {
     /// Grows when all becomes something else: what is still on its way then is of no use.
     private var turn = 0
     /// Parallel drawing workers: each holds up to 2 parsed `VectorTile`s (8 total across 4 workers) so four pages rasterize simultaneously.
-    private let drawings = (0..<4).map { _ in GroundDrawing() }
+    private let drawings = (0 ..< 4).map { _ in GroundDrawing() }
     private var workerLoad = [0, 0, 0, 0]
     /// Disk caches of LZ4-compressed rendered map pages keyed by `Kind.look` / `Kind.coarse` (15 MB per look × 4 = 60 MB; 140 MB base map disk total with 40 MB each for `base` and `relief`).
     private var pageShelves: [Int: TileShelf] = [:]
     private var cacheFolder: URL?
     private var cacheMissed: Set<TileKey> = []
     /// Pending ground wishes captured while a page shelf's background directory scan finishes (~0.2 ms), flushed immediately on MainActor so ground queues before NamePart fills `vectortiles.geo.admin.ch`.
-    private var pendingScan: (kind: Kind, wishes: [GroundPages.Wish], hash: Int, frameTime: Double, count: Int, feed: TileFeed, turn: Int, restCount: Int)?
+    private var pendingScan: (
+        kind: Kind,
+        wishes: [GroundPages.Wish],
+        hash: Int,
+        frameTime: Double,
+        count: Int,
+        feed: TileFeed,
+        turn: Int,
+        restCount: Int
+    )?
     /// Style-file hashes precomputed off the main thread in `LandPart.build()` so `prepare()` never reads or hashes style JSON.
     var styleHashes: StyleHashes?
     private var warmingStyleHashes = false
@@ -61,7 +87,9 @@ final class GroundMaker {
     /// Whether any opened page cache shelf is still completing its initial directory scan (exposed for tests).
     var hasScanningShelf: Bool { pageShelves.values.contains(where: \.isScanning) }
     /// Whether `key` is currently marked as a cache miss (exposed for tests).
-    func isCacheMissed(_ key: TileKey) -> Bool { cacheMissed.contains(key) }
+    func isCacheMissed(_ key: TileKey) -> Bool {
+        cacheMissed.contains(key)
+    }
     /// Seconds of a processor each page took, for the numbers.
     private(set) var took: [Double] = []
 
@@ -70,13 +98,18 @@ final class GroundMaker {
 
     private nonisolated static let pageCacheFormat = 6
     private nonisolated static let rawPageBytes = GroundPages.full * GroundPages.full * 4
-    private nonisolated static let styleHashCache = OSAllocatedUnfairLock<(folder: URL?, hashes: StyleHashes)?>(initialState: nil)
+    private nonisolated static let styleHashCache = OSAllocatedUnfairLock<(
+        folder: URL?,
+        hashes: StyleHashes
+    )?>(initialState: nil)
 
     /// Fast deterministic FNV-1a hash of raw file bytes in 64-bit chunks.
     nonisolated static func hashData(_ data: Data?) -> UInt64 {
         guard let data else { return 0 }
         var h: UInt64 = 0xcbf2_9ce4_8422_2325
-        @inline(__always) func mix(_ v: UInt64) { h ^= v; h &*= 0x0000_0100_0000_01b3 }
+        @inline(__always) func mix(_ v: UInt64) {
+            h ^= v; h &*= 0x0000_0100_0000_01b3
+        }
         mix(UInt64(data.count))
         data.withUnsafeBytes { raw in
             let n = raw.count
@@ -91,15 +124,27 @@ final class GroundMaker {
     @concurrent nonisolated static func resolvedStyleHashes() async -> StyleHashes {
         let folder = GroundDrawing.folder
         if let cached = styleHashCache.withLock({ $0 }), cached.folder == folder { return cached.hashes }
-        let hashes = StyleHashes(light: hashData(GroundDrawing.file("ground-light")), dark: hashData(GroundDrawing.file("ground-dark")), tunnels: TunnelFile.appFingerprint)
+        let hashes = StyleHashes(
+            light: hashData(GroundDrawing.file("ground-light")),
+            dark: hashData(GroundDrawing.file("ground-dark")),
+            tunnels: TunnelFile.appFingerprint
+        )
         styleHashCache.withLock { $0 = (folder, hashes) }
         return hashes
     }
 
     /// Deterministic FNV-1a cache version combining format, look, precomputed style hash, precomputed bridge fingerprint, and app build.
-    nonisolated static func cacheVersion(format: Int = pageCacheFormat, look: Int, styleHash: UInt64, bridgeFingerprint: UInt64, build: String) -> Int {
+    nonisolated static func cacheVersion(
+        format: Int = pageCacheFormat,
+        look: Int,
+        styleHash: UInt64,
+        bridgeFingerprint: UInt64,
+        build: String
+    ) -> Int {
         var h: UInt64 = 0xcbf2_9ce4_8422_2325
-        @inline(__always) func mix(_ v: UInt64) { h ^= v; h &*= 0x0000_0100_0000_01b3 }
+        @inline(__always) func mix(_ v: UInt64) {
+            h ^= v; h &*= 0x0000_0100_0000_01b3
+        }
         mix(UInt64(bitPattern: Int64(format)))
         mix(UInt64(bitPattern: Int64(look)))
         mix(styleHash)
@@ -111,10 +156,22 @@ final class GroundMaker {
     }
 
     /// Convenience overload hashing style buffers directly (for tests).
-    nonisolated static func cacheVersion(format: Int = pageCacheFormat, look: Int, styleData: [Data], bridgeFingerprint: UInt64, build: String) -> Int {
+    nonisolated static func cacheVersion(
+        format: Int = pageCacheFormat,
+        look: Int,
+        styleData: [Data],
+        bridgeFingerprint: UInt64,
+        build: String
+    ) -> Int {
         var h: UInt64 = 0xcbf2_9ce4_8422_2325
         for d in styleData { h ^= hashData(d); h &*= 0x0000_0100_0000_01b3 }
-        return cacheVersion(format: format, look: look, styleHash: h, bridgeFingerprint: bridgeFingerprint, build: build)
+        return cacheVersion(
+            format: format,
+            look: look,
+            styleHash: h,
+            bridgeFingerprint: bridgeFingerprint,
+            build: build
+        )
     }
 
     private nonisolated static let appBuild: String = {
@@ -123,7 +180,8 @@ final class GroundMaker {
     }()
 
     func build(_ gpu: WorldGPU) -> Bool {
-        free = (0..<10).compactMap { _ in gpu.device.makeBuffer(length: Self.rawPageBytes, options: .storageModeShared) }
+        free = (0 ..< 10)
+            .compactMap { _ in gpu.device.makeBuffer(length: Self.rawPageBytes, options: .storageModeShared) }
         return free.count == 10
     }
 
@@ -170,8 +228,15 @@ final class GroundMaker {
         }
         if usesDecks, decks == nil { return nil }
         let bridges = usesDecks ? (decks?.file.fingerprint ?? 0) ^ hashes.tunnels : 0
-        let version = Self.cacheVersion(look: look, styleHash: styleHash, bridgeFingerprint: bridges, build: Self.appBuild)
-        let shelf = TileShelf(folder: folder, name: "ground-page-\(look)", version: version, limit: 15_000_000) { [weak self] in
+        let version = Self.cacheVersion(
+            look: look,
+            styleHash: styleHash,
+            bridgeFingerprint: bridges,
+            build: Self.appBuild
+        )
+        let shelf = TileShelf(folder: folder, name: "ground-page-\(look)", version: version,
+                              limit: 15_000_000)
+        { [weak self] in
             Task { @MainActor [weak self] in self?.flushPendingScan() }
         }
         pageShelves[look] = shelf
@@ -180,7 +245,15 @@ final class GroundMaker {
 
     /// Shared page-shelf scan and vector-wish dispatch used by both `prepare` and `flushPendingScan` so rules never drift apart.
     /// - Returns: whether any page shelf is still completing its initial background directory scan
-    private func scanAndAsk(_ kind: Kind, _ wishes: [GroundPages.Wish], hash: Int, frameTime: Double, count: Int, feed: TileFeed, startCached: Bool) -> Bool {
+    private func scanAndAsk(
+        _ kind: Kind,
+        _ wishes: [GroundPages.Wish],
+        hash: Int,
+        frameTime: Double,
+        count: Int,
+        feed: TileFeed,
+        startCached: Bool
+    ) -> Bool {
         let maxWorkers = 4
         missing.removeAll(keepingCapacity: true)
         // Hoist the at-most-two page shelves and scanning state outside the 48-wish loop so Frame 1 avoids repeated lock acquisitions.
@@ -199,16 +272,21 @@ final class GroundMaker {
                 let onDisk = pageShelf.isOnDisk(w.key)
                 if onDisk == true {
                     hasOnDisk = true
-                    if startCached, !free.isEmpty, making.count < maxWorkers, making[w.key] == nil, !ready.contains(where: { $0.key == w.key }) {
+                    if startCached, !free.isEmpty, making.count < maxWorkers, making[w.key] == nil,
+                       !ready.contains(where: { $0.key == w.key })
+                    {
                         makeFromCache(w.key, w.rank, free.removeLast(), pageShelf, feed)
                     }
                     continue
                 }
                 if onDisk == nil { scanning = true; continue }
             }
-            for i in 0..<self.count(kind, w.key) {
+            for i in 0 ..< self.count(kind, w.key) {
                 let j = need(kind, w.key, i)
-                if let t = tiles[j] { t.used = count } else if !nothing.contains(j) { missing[j] = min(missing[j] ?? .infinity, w.rank) }
+                if let t = tiles[j] { t.used = count } else if !nothing.contains(j) { missing[j] = min(
+                    missing[j] ?? .infinity,
+                    w.rank
+                ) }
             }
         }
         if !scanning {
@@ -222,7 +300,11 @@ final class GroundMaker {
             if keys != wanted || frameTime - told > 1 && !keys.isEmpty {
                 (wanted, told) = (keys, frameTime)
                 for s in kind == .photo ? sources.prefix(1) : sources.suffix(2) {
-                    feed.want(s, missing.compactMap { $0.key.source == s ? TileQueue.Wish(key: $0.key.key, rank: $0.value) : nil })
+                    feed.want(
+                        s,
+                        missing
+                            .compactMap { $0.key.source == s ? TileQueue.Wish(key: $0.key.key, rank: $0.value) : nil }
+                    )
                 }
             }
         }
@@ -232,19 +314,34 @@ final class GroundMaker {
 
     /// Immediately dispatches ground vector wishes (or starts warm-cache page unpacks) once a page shelf's initial directory scan finishes (~0.2 ms) instead of waiting for the next frame.
     private func flushPendingScan() {
-        guard let pending = pendingScan, pending.turn == turn, self.kind == pending.kind, pending.restCount == pending.feed.restCount else {
+        guard let pending = pendingScan, pending.turn == turn, self.kind == pending.kind,
+              pending.restCount == pending.feed.restCount
+        else {
             pendingScan = nil
             return
         }
-        _ = scanAndAsk(pending.kind, pending.wishes, hash: pending.hash, frameTime: pending.frameTime, count: pending.count, feed: pending.feed, startCached: true)
+        _ = scanAndAsk(
+            pending.kind,
+            pending.wishes,
+            hash: pending.hash,
+            frameTime: pending.frameTime,
+            count: pending.count,
+            feed: pending.feed,
+            startCached: true
+        )
     }
 
     /// The tiles a page is made of: four photos, or one of the map and one of its relief.
     // (there is no relief worth drawing further out)
-    private func count(_ kind: Kind, _ page: TileKey) -> Int { kind == .photo ? 4 : page.level < 10 ? 1 : 2 }
+    private func count(_ kind: Kind, _ page: TileKey) -> Int {
+        kind == .photo ? 4 : page.level < 10 ? 1 : 2
+    }
     private func need(_ kind: Kind, _ page: TileKey, _ i: Int) -> TileQueue.Job {
         if kind == .photo { return TileQueue.Job(source: sources[0], key: GroundPages.child(page, i)) }
-        return TileQueue.Job(source: sources[1 + i], key: page.level > 14 ? GroundPages.parent(page, up: Int(page.level) - 14) : page)
+        return TileQueue.Job(
+            source: sources[1 + i],
+            key: page.level > 14 ? GroundPages.parent(page, up: Int(page.level) - 14) : page
+        )
     }
 
     /// Pages are being made, or wait to be copied.
@@ -254,7 +351,7 @@ final class GroundMaker {
     func lacks(_ kind: Kind, _ page: TileKey, _ feed: TileFeed) -> Bool {
         // (asked for every page that is missing, and those above it, in each frame)
         guard feed.hasFailures, !sources.isEmpty else { return false }
-        let isLost = (0..<count(kind, page)).contains { i in
+        let isLost = (0 ..< count(kind, page)).contains { i in
             let job = need(kind, page, i)
             return tiles[job] == nil && !nothing.contains(job) && feed.hasFailed(job)
         }
@@ -268,9 +365,16 @@ final class GroundMaker {
         return shelf.isOnDisk(page) != false
     }
     /// Where a page is kept. Those below `BridgePart.level` look the same with and without bridges and share a shelf, also while it is not known which bridges there are.
-    private func shelf(_ kind: Kind, _ page: TileKey) -> TileShelf? { pageShelf(for: kind, usesDecks: kind.look != kind.coarse && page.level >= BridgePart.level) }
+    private func shelf(_ kind: Kind, _ page: TileKey) -> TileShelf? {
+        pageShelf(
+            for: kind,
+            usesDecks: kind.look != kind.coarse && page.level >= BridgePart.level
+        )
+    }
 
-    func prepare(_ kind: Kind, _ wishes: [GroundPages.Wish], _ frame: WorldFrame, _ world: WorldContext, isBusy: Bool) -> Bool {
+    func prepare(_ kind: Kind, _ wishes: [GroundPages.Wish], _ frame: WorldFrame, _ world: WorldContext,
+                 isBusy: Bool) -> Bool
+    {
         let feed = world.feed, count = world.gpu.ring.frame
         if feed.isConstrained != world.lean { feed.isConstrained = world.lean }
         if sources.isEmpty {
@@ -294,7 +398,8 @@ final class GroundMaker {
             for s in sources { feed.want(s, []) }
         }
         // (the graphics chip is done with these)
-        for i in leaving.indices.reversed() where leaving[i].frame <= world.gpu.ring.finished { free.append(leaving.remove(at: i).buffer) }
+        for i in leaving.indices.reversed()
+            where leaving[i].frame <= world.gpu.ring.finished { free.append(leaving.remove(at: i).buffer) }
 
         // (what nobody wants any more is given up)
         for (k, t) in making where !wishes.contains(where: { $0.key == k }) { t.cancel() }
@@ -314,7 +419,9 @@ final class GroundMaker {
                     makeFromCache(w.key, w.rank, free.removeLast(), pageShelf, feed)
                     continue
                 }
-                if (0..<self.count(kind, w.key)).allSatisfy({ let j = need(kind, w.key, $0); return tiles[j] != nil || nothing.contains(j) }) {
+                if (0 ..< self.count(kind, w.key))
+                    .allSatisfy({ let j = need(kind, w.key, $0); return tiles[j] != nil || nothing.contains(j) })
+                {
                     let worker = pickWorker(for: w.key)
                     make(kind, w.key, w.rank, free.removeLast(), feed, worker: worker, pageShelf: pageShelf)
                 }
@@ -324,8 +431,22 @@ final class GroundMaker {
         let due = seen != version || (isNew && (frame.time - asked > 0.08 || wanted.isEmpty))
         var scanning = false
         if due, !isBusy {
-            scanning = scanAndAsk(kind, wishes, hash: now, frameTime: frame.time, count: count, feed: feed, startCached: false)
-            if tiles.count > 400 { for (k, _) in tiles.sorted(by: { $0.value.used < $1.value.used }).prefix(tiles.count - 300) { tiles[k] = nil } }
+            scanning = scanAndAsk(
+                kind,
+                wishes,
+                hash: now,
+                frameTime: frame.time,
+                count: count,
+                feed: feed,
+                startCached: false
+            )
+            if tiles
+                .count >
+                400
+            {
+                for (k, _) in tiles.sorted(by: { $0.value.used < $1.value.used })
+                    .prefix(tiles.count - 300) { tiles[k] = nil }
+            }
         }
         if (due && isBusy) || scanning { return true }
         if isNew, !due { world.soon(0.09) }
@@ -376,7 +497,13 @@ final class GroundMaker {
 
     nonisolated struct Memory: @unchecked Sendable { let to: UnsafeMutableRawPointer }
 
-    private func makeFromCache(_ key: TileKey, _ rank: Float, _ buffer: any MTLBuffer, _ shelf: TileShelf, _ feed: TileFeed) {
+    private func makeFromCache(
+        _ key: TileKey,
+        _ rank: Float,
+        _ buffer: any MTLBuffer,
+        _ shelf: TileShelf,
+        _ feed: TileFeed
+    ) {
         let to = Memory(to: buffer.contents()), turn = turn, restCount = feed.restCount
         making[key] = Task {
             let (ok, seconds) = await Self.unpackPage(shelf, key, to)
@@ -398,23 +525,46 @@ final class GroundMaker {
         }
     }
 
-    private func make(_ kind: Kind, _ key: TileKey, _ rank: Float, _ buffer: any MTLBuffer, _ feed: TileFeed, worker: Int, pageShelf: TileShelf?) {
+    private func make(
+        _ kind: Kind,
+        _ key: TileKey,
+        _ rank: Float,
+        _ buffer: any MTLBuffer,
+        _ feed: TileFeed,
+        worker: Int,
+        pageShelf: TileShelf?
+    ) {
         let to = Memory(to: buffer.contents()), turn = turn, drawing = drawings[worker], bridges = decks
         workerLoad[worker] += 1
         var photos: [(blob: TileBlob, x: Int, y: Int)] = [], needed: [TileBlob?] = []
         if kind == .photo {
-            for y in -1...2 { for x in -1...2 {
+            for y in -1 ... 2 { for x in -1 ... 2 {
                 // (the corners' few pixels are the edges' too)
                 if x == -1 || x == 2, y == -1 || y == 2 { continue }
-                if let t = tiles[TileQueue.Job(source: sources[0], key: TileKey(Int(key.level) + 1, Int(key.x) * 2 + x, Int(key.y) * 2 + y))] { photos.append((t.blob, x, y)) }
+                if let t = tiles[TileQueue.Job(
+                    source: sources[0],
+                    key: TileKey(Int(key.level) + 1, Int(key.x) * 2 + x, Int(key.y) * 2 + y)
+                )] { photos.append((t.blob, x, y)) }
             } }
-        } else { needed = (0..<count(kind, key)).map { tiles[need(kind, key, $0)]?.blob } }
+        } else { needed = (0 ..< count(kind, key)).map { tiles[need(kind, key, $0)]?.blob } }
         let cacheShelf = (pageShelf != nil && needed.allSatisfy { $0 != nil }) ? pageShelf : nil
         making[key] = Task {
             // (which cableways hang in the air is read once, in a few hundredths of a second)
             var ropes: CablewayIndex?
-            if kind != .photo, key.level > GroundPages.cableways { await CablewayRopes.shared.load(); ropes = CablewayRopes.shared.index }
-            let (seconds, rawCopy) = await Self.renderPage(kind, key, drawing: drawing, bridges: bridges, ropes: ropes, photos: photos, needed: needed, to: to, shouldCopy: cacheShelf != nil)
+            if kind != .photo,
+               key.level > GroundPages
+                   .cableways { await CablewayRopes.shared.load(); ropes = CablewayRopes.shared.index }
+            let (seconds, rawCopy) = await Self.renderPage(
+                kind,
+                key,
+                drawing: drawing,
+                bridges: bridges,
+                ropes: ropes,
+                photos: photos,
+                needed: needed,
+                to: to,
+                shouldCopy: cacheShelf != nil
+            )
             let isWhole = !Task.isCancelled
             if isWhole, took.count < 1000 { took.append(seconds) }
             if turn == self.turn {
@@ -451,13 +601,24 @@ final class GroundMaker {
         let seconds: Double
         switch kind {
         case .photo: seconds = await GroundDrawing.photos(photos, to)
-        case let .map(dark, decks): seconds = await drawing.map(key, dark: dark, decks: decks ? bridges : nil, ropes: ropes, tunnels: decks ? TunnelIndex.app : nil, base: needed.first ?? nil, relief: needed.count > 1 ? needed[1] : nil, to)
+        case let .map(dark, decks): seconds = await drawing.map(
+                key,
+                dark: dark,
+                decks: decks ? bridges : nil,
+                ropes: ropes,
+                tunnels: decks ? TunnelIndex.app : nil,
+                base: needed.first ?? nil,
+                relief: needed.count > 1 ? needed[1] : nil,
+                to
+            )
         }
         let copy = (shouldCopy && !Task.isCancelled) ? Data(bytes: to.to, count: Self.rawPageBytes) : nil
         return (seconds, copy)
     }
 
-    @concurrent private nonisolated static func unpackPage(_ shelf: TileShelf, _ key: TileKey, _ memory: Memory) async -> (Bool, Double) {
+    @concurrent private nonisolated static func unpackPage(_ shelf: TileShelf, _ key: TileKey,
+                                                           _ memory: Memory) async -> (Bool, Double)
+    {
         let began = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
         let kept = shelf.read(key)
         guard case let .tile(blob) = kept else {
@@ -466,21 +627,37 @@ final class GroundMaker {
         }
         let ok = blob.read(0, as: UInt8.self) { src -> Bool in
             guard let base = src.baseAddress, !src.isEmpty else { return false }
-            let n = compression_decode_buffer(memory.to.assumingMemoryBound(to: UInt8.self), Self.rawPageBytes, base, src.count, nil, COMPRESSION_LZ4)
+            let n = compression_decode_buffer(
+                memory.to.assumingMemoryBound(to: UInt8.self),
+                Self.rawPageBytes,
+                base,
+                src.count,
+                nil,
+                COMPRESSION_LZ4
+            )
             return n == Self.rawPageBytes
         }
         if !ok { shelf.remove(key) }
         return (ok, Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - began) / 1e9)
     }
 
-    @discardableResult private nonisolated static func packPage(_ raw: Data, into shelf: TileShelf, key: TileKey) -> Bool {
+    @discardableResult private nonisolated static func packPage(_ raw: Data, into shelf: TileShelf,
+                                                                key: TileKey) -> Bool
+    {
         guard !Task.isCancelled else { return false }
         let capacity = raw.count + 65536
         var dst = [UInt8](repeating: 0, count: capacity)
         let n = raw.withUnsafeBytes { src in
             dst.withUnsafeMutableBufferPointer { out in
                 guard let s = src.baseAddress, let d = out.baseAddress else { return 0 }
-                return compression_encode_buffer(d, capacity, s.assumingMemoryBound(to: UInt8.self), src.count, nil, COMPRESSION_LZ4)
+                return compression_encode_buffer(
+                    d,
+                    capacity,
+                    s.assumingMemoryBound(to: UInt8.self),
+                    src.count,
+                    nil,
+                    COMPRESSION_LZ4
+                )
             }
         }
         guard n > 0, !Task.isCancelled else { return false }
@@ -500,14 +677,29 @@ nonisolated struct PhotoSource: TileSource {
     var isGround: Bool { true }
     /// (400: outside Switzerland)
     let empty: Set<Int> = [204, 400, 403, 404]
-    func proof(_ key: TileKey) -> URL? { url(TileKey(7, 66, 45)) }
-    func url(_ k: TileKey) -> URL? { URL(string: "https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.swissimage/default/current/3857/\(k.level)/\(k.x)/\(k.y).jpeg") }
+    func proof(_ key: TileKey) -> URL? {
+        url(TileKey(7, 66, 45))
+    }
+    func url(_ k: TileKey)
+        -> URL?
+    {
+        URL(
+            string: "https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.swissimage/default/current/3857/\(k.level)/\(k.x)/\(k.y).jpeg"
+        )
+    }
     /// Pixels a side: unpacked it is as large as its head says, however small the file.
-    private static let sides = 1...2048
+    private static let sides = 1 ... 2048
     func decode(_ data: Data, _ key: TileKey) throws -> TileBlob? {
         // (only the head is read here)
-        guard data.starts(with: [0xff, 0xd8]), let picture = CGImageSourceCreateWithData(data as CFData, nil), let head = CGImageSourceCopyPropertiesAtIndex(picture, 0, nil) as? [CFString: Any],
-              let width = head[kCGImagePropertyPixelWidth] as? Int, let height = head[kCGImagePropertyPixelHeight] as? Int, Self.sides.contains(width), Self.sides.contains(height) else { throw TileBlob.Failure.damaged }
+        guard data.starts(with: [0xff, 0xd8]), let picture = CGImageSourceCreateWithData(data as CFData, nil),
+              let head = CGImageSourceCopyPropertiesAtIndex(
+                  picture,
+                  0,
+                  nil
+              ) as? [CFString: Any],
+              let width = head[kCGImagePropertyPixelWidth] as? Int,
+              let height = head[kCGImagePropertyPixelHeight] as? Int, Self.sides.contains(width),
+              Self.sides.contains(height) else { throw TileBlob.Failure.damaged }
         var w = TileBlob.Writer()
         w.add([UInt8](data))
         return try w.blob()
@@ -523,11 +715,45 @@ nonisolated struct VectorSource: TileSource {
     var countsTowardUpload: Bool { false }
     /// `vectortiles.geo.admin.ch` serves `.pbf` with `Content-Encoding: gzip` (~2:1).
     var isCompressedOnWire: Bool { true }
-    init(name: String, isGround: Bool = false) { (self.name, self.isGround) = (name, isGround) }
-    private static let names: Set<String> = ["landcover", "landuse", "water", "waterway", "transportation", "building", "building_ln", "contour_line", "aeroway", "construct", "boundary", "park", "hachure", "scree",
-                                              "place", "mountain_peak", "water_name", "poi", "transportation_name", "area_name", "aerodrome_label", "spot_elevation"]
-    func proof(_ key: TileKey) -> URL? { URL(string: "https://vectortiles.geo.admin.ch/tiles/ch.swisstopo.\(name).vt/v1.0.0/tiles.json") }
-    func url(_ k: TileKey) -> URL? { URL(string: "https://vectortiles.geo.admin.ch/tiles/ch.swisstopo.\(name).vt/v1.0.0/\(k.level)/\(k.x)/\(k.y).pbf") }
+    init(name: String, isGround: Bool = false) {
+        (self.name, self.isGround) = (name, isGround)
+    }
+    private static let names: Set<String> = [
+        "landcover",
+        "landuse",
+        "water",
+        "waterway",
+        "transportation",
+        "building",
+        "building_ln",
+        "contour_line",
+        "aeroway",
+        "construct",
+        "boundary",
+        "park",
+        "hachure",
+        "scree",
+        "place",
+        "mountain_peak",
+        "water_name",
+        "poi",
+        "transportation_name",
+        "area_name",
+        "aerodrome_label",
+        "spot_elevation"
+    ]
+    func proof(_ key: TileKey)
+        -> URL?
+    {
+        URL(string: "https://vectortiles.geo.admin.ch/tiles/ch.swisstopo.\(name).vt/v1.0.0/tiles.json")
+    }
+    func url(_ k: TileKey)
+        -> URL?
+    {
+        URL(
+            string: "https://vectortiles.geo.admin.ch/tiles/ch.swisstopo.\(name).vt/v1.0.0/\(k.level)/\(k.x)/\(k.y).pbf"
+        )
+    }
     func decode(_ data: Data, _ key: TileKey) throws -> TileBlob? {
         guard !data.isEmpty else { return nil }
         let data = try VectorTile.only(Self.names, of: data)
@@ -537,6 +763,10 @@ nonisolated struct VectorSource: TileSource {
     }
     static func tile(_ blob: TileBlob, names: Set<String>, points: Bool = false) -> VectorTile? {
         let packed = blob.read(0, as: UInt8.self) { Data($0) }
-        return (try? (packed as NSData).decompressed(using: .lzfse) as Data).flatMap { try? VectorTile($0, names: names, points: points) }
+        return (try? (packed as NSData).decompressed(using: .lzfse) as Data).flatMap { try? VectorTile(
+            $0,
+            names: names,
+            points: points
+        ) }
     }
 }

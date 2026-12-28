@@ -10,11 +10,14 @@ final class LiveActivityLookTests: XCTestCase {
     /// The states are `TripSample`'s, each with ":dark" and a language if wanted.
     @MainActor func testItIsDrawnInTheIslandAndOnTheLockScreen() {
         continueAfterFailure = true
-        let states = (ProcessInfo.processInfo.environment["TRIP_STATES"] ?? "ride").split(separator: ",").map { $0.split(separator: ":").map(String.init) }
-        executionTimeAllowance = 120 * Double(states.count) // (two minutes for each at most: they are made one after the other)
+        let states = (ProcessInfo.processInfo.environment["TRIP_STATES"] ?? "ride").split(separator: ",")
+            .map { $0.split(separator: ":").map(String.init) }
+        executionTimeAllowance = 120 *
+            Double(states.count) // (two minutes for each at most: they are made one after the other)
         addTeardownBlock { @MainActor in XCUIDevice.shared.appearance = .light }
         for wanted in states {
-            let state = wanted[0], isDark = wanted.contains("dark"), language = wanted.dropFirst().first { $0 != "dark" } ?? "en", name = wanted.joined(separator: "-")
+            let state = wanted[0], isDark = wanted.contains("dark"),
+                language = wanted.dropFirst().first { $0 != "dark" } ?? "en", name = wanted.joined(separator: "-")
             XCUIDevice.shared.appearance = isDark ? .dark : .light
             let app = XCUIApplication()
             app.launchEnvironment["SANTIAGO_SCENE"] = "outside-activity:\(state)"
@@ -29,16 +32,28 @@ final class LiveActivityLookTests: XCTestCase {
             wait(1.5)
             let open = keep("\(name)-expanded")
             if !["missed", "cancelled", "notime", "arrived"].contains(state) {
-                XCTAssertTrue(hasInk(open, CGRect(x: 300, y: 66, width: 84, height: 38)), "\(name): no clock in the island")
-                XCTAssertTrue(hasInk(open, CGRect(x: 40, y: 122, width: 260, height: 40)), "\(name): no line in the island")
+                XCTAssertTrue(
+                    hasInk(open, CGRect(x: 300, y: 66, width: 84, height: 38)),
+                    "\(name): no clock in the island"
+                )
+                XCTAssertTrue(
+                    hasInk(open, CGRect(x: 40, y: 122, width: 260, height: 40)),
+                    "\(name): no line in the island"
+                )
             }
             XCUIDevice.shared.press(.home)
             wait(1)
             // Notification Centre is the Lock Screen's list.
-            board.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.002)).press(forDuration: 0.05, thenDragTo: board.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.9)))
+            board.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.002)).press(
+                forDuration: 0.05,
+                thenDragTo: board.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.9))
+            )
             wait(2)
             // (until that is answered the card is not yet as it will be)
-            let allow = board.buttons.matching(NSPredicate(format: "label IN %@", ["Allow", "Erlauben", "Autoriser", "Consenti"])).firstMatch
+            let allow = board.buttons.matching(NSPredicate(
+                format: "label IN %@",
+                ["Allow", "Erlauben", "Autoriser", "Consenti"]
+            )).firstMatch
             if allow.exists { allow.tap(); wait(1.5) }
             let lock = keep("\(name)-lock"), card = card(in: lock)
             XCTAssertNotNil(card, "\(name): no black card on the Lock Screen")
@@ -47,7 +62,9 @@ final class LiveActivityLookTests: XCTestCase {
         }
     }
 
-    private func wait(_ s: Double) { RunLoop.current.run(until: Date(timeIntervalSinceNow: s)) }
+    private func wait(_ s: Double) {
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: s))
+    }
 
     @MainActor @discardableResult private func keep(_ name: String) -> UIImage {
         let picture = XCUIScreen.main.screenshot(), a = XCTAttachment(screenshot: picture)
@@ -59,7 +76,8 @@ final class LiveActivityLookTests: XCTestCase {
     /// Something light on the island's black, at that place of the screen (points of an iPhone 17 Pro).
     @MainActor private func hasInk(_ image: UIImage, _ place: CGRect) -> Bool {
         guard let grey = grey(image, place) else { return false }
-        let light = Double(grey.filter { $0 > 70 }.count) / Double(grey.count), black = Double(grey.filter { $0 < 20 }.count) / Double(grey.count)
+        let light = Double(grey.filter { $0 > 70 }.count) / Double(grey.count),
+            black = Double(grey.filter { $0 < 20 }.count) / Double(grey.count)
         return light > 0.02 && black > 0.4
     }
 
@@ -67,10 +85,11 @@ final class LiveActivityLookTests: XCTestCase {
     @MainActor private func card(in image: UIImage) -> CGRect? {
         let w = 320, top = 100
         guard let grey = grey(image, CGRect(x: 41, y: top, width: w, height: 700)) else { return nil }
-        var best = 0..<0, from: Int?
-        for y in 0...700 {
-            let isBlack = y < 700 && grey[(y * w)..<((y + 1) * w)].filter { $0 < 6 }.count > w * 3 / 10
-            if isBlack { from = from ?? y } else if let a = from { if y - a > best.count { best = a..<y }; from = nil }
+        var best = 0 ..< 0, from: Int?
+        for y in 0 ... 700 {
+            let isBlack = y < 700 && grey[(y * w) ..< ((y + 1) * w)].filter { $0 < 6 }.count > w * 3 / 10
+            if isBlack { from = from ?? y }
+            else if let a = from { if y - a > best.count { best = a ..< y }; from = nil }
         }
         return best.count > 80 ? CGRect(x: 41, y: top + best.lowerBound, width: w, height: best.count) : nil
     }
@@ -79,9 +98,22 @@ final class LiveActivityLookTests: XCTestCase {
     @MainActor private func grey(_ image: UIImage, _ place: CGRect) -> [UInt8]? {
         let w = Int(place.width), h = Int(place.height)
         var grey = [UInt8](repeating: 0, count: w * h)
-        guard let whole = image.cgImage, let c = CGContext(data: &grey, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return nil }
+        guard let whole = image.cgImage, let c = CGContext(
+            data: &grey,
+            width: w,
+            height: h,
+            bitsPerComponent: 8,
+            bytesPerRow: w,
+            space: CGColorSpaceCreateDeviceGray(),
+            bitmapInfo: CGImageAlphaInfo.none.rawValue
+        ) else { return nil }
         let k = CGFloat(whole.width) / image.size.width
-        guard let part = whole.cropping(to: CGRect(x: place.minX * k, y: place.minY * k, width: place.width * k, height: place.height * k)) else { return nil }
+        guard let part = whole.cropping(to: CGRect(
+            x: place.minX * k,
+            y: place.minY * k,
+            width: place.width * k,
+            height: place.height * k
+        )) else { return nil }
         c.draw(part, in: CGRect(x: 0, y: 0, width: w, height: h))
         return grey
     }

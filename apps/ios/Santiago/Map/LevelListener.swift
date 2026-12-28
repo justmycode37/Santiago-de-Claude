@@ -19,15 +19,26 @@ final class LevelListener {
     /// nil: they are sure of none.
     private(set) var level: Double?
 
-    private let indoors: IndoorNavigator, access: MotionAccess, model: @Sendable (_ key: String) async throws -> Station3D.Model
-    private var key: String?, turns: Task<Void, Never>?, session: IndoorSession?, fed: (fix: Date?, heading: Double?) = (nil, nil)
+    private let indoors: IndoorNavigator, access: MotionAccess,
+                model: @Sendable (_ key: String) async throws -> Station3D.Model
+    private var key: String?, turns: Task<Void, Never>?, session: IndoorSession?,
+                fed: (fix: Date?, heading: Double?) = (
+                    nil,
+                    nil
+                )
 
     /// How sure the sensors have to be of a level to be asked at all.
     private static let sure = 0.75
     /// Between two looks, and until a model that did not come is asked for again.
     private static let every = Duration.milliseconds(500), again = Duration.seconds(20)
 
-    init(indoors: IndoorNavigator, access: MotionAccess, model: @escaping @Sendable (_ key: String) async throws -> Station3D.Model) { (self.indoors, self.access, self.model) = (indoors, access, model) }
+    init(
+        indoors: IndoorNavigator,
+        access: MotionAccess,
+        model: @escaping @Sendable (_ key: String) async throws -> Station3D.Model
+    ) {
+        (self.indoors, self.access, self.model) = (indoors, access, model)
+    }
 
     /// - Parameter key: the station the followed step is at; nil: at none
     func listen(at key: String?, day: String?) {
@@ -69,7 +80,8 @@ final class LevelListener {
         guard let session else { return }
         indoors.still(start?.isWaiting == true, by: self)
         let now = asks.reading()
-        if let fix = now.fix, fix.timestamp != fed.fix, -fix.timestamp.timeIntervalSinceNow < 60 { fed.fix = fix.timestamp; indoors.feed(fix) }
+        if let fix = now.fix, fix.timestamp != fed.fix,
+           -fix.timestamp.timeIntervalSinceNow < 60 { fed.fix = fix.timestamp; indoors.feed(fix) }
         if let h = now.heading, h != fed.heading { fed.heading = h; indoors.feed(heading: h, accuracy: now.accuracy) }
         if let start { await session.start(level: start.level, at: m.toLocal(start.place), key: start.key) }
         let l = await session.level(now: ProcessInfo.processInfo.systemUptime, over: Self.sure)

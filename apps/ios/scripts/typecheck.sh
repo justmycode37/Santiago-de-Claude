@@ -10,7 +10,7 @@ mkdir -p "$work/Sources/App"
 ln -s "$here/Santiago" "$work/Sources/App/Santiago"
 ln -s "$here/SantiagoShared" "$work/Sources/App/SantiagoShared"
 ln -s "$here/SantiagoShare/ShareScreen.swift" "$work/Sources/App/ShareScreen.swift"
-cat > "$work/Package.swift" <<'PKG'
+cat >"$work/Package.swift" <<'PKG'
 // swift-tools-version:6.2
 import PackageDescription
 let package = Package(
@@ -27,9 +27,10 @@ let package = Package(
 PKG
 cd "$work"
 # (one build at a time on this Mac: scripts/dev.sh)
-locks="${TMPDIR:-/tmp}/santiago-ios-locks"; mkdir -p "$locks"
+locks="${TMPDIR:-/tmp}/santiago-ios-locks"
+mkdir -p "$locks"
 ok=0
-lockf -k "$locks/build" swift build --triple arm64-apple-ios26.0-simulator --sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" > "$work/build.log" 2>&1 || ok=$?
+lockf -k "$locks/build" swift build --triple arm64-apple-ios26.0-simulator --sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" >"$work/build.log" 2>&1 || ok=$?
 grep -E "error:|warning:|Build complete" "$work/build.log" | grep -v "/Generated/" | sort -u || true
 [ $ok = 0 ] || echo "It did not build: $work/build.log" >&2
 exit $ok

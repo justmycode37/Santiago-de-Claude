@@ -7,10 +7,14 @@ final class MapPlacesSearch: SearchTiles {
     /// The build of the data they are of.
     private var version: String?
 
-    init(_ store: PlacesStore) { self.store = store }
+    init(_ store: PlacesStore) {
+        self.store = store
+    }
 
     var kinds: [MapPlaceCategory] { store.kinds }
-    func load(_ box: GeoBox) async { await store.loadBox(box) }
+    func load(_ box: GeoBox) async {
+        await store.loadBox(box)
+    }
 
     func searchIndex() async -> BundledPlaces.Index {
         if version != store.version { (version, ready) = (store.version, [:]) }

@@ -42,7 +42,8 @@ nonisolated extension StationRouter {
         /// The day closures are evaluated for, "YYYY-MM-DD"; nil = today in Switzerland.
         var day: String?
         init(stepFree: Bool = false, fewerStairs: Bool = false, noEscalators: Bool = false, wheelchair: Bool = false,
-             walkKmh: Double = 4.7, day: String? = nil) {
+             walkKmh: Double = 4.7, day: String? = nil)
+        {
             self.stepFree = stepFree; self.fewerStairs = fewerStairs; self.noEscalators = noEscalators
             self.wheelchair = wheelchair; self.walkKmh = walkKmh; self.day = day
         }
@@ -145,7 +146,7 @@ nonisolated extension StationRouter {
         func nearest(to xy: XY) -> (point: XYL, dist: Double, index: Int)? {
             guard points.count >= 2 else { return points.first.map { ($0, hypot($0.x - xy.x, $0.y - xy.y), 0) } }
             var best: (point: XYL, dist: Double, index: Int)?
-            for i in 0..<(points.count - 1) {
+            for i in 0 ..< (points.count - 1) {
                 let a = points[i], b = points[i + 1]
                 let dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy
                 let t = l2 > 1e-9 ? max(0, min(1, ((xy.x - a.x) * dx + (xy.y - a.y) * dy) / l2)) : 0

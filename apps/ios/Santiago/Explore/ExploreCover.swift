@@ -40,7 +40,8 @@ struct ExploreCover: View {
         .frame(width: size.width, height: size.height)
         // (VoiceOver's name for the page: nobody else needs it over the photo)
         .overlay(alignment: .topLeading) {
-            Text("Explore").font(.largeTitle).foregroundStyle(.clear).padding(.top, clock).padding(.leading, 80).allowsHitTesting(false).accessibilityAddTraits(.isHeader).accessibilitySortPriority(1)
+            Text("Explore").font(.largeTitle).foregroundStyle(.clear).padding(.top, clock).padding(.leading, 80)
+                .allowsHitTesting(false).accessibilityAddTraits(.isHeader).accessibilitySortPriority(1)
         }
         .accessibilityElement(children: .contain) // (the heading is the first of these)
     }
@@ -48,7 +49,10 @@ struct ExploreCover: View {
     private var empty: some View {
         PhotoPoster(photo: opening, isFirst: true, clock: clock, meetsClock: true, softEnd: softEnd) {
             VStack(alignment: .leading, spacing: 8) {
-                Text(isTodayOver && lack != .ideas ? "Tomorrow" : "Today").font(.system(size: 46 * min(scale, 1.3), weight: .bold)).tracking(-0.6)
+                Text(isTodayOver && lack != .ideas ? "Tomorrow" : "Today").font(.system(
+                    size: 46 * min(scale, 1.3),
+                    weight: .bold
+                )).tracking(-0.6)
                 switch lack {
                 case .ideas?: Text("Nothing more near you today. The lists below have more.").font(.title3).wholeText()
                 case .photos?: Text("The ideas near you are further down.").font(.title3).wholeText()
@@ -69,8 +73,23 @@ struct ExploreCover: View {
         ScrollView(.horizontal) {
             HStack(spacing: 0) {
                 ForEach(Array(list.enumerated()), id: \.element.id) { i, s in
-                    ExploreCard(suggestion: s, pick: picks[s.id], data: data, isLarge: true, number: list.count > 1 ? (i + 1, list.count) : nil, room: size.height - clock - below - 30, clock: clock, softEnd: softEnd,
-                                margins: EdgeInsets(top: 0, leading: 20, bottom: below + (list.count > 1 ? 24 : 10), trailing: 20), open: open)
+                    ExploreCard(
+                        suggestion: s,
+                        pick: picks[s.id],
+                        data: data,
+                        isLarge: true,
+                        number: list.count > 1 ? (i + 1, list.count) : nil,
+                        room: size.height - clock - below - 30,
+                        clock: clock,
+                        softEnd: softEnd,
+                        margins: EdgeInsets(
+                            top: 0,
+                            leading: 20,
+                            bottom: below + (list.count > 1 ? 24 : 10),
+                            trailing: 20
+                        ),
+                        open: open
+                    )
                     .frame(width: size.width, height: size.height)
                     .modifier(ZoomSource(id: s.id, zoom: zoom, corner: 0))
                 }
@@ -84,7 +103,9 @@ struct ExploreCover: View {
         .onScrollPhaseChange { _, phase in if phase == .tracking || phase == .interacting { isTouched = true } }
         .haptic(.select, trigger: page) { old, _ in old != nil }
         .overlay(alignment: .bottom) { if list.count > 1 { dots.padding(.bottom, below + 4) } }
-        .onChange(of: InFront(isShown: isShown, ids: list.map(\.id)), initial: true) { _, now in if now.isShown, let page, !now.ids.contains(page) { self.page = now.ids.first } }
+        .onChange(of: InFront(isShown: isShown, ids: list.map(\.id)), initial: true) { _, now in
+            if now.isShown, let page, !now.ids.contains(page) { self.page = now.ids.first }
+        }
         .onChange(of: page, initial: true) { looksAt(page) }
         .task(id: Turn(isShown: isShown, isTouched: isTouched, next: next)) { await turn() }
     }
@@ -95,7 +116,10 @@ struct ExploreCover: View {
 
     private var dots: some View {
         HStack(spacing: 7) {
-            ForEach(list) { s in Circle().fill(.white.opacity(s.id == (page ?? list.first?.id) ? 1 : 0.5)).frame(width: 6, height: 6) }
+            ForEach(list) { s in Circle().fill(.white.opacity(s.id == (page ?? list.first?.id) ? 1 : 0.5)).frame(
+                width: 6,
+                height: 6
+            ) }
         }
         .accessibilityHidden(true)
     }
@@ -108,12 +132,14 @@ struct ExploreCover: View {
     private static let pause = Duration.seconds(6)
 
     /// Nothing while a card still waits for its answer.
-    private var next: String? { list.count > 1 && (page ?? list[0].id) == list[0].id && !list[0].isAsked && !list[1].isAsked ? list[1].id : nil }
+    private var next: String? {
+        list.count > 1 && (page ?? list[0].id) == list[0].id && !list[0].isAsked && !list[1].isAsked ? list[1].id : nil
+    }
 
     private func turn() async {
         #if DEBUG
-        // (a picture shows the first one, unless it asks for the change)
-        if DebugScene.requested != nil, !UserDefaults.standard.bool(forKey: "santiago.explore-turns") { return }
+            // (a picture shows the first one, unless it asks for the change)
+            if DebugScene.requested != nil, !UserDefaults.standard.bool(forKey: "santiago.explore-turns") { return }
         #endif
         guard isShown, !isTouched, !Self.hasTurned, !still, !isSpoken, !isSwitched, let next else { return }
         try? await Task.sleep(for: Self.pause)
@@ -131,7 +157,10 @@ struct ZoomSource: ViewModifier {
 
     func body(content: Content) -> some View {
         if let zoom {
-            content.matchedTransitionSource(id: id, in: zoom) { $0.clipShape(.rect(cornerRadius: corner, style: .continuous)) }
+            content.matchedTransitionSource(id: id, in: zoom) { $0.clipShape(.rect(
+                cornerRadius: corner,
+                style: .continuous
+            )) }
         } else { content }
     }
 }
@@ -169,16 +198,35 @@ struct ExploreCard: View {
     }
 
     private var poster: some View {
-        PhotoPoster(photo: pick?.photo, next: pick?.next, tone: pick?.tone, look: suggestion.plainLook, isParallax: isLarge, clock: clock, meetsClock: true, softEnd: softEnd) {
-            SuggestionWords(suggestion: suggestion, line: ExploreText.line(suggestion, pick, data: data, now: AppClock.now), size: isLarge ? 46 : 28, room: room, isExample: pick?.isExample == true && !suggestion.isAsked)
-                .redacted(reason: suggestion.isAsked ? .placeholder : [])
-                .padding(margins)
+        PhotoPoster(
+            photo: pick?.photo,
+            next: pick?.next,
+            tone: pick?.tone,
+            look: suggestion.plainLook,
+            isParallax: isLarge,
+            clock: clock,
+            meetsClock: true,
+            softEnd: softEnd
+        ) {
+            SuggestionWords(
+                suggestion: suggestion,
+                line: ExploreText.line(suggestion, pick, data: data, now: AppClock.now),
+                size: isLarge ? 46 : 28,
+                room: room,
+                isExample: pick?.isExample == true && !suggestion.isAsked
+            )
+            .redacted(reason: suggestion.isAsked ? .placeholder : [])
+            .padding(margins)
         }
     }
 
     private var spoken: String {
         let now = AppClock.now, isExample = pick?.isExample == true
-        return [ExploreText.kicker(suggestion, now: now), ExploreText.spoken(suggestion, now: now), isExample ? String(localized: "The photo is an example.") : ""].filter { !$0.isEmpty }.joined(separator: ", ")
+        return [
+            ExploreText.kicker(suggestion, now: now),
+            ExploreText.spoken(suggestion, now: now),
+            isExample ? String(localized: "The photo is an example.") : ""
+        ].filter { !$0.isEmpty }.joined(separator: ", ")
     }
 }
 
@@ -212,10 +260,13 @@ struct SuggestionWords: View {
 
     private func words(line hasLine: Bool, note hasNote: Bool, isSmall: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(line: ExploreText.kicker(suggestion, now: AppClock.now)).font(size > 40 ? .headline : .subheadline.weight(.semibold)).lineLimit(2).goesUnderClock()
+            Text(line: ExploreText.kicker(suggestion, now: AppClock.now))
+                .font(size > 40 ? .headline : .subheadline.weight(.semibold)).lineLimit(2).goesUnderClock()
             name(size * (isSmall ? 0.8 : min(scale, 1.3))).goesUnderClock()
-            if hasLine, !line.isEmpty { Text(line: line).font(size > 40 ? .title3 : .body).lineLimit(3).goesUnderClock() }
-            if hasNote, let note = ExploreText.note(suggestion) { Text(verbatim: note).font(.subheadline).goesUnderClock() }
+            if hasLine,
+               !line.isEmpty { Text(line: line).font(size > 40 ? .title3 : .body).lineLimit(3).goesUnderClock() }
+            if hasNote,
+               let note = ExploreText.note(suggestion) { Text(verbatim: note).font(.subheadline).goesUnderClock() }
             if hasPromise { SuggestionPromise(suggestion: suggestion).padding(.top, 8).goesUnderClock() }
             if isExample { Text("Example photo").font(.caption).goesUnderClock() }
         }
@@ -225,7 +276,10 @@ struct SuggestionWords: View {
     private func name(_ size: CGFloat) -> some View {
         // (a line does not begin with the dash)
         let name = ExploreText.name(suggestion).replacing(" – ", with: "\u{A0}– ")
-        func text(_ size: CGFloat) -> Text { Text(verbatim: name).font(.system(size: size, weight: .bold)).tracking(-0.6) }
+        func text(_ size: CGFloat) -> Text {
+            Text(verbatim: name).font(.system(size: size, weight: .bold))
+                .tracking(-0.6)
+        }
         return ViewThatFits(in: .horizontal) {
             text(size).lineLimit(1)
             text(size * 0.86).lineLimit(1)
@@ -256,7 +310,11 @@ private struct SuggestionPromise: View {
 
     var body: some View {
         if let promise = ExploreText.promise(suggestion, now: AppClock.now) {
-            let layout = typeSize >= .xxLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 10))
+            let layout = typeSize >= .xxLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) :
+                AnyLayout(HStackLayout(
+                    alignment: .firstTextBaseline,
+                    spacing: 10
+                ))
             layout {
                 if let leave = promise.leave { Text(verbatim: leave).fontWeight(.semibold) }
                 Text(verbatim: NumberUnit.tied(promise.there)).fontWeight(promise.leave == nil ? .semibold : .regular)

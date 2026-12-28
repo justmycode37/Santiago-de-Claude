@@ -32,7 +32,9 @@ struct MapTopBar: View {
                     } else if !app.showsTrip {
                         SearchAreaButton().padding(.top, 4)
                     }
-                    TripQuestions().onGeometryChange(for: CGFloat.self) { $0.size.height > 0 ? $0.frame(in: .global).maxY : 0 } action: { question = $0 }
+                    TripQuestions()
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height > 0 ? $0.frame(in: .global).maxY : 0
+                        } action: { question = $0 }
                 }
                 .frame(maxWidth: .infinity)
                 MapControls()
@@ -57,6 +59,7 @@ struct TripCard: View {
             .padding(.top, 6)
             .padding(.bottom, 12)
             .glassEffect(.regular, in: .rect(cornerRadius: 26))
-            .dynamicTypeSize(...DynamicTypeSize.accessibility2) // (larger it would leave nothing of the map; the search it opens has every size)
+            .dynamicTypeSize(...DynamicTypeSize
+                .accessibility2) // (larger it would leave nothing of the map; the search it opens has every size)
     }
 }

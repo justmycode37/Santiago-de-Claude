@@ -12,9 +12,12 @@ nonisolated extension VehicleHop {
     ///   them, where no position says better (a tunnel).
     func likely(_ v: Kante_V1_Vehicle, isRidden: Bool = false) -> VehicleHop {
         guard mode == .rail, !isRidden else { return self }
-        let by = VehicleMake.longDistance.contains(v.line.category) ? Self.long : Self.regional, seen = v.liveInfo.hasObservedSeq ? Int(v.liveInfo.observedSeq) : -1, kind = v.liveInfo.observedKind
+        let by = VehicleMake.longDistance.contains(v.line.category) ? Self.long : Self.regional,
+            seen = v.liveInfo.hasObservedSeq ? Int(v.liveInfo.observedSeq) : -1, kind = v.liveInfo.observedKind
         // (an engine that lets it leave some time after its timetabled one tells the forecast: that is what it is reckoned from, and what the engine has moved is not moved again)
-        func left(_ dep: Double, _ forecast: Double?) -> Double { max(dep, (forecast ?? dep) + by.dep) }
+        func left(_ dep: Double, _ forecast: Double?) -> Double {
+            max(dep, (forecast ?? dep) + by.dep)
+        }
         func moved(_ dep: Double, _ arr: Double, _ forecast: Double?, isLeft: Bool) -> (Double, Double) {
             let d = isLeft ? dep : left(dep, forecast)
             // (what a short one leaves later it arrives later, by a little less: before it leaves again)
@@ -25,11 +28,21 @@ nonisolated extension VehicleHop {
         let forecast = v.hasForecastDep ? Double(v.forecastDep) : nil
         if standing { out.dep = left(dep, forecast) } else if seen < nextSeq {
             // (the numbers of the stops may have gaps where one is left out: the engine says whether the one it comes from is measured)
-            (out.dep, out.arr) = moved(dep, arr, forecast, isLeft: v.basis == .observedStop || seen == nextSeq - 1 && (kind == .dep || kind == .arrAndDep))
+            (out.dep, out.arr) = moved(
+                dep,
+                arr,
+                forecast,
+                isLeft: v.basis == .observedStop || seen == nextSeq - 1 && (kind == .dep || kind == .arrAndDep)
+            )
             // (that was only by the times)
             out.frac = nil
         }
-        if let o = onward { (out.onward!.dep, out.onward!.arr) = moved(o.dep, o.arr, v.onward.hasForecastDep ? Double(v.onward.forecastDep) : nil, isLeft: false) }
+        if let o = onward { (out.onward!.dep, out.onward!.arr) = moved(
+            o.dep,
+            o.arr,
+            v.onward.hasForecastDep ? Double(v.onward.forecastDep) : nil,
+            isLeft: false
+        ) }
         return out
     }
 }

@@ -38,7 +38,9 @@ nonisolated enum LineSearch {
         var subtitle: String {
             let where_ = headsigns.map { String(localized: "to \($0)") }.joined(separator: " · ")
             let away = Distance.engine(nearestKm * 1000)
-            let many = vehicles.count == 1 ? String(localized: "1 on the way, \(Distance.shown(kept: away) ?? away) away") : String(localized: "\(vehicles.count) on the way nearby")
+            let many = vehicles
+                .count == 1 ? String(localized: "1 on the way, \(Distance.shown(kept: away) ?? away) away") :
+                String(localized: "\(vehicles.count) on the way nearby")
             return where_.isEmpty ? many : "\(where_) · \(many)"
         }
     }
@@ -48,12 +50,18 @@ nonisolated enum LineSearch {
     static let maxRows = 4
 
     static func box(around p: LatLon, _ i: Int) -> GeoBox {
-        GeoBox(west: p.lon - boxes[i].lon, south: p.lat - boxes[i].lat, east: p.lon + boxes[i].lon, north: p.lat + boxes[i].lat)
+        GeoBox(
+            west: p.lon - boxes[i].lon,
+            south: p.lat - boxes[i].lat,
+            east: p.lon + boxes[i].lon,
+            north: p.lat + boxes[i].lat
+        )
     }
 
     // MARK: What is typed
 
-    private static let form = Rx(#"^(?:([a-z-]+)\.?\s+)?([a-z-]*?)\s*-?\s*([0-9]{1,4}[a-z]?)\z"#), short = Rx(#"^[a-z]{1,4}\z"#)
+    private static let form = Rx(#"^(?:([a-z-]+)\.?\s+)?([a-z-]*?)\s*-?\s*([0-9]{1,4}[a-z]?)\z"#),
+                       short = Rx(#"^[a-z]{1,4}\z"#)
     private static let modeWords: [(Rx, Mode?)] = [
         (Rx(#"^(tram|tramway|strassenbahn|trambahn)\z"#), .tram), (Rx(#"^(bus|autobus|postauto|car|postbus)\z"#), .bus),
         (Rx(#"^(train|zug|s-?bahn|bahn|treno)\z"#), .rail), (Rx(#"^(boat|ship|schiff|bateau|battello)\z"#), .boat),
@@ -115,13 +123,25 @@ nonisolated enum LineSearch {
 
     static func matches(_ q: Query, _ line: Kante_V1_Line) -> Bool {
         if let m = q.mode, mode(line.mode) != m { return false }
-        let s = shown(line), category = Folding.plain(s.category), number = withoutZeros(Folding.plain(s.number)), name = Folding.plain(line.name)
-        if q.category.isEmpty { return number == q.number && (name == q.number || plainCategories.contains(category) || q.mode != nil) }
+        let s = shown(line), category = Folding.plain(s.category), number = withoutZeros(Folding.plain(s.number)),
+            name = Folding.plain(line.name)
+        if q.category
+            .isEmpty
+        {
+            return number == q.number && (name == q.number || plainCategories.contains(category) || q.mode != nil)
+        }
         return (category == q.category && number == q.number) || name == q.category + q.number
     }
 
     /// What makes two vehicles run on the same line (`Group.id`).
-    static func key(_ line: Kante_V1_Line) -> String { [String(line.mode.rawValue), Folding.plain(line.category), Folding.plain(line.name), line.operator].joined(separator: "|") }
+    static func key(_ line: Kante_V1_Line) -> String {
+        [
+            String(line.mode.rawValue),
+            Folding.plain(line.category),
+            Folding.plain(line.name),
+            line.operator
+        ].joined(separator: "|")
+    }
 
     /// The lines the vehicles belong to that the text names, the nearest first.
     static func groups(_ q: Query, _ vehicles: [Kante_V1_Vehicle], from: LatLon) -> [Group] {
@@ -133,12 +153,16 @@ nonisolated enum LineSearch {
         }
         return order.map { key in
             var g = found[key]!
-            let near = g.vehicles.map { v in (from.km(to: LatLon((v.hasPoint ? v.point : v.from).coordinate)), v) }.stableSorted { $0.0 < $1.0 }
+            let near = g.vehicles.map { v in (from.km(to: LatLon((v.hasPoint ? v.point : v.from).coordinate)), v) }
+                .stableSorted { $0.0 < $1.0 }
             g.vehicles = near.map(\.1)
             g.nearestKm = near[0].0
             var counts: [(String, Int)] = []
             for v in g.vehicles where !v.headsign.isEmpty {
-                if let i = counts.firstIndex(where: { $0.0 == v.headsign }) { counts[i].1 += 1 } else { counts.append((v.headsign, 1)) }
+                if let i = counts.firstIndex(where: { $0.0 == v.headsign }) { counts[i].1 += 1 } else { counts.append((
+                    v.headsign,
+                    1
+                )) }
             }
             g.headsigns = counts.stableSorted { $0.1 > $1.1 }.prefix(2).map(\.0)
             return g
@@ -161,7 +185,9 @@ nonisolated enum LineSearch {
 nonisolated extension GeoBox {
     /// To a hundredth of a degree, so the same part of the map asks for the same answer.
     var rounded: GeoBox {
-        func r(_ x: Double) -> Double { (x * 100 + 0.5).rounded(.down) / 100 }
+        func r(_ x: Double) -> Double {
+            (x * 100 + 0.5).rounded(.down) / 100
+        }
         return GeoBox(west: r(west), south: r(south), east: r(east), north: r(north))
     }
 

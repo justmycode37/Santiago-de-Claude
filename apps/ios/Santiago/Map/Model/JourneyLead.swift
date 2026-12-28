@@ -44,13 +44,17 @@ final class JourneyLead {
     /// The journey has them there.
     func go(to p: Progress?, now: Double) {
         guard p != target else { return }
-        if let p, let was = target, was.step == p.step, abs(p.km - was.km) < 1 { from = glided(now)?.km ?? p.km } else { from = p?.km ?? 0 }
+        if let p, let was = target, was.step == p.step,
+           abs(p.km - was.km) < 1 { from = glided(now)?.km ?? p.km } else { from = p?.km ?? 0 }
         (target, began) = (p, now)
         if p == nil { (seen, gap, on) = (nil, 0, nil) }
     }
 
     private func glided(_ now: Double) -> Progress? {
-        target.map { t in Progress(step: t.step, km: isCalm() ? t.km : from + (t.km - from) * min(1, max(0, (now - began) / Self.glide))) }
+        target.map { t in Progress(
+            step: t.step,
+            km: isCalm() ? t.km : from + (t.km - from) * min(1, max(0, (now - began) / Self.glide))
+        ) }
     }
 
     /// Where they are now. The same all through a frame, however many ask.
@@ -71,7 +75,10 @@ final class JourneyLead {
     }
 
     /// It goes on by itself, whether the dot does or not.
-    func isMoving(_ now: Double) -> Bool { target != nil && !isCalm() && (now - began < Self.glide || gap != 0 && now - gapBegan < Self.settle) }
+    func isMoving(_ now: Double) -> Bool {
+        target != nil && !isCalm() &&
+            (now - began < Self.glide || gap != 0 && now - gapBegan < Self.settle)
+    }
 
     /// About how far they must be: where they last were, and by as much on as the journey has them go since; without that where the journey has them.
     private func expected(_ g: Progress, _ now: Double) -> Double {
@@ -83,42 +90,71 @@ final class JourneyLead {
     struct Spot { var line: JourneyMapParts.Line, point: Int, part: Double, km: Double, metres: Double
         var at: CLLocationCoordinate2D {
             let a = line.coordinates[point], b = line.coordinates[point + 1]
-            return CLLocationCoordinate2D(latitude: a.latitude + (b.latitude - a.latitude) * part, longitude: a.longitude + (b.longitude - a.longitude) * part)
+            return CLLocationCoordinate2D(
+                latitude: a.latitude + (b.latitude - a.latitude) * part,
+                longitude: a.longitude + (b.longitude - a.longitude) * part
+            )
         }
         /// Where the line goes there, metres east and north.
         var toward: SIMD2<Double> { LocalFrame(line.coordinates[point]).metres(line.coordinates[point + 1]) }
     }
     /// Where on the journey's way a place is, near where the journey has them; nil: it is beside it.
-    func spot(_ c: CLLocationCoordinate2D, now: Double, within metres: Double) -> Spot? { glided(now).flatMap { spot(c, $0, now, within: metres) } }
+    func spot(_ c: CLLocationCoordinate2D, now: Double, within metres: Double) -> Spot? {
+        glided(now).flatMap { spot(
+            c,
+            $0,
+            now,
+            within: metres
+        ) }
+    }
 
     private func spot(_ c: CLLocationCoordinate2D, _ g: Progress, _ now: Double, within metres: Double?) -> Spot? {
         var best: Spot?, least = Double.infinity
         let there = expected(g, now)
         for l in lines where l.step == g.step && l.kind != .covered {
-            let isRide = l.kind == .ride, reach = isRide ? Self.reach.ride : Self.reach.walk, cum = l.measure.cum, room = metres ?? (isRide ? Self.beside.ride : Self.beside.walk)
-            guard cum.count == l.coordinates.count, cum.count > 1, g.km + reach > l.from, g.km - reach < l.from + cum[cum.count - 1] else { continue }
+            let isRide = l.kind == .ride, reach = isRide ? Self.reach.ride : Self.reach.walk, cum = l.measure.cum,
+                room = metres ?? (isRide ? Self.beside.ride : Self.beside.walk)
+            guard cum.count == l.coordinates.count, cum.count > 1, g.km + reach > l.from,
+                  g.km - reach < l.from + cum[cum.count - 1] else { continue }
             func at(_ j: Int) -> Spot {
                 let (d, t) = LiveGeo.project(c, onSegment: l.coordinates[j - 1], l.coordinates[j])
-                return Spot(line: l, point: j - 1, part: t, km: l.from + cum[j - 1] + (cum[j] - cum[j - 1]) * t, metres: d)
+                return Spot(
+                    line: l,
+                    point: j - 1,
+                    part: t,
+                    km: l.from + cum[j - 1] + (cum[j] - cum[j - 1]) * t,
+                    metres: d
+                )
             }
             var j = max(1, LiveGeo.segAt(cum, max(0, g.km - reach - l.from))), found: Int?
             while j < cum.count, cum[j - 1] <= g.km + reach - l.from {
                 let s = at(j)
-                if s.metres < room, case let cost = s.metres + abs(s.km - there) * 1000 * Self.astray, cost < least { (least, best, found) = (cost, s, j) }
+                if s.metres < room, case let cost = s.metres + abs(s.km - there) * 1000 * Self.astray, cost < least { (
+                    least,
+                    best,
+                    found
+                ) = (cost, s, j) }
                 j += 1
             }
             // (which time round that says; where on it they are only the distance does. It pulls no further than this: at a terminus the way back is the next piece)
             guard let found, let first = best else { continue }
             for way in [1, -1] {
                 var j = found + way
-                while j > 0, j < cum.count, case let s = at(j), s.metres < best!.metres, abs(s.km - first.km) * 1000 <= Self.beside.ride * Self.astray * 2 { (best, j) = (s, j + way) }
+                while j > 0, j < cum.count, case let s = at(j), s.metres < best!.metres,
+                      abs(s.km - first.km) * 1000 <= Self.beside.ride * Self.astray * 2
+                { (
+                    best,
+                    j
+                ) = (s, j + way) }
             }
         }
         return best
     }
 
     /// The same for one of its lines.
-    func passed(_ l: JourneyMapParts.Line, now: Double) -> LinePassed? { at(now).map { Self.passed(l, $0, lengths) } }
+    func passed(_ l: JourneyMapParts.Line, now: Double) -> LinePassed? {
+        at(now).map { Self.passed(l, $0, lengths) }
+    }
 
     static func passed(_ l: JourneyMapParts.Line, _ p: Progress, _ lengths: [Int: Double]) -> LinePassed {
         let long = l.measure.cum.last ?? 0
@@ -131,7 +167,10 @@ final class JourneyLead {
         }
         if km == .infinity { return .all }
         if km == -.infinity { return .none }
-        return km <= 0 ? LinePassed(share: 0, over: km * 1000) : km >= long ? LinePassed(share: 1, over: (km - long) * 1000) : LinePassed(share: l.measure.share(atKm: km))
+        return km <= 0 ? LinePassed(share: 0, over: km * 1000) : km >= long ? LinePassed(
+            share: 1,
+            over: (km - long) * 1000
+        ) : LinePassed(share: l.measure.share(atKm: km))
     }
 }
 
@@ -140,7 +179,14 @@ struct MapPassed: Equatable {
     let lead: JourneyLead, line: JourneyMapParts.Line
     /// How strong it is behind the traveller.
     var pale = JourneyMapParts.pale
-    func now(_ time: Double) -> LinePassed? { lead.passed(line, now: time) }
+    func now(_ time: Double) -> LinePassed? {
+        lead.passed(line, now: time)
+    }
     // (how far it says they are is not what it is)
-    static func == (a: Self, b: Self) -> Bool { a.lead === b.lead && a.line.id == b.line.id && a.line.from == b.line.from && a.pale == b.pale }
+    static func == (a: Self,
+                    b: Self) -> Bool
+    {
+        a.lead === b.lead && a.line.id == b.line.id && a.line.from == b.line.from && a.pale == b
+            .pale
+    }
 }

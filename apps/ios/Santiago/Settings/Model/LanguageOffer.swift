@@ -10,7 +10,8 @@ nonisolated struct LanguageOffer: Equatable, Sendable {
     ///   - chosen: the language of the settings: whoever has chosen one knows
     ///   - device: the iPhone's languages; the first counts
     init?(chosen: String?, device: [String]) {
-        guard chosen == nil, let language = AppLanguage.of(device.first), !language.isOwn, let text = Self.sentences[language.code] ?? language.ownName else { return nil }
+        guard chosen == nil, let language = AppLanguage.of(device.first), !language.isOwn,
+              let text = Self.sentences[language.code] ?? language.ownName else { return nil }
         (self.language, self.text) = (language, text)
     }
 

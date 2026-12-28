@@ -111,7 +111,8 @@ nonisolated struct OwnTracker: Sendable {
     /// The ride of a followed journey, or nil. It is told again whenever its times or its way are others.
     mutating func plan(_ p: Plan?) {
         // (one that was planned is one like the others from now on)
-        if let old = plan?.id, old != p?.id, ways[old] != nil { ways[old]!.t = detect.fixes.last.map { $0.time / 1000 } ?? 0 }
+        if let old = plan?.id, old != p?.id,
+           ways[old] != nil { ways[old]!.t = detect.fixes.last.map { $0.time / 1000 } ?? 0 }
         if let old = plan, let to = old.to, old.id != p?.id { before = (old.id, to) }
         plan = p
         guard let p else { return }
@@ -119,8 +120,21 @@ nonisolated struct OwnTracker: Sendable {
         var way = OwnWay(mode: p.mode)
         way.take(p.hops)
         // (the same train under another number: they sit where they sat)
-        if let old = ride, old.id == p.follows, let f = detect.fixes.last, let here = old.way.point(at: old.middle + old.seat), let hit = way.project(here, run: 0) {
-            ride = OwnRide(id: p.id, way: way, length: old.length, at: f, place: hit.s, seat: old.seat, shown: hit.s - old.seat)
+        if let old = ride, old.id == p.follows, let f = detect.fixes.last,
+           let here = old.way.point(at: old.middle + old.seat), let hit = way.project(
+               here,
+               run: 0
+           )
+        {
+            ride = OwnRide(
+                id: p.id,
+                way: way,
+                length: old.length,
+                at: f,
+                place: hit.s,
+                seat: old.seat,
+                shown: hit.s - old.seat
+            )
             detect.last = (p.id, f.time / 1000)
             return
         }
@@ -130,23 +144,43 @@ nonisolated struct OwnTracker: Sendable {
     /// A fix. - Parameters:
     ///   - stands: where the middle of a vehicle so long is when it stands at a stop of its way
     ///   - shown: how far along its hop the map has a vehicle now
-    mutating func take(_ fix: LiveFix, stands: (OwnWay, Double, Double) -> Double = { $2 }, shown: (String) -> (seq: Int, share: Double)? = { _ in nil }) {
+    mutating func take(
+        _ fix: LiveFix,
+        stands: (OwnWay, Double, Double) -> Double = { $2 },
+        shown: (String) -> (seq: Int, share: Double)? = { _ in nil }
+    ) {
         detect.take(fix)
         let t = fix.time / 1000
         if var r = ride {
             let (way, length) = (r.way, r.length)
             r.take(fix) { stands(way, length, $0) }
             // (on the ride of their journey, before they are where they get off, they rather are in it all the same)
-            let isOver = r.isOver(t, by: r.id == plan?.id && plan?.to != r.waits?.seq ? Self.staysS.planned : Self.staysS.other)
+            let isOver = r.isOver(
+                t,
+                by: r.id == plan?.id && plan?.to != r.waits?.seq ? Self.staysS.planned : Self.staysS.other
+            )
             ride = r
             if let why = r.out ?? (isOver ? .overdue : nil) { leave(t, why) }
         }
         guard t - lookedAt >= (ride == nil ? Self.looksS : Self.checksS) else { return }
         lookedAt = t
-        var all = ways.map { OwnDetect.Candidate(id: $0.key, way: $0.value.way, length: $0.value.length, isLive: $0.value.isLive, isPlanned: $0.key == plan?.id, isSure: $0.key == plan?.id && plan?.isSure == true) }
+        var all = ways.map { OwnDetect.Candidate(
+            id: $0.key,
+            way: $0.value.way,
+            length: $0.value.length,
+            isLive: $0.value.isLive,
+            isPlanned: $0.key == plan?.id,
+            isSure: $0.key == plan?.id && plan?.isSure == true
+        ) }
         if let ride {
             detect.last = (ride.id, t)
-            all.append(OwnDetect.Candidate(id: ride.id, way: ride.way, length: ride.length, isPlanned: ride.id == plan?.id, isSure: ride.id == plan?.id && plan?.isSure == true))
+            all.append(OwnDetect.Candidate(
+                id: ride.id,
+                way: ride.way,
+                length: ride.length,
+                isPlanned: ride.id == plan?.id,
+                isSure: ride.id == plan?.id && plan?.isSure == true
+            ))
             isDoubtful = isDoubtful && t - knownAt > 60
         }
         let found = detect.look(all, own: ride?.id)
@@ -155,7 +189,8 @@ nonisolated struct OwnTracker: Sendable {
             if own.score + OwnDetect.Tuning.stays > 0 { unlikely = nil } else if unlikely == nil { unlikely = t }
             if let u = unlikely, t - u > Self.unlikelyS { leave(t, .unlikely); return }
         }
-        guard let found, found.id != ride?.id, let c = all.first(where: { $0.id == found.id }) else { rival = nil; return }
+        guard let found, found.id != ride?.id,
+              let c = all.first(where: { $0.id == found.id }) else { rival = nil; return }
         if ride != nil {
             if rival?.id != found.id { rival = (found.id, t) }
             guard t - rival!.since >= Self.rivalS else { return }
@@ -166,7 +201,11 @@ nonisolated struct OwnTracker: Sendable {
         var r: OwnRide?
         for f in detect.fixes {
             if r != nil { r!.take(f) { stands(c.way, c.length, $0) }; continue }
-            guard let hit = c.way.project(f.coordinate, run: found.run, in: (found.place - 6000) ... found.place), abs(hit.right) < max(20, 1.5 * f.accuracy), t - f.time / 1000 < 90 else { continue }
+            guard let hit = c.way.project(f.coordinate, run: found.run, in: (found.place - 6000) ... found.place),
+                  abs(hit.right) < max(
+                      20,
+                      1.5 * f.accuracy
+                  ), t - f.time / 1000 < 90 else { continue }
             r = OwnRide(id: c.id, way: c.way, length: c.length, run: found.run, at: f, place: hit.s, shown: at)
         }
         guard let r, !r.isLeft else { return }
@@ -179,20 +218,34 @@ nonisolated struct OwnTracker: Sendable {
     }
 
     #if DEBUG
-    /// What is thought of the vehicles around, for the scenes' trace.
-    var debugSaid: String {
-        let z = detect.fixes.last
-        var own = ""
-        if let r = ride {
-            let f = detect.found(.init(id: r.id, way: r.way, length: r.length, isPlanned: r.id == plan?.id, isSure: r.id == plan?.id && plan?.isSure == true))
-            own = "own \(r.id) \(r.way.pieces.map { "\($0.seq):\(Int($0.end))@\(Int($0.hop.arr) % 100_000)" }.suffix(4)) score \(f.map { "\(Int($0.score * 10)) beside \(Int($0.beside * 10)) late \(Int($0.late))" } ?? "-") \(detect.said(r.id)) waits \(r.waits.map { "\($0.seq)" } ?? "-") unlikely \(unlikely.map { "\(Int($0) % 100_000)" } ?? "-") rival \(rival?.id ?? "-") | "
+        /// What is thought of the vehicles around, for the scenes' trace.
+        var debugSaid: String {
+            let z = detect.fixes.last
+            var own = ""
+            if let r = ride {
+                let f = detect.found(.init(
+                    id: r.id,
+                    way: r.way,
+                    length: r.length,
+                    isPlanned: r.id == plan?.id,
+                    isSure: r.id == plan?.id && plan?.isSure == true
+                ))
+                own = "own \(r.id) \(r.way.pieces.map { "\($0.seq):\(Int($0.end))@\(Int($0.hop.arr) % 100_000)" }.suffix(4)) score \(f.map { "\(Int($0.score * 10)) beside \(Int($0.beside * 10)) late \(Int($0.late))" } ?? "-") \(detect.said(r.id)) waits \(r.waits.map { "\($0.seq)" } ?? "-") unlikely \(unlikely.map { "\(Int($0) % 100_000)" } ?? "-") rival \(rival?.id ?? "-") | "
+            }
+            return own + ways.compactMap { id, w -> String? in
+                guard let z,
+                      let hit = (0 ..< w.way.runCount).compactMap({ w.way.project(z.coordinate, run: $0) })
+                          .min(by: { abs($0.right) < abs($1.right) }), abs(hit.right) < 60 else { return nil }
+                let c = detect.found(.init(
+                    id: id,
+                    way: w.way,
+                    length: w.length,
+                    isLive: w.isLive,
+                    isPlanned: id == plan?.id
+                ))
+                return "\(id.prefix(24)) at \(Int(hit.s)) of \(Int(w.way.start))-\(Int(w.way.end)) right \(Int(hit.right)) late \(Int(w.way.late(at: hit.s, z.time / 1000) ?? -9999)) score \(c.map { "\(Int($0.score * 10)) beside \(Int($0.beside * 10)) " } ?? "-")"
+            }.joined(separator: " | ") + " of \(ways.count), moving \(detect.isMoving)"
         }
-        return own + ways.compactMap { id, w -> String? in
-            guard let z, let hit = (0..<w.way.runCount).compactMap({ w.way.project(z.coordinate, run: $0) }).min(by: { abs($0.right) < abs($1.right) }), abs(hit.right) < 60 else { return nil }
-            let c = detect.found(.init(id: id, way: w.way, length: w.length, isLive: w.isLive, isPlanned: id == plan?.id))
-            return "\(id.prefix(24)) at \(Int(hit.s)) of \(Int(w.way.start))-\(Int(w.way.end)) right \(Int(hit.right)) late \(Int(w.way.late(at: hit.s, z.time / 1000) ?? -9999)) score \(c.map { "\(Int($0.score * 10)) beside \(Int($0.beside * 10)) " } ?? "-")"
-        }.joined(separator: " | ") + " of \(ways.count), moving \(detect.isMoving)"
-    }
     #endif
 
     /// They are not in it any more: it goes on by its times.

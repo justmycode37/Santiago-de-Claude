@@ -20,10 +20,20 @@ nonisolated enum OnboardModel {
         }
         var stops: [RideStop] = []
         for (c, km) in zip(calls, kms) where !c.skipped {
-            stops.append(RideStop(seq: Int(c.seq), km: km, arr: c.hasArr ? Double(c.arr) : nil, dep: c.hasDep ? Double(c.dep) : nil))
+            stops.append(RideStop(
+                seq: Int(c.seq),
+                km: km,
+                arr: c.hasArr ? Double(c.arr) : nil,
+                dep: c.hasDep ? Double(c.dep) : nil
+            ))
         }
-        return RideCandidate(key: "\(trip.tripID)|\(trip.serviceDate)", line: ShownLine(trip.line, to: trip.headsign).label,
-                             live: LiveText.isLive(trip.liveInfo), path: path, stops: stops)
+        return RideCandidate(
+            key: "\(trip.tripID)|\(trip.serviceDate)",
+            line: ShownLine(trip.line, to: trip.headsign).label,
+            live: LiveText.isLive(trip.liveInfo),
+            path: path,
+            stops: stops
+        )
     }
 
     /// The stop the vehicle comes to next, as its display says it.
@@ -39,18 +49,28 @@ nonisolated enum OnboardModel {
 
     /// How far to look for vehicles around you: wider the faster you go (a train can be a few minutes' ride from where its
     /// live times put it), in metres.
-    static func halfBox(speed: Double) -> Double { min(4000, max(1500, speed * 180)) }
+    static func halfBox(speed: Double) -> Double {
+        min(4000, max(1500, speed * 180))
+    }
 
     /// The box around a place, `half` metres each way.
     static func box(around c: CLLocationCoordinate2D, half: Double) -> LiveBox {
         let dLat = half / 111_320, dLon = half / (111_320 * max(0.2, cos(c.latitude * .pi / 180)))
-        return LiveBox(south: c.latitude - dLat, west: c.longitude - dLon, north: c.latitude + dLat, east: c.longitude + dLon)
+        return LiveBox(
+            south: c.latitude - dLat,
+            west: c.longitude - dLon,
+            north: c.latitude + dLat,
+            east: c.longitude + dLon
+        )
     }
 
     /// Which way a vehicle goes, against the traveller's: known from GPS, else towards where they want to go.
     static func way(track: Bool, turn: Double?, toward: Bool?) -> String? {
         if track { return String(localized: "moving with you") }
-        if let turn { return abs(turn) <= 45 ? String(localized: "your way") : abs(turn) >= 135 ? String(localized: "the other way") : nil }
+        if let turn {
+            return abs(turn) <= 45 ? String(localized: "your way") : abs(turn) >= 135 ?
+                String(localized: "the other way") : nil
+        }
         return toward.map { $0 ? String(localized: "heading your way") : String(localized: "heading away") }
     }
 }

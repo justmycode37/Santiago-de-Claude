@@ -5,7 +5,9 @@ import UIKit
 enum MapStyle: String {
     case light, dark, satellite
 
-    init(_ theme: MapTheme) { self = theme.satellite ? .satellite : theme.dark ? .dark : .light }
+    init(_ theme: MapTheme) {
+        self = theme.satellite ? .satellite : theme.dark ? .dark : .light
+    }
 
     var url: URL? { Bundle.main.url(forResource: "ground-\(rawValue)", withExtension: "json") }
 
@@ -35,7 +37,11 @@ enum MapStyle: String {
     /// - Parameter ours: the layers' lines and areas
     static func overGround(_ layers: [MLNStyleLayer], ours: Set<String> = []) -> MLNStyleLayer? {
         let hasPhotos = layers.contains { $0 is MLNRasterStyleLayer }
-        return layers.first { $0.identifier == shapes || ours.contains($0.identifier) || $0 is MLNSymbolStyleLayer || hasPhotos && $0 is MLNLineStyleLayer }
+        return layers
+            .first {
+                $0.identifier == shapes || ours
+                    .contains($0.identifier) || $0 is MLNSymbolStyleLayer || hasPhotos && $0 is MLNLineStyleLayer
+            }
     }
     /// A layer that begins at this zoom is never drawn.
     static let never: Float = 30

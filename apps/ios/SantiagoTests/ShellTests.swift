@@ -38,7 +38,9 @@ struct PagePathsTests {
     @Test func aTripIsLeftOnceItIsNowhere() {
         var on = PagePaths<String>(), now = PagePaths<String>()
         on[.now] = ["journeys", "journey"]
-        func isLeft() -> Bool { on.isLeft(in: now) { $0.hasPrefix("journey") } }
+        func isLeft() -> Bool {
+            on.isLeft(in: now) { $0.hasPrefix("journey") }
+        }
         now[.now] = ["journeys"]
         #expect(!isLeft())
         now[.now] = []
@@ -56,7 +58,9 @@ struct PagePathsTests {
     }
 
     @Test func thereIsOneTripAtATime() {
-        func isTrip(_ r: String) -> Bool { r.hasPrefix("journey") }
+        func isTrip(_ r: String) -> Bool {
+            r.hasPrefix("journey")
+        }
         var p = PagePaths<String>()
         p[.now] = ["place", "journeys", "journey"]
         var old = p
@@ -140,9 +144,17 @@ struct EdgeReachTests {
             for y in stride(from: 0, through: 90, by: 10) as StrideThrough<CGFloat> { #expect(page.share(at: y) == 1) }
         }
         let bare = EdgeReach.page(tabs: 80, gap: 10, strip: nil)
-        #expect(bare.full >= 40 && bare.full < 80 && bare.end <= 110) // (behind the symbols, and the row above is sharp)
-        for bar in [66, 102, 156] as [CGFloat] { // (behind the page's buttons, and full below the upper ones; with the strip under them it is full there too)
-            let own = EdgeReach.page(tabs: 80, gap: 10, strip: nil, bar: bar), both = EdgeReach.page(tabs: 80, gap: 10, strip: 54, bar: bar)
+        #expect(bare.full >= 40 && bare.full < 80 && bare
+            .end <= 110) // (behind the symbols, and the row above is sharp)
+        for bar in [66, 102,
+                    156] as [CGFloat]
+        { // (behind the page's buttons, and full below the upper ones; with the strip under them it is full there too)
+            let own = EdgeReach.page(tabs: 80, gap: 10, strip: nil, bar: bar), both = EdgeReach.page(
+                tabs: 80,
+                gap: 10,
+                strip: 54,
+                bar: bar
+            )
             #expect(own.end == 90 + bar && own.full >= 90 && own.end - own.full <= 66)
             #expect(both.end == own.end + 64 && both.full >= 90 + 54)
         }
@@ -180,8 +192,9 @@ struct EdgeReachTests {
         let span = EdgeReach.top(safe: 62), height = 270, width = 256
         let grain = EdgeReach.grain(span, most: EdgeReach.colour, width: width, height: height, using: &random)
         #expect(grain.count == width * height)
-        for y in 0..<height {
-            let row = grain[y * width..<(y + 1) * width], share = span.share(at: span.end * (CGFloat(y) + 0.5) / CGFloat(height))
+        for y in 0 ..< height {
+            let row = grain[y * width ..< (y + 1) * width],
+                share = span.share(at: span.end * (CGFloat(y) + 0.5) / CGFloat(height))
             #expect(CGFloat(row.max()!) * (1 - share * EdgeReach.colour) < 2)
             #expect(row.reduce(0) { $0 + Double($1) } / Double(width) * (1 - share * EdgeReach.colour) < 0.75)
             if share > 0.2 { #expect(Set(row).count > 1) }
@@ -193,7 +206,9 @@ struct EdgeReachTests {
     @Test func grainTakesFewRandomNumbers() {
         struct Counting: RandomNumberGenerator {
             var random = SystemRandomNumberGenerator(), count = 0
-            mutating func next() -> UInt64 { count += 1; return random.next() }
+            mutating func next() -> UInt64 {
+                count += 1; return random.next()
+            }
         }
         var counting = Counting()
         _ = EdgeReach.grain(EdgeReach.top(safe: 62), most: EdgeReach.colour, width: 256, height: 270, using: &counting)
@@ -216,7 +231,9 @@ struct EdgeReachTests {
 
     /// Over the brightest there can be, snow, white and the tabs that are not chosen stay readable, these also where the edge is not yet all there.
     @Test func whiteIsReadOverAnyPhoto() {
-        func light(_ v: Double) -> Double { v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
+        func light(_ v: Double) -> Double {
+            v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4)
+        }
         func contrast(_ white: Double, _ share: Double) -> Double {
             let blurred = 1 - 0.2 * share // (what the system's dark blur leaves of white at this radius)
             let ground = blurred * (1 - EdgeReach.shade * share)
@@ -230,9 +247,22 @@ struct EdgeReachTests {
 
 struct MenuVeilTests {
     /// The menu's lines: a long one among short ones, from the side it comes from.
-    private let words = [CGRect(x: 26, y: 114, width: 90, height: 24), CGRect(x: 26, y: 164, width: 110, height: 24), CGRect(x: 26, y: 310, width: 150, height: 20), CGRect(x: 26, y: 530, width: 110, height: 20)]
-    private func reaches(_ words: [CGRect]) -> [CGFloat] { MenuVeil.reaches(from: 0, rows: 146, width: 402, words: words) }
-    private func share(_ x: CGFloat, _ y: CGFloat, _ words: [CGRect]) -> CGFloat { MenuVeil.share(at: x, reach: reaches(words)[Int(y / MenuVeil.step)]) }
+    private let words = [
+        CGRect(x: 26, y: 114, width: 90, height: 24),
+        CGRect(x: 26, y: 164, width: 110, height: 24),
+        CGRect(x: 26, y: 310, width: 150, height: 20),
+        CGRect(x: 26, y: 530, width: 110, height: 20)
+    ]
+    private func reaches(_ words: [CGRect]) -> [CGFloat] {
+        MenuVeil
+            .reaches(from: 0, rows: 146, width: 402, words: words)
+    }
+    private func share(_ x: CGFloat, _ y: CGFloat, _ words: [CGRect]) -> CGFloat {
+        MenuVeil.share(
+            at: x,
+            reach: reaches(words)[Int(y / MenuVeil.step)]
+        )
+    }
 
     @Test func isThereFromTheTopToTheFoot() {
         for y in stride(from: CGFloat(0), to: 874, by: 40) { #expect(share(0, y, words) > 0.9) }
@@ -253,9 +283,14 @@ struct MenuVeilTests {
     }
 
     @Test func turnsRoundWithTheLanguage() {
-        let area = CGRect(x: 0, y: 0, width: 402, height: 874), a = MenuVeil.masks(in: area, words: words, isMirrored: false), b = MenuVeil.masks(in: area, words: words, isMirrored: true)
-        #expect(a.width == 67 && a.height == 146 && a.bytes.count == MenuVeil.steps.count && a.bytes.allSatisfy { $0.count == 67 * 146 })
-        #expect(Array(a.bytes[0][0..<67]) == b.bytes[0][0..<67].reversed())
+        let area = CGRect(x: 0, y: 0, width: 402, height: 874), a = MenuVeil.masks(
+            in: area,
+            words: words,
+            isMirrored: false
+        ), b = MenuVeil.masks(in: area, words: words, isMirrored: true)
+        #expect(a.width == 67 && a.height == 146 && a.bytes.count == MenuVeil.steps.count && a.bytes
+            .allSatisfy { $0.count == 67 * 146 })
+        #expect(Array(a.bytes[0][0 ..< 67]) == b.bytes[0][0 ..< 67].reversed())
         #expect(zip(a.bytes[0], a.bytes[1]).allSatisfy { $0 >= $1 }) // the softer one reaches farther
     }
 

@@ -41,7 +41,10 @@ struct EventDetailScreen: View {
             .onAppear { app.map.show(event.place.coordinate) }
             .onDisappear { finding?.cancel(); finding = nil }
             .sheet(isPresented: $addingToCalendar) { CalendarEditor(event: event).ignoresSafeArea() }
-            .translationPresentation(isPresented: $translating, text: [event.title, event.about, event.audience].joined(separator: "\n\n"))
+            .translationPresentation(
+                isPresented: $translating,
+                text: [event.title, event.about, event.audience].joined(separator: "\n\n")
+            )
         } else {
             ContentUnavailableView("Event not found", systemImage: "calendar.badge.exclamationmark",
                                    description: Text("This event is over or has been removed."))
@@ -50,20 +53,33 @@ struct EventDetailScreen: View {
 
     private func head(_ event: CommunityEvent) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(verbatim: event.title).font(.largeTitle.bold()).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+            Text(verbatim: event.title).font(.largeTitle.bold()).fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
             PartsText(event.whenLine).font(.headline).foregroundStyle(.secondary)
             if event.isOver(at: AppClock.now) {
-                Label("This event is over", systemImage: "clock.badge.xmark").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.alert)
+                Label("This event is over", systemImage: "clock.badge.xmark").font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Palette.alert)
             }
         }
     }
 
     private func actions(_ event: CommunityEvent) -> some View {
         let over = event.isOver(at: AppClock.now)
-        return FootBar(title: over ? nil : finding != nil ? "Finding your current location…" : "Journey", stacks: true, isBusy: finding != nil) { showJourney(event) } others: {
-            if !over, event.start != nil { RoundGlassButton("calendar.badge.plus", label: "Calendar") { addingToCalendar = true } }
+        return FootBar(
+            title: over ? nil : finding != nil ? "Finding your current location…" : "Journey",
+            stacks: true,
+            isBusy: finding != nil
+        ) { showJourney(event) } others: {
+            if !over,
+               event
+                   .start !=
+                   nil { RoundGlassButton("calendar.badge.plus", label: "Calendar") { addingToCalendar = true } }
             if let url = event.link {
-                ShareLink(item: url, subject: Text(verbatim: event.title), message: Text(verbatim: "\(event.title), \(event.whenLine)")) {
+                ShareLink(
+                    item: url,
+                    subject: Text(verbatim: event.title),
+                    message: Text(verbatim: "\(event.title), \(event.whenLine)")
+                ) {
                     RoundGlassLabel("square.and.arrow.up")
                 }
                 .buttonStyle(.plain)
@@ -75,20 +91,35 @@ struct EventDetailScreen: View {
 
     private func facts(_ event: CommunityEvent) -> some View {
         VStack(alignment: .leading, spacing: 20) {
-            fact("mappin.and.ellipse", event.venue, event.venue.localizedStandardContains(event.city) ? nil : event.city,
-                 note: event.areaOnly == true ? "Only the town is known: the pin is a point in \(event.city), not the venue." : nil)
+            fact(
+                "mappin.and.ellipse",
+                event.venue,
+                event.venue.localizedStandardContains(event.city) ? nil : event.city,
+                note: event
+                    .areaOnly == true ? "Only the town is known: the pin is a point in \(event.city), not the venue." :
+                    nil
+            )
             fact("ticket", EventPhrases.text(event.cost), EventPhrases.text(event.attendance))
             fact("person.2", EventPhrases.text(event.audience), nil, label: "Who it’s for")
         }
     }
 
-    private func fact(_ symbol: String, _ text: String, _ small: String?, label: LocalizedStringKey? = nil, note: LocalizedStringKey? = nil) -> some View {
+    private func fact(
+        _ symbol: String,
+        _ text: String,
+        _ small: String?,
+        label: LocalizedStringKey? = nil,
+        note: LocalizedStringKey? = nil
+    ) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             Image(systemName: symbol).foregroundStyle(.secondary).rowSymbol()
             VStack(alignment: .leading, spacing: 2) {
                 Text(line: text).textSelection(.enabled)
                 if let small, !small.isEmpty { Text(verbatim: small).font(.subheadline).foregroundStyle(.secondary) }
-                if let label { Text(label).font(.subheadline).foregroundStyle(.secondary) } // (what it is stands under it, as on a place's page)
+                if let label {
+                    Text(label).font(.subheadline)
+                        .foregroundStyle(.secondary)
+                } // (what it is stands under it, as on a place's page)
                 if let note { Text(note).font(.footnote).foregroundStyle(.secondary) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -100,7 +131,8 @@ struct EventDetailScreen: View {
         VStack(alignment: .leading, spacing: 10) {
             Text(verbatim: event.about).textSelection(.enabled)
             if Self.isForeign(event.about) {
-                Button { translating = true } label: { Label("Translate", systemImage: "translate").wordsReach() }.font(.subheadline.weight(.medium)).tint(Palette.accentInk)
+                Button { translating = true } label: { Label("Translate", systemImage: "translate").wordsReach() }
+                    .font(.subheadline.weight(.medium)).tint(Palette.accentInk)
             }
         }
     }
@@ -115,9 +147,11 @@ struct EventDetailScreen: View {
     @ViewBuilder
     private func related(_ event: CommunityEvent) -> some View {
         let now = AppClock.now
-        let all = events.events(at: event).filter { $0.id != event.id }.map { EventsScreen.Item($0, now: now) }.sorted { $0.day < $1.day }
+        let all = events.events(at: event).filter { $0.id != event.id }.map { EventsScreen.Item($0, now: now) }
+            .sorted { $0.day < $1.day }
         let dates = event.isOneDate ? all.filter { $0.event.title == event.title && $0.event.isOneDate } : []
-        let others = EventsScreen.folded(all.filter { item in !dates.contains { $0.id == item.id } }).map { $0.worded(withDistance: false) }
+        let others = EventsScreen.folded(all.filter { item in !dates.contains { $0.id == item.id } })
+            .map { $0.worded(withDistance: false) }
         if !dates.isEmpty {
             LazyVStack(alignment: .leading, spacing: 0) {
                 Text("Other dates").font(.title3.bold()).accessibilityAddTraits(.isHeader).padding(.bottom, 4)
@@ -137,7 +171,8 @@ struct EventDetailScreen: View {
             HStack {
                 label()
                 Spacer(minLength: 8)
-                Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary).accessibilityHidden(true)
+                Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
             }
             .frame(minHeight: 44)
             .contentShape(Rectangle())
@@ -150,10 +185,11 @@ struct EventDetailScreen: View {
     /// The journey, from the start already chosen or from here: waits for a position up to 15 seconds, then the planner asks.
     private func showJourney(_ event: CommunityEvent) {
         let location = app.location
-        guard app.origin == nil, location.isAuthorized || location.authorization == .notDetermined else { return plan(event) }
+        guard app.origin == nil,
+              location.isAuthorized || location.authorization == .notDetermined else { return plan(event) }
         location.start()
         finding = Task {
-            for _ in 0..<60 where location.location == nil && !Task.isCancelled {
+            for _ in 0 ..< 60 where location.location == nil && !Task.isCancelled {
                 if location.authorization == .denied || location.authorization == .restricted { break }
                 try? await Task.sleep(for: .milliseconds(250))
             }
@@ -188,7 +224,8 @@ private struct CalendarEditor: UIViewControllerRepresentable {
         entry.timeZone = EventDates.zone
         entry.startDate = event.start
         entry.endDate = EventDates.finish(event.when) ?? event.start?.addingTimeInterval(3600)
-        let place = EKStructuredLocation(title: event.venue.localizedStandardContains(event.city) ? event.venue : "\(event.venue), \(event.city)")
+        let place = EKStructuredLocation(title: event.venue.localizedStandardContains(event.city) ? event
+            .venue : "\(event.venue), \(event.city)")
         if event.areaOnly != true { place.geoLocation = CLLocation(latitude: event.lat, longitude: event.lon) }
         entry.structuredLocation = place
         entry.notes = event.about
@@ -200,11 +237,20 @@ private struct CalendarEditor: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ page: EKEventEditViewController, context: Context) {}
-    func makeCoordinator() -> Coordinator { Coordinator { dismiss() } }
+    func makeCoordinator() -> Coordinator {
+        Coordinator { dismiss() }
+    }
 
     final class Coordinator: NSObject, EKEventEditViewDelegate {
         let done: () -> Void
-        init(done: @escaping () -> Void) { self.done = done }
-        func eventEditViewController(_ controller: EKEventEditViewController, didCompleteWith action: EKEventEditViewAction) { done() }
+        init(done: @escaping () -> Void) {
+            self.done = done
+        }
+        func eventEditViewController(
+            _ controller: EKEventEditViewController,
+            didCompleteWith action: EKEventEditViewAction
+        ) {
+            done()
+        }
     }
 }

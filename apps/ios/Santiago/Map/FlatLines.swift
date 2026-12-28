@@ -47,7 +47,11 @@ final class FlatLines {
         guard let device, always != nil else { isBroken = true; return }
         Task { [weak self] in
             do {
-                let l = try await WorldShaderPack.load(device: device, common: WorldShaders.common, source: LineShader.source).library
+                let l = try await WorldShaderPack.load(
+                    device: device,
+                    common: WorldShaders.common,
+                    source: LineShader.source
+                ).library
                 let p = try await WorldGPU.program(device, l, "lineVertex", "lineFragment", blend: .over, into: .map)
                 self?.program = p
                 self?.arrive()
@@ -77,7 +81,8 @@ final class FlatLines {
         weak var lines: FlatLines?
         nonisolated override func draw(in mapView: MLNMapView, with context: MLNStyleLayerDrawingContext) {
             MainActor.assumeIsolated {
-                guard let e = self.renderEncoder, let size = mapView.backendResource().mtkView?.drawableSize else { return }
+                guard let e = self.renderEncoder,
+                      let size = mapView.backendResource().mtkView?.drawableSize else { return }
                 lines?.draw(e, MapCamera(context), pixels: SIMD2(Float(size.width), Float(size.height)))
             }
         }
@@ -87,17 +92,29 @@ final class FlatLines {
         guard !isHidden else { return }
         guard !lines.isEmpty else { (drawn, made) = (nil, nil); return }
         choose(camera)
-        guard let program, let always, let device, let d = drawn, d.lengths.count == lines.count, d.count > 1, camera.size.width > 0 else { return }
-        let anchor = LocalFrame(camera.middle), frame = WorldFrame(camera, anchor: anchor, shift: 0, rise: 1), scale = pixels.x / Float(camera.size.width)
+        guard let program, let always, let device, let d = drawn, d.lengths.count == lines.count, d.count > 1,
+              camera.size.width > 0 else { return }
+        let anchor = LocalFrame(camera.middle), frame = WorldFrame(camera, anchor: anchor, shift: 0, rise: 1),
+            scale = pixels.x / Float(camera.size.width)
         let metre = 1 / MapCamera.pointsPerMetre(camera.middle.latitude, camera.zoom)
-        var world = WorldUniforms(), place = frame.place(d.middle), count = UInt32(d.count), shares = Self.shares, long: (any MTLBuffer)?
+        var world = WorldUniforms(), place = frame.place(d.middle), count = UInt32(d.count), shares = Self.shares,
+            long: (any MTLBuffer)?
         (world.clip, world.pixels, world.eyeHeight, world.rise) = (frame.clip, pixels, Float(frame.eye.z), 1)
         place.a = Float(simd_length(frame.eye - frame.metres(camera.middle, height: 0)))
         looks.removeAll(keepingCapacity: true)
-        for (i, l) in lines.enumerated() { looks.append(LineLook(l.look(camera.zoom), scale: scale, metre: metre, length: d.lengths[i])) }
+        for (i, l) in lines.enumerated() { looks.append(LineLook(
+            l.look(camera.zoom),
+            scale: scale,
+            metre: metre,
+            length: d.lengths[i]
+        )) }
         // (Metal takes 4 KB along with the draw itself, 64 lines; no journey has more, but a buffer would do for one)
         let bytes = looks.count * MemoryLayout<LineLook>.stride
-        if bytes > 4096 { long = device.makeBuffer(bytes: looks, length: bytes, options: .storageModeShared); guard long != nil else { return } }
+        if bytes > 4096 { long = device.makeBuffer(
+            bytes: looks,
+            length: bytes,
+            options: .storageModeShared
+        ); guard long != nil else { return } }
         frames += 1
         e.setRenderPipelineState(program)
         e.setDepthStencilState(always)
@@ -105,9 +122,17 @@ final class FlatLines {
         e.setVertexBytes(&world, length: MemoryLayout<WorldUniforms>.stride, index: 0)
         e.setVertexBytes(&place, length: MemoryLayout<WorldPlace>.stride, index: 2)
         e.setVertexBuffer(d.buffer, offset: 0, index: 3)
-        if let long { e.setVertexBuffer(long, offset: 0, index: 4) } else { e.setVertexBytes(looks, length: bytes, index: 4) }
+        if let long { e.setVertexBuffer(long, offset: 0, index: 4) } else { e.setVertexBytes(
+            looks,
+            length: bytes,
+            index: 4
+        ) }
         e.setVertexBytes(&count, length: 4, index: 5)
-        if let long { e.setFragmentBuffer(long, offset: 0, index: 2) } else { e.setFragmentBytes(looks, length: bytes, index: 2) }
+        if let long { e.setFragmentBuffer(long, offset: 0, index: 2) } else { e.setFragmentBytes(
+            looks,
+            length: bytes,
+            index: 2
+        ) }
         e.setFragmentBytes(&shares, length: MemoryLayout<SIMD2<Float>>.stride, index: 3)
         e.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: d.count - 1)
     }
@@ -116,7 +141,8 @@ final class FlatLines {
     private func choose(_ camera: MapCamera) {
         let away = MapCamera.away(camera), middle = LocalFrame(camera.middle)
         guard !isChoosing else { return }
-        if let m = made, m.version == version, abs(log2(away / m.away)) < 0.2, simd_length(m.middle.metres(camera.middle)) < away * 0.15 { return }
+        if let m = made, m.version == version, abs(log2(away / m.away)) < 0.2,
+           simd_length(m.middle.metres(camera.middle)) < away * 0.15 { return }
         made = (version, middle, away)
         isChoosing = true
         Task { [weak self, ways = lines.map(\.way), version, device] in
@@ -125,17 +151,37 @@ final class FlatLines {
             isChoosing = false
             if l.corners.isEmpty { drawn = nil } else {
                 let all = l.corners.map { k in
-                    LineShader.Corner(x: Float((k.at.x - middle.x) / middle.metre), y: Float((middle.y - k.at.y) / middle.metre), z: 0, along: Float(k.along), before: 0, deep: k.deep,
-                                      look: UInt32(k.line) | (k.starts ? LineShader.Corner.starts : 0))
+                    LineShader.Corner(
+                        x: Float((k.at.x - middle.x) / middle.metre),
+                        y: Float((middle.y - k.at.y) / middle.metre),
+                        z: 0,
+                        along: Float(k.along),
+                        before: 0,
+                        deep: k.deep,
+                        look: UInt32(k.line) | (k.starts ? LineShader.Corner.starts : 0)
+                    )
                 }
-                guard let buffer = all.withUnsafeBytes({ device?.makeBuffer(bytes: $0.baseAddress!, length: $0.count, options: .storageModeShared) }) else { return }
+                guard let buffer = all.withUnsafeBytes({ device?.makeBuffer(
+                    bytes: $0.baseAddress!,
+                    length: $0.count,
+                    options: .storageModeShared
+                ) }) else { return }
                 drawn = Drawn(buffer: buffer, count: all.count, middle: middle, version: version, lengths: l.lengths)
             }
             arrive()
             layer?.setNeedsDisplay()
         }
     }
-    @concurrent private nonisolated static func corners(_ l: [WorldLine], _ eye: CLLocationCoordinate2D, _ up: Double) async -> WorldLines { WorldLines(l, eye: eye, up: up, share: share) }
+    @concurrent private nonisolated static func corners(_ l: [WorldLine], _ eye: CLLocationCoordinate2D,
+                                                        _ up: Double) async -> WorldLines
+    {
+        WorldLines(
+            l,
+            eye: eye,
+            up: up,
+            share: share
+        )
+    }
 }
 
 extension LinePart.Line {
@@ -147,7 +193,15 @@ extension LinePart.Line {
         let ink = SIMD4(Float(r), Float(g), Float(b), Float(a * s.alpha))
         let paper = LinePart.paper(dark: t.dark, satellite: t.satellite)
         self.init(way: WorldLine(ways: [way], trim: s.trim, tunnels: s.tunnels)) { zoom in
-            LinePart.Look(colour: s.zooms.contains(zoom) ? ink : .zero, width: s.width.value(at: zoom), dash: s.dash, isRound: s.cap == .round, passed: s.passed?.now(CACurrentMediaTime()), pale: s.passed?.pale ?? 1, paper: paper)
+            LinePart.Look(
+                colour: s.zooms.contains(zoom) ? ink : .zero,
+                width: s.width.value(at: zoom),
+                dash: s.dash,
+                isRound: s.cap == .round,
+                passed: s.passed?.now(CACurrentMediaTime()),
+                pale: s.passed?.pale ?? 1,
+                paper: paper
+            )
         }
     }
 }

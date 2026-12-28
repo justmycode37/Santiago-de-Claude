@@ -2,8 +2,8 @@
 /// (trips, walks, a notice) may still be on the iPhone when the app of the App Store comes over such a build, and is left out there.
 nonisolated enum TestingTools {
     #if DEBUG
-    static let areIn = true
+        static let areIn = true
     #else
-    static let areIn = false
+        static let areIn = false
     #endif
 }

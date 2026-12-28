@@ -22,14 +22,19 @@ struct SavedJourneyCard: View {
     var body: some View {
         let isLarge = typeSize.isAccessibilitySize
         Button { if let trip { search.openTrip(trip) } } label: {
-            let layout = isLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 14))
+            let layout = isLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) :
+                AnyLayout(HStackLayout(spacing: 14))
             layout {
                 Image(systemName: "bookmark").font(.system(size: 21)).frame(width: 30).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         // (two names, not one as on the other cards)
                         Text(verbatim: card.saved.ends(isRoomy: isRoomy)).font(.headline).lineLimit(isRoomy ? 2 : 4)
-                        if card.isPinned { Image(systemName: "pin").font(.footnote.weight(.medium)).foregroundStyle(.secondary) }
+                        if card
+                            .isPinned
+                        {
+                            Image(systemName: "pin").font(.footnote.weight(.medium)).foregroundStyle(.secondary)
+                        }
                     }
                     detail
                 }
@@ -51,7 +56,16 @@ struct SavedJourneyCard: View {
         .accessibilityActions { actions }
         .contextMenu { actions }
         .contentShape(.contextMenuPreview, shape)
-        .modifier(SwipeCard(swipe: swipe, swipes: swipes, shape: shape, goesAtOnce: true, isPinned: card.isPinned, id: card.id, delete: delete, pin: pin))
+        .modifier(SwipeCard(
+            swipe: swipe,
+            swipes: swipes,
+            shape: shape,
+            goesAtOnce: true,
+            isPinned: card.isPinned,
+            id: card.id,
+            delete: delete,
+            pin: pin
+        ))
     }
 
     private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 24, style: .continuous) }
@@ -61,7 +75,11 @@ struct SavedJourneyCard: View {
     @ViewBuilder private var when: some View {
         switch says.when(now: now) {
         case .minutes(let m):
-            HowSoon(word: says.isWalk ? (m == 0 ? "Leave" : "Leave in") : m == 0 ? "Leaves" : "Leaves in", large: m == 0 ? String(localized: "Now") : SwissTime.minutes(m), minutes: m)
+            HowSoon(
+                word: says.isWalk ? (m == 0 ? "Leave" : "Leave in") : m == 0 ? "Leaves" : "Leaves in",
+                large: m == 0 ? String(localized: "Now") : SwissTime.minutes(m),
+                minutes: m
+            )
         case .at(let t, let day): HowSoon(word: says.isWalk ? "Leave at" : "Leaves at", large: Self.clock(t), day: day)
         case .left(let t): HowSoon(word: "Left at", large: Self.clock(t))
         case .arrived(let t): HowSoon(word: "Arrived", large: Self.clock(t))
@@ -70,12 +88,14 @@ struct SavedJourneyCard: View {
 
     @ViewBuilder private var detail: some View {
         Group {
-            PartsText(["\(Self.clock(says.leave)) – \(Self.clock(says.arrive))", card.saved.viaText].compactMap(\.self).joined(separator: "\u{A0}· ")).monospacedDigit()
+            PartsText(["\(Self.clock(says.leave)) – \(Self.clock(says.arrive))", card.saved.viaText].compactMap(\.self)
+                .joined(separator: "\u{A0}· ")).monospacedDigit()
             if let first = says.rides.first {
                 let from = says.stage == .ahead && first.quay?.planned == nil ? first.quay?.title : nil
                 // (the delay stands with the lines, also where the platform has no room beside them)
                 ViewThatFits(in: .horizontal) {
-                    ridden([lines(" → "), from].compactMap(\.self).joined(separator: "\u{A0}· "), late: first.late).lineLimit(1)
+                    ridden([lines(" → "), from].compactMap(\.self).joined(separator: "\u{A0}· "), late: first.late)
+                        .lineLimit(1)
                     VStack(alignment: .leading, spacing: 3) {
                         ridden(lines(" → "), late: first.late).fixedSize(horizontal: false, vertical: true)
                         if let from { Text(verbatim: from) }
@@ -98,28 +118,45 @@ struct SavedJourneyCard: View {
     }
 
     private func alert(_ text: String) -> some View {
-        Label { Text(line: text) } icon: { Image(systemName: "exclamationmark.triangle") }.foregroundStyle(Palette.alert)
+        Label { Text(line: text) } icon: { Image(systemName: "exclamationmark.triangle") }
+            .foregroundStyle(Palette.alert)
     }
 
     /// "IC 8 → Bus 107"
-    private func lines(_ between: String) -> String { says.rides.map(\.name).joined(separator: between) }
+    private func lines(_ between: String) -> String {
+        says.rides.map(\.name).joined(separator: between)
+    }
 
-    private static func clock(_ t: Double) -> String { SwissTime.clock(UInt32(max(0, t))) }
+    private static func clock(_ t: Double) -> String {
+        SwissTime.clock(UInt32(max(0, t)))
+    }
 
     private var spoken: String {
         let first = says.rides.first, isAhead = says.stage == .ahead
         let when: String = switch says.when(now: now) {
         case .minutes(0): says.isWalk ? String(localized: "Leave now") : String(localized: "Leaves now")
         case .minutes(let m):
-            says.isWalk ? String(localized: "Leave in \(SwissTime.shortDuration(m * 60))") : String(localized: "Leaves in \(SwissTime.shortDuration(m * 60))")
+            says
+                .isWalk ? String(localized: "Leave in \(SwissTime.shortDuration(m * 60))") :
+                String(localized: "Leaves in \(SwissTime.shortDuration(m * 60))")
         case .at(let t, let day):
-            [says.isWalk ? String(localized: "Leave at \(Self.clock(t))") : "\(String(localized: "Leaves at")) \(Self.clock(t))", day].compactMap(\.self).joined(separator: ", ")
+            [
+                says
+                    .isWalk ? String(localized: "Leave at \(Self.clock(t))") :
+                    "\(String(localized: "Leaves at")) \(Self.clock(t))",
+                day
+            ].compactMap(\.self).joined(separator: ", ")
         case .left(let t): String(localized: "Left at \(Self.clock(t))")
         case .arrived(let t): "\(String(localized: "Arrived")) \(Self.clock(t))"
         }
         let parts: [String?] = [title, card.isPinned ? String(localized: "Pinned") : nil, when,
-                                [lines(", "), isAhead ? first?.quay?.text : nil, says.stage == .there ? nil : first.flatMap { SheetTime.spoken(late: $0.late) }].compactMap(\.self).joined(separator: ", "),
-                                says.stage == .there ? nil : String(localized: "arrive \(Self.clock(says.arrive))"), says.off?.text, note?.text]
+                                [
+                                    lines(", "),
+                                    isAhead ? first?.quay?.text : nil,
+                                    says.stage == .there ? nil : first.flatMap { SheetTime.spoken(late: $0.late) }
+                                ].compactMap(\.self).joined(separator: ", "),
+                                says.stage == .there ? nil : String(localized: "arrive \(Self.clock(says.arrive))"),
+                                says.off?.text, note?.text]
         return parts.compactMap(\.self).filter { !$0.isEmpty }.joined(separator: ". ")
     }
 
@@ -151,7 +188,8 @@ struct SavedJourneyCard: View {
         withAnimation(motion) {
             swipes.forget(card.id)
             store.pin(id, false)
-            search.removeTrip(trip) { [store, motion] in if wasPinned { withAnimation(motion) { store.pin(id, true) } } }
+            search
+                .removeTrip(trip) { [store, motion] in if wasPinned { withAnimation(motion) { store.pin(id, true) } } }
         }
     }
 }
@@ -164,7 +202,12 @@ struct SavedJourneysMore: View {
 
     var body: some View {
         if placed.more > 0 || placed.isLong {
-            QuietRow(symbol: "bookmark", title: Text("Saved journeys"), detail: placed.more > 0 ? Text("Show all") : Text("Show less"), hasArrow: false) {
+            QuietRow(
+                symbol: "bookmark",
+                title: Text("Saved journeys"),
+                detail: placed.more > 0 ? Text("Show all") : Text("Show less"),
+                hasArrow: false
+            ) {
                 withAnimation(still ? nil : .smooth) { store.showsAll.toggle() }
             }
         }
@@ -174,7 +217,8 @@ struct SavedJourneysMore: View {
 private extension SavedRide {
     /// "IC 8", never on two lines; a number alone says too little: "Bus 107".
     var name: String {
-        let line = label.first?.isNumber == true ? category.map { "\(LineColors.categoryMode($0).word) \(label)" } ?? label : label
+        let line = label.first?.isNumber == true ? category
+            .map { "\(LineColors.categoryMode($0).word) \(label)" } ?? label : label
         return line.replacingOccurrences(of: " ", with: "\u{A0}")
     }
 }

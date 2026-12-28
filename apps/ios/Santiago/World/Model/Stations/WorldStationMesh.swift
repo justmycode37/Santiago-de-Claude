@@ -3,7 +3,8 @@ import simd
 
 /// What a face of a station is made of: a tone of the drawn map, light and dark (`StationShader`'s table has the same order).
 nonisolated enum StationTone: UInt8, Sendable, CaseIterable {
-    case platform, side, bed, bridge, rail, post, roof, wall, step, well, sign, ink, face, machine, wood, glass, wire, belt
+    case platform, side, bed, bridge, rail, post, roof, wall, step, well, sign, ink, face, machine, wood, glass, wire,
+         belt
     /// Drawn by the shader along a ribbon: the track's bed with sleepers and rails, and the safety line.
     case track, kerb, street
     /// A roof without walls, or of glass: a sheet one sees through a little.
@@ -41,7 +42,7 @@ nonisolated struct WorldStationMesh: Sendable {
     /// A piece of some 100 m of a station and where its triangles are at each level.
     struct Piece: Sendable {
         var low = SIMD3<Float>(repeating: .infinity), high = SIMD3<Float>(repeating: -.infinity)
-        var spans = [Range<Int>](repeating: 0..<0, count: 3)
+        var spans = [Range<Int>](repeating: 0 ..< 0, count: 3)
         /// Not 0: only this surveyed building, which a landmark may stand for, or the rails on a landmark's bridge.
         var key: UInt64 = 0
     }
@@ -51,19 +52,32 @@ nonisolated struct WorldStationMesh: Sendable {
     var step: Float
     var vertices: [StationVertex] = [], indices: [UInt32] = [], pieces: [Piece] = [], mouths: [StationMouth] = []
     /// Only near by: the insides of wells, the ends of tracks, letters, glass, wires (corners of `vertices`, three a triangle; wires are in fours of two ends).
-    var wells = 0..<0, tails = 0..<0, letters = 0..<0, glass = 0..<0, wires = 0..<0
+    var wells = 0 ..< 0, tails = 0 ..< 0, letters = 0 ..< 0, glass = 0 ..< 0, wires = 0 ..< 0
     /// Roofs that are sheets, from anywhere.
-    var panes = 0..<0
+    var panes = 0 ..< 0
     /// Where those roofs, the wells, the letters and the glass are. They may lie beside all pieces: Bern's Baldachin and the stairs under it, on the square.
     var aside = Piece()
     var low = SIMD3<Float>(repeating: .infinity), high = SIMD3<Float>(repeating: -.infinity)
 
-    var bytes: Int { vertices.count * MemoryLayout<StationVertex>.stride + indices.count * 4 + mouths.count * MemoryLayout<StationMouth>.stride }
-    func triangles(_ l: StationLevel) -> Int { pieces.reduce(0) { $0 + $1.spans[l.rawValue].count / 3 } }
+    var bytes: Int {
+        vertices.count * MemoryLayout<StationVertex>.stride + indices.count * 4 + mouths
+            .count * MemoryLayout<StationMouth>.stride
+    }
+    func triangles(_ l: StationLevel) -> Int {
+        pieces.reduce(0) { $0 + $1.spans[l.rawValue].count / 3 }
+    }
 
     static let piece: Float = 110
 
-    init(_ plan: WorldStationPlan, reach: Float, letters: [Character: StationLetter] = [:], apart: Set<UInt64> = [], carriers: [Carrier] = [], clock: (hour: Int, minute: Int) = (10, 8), isFilm: Bool = false) {
+    init(
+        _ plan: WorldStationPlan,
+        reach: Float,
+        letters: [Character: StationLetter] = [:],
+        apart: Set<UInt64> = [],
+        carriers: [Carrier] = [],
+        clock: (hour: Int, minute: Int) = (10, 8),
+        isFilm: Bool = false
+    ) {
         step = max(isFilm ? 0.005 : 0.02, reach / 32_000)
         var b = Builder(step: step, letters: letters)
         (b.apart, b.carriers, b.clock, b.isFilm) = (apart, carriers, clock, isFilm)
@@ -73,39 +87,72 @@ nonisolated struct WorldStationMesh: Sendable {
         for l in StationLevel.allCases {
             for (i, c) in cells.enumerated() {
                 let start = indices.count
-                for t in c where b.solid[Int(t)].levels & (1 << UInt8(l.rawValue)) != 0 { let s = b.solid[Int(t)]; indices.append(s.a); indices.append(s.b); indices.append(s.c) }
-                if pieces.count <= i { pieces.append(Piece(key: b.keyed.first { $0.solids.contains(Int(c.first ?? -1)) }?.key ?? 0)) }
-                pieces[i].spans[l.rawValue] = start..<indices.count
+                for t in c
+                    where b.solid[Int(t)]
+                    .levels & (1 << UInt8(l.rawValue)) !=
+                    0 { let s = b.solid[Int(t)]; indices.append(s.a); indices.append(s.b); indices.append(s.c) }
+                if pieces
+                    .count <=
+                    i { pieces.append(Piece(key: b.keyed.first { $0.solids.contains(Int(c.first ?? -1)) }?.key ?? 0)) }
+                pieces[i].spans[l.rawValue] = start ..< indices.count
                 if l == .near || l == .far {
-                    for k in start..<indices.count { let v = b.vertices[Int(indices[k])], p = SIMD3(Float(v.x), Float(v.y), Float(v.z)) * step; pieces[i].low = simd_min(pieces[i].low, p); pieces[i].high = simd_max(pieces[i].high, p) }
+                    for k in start ..< indices.count { let v = b.vertices[Int(indices[k])], p = SIMD3(
+                        Float(v.x),
+                        Float(v.y),
+                        Float(v.z)
+                    ) * step; pieces[i].low = simd_min(pieces[i].low, p); pieces[i].high = simd_max(pieces[i].high, p) }
                 }
             }
         }
-        func put(_ list: [UInt32]) -> Range<Int> { let s = indices.count; indices += list; return s..<indices.count }
-        (wells, tails, self.letters, glass, wires, panes) = (put(b.wells), put(b.tails), put(b.text), put(b.glass), put(b.wires), put(b.panes))
+        func put(_ list: [UInt32]) -> Range<Int> {
+            let s = indices.count; indices += list; return s ..< indices.count
+        }
+        (wells, tails, self.letters, glass, wires, panes) = (
+            put(b.wells),
+            put(b.tails),
+            put(b.text),
+            put(b.glass),
+            put(b.wires),
+            put(b.panes)
+        )
         (vertices, mouths) = (b.vertices, b.mouths)
-        for r in [wells, self.letters, glass, panes] { for i in indices[r] { let v = vertices[Int(i)], p = SIMD3(Float(v.x), Float(v.y), Float(v.z)) * step; aside.low = simd_min(aside.low, p); aside.high = simd_max(aside.high, p) } }
-        for v in vertices { let p = SIMD3(Float(v.x), Float(v.y), Float(v.z)) * step; low = simd_min(low, p); high = simd_max(high, p) }
+        for r in [wells, self.letters, glass, panes] { for i in indices[r] { let v = vertices[Int(i)], p = SIMD3(
+            Float(v.x),
+            Float(v.y),
+            Float(v.z)
+        ) * step; aside.low = simd_min(aside.low, p); aside.high = simd_max(aside.high, p) } }
+        for v in vertices {
+            let p = SIMD3(Float(v.x), Float(v.y), Float(v.z)) * step; low = simd_min(low, p); high = simd_max(
+                high,
+                p
+            )
+        }
     }
 
     /// A film's track without corners: a curve through all its points, with one every five metres or so (a corner is only kept to a centimetre or two, with more of them it would tremble).
     static func rounded(_ given: [SIMD3<Float>]) -> [SIMD3<Float>] {
         guard given.count > 2 else { return given }
-        let p = evened(given), long = zip(p.dropFirst(), p).map { simd_distance($0, $1) }, u = zip(p.dropFirst(), p).map { simd_normalize($0 - $1) }
+        let p = evened(given), long = zip(p.dropFirst(), p).map { simd_distance($0, $1) },
+            u = zip(p.dropFirst(), p).map { simd_normalize($0 - $1) }
         // (which way it goes at a corner: as a circle through it and the two beside it does, however far off those are)
-        var way = p.indices.map { i in i == 0 || i == p.count - 1 ? .zero : simd_normalize(u[i - 1] * long[i] + u[i] * long[i - 1]) }
+        var way = p.indices
+            .map { i in i == 0 || i == p.count - 1 ? .zero : simd_normalize(u[i - 1] * long[i] + u[i] * long[i - 1]) }
         way[0] = simd_normalize(2 * u[0] * simd_dot(u[0], way[1]) - way[1])
-        way[p.count - 1] = simd_normalize(2 * u[u.count - 1] * simd_dot(u[u.count - 1], way[p.count - 2]) - way[p.count - 2])
+        way[p.count - 1] =
+            simd_normalize(2 * u[u.count - 1] * simd_dot(u[u.count - 1], way[p.count - 2]) - way[p.count - 2])
         var out = [p[0]]
-        for i in 0..<p.count - 1 {
+        for i in 0 ..< p.count - 1 {
             let a = p[i], b = p[i + 1], l = long[i]
             // (a real corner stays one)
-            let x = l * (simd_dot(way[i], u[i]) > 0.97 ? way[i] : u[i]), y = l * (simd_dot(way[i + 1], u[i]) > 0.97 ? way[i + 1] : u[i])
+            let x = l * (simd_dot(way[i], u[i]) > 0.97 ? way[i] : u[i]),
+                y = l * (simd_dot(way[i + 1], u[i]) > 0.97 ? way[i + 1] : u[i])
             // (a quarter of a degree from piece to piece is no longer seen, even from a few metres away)
             let bend = simd_distance(x, y) / l, n = max(1, min(60, Int((max(l / 5, bend / 0.0044)).rounded())))
-            for k in 1...n {
+            for k in 1 ... n {
                 let t = Float(k) / Float(n), u = t * t, v = u * t
-                out.append(k == n ? b : a * (2 * v - 3 * u + 1) + x * (v - 2 * u + t) + b * (3 * u - 2 * v) + y * (v - u))
+                out
+                    .append(k == n ? b : a * (2 * v - 3 * u + 1) + x * (v - 2 * u + t) + b * (3 * u - 2 * v) + y *
+                        (v - u))
             }
         }
         return out
@@ -114,18 +161,28 @@ nonisolated struct WorldStationMesh: Sendable {
     /// The same corners a few centimetres beside where they were measured, each on the curve that those within 20 m of it lie on; the ends stay, and so does what is no curve.
     static func evened(_ p: [SIMD3<Float>]) -> [SIMD3<Float>] {
         var at: [Float] = [0]
-        for i in 1..<p.count { at.append(at[i - 1] + max(0.01, simd_distance(p[i], p[i - 1]))) }
+        for i in 1 ..< p.count { at.append(at[i - 1] + max(0.01, simd_distance(p[i], p[i - 1]))) }
         return p.indices.map { i in
             guard i > 0, i < p.count - 1 else { return p[i] }
             // a + b s + c s², with the least squares
             var m = simd_double3x3(), r = simd_double3x3(), all = 0
             for k in p.indices where abs(at[k] - at[i]) < 20 {
-                let s = Double(at[k] - at[i]) / 20, near = 1 - abs(s * s * s), w = near * near * near * (k == 0 || k == p.count - 1 ? 30 : 1), q = SIMD3<Double>(p[k] - p[i]), v = SIMD3(1, s, s * s)
-                for c in 0..<3 { m[c] += v * (v[c] * w); r[c] += v * (q[c] * w) }
+                let s = Double(at[k] - at[i]) / 20, near = 1 - abs(s * s * s),
+                    w = near * near * near * (k == 0 || k == p.count - 1 ? 30 : 1), q = SIMD3<Double>(p[k] - p[i]),
+                    v = SIMD3(
+                        1,
+                        s,
+                        s * s
+                    )
+                for c in 0 ..< 3 { m[c] += v * (v[c] * w); r[c] += v * (q[c] * w) }
                 all += 1
             }
             guard all > 3, abs(m.determinant) > 1e-9 else { return p[i] }
-            let back = m.inverse, off = SIMD3<Float>(Float((back * r[0]).x), Float((back * r[1]).x), Float((back * r[2]).x))
+            let back = m.inverse, off = SIMD3<Float>(
+                Float((back * r[0]).x),
+                Float((back * r[1]).x),
+                Float((back * r[2]).x)
+            )
             return simd_length(off) < 0.12 ? p[i] + off : p[i]
         }
     }
@@ -139,27 +196,46 @@ private nonisolated struct Builder {
 
     let step: Float, letters: [Character: StationLetter]
     var vertices: [StationVertex] = [], solid: [Solid] = [], mouths: [StationMouth] = []
-    var wells: [UInt32] = [], tails: [UInt32] = [], text: [UInt32] = [], glass: [UInt32] = [], wires: [UInt32] = [], panes: [UInt32] = []
+    var wells: [UInt32] = [], tails: [UInt32] = [], text: [UInt32] = [], glass: [UInt32] = [], wires: [UInt32] = [],
+        panes: [UInt32] = []
     /// The buildings a landmark may stand for: pieces of their own.
     /// Stops of trams and buses, which have no tracks of their own.
     var inStreet = false
-    var apart: Set<UInt64> = [], carriers: [WorldStationMesh.Carrier] = [], keyed: [(key: UInt64, solids: Range<Int>)] = []
+    var apart: Set<UInt64> = [], carriers: [WorldStationMesh.Carrier] = [],
+        keyed: [(key: UInt64, solids: Range<Int>)] = []
     /// Where new faces go, and for which levels.
     enum Goal { case solid, well, tail, text, glass, wire, pane }
     var goal = Goal.solid, levels = Builder.all
     /// What new corners get.
     var tone = StationTone.wall, shade: Float = 1, foot: Float?, share: Float = 1
 
-    init(step: Float, letters: [Character: StationLetter]) { (self.step, self.letters) = (step, letters) }
+    init(step: Float, letters: [Character: StationLetter]) {
+        (self.step, self.letters) = (step, letters)
+    }
 
     // MARK: Faces
 
-    static func small(_ v: Float) -> Int16 { Int16(max(-32_767, min(32_767, v.rounded()))) }
+    static func small(_ v: Float) -> Int16 {
+        Int16(max(-32_767, min(32_767, v.rounded())))
+    }
 
     mutating func corner(_ p: P, _ n: P, _ u: Float = 0, _ v: Float? = nil) -> UInt32 {
-        func byte(_ x: Float) -> Int8 { Int8(max(-127, min(127, (x * 127).rounded()))) }
-        vertices.append(StationVertex(x: Self.small(p.x / step), y: Self.small(p.y / step), z: Self.small(p.z / step), tone: tone.rawValue, shade: UInt8(max(0, min(255, shade * 255))), nx: byte(n.x), ny: byte(n.y), nz: byte(n.z),
-                                      share: byte(share), u: Self.small(u), v: Self.small(v ?? (p.z - (foot ?? p.z - 100)) * 32)))
+        func byte(_ x: Float) -> Int8 {
+            Int8(max(-127, min(127, (x * 127).rounded())))
+        }
+        vertices.append(StationVertex(
+            x: Self.small(p.x / step),
+            y: Self.small(p.y / step),
+            z: Self.small(p.z / step),
+            tone: tone.rawValue,
+            shade: UInt8(max(0, min(255, shade * 255))),
+            nx: byte(n.x),
+            ny: byte(n.y),
+            nz: byte(n.z),
+            share: byte(share),
+            u: Self.small(u),
+            v: Self.small(v ?? (p.z - (foot ?? p.z - 100)) * 32)
+        ))
         return UInt32(vertices.count - 1)
     }
 
@@ -190,9 +266,13 @@ private nonisolated struct Builder {
 
     /// A box round `at` (the middle of its foot): `x` along `turn`, `y` across.
     mutating func box(_ at: P, _ size: P, turn: Float = 0, top: Bool = true, bottom: Bool = false) {
-        let u = P(cos(turn), sin(turn), 0) * size.x / 2, w = P(-sin(turn), cos(turn), 0) * size.y / 2, h = P(0, 0, size.z)
+        let u = P(cos(turn), sin(turn), 0) * size.x / 2, w = P(-sin(turn), cos(turn), 0) * size.y / 2, h = P(
+            0,
+            0,
+            size.z
+        )
         let c = [at - u - w, at + u - w, at + u + w, at - u + w]
-        for i in 0..<4 { let j = (i + 1) % 4; quad(c[i], c[j], c[j] + h, c[i] + h) }
+        for i in 0 ..< 4 { let j = (i + 1) % 4; quad(c[i], c[j], c[j] + h, c[i] + h) }
         if top { quad(c[0] + h, c[1] + h, c[2] + h, c[3] + h) }
         if bottom { quad(c[3], c[2], c[1], c[0]) }
     }
@@ -200,15 +280,30 @@ private nonisolated struct Builder {
     /// A round post, its shade round.
     mutating func post(_ at: P, _ height: Float, radius: Float, sides: Int = 6) {
         var ring: [(UInt32, UInt32)] = []
-        for i in 0..<sides { let a = Float(i) / Float(sides) * 2 * .pi, n = P(cos(a), sin(a), 0), p = at + n * radius; ring.append((corner(p, n), corner(p + P(0, 0, height), n))) }
-        for i in 0..<sides { let a = ring[i], b = ring[(i + 1) % sides]; triangle(a.0, b.0, b.1); triangle(a.0, b.1, a.1) }
+        for i in 0 ..<
+            sides
+        { let a = Float(i) / Float(sides) * 2 * .pi, n = P(cos(a), sin(a), 0),
+              p = at + n * radius; ring.append((
+                  corner(p, n),
+                  corner(p + P(0, 0, height), n)
+              ))
+        }
+        for i in 0 ..< sides { let a = ring[i], b = ring[(i + 1) % sides]; triangle(a.0, b.0, b.1); triangle(
+            a.0,
+            b.1,
+            a.1
+        ) }
     }
 
     /// A bar from one point to another.
     mutating func bar(_ a: P, _ b: P, _ thick: Float) {
-        let d = simd_normalize(b - a), side = abs(d.z) > 0.95 ? P(1, 0, 0) : simd_normalize(simd_cross(d, P(0, 0, 1))), up = simd_cross(side, d), h = thick / 2
+        let d = simd_normalize(b - a), side = abs(d.z) > 0.95 ? P(1, 0, 0) : simd_normalize(simd_cross(d, P(0, 0, 1))),
+            up = simd_cross(
+                side,
+                d
+            ), h = thick / 2
         let c = [side * -h - up * h, side * h - up * h, side * h + up * h, side * -h + up * h]
-        for i in 0..<4 { let j = (i + 1) % 4; quad(a + c[i], b + c[i], b + c[j], a + c[j]) }
+        for i in 0 ..< 4 { let j = (i + 1) % 4; quad(a + c[i], b + c[i], b + c[j], a + c[j]) }
     }
 
     // MARK: A station
@@ -232,15 +327,28 @@ private nonisolated struct Builder {
     /// Directions across a line at its corners, long enough for ribbons to keep their width in bends.
     static func across(_ line: [P]) -> [P] {
         line.indices.map { i in
-            func side(_ a: Int, _ b: Int) -> SIMD2<Float> { let d = SIMD2(line[b].x - line[a].x, line[b].y - line[a].y), l = simd_length(d); return l > 1e-4 ? SIMD2(-d.y, d.x) / l : .zero }
-            let a = i > 0 ? side(i - 1, i) : side(i, i + 1), b = i + 1 < line.count ? side(i, i + 1) : a, m = a + b, l = simd_length(m)
+            func side(_ a: Int, _ b: Int) -> SIMD2<Float> {
+                let d = SIMD2(line[b].x - line[a].x, line[b].y - line[a].y),
+                    l = simd_length(d); return l > 1e-4 ? SIMD2(
+                        -d.y,
+                        d.x
+                    ) / l : .zero
+            }
+            let a = i > 0 ? side(i - 1, i) : side(i, i + 1), b = i + 1 < line.count ? side(i, i + 1) : a, m = a + b,
+                l = simd_length(m)
             guard l > 0.3 else { return P(a, 0) }
             let n = m / l
             return P(n / max(0.5, simd_dot(n, b)), 0)
         }
     }
 
-    static func lengths(_ line: [P]) -> [Float] { line.indices.dropFirst().reduce(into: [Float(0)]) { $0.append($0.last! + simd_distance(line[$1], line[$1 - 1])) } }
+    static func lengths(_ line: [P]) -> [Float] {
+        line.indices.dropFirst()
+            .reduce(into: [Float(0)]) { $0.append($0.last! + simd_distance(
+                line[$1],
+                line[$1 - 1]
+            )) }
+    }
 
     /// The bed as a ribbon with sleepers and rails painted on; near by, real rails lie on it.
     mutating func track(_ t: WorldStationPlan.Track) {
@@ -250,18 +358,30 @@ private nonisolated struct Builder {
         let fade: Float = 48, d = Self.lengths(t.line), all = d.last!
         // The pieces that fade out are cut off where they begin to.
         var line = t.line
-        func cut(_ at: Float) -> P { guard let i = d.firstIndex(where: { $0 >= at }), i > 0 else { return t.line[0] }; return simd_mix(t.line[i - 1], t.line[i], P(repeating: (at - d[i - 1]) / max(1e-4, d[i] - d[i - 1]))) }
+        func cut(_ at: Float) -> P {
+            guard let i = d.firstIndex(where: { $0 >= at }),
+                  i > 0 else { return t.line[0] }; return simd_mix(
+                t.line[i - 1],
+                t.line[i],
+                P(repeating: (at - d[i - 1]) / max(1e-4, d[i] - d[i - 1]))
+            )
+        }
         let from = t.fades.0 ? min(fade, all / 2) : 0, to = t.fades.1 ? max(all - fade, all / 2) : all
-        func part(_ a: Float, _ b: Float) -> [P] { [cut(a)] + zip(t.line, d).filter { $0.1 > a + 0.05 && $0.1 < b - 0.05 }.map(\.0) + [b >= all ? t.line.last! : cut(b)] }
+        func part(_ a: Float,
+                  _ b: Float) -> [P]
+        {
+            [cut(a)] + zip(t.line, d).filter { $0.1 > a + 0.05 && $0.1 < b - 0.05 }
+                .map(\.0) + [b >= all ? t.line.last! : cut(b)]
+        }
         if from > 0 { goal = .tail; ribbon(part(0, from), t, start: 0) { $0 / from }; goal = .solid }
         if to < all { goal = .tail; ribbon(part(to, all), t, start: to) { 1 - $0 / (all - to) }; goal = .solid }
         guard to - from > 0.5 else { return }
-        for p in carried(t, d, from...to) {
+        for p in carried(t, d, from ... to) {
             let first = solid.count
             line = part(p.from, p.to)
             lay(line, t, start: p.from)
             // (it goes when the landmark comes, which has rails of its own)
-            if p.key != 0 { keyed.append((p.key, first..<solid.count)) }
+            if p.key != 0 { keyed.append((p.key, first ..< solid.count)) }
         }
         for r in t.wires {
             let a = max(from, r.lowerBound), b = min(to, r.upperBound)
@@ -279,15 +399,33 @@ private nonisolated struct Builder {
         levels = Self.near; tone = .rail; shade = 1; foot = nil
         let w = Self.across(line), half = t.gauge / 2 + 0.036
         for s: Float in [-1, 1] {
-            for i in 1..<line.count {
+            for i in 1 ..< line.count {
                 if isFilm { steel(line[i - 1], line[i], w[i - 1], w[i], half * s); continue }
-                let up = P(0, 0, 0.01), a = line[i - 1] + w[i - 1] * half * s + up, b = line[i] + w[i] * half * s + up, x = w[i - 1] * 0.036, y = w[i] * 0.036, h = P(0, 0, 0.15)
+                let up = P(0, 0, 0.01), a = line[i - 1] + w[i - 1] * half * s + up, b = line[i] + w[i] * half * s + up,
+                    x = w[i - 1] * 0.036, y = w[i] * 0.036, h = P(
+                        0,
+                        0,
+                        0.15
+                    )
                 quad(a - x, b - y, b + y, a + x)
                 if !t.inStreet { quad(a - x - h, b - y - h, b - y, a - x); quad(a + x, b + y, b + y - h, a + x - h) }
             }
         }
         if t.rack {
-            for i in 1..<line.count { let up = P(0, 0, 0.03), a = line[i - 1] + up, b = line[i] + up, x = w[i - 1] * 0.05, y = w[i] * 0.05, h = P(0, 0, 0.16); quad(a - x, b - y, b + y, a + x); quad(a - x - h, b - y - h, b - y, a - x); quad(a + x, b + y, b + y - h, a + x - h) }
+            for i in 1 ..< line
+                .count
+            { let up = P(0, 0, 0.03), a = line[i - 1] + up, b = line[i] + up, x = w[i - 1] * 0.05,
+                  y = w[i] * 0.05, h = P(
+                      0,
+                      0,
+                      0.16
+                  ); quad(a - x, b - y, b + y, a + x); quad(a - x - h, b - y - h, b - y, a - x); quad(
+                      a + x,
+                      b + y,
+                      b + y - h,
+                      a + x - h
+                  )
+            }
         }
         levels = Self.all
     }
@@ -297,24 +435,45 @@ private nonisolated struct Builder {
         let up = P(0, 0, 0.01), a = from + x * aside + up, b = to + y * aside + up, h = P(0, 0, 0.15), top = P(0, 0, 1)
         // (a corner's place is in whole steps, 1 cm in a large station, and a rail with a corner every metre would tremble: what is missing to the true place goes along in `v` and `share`)
         func fine(_ p: P, _ n: P, _ u: Float) -> UInt32 {
-            let c = corner(p, n, u), i = vertices.count - 1, d: P = p / step, rest: P = d - d.rounded(.toNearestOrAwayFromZero), by: P = (rest * Float(254)).rounded(.toNearestOrAwayFromZero)
+            let c = corner(p, n, u), i = vertices.count - 1, d: P = p / step,
+                rest: P = d - d.rounded(.toNearestOrAwayFromZero),
+                by: P = (rest * Float(254)).rounded(.toNearestOrAwayFromZero)
             guard max(abs(d.x), abs(d.y), abs(d.z)) < 32_767 else { return c }
             vertices[i].v = Int16(by.x) * 256 + Int16(by.y); vertices[i].share = Int8(by.z)
             return c
         }
-        func face(_ p: [P], _ n: P, _ u: [Float]) { let c = zip(p, u).map { fine($0, n, $1) }; triangle(c[0], c[1], c[2]); triangle(c[0], c[2], c[3]) }
+        func face(_ p: [P], _ n: P, _ u: [Float]) {
+            let c = zip(p, u).map { fine($0, n, $1) }; triangle(
+                c[0],
+                c[1],
+                c[2]
+            ); triangle(c[0], c[2], c[3])
+        }
         face([a - x * 0.036, b - y * 0.036, b + y * 0.036, a + x * 0.036], top, [100, 100, 200, 200])
-        face([a - x * 0.036 - h, b - y * 0.036 - h, b - y * 0.036, a - x * 0.036], -simd_normalize(x), [400, 400, 300, 300])
-        face([a + x * 0.036, b + y * 0.036, b + y * 0.036 - h, a + x * 0.036 - h], simd_normalize(x), [300, 300, 400, 400])
+        face(
+            [a - x * 0.036 - h, b - y * 0.036 - h, b - y * 0.036, a - x * 0.036],
+            -simd_normalize(x),
+            [400, 400, 300, 300]
+        )
+        face(
+            [a + x * 0.036, b + y * 0.036, b + y * 0.036 - h, a + x * 0.036 - h],
+            simd_normalize(x),
+            [300, 300, 400, 400]
+        )
     }
 
     /// A track cut where it comes onto a landmark's bridge and leaves it: metres along it, and that one's key, 0 for the rest. `d`: how far along its corners are.
-    func carried(_ t: WorldStationPlan.Track, _ d: [Float], _ all: ClosedRange<Float>) -> [(from: Float, to: Float, key: UInt64)] {
+    func carried(_ t: WorldStationPlan.Track, _ d: [Float], _ all: ClosedRange<Float>) -> [(
+        from: Float,
+        to: Float,
+        key: UInt64
+    )] {
         var on: [(from: Float, to: Float, key: UInt64)] = []
         if t.onBridge { for c in carriers {
             var span: (Float, Float)?
             for i in t.line.indices.dropFirst() {
-                let a = SIMD2(t.line[i - 1].x, t.line[i - 1].y) - c.middle, u = SIMD2(t.line[i].x, t.line[i].y) - c.middle - a, l = simd_length_squared(u)
+                let a = SIMD2(t.line[i - 1].x, t.line[i - 1].y) - c.middle,
+                    u = SIMD2(t.line[i].x, t.line[i].y) - c.middle - a, l = simd_length_squared(u)
                 guard l > 1e-6 else { continue }
                 let m = -simd_dot(a, u) / l, h = (c.reach * c.reach - simd_length_squared(a + u * m)) / l
                 guard h > 0 else { continue }
@@ -323,7 +482,11 @@ private nonisolated struct Builder {
                 let long = d[i] - d[i - 1]
                 span = (span?.0 ?? d[i - 1] + long * from, d[i - 1] + long * to)
             }
-            if let s = span, min(s.1, all.upperBound) - max(s.0, all.lowerBound) > 0.5 { on.append((max(s.0, all.lowerBound), min(s.1, all.upperBound), c.key)) }
+            if let s = span, min(s.1, all.upperBound) - max(s.0, all.lowerBound) > 0.5 { on.append((
+                max(s.0, all.lowerBound),
+                min(s.1, all.upperBound),
+                c.key
+            )) }
         } }
         var out: [(from: Float, to: Float, key: UInt64)] = [], at = all.lowerBound
         for p in on.sorted(by: { $0.from < $1.from }) where p.to > at {
@@ -335,30 +498,60 @@ private nonisolated struct Builder {
     }
 
     mutating func ribbon(_ line: [P], _ t: WorldStationPlan.Track, start: Float, _ share: (Float) -> Float) {
-        let w = Self.across(line), d = Self.lengths(line), half = t.gauge / 2 + 0.036, top = t.gauge / 2 + (t.gauge > 1.2 ? 1.02 : 0.75), out = top + (t.onBridge ? 0.05 : 0.7), up = P(0, 0, 1)
+        let w = Self.across(line), d = Self.lengths(line), half = t.gauge / 2 + 0.036,
+            top = t.gauge / 2 + (t.gauge > 1.2 ? 1.02 : 0.75), out = top + (t.onBridge ? 0.05 : 0.7), up = P(
+                0,
+                0,
+                1
+            )
         shade = 1; foot = nil
         var rows: [[UInt32]] = []
         for i in line.indices {
-            let bed = line[i] - P(0, 0, t.inStreet ? 0.015 : 0.16), u = (start + d[i]).truncatingRemainder(dividingBy: 960) * 32, low = P(0, 0, t.inStreet ? 0.3 : t.onBridge ? 0.75 : 0.4)
+            let bed = line[i] - P(0, 0, t.inStreet ? 0.015 : 0.16),
+                u = (start + d[i]).truncatingRemainder(dividingBy: 960) * 32, low = P(
+                    0,
+                    0,
+                    t.inStreet ? 0.3 : t.onBridge ? 0.75 : 0.4
+                )
             self.share = share(d[i])
             tone = t.inStreet ? .street : .track
-            let m = [corner(bed - w[i] * top, up, u, -top / half * 512), corner(bed + w[i] * top, up, u, top / half * 512)]
+            let m = [
+                corner(bed - w[i] * top, up, u, -top / half * 512),
+                corner(bed + w[i] * top, up, u, top / half * 512)
+            ]
             tone = .bed
-            let n = simd_normalize(w[i]), k = [corner(bed - w[i] * top, simd_normalize(up - n * 0.7)), corner(bed - w[i] * out - low, simd_normalize(up - n * 0.7)), corner(bed + w[i] * top, simd_normalize(up + n * 0.7)), corner(bed + w[i] * out - low, simd_normalize(up + n * 0.7))]
+            let n = simd_normalize(w[i]), k = [
+                corner(bed - w[i] * top, simd_normalize(up - n * 0.7)),
+                corner(bed - w[i] * out - low, simd_normalize(up - n * 0.7)),
+                corner(bed + w[i] * top, simd_normalize(up + n * 0.7)),
+                corner(bed + w[i] * out - low, simd_normalize(up + n * 0.7))
+            ]
             rows.append(m + k)
         }
-        for i in 1..<rows.count {
+        for i in 1 ..< rows.count {
             // (where the count along the track begins anew the pattern would run backwards: 960 m, longer than any station's piece)
             let a = rows[i - 1], b = rows[i]
-            func strip(_ x: Int, _ y: Int) { triangle(a[x], b[x], b[y]); triangle(a[x], b[y], a[y]) }
+            func strip(_ x: Int, _ y: Int) {
+                triangle(a[x], b[x], b[y]); triangle(a[x], b[y], a[y])
+            }
             strip(1, 0); strip(3, 2); strip(4, 5)
         }
         self.share = 1
-        if t.onBridge {  // the bridge's own body
+        if t.onBridge { // the bridge's own body
             tone = .bridge
-            for i in 1..<line.count {
-                let a = line[i - 1] - P(0, 0, 0.35), b = line[i] - P(0, 0, 0.35), x = w[i - 1] * out, y = w[i] * out, h = P(0, 0, 0.9)
-                quad(a - x - h, b - y - h, b - y + h * 0.35, a - x + h * 0.35); quad(a + x + h * 0.35, b + y + h * 0.35, b + y - h, a + x - h); quad(a + x - h, b + y - h, b - y - h, a - x - h)
+            for i in 1 ..< line.count {
+                let a = line[i - 1] - P(0, 0, 0.35), b = line[i] - P(0, 0, 0.35), x = w[i - 1] * out, y = w[i] * out,
+                    h = P(
+                        0,
+                        0,
+                        0.9
+                    )
+                quad(a - x - h, b - y - h, b - y + h * 0.35, a - x + h * 0.35); quad(
+                    a + x + h * 0.35,
+                    b + y + h * 0.35,
+                    b + y - h,
+                    a + x - h
+                ); quad(a + x - h, b + y - h, b - y - h, a - x - h)
             }
         }
     }
@@ -368,7 +561,11 @@ private nonisolated struct Builder {
         (tone, shade, foot, levels) = (.bed, 1, nil, Self.all)
         let base = UInt32(vertices.count)
         for p in b.points { _ = corner(p, P(0, 0, 1)) }
-        for t in stride(from: 0, to: b.corners.count, by: 3) { triangle(base + UInt32(b.corners[t]), base + UInt32(b.corners[t + 1]), base + UInt32(b.corners[t + 2])) }
+        for t in stride(from: 0, to: b.corners.count, by: 3) { triangle(
+            base + UInt32(b.corners[t]),
+            base + UInt32(b.corners[t + 1]),
+            base + UInt32(b.corners[t + 2])
+        ) }
     }
 
     /// Contact wire and its carrier, drawn at least a hair wide.
@@ -376,7 +573,7 @@ private nonisolated struct Builder {
         goal = .wire; tone = .wire
         defer { goal = .solid }
         for h: Float in [5.5, 6.8] {
-            for i in 1..<line.count {
+            for i in 1 ..< line.count {
                 let a = line[i - 1] + P(0, 0, h), b = line[i] + P(0, 0, h), d = simd_normalize(b - a)
                 // (the normal is the wire's direction, `v` its side: the shader makes it as wide as it must be)
                 let c = [corner(a, d, 0, -1), corner(b, d, 0, -1), corner(b, d, 0, 1), corner(a, d, 0, 1)]
@@ -390,18 +587,33 @@ private nonisolated struct Builder {
         (tone, shade, foot, levels) = (.platform, 1, nil, Self.all)
         let base = UInt32(vertices.count)
         for q in points { _ = corner(q, P(0, 0, 1)) }
-        for t in stride(from: 0, to: p.corners.count, by: 3) { triangle(base + UInt32(p.corners[t]), base + UInt32(p.corners[t + 1]), base + UInt32(p.corners[t + 2])) }
+        for t in stride(from: 0, to: p.corners.count, by: 3) { triangle(
+            base + UInt32(p.corners[t]),
+            base + UInt32(p.corners[t + 1]),
+            base + UInt32(p.corners[t + 2])
+        ) }
         var at = 0
         for (r, ring) in p.rings.enumerated() {
             let n = ring.count, turn = inside(ring) * (r == 0 ? 1 : -1)
             // Where each wall looks, and each corner: round where the outline is, not where it is a real corner.
-            let out: [P] = (0..<n).map { (i: Int) -> P in
+            let out: [P] = (0 ..< n).map { (i: Int) -> P in
                 let d = ring[(i + 1) % n] - ring[i], w = P(d.y, -d.x, 0)
                 return w * (turn / max(1e-4, simd_length(w)))
             }
-            func round(_ i: Int, _ other: Int) -> P { simd_dot(out[i], out[other]) > 0.7 ? simd_normalize(out[i] + out[other]) : out[i] }
-            for i in 0..<n {
-                let a = ring[i], b = ring[(i + 1) % n], beside = p.kerbs.indices.contains(at + i) && p.kerbs[at + i], h = P(0, 0, beside ? min(deep, p.deep) : p.deep), x = round(i, (i + n - 1) % n), y = round(i, (i + 1) % n), up = P(0, 0, 1)
+            func round(_ i: Int,
+                       _ other: Int) -> P
+            {
+                simd_dot(out[i], out[other]) > 0.7 ? simd_normalize(out[i] + out[other]) : out[
+                    i
+                ]
+            }
+            for i in 0 ..< n {
+                let a = ring[i], b = ring[(i + 1) % n], beside = p.kerbs.indices.contains(at + i) && p.kerbs[at + i],
+                    h = P(
+                        0,
+                        0,
+                        beside ? min(deep, p.deep) : p.deep
+                    ), x = round(i, (i + n - 1) % n), y = round(i, (i + 1) % n), up = P(0, 0, 1)
                 (tone, foot, shade) = (.side, nil, 1)
                 // Near by the edge is round, 4 cm of it.
                 let c0 = a + x * 0.04, d0 = b + y * 0.04, c = c0 - up * 0.04, d = d0 - up * 0.04
@@ -435,43 +647,77 @@ private nonisolated struct Builder {
         guard let ring = p.rings.first, ring.count > 2 else { return }
         let n = ring.count, turn = inside(ring), wide: Float = 1.15, broad = inStreet ? 0.55 : wide
         if isFilm { softLine(p, ring, turn, broad, wide); return }
-        func inward(_ i: Int) -> P { let a = ring[i], b = ring[(i + 1) % n], d = SIMD2(b.x - a.x, b.y - a.y), l = max(1e-4, simd_length(d)); return P(-d.y / l, d.x / l, 0) * turn }
+        func inward(_ i: Int) -> P {
+            let a = ring[i], b = ring[(i + 1) % n], d = SIMD2(b.x - a.x, b.y - a.y), l = max(
+                1e-4,
+                simd_length(d)
+            ); return P(-d.y / l, d.x / l, 0) * turn
+        }
         (tone, levels, shade, foot) = (.kerb, Self.near, 1, nil)
-        for i in 0..<n where p.kerbs[i] {
+        for i in 0 ..< n where p.kerbs[i] {
             let here = inward(i), j = (i + 1) % n
             func joint(_ k: Int, _ other: Int) -> P {
                 guard p.kerbs[other] else { return here }
                 let m = here + inward(other), l = simd_length(m)
                 return l < 0.5 ? here : m / l / max(0.6, simd_dot(m / l, here))
             }
-            let a = ring[i] + P(0, 0, 0.012), b = ring[j] + P(0, 0, 0.012), x = joint(i, (i + n - 1) % n) * broad, y = joint(j, j) * broad, up = P(0, 0, 1)
-            let c = [corner(a, up, 0, 0), corner(b, up, 0, 0), corner(b + y, up, 0, wide * 512), corner(a + x, up, 0, wide * 512)]
+            let a = ring[i] + P(0, 0, 0.012), b = ring[j] + P(0, 0, 0.012), x = joint(i, (i + n - 1) % n) * broad,
+                y = joint(
+                    j,
+                    j
+                ) * broad, up = P(0, 0, 1)
+            let c = [
+                corner(a, up, 0, 0),
+                corner(b, up, 0, 0),
+                corner(b + y, up, 0, wide * 512),
+                corner(a + x, up, 0, wide * 512)
+            ]
             triangle(c[0], c[1], c[2]); triangle(c[0], c[2], c[3])
         }
     }
 
     /// The same for a film that stands on the platform. Its edge has a small corner every ten metres; the line goes along it softly, at most 30 cm off, and the plain part of the ribbon takes that up: it still ends where the platform does.
-    private mutating func softLine(_ p: WorldStationPlan.Platform, _ ring: [P], _ turn: Float, _ broad: Float, _ wide: Float) {
+    private mutating func softLine(
+        _ p: WorldStationPlan.Platform,
+        _ ring: [P],
+        _ turn: Float,
+        _ broad: Float,
+        _ wide: Float
+    ) {
         // (some centimetres over the platform: that is not quite flat, and would come through)
         let n = ring.count, up = P(0, 0, 1), over: Float = 0.04, plain: Float = 0.52
         (tone, levels, shade, foot) = (.kerb, Self.near, 1, nil)
-        for first in 0..<n where p.kerbs[first] && (!p.kerbs[(first + n - 1) % n] || first == 0 && p.kerbs.prefix(n).allSatisfy { $0 }) {
+        for first in 0 ..< n
+            where p
+            .kerbs[first] && (!p.kerbs[(first + n - 1) % n] || first == 0 && p.kerbs.prefix(n).allSatisfy { $0 })
+        {
             var way = [ring[first]], i = first
-            repeat { i = (i + 1) % n; if simd_distance(ring[i], way[way.count - 1]) > 0.02 { way.append(ring[i]) } } while p.kerbs[i] && i != first
+            repeat { i = (i + 1) % n; if simd_distance(ring[i], way[way.count - 1]) > 0.02 { way.append(ring[i]) }
+            } while p.kerbs[i] && i != first
             // From one real corner to the next.
             var from = 0
-            for k in 1..<max(1, way.count) {
-                let isEnd = k == way.count - 1, isCorner = !isEnd && simd_dot(simd_normalize(way[k] - way[k - 1]), simd_normalize(way[k + 1] - way[k])) < 0.94
+            for k in 1 ..< max(1, way.count) {
+                let isEnd = k == way.count - 1, isCorner = !isEnd && simd_dot(
+                    simd_normalize(way[k] - way[k - 1]),
+                    simd_normalize(way[k + 1] - way[k])
+                ) < 0.94
                 guard isEnd || isCorner else { continue }
-                let (edge, line) = Self.soft(Array(way[from...k]))
+                let (edge, line) = Self.soft(Array(way[from ... k]))
                 from = k
                 let sides: [P] = line.indices.map { j in
-                    let d = line[min(j + 1, line.count - 1)] - line[max(j - 1, 0)], l = max(1e-4, simd_length(SIMD2(d.x, d.y)))
+                    let d = line[min(j + 1, line.count - 1)] - line[max(j - 1, 0)], l = max(
+                        1e-4,
+                        simd_length(SIMD2(d.x, d.y))
+                    )
                     return P(-d.y / l, d.x / l, 0) * turn
                 }
-                for j in 0..<line.count - 1 {
+                for j in 0 ..< line.count - 1 {
                     func row(_ j: Int) -> (UInt32, UInt32, UInt32) {
-                        (corner(edge[j] + up * over, up, 0, 0), corner(line[j] + sides[j] * broad * plain + up * over, up, 0, wide * plain * 512), corner(line[j] + sides[j] * broad + up * over, up, 0, wide * 512))
+                        (
+                            corner(edge[j] + up * over, up, 0, 0),
+                            corner(line[j] + sides[j] * broad * plain + up * over, up, 0, wide * plain * 512),
+                            corner(line[j] + sides[j] * broad + up * over, up, 0, wide * 512)
+                        )
                     }
                     // (plain up to 0.6 m, then the line)
                     let a = row(j), b = row(j + 1)
@@ -486,41 +732,67 @@ private nonisolated struct Builder {
         // Each half metre of it.
         var even: [P] = [], at: [Int] = []
         for (a, b) in zip(way, way.dropFirst()) {
-            let m = max(1, Int((simd_distance(a, b) * 2).rounded())), parts = max(1, Int((simd_distance(a, b) / 5).rounded()))
-            at += (0..<parts).map { even.count + $0 * m / parts }
-            even += (0..<m).map { a + (b - a) * Float($0) / Float(m) }
+            let m = max(1, Int((simd_distance(a, b) * 2).rounded())), parts = max(
+                1,
+                Int((simd_distance(a, b) / 5).rounded())
+            )
+            at += (0 ..< parts).map { even.count + $0 * m / parts }
+            even += (0 ..< m).map { a + (b - a) * Float($0) / Float(m) }
         }
         at.append(even.count)
         even.append(way[way.count - 1])
         let last = even.count - 1
         // (beyond its ends it goes on as it came)
-        func there(_ i: Int) -> P { i < 0 ? even[0] * 2 - even[min(last, -i)] : i > last ? even[last] * 2 - even[max(0, 2 * last - i)] : even[i] }
+        func there(_ i: Int) -> P {
+            i < 0 ? even[0] * 2 - even[min(last, -i)] : i > last ? even[last] * 2 - even[max(
+                0,
+                2 * last - i
+            )] : even[i]
+        }
         var broad: Float = 8
         while true {
-            let reach = Int(broad * 5), shares = (-reach...reach).map { exp(-pow(Float($0) / 2 / broad, 2) / 2) }, sum = shares.reduce(0, +)
-            let line = at.map { i in zip(-reach...reach, shares).reduce(P.zero) { $0 + there(i + $1.0) * $1.1 } / sum }
-            if broad < 0.5 || zip(at, line).allSatisfy({ simd_distance(even[$0], $1) < 0.3 }) { return (at.map { even[$0] }, line) }
+            let reach = Int(broad * 5), shares = (-reach ... reach).map { exp(-pow(Float($0) / 2 / broad, 2) / 2) },
+                sum = shares.reduce(
+                    0,
+                    +
+                )
+            let line = at
+                .map { i in zip(-reach ... reach, shares).reduce(P.zero) { $0 + there(i + $1.0) * $1.1 } / sum }
+            if broad < 0.5 || zip(at, line).allSatisfy({ simd_distance(even[$0], $1) < 0.3 }) { return (
+                at.map { even[$0] },
+                line
+            ) }
             broad /= 2
         }
     }
 
     mutating func body(_ b: WorldStationPlan.Body) {
         let first = solid.count
-        defer { if apart.contains(b.key) { keyed.append((b.key, first..<solid.count)) } }
+        defer { if apart.contains(b.key) { keyed.append((b.key, first ..< solid.count)) } }
         let house = b.kind == .house, ground = b.points.reduce(Float.infinity) { min($0, $1.z) }
-        let isSheet = b.kind == .glass || b.kind == .roof || b.kind == .skylight, shades = b.kind == .glass || b.kind == .roof
+        let isSheet = b.kind == .glass || b.kind == .roof || b.kind == .skylight,
+            shades = b.kind == .glass || b.kind == .roof
         // (of a sheet: the platform its shadow falls on)
-        foot = house ? ground : isSheet ? (b.columns.isEmpty ? ground : b.columns.map(\.z).sorted()[b.columns.count / 2]) : nil
+        foot = house ? ground : isSheet ?
+            (b.columns.isEmpty ? ground : b.columns.map(\.z).sorted()[b.columns.count / 2]) : nil
         shade = 1
         // (a landmark may stand for it: then it is a piece that goes)
         if isSheet, !apart.contains(b.key) { goal = .pane }
         let round = Self.round(b)
         for i in stride(from: 0, to: b.corners.count, by: 3) {
-            let t = (b.points[Int(b.corners[i])], b.points[Int(b.corners[i + 1])], b.points[Int(b.corners[i + 2])]), m = simd_cross(t.1 - t.0, t.2 - t.0), l = simd_length(m)
+            let t = (b.points[Int(b.corners[i])], b.points[Int(b.corners[i + 1])], b.points[Int(b.corners[i + 2])]),
+                m = simd_cross(
+                    t.1 - t.0,
+                    t.2 - t.0
+                ), l = simd_length(m)
             guard l > 1e-5 else { continue }
             let n = m / l
             // (the edge of a roof is no wall)
-            tone = isSheet ? .pane : abs(n.z) > 0.3 ? .roof : b.kind == .hall && max(t.0.z, t.1.z, t.2.z) - min(t.0.z, t.1.z, t.2.z) < 2.5 ? .bridge : .wall
+            tone = isSheet ? .pane : abs(n.z) > 0.3 ? .roof : b.kind == .hall && max(t.0.z, t.1.z, t.2.z) - min(
+                t.0.z,
+                t.1.z,
+                t.2.z
+            ) < 2.5 ? .bridge : .wall
             // (what is smaller than a pixel from afar is left out there)
             levels = l < 0.5 ? Self.near : l < 5 ? Self.near | Self.middle : Self.all
             // (0 metres over the platform: it throws no shadow)
@@ -540,7 +812,8 @@ private nonisolated struct Builder {
     /// Where a body's surface looks at each corner of its triangles: a vault, of faces that bend by less than 23° from one to the next, is smooth; a fold stays one.
     static func round(_ b: WorldStationPlan.Body) -> [P] {
         let faces: [P] = stride(from: 0, to: b.corners.count, by: 3).map { (i: Int) -> P in
-            let o = b.points[Int(b.corners[i])], x = b.points[Int(b.corners[i + 1])], y = b.points[Int(b.corners[i + 2])]
+            let o = b.points[Int(b.corners[i])], x = b.points[Int(b.corners[i + 1])],
+                y = b.points[Int(b.corners[i + 2])]
             return simd_cross(x - o, y - o)
         }
         var from = [Int32](repeating: 0, count: b.points.count + 1), at = [Int32](repeating: 0, count: b.corners.count)
@@ -552,7 +825,11 @@ private nonisolated struct Builder {
             let own = faces[i / 3], l = simd_length(own)
             guard l > 1e-5 else { return P(0, 0, 1) }
             var sum = P()
-            for k in from[Int(c)]..<from[Int(c) + 1] { let f = faces[Int(at[Int(k)])]; if simd_dot(f, own) > 0.92 * l * simd_length(f) { sum += f } }
+            for k in from[Int(c)] ..<
+                from[Int(c) + 1]
+            {
+                let f = faces[Int(at[Int(k)])]; if simd_dot(f, own) > 0.92 * l * simd_length(f) { sum += f }
+            }
             return simd_normalize(sum)
         }
     }
@@ -563,12 +840,17 @@ private nonisolated struct Builder {
         // In the open: a solid flight on its strings.
         let w = Self.across(f.line), d = Self.lengths(f.line)
         (tone, shade, foot) = (.step, 1, nil)
-        for i in 1..<f.line.count {
+        for i in 1 ..< f.line.count {
             let a = f.line[i - 1], b = f.line[i], x = w[i - 1] * f.width / 2, y = w[i] * f.width / 2, h = P(0, 0, 0.45)
             levels = f.kind == .ramp ? Self.all : Self.middle | Self.far
             quad(a - x, b - y, b + y, a + x)
             levels = Self.all; tone = .side
-            quad(a - x - h, b - y - h, b - y, a - x); quad(a + x, b + y, b + y - h, a + x - h); quad(a + x - h, b + y - h, b - y - h, a - x - h)
+            quad(a - x - h, b - y - h, b - y, a - x); quad(a + x, b + y, b + y - h, a + x - h); quad(
+                a + x - h,
+                b + y - h,
+                b - y - h,
+                a - x - h
+            )
             tone = .step
             if f.kind != .ramp {
                 levels = Self.near
@@ -583,8 +865,12 @@ private nonisolated struct Builder {
 
     /// Treads and risers from `a` down to `b`.
     private mutating func steps(_ a: P, _ b: P, _ x: P, _ y: P, _ n: Int, well: Float = 0) {
-        for k in 0..<n {
-            let s = Float(k) / Float(n), e = Float(k + 1) / Float(n), p = simd_mix(a, b, P(repeating: s)), q = simd_mix(a, b, P(repeating: e)), m = simd_mix(x, y, P(repeating: s)), o = simd_mix(x, y, P(repeating: e)), flat = P(q.x, q.y, p.z)
+        for k in 0 ..< n {
+            let s = Float(k) / Float(n), e = Float(k + 1) / Float(n), p = simd_mix(a, b, P(repeating: s)), q = simd_mix(
+                a,
+                b,
+                P(repeating: e)
+            ), m = simd_mix(x, y, P(repeating: s)), o = simd_mix(x, y, P(repeating: e)), flat = P(q.x, q.y, p.z)
             quad(p - m, flat - o, flat + o, p + m, u: well); quad(flat - o, q - o, q + o, flat + o, u: well)
         }
     }
@@ -596,7 +882,11 @@ private nonisolated struct Builder {
         for s: Float in [-1, 1] {
             bar(a + x * s + up, b + y * s + up, 0.05)
             levels = Self.near
-            for k in 0...n { let t = Float(k) / Float(n), p = simd_mix(a + x * s, b + y * s, P(repeating: t)); bar(p, p + up, 0.04) }
+            for k in 0 ... n { let t = Float(k) / Float(n), p = simd_mix(a + x * s, b + y * s, P(repeating: t)); bar(
+                p,
+                p + up,
+                0.04
+            ) }
             levels = old.1
         }
         (tone, levels) = old
@@ -607,7 +897,11 @@ private nonisolated struct Builder {
         let id = Float(mouths.count), along = SIMD2(low.x - top.x, low.y - top.y), run = simd_length(along)
         guard run > 1.5, mouths.count < 4000 else { return }
         // (one with a turn is looked into along its first piece)
-        let next = f.line.count > 2 ? f.line[1] : low, first = SIMD2(next.x - top.x, next.y - top.y), straight = f.line.count == 2 || simd_dot(simd_normalize(first), along / run) > 0.985
+        let next = f.line.count > 2 ? f.line[1] : low, first = SIMD2(next.x - top.x, next.y - top.y),
+            straight = f.line.count == 2 || simd_dot(
+                simd_normalize(first),
+                along / run
+            ) > 0.985
         let end = straight ? low : next, d2 = SIMD2(end.x - top.x, end.y - top.y), l = simd_length(d2)
         guard l > 1.2 else { return }
         let u = d2 / l, w = P(-u.y, u.x, 0) * f.width / 2, d = P(u, 0), fall = top.z - end.z
@@ -617,14 +911,31 @@ private nonisolated struct Builder {
         (goal, shade, foot) = (.well, 1, nil)
         let bottom = P(end.x, end.y, end.z), floor = bottom + d * 3
         tone = .step
-        if f.kind == .ramp { quad(top - w, bottom - w, bottom + w, top + w, u: id) } else { steps(top, bottom, w, w, min(60, max(2, Int(Float(f.steps) * l / run)))  , well: id) }
+        if f.kind == .ramp { quad(top - w, bottom - w, bottom + w, top + w, u: id) } else { steps(
+            top,
+            bottom,
+            w,
+            w,
+            min(60, max(2, Int(Float(f.steps) * l / run))),
+            well: id
+        ) }
         tone = .platform; shade = 0.6
         quad(bottom - w, floor - w, floor + w, bottom + w, u: id)
         tone = .well; shade = 0.85
         let edge = top + d * open, h = P(0, 0, 1)
         for s: Float in [-1, 1] {
-            let a = top + w * s, foot0 = bottom + w * s, back = P(floor.x, floor.y, end.z) + w * s, over = P(floor.x, floor.y, top.z - 0.4) + w * s
-            quad(a - h * 0.02, foot0, P(foot0.x, foot0.y, top.z), a, u: id); quad(foot0, back, over, P(foot0.x, foot0.y, top.z), u: id)
+            let a = top + w * s, foot0 = bottom + w * s, back = P(floor.x, floor.y, end.z) + w * s, over = P(
+                floor.x,
+                floor.y,
+                top.z - 0.4
+            ) + w * s
+            quad(a - h * 0.02, foot0, P(foot0.x, foot0.y, top.z), a, u: id); quad(
+                foot0,
+                back,
+                over,
+                P(foot0.x, foot0.y, top.z),
+                u: id
+            )
         }
         // the far wall over the passage, and the dark of the passage below it
         let lip = P(edge.x, edge.y, top.z)
@@ -633,15 +944,27 @@ private nonisolated struct Builder {
         quad(floor - w, floor + w, P(floor.x, floor.y, top.z) + w, P(floor.x, floor.y, top.z) - w, u: id)
         // the parapet, on three sides
         (goal, tone, shade, levels) = (.solid, .side, 1, Self.near | Self.middle)
-        let a = top - w, b = top + w, c = lip + w, e = lip - w, angle = atan2(u.y, u.x), tall: Float = 1.05, thick: Float = 0.14, out = w / max(0.1, simd_length(w)) * thick / 2
-        box((a + e) / 2 - out, P(open, thick, tall), turn: angle); box((b + c) / 2 + out, P(open, thick, tall), turn: angle); box((c + e) / 2 + d * thick / 2, P(thick, f.width + thick * 2, tall), turn: angle)
+        let a = top - w, b = top + w, c = lip + w, e = lip - w, angle = atan2(u.y, u.x), tall: Float = 1.05,
+            thick: Float = 0.14, out = w / max(
+                0.1,
+                simd_length(w)
+            ) * thick / 2
+        box((a + e) / 2 - out, P(open, thick, tall), turn: angle); box(
+            (b + c) / 2 + out,
+            P(open, thick, tall),
+            turn: angle
+        ); box((c + e) / 2 + d * thick / 2, P(thick, f.width + thick * 2, tall), turn: angle)
         levels = Self.all
     }
 
     mutating func lift(_ l: WorldStationPlan.Lift) {
         let high = l.up > 0 ? l.up + 2.7 : 2.9, w: Float = 2.0, u = P(cos(l.turn), sin(l.turn), 0), v = P(-u.y, u.x, 0)
         (tone, shade, foot, levels) = (.post, 1, nil, Self.near | Self.middle)
-        for s: Float in [-1, 1] { for t: Float in [-1, 1] { box(l.at + u * s * w / 2 + v * t * w / 2, P(0.12, 0.12, high), turn: l.turn) } }
+        for s: Float in [-1, 1] { for t: Float in [-1, 1] { box(
+            l.at + u * s * w / 2 + v * t * w / 2,
+            P(0.12, 0.12, high),
+            turn: l.turn
+        ) } }
         levels = Self.all; tone = .roof
         box(l.at + P(0, 0, high), P(w + 0.3, w + 0.3, 0.18), turn: l.turn, bottom: true)
         levels = Self.near | Self.middle; tone = .machine
@@ -655,12 +978,17 @@ private nonisolated struct Builder {
         guard d.line.count > 1 else { return }
         let w = Self.across(d.line), h = P(0, 0, 0.5)
         (shade, foot) = (1, nil)
-        for i in 1..<d.line.count {
+        for i in 1 ..< d.line.count {
             let a = d.line[i - 1], b = d.line[i], x = w[i - 1] * d.width / 2, y = w[i] * d.width / 2
             (tone, levels) = (.platform, Self.all)
             quad(a - x, b - y, b + y, a + x)
             tone = .bridge
-            quad(a - x - h, b - y - h, b - y, a - x); quad(a + x, b + y, b + y - h, a + x - h); quad(a + x - h, b + y - h, b - y - h, a - x - h)
+            quad(a - x - h, b - y - h, b - y, a - x); quad(a + x, b + y, b + y - h, a + x - h); quad(
+                a + x - h,
+                b + y - h,
+                b - y - h,
+                a - x - h
+            )
             levels = Self.near | Self.middle
             rails(a, b, x, y)
         }
@@ -671,12 +999,24 @@ private nonisolated struct Builder {
         (tone, shade, foot, levels) = (.post, 1, nil, Self.near)
         let u = P(cos(m.turn), sin(m.turn), 0)
         box(m.at, P(0.2, 0.2, m.height + 0.5), turn: m.turn)
-        if m.reach > 5 {  // a portal: a flat beam to its other foot
+        if m.reach > 5 { // a portal: a flat beam to its other foot
             for z in [m.height - 0.1, m.height + 0.45] { bar(m.at + P(0, 0, z), m.at + u * m.reach + P(0, 0, z), 0.1) }
             let n = max(2, Int(m.reach / 1.6))
-            for i in 0..<n { let a = Float(i) / Float(n), b = Float(i + 1) / Float(n), low = m.height - 0.1, high = m.height + 0.45; bar(m.at + u * m.reach * a + P(0, 0, i % 2 == 0 ? low : high), m.at + u * m.reach * b + P(0, 0, i % 2 == 0 ? high : low), 0.05) }
+            for i in 0 ..<
+                n
+            { let a = Float(i) / Float(n), b = Float(i + 1) / Float(n), low = m.height - 0.1,
+                  high = m.height + 0.45; bar(
+                      m.at + u * m.reach * a + P(0, 0, i % 2 == 0 ? low : high),
+                      m.at + u * m.reach * b + P(0, 0, i % 2 == 0 ? high : low),
+                      0.05
+                  )
+            }
         } else if m.reach > 0 {
-            bar(m.at + P(0, 0, 7.0), m.at + u * m.reach + P(0, 0, 6.8), 0.06); bar(m.at + P(0, 0, 5.6), m.at + u * m.reach + P(0, 0, 6.8), 0.06); bar(m.at + P(0, 0, 5.75), m.at + u * m.reach + P(0, 0, 5.55), 0.04)
+            bar(m.at + P(0, 0, 7.0), m.at + u * m.reach + P(0, 0, 6.8), 0.06); bar(
+                m.at + P(0, 0, 5.6),
+                m.at + u * m.reach + P(0, 0, 6.8),
+                0.06
+            ); bar(m.at + P(0, 0, 5.75), m.at + u * m.reach + P(0, 0, 5.55), 0.04)
         }
         levels = Self.all
     }
@@ -693,13 +1033,35 @@ private nonisolated struct Builder {
         }
         switch t.kind {
         case .number:
-            post(t.at, 3.1, radius: 0.045); plate(t.at + up * 2.5, 0.75, 0.75, t.text, letters: t.text.count > 2 ? 0.3 : 0.46)
+            post(t.at, 3.1, radius: 0.045); plate(
+                t.at + up * 2.5,
+                0.75,
+                0.75,
+                t.text,
+                letters: t.text.count > 2 ? 0.3 : 0.46
+            )
         case .stop:
             // The post of a bus or tram stop: a small sign at its top, along the street.
-            post(t.at, 2.75, radius: 0.035); tone = .sign; box(t.at + up * 2.2, P(0.5, 0.05, 0.5), turn: t.turn, bottom: true)
-            for s: Float in [-1, 1] where !t.text.isEmpty { write(t.text, t.at + v * s * 0.03 + up * 2.45, u * -s, t.text.count > 1 ? 0.22 : 0.32) }
+            post(t.at, 2.75, radius: 0.035); tone = .sign; box(
+                t.at + up * 2.2,
+                P(0.5, 0.05, 0.5),
+                turn: t.turn,
+                bottom: true
+            )
+            for s: Float in [-1, 1] where !t.text.isEmpty { write(
+                t.text,
+                t.at + v * s * 0.03 + up * 2.45,
+                u * -s,
+                t.text.count > 1 ? 0.22 : 0.32
+            ) }
         case .sector:
-            post(t.at, 3.0, radius: 0.04); plate(t.at + up * 2.55, t.text.count > 1 ? 0.8 : 0.5, 0.5, t.text.replacingOccurrences(of: "|", with: " "), letters: 0.32)
+            post(t.at, 3.0, radius: 0.04); plate(
+                t.at + up * 2.55,
+                t.text.count > 1 ? 0.8 : 0.5,
+                0.5,
+                t.text.replacingOccurrences(of: "|", with: " "),
+                letters: 0.32
+            )
         case .name:
             let wide = max(2.0, width(t.text, 0.3) + 0.5)
             for s: Float in [-1, 1] { post(t.at + v * s * (wide / 2 - 0.15), 2.95, radius: 0.045); tone = .post }
@@ -709,18 +1071,47 @@ private nonisolated struct Builder {
             disc(t.at + up * 3.35, u, 0.36)
         case .machine: tone = .machine; box(t.at, P(0.55, 0.9, 1.95), turn: t.turn)
         case .bench:
-            tone = .wood; box(t.at + up * 0.42, P(0.42, 1.9, 0.06), turn: t.turn, bottom: true); box(t.at - u * 0.2 + up * 0.55, P(0.05, 1.9, 0.35), turn: t.turn, bottom: true)
+            tone = .wood; box(t.at + up * 0.42, P(0.42, 1.9, 0.06), turn: t.turn, bottom: true); box(
+                t.at - u * 0.2 + up * 0.55,
+                P(0.05, 1.9, 0.35),
+                turn: t.turn,
+                bottom: true
+            )
             tone = .post; for s: Float in [-1, 1] { box(t.at + v * s * 0.7, P(0.36, 0.06, 0.42), turn: t.turn) }
         case .shelter:
             let l = max(2, t.size), d: Float = 1.6
-            for a: Float in [-1, 1] { for b: Float in [-1, 1] { box(t.at + v * a * (l / 2 - 0.05) + u * b * (d / 2 - 0.05), P(0.08, 0.08, 2.35), turn: t.turn) } }
-            tone = .roof; levels = Self.near | Self.middle; box(t.at + up * 2.35, P(d + 0.4, l + 0.3, 0.12), turn: t.turn, bottom: true)
+            for a: Float in [-1, 1] { for b: Float in [-1, 1] { box(
+                t.at + v * a * (l / 2 - 0.05) + u * b * (d / 2 - 0.05),
+                P(0.08, 0.08, 2.35),
+                turn: t.turn
+            ) } }
+            tone = .roof; levels = Self.near | Self.middle; box(
+                t.at + up * 2.35,
+                P(d + 0.4, l + 0.3, 0.12),
+                turn: t.turn,
+                bottom: true
+            )
             (goal, tone) = (.glass, .glass)
-            quad(t.at - u * d / 2 - v * l / 2, t.at - u * d / 2 + v * l / 2, t.at - u * d / 2 + v * l / 2 + up * 2.3, t.at - u * d / 2 - v * l / 2 + up * 2.3)
-            for s: Float in [-1, 1] { quad(t.at - u * d / 2 + v * s * l / 2, t.at + u * d / 2 + v * s * l / 2, t.at + u * d / 2 + v * s * l / 2 + up * 2.3, t.at - u * d / 2 + v * s * l / 2 + up * 2.3) }
+            quad(
+                t.at - u * d / 2 - v * l / 2,
+                t.at - u * d / 2 + v * l / 2,
+                t.at - u * d / 2 + v * l / 2 + up * 2.3,
+                t.at - u * d / 2 - v * l / 2 + up * 2.3
+            )
+            for s: Float in [-1, 1] { quad(
+                t.at - u * d / 2 + v * s * l / 2,
+                t.at + u * d / 2 + v * s * l / 2,
+                t.at + u * d / 2 + v * s * l / 2 + up * 2.3,
+                t.at - u * d / 2 + v * s * l / 2 + up * 2.3
+            ) }
             goal = .solid
         case .buffer:
-            tone = .side; box(t.at - up * 0.1, P(0.9, 0.5, 0.75), turn: t.turn); tone = .machine; box(t.at + up * 0.65, P(0.25, 2.4, 0.35), turn: t.turn, bottom: true)
+            tone = .side; box(t.at - up * 0.1, P(0.9, 0.5, 0.75), turn: t.turn); tone = .machine; box(
+                t.at + up * 0.65,
+                P(0.25, 2.4, 0.35),
+                turn: t.turn,
+                bottom: true
+            )
         }
     }
 
@@ -732,23 +1123,46 @@ private nonisolated struct Builder {
         let side = simd_cross(P(0, 0, 1), n), k = 20
         for s: Float in [-1, 1] {
             tone = .face
-            let m = at + n * s * 0.07, c = corner(m, n * s), ring = (0..<k).map { i -> UInt32 in let a = Float(i) / Float(k) * 2 * .pi; return corner(m + (side * cos(a) + P(0, 0, sin(a))) * r, n * s) }
-            for i in 0..<k { triangle(c, ring[i], ring[(i + 1) % k]) }
+            let m = at + n * s * 0.07, c = corner(m, n * s),
+                ring = (0 ..< k).map { i -> UInt32 in let a = Float(i) / Float(k) * 2 * .pi; return corner(
+                    m + (side * cos(a) + P(0, 0, sin(a))) * r,
+                    n * s
+                ) }
+            for i in 0 ..< k { triangle(c, ring[i], ring[(i + 1) % k]) }
             tone = .ink
             func hand(_ degrees: Float, _ from: Float, _ to: Float, _ w: Float) {
-                let a = degrees * .pi / 180, d = side * s * sin(a) + P(0, 0, cos(a)), e = simd_cross(d, n) * w / 2, o = at + n * s * 0.078
+                let a = degrees * .pi / 180, d = side * s * sin(a) + P(0, 0, cos(a)), e = simd_cross(d, n) * w / 2,
+                    o = at + n * s * 0.078
                 quad(o + d * from - e, o + d * to - e, o + d * to + e, o + d * from + e)
             }
-            for i in 0..<12 { hand(Float(i) * 30, r * 0.8, r * 0.95, 0.035) }
-            hand((Float(clock.hour) + Float(clock.minute) / 60) * 30, -0.05, r * 0.6, 0.05); hand(Float(clock.minute) * 6, -0.05, r * 0.88, 0.04)
+            for i in 0 ..< 12 { hand(Float(i) * 30, r * 0.8, r * 0.95, 0.035) }
+            hand((Float(clock.hour) + Float(clock.minute) / 60) * 30, -0.05, r * 0.6, 0.05); hand(
+                Float(clock.minute) * 6,
+                -0.05,
+                r * 0.88,
+                0.04
+            )
         }
         tone = .post
-        for i in 0..<k { let a = Float(i) / Float(k) * 2 * .pi, b = Float(i + 1) / Float(k) * 2 * .pi, p = (side * cos(a) + P(0, 0, sin(a))) * r, q = (side * cos(b) + P(0, 0, sin(b))) * r; quad(at + p - n * 0.07, at + q - n * 0.07, at + q + n * 0.07, at + p + n * 0.07) }
+        for i in 0 ..<
+            k
+        { let a = Float(i) / Float(k) * 2 * .pi, b = Float(i + 1) / Float(k) * 2 * .pi, p = (side * cos(a) + P(
+            0,
+            0,
+            sin(a)
+        )) * r, q = (side * cos(b) + P(0, 0, sin(b))) * r; quad(
+            at + p - n * 0.07,
+            at + q - n * 0.07,
+            at + q + n * 0.07,
+            at + p + n * 0.07
+        ) }
     }
 
     // MARK: Letters
 
-    private func width(_ s: String, _ h: Float) -> Float { s.reduce(0) { $0 + (letters[$1]?.advance ?? 0.3) } * h }
+    private func width(_ s: String, _ h: Float) -> Float {
+        s.reduce(0) { $0 + (letters[$1]?.advance ?? 0.3) } * h
+    }
 
     /// Words round `at`, along `right`, `h` metres high.
     private mutating func write(_ s: String, _ at: P, _ right: P, _ h: Float) {
@@ -759,8 +1173,18 @@ private nonisolated struct Builder {
         for c in s {
             guard let l = letters[c] else { x += 0.3 * h; continue }
             // (the letter's cell is 1.5 of its height each way, its foot at a quarter)
-            let a = at + right * (x - 0.25 * h) - P(0, 0, h * 0.62), w = right * (l.u1 - l.u0) / max(1e-6, l.v1 - l.v0) * h * 1.5, t = P(0, 0, h * 1.5)
-            let k = [corner(a, n, l.u0 * 32_000, l.v1 * 32_000), corner(a + w, n, l.u1 * 32_000, l.v1 * 32_000), corner(a + w + t, n, l.u1 * 32_000, l.v0 * 32_000), corner(a + t, n, l.u0 * 32_000, l.v0 * 32_000)]
+            let a = at + right * (x - 0.25 * h) - P(0, 0, h * 0.62),
+                w = right * (l.u1 - l.u0) / max(1e-6, l.v1 - l.v0) * h * 1.5, t = P(
+                    0,
+                    0,
+                    h * 1.5
+                )
+            let k = [
+                corner(a, n, l.u0 * 32_000, l.v1 * 32_000),
+                corner(a + w, n, l.u1 * 32_000, l.v1 * 32_000),
+                corner(a + w + t, n, l.u1 * 32_000, l.v0 * 32_000),
+                corner(a + t, n, l.u0 * 32_000, l.v0 * 32_000)
+            ]
             triangle(k[0], k[1], k[2]); triangle(k[0], k[2], k[3])
             x += l.advance * h
         }
@@ -773,10 +1197,19 @@ private nonisolated struct Builder {
         guard !solid.isEmpty else { return [] }
         let size = WorldStationMesh.piece / step
         var low = SIMD2<Float>(repeating: .infinity), high = -low
-        func middle(_ s: Solid) -> SIMD2<Float> { let a = vertices[Int(s.a)], b = vertices[Int(s.b)], c = vertices[Int(s.c)]; return SIMD2(Float(a.x) + Float(b.x) + Float(c.x), Float(a.y) + Float(b.y) + Float(c.y)) / 3 }
+        func middle(_ s: Solid) -> SIMD2<Float> {
+            let a = vertices[Int(s.a)], b = vertices[Int(s.b)],
+                c = vertices[Int(s.c)]; return SIMD2(
+                    Float(a.x) + Float(b.x) + Float(c.x),
+                    Float(a.y) + Float(b.y) + Float(c.y)
+                ) / 3
+        }
         for s in solid { let m = middle(s); low = simd_min(low, m); high = simd_max(high, m) }
         // Along the longer side only: a station is long, not deep.
-        let isWide = high.x - low.x >= high.y - low.y, from = isWide ? low.x : low.y, all = max(1, (isWide ? high.x - low.x : high.y - low.y)), n = max(1, min(10, Int((all / size).rounded())))
+        let isWide = high.x - low.x >= high.y - low.y, from = isWide ? low.x : low.y, all = max(
+            1,
+            (isWide ? high.x - low.x : high.y - low.y)
+        ), n = max(1, min(10, Int((all / size).rounded())))
         var out = [[Int32]](repeating: [], count: n)
         var next = 0
         for (i, s) in solid.enumerated() {

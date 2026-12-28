@@ -24,7 +24,12 @@ nonisolated struct LineRide: Sendable {
     /// nil: nothing says how high it is, and it goes on the land like any line.
     init?(_ way: [CLLocationCoordinate2D], _ mode: Kante_V1_Mode, _ files: WorldRides.Files) {
         let line = LiveLine(way), onRails = RideTrack.runsOnRails(mode)
-        guard RideProfile.isOnGround(mode), files.tracks != nil || !onRails, let t = RideTrack(line, mode, files.tracks, files.tunnels) else { return nil }
+        guard RideProfile.isOnGround(mode), files.tracks != nil || !onRails, let t = RideTrack(
+            line,
+            mode,
+            files.tracks,
+            files.tunnels
+        ) else { return nil }
         // (a train of which most is not surveyed keeps to the land and its tunnels)
         guard !onRails || t.sea.count(where: { !$0.isNaN }) * 2 > t.sea.count else { return nil }
         track = t
@@ -35,7 +40,12 @@ nonisolated struct LineRide: Sendable {
 
     private static func square(_ p: ArraySlice<CLLocationCoordinate2D>) -> MercatorRect {
         var r = MercatorRect(west: 1, north: 1, east: 0, south: 0)
-        for q in p { let x = LocalFrame.x(q.longitude), y = LocalFrame.y(q.latitude); r = MercatorRect(west: min(r.west, x), north: min(r.north, y), east: max(r.east, x), south: max(r.south, y)) }
+        for q in p { let x = LocalFrame.x(q.longitude), y = LocalFrame.y(q.latitude); r = MercatorRect(
+            west: min(r.west, x),
+            north: min(r.north, y),
+            east: max(r.east, x),
+            south: max(r.south, y)
+        ) }
         return MercatorRect(west: r.west - 1e-6, north: r.north - 1e-6, east: r.east + 1e-6, south: r.south + 1e-6)
     }
 
@@ -43,10 +53,14 @@ nonisolated struct LineRide: Sendable {
     func window(_ eye: CLLocationCoordinate2D, up: Double) -> (places: Range<Int>, square: MercatorRect)? {
         guard up < Self.near else { return nil }
         let f = LocalFrame(eye), reach = (Self.near * Self.near - up * up).squareRoot()
-        func isNear(_ k: Int) -> Bool { simd_length(f.metres(track.places[k])) < reach }
-        guard let a = track.places.indices.first(where: isNear), let b = track.places.indices.last(where: isNear) else { return nil }
+        func isNear(_ k: Int) -> Bool {
+            simd_length(f.metres(track.places[k])) < reach
+        }
+        guard let a = track.places.indices.first(where: isNear),
+              let b = track.places.indices.last(where: isNear) else { return nil }
         // (so that it stays the same while the eye goes some metres)
-        let r = (a / Self.step * Self.step..<(b / Self.step + 1) * Self.step + 1).clamped(to: 0..<track.places.count)
+        let r = (a / Self.step * Self.step ..< (b / Self.step + 1) * Self.step + 1)
+            .clamped(to: 0 ..< track.places.count)
         return (r, Self.square(track.places[r]))
     }
 
@@ -63,9 +77,12 @@ nonisolated struct LineRide: Sendable {
                 decks(p, toward, mode, add)
             }
         }
-        let window = ground == nil ? 0..<0 : window, found = RideProfile.heights(track, g, in: window)
-        var sea = found?.heights ?? [Float](repeating: .nan, count: n), isUnder = found?.under ?? [Bool](repeating: false, count: n)
-        for k in 0..<n where track.sea[k].isNaN {
+        let window = ground == nil ? 0 ..< 0 : window, found = RideProfile.heights(track, g, in: window)
+        var sea = found?.heights ?? [Float](repeating: .nan, count: n), isUnder = found?.under ?? [Bool](
+            repeating: false,
+            count: n
+        )
+        for k in 0 ..< n where track.sea[k].isNaN {
             let floor = inside.isEmpty ? nil : inside[SIMD2(track.places[k].latitude, track.places[k].longitude)]
             if floor != nil { isUnder[k] = true }
             if !window.contains(k) { sea[k] = floor.map(Float.init) ?? .nan }
@@ -83,7 +100,7 @@ nonisolated struct LineRide: Sendable {
                 var j = i
                 while j < under.count, under[j] == value { j += 1 }
                 // (one at an end goes on beyond it)
-                if i > 0, j < under.count, Double(j - i) * WayHeights.step <= than { out.append(i..<j) }
+                if i > 0, j < under.count, Double(j - i) * WayHeights.step <= than { out.append(i ..< j) }
                 i = j
             }
             return out
@@ -108,7 +125,9 @@ nonisolated struct LineRide: Sendable {
     ///   - i: the point of the way it comes after, and `part`: which share of the way to the next one it is on
     ///   - land: what the land says there
     ///   - cum: metres up to each point, of a line that has more of them than the way (`metres(of:)`)
-    func at(_ i: Int, _ part: Double, _ h: Heights, cum: [Double]? = nil, land: Double?) -> (sea: Double, deep: Float)? {
+    func at(_ i: Int, _ part: Double, _ h: Heights, cum: [Double]? = nil,
+            land: Double?) -> (sea: Double, deep: Float)?
+    {
         let cum = cum ?? self.cum
         let a = cum[min(i, cum.count - 1)], b = cum[min(i + 1, cum.count - 1)]
         return at(a + (b - a) * part, h, land: land)
@@ -116,12 +135,14 @@ nonisolated struct LineRide: Sendable {
     /// - Parameter metres: how far along the way
     func at(_ metres: Double, _ h: Heights, land: Double?) -> (sea: Double, deep: Float)? {
         let x = min(Double(track.places.count - 1), max(0, metres) / WayHeights.step)
-        let k = min(Int(x), max(0, track.places.count - 2)), t = x - Double(k), deep = h.deep[k] + (h.deep[k + 1] - h.deep[k]) * Float(t)
+        let k = min(Int(x), max(0, track.places.count - 2)), t = x - Double(k),
+            deep = h.deep[k] + (h.deep[k + 1] - h.deep[k]) * Float(t)
         let sea = Double(h.sea[k]) + (Double(h.sea[k + 1]) - Double(h.sea[k])) * t
         guard !sea.isNaN else { return land.map { ($0, deep) } }
         guard track.sea[k].isNaN, inside.isEmpty || deep == 0, let land else { return (sea, deep) }
         // (its own ends are no edges)
-        let low = h.window.lowerBound == 0 ? .infinity : x - Double(h.window.lowerBound), high = h.window.upperBound == track.places.count ? .infinity : Double(h.window.upperBound - 1) - x
+        let low = h.window.lowerBound == 0 ? .infinity : x - Double(h.window.lowerBound),
+            high = h.window.upperBound == track.places.count ? .infinity : Double(h.window.upperBound - 1) - x
         let own = min(1, max(0, min(low, high) / Self.edge))
         return (land + (sea - land) * own, deep)
     }

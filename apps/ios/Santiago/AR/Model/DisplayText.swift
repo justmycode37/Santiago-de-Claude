@@ -13,7 +13,7 @@ nonisolated enum DisplayText {
     static func fold(_ s: String) -> String {
         let decomposed = s.replacingOccurrences(of: "ß", with: "ss").decomposedStringWithCompatibilityMapping
         var out = String.UnicodeScalarView()
-        for scalar in decomposed.unicodeScalars where !(0x300...0x36F).contains(scalar.value) {
+        for scalar in decomposed.unicodeScalars where !(0x300 ... 0x36F).contains(scalar.value) {
             out.append(scalar)
         }
         return String(out).lowercased()
@@ -47,7 +47,7 @@ nonisolated enum DisplayText {
             // "9wankdorf": a route number glued to a word of at least three letters
             let digits = w.prefix(while: \.isASCIIDigit)
             let rest = w.dropFirst(digits.count)
-            if (1...3).contains(digits.count), rest.count >= 3, rest.allSatisfy(\.isASCIILetter) {
+            if (1 ... 3).contains(digits.count), rest.count >= 3, rest.allSatisfy(\.isASCIILetter) {
                 split.append(String(digits))
                 split.append(String(rest))
             } else {
@@ -66,7 +66,9 @@ nonisolated enum DisplayText {
         return out
     }
 
-    static func canonical(_ value: String) -> String { words(value).joined(separator: " ") }
+    static func canonical(_ value: String) -> String {
+        words(value).joined(separator: " ")
+    }
 
     /// Route numerals on Swiss displays: 1–3 digits, an optional one- or two-letter prefix (N1, S7) or one-letter
     /// suffix (10E).
@@ -76,7 +78,7 @@ nonisolated enum DisplayText {
         while i < s.count, i < 2, s[i].isASCIILetter { i += 1 }
         var digits = 0
         while i < s.count, s[i].isASCIIDigit { i += 1; digits += 1 }
-        guard (1...3).contains(digits) else { return false }
+        guard (1 ... 3).contains(digits) else { return false }
         if i < s.count, s[i].isASCIILetter { i += 1 }
         return i == s.count && s.allSatisfy { $0.isASCIILetter || $0.isASCIIDigit }
     }
@@ -94,7 +96,7 @@ nonisolated enum DisplayText {
     /// /^\d{1,3}[a-z]?$/
     private static func isNumberWithOptionalLetter(_ s: String) -> Bool {
         let digits = s.prefix(while: \.isASCIIDigit)
-        guard (1...3).contains(digits.count) else { return false }
+        guard (1 ... 3).contains(digits.count) else { return false }
         let rest = s.dropFirst(digits.count)
         return rest.isEmpty || (rest.count == 1 && rest.first!.isASCIILetter)
     }
@@ -109,7 +111,14 @@ nonisolated enum DisplayText {
 
     static let genericStop: Set<String> = ["endstation", "busendstation", "tramendstation", "bahnhof", "post", "dorf",
                                            "zentrum", "schleife", "station", "gare", "stazione"]
-    static let droppedTerminus: Set<String> = ["endstation", "busendstation", "tramendstation", "schleife", "post", "dorf"]
+    static let droppedTerminus: Set<String> = [
+        "endstation",
+        "busendstation",
+        "tramendstation",
+        "schleife",
+        "post",
+        "dorf"
+    ]
 
     struct Variant: Equatable, Sendable {
         var words: [String]
@@ -141,7 +150,9 @@ nonisolated enum DisplayText {
         return out
     }
 
-    static func variants(_ d: String) -> [[String]] { weightedVariants(d).map(\.words) }
+    static func variants(_ d: String) -> [[String]] {
+        weightedVariants(d).map(\.words)
+    }
 
     // MARK: LED-aware edit distance
 
@@ -149,24 +160,28 @@ nonisolated enum DisplayText {
     /// of the same shape none.
     static let cost: [Double] = {
         var c = [Double](repeating: 1, count: 128 * 128)
-        for i in 0..<128 { c[i * 128 + i] = 0 }
+        for i in 0 ..< 128 { c[i * 128 + i] = 0 }
         func set(_ a: Character, _ b: Character, _ v: Double) {
             let x = Int(a.asciiValue!), y = Int(b.asciiValue!)
             c[x * 128 + y] = v
             c[y * 128 + x] = v
         }
         for (a, b) in [("a", "o"), ("c", "e"), ("f", "t"), ("b", "h"), ("h", "n"), ("i", "l"), ("u", "v"), ("v", "w"),
-                       ("u", "w"), ("m", "w"), ("m", "n"), ("e", "o"), ("c", "o")] as [(Character, Character)] {
+                       ("u", "w"), ("m", "w"), ("m", "n"), ("e", "o"), ("c", "o")] as [(Character, Character)]
+        {
             set(a, b, 0.5)
         }
         for (a, b) in [("o", "0"), ("i", "1"), ("l", "1"), ("i", "l"), ("s", "5"), ("b", "8"), ("z", "2"), ("g", "6")]
-            as [(Character, Character)] {
+            as [(Character, Character)]
+        {
             set(a, b, 0)
         }
         return c
     }()
 
-    static func bytes(_ s: String) -> [Int] { s.unicodeScalars.map { Int($0.value & 127) } }
+    static func bytes(_ s: String) -> [Int] {
+        s.unicodeScalars.map { Int($0.value & 127) }
+    }
 
     /// 1 − (LED-aware) Levenshtein distance / the longer length.
     static func similarity(bytes x: [Int], _ y: [Int]) -> Double {
@@ -174,11 +189,11 @@ nonisolated enum DisplayText {
         if x.isEmpty || y.isEmpty { return 0 }
         var prev = [Double](repeating: 0, count: y.count + 1)
         var cur = prev
-        for j in 0...y.count { prev[j] = Double(j) }
-        for i in 1...x.count {
+        for j in 0 ... y.count { prev[j] = Double(j) }
+        for i in 1 ... x.count {
             cur[0] = Double(i)
             let row = x[i - 1] * 128
-            for j in 1...y.count {
+            for j in 1 ... y.count {
                 cur[j] = min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost[row + y[j - 1]])
             }
             swap(&prev, &cur)
@@ -226,7 +241,9 @@ nonisolated enum DisplayText {
         return parts.joined(separator: " ")
     }
 
-    static func hasLetter(_ s: String) -> Bool { s.unicodeScalars.contains(where: isLetter) }
+    static func hasLetter(_ s: String) -> Bool {
+        s.unicodeScalars.contains(where: isLetter)
+    }
 
     static func isLetter(_ s: Unicode.Scalar) -> Bool {
         switch s.properties.generalCategory {
@@ -261,9 +278,13 @@ nonisolated final class ClearingCache<Value>: @unchecked Sendable {
     private var values: [String: Value] = [:]
     private let limit: Int
 
-    init(limit: Int) { self.limit = limit }
+    init(limit: Int) {
+        self.limit = limit
+    }
 
-    func get(_ key: String) -> Value? { lock.withLock { values[key] } }
+    func get(_ key: String) -> Value? {
+        lock.withLock { values[key] }
+    }
 
     func put(_ key: String, _ value: Value) {
         lock.withLock {

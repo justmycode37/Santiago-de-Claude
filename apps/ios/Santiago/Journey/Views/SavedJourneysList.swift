@@ -13,7 +13,8 @@ struct SavedJourneysList: View {
             VStack(alignment: .leading, spacing: 0) {
                 SheetHeading("Saved journeys") {
                     if list.count > SavedJourneyLog.shown {
-                        Button(all ? "Show less" : "Show all") { withAnimation(.snappy) { all.toggle() } }.foregroundStyle(Palette.accentInk)
+                        Button(all ? "Show less" : "Show all") { withAnimation(.snappy) { all.toggle() } }
+                            .foregroundStyle(Palette.accentInk)
                     }
                 }
                 let shown = all ? list : Array(list.prefix(SavedJourneyLog.shown))
@@ -41,7 +42,8 @@ struct SavedJourneysList: View {
                     Image(systemName: "bookmark.fill").foregroundStyle(Palette.accentInk).rowSymbol(width: 24)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(verbatim: saved.title).foregroundStyle(.primary).lineLimit(2)
-                        Text(verbatim: saved.subtitle(now: AppClock.now)).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                        Text(verbatim: saved.subtitle(now: AppClock.now)).font(.subheadline).foregroundStyle(.secondary)
+                            .lineLimit(2)
                     }
                 }
                 .padding(.vertical, 10)
@@ -50,7 +52,10 @@ struct SavedJourneysList: View {
             }
             .buttonStyle(PressFade())
             Button { Haptics.play(.toggle(false)); withAnimation(.snappy) { store.saved.remove(saved.id) } } label: {
-                Image(systemName: "xmark").font(.footnote.weight(.semibold)).foregroundStyle(.secondary).frame(width: 44, height: 44).contentShape(Rectangle())
+                Image(systemName: "xmark").font(.footnote.weight(.semibold)).foregroundStyle(.secondary).frame(
+                    width: 44,
+                    height: 44
+                ).contentShape(Rectangle())
             }
             .buttonStyle(PressFade())
             .padding(.trailing, -14)
@@ -60,6 +65,8 @@ struct SavedJourneysList: View {
     }
 
     private func remove(_ saved: SavedJourney) -> some View {
-        Button("Remove from saved journeys", systemImage: "bookmark.slash", role: .destructive) { withAnimation(.snappy) { store.saved.remove(saved.id) } }
+        Button("Remove from saved journeys", systemImage: "bookmark.slash", role: .destructive) {
+            withAnimation(.snappy) { store.saved.remove(saved.id) }
+        }
     }
 }

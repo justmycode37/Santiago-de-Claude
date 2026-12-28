@@ -26,7 +26,9 @@ nonisolated enum TourPhoto: String, CaseIterable, Sendable {
     /// Behind the pages that make the app one's own.
     case stmoritz
 
-    init(_ shot: TourShot) { self = switch shot { case .round: .round; case .walk: .walk; case .ride: .ride; case .arrival: .arrival } }
+    init(_ shot: TourShot) {
+        self = switch shot { case .round: .round; case .walk: .walk; case .ride: .ride; case .arrival: .arrival }
+    }
 }
 
 /// What the guide says on the way to the train.
@@ -35,35 +37,59 @@ nonisolated enum TourCard: CaseIterable, Sendable { case way, platform }
 /// Which shot there is at a second of the film, what the guide says then, and which part of it a page plays.
 nonisolated enum TourReel {
     /// The places of the first page, and how long the change from one to the next is, in which they lie over each other (`scripts/tour-round.py`).
-    static let scenes = [(name: "landwasser", seconds: 5.5), (name: "aare", seconds: 6.0), (name: "walensee", seconds: 4.5), (name: "bern", seconds: 6.0), (name: "stmoritz", seconds: 5.0)], change = 1.1
+    static let scenes = [
+        (name: "landwasser", seconds: 5.5),
+        (name: "aare", seconds: 6.0),
+        (name: "walensee", seconds: 4.5),
+        (name: "bern", seconds: 6.0),
+        (name: "stmoritz", seconds: 5.0)
+    ], change = 1.1
 
     /// How much of the page's colour lies over the film, from the top (0) to the foot (1) of a screen so high.
     /// - Parameter drop: how far the message has pushed the words down (pt): nothing behind them gets thinner for it
     static func veil(drop: Double, height: Double) -> [(at: Double, share: Double)] {
         let down = height > 0 ? min(0.3, max(0, drop) / height) : 0, told = min(1, max(0, drop) / 60)
-        func between(_ a: Double, _ b: Double) -> Double { a + (b - a) * told }
-        return [(0, 0.78), (0.16 + down, between(0.6, 0.76)), (0.27 + down, between(0.28, 0.68)), (between(0.38, 0.43) + down, 0), (0.76, 0), (1, 0.55)]
+        func between(_ a: Double, _ b: Double) -> Double {
+            a + (b - a) * told
+        }
+        return [
+            (0, 0.78),
+            (0.16 + down, between(0.6, 0.76)),
+            (0.27 + down, between(0.28, 0.68)),
+            (between(0.38, 0.43) + down, 0),
+            (0.76, 0),
+            (1, 0.55)
+        ]
     }
 
-    static func start(of shot: TourShot) -> Double { TourShot.allCases.prefix { $0 != shot }.reduce(0) { $0 + $1.seconds } }
-    static func end(of shot: TourShot) -> Double { start(of: shot) + shot.seconds }
+    static func start(of shot: TourShot) -> Double {
+        TourShot.allCases.prefix { $0 != shot }
+            .reduce(0) { $0 + $1.seconds }
+    }
+    static func end(of shot: TourShot) -> Double {
+        start(of: shot) + shot.seconds
+    }
     static var end: Double { TourShot.allCases.reduce(0) { $0 + $1.seconds } }
 
-    static func shot(at t: Double) -> TourShot { TourShot.allCases.first { t < end(of: $0) } ?? .arrival }
+    static func shot(at t: Double) -> TourShot {
+        TourShot.allCases.first { t < end(of: $0) } ?? .arrival
+    }
 
     /// The seconds of it a page plays; nil: it rests on a picture.
     static func span(of page: TourPage) -> ClosedRange<Double>? {
         switch page {
-        case .hello: start(of: .round)...end(of: .round)
-        case .walk: start(of: .walk)...end(of: .walk)
-        case .ride: start(of: .ride)...end(of: .ride)
-        case .arrived: start(of: .arrival)...end(of: .arrival)
+        case .hello: start(of: .round) ... end(of: .round)
+        case .walk: start(of: .walk) ... end(of: .walk)
+        case .ride: start(of: .ride) ... end(of: .ride)
+        case .arrived: start(of: .arrival) ... end(of: .arrival)
         case .search, .leave, .places, .pace, .ticket, .look, .location: nil
         }
     }
 
     /// The first page's part goes round and round: there is always something on its way.
-    static func isRound(_ page: TourPage) -> Bool { page == .hello }
+    static func isRound(_ page: TourPage) -> Bool {
+        page == .hello
+    }
 
     /// The picture on which a page rests, sharp: under the pages out of focus the one of the page beside it, so that it is there already when that one is swiped to.
     static func rest(of page: TourPage) -> TourPhoto {
@@ -89,9 +115,15 @@ nonisolated enum TourReel {
 
     /// How long the way to the platform is, and after how many seconds of the shot one is there: the film's dot goes at an even speed.
     static let way = 165.0, walks = 6.6
-    private static func left(at t: Double) -> Double { way * (1 - min(max((t - start(of: .walk)) / walks, 0), 1)) }
+    private static func left(at t: Double) -> Double {
+        way * (1 - min(max((t - start(of: .walk)) / walks, 0), 1))
+    }
     /// Nearer than 30 m the guide says that one is there, as on a real way (`TripFollower.boarding`).
-    static func card(at t: Double) -> TourCard { left(at: t) < 30 ? .platform : .way }
+    static func card(at t: Double) -> TourCard {
+        left(at: t) < 30 ? .platform : .way
+    }
     /// To ten metres, as the guide says it.
-    static func metres(at t: Double) -> Double { (left(at: t) / 10).rounded() * 10 }
+    static func metres(at t: Double) -> Double {
+        (left(at: t) / 10).rounded() * 10
+    }
 }

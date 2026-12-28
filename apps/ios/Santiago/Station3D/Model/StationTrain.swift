@@ -30,8 +30,16 @@ nonisolated struct StationTrain: Hashable, Sendable, Identifiable {
         }
         private var before: [StationTrain] = []
 
-        init(uic: String, ref: String, sectors: String = "", name: String = "", key: String? = nil, walk: Station3DPoint? = nil,
-             at c: CLLocationCoordinate2D? = nil, heading: Double? = nil) {
+        init(
+            uic: String,
+            ref: String,
+            sectors: String = "",
+            name: String = "",
+            key: String? = nil,
+            walk: Station3DPoint? = nil,
+            at c: CLLocationCoordinate2D? = nil,
+            heading: Double? = nil
+        ) {
             self.uic = uic; self.ref = ref; self.sectors = sectors; self.name = name; self.key = key; self.walk = walk
             latitude = c?.latitude; longitude = c?.longitude; self.heading = heading
         }
@@ -77,7 +85,9 @@ nonisolated struct StationTrain: Hashable, Sendable, Identifiable {
     var sectors: String { end.sectors }
     var isTrain: Bool { mode == .train }
 
-    func with(role: Role) -> StationTrain { var t = self; t.role = role; return t }
+    func with(role: Role) -> StationTrain {
+        var t = self; t.role = role; return t
+    }
 }
 
 /// How full a train is expected to be, per class, from where you board: 1 few, 2 some, 3 many people. One figure per
@@ -87,5 +97,7 @@ nonisolated struct TrainCrowd: Hashable, Sendable {
     var second: Int?
     /// From transport.opendata.ch's station board, not from the engine.
     var fromBoard = false
-    subscript(travelClass: Int) -> Int? { travelClass == 1 ? first : second }
+    subscript(travelClass: Int) -> Int? {
+        travelClass == 1 ? first : second
+    }
 }

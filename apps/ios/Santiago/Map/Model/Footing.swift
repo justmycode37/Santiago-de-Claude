@@ -33,7 +33,9 @@ nonisolated struct Footing: Sendable {
     /// After so many seconds or metres without a word it begins anew.
     private static let gap = (seconds: 60.0, metres: 1500.0)
 
-    mutating func leave() { self = Footing() }
+    mutating func leave() {
+        self = Footing()
+    }
 
     /// - Parameter places: all there is to stand on at the fix
     @discardableResult mutating func take(_ f: Fix, _ places: [Place]) -> Place? {
@@ -43,11 +45,14 @@ nonisolated struct Footing: Sendable {
         let kept = pow(0.5, max(0.2, f.time - (last?.time ?? f.time)) / Self.half), was = guesses
         // (on foot stairs may lead up; whatever drives climbs slowly)
         let climbs = 3 + moved * ((f.speed ?? 0) > Self.fast ? 0.08 : 0.4)
-        func leap(_ a: Place, _ b: Place) -> Double { min(5, max(0, abs(a.sea - b.sea) - climbs) / 2) }
+        func leap(_ a: Place, _ b: Place) -> Double {
+            min(5, max(0, abs(a.sea - b.sea) - climbs) / 2)
+        }
         guesses = places.map { p in
             var now = Self.against(p, f)
             // (somebody on foot, and nothing says how they came here: under a high bridge there is room for them, and more ways lead by there than over it; over a brook there is none)
-            if was.isEmpty, f.goes == nil, (f.speed ?? 0) <= Self.fast, p.on == .deck, p.way != .rail, let low = places.first(where: { $0.on == .land })?.sea, p.sea - low > Self.headroom { now += Self.onTop }
+            if was.isEmpty, f.goes == nil, (f.speed ?? 0) <= Self.fast, p.on == .deck, p.way != .rail,
+               let low = places.first(where: { $0.on == .land })?.sea, p.sea - low > Self.headroom { now += Self.onTop }
             guard !was.isEmpty else { return (p, now) }
             return (p, was.reduce(.infinity) { min($0, $1.cost * kept + leap($1.place, p)) } + now * (1 - kept))
         }
@@ -55,7 +60,11 @@ nonisolated struct Footing: Sendable {
         for i in guesses.indices { guesses[i].cost -= least }
         last = f
         // What they stood on goes on here, unless it is by now rather something else.
-        let same = on.flatMap { o in guesses.filter { $0.place.on == o.on && $0.place.way == o.way && leap(o, $0.place) == 0 }.min { abs($0.place.sea - o.sea) < abs($1.place.sea - o.sea) } }
+        let same = on
+            .flatMap { o in
+                guesses.filter { $0.place.on == o.on && $0.place.way == o.way && leap(o, $0.place) == 0 }
+                    .min { abs($0.place.sea - o.sea) < abs($1.place.sea - o.sea) }
+            }
         on = same.flatMap { $0.cost <= Self.sure ? $0.place : nil } ?? guesses.min { $0.cost < $1.cost }?.place
         return on
     }
@@ -75,20 +84,25 @@ nonisolated struct Footing: Sendable {
         // (nobody knows what they do: whoever is fast is in something, and all others are on foot)
         case (nil, .ride): 1.0
         case (nil, .land): isFast ? 1.5 : 0.7
-        case (nil, .deck): switch p.way { case .rail, .rope: isFast ? 0.0 : 3; case .road: isFast ? 0.0 : 0.3; case .path: isFast ? 2.0 : 0 }
+        case (nil, .deck): switch p
+            .way { case .rail, .rope: isFast ? 0.0 : 3; case .road: isFast ? 0.0 : 0.3; case .path: isFast ? 2.0 : 0 }
         case (nil, .floor): isFast && p.way != .path || !isFast && p.way == .path ? 0.8 : 3.0
         case (nil, .rails): isFast ? 0.0 : 2.0
         }
         let off = LiveGeo.distM(p.at, f.at) / max(5, f.accuracy)
         c += off * off / 2
         // (a height that is only guessed says nothing)
-        if let sea = f.altitude, let v = f.vertical, v > 0, v < 16 { let d = (sea - p.sea) / (max(3, v) + 3); c += min(8, d * d / 2) }
+        if let sea = f.altitude, let v = f.vertical, v > 0, v < 16 { let d = (sea - p.sea) / (max(3, v) + 3); c += min(
+            8,
+            d * d / 2
+        ) }
         return c
     }
 
     /// The same thing at another place, as the dot glides on: of all there is there what goes on at the height it had.
     static func same(_ p: Place, among there: [Place]) -> Place? {
-        there.filter { $0.on == p.on && $0.way == p.way && abs($0.sea - p.sea) < 4 }.min { abs($0.sea - p.sea) < abs($1.sea - p.sea) }
+        there.filter { $0.on == p.on && $0.way == p.way && abs($0.sea - p.sea) < 4 }
+            .min { abs($0.sea - p.sea) < abs($1.sea - p.sea) }
     }
 }
 
@@ -102,7 +116,8 @@ nonisolated struct SteadyHeight: Sendable {
     /// - Parameter isCalm: Reduce Motion: it is there at once
     mutating func set(_ new: Double?, isCalm: Bool = false, now: Double) -> Double? {
         guard let new else { return seen(now) }
-        if let was = sea, !isCalm { if abs(new - was) > Self.leap { (off, since) = (seen(now)! - new, now) } } else { off = 0 }
+        if let was = sea,
+           !isCalm { if abs(new - was) > Self.leap { (off, since) = (seen(now)! - new, now) } } else { off = 0 }
         sea = new
         return seen(now)
     }
@@ -110,5 +125,7 @@ nonisolated struct SteadyHeight: Sendable {
         let t = min(1, max(0, (now - since) / Self.takes))
         return sea.map { $0 + off * (1 - t * t * (3 - 2 * t)) }
     }
-    func isMoving(_ now: Double) -> Bool { off != 0 && now - since < Self.takes }
+    func isMoving(_ now: Double) -> Bool {
+        off != 0 && now - since < Self.takes
+    }
 }

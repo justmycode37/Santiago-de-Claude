@@ -21,7 +21,14 @@ nonisolated struct LiveFix: Sendable, Equatable {
     /// How accurate that speed is (m/s), if known.
     var speedAccuracy: Double?
 
-    init(coordinate: CLLocationCoordinate2D, accuracy: Double, time: Double, speed: Double? = nil, course: Double? = nil, speedAccuracy: Double? = nil) {
+    init(
+        coordinate: CLLocationCoordinate2D,
+        accuracy: Double,
+        time: Double,
+        speed: Double? = nil,
+        course: Double? = nil,
+        speedAccuracy: Double? = nil
+    ) {
         self.speedAccuracy = speedAccuracy
         self.coordinate = coordinate
         self.accuracy = accuracy
@@ -89,7 +96,9 @@ nonisolated struct GpsFilter: Sendable {
     init() {}
 
     /// Forget everything.
-    mutating func reset() { p = nil; out = []; speed = 0; recent = []; anchor = nil }
+    mutating func reset() {
+        p = nil; out = []; speed = 0; recent = []; anchor = nil
+    }
 
     mutating func update(_ f: LiveFix) -> GpsEstimate {
         typealias F = GpsFilterTuning
@@ -109,7 +118,10 @@ nonisolated struct GpsFilter: Sendable {
             let near = { (a: LiveFix) in LiveGeo.distM(a.coordinate, f.coordinate) <= a.accuracy + acc + F.outM }
             out = out.filter { $0.time < f.time && near($0) } + [f]
             let first = out[0]
-            let agreed = out.count >= 3 || (out.count >= 2 && f.time - first.time >= F.agreeMs && first.accuracy <= F.agreeAcc && acc <= F.agreeAcc)
+            let agreed = out
+                .count >= 3 ||
+                (out.count >= 2 && f.time - first.time >= F.agreeMs && first.accuracy <= F.agreeAcc && acc <= F
+                    .agreeAcc)
             if agreed { return take(f, acc) }
             return GpsEstimate(coordinate: here, accuracy: s, time: t, taken: false, raw: false)
         }
@@ -168,7 +180,8 @@ nonisolated struct GpsFilter: Sendable {
         }
         if n >= 2, tSpan >= 1 {
             let a = r[n - 2]
-            return max(0, LiveGeo.distM(a.coordinate, f.coordinate) - a.accuracy - f.accuracy) / ((f.time - a.time) / 1000)
+            return max(0, LiveGeo.distM(a.coordinate, f.coordinate) - a.accuracy - f.accuracy) /
+                ((f.time - a.time) / 1000)
         }
         return nil
     }
@@ -206,7 +219,8 @@ nonisolated enum Course {
         for k in stride(from: fixes.count - 2, through: 0, by: -1) {
             let a = fixes[k]
             if z.time - a.time > need.withinMs { break }
-            if !(a.accuracy <= need.maxAcc) || a.time >= z.time { continue } // (a rough fix is no place to measure from)
+            if !(a.accuracy <= need.maxAcc) || a.time >= z
+                .time { continue } // (a rough fix is no place to measure from)
             let d = LiveGeo.distM(a.coordinate, z.coordinate), noise = a.accuracy + z.accuracy
             if d < max(need.minM, noise) { continue } // not yet clearly further than the fixes may be off
             return LiveCourse(degrees: LiveGeo.bearing(a.coordinate, z.coordinate),

@@ -18,7 +18,8 @@ struct JourneySharing: ViewModifier {
                 guard let asked = share else { return }
                 let link = await asked.link()
                 guard !Task.isCancelled, share?.id == asked.id else { return }
-                if let link { items = ShareItems(items: [link.text, link.url]) } else { failed = true; Haptics.play(.failure) }
+                if let link { items = ShareItems(items: [link.text, link.url]) }
+                else { failed = true; Haptics.play(.failure) }
                 share = nil
             }
             .sheet(item: $items) { ActivityView(items: $0.items).presentationDetents([.medium, .large]) }
@@ -32,7 +33,9 @@ struct JourneySharing: ViewModifier {
 
 extension View {
     /// Shares what is put in `share`, and empties it.
-    func sharesJourney(_ share: Binding<JourneySharing.Share?>) -> some View { modifier(JourneySharing(share: share)) }
+    func sharesJourney(_ share: Binding<JourneySharing.Share?>) -> some View {
+        modifier(JourneySharing(share: share))
+    }
 }
 
 struct ShareItems: Identifiable {

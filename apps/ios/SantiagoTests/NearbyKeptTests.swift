@@ -12,7 +12,13 @@ import Testing
         return d
     }
 
-    private func response(_ offsetsMin: [Int], base: Double, quayID: String = "", quays: [Kante_V1_Quay] = [], plannedLabel: String? = nil) -> Kante_V1_DeparturesResponse {
+    private func response(
+        _ offsetsMin: [Int],
+        base: Double,
+        quayID: String = "",
+        quays: [Kante_V1_Quay] = [],
+        plannedLabel: String? = nil
+    ) -> Kante_V1_DeparturesResponse {
         var r = Kante_V1_DeparturesResponse()
         r.quays = quays
         r.departures = offsetsMin.enumerated().map { i, m in
@@ -51,21 +57,40 @@ import Testing
 
     /// Settings › Privacy says so.
     @Test func afterTwelveHoursTheyGoFromTheDevice() async throws {
-        let d = defaults(), base = 1_800_000_000.0, packed = try #require(NearbyKept.pack(response([5], base: base), now: base))
-        let snap = NearbyKept(isRough: false, at: base, entries: [.init(id: "8507000", name: "Bern", lat: 46.949, lon: 7.439, board: packed)])
+        let d = defaults(), base = 1_800_000_000.0, packed = try #require(NearbyKept.pack(
+            response([5], base: base),
+            now: base
+        ))
+        let snap = NearbyKept(
+            isRough: false,
+            at: base,
+            entries: [.init(id: "8507000", name: "Bern", lat: 46.949, lon: 7.439, board: packed)]
+        )
         #expect(await snap.writeIfCurrent(generation: NearbyKept.generation(of: d), d))
         #expect(NearbyKept.current(d, now: base + 11.9 * 3600) != nil && d.data(forKey: NearbyKept.key) != nil)
         #expect(NearbyKept.current(d, now: base + 12 * 3600) == nil && d.data(forKey: NearbyKept.key) == nil)
         d.set(Data("{}".utf8), forKey: NearbyKept.key)
-        #expect(NearbyKept.current(d, now: base) == nil && d.data(forKey: NearbyKept.key) == nil, "nor does what cannot be read stay")
+        #expect(
+            NearbyKept.current(d, now: base) == nil && d.data(forKey: NearbyKept.key) == nil,
+            "nor does what cannot be read stay"
+        )
     }
 
     @Test func whereNoStopHasDeparturesTheOldOnesGo() async throws {
-        let d = defaults(), base = 1_800_000_000.0, packed = try #require(NearbyKept.pack(response([5], base: base), now: base)), g = NearbyKept.generation(of: d)
+        let d = defaults(), base = 1_800_000_000.0, packed = try #require(NearbyKept.pack(
+            response([5], base: base),
+            now: base
+        )), g = NearbyKept.generation(of: d)
         #expect(NearbyKept.pack(response([], base: base), now: base) == nil)
-        await NearbyKept(isRough: false, at: base, entries: [.init(id: "8507000", name: "Bern", lat: 46.949, lon: 7.439, board: packed)]).writeIfCurrent(generation: g, d)
-        #expect(await !NearbyKept(isRough: false, at: base + 60, entries: []).writeIfCurrent(generation: g - 1, d) && NearbyKept.read(d) != nil)
-        #expect(await NearbyKept(isRough: false, at: base + 60, entries: []).writeIfCurrent(generation: g, d) && d.data(forKey: NearbyKept.key) == nil)
+        await NearbyKept(
+            isRough: false,
+            at: base,
+            entries: [.init(id: "8507000", name: "Bern", lat: 46.949, lon: 7.439, board: packed)]
+        ).writeIfCurrent(generation: g, d)
+        #expect(await !NearbyKept(isRough: false, at: base + 60, entries: [])
+            .writeIfCurrent(generation: g - 1, d) && NearbyKept.read(d) != nil)
+        #expect(await NearbyKept(isRough: false, at: base + 60, entries: []).writeIfCurrent(generation: g, d) && d
+            .data(forKey: NearbyKept.key) == nil)
     }
 
     @Test func sortsByDepartureBeforeCappingAndPreservesReferencedQuays() throws {
@@ -81,7 +106,7 @@ import Testing
         unusedQuay.precision = .edge
 
         // 60 departures in reverse order so the soonest (+1 min) sits after index 48.
-        let offsets = Array((1...60).reversed())
+        let offsets = Array((1 ... 60).reversed())
         let raw = response(offsets, base: base, quayID: "q7", quays: [usedQuay, unusedQuay], plannedLabel: "5")
         let packed = try #require(NearbyKept.pack(raw, now: base))
         let decoded = try Kante_V1_DeparturesResponse(serializedBytes: packed)
@@ -143,13 +168,24 @@ import Testing
             let lock = NSLock()
             var main = 0, others = 0
         }
-        let d = defaults(), base = 1_800_000_000.0, seen = Seen(), packed = try #require(NearbyKept.pack(response([5], base: base), now: base))
-        let watch = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: d, queue: nil) { _ in
+        let d = defaults(), base = 1_800_000_000.0, seen = Seen(), packed = try #require(NearbyKept.pack(
+            response([5], base: base),
+            now: base
+        ))
+        let watch = NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification,
+            object: d,
+            queue: nil
+        ) { _ in
             seen.lock.withLock { if Thread.isMainThread { seen.main += 1 } else { seen.others += 1 } }
         }
         defer { NotificationCenter.default.removeObserver(watch) }
         nonisolated(unsafe) let there = d
-        let snap = NearbyKept(isRough: false, at: base, entries: [.init(id: "8507000", name: "Bern", lat: 46.949, lon: 7.439, board: packed)]), g = NearbyKept.generation(of: d)
+        let snap = NearbyKept(
+            isRough: false,
+            at: base,
+            entries: [.init(id: "8507000", name: "Bern", lat: 46.949, lon: 7.439, board: packed)]
+        ), g = NearbyKept.generation(of: d)
         #expect(await Task.detached { await snap.writeIfCurrent(generation: g, there) }.value)
         #expect(NearbyKept.read(d) != nil)
         #expect(seen.lock.withLock { seen.main } > 0 && seen.lock.withLock { seen.others } == 0)
