@@ -90,9 +90,31 @@ struct TunnelTests {
         #expect(abs((beside[0].besideLeft ?? 9) + 1.2) < 1e-9 && beside[0].besideRight == nil && beside[1].besideLeft == nil && beside[1].besideRight == 2 && beside[2].besideLeft == nil)
         func isRead(_ change: (inout Roof) -> Void) throws -> Bool { var r = Roof(); change(&r); return TunnelFile(try Self.file([Front()], roofs: [r])) != nil }
         #expect(try isRead { _ in })
-        for change: (inout Roof) -> Void in [{ $0.lat = 40 }, { $0.kind = 3 }, { $0.kind = 7 | 8 }, { $0.kind = 3 | 8 | 3 << 5 }, { $0.kind = 3 | 8 | 1 << 9 }, { $0.high = 1 }, { $0.high = 20 }, { $0.ways = [30] }, { $0.corners = [$0.corners[0]] }, { $0.corners[1] = $0.corners[0] },
-            { $0.corners[1][0] = $0.corners[0][0]; $0.corners[1][1] = $0.corners[0][1] }, { $0.corners[1][2] = $0.corners[0][2]; $0.corners[1][3] = $0.corners[0][3] }, { $0.corners[2] = $0.corners[0] }, { $0.corners[2] = [5, -20, -5, -20, 0, 5, 6, 7] },
-            { $0.corners = [[0, -30, 0, -20, 0, 5, 6, 7], [0, 0, 0, 10, 1, 5, 6, 7]] }, { $0.corners[2][1] = 900 }, { $0.corners[0][2] = -4 }, { $0.corners[0][5] = 12 }, { $0.corners[0][6] = 0.5 }, { $0.corners[0][7] = 60 }, { $0.corners[1][4] = 200 }, { $0.corners[0] += [-24, 0] }] { #expect(try !isRead(change)) }
+        // (one by one: Xcode 27 gives up on all of them in one list)
+        var wrong: [(inout Roof) -> Void] = []
+        wrong.append { $0.lat = 40 }
+        wrong.append { $0.kind = 3 }
+        wrong.append { $0.kind = 7 | 8 }
+        wrong.append { $0.kind = 3 | 8 | 3 << 5 }
+        wrong.append { $0.kind = 3 | 8 | 1 << 9 }
+        wrong.append { $0.high = 1 }
+        wrong.append { $0.high = 20 }
+        wrong.append { $0.ways = [30] }
+        wrong.append { $0.corners = [$0.corners[0]] }
+        wrong.append { $0.corners[1] = $0.corners[0] }
+        wrong.append { $0.corners[1][0] = $0.corners[0][0]; $0.corners[1][1] = $0.corners[0][1] }
+        wrong.append { $0.corners[1][2] = $0.corners[0][2]; $0.corners[1][3] = $0.corners[0][3] }
+        wrong.append { $0.corners[2] = $0.corners[0] }
+        wrong.append { $0.corners[2] = [5, -20, -5, -20, 0, 5, 6, 7] }
+        wrong.append { $0.corners = [[0, -30, 0, -20, 0, 5, 6, 7], [0, 0, 0, 10, 1, 5, 6, 7]] }
+        wrong.append { $0.corners[2][1] = 900 }
+        wrong.append { $0.corners[0][2] = -4 }
+        wrong.append { $0.corners[0][5] = 12 }
+        wrong.append { $0.corners[0][6] = 0.5 }
+        wrong.append { $0.corners[0][7] = 60 }
+        wrong.append { $0.corners[1][4] = 200 }
+        wrong.append { $0.corners[0] += [-24, 0] }
+        for change in wrong { #expect(try !isRead(change)) }
     }
 
     /// Kept land and painted ground go by this number: the same for the same bytes, whether the file was read or not, another as soon as one of them is.
