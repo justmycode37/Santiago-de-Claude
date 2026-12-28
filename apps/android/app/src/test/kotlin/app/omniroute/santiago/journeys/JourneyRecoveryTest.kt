@@ -736,25 +736,18 @@ class JourneyDirectWalkRecoveryTest {
 
     @Test
     fun arriveByDirectWalkRespectsArrivalDeadlineConstraint() {
-        val rawWalk = trip("walk-15m", walk(0, 900, WalkKind.WALK_KIND_DIRECT))
-        // Target arrival 30 min from now with a 15 min walk: start at T + 900, arrive at T + 1800.
-        val reachableQuery = PlanRequest.newBuilder().setArriveBy(true).setTime(T + 1800).build()
-        val reachablePlan = preparePlan(offer(cancelled, direct = rawWalk), reachableQuery, lessOutside = false)
+        // Arrival by T + 1800, 30 min from now, with a 15 min walk: the engine has it start at T + 900.
+        val reachable = offer(cancelled, direct = trip("walk-15m", walk(900, 900, WalkKind.WALK_KIND_DIRECT)))
         assertEquals(
-            reachablePlan.walkOnly,
-            findViableAlternative(reachablePlan, cancelled, now, arriveBy = true, maxWalkMin = 20f),
+            reachable.walkOnly,
+            findViableAlternative(reachable, cancelled, now, arriveBy = true, maxWalkMin = 20f),
         )
         // Once 1 min past the required start time (T + 960), arriving by T + 1800 is no longer possible.
-        assertNull(
-            findViableAlternative(reachablePlan, cancelled, now + 960, arriveBy = true, maxWalkMin = 20f),
-        )
+        assertNull(findViableAlternative(reachable, cancelled, now + 960, arriveBy = true, maxWalkMin = 20f))
 
-        // Target arrival 13 min from now with a 15 min walk: required start is 2 min ago (impossible).
-        val impossibleQuery = PlanRequest.newBuilder().setArriveBy(true).setTime(T + 780).build()
-        val impossiblePlan = preparePlan(offer(cancelled, direct = rawWalk), impossibleQuery, lessOutside = false)
-        assertNull(
-            findViableAlternative(impossiblePlan, cancelled, now, arriveBy = true, maxWalkMin = 20f),
-        )
+        // By T + 780, 13 min from now: it would have started 2 min ago.
+        val impossible = offer(cancelled, direct = trip("walk-15m", walk(-120, 900, WalkKind.WALK_KIND_DIRECT)))
+        assertNull(findViableAlternative(impossible, cancelled, now, arriveBy = true, maxWalkMin = 20f))
     }
 
     @Test

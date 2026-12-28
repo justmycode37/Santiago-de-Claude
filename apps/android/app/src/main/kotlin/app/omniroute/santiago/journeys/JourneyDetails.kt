@@ -195,8 +195,7 @@ fun JourneyDetails(
     val rides = remember(parts) { parts.filterIsInstance<Part.Ride>() }
     val ridesEmpty = rides.isEmpty()
     val firstRide = rides.firstOrNull()
-    val shelters = rememberShelters(lessOutside)
-    val outdoor = remember(journey, lessOutside, shelters) { journeyExposure(journey, lessOutside, shelters) }
+    val outdoor = remember(journey, lessOutside) { journeyExposure(journey, lessOutside) }
     val now = journeyNow()
     val cannotStart = remember(journey, changes, now) { journeyCannotStartReason(journey, changes, now) }
     val ended = cannotStart == JourneyCannotStartReason.ENDED

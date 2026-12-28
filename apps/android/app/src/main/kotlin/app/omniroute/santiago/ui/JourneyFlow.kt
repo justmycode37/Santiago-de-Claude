@@ -325,14 +325,6 @@ internal fun ResultsScreen(model: Planner, modifier: Modifier = Modifier) {
                     stepFree = prefs.needsStepFree,
                 )
             }
-            // Observe readiness while the list is actually visible. On restoration
-            // the table may already be loaded before the saved plan is installed.
-            if (prefs.lessOutside) {
-                val shelters by JourneyData.shelterLoad.collectAsState()
-                if (!model.loading && shelters is ShelterLoad.Ready) {
-                    LaunchedEffect(displayPlan) { model.adoptShelteredPick() }
-                }
-            }
         }
 
         val shownSelected = if (exiting) holder.selected else model.active
@@ -452,7 +444,6 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
     val cannotStart = remember(journey, changes, now) { journeyCannotStartReason(journey, changes, now) }
     val ended = cannotStart == JourneyCannotStartReason.ENDED
     val ridesEmpty = remember(parts) { parts.none { it is Part.Ride } }
-    val shelters = rememberShelters(!exiting && prefs.lessOutside)
     val underDetails = model.stack.getOrNull(model.stack.lastIndex - 1)
     val isSportDetail = underDetails is Panel.Addon && underDetails.sportsTrip != null
     val inCurrentPlan = remember(model.plan, journey) { model.plan?.lists(journey) == true }
@@ -464,7 +455,6 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
             model.arriveBy,
             prefs.lessOutside,
             prefs.maxWalkMin,
-            shelters,
             model.senderTiming,
             isSportDetail,
             inCurrentPlan,
@@ -479,7 +469,6 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
                     arriveBy = model.arriveBy,
                     lessOutside = prefs.lessOutside,
                     maxWalkMin = prefs.maxWalkMin.toFloat(),
-                    shelters = shelters,
                 )
         }
     val viableAlternative = if (exiting) holder.alternative else liveViableAlternative

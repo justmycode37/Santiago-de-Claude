@@ -7,6 +7,7 @@ import android.os.Looper
 import android.os.SystemClock
 import androidx.test.core.app.ApplicationProvider
 import app.omniroute.santiago.journeys.T
+import app.omniroute.santiago.journeys.chosen
 import app.omniroute.santiago.journeys.ride
 import app.omniroute.santiago.journeys.swissZone
 import app.omniroute.santiago.journeys.testLine
@@ -111,7 +112,12 @@ class RouteViewportRestoreTest {
                 setFrom(from.toBuilder().setQuay(quay(originPlace, "7")))
                 setTo(to.toBuilder().setQuay(quay(destPlace, "12")))
             }
-        return PlanResponse.newBuilder().setFrom(originPlace).setTo(destPlace).addJourneys(trip(id, leg)).build()
+        return PlanResponse.newBuilder()
+            .setFrom(originPlace)
+            .setTo(destPlace)
+            .addJourneys(trip(id, leg))
+            .build()
+            .chosen()
     }
 
     private fun offlineClient(): KanteClient =
