@@ -106,6 +106,7 @@ import app.omniroute.santiago.journeys.kjColors
 import app.omniroute.santiago.journeys.lineColors
 import app.omniroute.santiago.journeys.parts
 import app.omniroute.santiago.journeys.reduceJourneyMotion
+import app.omniroute.santiago.journeys.shownArr
 import app.omniroute.santiago.journeys.stroke
 import app.omniroute.santiago.journeys.timelineTimeWidth
 import app.omniroute.santiago.journeys.walkMetaSummary
@@ -1454,7 +1455,7 @@ private fun FollowTimeline(
         val firstPart = parts.firstOrNull()
         if (firstPart is Part.Foot && state.from.isNotBlank()) {
             Box(Modifier.alpha(if (state.arrived || state.legIndex > firstPart.index) 0.5f else 1f)) {
-                PlaceRow(time = firstPart.walk.dep, name = state.from, isOrigin = true)
+                PlaceRow(time = firstPart.walk.dep, name = shownName(state.from, tr), isOrigin = true)
             }
         }
 
@@ -1484,18 +1485,18 @@ private fun FollowTimeline(
                         isDone = isDone,
                         isTransfer = prevRide != null && nextRide != null,
                         targetName = nextRide?.from?.quay?.stationName
-                            ?: state.to.ifBlank { part.walk.to.name },
+                            ?: shownName(state.to, tr).ifBlank { part.walk.to.name },
                         tr = tr,
                     )
                 }
             }
         }
 
-        val destName = state.to.ifBlank { followWord("Destination", language, tr) }
-        val arrMs = state.arrivalMs ?: (secs(state.journey.arr).takeIf { state.journey.arr > 0 })
+        val destName = shownName(state.to, tr).ifBlank { followWord("Destination", language, tr) }
+        val arrMs = state.arrivalMs ?: (secs(state.journey.shownArr).takeIf { state.journey.arr > 0 })
         if (arrMs != null || destName.isNotBlank()) {
             val arrDelay = if (arrMs != null && state.journey.arr > 0) {
-                ((arrMs - secs(state.journey.arr)) / 60_000.0).roundToInt()
+                ((arrMs - secs(state.journey.shownArr)) / 60_000.0).roundToInt()
             } else 0
             FollowDestinationRow(
                 name = destName,

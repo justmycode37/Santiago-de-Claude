@@ -92,7 +92,7 @@ internal class PlanLive(
         suspend fun fresh(journey: Journey): Journey {
             val rides = applyTrips(journey, updates)
             if (rides === journey) return journey
-            return refine(rides.retimeWalks(options, updates.keys), options)
+            return refine(rides.retimeWalks(journey, options, updates.keys), options)
         }
         val selected = fresh(active)
         var changed: PlanResponse.Builder? = null
@@ -109,11 +109,36 @@ internal class PlanLive(
     }
 }
 
-/** Keep the access walk at its planned time. Time changes and the last
- * walk from the new arrival. The station router then rechecks the geometry
+/** The walk to the first ride moves with its departure, by as much as that moved since the trip was offered ([old]: before these
+ * live times): one sets out later for a late train, never for a cancelled one. */
+internal fun Journey.withFirstWalkMoved(old: Journey): Journey {
+    val walk = legsList.firstOrNull()?.takeIf { it.hasWalk() }?.walk ?: return this
+    if (walk.kind == WalkKind.WALK_KIND_TO_VIA || walk.dep <= 0) return this
+    fun Journey.next() = legsList.getOrNull(1)?.takeIf { it.hasRide() }?.ride
+    val ride = next() ?: return this
+    val departure = ride.from.departure ?: return this
+    val end = walk.dep + walk.durationS
+    val offered = if (walk.hasOfferedArr()) walk.offeredArr else end
+    val lead = if (walk.hasOfferedLeadS()) walk.offeredLeadS else (old.next()?.from?.departure ?: departure) - end
+    val by = departure - lead - offered
+    val arrival = offered + if (ride.cancelled) minOf(0, by) else by
+    // (what was offered is kept as soon as the ride moved, also while the walk stays: a cancelled train can run again)
+    if (by == 0 && arrival == end || arrival <= walk.durationS) return this
+    val moved = walk.toBuilder().setDep(arrival - walk.durationS).setArr(arrival).setOfferedArr(offered).setOfferedLeadS(lead)
+    if (walk.hasSlackS()) moved.slackS = departure - arrival
+    val next = moved.build()
+    return if (next == walk) this else toBuilder().setLegs(0, getLegs(0).toBuilder().setWalk(next)).setDep(next.dep)
+        .setDurationS(maxOf(0, arr - next.dep)).build()
+}
+
+/** The first walk moves with its ride. Time changes and the last walk from the new arrival. The station router then rechecks the geometry
  * against the updated platforms, including a possible inserted transfer. */
-internal fun Journey.retimeWalks(options: PlanOptions, refreshed: Set<String>): Journey {
+internal fun Journey.retimeWalks(old: Journey, options: PlanOptions, refreshed: Set<String>): Journey =
+    withFirstWalkMoved(old).retimeChanges(options, refreshed)
+
+private fun Journey.retimeChanges(options: PlanOptions, refreshed: Set<String>): Journey {
     val out = toBuilder()
+    var begin = dep
     var end = arr
     for ((i, leg) in legsList.withIndex()) {
         if (!leg.hasWalk()) continue
@@ -130,9 +155,10 @@ internal fun Journey.retimeWalks(options: PlanOptions, refreshed: Set<String>): 
             timed.slackS = after - finish - margin
         }
         out.setLegs(i, leg.toBuilder().setWalk(timed))
+        if (i == 0) begin = start
         if (i == legsCount - 1) end = finish
     }
-    if (end >= dep) out.setArr(end).setDurationS(end - dep)
+    if (end >= begin) out.setDep(begin).setArr(end).setDurationS(end - begin)
     val changes = transfers(out.build().parts())
     val allRidesUpdated = legsList.filter { it.hasRide() }.all { it.ride.key in refreshed }
     out.clearAlerts()

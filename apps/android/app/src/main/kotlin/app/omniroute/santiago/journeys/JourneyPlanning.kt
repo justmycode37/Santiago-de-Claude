@@ -10,6 +10,7 @@ import kante.v1.Journey
 import kante.v1.PlanRequest
 import kante.v1.PlanResponse
 import kante.v1.SharedJourney
+import kante.v1.Via
 import kante.v1.WalkKind
 import kante.v1.Wanted
 import kotlinx.coroutines.CancellationException
@@ -29,10 +30,11 @@ suspend fun KanteClient.planJourneys(
     shown: Choice? = null, context: Context? = null,
 ): PlanResponse =
     withContext(Dispatchers.Default) {
+        val sent = request.withoutNames()
         val extra = if (lessOutside && !chooses && request.page.isEmpty() && !request.hasOnboard()) {
             async {
                 try {
-                    plan(closerRequest(request))
+                    plan(closerRequest(sent))
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
@@ -40,11 +42,11 @@ suspend fun KanteClient.planJourneys(
                 }
             }
         } else null
-        val raw = plan(choosing(request, lessOutside, shared, shown))
+        val raw = plan(choosing(sent, lessOutside, shared, shown))
         // Apply station times before pruning. Otherwise an impossible short
         // transfer could displace an alternative that can actually be made.
         val stations = context?.let { stationTransfers(it, this@planJourneys) }
-        suspend fun timed(plan: PlanResponse) = stations?.refine(plan, request.options) ?: plan
+        suspend fun timed(plan: PlanResponse) = plan.asked(request.viaList).let { stations?.refine(it, request.options) ?: it }
         val answer = timed(raw)
         chooses = answer.hasChoice() || chooses
         if (answer.hasChoice()) {
@@ -55,6 +57,14 @@ suspend fun KanteClient.planJourneys(
         if (lessOutside) JourneyData.await()
         preparePlan(answer, request, lessOutside, closer, shared?.let { s -> { j -> matchesShare(j, s) } })
     }
+
+/** What a place on the way is called is for the traveller to read: the engine needs only where it is. */
+private fun PlanRequest.withoutNames(): PlanRequest = if (viaList.none { it.place.hasName() }) this else
+    toBuilder().clearVia().addAllVia(viaList.map { it.toBuilder().setPlace(it.place.toBuilder().clearName()).build() }).build()
+
+/** The engine does not say of a journey where it was asked to go through. */
+private fun PlanResponse.asked(vias: List<Via>): PlanResponse = if (vias.isEmpty()) this else
+    toBuilder().clearJourneys().addAllJourneys(journeysList.map { it.toBuilder().addAllVia(vias).build() }).build()
 
 /** [request] with what the engine chooses by. Not from on board, where it offers only the best way on and the list
  * has them all, nor for a page of a list it did not choose. */
@@ -250,7 +260,7 @@ fun mergeJourneyPage(
     return result.build()
 }
 
-internal enum class JourneyCannotStartReason { NONE, CANCELLED, MISSED, ENDED }
+internal enum class JourneyCannotStartReason { NONE, CANCELLED, MISSED, LEFT_OUT, ENDED }
 
 /** Classifies why a journey cannot be started so headers, recovery cards, and footer actions agree. */
 internal fun journeyCannotStartReason(
@@ -261,6 +271,7 @@ internal fun journeyCannotStartReason(
     now > journey.arr + 120 -> JourneyCannotStartReason.ENDED
     journey.cancelled -> JourneyCannotStartReason.CANCELLED
     journey.missed || changes.any { it.missed } -> JourneyCannotStartReason.MISSED
+    journey.leftOut != null -> JourneyCannotStartReason.LEFT_OUT
     else -> JourneyCannotStartReason.NONE
 }
 

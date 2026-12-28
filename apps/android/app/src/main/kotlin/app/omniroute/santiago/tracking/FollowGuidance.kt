@@ -6,6 +6,7 @@ import app.omniroute.santiago.i18n.instructionTranslation
 import app.omniroute.santiago.journeys.delay
 import app.omniroute.santiago.journeys.formatArriveStepText
 import app.omniroute.santiago.journeys.formatQuaySide
+import app.omniroute.santiago.journeys.shownArr
 import app.omniroute.santiago.transfers.PLATFORM_CHANGED
 import app.omniroute.santiago.transfers.directionsUnavailable
 import kante.v1.RideLeg
@@ -75,6 +76,10 @@ internal fun computeFollowLayoutPolicy(
 internal enum class HurryLevel { OK, TIGHT, LATE }
 
 internal data class HurryCue(val text: String, val level: HurryLevel)
+
+/** The name of a start or destination as it is read: one the app gave itself stays English where it is kept (Place.displayName). */
+internal fun shownName(name: String, tr: (String) -> String): String =
+    if (name in setOf("Your location", "Dropped pin", "Map centre", "Start of hike", "End of hike")) tr(name) else name
 
 /**
  * Offline-safe word & template resolver for web dictionary keys (`shared/i18n/{de,fr,it}.json`)
@@ -342,10 +347,10 @@ internal fun buildGuidanceHeadline(
     val leg = legs.getOrNull(state.legIndex)
 
     if (state.arrived) {
-        val dest = state.to.ifBlank { followWord("Destination", language, tr) }
+        val dest = shownName(state.to, tr).ifBlank { followWord("Destination", language, tr) }
         val arrClock = state.arrivalMs?.let(FollowText::clock)
         val arrDelay = if (state.arrivalMs != null && state.journey.arr > 0) {
-            ((state.arrivalMs - secs(state.journey.arr)) / 60_000.0).roundToInt()
+            ((state.arrivalMs - secs(state.journey.shownArr)) / 60_000.0).roundToInt()
         } else 0
         return GuidanceHeadline.Arrived(dest, arrClock, arrDelay)
     }
@@ -473,7 +478,7 @@ internal fun buildGuidanceHeadline(
     val isChange = nextRide != null && state.legIndex > 0 && legs[state.legIndex - 1].hasRide()
     val targetName = when {
         nextRide != null -> nextRide.from.quay.stationName
-        else -> state.to.ifBlank { walk?.to?.name.orEmpty() }.ifBlank { followWord("Destination", language, tr) }
+        else -> shownName(state.to, tr).ifBlank { walk?.to?.name.orEmpty() }.ifBlank { followWord("Destination", language, tr) }
     }
     val walkTitle = when {
         unavail -> tr("Walking directions unavailable")
@@ -564,7 +569,7 @@ internal fun formatOfferArrivalText(
     tr: (String) -> String,
 ): String? {
     if (offer.journey.arr == 0) return null
-    val offerArrMs = secs(offer.journey.arr)
+    val offerArrMs = secs(offer.journey.shownArr)
     val base = "${tr("Arrival")} ${FollowText.clock(offerArrMs)}"
     val dtMin = currentArrivalMs?.let { ((offerArrMs - it) / 60_000.0).roundToInt() } ?: 0
     val delta = when {
@@ -595,7 +600,7 @@ internal fun discreteAnnouncementText(
     language: String,
     tr: (String) -> String,
 ): String? = when {
-    state.arrived -> listOf(tr("Arrived"), state.to).filter { it.isNotBlank() }.joinToString(" · ")
+    state.arrived -> listOf(tr("Arrived"), shownName(state.to, tr)).filter { it.isNotBlank() }.joinToString(" · ")
     state.offRoute -> tr("You are off the route.")
     state.missedLeg != null -> tr("Your ride has left without you.")
     state.getOffNext -> {

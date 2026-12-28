@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.sp
 import app.omniroute.santiago.i18n.instructionText
 import app.omniroute.santiago.transfers.StationSection
 import app.omniroute.santiago.transfers.canViewTransfer
+import app.omniroute.santiago.transfers.PLATFORM_CHANGED
 import app.omniroute.santiago.transfers.directionsUnavailable
 import app.omniroute.santiago.transfers.stationSection
 import app.omniroute.santiago.transfers.stationWarning
@@ -331,11 +332,13 @@ internal fun rememberTransferSpare(change: Transfer, transferMarginS: Int): Tran
     val estimate = change.walks.any { it.walk.approximate }
     val short = transferMarginS > 0 && slack in 0 until transferMarginS
     val level = when {
-        slack < 0 -> SpareLevel.MISSED
+        change.missed -> SpareLevel.MISSED
         slack < 120 || short -> SpareLevel.TIGHT
         else -> SpareLevel.OK
     }
     val primary = when {
+        // (it still fits the engine's own walk: only ours takes some seconds longer)
+        slack < 0 && !change.missed -> tr("Tight connection")
         slack < 0 && estimate -> phrase("Change may be missed — about {1} min short", maxOf(1, (-slack / 60.0).roundToInt()))
         slack < 0 -> phrase("Missed change — {1} too late", exactDuration(-slack))
         estimate && slack < 60 -> tr("Less than a minute to spare")
@@ -517,19 +520,6 @@ internal fun WalkBlock(
     val walk = part.walk
     val direct = walk.kind == WalkKind.WALK_KIND_DIRECT
 
-    if (walk.directionsUnavailable) {
-        TlWalkRow(timeLabel = "", showIcon = true) {
-            Notice(tr("Walking directions unavailable"))
-            if (change != null && change.gap < 0) {
-                KjSpareChip(tr("Missed"), SpareLevel.MISSED)
-            }
-            for (alert in warnings) {
-                Notice(instructionText(alert.text), severe = alert.severity == AlertSeverity.ALERT_SEVERITY_SEVERE)
-            }
-        }
-        return
-    }
-
     val target = end.ifBlank {
         val nextQuay = change?.after?.from?.quay ?: next?.from?.quay
         val platform = nextQuay?.let { platformName(it) }.orEmpty()
@@ -539,6 +529,25 @@ internal fun WalkBlock(
 
     val isTransfer = change != null || transfer
     val title = if (isTransfer) tr("Change to") + " " + target else phrase("Walk to {1}", target)
+
+    if (walk.directionsUnavailable) {
+        // Where to, and how much time there is by the way it was; not how to go there.
+        TlWalkRow(timeLabel = duration(walk.durationS), showIcon = true) {
+            Text(text = title, color = kj.ink, fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold)
+            if (change != null && change.gap < 0) {
+                KjSpareChip(tr("Missed"), SpareLevel.MISSED)
+            } else if (change != null) {
+                val spare = rememberTransferSpare(change, transferMarginS)
+                KjSpareChip(spare.primary, spare.level, secondary = spare.secondary)
+            }
+            if (warnings.none { it.text == PLATFORM_CHANGED }) Notice(tr("Walking directions unavailable"))
+            for (alert in warnings) {
+                Notice(instructionText(alert.text), severe = alert.severity == AlertSeverity.ALERT_SEVERITY_SEVERE)
+            }
+        }
+        return
+    }
+
     val spareUi = if (change != null && !change.missingPath) rememberTransferSpare(change, transferMarginS) else null
     val (featuresText, stepFreeTag) = walkMetaSummary(walk, stepFree, warnings.any { it.stationWarning })
     val metaLine = listOfNotNull(

@@ -138,6 +138,7 @@ import app.omniroute.santiago.R
 import app.omniroute.santiago.journeys.arrival
 import app.omniroute.santiago.journeys.departure
 import app.omniroute.santiago.journeys.lineLabel
+import app.omniroute.santiago.journeys.shownArr
 import app.omniroute.santiago.journeys.swissTime
 import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.tracking.FollowState
@@ -1141,9 +1142,18 @@ internal fun layoutProgressBar(
     return out to (t0 to t1)
 }
 
-/** Seconds "now" along the journey: GPS follows trip progress, otherwise the (engine) wall clock. */
-internal fun pillNowSeconds(gps: Boolean, tripProgress: Float, nowMs: Long, t0: Long, t1: Long): Long =
-    if (gps && t1 > t0) t0 + ((t1 - t0) * tripProgress.coerceIn(0f, 1f)).toLong() else nowMs / 1000L
+/**
+ * Seconds "now" along the journey, as progressTime() in apps/web/src/app/tracking.ts: with GPS as far into the times of the walk or ride one is
+ * on as one is along its way (the bar goes by time: a short walk can be a third of it), otherwise the (engine) wall clock.
+ */
+internal fun pillNowSeconds(follow: FollowState, nowMs: Long, t0: Long, t1: Long): Long {
+    val leg = follow.journey.legsList.getOrNull(follow.legIndex)
+    if (!follow.gps || leg == null || t1 <= t0) return nowMs / 1000L
+    if (follow.arrived) return t1
+    val start = (if (leg.hasRide()) leg.ride.from.departure else leg.walk.dep)?.toLong() ?: return nowMs / 1000L
+    val end = (if (leg.hasRide()) leg.ride.to.arrival else leg.walk.arr)?.toLong() ?: return nowMs / 1000L
+    return (start + ((end - start) * follow.legProgress.coerceIn(0f, 1f)).toLong()).coerceIn(t0, t1)
+}
 
 /** 0..1 share of the journey that is behind [nowSec]. */
 internal fun pillProgressFraction(nowSec: Long, t0: Long, t1: Long): Float =
@@ -1275,8 +1285,8 @@ internal fun JourneyProgressPill(
 
     val journey = follow.journey
     val depSec = journey.dep
-    val liveArrSec = ((follow.arrivalMs ?: (journey.arr * 1000L)) / 1000L).toInt()
-    val lateMinutes = pillLateMinutes(journey.arr, liveArrSec)
+    val liveArrSec = ((follow.arrivalMs ?: (journey.shownArr * 1000L)) / 1000L).toInt()
+    val lateMinutes = pillLateMinutes(journey.shownArr, liveArrSec)
     val isLate = lateMinutes > 0
 
     // The map draws glass under the pill from the frame its entry has really ended, however long that took.
@@ -1406,7 +1416,7 @@ internal fun JourneyProgressPill(
                         }
                     }
                     .semantics {
-                        val nowSec = pillNowSeconds(follow.gps, follow.tripProgress, nowState.value, t0, t1)
+                        val nowSec = pillNowSeconds(follow, nowState.value, t0, t1)
                         val fraction = if (follow.arrived) 1f else pillProgressFraction(nowSec, t0, t1)
                         contentDescription = progressLabel
                         progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f)
@@ -1420,7 +1430,7 @@ internal fun JourneyProgressPill(
             ) {
                 if (segs.isEmpty()) return@Canvas
                 val width = size.width
-                val nowSec = pillNowSeconds(follow.gps, follow.tripProgress, nowState.value, t0, t1)
+                val nowSec = pillNowSeconds(follow, nowState.value, t0, t1)
                 val live = if (follow.gps) !follow.arrived else nowSec in (t0 + 1) until t1
                 val nx = pillMarkerX(segs, nowSec, t0, t1, width)
                 val lineY = 33f * density

@@ -42,6 +42,7 @@ import app.omniroute.santiago.board.BoardingCoaches
 import app.omniroute.santiago.i18n.instructionText
 import app.omniroute.santiago.stations.StationPoint
 import app.omniroute.santiago.stations.StationRouter
+import app.omniroute.santiago.tracking.followStopLabel
 import app.omniroute.santiago.ui.currentTranslationSnapshot
 import app.omniroute.santiago.ui.tr
 import kante.v1.AlertKind
@@ -194,7 +195,7 @@ fun JourneyDetails(
     val ended = cannotStart == JourneyCannotStartReason.ENDED
     val canStart = cannotStart == JourneyCannotStartReason.NONE
     val hasMissed = cannotStart == JourneyCannotStartReason.MISSED
-    val showBell = !following && actions.onReminder != null && (reminded || now < journey.dep && !journey.cancelled && !hasMissed)
+    val showBell = !following && actions.onReminder != null && (reminded || now < journey.dep && canStart)
     val aboard = journey.legsList.firstOrNull()?.let { it.hasRide() && it.ride.onboard } == true
     val longWalkLegs = remember(journey) {
         journey.alertsList
@@ -262,7 +263,7 @@ fun JourneyDetails(
     val coachMap = rememberBoardingCoachMap(journey.id)
     val strips = remember(collapsed, coachMap) { BoardingStrips(active = !collapsed, coaches = coachMap) }
 
-    val durationText = shownDuration(journey.dep, journey.arr)
+    val durationText = shownDuration(journey.dep, journey.shownArr)
     val modeSummary = if (ridesEmpty) {
         if (journey.walkM > 0) distance(journey.walkM) + " " + tr("on foot") else tr("On foot")
     } else {
@@ -271,19 +272,22 @@ fun JourneyDetails(
     val outsideSummary = if (outdoor != null) {
         " · " + phrase("{1} min outside", (outdoor.seconds / 60).roundToInt())
     } else ""
-    val nights = swissDate(journey.arr).toEpochDay() - swissDate(journey.dep).toEpochDay()
+    val nights = swissDate(journey.shownArr).toEpochDay() - swissDate(journey.dep).toEpochDay()
 
     val firstDep = journey.firstDepartureEpoch()
     val gone = !aboard && (firstDep - now) < -45
     val delay = firstRide?.from?.delay(true)
     val leftOut = journey.leftOut
-    val disruptedHeader = !aboard && (journey.cancelled || hasMissed || leftOut != null)
+    val disruptedHeader = journey.cancelled || hasMissed || leftOut != null
     val headerActText = when {
         ended -> tr("This journey has ended")
-        aboard && firstRide != null -> phrase("On board · get off at {1}", firstRide.to.quay.stationName)
         journey.cancelled -> tr("Cancelled")
-        hasMissed -> tr("Missed")
-        leftOut != null -> tr("No longer stops at") + " " + leftOut
+        hasMissed -> changes.firstOrNull { it.missed }?.after?.let { late ->
+            phrase("Not enough time to change at {1}", late.from.quay.stationName) + " · " +
+                phrase("{1} leaves {2}", lineLabel(late.first.line), swissTime(late.from.departure))
+        } ?: tr("Missed")
+        leftOut != null -> phrase("{1} no longer stops at {2}", lineLabel(leftOut.first.line), leftOut.second)
+        aboard && firstRide != null -> phrase("On board · get off at {1}", firstRide.to.quay.stationName)
         else -> departureMessage(journey, now)
     }
     val headerActColor = when {
@@ -407,7 +411,7 @@ fun JourneyDetails(
                     } else {
                         val platCall = firstRide?.from?.takeIf { !aboard && !gone && !disruptedHeader && it.quay.label.isNotBlank() }
                         val onReminder = actions.onReminder?.takeIf { showBell }
-                        val headerDelay = if (!ended && !gone && !aboard && !journey.cancelled && delay != null && delay != 0) delay else null
+                        val headerDelay = if (!ended && !gone && !aboard && !disruptedHeader && delay != null && delay != 0) delay else null
                         val showActRow = (!collapsed || following) &&
                             (headerActText.isNotEmpty() || headerDelay != null || platCall != null || onReminder != null)
                         Column(
@@ -446,7 +450,7 @@ fun JourneyDetails(
                                         Row(verticalAlignment = Alignment.Bottom) {
                                             val cancelledHeader = journey.cancelled && !aboard
                                             Text(
-                                                text = swissTime(journey.dep) + " – " + swissTime(journey.arr),
+                                                text = swissTime(journey.dep) + " – " + swissTime(journey.shownArr),
                                                 color = if (cancelledHeader) kj.ink3 else kj.ink,
                                                 fontSize = 19.sp,
                                                 lineHeight = 24.sp,
@@ -614,7 +618,7 @@ fun JourneyDetails(
                                     Row(verticalAlignment = Alignment.Bottom) {
                                         val cancelledHeader = journey.cancelled && !aboard
                                         Text(
-                                            text = swissTime(journey.dep) + " – " + swissTime(journey.arr),
+                                            text = swissTime(journey.dep) + " – " + swissTime(journey.shownArr),
                                             color = if (cancelledHeader) kj.ink3 else kj.ink,
                                             fontSize = 19.sp,
                                             lineHeight = 24.sp,
@@ -923,7 +927,7 @@ fun JourneyDetails(
                     val lastPart = parts.lastOrNull()
                     if (lastPart is Part.Foot && to.isNotBlank()) {
                         key("destination") {
-                            PlaceRow(time = lastPart.walk.arr, name = to, isOrigin = false)
+                            PlaceRow(time = journey.shownArr, name = to, isOrigin = false)
                         }
                     }
 
@@ -1172,6 +1176,7 @@ private fun JourneySheetFooter(
                         val onFollow = resolved.onFollow
                         val onReplan = resolved.onReplan
                         if (following && onFollow != null) {
+                            val stop = tr("Stop")
                             KjPillButton(
                                 onClick = onFollow,
                                 containerColor = kj.tonal,
@@ -1180,7 +1185,7 @@ private fun JourneySheetFooter(
                                 contentDescription = tr("Stop following the trip"),
                             ) {
                                 Text(
-                                    text = tr("Stop"),
+                                    text = followStopLabel(currentTranslationSnapshot().language) { stop },
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 1,
@@ -1312,7 +1317,7 @@ private fun JourneySheetFooter(
 }
 
 /**
- * Recovery panel shown when a journey cannot start (cancelled, missed connection, or ended).
+ * What to do instead of a journey that cannot start (cancelled, missed connection, a stop left out, or ended): the top of the page says why.
  * Offers a 1-tap switch to a viable alternative already in the current plan when available,
  * and a constraint-preserving Replan action so the traveller is never stranded at a dead Start button.
  */
@@ -1328,16 +1333,9 @@ private fun JourneyRecoveryCard(
 ) {
     if (reason == JourneyCannotStartReason.NONE) return
     val kj = kjColors()
-    val severe = reason == JourneyCannotStartReason.CANCELLED || reason == JourneyCannotStartReason.MISSED
+    val severe = reason != JourneyCannotStartReason.ENDED
     val bg = if (severe) kj.alarmBg else kj.card
     val borderColor = if (severe) kj.alarm.copy(alpha = 0.45f) else kj.line
-    val accent = if (severe) kj.alarm else kj.ink
-    val headline = when (reason) {
-        JourneyCannotStartReason.CANCELLED -> tr("A ride on this journey is cancelled.")
-        JourneyCannotStartReason.MISSED -> tr("Not enough time to change.")
-        JourneyCannotStartReason.ENDED -> tr("This journey has ended")
-        JourneyCannotStartReason.NONE -> ""
-    }
 
     Surface(
         shape = RoundedCornerShape(16.dp),
@@ -1349,25 +1347,6 @@ private fun JourneyRecoveryCard(
             modifier = Modifier.fillMaxWidth().padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Row(
-                verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Icon(
-                    imageVector = if (severe) KIcons.Alert else KIcons.Clock,
-                    contentDescription = null,
-                    modifier = Modifier.padding(top = 1.dp).size(18.dp),
-                    tint = accent,
-                )
-                Text(
-                    text = headline,
-                    color = accent,
-                    fontSize = 15.sp,
-                    lineHeight = 20.sp,
-                    fontWeight = FontWeight.Bold,
-                )
-            }
-
             if (alternative != null && onSelectAlternative != null) {
                 val altParts = remember(alternative) { alternative.parts() }
                 val altRides = remember(altParts) { altParts.filterIsInstance<Part.Ride>() }
@@ -1377,8 +1356,8 @@ private fun JourneyRecoveryCard(
                 } else {
                     changeLabel(altRides.size - 1)
                 }
-                val altTimes = swissTime(alternative.dep) + " – " + swissTime(alternative.arr)
-                val altDuration = shownDuration(alternative.dep, alternative.arr)
+                val altTimes = swissTime(alternative.dep) + " – " + swissTime(alternative.shownArr)
+                val altDuration = shownDuration(alternative.dep, alternative.shownArr)
 
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
@@ -1581,7 +1560,7 @@ internal fun JourneyMoreSheetContent(
     val parts = remember(journey) { journey.parts() }
     val canStart = cannotStart == JourneyCannotStartReason.NONE
     val routeTitle = if (from.isNotBlank() && to.isNotBlank()) "$from → $to" else tr("Journey")
-    val tripTimeLine = swissTime(journey.dep) + " – " + swissTime(journey.arr) + " · " + shownDuration(journey.dep, journey.arr)
+    val tripTimeLine = swissTime(journey.dep) + " – " + swissTime(journey.shownArr) + " · " + shownDuration(journey.dep, journey.shownArr)
     val hasTripActions = (!following && onReplan != null) || onReminder != null ||
         onSave != null || onShare != null || onTickets != null
 
@@ -1630,6 +1609,7 @@ internal fun JourneyMoreSheetContent(
                     when (cannotStart) {
                         JourneyCannotStartReason.CANCELLED -> KjTag(tr("Cancelled"), KjTagStyle.ALARM)
                         JourneyCannotStartReason.MISSED -> KjTag(tr("Missed"), KjTagStyle.ALARM)
+                        JourneyCannotStartReason.LEFT_OUT -> KjTag(tr("Skipped"), KjTagStyle.ALARM)
                         JourneyCannotStartReason.ENDED -> KjTag(tr("This journey has ended"), KjTagStyle.NEUTRAL)
                         JourneyCannotStartReason.NONE -> Unit
                     }

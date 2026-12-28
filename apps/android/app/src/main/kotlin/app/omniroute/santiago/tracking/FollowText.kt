@@ -96,10 +96,10 @@ internal object FollowText {
     fun title(s: FollowState, tr: (String) -> String): String {
         val leg = s.journey.legsList.getOrNull(s.legIndex)
         return when {
-            s.arrived -> "${tr("Arrived")} · ${s.to}".trimEnd(' ', '·')
+            s.arrived -> "${tr("Arrived")} · ${shownName(s.to, tr)}".trimEnd(' ', '·')
             s.offRoute -> tr("Off the route")
             s.missedLeg != null -> s.journey.legsList.getOrNull(s.missedLeg)?.ride?.let { "${tr("Missed")} ${line(it)}" } ?: tr("Missed")
-            leg == null -> s.to
+            leg == null -> shownName(s.to, tr)
             leg.hasRide() -> {
                 val r = leg.ride
                 if (!s.journey.availableRide(s.legIndex)) return tr("This stop or journey is no longer available.")
@@ -117,7 +117,7 @@ internal object FollowText {
                     next != null && s.legIndex > 0 && s.journey.legsList[s.legIndex - 1].hasRide() ->
                         "${tr("Change at")} ${next.from.quay.stationName}"
                     next != null -> "${tr("Walk to")} ${next.from.quay.stationName}"
-                    else -> "${tr("Walk to")} ${s.to.ifBlank { w.to.name }}"
+                    else -> "${tr("Walk to")} ${shownName(s.to, tr).ifBlank { w.to.name }}"
                 }
             }
         }

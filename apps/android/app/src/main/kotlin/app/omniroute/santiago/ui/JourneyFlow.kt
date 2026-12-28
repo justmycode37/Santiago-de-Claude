@@ -766,7 +766,7 @@ internal fun replanJourneyPreservingConstraints(
 ) {
     val cannotStart = journeyCannotStartReason(journey, transfers(journey.parts()), nowSec.toLong())
     val isEnded = cannotStart == JourneyCannotStartReason.ENDED
-    val disrupted = cannotStart == JourneyCannotStartReason.CANCELLED || cannotStart == JourneyCannotStartReason.MISSED
+    val disrupted = cannotStart != JourneyCannotStartReason.NONE && !isEnded
     val currentPlan = model.plan
     if (!prepareJourneyQueryContext(
             model = model,

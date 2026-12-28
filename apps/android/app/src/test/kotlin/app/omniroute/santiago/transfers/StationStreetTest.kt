@@ -174,6 +174,16 @@ class StationStreetTest {
         assertTrue(stale.unknownWalk)
     }
 
+    /** Bern at half past four: two metres on the way to the other platform are closed. Still better than no way at all. */
+    @Test fun aNewWayThatIsPartlyClosedIsShownAsSuch() = runBlocking {
+        val shifted = change().toBuilder().setLegs(2, outbound(moved)).build()
+        val streets = StreetRequests(true) { answer(it).toBuilder().setClosedM(2).build() }
+        val w = StationTransfers(emptyMap(), streets) { null }.refine(shifted, options).getLegs(1).walk
+        assertFalse(w.directionsUnavailable)
+        assertEquals(2, w.closedM)
+        assertEquals(moved, w.to.quay)
+    }
+
     @Test fun liveReplacementKeepsTheRequestedBufferEvenWhenAlreadyTooLate() = runBlocking {
         val old = change().toBuilder().setLegs(2, outbound(moved, 310)).build()
         var called = false

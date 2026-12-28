@@ -1,5 +1,7 @@
 package app.omniroute.santiago.tracking
 
+import app.omniroute.santiago.journeys.parts
+import app.omniroute.santiago.journeys.transfers
 import app.omniroute.santiago.tracking.TestTrips.T
 import app.omniroute.santiago.tracking.TestTrips.fix
 import app.omniroute.santiago.tracking.TestTrips.north
@@ -198,6 +200,23 @@ class DescribeTest {
         val done = describe(m, Tracker(), null, (T + 2000) * 1000, Extras())
         assertTrue(done.arrived)
         assertEquals(1f, done.tripProgress)
+    }
+
+    /** As the trip itself says it: the time to stay at a place on the way is no time to change. */
+    @Test fun aStayOnTheWayIsNoTimeToChange() {
+        fun with(stay: Int, room: Int): Boolean {
+            val j = TestTrips.journey().toBuilder()
+            val station = j.legsList[1].ride.to.quay.stationId
+            j.setLegs(2, j.legsList[2].toBuilder().setWalk(j.legsList[2].walk.toBuilder().setKind(kante.v1.WalkKind.WALK_KIND_TRANSFER)))
+            j.addLegs(kante.v1.Leg.newBuilder().setRide(TestTrips.ride(depOffset = 600L + room).toBuilder().setTripId("trip-11")))
+            j.addVia(kante.v1.Via.newBuilder().setStation(station).setStayS(stay))
+            val mm = TestTrips.model(j.build())
+            assertEquals("the same as in the trip", transfers(mm.journey.parts()).single().missed, tooTight(mm, mm.steps[2] as FootStep))
+            return tooTight(mm, mm.steps[2] as FootStep)
+        }
+        assertFalse(with(stay = 600, room = 700))
+        assertTrue(with(stay = 600, room = 610))
+        assertFalse(with(stay = 0, room = 610))
     }
 
     @Test fun changeTooTight() {

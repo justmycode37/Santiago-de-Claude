@@ -1,7 +1,10 @@
 package app.omniroute.santiago.tracking
 
+import app.omniroute.santiago.journeys.parts
+import app.omniroute.santiago.journeys.transfers
 import app.omniroute.santiago.transfers.directionsUnavailable
 import kante.v1.StopCall
+import kante.v1.WalkKind
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToLong
@@ -176,7 +179,7 @@ internal fun describe(m: TripModel, tracker: Tracker, fix: Fix?, now: Long, x: E
             step is RideStep && m.canAlight(step),
         legEndMs = legEnd,
         nextDepMs = nextDep,
-        arrivalMs = m.end?.takeUnless { (m.steps.lastOrNull() as? FootStep)?.walk?.directionsUnavailable == true },
+        arrivalMs = m.end?.takeUnless { (m.steps.lastOrNull() as? FootStep)?.walk?.directionsUnavailable == true }?.let { shownArrivalMs(m, it) },
         walk = guidance,
         liveAtMs = x.liveAt,
         liveStale = x.offline || (x.liveAt != null && now - x.liveAt > 75_000),
@@ -187,6 +190,9 @@ internal fun describe(m: TripModel, tracker: Tracker, fix: Fix?, now: Long, x: E
     )
 }
 
+/** To the nearest minute where one walks at the end, as the trip itself says it ([shownArr]). */
+private fun shownArrivalMs(m: TripModel, end: Long) = if (m.steps.size > 1 && m.steps.last() is FootStep) (end + 30_000) / 60_000 * 60_000 else end
+
 /** A change the live times leave no time for: the walk ends after the next ride leaves. */
 internal fun tooTight(m: TripModel, s: FootStep): Boolean {
     if (s.walk.directionsUnavailable) return false
@@ -194,7 +200,16 @@ internal fun tooTight(m: TripModel, s: FootStep): Boolean {
     val dep = r.t0 ?: return false
     val prev = m.steps.subList(0, s.index).lastOrNull { it is RideStep } ?: return false
     val inAt = prev.t1 ?: return false
-    return inAt + s.walkMs > dep
+    val change = transfers(m.journey.parts()).find { t -> t.walks.any { it.index == s.index } } ?: return inAt + s.walkMs > dep
+    val stayMs = change.stayS * 1000L
+    val walks = m.steps.subList(prev.index, r.index).filterIsInstance<FootStep>()
+    if (walks.any { it.walk.directionsUnavailable }) return inAt + stayMs > dep
+    if (s.etaMs != null) { // from where the traveller is, too little is too little
+        val later = walks.filter { it.index > s.index }.sumOf { it.walkMs }
+        val stayAhead = if (s.walk.kind == WalkKind.WALK_KIND_TO_VIA) stayMs else 0
+        return inAt + s.walkMs + stayAhead + later > dep || inAt + stayMs > dep
+    }
+    return change.isMissedWith(((dep - inAt - stayMs) / 1000).toInt(), (walks.sumOf { it.walkMs } / 1000).toInt())
 }
 
 internal fun stopName(c: kante.v1.StopCall): String = c.quay.stationName

@@ -2,6 +2,8 @@ package app.omniroute.santiago.transfers
 
 import app.omniroute.santiago.journeys.arrival
 import app.omniroute.santiago.journeys.departure
+import app.omniroute.santiago.journeys.engineSeconds
+import app.omniroute.santiago.journeys.isAsPlanned
 import kante.v1.AlertKind
 import kante.v1.AlertSeverity
 import kante.v1.Journey
@@ -21,6 +23,8 @@ private fun StopCall.point(old: WalkPoint): WalkPoint = old.toBuilder().setQuay(
 
 internal data class TimedWalk(
     val walk: Walk, val spare: Int?, val notice: String?, val keepEnginePath: Boolean = false,
+    /** Too short a time only by our own walk. */
+    val asPlanned: Boolean = false,
 )
 
 /**
@@ -57,7 +61,12 @@ internal fun StationPath.timed(
         if (original.hasDoor()) result.setDoor(original.door)
         result.setNoStepFreeDoor(original.noStepFreeDoor)
     }
-    return TimedWalk(result.build(), spare, notice)
+    val engineS = original.engineSeconds
+    // (also of a walk not known now: the platform may move back)
+    if (transfer && engineS != walk.durationS) result.setEngineS(engineS ?: -1)
+    if (original.hasOfferedArr()) result.setOfferedArr(original.offeredArr).setOfferedLeadS(original.offeredLeadS)
+    val asPlanned = transfer && spare != null && before != null && isAsPlanned(before, after, spare + walk.durationS, engineS)
+    return TimedWalk(result.build(), spare, notice, asPlanned = asPlanned)
 }
 
 private const val MODEL_NOTE = "Station route: "
@@ -92,7 +101,7 @@ private fun TimedWalk.alerts(index: Int, options: PlanOptions): List<JourneyAler
     if (keepEnginePath && spare == null) return@buildList
     if (walk.kind == WalkKind.WALK_KIND_TRANSFER && spare != null) {
         when {
-            spare < 0 -> alert(AlertKind.ALERT_KIND_MISSED_CONNECTION,
+            spare < 0 && !asPlanned -> alert(AlertKind.ALERT_KIND_MISSED_CONNECTION,
                 AlertSeverity.ALERT_SEVERITY_SEVERE, "Not enough time for this change")
             spare < maxOf(120, options.transferMarginS) -> alert(AlertKind.ALERT_KIND_TIGHT_CHANGE,
                 AlertSeverity.ALERT_SEVERITY_WARNING, "Tight change")
