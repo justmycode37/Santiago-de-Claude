@@ -113,17 +113,38 @@ await testAsync('a trip through other places is given its time, and what only th
   await pass(1);
   eq(out[1], 'vehicles Canceled');
 }));
-await testAsync('a browser that is too slow is stopped; after two such answers the server is first', () => stillTime(async (pass) => {
-  const { st, client, took } = both(() => null);
-  for (const n of [1, 2]) {
-    const p = client.departures({ at: { case: 'station', value: 'st:1' } });
-    await pass(3600);
+await testAsync('a browser that takes long gets the server beside it; after three times behind it, it has a rest', () => stillTime(async (pass) => {
+  const { st, client, took } = both(() => null), ask = () => client.departures({ at: { case: 'station', value: 'st:1' } });
+  for (const n of [1, 2, 3]) {
+    const p = ask();
+    await pass(400);
+    deepEq(took(), ['', 'Departures'], `not yet ${n}`);
+    await pass(200);
     await p;
-    deepEq(took(), ['Departures', 'Departures'], `slow ${n}`);
+    deepEq(took(), ['Departures', ''], `beside it ${n}`);
     eq(st.stopped, n, 'stopped');
   }
-  await client.departures({ at: { case: 'station', value: 'st:1' } });
-  deepEq(took(), ['Departures', ''], 'server first');
+  await ask();
+  deepEq(took(), ['Departures', ''], 'server alone');
+  await pass(5 * 60e3 + 1);
+  const p = ask();
+  await pass(600);
+  await p;
+  deepEq(took(), ['Departures', 'Departures'], 'after the rest');
+}));
+await testAsync('of the two the first answer counts', () => stillTime(async (pass) => {
+  let id = 0;
+  const { st, client, took, say, local } = both((m) => (id = m.id, null)), p = client.plan({});
+  st.server = 'hangs';
+  await pass(1000);
+  deepEq(took(), ['Plan', 'Plan']);
+  say({ type: 'answer', id, live: true, ms: 1, ...done({ method: 'Plan' } as EngineAsk & { type: 'ask' }) });
+  await p;
+  assert(!local.alone() && !st.alone, 'with delays');
+  const q = code(client.plan({}));
+  await pass(1000);
+  say({ type: 'answer', id, live: true, ms: 1, code: 'InvalidArgument', message: 'no' });
+  eq(await q, 'InvalidArgument', 'a refusal, too');
 }));
 await testAsync('a question that is called off stops the browser, and does not go to the server', async () => {
   const { st, client, took } = both(() => null), ctl = new AbortController(), p = code(client.departures({ at: { case: 'station', value: 'st:1' } }, { signal: ctl.signal }));

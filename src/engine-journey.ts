@@ -358,4 +358,10 @@ function requay(steps: JourneyStep[], changed: () => void) {
 export const longWalks = (j: ApiJourney, at?: readonly Pick<Walk, 'dep'>[]): Set<WalkKind> =>
   new Set((j.alerts || []).filter((a) => a.kind === AlertKind.LONG_WALK && a.leg != null)
     .flatMap((a) => ((w) => (w && (!at || (w.kind !== WalkKind.TO_VIA && w.kind !== WalkKind.FROM_VIA) || at.some((x) => x.dep === w.dep)) ? [w.kind] : []))(walkLeg(j.legs[a.leg!]))));
-export const KanteJourney = { line: lineOf, plans, joined, coreOf, more, onboard, at, ridePath, walkSecs: shownSecs, setWalk, routed, applyTrip, legOn, rideOn, requay, options, longWalks };
+/** A trip from or to one of these is likely to be asked for next. */
+function prepare(from: LngLat | null | undefined, to: { lngLat?: LngLat | null; kanteId?: string } | null) {
+  KANTE?.prepare({
+    ...(from ? { start: { case: 'from' as const, value: { pos: coord(from) } } } : {}), ...(to?.lngLat ? { to: placeRef({ lngLat: to.lngLat, kanteId: to.kanteId }) } : {}), options: options(),
+  });
+}
+export const KanteJourney = { line: lineOf, plans, prepare, joined, coreOf, more, onboard, at, ridePath, walkSecs: shownSecs, setWalk, routed, applyTrip, legOn, rideOn, requay, options, longWalks };

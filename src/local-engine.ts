@@ -43,7 +43,7 @@ export function openEngine(Kante: Program, base: Uint8Array, { file, live, broke
     }));
     for (const name of names) try { kante.add(name, got.get(name) ?? undefined); } catch (e) { throw (broken?.(name), e); }
   }
-  async function one(method: string, request: Uint8Array, signal?: AbortSignal): Promise<Answer> {
+  async function one(method: string, request: Uint8Array, signal?: AbortSignal, loading = signal): Promise<Answer> {
     const t: Told = { engine: 0, load: 0, rounds: 0, files: 0 };
     stats.asked++;
     try {
@@ -56,7 +56,7 @@ export function openEngine(Kante: Program, base: Uint8Array, { file, live, broke
         if (code) return { code, message: message ?? '', t };
         if (!wants || wants.includes('server')) return (kante.giveUp(), { elsewhere: true, t });
         t.files += wants.length;
-        await load(wants, signal);
+        await load(wants, loading);
         t.load += performance.now() - t1;
       }
       throw new Error('too many rounds');
@@ -70,6 +70,8 @@ export function openEngine(Kante: Program, base: Uint8Array, { file, live, broke
     /** Live data from the server, and its clock, in seconds. Null: from here on the timetable alone. Rejects if it is of another timetable. */
     setLive: (data: Uint8Array | null, now?: number) => inTurn(() => kante.live(data ?? undefined, now)),
     ask: (method: string, request: Uint8Array, signal?: AbortSignal) => inTurn(() => one(method, request, signal)),
+    /** Loads and works out ahead what a trip from or to the places of a `PlanRequest` needs. Stopped between two steps only: what is on its way is of use to the question it makes room for. */
+    prepare: (request: Uint8Array, signal?: AbortSignal) => inTurn(async () => void (!signal?.aborted && await one('Prepare', request, signal, undefined))),
     close: () => inTurn(() => kante.free()),
   };
 }

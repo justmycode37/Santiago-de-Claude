@@ -1,6 +1,6 @@
 //! The map in squares: every way, house and rail that touches a square is in its file, whole. Put together, the squares
 //! that are loaded make a walking network whose nodes, ways and houses are in the order they have in the whole one.
-use anyhow::{Context, Result};
+use anyhow::{ensure, Context, Result};
 use kante_core::*;
 use kante_link::doors::DoorIndex;
 use kante_walk::WalkRouter;
@@ -11,11 +11,13 @@ use std::sync::Arc;
 /// `id`s are those in the whole country, as steps from one to the next; an edge's ends are places in `nodes`.
 #[derive(Default, Serialize, Deserialize)]
 pub struct Tile {
-    pub nodes: Vec<Node>, pub edges: Vec<Edge>, pub names: Vec<String>, pub stops: Vec<(StopIdx, u32)>,
+    pub nodes: Vec<Node>, /// Of one node after the other, `Node::turns` of them.
+    pub turns: Vec<u8>, pub edges: Vec<Edge>, pub names: Vec<String>, pub stops: Vec<(StopIdx, u32)>,
     pub houses: Vec<House>, pub rails: Vec<(u32, [LatLon; 2])>,
 }
 #[derive(Serialize, Deserialize)]
-pub struct Node { pub id: u32, pub pos: LatLon, pub flags: u8, pub attr: u8 }
+pub struct Node { pub id: u32, pub pos: LatLon, pub flags: u8, pub attr: u8, /// `WalkRouter::turns_at`: how many.
+    pub turns: u16 }
 #[derive(Serialize, Deserialize)]
 pub struct Edge {
     pub id: u32, pub edge: WalkEdge, pub way: u32, pub attr: u8, pub kerb: u8, /// `WalkRouter::mark`
@@ -37,39 +39,67 @@ impl Tile {
         sum(self.nodes.iter_mut().map(|n| &mut n.id));
         sum(self.edges.iter_mut().map(|e| &mut e.id));
         sum(self.houses.iter_mut().map(|h| &mut h.id));
-        for e in &mut self.edges {
-            for n in [&mut e.edge.a, &mut e.edge.b] { *n = self.nodes.get(*n as usize).context("no such node")?.id; }
-        }
+        let known = |n: u32| (n as usize) < self.nodes.len();
+        ensure!(self.edges.iter().all(|e| known(e.edge.a) && known(e.edge.b)), "no such node");
+        ensure!(self.nodes.iter().map(|n| n.turns as usize).sum::<usize>() == self.turns.len(), "turns of other nodes");
         Ok(self)
     }
 }
 
 pub struct Joined { pub walk: WalkRouter, pub doors: DoorIndex, /// Boarding points and their edges.
-    pub stops: Vec<(StopIdx, u32)> }
+    pub stops: Vec<(StopIdx, u32)>, pub ids: Ids }
+/// Of what is in a network: its ways and houses in the whole country, and each house's first door here.
+#[derive(Default)]
+pub struct Ids { edges: Vec<u32>, houses: Vec<(u32, u32)> }
+impl Ids {
+    pub fn edge(&self, at: u32) -> Option<u32> { self.edges.get(at as usize).copied() }
+    pub fn edge_at(&self, id: u32) -> Option<u32> { self.edges.binary_search(&id).ok().map(|i| i as u32) }
+    /// The house, and which of its doors.
+    pub fn door(&self, at: u32) -> Option<(u32, u32)> { let (id, first) = self.houses[..self.houses.partition_point(|h| h.1 <= at)].last()?; Some((*id, at - first)) }
+    pub fn door_at(&self, (house, n): (u32, u32)) -> Option<u32> { self.houses.binary_search_by_key(&house, |h| h.0).ok().map(|i| self.houses[i].1 + n) }
+}
 
 /// `tiles`: unpacked.
 pub fn join(tiles: &[&Tile], ground: &Arc<Ground>, lifts: &(f32, Vec<f32>)) -> Result<Joined> {
     let mut g = WalkGraph::default();
-    let mut nodes: Vec<&Node> = tiles.iter().flat_map(|t| &t.nodes).collect();
-    nodes.sort_unstable_by_key(|n| n.id);
-    nodes.dedup_by_key(|n| n.id);
-    let node_at: FxHashMap<u32, u32> = nodes.iter().enumerate().map(|(i, n)| (n.id, i as u32)).collect();
-    for n in nodes {
-        g.nodes.push(n.pos);
-        g.node_flags.push(n.flags);
-        g.attrs.node.push(n.attr);
+    // Each square's nodes and edges are in order already, which a stable sort makes use of.
+    let (mut nodes, mut all) = (Vec::new(), 0);
+    for (tile, t) in tiles.iter().enumerate() {
+        let mut turns = 0;
+        for (i, n) in t.nodes.iter().enumerate() {
+            nodes.push((n.id, all + i as u32, tile as u32, turns));
+            turns += u32::from(n.turns);
+        }
+        all += t.nodes.len() as u32;
     }
-    let mut edges: Vec<(&Tile, &Edge)> = tiles.iter().flat_map(|t| t.edges.iter().map(move |e| (*t, e))).collect();
-    edges.sort_unstable_by_key(|e| e.1.id);
-    edges.dedup_by_key(|e| e.1.id);
-    let edge_at: FxHashMap<u32, u32> = edges.iter().enumerate().map(|(i, e)| (e.1.id, i as u32)).collect();
+    nodes.sort_by_key(|n| n.0);
+    // `node_at`: of each square, one after the other, where its nodes are in `g`.
+    let (mut node_at, mut turns, mut last) = (vec![0u32; all as usize], Vec::with_capacity(nodes.len()), None);
+    let first: Vec<u32> = tiles.iter().scan(0, |at, t| Some(std::mem::replace(at, *at + t.nodes.len() as u32))).collect();
+    for (id, at, tile, off) in nodes {
+        if last.replace(id) != Some(id) {
+            let (t, i) = (tiles[tile as usize], (at - first[tile as usize]) as usize);
+            let n = &t.nodes[i];
+            g.nodes.push(n.pos);
+            g.node_flags.push(n.flags);
+            g.attrs.node.push(n.attr);
+            turns.push(&t.turns[off as usize..][..n.turns as usize]);
+        }
+        node_at[at as usize] = turns.len() as u32 - 1;
+    }
+    let mut edges: Vec<(u32, u32, u32)> = tiles.iter().enumerate().flat_map(|(t, tile)| tile.edges.iter().enumerate().map(move |(i, e)| (e.id, t as u32, i as u32))).collect();
+    edges.sort_by_key(|e| e.0);
+    edges.dedup_by_key(|e| e.0);
+    let edge_at: FxHashMap<u32, u32> = edges.iter().enumerate().map(|(i, e)| (e.0, i as u32)).collect();
+    let mut ids = Ids { edges: edges.iter().map(|e| e.0).collect(), ..Default::default() };
     g.names.push("");
     let (mut names, mut slopes, mut marks) = (FxHashMap::<&str, u32>::from_iter([("", 0)]), Vec::with_capacity(edges.len()), Vec::with_capacity(edges.len()));
-    for (i, (tile, e)) in edges.into_iter().enumerate() {
+    for (i, (_, t, at)) in edges.into_iter().enumerate() {
+        let (tile, here) = (tiles[t as usize], first[t as usize]);
+        let e = &tile.edges[at as usize];
         let name = tile.names.get(e.edge.name as usize).context("no such street name")?.as_str();
         let name = *names.entry(name).or_insert_with(|| { g.names.push(name); g.names.len() as u32 - 1 });
-        let end = |id: u32| node_at.get(&id).copied().context("no such node");
-        let (a, b, geom_off) = (end(e.edge.a)?, end(e.edge.b)?, g.geom.len() as u32);
+        let (a, b, geom_off) = (node_at[(here + e.edge.a) as usize], node_at[(here + e.edge.b) as usize], g.geom.len() as u32);
         let mut p = g.nodes[a as usize];
         if e.ends { g.geom.push(p); }
         for &by in &e.steps {
@@ -91,8 +121,9 @@ pub fn join(tiles: &[&Tile], ground: &Arc<Ground>, lifts: &(f32, Vec<f32>)) -> R
     }
     g.slopes = Slopes::from_edges(&slopes);
 
+    crate::note("graph");
     let mut houses: Vec<&House> = tiles.iter().flat_map(|t| &t.houses).collect();
-    houses.sort_unstable_by_key(|h| h.id);
+    houses.sort_by_key(|h| h.id);
     houses.dedup_by_key(|h| h.id);
     let mut rails: Vec<_> = tiles.iter().flat_map(|t| &t.rails).copied().collect();
     rails.sort_unstable_by_key(|r| r.0);
@@ -100,6 +131,7 @@ pub fn join(tiles: &[&Tile], ground: &Arc<Ground>, lifts: &(f32, Vec<f32>)) -> R
     let mut d = Doors { rails: rails.into_iter().map(|r| r.1).collect(), ..Default::default() };
     let (mut streets, mut addr) = (FxHashMap::default(), Vec::new());
     for h in houses {
+        ids.houses.push((h.id, d.doors.len() as u32));
         d.buildings.push(DoorBuilding { origin: h.origin, ring_off: d.ring.len() as u32, door_off: d.doors.len() as u32 });
         d.ring.extend_from_slice(&h.ring);
         for x in &h.doors {
@@ -113,9 +145,11 @@ pub fn join(tiles: &[&Tile], ground: &Arc<Ground>, lifts: &(f32, Vec<f32>)) -> R
     let mut stops: Vec<(StopIdx, u32)> = tiles.iter().flat_map(|t| &t.stops).filter_map(|&(s, e)| Some((s, *edge_at.get(&e)?))).collect();
     stops.sort_unstable();
     stops.dedup();
+    crate::note("doors");
     let mut doors = DoorIndex::new(d);
+    crate::note("doorindex");
     doors.ground = Some(ground.clone());
-    Ok(Joined { walk: WalkRouter::part(Arc::new(g), ground.clone(), &marks, lifts.clone()), doors, stops })
+    Ok(Joined { walk: WalkRouter::part(Arc::new(g), ground.clone(), &marks, lifts.clone(), &turns), doors, stops, ids })
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -189,7 +223,11 @@ pub mod cut {
         nodes.sort_unstable();
         nodes.dedup();
         let mut last = 0;
-        t.nodes = nodes.iter().map(|&n| Node { id: n - std::mem::replace(&mut last, n), pos: g.nodes[n as usize], flags: g.node_flags[n as usize], attr: g.attrs.node(n) }).collect();
+        t.nodes = nodes.iter().map(|&n| {
+            let (id, turns) = (n - std::mem::replace(&mut last, n), walk.turns_at(n));
+            t.turns.extend_from_slice(&turns);
+            Node { id, pos: g.nodes[n as usize], flags: g.node_flags[n as usize], attr: g.attrs.node(n), turns: turns.len() as u16 }
+        }).collect();
         let (mut names, mut last) = (FxHashMap::default(), 0);
         for id in edges {
             let mut edge = g.edges[id as usize];

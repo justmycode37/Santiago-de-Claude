@@ -1,3 +1,4 @@
+import { likely } from './ahead.ts';
 import * as maplibregl from 'maplibre-gl';
 import { COLLAPSED_COUNT, KIND, form, inField, inputs, isPlaceResult, list, searchPage, type FieldSearch, type SearchField, type SearchResult, type TripField } from './search.ts';
 import { blurSearch, choose, closeSearch, openPlaceResult, openPlaceSheet } from './trip-ends.ts';
@@ -239,6 +240,7 @@ export function render(emptyText = 'No results') {
   clearTimeout(sayTimer);
   const input = inputs[searchState.field], text = input.value.trim();
   if (!text || emptyText === 'Searching…' || !inField(searchState.field)) return;
+  likely(searchState.field, searchState.results[0]);
   sayTimer = setTimeout(() => {
     if (input.value.trim() !== text || !inField(searchState.field) || !list.classList.contains('open')) return;
     const n = list.querySelectorAll('[role="option"]:not(.on-map):not(.more)').length, count = `${n} ${n === 1 ? 'result' : 'results'}`;

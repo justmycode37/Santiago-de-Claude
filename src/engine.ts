@@ -225,6 +225,8 @@ export const KANTE = {
   due: (req: KanteAsk<typeof DueRequestSchema>, ms?: number) => call((rpc, o) => rpc.due({ ...req, t: req.t ?? CLOCK.simS() }, o), { timeout: ms || 6000, pinned: req.t != null }),
   plan: (req: KanteAsk<typeof PlanRequestSchema>) => call((rpc, o) => rpc.plan(req.time != null || req.page ? req : { ...req, time: CLOCK.simS() }, o),
     { timeout: (req.via?.length ?? 0) > 1 ? 30000 : 15000 }), // through several vias across the country: 12 s seen
+  /** Only of use to the engine in the browser; nothing is asked of the server. */
+  prepare: (req: KanteAsk<typeof PlanRequestSchema>) => local?.prepare(req.time != null ? req : { ...req, time: CLOCK.simS() }),
   walk: (req: KanteAsk<typeof WalkRequestSchema>) => call((rpc, o) => rpc.planWalk(req.time != null ? req : { ...req, time: CLOCK.simS() }, o)),
   formation: (evu: string, date: string, train: string) => call((rpc, o) => rpc.getFormation({ evu, date, train }, o), { quiet: true }),
   shareSave: (journey: KanteAsk<typeof SharedJourneySchema>) => call((rpc, o) => rpc.saveShare(journey, o), { timeout: 2500 }),

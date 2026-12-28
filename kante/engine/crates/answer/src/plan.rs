@@ -552,6 +552,8 @@ impl App {
     }
 
     fn range(&self, base: &Query, from: Secs, total: Secs, chunks: i32) -> Vec<Journey> {
+        // A search is quicker whole than in pieces one after the other.
+        let chunks = chunks.min(rayon::current_num_threads() as i32);
         let chunks = (chunks / (base.via.len().min(kante_raptor::MAX_VIA) as i32 + 1)).max(1);
         let step = total / chunks;
         let all: Vec<Journey> = (0..chunks).into_par_iter().flat_map_iter(|k| {
@@ -599,6 +601,18 @@ impl App {
             }
         }
         first
+    }
+
+    /// Works out ahead of the question what a trip from or to the places in it begins with.
+    pub fn prepare(&self, req: &pb::PlanRequest, time: Option<Moment>) {
+        let (opt, at) = (wire::options(req.options.as_ref()), time.unwrap_or_else(Moment::now));
+        let (profile, reach) = (WalkProfile { at: Some(at.walk_time()), ..profile_from(&opt) }, longest_walk(&opt));
+        let far = far_reach(req.arrive_by, &profile, reach, reach);
+        let from = match &req.start { Some(pb::plan_request::Start::From(f)) => Some(f), _ => None };
+        for (place, to_here) in [(from, false), (req.to.as_ref(), true)] {
+            if let Some(Ok(ep)) = place.map(|p| self.resolve(&p.clone().into())) { self.reach_and_beyond(&ep, &profile, reach, far, to_here); }
+        }
+        self.router.prepare(at.service_time().0);
     }
 
     fn reach_and_beyond(&self, ep: &Endpoint, profile: &WalkProfile, reach: Secs, far: Secs, to_here: bool) -> (Arc<Reach>, Vec<(StopIdx, Secs)>) {

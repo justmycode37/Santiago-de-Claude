@@ -1,7 +1,7 @@
 //! The engine in a browser: the server's own answering code (`kante-answer`) over the timetable of the whole country
 //! and those parts of the map that a question needs.
 use anyhow::{bail, ensure, Context, Result};
-use kante_answer::{answers, file, overlay::Overlay, pb, App, Finite, Status};
+use kante_answer::{answers, file, overlay::Overlay, pb, state::Moved, App, Finite, Status};
 use kante_core::{ground::Cell, Ground};
 use kante_raptor::Router;
 use prost::Message;
@@ -17,9 +17,11 @@ use ground::Tile;
 use places::Local;
 
 /// Of the files: a program reads only those of its own format. One more with every change to what is in them.
-pub const FORMAT: u32 = 1;
-/// Ways kept loaded between two questions: a town or two.
-const WAYS_KEPT: usize = 60_000;
+pub const FORMAT: u32 = 2;
+/// Ways kept from one question to the next: in the network, a town, as all of it is put together anew when a square
+/// comes in; and unpacked.
+const WAYS_JOINED: usize = 15_000;
+const WAYS_KEPT: usize = 80_000;
 
 pub enum Answer {
     /// The response message.
@@ -31,11 +33,14 @@ pub enum Answer {
 
 pub struct Engine {
     pub app: App, ground: Arc<Ground>, release: u64, trips: u64, lifts: (f32, Vec<f32>), cells: BTreeMap<String, Cell>,
-    /// The squares loaded, in the order they came; `stale`: not all of them are in the network yet.
-    tiles: Vec<(Cell, Tile)>, stale: bool, places: Local,
+    /// `stale`: not all of the squares that the question needs are in the network yet.
+    tiles: Vec<Loaded>, stale: bool, question: u64, ids: ground::Ids, places: Local,
     /// Which forecast the days are of, whether there are learned times, and which.
     occupancy: Option<u64>, profiles: (Option<u64>, Option<u64>), was: Option<BTreeSet<String>>,
 }
+
+/// `asked`: the last question that needed it.
+struct Loaded { cell: Cell, tile: Tile, asked: u64 }
 
 impl Engine {
     /// `data`: the file `base`.
@@ -57,7 +62,7 @@ impl Engine {
         app.ground = Some(ground.clone());
         let cells = map.cells.iter().map(|&c| (kante_core::ground::file_of(c), c)).collect();
         let mut e = Engine {
-            app, ground, release, trips: map.trips, lifts: map.lifts, cells, tiles: Vec::new(), stale: true, places,
+            app, ground, release, trips: map.trips, lifts: map.lifts, cells, tiles: Vec::new(), stale: true, question: 0, ids: Default::default(), places,
             occupancy: None, profiles: (None, None), was: None,
         };
         e.join()?;
@@ -66,27 +71,44 @@ impl Engine {
 
     fn join(&mut self) -> Result<()> {
         if !std::mem::take(&mut self.stale) { return Ok(()); }
-        self.ground.set(self.tiles.iter().map(|t| t.0));
+        let used = self.ground.take_used();
+        for t in self.tiles.iter_mut().filter(|t| used.contains(&t.cell)) { t.asked = self.question; }
+        self.tiles.sort_by_key(|t| std::cmp::Reverse(t.asked));
+        let upto = |most: usize| {
+            let mut ways = 0;
+            self.tiles.iter().take_while(|t| { ways += t.tile.edges.len(); t.asked == self.question || ways <= most }).count()
+        };
+        let (joined, kept) = (upto(WAYS_JOINED), upto(WAYS_KEPT));
+        self.tiles.truncate(kept);
+        self.ground.set(self.tiles[..joined].iter().map(|t| t.cell));
         // (the old network makes room for the new one)
-        (self.app.walk, self.app.doors, self.app.reaches) = (None, None, Default::default());
+        let hours = self.app.walk.take().map_or_else(Vec::new, |w| w.graph().attrs.edge_hours.to_vec());
+        self.app.doors = None;
         note("tiles");
-        let tiles: Vec<&Tile> = self.tiles.iter().map(|t| &t.1).collect();
+        let tiles: Vec<&Tile> = self.tiles[..joined].iter().map(|t| &t.tile).collect();
         let part = ground::join(&tiles, &self.ground, &self.lifts)?;
         let links = &mut self.app.links.as_mut().context("no links")?.links;
         for l in links.iter_mut() { l.snap_edge = u32::MAX; }
+        // What was found of the places asked about before still holds.
+        let (old, new) = (std::mem::replace(&mut self.ids, part.ids), &self.ids);
+        let hours_now = &part.walk.graph().attrs.edge_hours;
+        let edge = |e: u32| new.edge_at(old.edge(e)?);
+        self.app.reaches.get_mut().move_to(&Moved {
+            edge: &edge, door: &|d| new.door_at(old.door(d)?),
+            hours: &|h| { let e = edge(hours.get(h as usize)?[0])?; hours_now.binary_search_by_key(&e, |x| x[0]).ok().map(|i| hours_now[i][1]) },
+        });
         for (s, e) in part.stops { links[s as usize].snap_edge = e; }
         (self.app.walk, self.app.doors) = (Some(part.walk), Some(part.doors));
         note("joined");
         Ok(())
     }
 
-    /// Between two questions: the oldest squares go once there are too many.
-    fn trim(&mut self) {
-        self.places.trim();
-        let (mut ways, n) = (0, self.tiles.len());
-        let keep = self.tiles.iter().rev().take_while(|t| { ways += t.1.edges.len(); ways <= WAYS_KEPT }).count();
-        self.tiles.drain(..n - keep);
-        self.stale |= keep < n;
+
+    /// Whether this square is here: then it will be in the network.
+    fn recall(&mut self, cell: Cell) -> bool {
+        let Some(t) = self.tiles.iter_mut().find(|t| t.cell == cell) else { return false };
+        (t.asked, self.stale) = (self.question, true);
+        true
     }
 
     /// A file that was wanted. `None`: there is no such file, or it cannot be had.
@@ -107,8 +129,10 @@ impl Engine {
                 match kind {
                     "ground" => {
                         let cell = *self.cells.get(name).context("no such square")?;
-                        if self.tiles.iter().all(|t| t.0 != cell) { self.tiles.push((cell, file::read_one::<Tile>(data, self.release)?.unpack()?)); }
-                        self.stale = true;
+                        if !self.recall(cell) {
+                            self.tiles.push(Loaded { cell, tile: file::read_one::<Tile>(data, self.release)?.unpack()?, asked: self.question });
+                            self.stale = true;
+                        }
                     }
                     "shapes" => {
                         let lazy = self.app.shapes.as_mut().and_then(|s| s.lazy.as_mut()).context("no shapes")?;
@@ -147,36 +171,41 @@ impl Engine {
     /// `method`: a call of the API that needs nothing but the timetable, the map and the live data.
     pub fn ask(&mut self, method: &str, request: &[u8]) -> Result<Answer> {
         if self.was.is_none() {
-            self.trim();
+            self.places.trim();
+            self.question += 1;
+            self.ground.take_used();
             self.app.router.remember(true);
         }
-        self.join()?;
-        self.ground.take();
-        if self.profiles.0.is_some() && self.profiles.0 != self.profiles.1 { self.ground.want("live/profiles".into()); }
-        let answer = answer(&self.app, method, request)?;
-        let wants = self.ground.take();
-        if wants.is_empty() {
-            self.drop_question();
-            return Ok(match answer { Ok(m) => Answer::Done(m), Err(s) => Answer::Refused(s) });
-        }
-        // Every round has to bring something new.
-        let had = self.was.get_or_insert_default();
-        let more = wants.iter().filter(|w| had.insert(w.to_string())).count();
-        if more == 0 {
-            self.give_up();
-            bail!("{} did not help", wants.join(", "));
-        }
-        Ok(Answer::Wants(wants))
+        let answer = loop {
+            self.join()?;
+            self.ground.take();
+            if self.profiles.0.is_some() && self.profiles.0 != self.profiles.1 { self.ground.want("live/profiles".into()); }
+            note("ask");
+            let answer = answer(&self.app, method, request)?;
+            note("answered");
+            let mut wants = self.ground.take();
+            if wants.is_empty() { break answer; }
+            // Some may only not be in the network.
+            wants.retain(|w| self.cells.get(w).copied().is_none_or(|c| !self.recall(c)));
+            if wants.is_empty() { continue; }
+            // Every round has to bring something new.
+            let had = self.was.get_or_insert_default();
+            let more = wants.iter().filter(|w| had.insert(w.to_string())).count();
+            if more == 0 {
+                self.give_up();
+                bail!("{} did not help", wants.join(", "));
+            }
+            return Ok(Answer::Wants(wants));
+        };
+        self.drop_question();
+        Ok(match answer { Ok(m) => Answer::Done(m), Err(s) => Answer::Refused(s) })
     }
     fn drop_question(&mut self) {
         self.was = None;
         self.app.router.remember(false);
     }
-    /// A question is given up before its answer: what was found on the way may rest on a part of the map.
-    pub fn give_up(&mut self) {
-        self.drop_question();
-        self.app.reaches = Default::default();
-    }
+    /// A question is given up before its answer.
+    pub fn give_up(&mut self) { self.drop_question(); }
 }
 
 #[cfg(all(target_arch = "wasm32", feature = "mem"))]
@@ -195,6 +224,7 @@ fn answer(app: &App, method: &str, request: &[u8]) -> Result<Result<Vec<u8>, Sta
             let second = if app.short() { Vec::new() } else { p.second(app) };
             Ok(p.answer(trips, second))
         })),
+        "Prepare" => answers::Plan::prepare(app, &to(request)?).map_or_else(|e| Ok(Err(e)), |()| Ok(Ok(Vec::new()))),
         "PlanWalk" => bytes(answers::plan_walk(app, to(request)?).and_then(|f| f(app))),
         "Reach" => bytes(answers::reach(app, to(request)?).and_then(|f| f(app))),
         "Departures" => bytes(answers::departures(app, to(request)?).map(|f| f(app))),

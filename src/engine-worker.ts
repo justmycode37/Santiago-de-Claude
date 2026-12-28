@@ -9,11 +9,12 @@ interface Release { format: number; release: string; trips: string; feed: string
 interface Shelf { base: string; kept: Cache | null }
 interface Open { release: string; engine: LocalEngine }
 
-const KEPT = 'santiago-engine-', LAST = 'santiago-engine', LIVE_MS = 25e3, NO_LIVE_MS = 15e3, LIVE_WAIT_MS = 4000, FILE_WAIT_MS = 20e3, CHECK_MS = 30 * 60e3;
+const KEPT = 'santiago-engine-', LAST = 'santiago-engine', LIVE_MS = 25e3, LIVE_OLD_MS = 60e3, NO_LIVE_MS = 15e3, LIVE_WAIT_MS = 4000, FILE_WAIT_MS = 20e3, CHECK_MS = 30 * 60e3;
 const MAX_FILES = 4000, SPARE_FILES = 500;
 const say = (m: EngineSaid, transfer: Transferable[] = []) => (self as unknown as Worker).postMessage(m, transfer);
 const asked = new Map<number, AbortController>();
 let server = '', wasm = '', loaded: Promise<Program> | undefined, now: Open | null = null;
+let preparing: AbortController | null = null;
 let live: { at: number; etag: string; ok: boolean } = { at: 0, etag: '', ok: false }, checkedAt = 0, opening: Promise<void> | null = null, refreshing: Promise<boolean> | null = null;
 
 async function get(url: string, ms: number, init: RequestInit = {}, signal?: AbortSignal): Promise<Response> {
@@ -71,11 +72,13 @@ async function liveFile(name: string, signal?: AbortSignal): Promise<Uint8Array 
   if (!r.ok) throw new Error(`${name}: ${r.status}`);
   return bytes(r);
 }
-/** The delays and all that, not older than half a minute. False: they cannot be had. */
+/** The delays and all that, not older than a minute. False: they cannot be had. */
 function freshLive(): Promise<boolean> {
   const age = Date.now() - live.at;
   if (age >= 0 && age < (live.ok ? LIVE_MS : NO_LIVE_MS)) return Promise.resolve(live.ok);
-  return refreshing ??= refresh().finally(() => { refreshing = null; });
+  const fresh = refreshing ??= refresh().finally(() => { refreshing = null; });
+  // (not waited for while those there are hardly older)
+  return live.ok && age >= 0 && age < LIVE_OLD_MS ? Promise.resolve(true) : fresh;
 }
 async function refresh(): Promise<boolean> {
   const { engine } = now!;
@@ -139,6 +142,7 @@ async function start(): Promise<void> {
 async function answer({ id, method, request, alone }: EngineAsk & { type: 'ask' }): Promise<void> {
   const stop = new AbortController(), t0 = performance.now();
   asked.set(id, stop);
+  preparing?.abort();
   const tell = (m: { done?: Uint8Array; code?: string; message?: string }) =>
     say({ type: 'answer', id, live: live.ok, ms: performance.now() - t0, ...m }, m.done ? [m.done.buffer as ArrayBuffer] : []);
   try {
@@ -150,11 +154,19 @@ async function answer({ id, method, request, alone }: EngineAsk & { type: 'ask' 
     if (!crashed(e)) tell({});
   } finally { asked.delete(id); }
 }
+async function prepare(request: Uint8Array): Promise<void> {
+  preparing?.abort();
+  const stop = preparing = new AbortController();
+  if (!now) return;
+  void freshLive();
+  await now.engine.prepare(request, stop.signal).catch(crashed);
+}
 self.onmessage = ({ data: m }: MessageEvent<EngineAsk>) => {
   if (m.type === 'start') {
     [server, wasm] = [m.server, m.wasm];
     reopen();
   } else if (m.type === 'meta') void note('meta', m.meta as BodyInit);
   else if (m.type === 'abort') asked.get(m.id)?.abort();
+  else if (m.type === 'prepare') void prepare(m.request);
   else void answer(m);
 };

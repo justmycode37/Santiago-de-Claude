@@ -74,6 +74,9 @@ impl Router {
     /// departure in `[q.from, q.from + q.window]`, sorted by departure.
     pub fn plan(&self, q: &Query) -> Vec<Journey> { self.memo.plan(q, |q| plan::plan(self, q)) }
 
+    /// Which trips run on that day, for the searches to come.
+    pub fn prepare(&self, date: Date) { self.days.set(&self.tt, &self.pat_span, date); }
+
     /// Whether to keep the searches made from here on, for the same ones asked again. What was kept goes.
     pub fn remember(&self, on: bool) { self.memo.start(on); }
 

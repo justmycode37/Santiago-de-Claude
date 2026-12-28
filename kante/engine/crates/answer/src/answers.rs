@@ -255,6 +255,8 @@ impl Plan {
         if let Some(why) = crate::choose::refused(&req) { return Err(Status::invalid_argument(why)); }
         Ok(Plan { second: crate::choose::closer(&req), req, time, page })
     }
+    /// Not all of it is asked yet: what is there already is made ready.
+    pub fn prepare(app: &App, req: &pb::PlanRequest) -> Result<(), Status> { app.prepare(req, at_opt(req.time)?); Ok(()) }
     pub fn trips(&self, app: &App) -> Result<pb::PlanResponse, Status> { app.plan(&self.req, self.time, self.page).map_err(Status::invalid_argument) }
     pub fn has_second(&self) -> bool { self.second.is_some() }
     /// More trips to choose among. If this search fails, the list is only shorter.

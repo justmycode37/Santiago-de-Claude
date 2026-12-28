@@ -104,7 +104,28 @@ fn push_lru<T>(q: &mut VecDeque<T>, v: T) {
     q.push_back(v);
 }
 
+/// Where the ways, the doors and the ways' hours of one network are in another.
+pub struct Moved<'a> { pub edge: &'a dyn Fn(u32) -> Option<u32>, pub door: &'a dyn Fn(u32) -> Option<u32>, pub hours: &'a dyn Fn(u32) -> Option<u32> }
+
 impl ReachCache {
+    /// Another network, in which all that these reaches passed is the same: those stay that end on ways it has.
+    pub fn move_to(&mut self, to: &Moved) {
+        let all = |h: &[u32]| h.iter().map(|&h| (to.hours)(h)).collect::<Option<Arc<[u32]>>>();
+        self.deps.retain_mut(|(_, d)| all(d).map(|new| *d = new).is_some());
+        let deps = &self.deps;
+        self.kept.retain_mut(|(key, closed, r)| {
+            let mut new = Reach { stops: r.stops.clone(), end: r.end.clone(), via: r.via.clone() };
+            let here = new.end.joins.iter_mut().all(|j| {
+                let (edge, door) = ((to.edge)(j.snap.edge), j.door.map(to.door));
+                j.snap.edge = edge.unwrap_or_default();
+                j.door = door.flatten();
+                edge.is_some() && door != Some(None)
+            });
+            (*closed, *r) = (closed.iter().filter_map(|&h| (to.hours)(h)).collect(), Arc::new(new));
+            here && deps.iter().any(|(k, _)| k == key)
+        });
+        self.warm.clear();
+    }
     fn get(&mut self, key: &ReachKey, closed: &[u32], deps: Option<&[u32]>) -> Option<Arc<Reach>> {
         if let Some(i) = self.kept.iter().rposition(|(k, c, _)| k == key && (**c == *closed || deps.is_some_and(|d| alike(c, closed, d)))) {
             let hit = self.kept.remove(i)?;
@@ -372,7 +393,8 @@ impl App {
                 (Arc::new(Reach { end, ..r }), found.into())
             }
         };
-        self.reaches.lock().store(key, closed, found, r.clone(), !had, warm);
+        // (one that passed what is not loaded yet is no good)
+        if !self.short() { self.reaches.lock().store(key, closed, found, r.clone(), !had, warm); }
         (r, 1)
     }
 
@@ -410,9 +432,11 @@ impl App {
                 let found: Option<Arc<[u32]>> = found.map(Into::into);
                 let (deps_n, deps_f) = (d_near.or_else(|| found.clone()).unwrap_or_else(|| Arc::from([])), d_far.or(found).unwrap_or_else(|| Arc::from([])));
                 let (rn, rf) = (Arc::new(Reach { end: end.clone(), ..rn }), Arc::new(Reach { end, ..rf }));
-                let mut c = self.reaches.lock();
-                c.store(k_near, closed.clone(), deps_n, rn.clone(), true, warm);
-                c.store(k_far, closed, deps_f, rf.clone(), true, warm);
+                if !self.short() {
+                    let mut c = self.reaches.lock();
+                    c.store(k_near, closed.clone(), deps_n, rn.clone(), true, warm);
+                    c.store(k_far, closed, deps_f, rf.clone(), true, warm);
+                }
                 (rn, rf, 2)
             }
         }
