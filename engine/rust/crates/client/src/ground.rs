@@ -123,7 +123,29 @@ fn of_way<T>(v: &[(u32, T)], i: u32) -> Option<&T> {
 }
 
 impl Tile {
+    // Nearby positions have small signed deltas. Each tile starts at zero
+    // and is independent of tile order and the other squares in memory.
+    fn positions(&mut self) -> impl Iterator<Item = &mut LatLon> {
+        self.nodes.iter_mut().map(|n| &mut n.pos).chain(self.houses.iter_mut().map(|h| &mut h.origin))
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn delta_positions(mut self) -> Self {
+        let mut last = LatLon::default();
+        for p in self.positions() {
+            let at = *p;
+            *p = LatLon { lat: at.lat.wrapping_sub(last.lat), lon: at.lon.wrapping_sub(last.lon) };
+            last = at;
+        }
+        self
+    }
+
     pub fn unpack(mut self) -> Result<Square> {
+        let mut last = LatLon::default();
+        for p in self.positions() {
+            *p = after(last, *p);
+            last = *p;
+        }
         fn sum<'a>(ids: impl Iterator<Item = &'a mut u32>) {
             let mut last = 0u32;
             for id in ids {
@@ -192,6 +214,12 @@ impl Tile {
 impl Square {
     pub fn ways(&self) -> usize {
         self.ways.len()
+    }
+
+    // Separately loaded access tiles have no edges. Count them too when
+    // bounding the cache so old buildings cannot accumulate indefinitely.
+    pub fn weight(&self) -> usize {
+        self.ways.len() + self.houses.len() + self.doors.len() + self.rails.len()
     }
 }
 
@@ -377,7 +405,7 @@ pub fn join(tiles: &[&Square], ground: &Arc<Ground>, lifts: &(f32, Vec<f32>)) ->
 #[cfg(not(target_arch = "wasm32"))]
 pub mod cut {
     use super::*;
-    use kante_core::ground::{cells, Cell, SIDES};
+    use kante_core::ground::{cells, Cell, Piece, SIDES};
     use rayon::prelude::*;
 
     /// Squares with more ways than this are cut in four.
@@ -390,13 +418,13 @@ pub mod cut {
         cells(b, side / 2).filter(move |c| (c.0.div_euclid(2), c.1.div_euclid(2)) == (x, y))
     }
 
-    /// `each`: called with every square of the map and what is in it.
+    /// Emit a separate file for each nonempty layer of each square.
     pub fn cut(
         walk: &WalkRouter,
         doors: Option<&DoorIndex>,
         links: &LinkData,
-        each: impl Fn(Cell, Tile) -> Result<()> + Sync,
-    ) -> Result<Vec<Cell>> {
+        each: impl Fn(Piece, Tile) -> Result<()> + Sync,
+    ) -> Result<Vec<Piece>> {
         let g = walk.graph();
         let of_edge = |i: u32| {
             let mut b = BBox::empty();
@@ -481,13 +509,28 @@ pub mod cut {
         for (s, l) in links.links.iter().enumerate().filter(|(_, l)| l.matched != LinkMatch::None) {
             stops.entry(l.snap_edge).or_default().push(s as u32);
         }
-        let mut all: Vec<Cell> = bins.keys().chain(houses.keys()).chain(rails.keys()).copied().collect();
+        let mut all: Vec<Piece> = bins
+            .keys()
+            .copied()
+            .map(Piece::Ways)
+            .chain(houses.keys().chain(rails.keys()).copied().map(Piece::Access))
+            .collect();
         all.sort_unstable();
         all.dedup();
         let none = Vec::new();
-        all.par_iter().try_for_each(|c| {
-            let ids = |m: &FxHashMap<Cell, Vec<u32>>| m.get(c).unwrap_or(&none).clone();
-            each(*c, tile(walk, doors, &stops, ids(&bins), ids(&houses), ids(&rails)))
+        all.par_iter().try_for_each(|&piece| {
+            let t = match piece {
+                Piece::Ways(c) => tile(walk, None, &stops, bins[&c].clone(), vec![], vec![]),
+                Piece::Access(c) => tile(
+                    walk,
+                    doors,
+                    &stops,
+                    vec![],
+                    houses.get(&c).unwrap_or(&none).clone(),
+                    rails.get(&c).unwrap_or(&none).clone(),
+                ),
+            };
+            each(piece, t.delta_positions())
         })?;
         Ok(all)
     }

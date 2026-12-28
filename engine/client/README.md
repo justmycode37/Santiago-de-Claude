@@ -35,21 +35,29 @@ before; elsewhere the question fails as it does without this engine.
 asked again, so an answer never rests on a piece that is not there. Searches in the timetable are kept from one round to
 the next (`raptor/src/memo.rs`), and walks round a place for later questions (`ReachCache::move_to`).
 
-Most of it happens before a trip is asked for: `prepare` loads and works out what is round the traveller and round the
-first place in the list of a search (`apps/web/src/app/ahead.ts`).
+`prepare` loads nearby data for the traveller and the first search suggestion before the trip request
+(`apps/web/src/app/ahead.ts`).
 
-| Files, by feed 20261219 | |
+The web, iOS and Android clients share format 3. Each square can have two files under `ground/`. Walking through a
+square needs its streets. Checking a building entrance, wall or railway crossing requests the matching `access_`
+file as well. Both layers use the same grid. Node positions and building origins are stored as differences from
+the previous position within the file. Rebuild the client data with `kante client` when deploying the new engine.
+Clients on an older format use the server when they cannot open the release.
+
+| Files | |
 | --- | --- |
 | `release.json` | format, release and feed; asked for at the start and every half hour |
 | `<release>/base.bin` | timetable, links, footpaths, 14 MB, loaded once for each release |
-| `<release>/ground/…`, `near/…`, `search/…`, `footpaths/…`, `shapes/…` | squares and shards, 2 to 3 MB for a new trip |
+| `<release>/ground/…`, `near/…`, `search/…`, `footpaths/…`, `shapes/…` | squares and shards loaded on demand |
 | `/live/now`, `/live/profiles`, `/live/occupancy/<day>` | from the running server: delays, learned times, forecast |
 
 The files are kept in Cache Storage (`docs/storage.md`) until the next release. A change to what is in them needs
 `FORMAT` in `client/src/lib.rs` to go up by one: a program that finds files of another format does not start.
 
-Measured on a desktop, for journeys between places all over the country: 0.25 s (90 %: 0.6 s) in two rounds of loading
-once both ends are prepared, else 0.3 s and four rounds, against 0.1 to 0.2 s on the server.
+On 16 Swiss coordinate pairs with a 20-minute walking limit and feed 20261215, the median download for two
+unprepared endpoints fell from 6.74 MB to 4.69 MB. The median stayed at four rounds of network requests.
+On one i7-10750H core in Node, the median immediate repeat fell from 766 ms to 59 ms. These measurements
+exclude opening the timetable and racing the server. A repeat after idle cleanup may need to rebuild the graph.
 
 ## Memory
 
@@ -59,6 +67,10 @@ once both ends are prepared, else 0.3 s and four rounds, against 0.1 to 0.2 s on
 | in a pause | does not shrink | 115 to 190 MB |
 | at most | 390 to 430 MB | 360 to 430 MB |
 
+- An immediate repeat can use the assembled walking network, even for a large trip. When new pieces require a
+  rebuild, the engine keeps the current question's pieces first. It keeps older pieces within a total budget of
+  15,000 features in the network and 40,000 unpacked. Edges, buildings, doors and rail segments count toward these
+  budgets. A pause applies the same limits without reserving the last trip.
 - `rest` gives back what only makes a next question quicker: the searches' working memory, squares beyond the last places, lines of rides. The worker
   calls it 5 s after the last question.
 - A browser never takes memory back from a program. When it has grown beyond 300 MB and nothing was asked for a minute, the
