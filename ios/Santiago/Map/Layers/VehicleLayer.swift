@@ -369,6 +369,8 @@ final class VehicleLayer: MapLayer {
         drawSectors(scene)
     }
 
+    /// Metres over the rails at which one sits.
+    fileprivate static let seatM = 1.5
     /// The traveller's dot sits in the vehicle they are in: at its place in it, on its track, as high as it.
     private func carry(_ scene: Scene) {
         guard let host = surface?.host, let c = host.model.carried, let v = source.vehicles.first(where: { $0.id == c.vehicle }) else { return }
@@ -376,7 +378,7 @@ final class VehicleLayer: MapLayer {
             if let at = host.model.carriedPlace(0) { host.carry((at, nil)) }
         } else if let p = placed.first(where: { $0.vehicle.id == c.vehicle }), let (at, along) = p.place(ahead: c.metres) {
             // (where one sits, not on the rails)
-            let sea = scene.world == nil ? nil : scene.heights(p).map { $0.at(along, now: CACurrentMediaTime()).sea + 1.5 }
+            let sea = scene.world == nil ? nil : scene.heights(p).map { $0.at(along, now: CACurrentMediaTime()).sea + Self.seatM }
             host.carry((at, sea))
         } else if let at = source.layout.middle(of: v, ahead: c.metres) { host.carry((at, nil)) }
     }
@@ -925,7 +927,7 @@ final class VehicleGlyph {
         let heights = s.heights(p), height = s.height(p, heights), at = p.middle, pose = Pose(at, height: height, s)
         let there = p.shown.strength
         isComing = p.shown.change != nil
-        sits = s.carried?.vehicle == v.id ? p.place(ahead: s.carried!.metres).flatMap { s.point($0.at, height: height) } : nil
+        sits = s.carried?.vehicle == v.id ? p.place(ahead: s.carried!.metres).flatMap { s.point($0.at, height: heights == nil ? height : height + VehicleLayer.seatM) } : nil
         laidAs = (p.stamp, heights?.version)
         if !isComing, let turn = s.turn, turn % Self.turns != slot, !marked, !body.isHidden, let pose, let laid, laid.tilted == s.tilted, cars.count == p.cars?.count ?? 0 {
             let t = pose.turned(from: laid.pose), m = laid.middle.applying(t)
