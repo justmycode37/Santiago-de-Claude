@@ -315,6 +315,13 @@ class LocalEngineTest {
         delay(50)
         assertEquals(looks, w.looks.get())
         until { w.looks.get() > looks }
+        // Awake again there is nothing new to get ready for; with another timetable there is.
+        assertEquals(1, e.opened.value)
+        e.hears(w, EngineTask.Is(State.Open))
+        until { e.state.value == State.Open }
+        assertEquals(1, e.opened.value)
+        e.hears(w, EngineTask.Is(State.Open))
+        until { e.opened.value == 2 }
     }
 
     @Test
