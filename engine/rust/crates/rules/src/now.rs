@@ -5,6 +5,7 @@ use serde_json::{json, Value};
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Question {
+    Hours { hour: Option<u8> },
     Page { now: i64, hour: u8, places: Vec<Target>, trips: Vec<Trip>, all: bool, riding: bool },
     Pick { now: i64, ways: Vec<Way>, night: Option<Night> },
 }
@@ -22,7 +23,8 @@ pub struct Night {
     start: i64,
     end: i64,
     page: u8,
-    walk: i64,
+    // Only the automatic way home is hidden when a direct walk is short enough.
+    walk: Option<i64>,
 }
 
 #[derive(Deserialize)]
@@ -46,8 +48,23 @@ pub struct Trip {
 
 pub fn answer(question: Question) -> Value {
     match question {
+        Question::Hours { hour } => json!({
+            "evening": hour.and_then(evening),
+            "end": format!("{DAY_END:02}:00"),
+            "arriveBy": "05:00",
+        }),
         Question::Pick { now, ways, night } => pick(now, ways, night),
         Question::Page { now, hour, places, trips, all, riding } => page(now, hour, places, trips, all, riding),
+    }
+}
+
+const DAY_END: u8 = 4;
+
+fn evening(hour: u8) -> Option<i8> {
+    match hour {
+        17..=23 => Some(0),
+        0..DAY_END => Some(-1),
+        _ => None,
     }
 }
 
@@ -125,18 +142,16 @@ fn page(now: i64, hour: u8, places: Vec<Target>, trips: Vec<Trip>, all: bool, ri
             seen.push(p.group);
         }
     }
-    let evening = !riding
-        && !(4..17).contains(&hour)
-        && places.iter().any(|p| p.role == "home" && p.metres.is_some_and(|d| d >= 500.0));
+    let away = !riding && places.iter().any(|p| p.role == "home" && p.metres.is_some_and(|d| d >= 500.0));
     json!({"targets":targets, "above":above, "below":below, "more":saved.len()-above.len()-below.len(),
-           "evening": evening.then_some(if hour < 4 { -1 } else { 0 })})
+           "evening": evening(hour).filter(|_| away)})
 }
 
 // Only journeys that run are supplied. Keep indices into that same list, including the direct walk.
 fn pick(now: i64, mut ways: Vec<Way>, night: Option<Night>) -> Value {
     if let Some(night) = night {
         let duration = |w: &Way| w.arrive.saturating_sub(w.leave);
-        if ways.iter().any(|w| w.ride.is_none() && duration(w) <= night.walk) {
+        if night.walk.is_some_and(|limit| ways.iter().any(|w| w.ride.is_none() && duration(w) <= limit)) {
             return json!({"earlier":false});
         }
         let quickest = ways.iter().filter(|w| w.ride.is_some()).map(duration).min().unwrap_or_default();
@@ -147,7 +162,7 @@ fn pick(now: i64, mut ways: Vec<Way>, night: Option<Night>) -> Value {
                 w.ride.is_some_and(|t| (night.start..night.end).contains(&t))
                     && duration(w) <= quickest.saturating_add(3600)
             })
-            .max_by_key(|(_, w)| (w.leave, std::cmp::Reverse(w.changes)));
+            .min_by_key(|(_, w)| (std::cmp::Reverse(w.leave), w.changes));
         let Some((index, w)) = last else {
             return json!({"earlier":night.page < 3 && !ways.iter().any(|w| w.ride.is_some_and(|t| t < night.start))});
         };
@@ -179,6 +194,61 @@ mod tests {
 
     fn ask(input: Value) -> Value {
         answer(serde_json::from_value(input).unwrap())
+    }
+
+    #[test]
+    fn swiss_hours_belong_to_the_right_evening() {
+        assert_eq!(ask(json!({"hours":{}})), json!({"end":"04:00","arriveBy":"05:00","evening":null}));
+        let hours = [16, 17, 23, 0, 3, 4].map(|hour| ask(json!({"hours":{"hour":hour}}))["evening"].clone());
+        assert_eq!(json!(hours), json!([null, 0, 0, -1, -1, null]));
+    }
+
+    #[test]
+    fn explicit_last_connection_still_returns_a_ride_beside_a_short_walk() {
+        let p = json!({"now":0,"night":{"start":100,"end":500,"page":0},"ways":[
+            {"leave":300,"arrive":330,"changes":0},
+            {"leave":200,"ride":220,"arrive":290,"changes":0}
+        ]});
+        assert_eq!(ask(json!({"pick":p}))["index"], 1);
+    }
+
+    #[test]
+    fn last_departure_breaks_ties_by_changes_then_keeps_engine_order() {
+        let mut p = json!({"now":0,"night":{"start":100,"end":500,"page":0,"walk":0},"ways":[
+            {"leave":200,"ride":230,"arrive":350,"changes":2},
+            {"leave":200,"ride":210,"arrive":390,"changes":1},
+            {"leave":200,"ride":210,"arrive":360,"changes":1},
+            {"leave":190,"ride":300,"arrive":340,"changes":0}
+        ]});
+        assert_eq!(ask(json!({"pick":p}))["index"], 1);
+        p["ways"].as_array_mut().unwrap().reverse();
+        assert_eq!(ask(json!({"pick":p}))["index"], 1);
+    }
+
+    #[test]
+    fn one_hour_over_the_quickest_ride_in_the_answer_counts() {
+        let mut p = json!({"now":0,"night":{"start":100,"end":500,"page":0,"walk":0},"ways":[
+            {"leave":100,"ride":100,"arrive":500,"changes":1},
+            {"leave":200,"ride":210,"arrive":3900,"changes":2},
+            {"leave":210,"ride":220,"arrive":3911,"changes":1},
+            {"leave":500,"ride":500,"arrive":600,"changes":0},
+            {"leave":300,"arrive":350,"changes":0}
+        ]});
+        assert_eq!(ask(json!({"pick":p}))["index"], 1);
+        p["ways"][1]["arrive"] = json!(3901);
+        assert_eq!(ask(json!({"pick":p}))["index"], 0);
+    }
+
+    #[test]
+    fn start_is_inclusive_and_earlier_pages_stop_at_the_previous_day() {
+        let mut p = json!({"now":0,"night":{"start":100,"end":500,"page":2,"walk":0},"ways":[
+            {"leave":90,"ride":100,"arrive":400,"changes":0}
+        ]});
+        assert_eq!(ask(json!({"pick":p}))["index"], 0);
+        p["ways"][0]["ride"] = json!(99);
+        assert_eq!(ask(json!({"pick":p})), json!({"earlier":false}));
+        p["ways"][0]["ride"] = json!(500);
+        assert_eq!(ask(json!({"pick":p})), json!({"earlier":true}));
     }
 
     #[test]

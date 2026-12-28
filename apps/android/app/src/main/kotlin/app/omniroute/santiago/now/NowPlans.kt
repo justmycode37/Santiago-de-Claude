@@ -18,6 +18,7 @@ import app.omniroute.santiago.sharing.ridesOf
 import app.omniroute.santiago.sharing.shareVia
 import java.io.IOException
 import java.time.LocalDate
+import java.time.LocalTime
 import kante.v1.Journey
 import kante.v1.Place
 import kante.v1.PlanOptions
@@ -26,20 +27,31 @@ import kante.v1.PlanResponse
 import kante.v1.SharedJourney
 import kante.v1.TimeMode
 import kante.v1.Via
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Even a normal local Plan can download map pieces specific to a private address. No fallback. */
-internal suspend fun LocalEngine.askCached(method: String, request: ByteArray): LocalEngine.Answer =
-    ask("Cached" + method, request, alone = true)
-
-internal data class Evening(val day: LocalDate) {
-    private fun LocalDate.at(hour: Int) = atTime(hour, 0).atZone(swissZone).toEpochSecond().toInt()
-
-    val start = day.at(4)
-    val end = day.plusDays(1).at(4)
-    val arriveBy = day.plusDays(1).at(5)
+internal data class Evening(
+    val day: LocalDate,
+    val start: Int,
+    val end: Int,
+    val arriveBy: Int,
+    val home: Boolean,
+) {
+    companion object {
+        fun of(day: LocalDate, home: Boolean): Evening? {
+            val hours = askNow("hours", JSONObject()) ?: return null
+            fun LocalDate.at(key: String) = atTime(LocalTime.parse(hours.getString(key))).atZone(swissZone).toEpochSecond()
+            val tomorrow = day.plusDays(1)
+            val start = day.at("end")
+            val end = tomorrow.at("end")
+            val arriveBy = tomorrow.at("arriveBy")
+            if (start <= 0 || arriveBy > Int.MAX_VALUE) return null
+            return Evening(day, start.toInt(), end.toInt(), arriveBy.toInt(), home)
+        }
+    }
 }
 
 internal data class NowQuery(
@@ -133,7 +145,7 @@ internal class NowAnswer(
                     .put("start", it.start)
                     .put("end", it.end)
                     .put("page", page)
-                    .put("walk", (query.options.maxWalkMin * 60).toInt()),
+                    .put("walk", if (it.home) (query.options.maxWalkMin * 60).toInt() else null),
             )
         }
         val choice = askNow("pick", data) ?: return null
@@ -149,10 +161,16 @@ internal class NowAnswer(
     }
 }
 
+/** Both the automatic home card and explicit time picker may contain private places on every page. */
+internal suspend fun NowQuery.loadCached(local: LocalEngine?, now: Int): NowAnswer? {
+    if (local == null || !local.isReady) return null
+    return withContext(Dispatchers.Default) { load(now, local::ask) }
+}
+
 /** Request one page at a time. Each further choice includes the earlier pages, like the planner. */
 internal suspend fun NowQuery.load(
     now: Int,
-    ask: suspend (ByteArray) -> LocalEngine.Answer,
+    ask: suspend (method: String, request: ByteArray, alone: Boolean) -> LocalEngine.Answer,
 ): NowAnswer? {
     val base = request()
     var prior: PlanResponse? = null
@@ -161,7 +179,12 @@ internal suspend fun NowQuery.load(
     while (true) {
         val request = prior?.let { base.toBuilder().setPage(it.earlier).build() } ?: base
         val chosen = choosing(request, lessOutside, saved, prior?.choice)
-        val result = withTimeoutOrNull(8_000) { ask(chosen.toByteArray()) } as? LocalEngine.Answer.Done ?: return null
+        // Even a normal local Plan can download map pieces specific to a private address.
+        val result = withTimeoutOrNull(8_000) { ask("CachedPlan", chosen.toByteArray(), true) }
+        if (result is LocalEngine.Answer.Refused && result.code == 5) {
+            return NowAnswer(this, prior ?: PlanResponse.getDefaultInstance(), live, page)
+        }
+        if (result !is LocalEngine.Answer.Done) return null
         val response =
             try {
                 PlanResponse.parseFrom(result.data).held()

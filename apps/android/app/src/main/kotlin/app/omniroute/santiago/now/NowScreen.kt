@@ -41,8 +41,6 @@ import app.omniroute.santiago.ui.displayName
 import app.omniroute.santiago.ui.guidanceSettings
 import app.omniroute.santiago.ui.placeIcon
 import app.omniroute.santiago.ui.tr
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import org.json.JSONArray
 
 /** Used as a panel. The planner's selected trip, time, history and departure alarm stay untouched. */
@@ -188,7 +186,8 @@ internal fun NowScreen(model: Planner, modifier: Modifier = Modifier, onBack: ()
             }
             if (home != null && origin != null && page.evening != null) {
                 item(key = "last") {
-                    val query = NowQuery(origin, home.place, options, prefs.lessOutside, Evening(page.evening))
+                    val evening = remember(page.evening) { Evening.of(page.evening, home = true) } ?: return@item
+                    val query = NowQuery(origin, home.place, options, prefs.lessOutside, evening)
                     val result = session.plan(query)
                     val reading = result?.reading
                     val pick = reading?.selected
@@ -276,14 +275,7 @@ private class NowSession(
         val due = tried?.let { interval > 0 && kotlin.math.abs(now - it) >= interval } ?: true
         if (visible && due) {
             LaunchedEffect(local, opened, request, revision) {
-                answer =
-                    local
-                        ?.takeIf { it.isReady }
-                        ?.let {
-                            withContext(Dispatchers.Default) {
-                                request.load(now) { bytes -> it.askCached("Plan", bytes) }
-                            }
-                        }
+                answer = request.loadCached(local, now)
                 tried = now
             }
         }
