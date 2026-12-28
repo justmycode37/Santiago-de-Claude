@@ -11,12 +11,13 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -78,10 +79,17 @@ internal class LocalEngine(private val parts: Parts) {
         /** Where its files are kept: of this server alone. */
         val folder: File,
         val format: Int,
-        val open: (ByteArray) -> EngineCore,
+        /** With the folder of a release, its name and its file `base`; without that file null when it is needed. */
+        val open: (File, String, ByteArray?) -> EngineCore?,
         /** Asks the server for a file: its path, the longest pause in it (ms), the version there is. */
         val get: suspend (path: String, pauseMs: Int, etag: String?) -> EngineFile,
         val clockMs: () -> Long = EngineClock::elapsedMs,
+        /** There is memory for it now. */
+        val hasRoom: () -> Boolean = { true },
+        /** So long after the last question it gives back what it can. */
+        val restMs: Long = 5_000,
+        /** Why it is not open. */
+        val log: (String) -> Unit = {},
         val worker: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1, "engine"),
     )
 
@@ -108,6 +116,10 @@ internal class LocalEngine(private val parts: Parts) {
     private var mayOpen = true
     private var refreshing: Deferred<Boolean>? = null
     private var preparing: Job? = null
+    private var resting: Job? = null
+
+    /** When memory was short last. */
+    private var shortAt = NEVER
     private val coming = HashMap<String, Deferred<ByteArray>>()
 
     /** The question it is at. */
@@ -116,10 +128,10 @@ internal class LocalEngine(private val parts: Parts) {
     /** One question after the other: the engine has one set of loaded pieces. */
     private val turn = Mutex()
 
-    private val tellOpen = Channel<Unit>(Channel.CONFLATED)
+    private val openings = MutableStateFlow(0)
 
-    /** Tells each time that questions can be asked from now on. */
-    val opens: Flow<Unit> = tellOpen.receiveAsFlow()
+    /** Counts how many times it was opened: questions can be asked from then on. */
+    val opened: StateFlow<Int> = openings.asStateFlow()
 
     // ---------------------------------------------------------------- open or not
 
@@ -132,10 +144,31 @@ internal class LocalEngine(private val parts: Parts) {
         turn.withLock { if (!isWanted) close() }
     }
 
-    /** The phone has too little memory: closed until the app comes to the front again. */
-    suspend fun memoryIsShort() = isInFront(false)
+    /**
+     * The phone has too little memory: it gives back what it can, and is closed until the app comes to the front again
+     * if that was not enough.
+     */
+    suspend fun memoryIsShort() = withContext(parts.worker) {
+        val isAgain = parts.clockMs() - shortAt < SHORT_MS
+        shortAt = parts.clockMs()
+        if (isAgain) return@withContext isInFront(false)
+        preparing?.cancel()
+        working?.cancel()
+        rest()
+    }
+
+    private suspend fun rest() = turn.withLock { if (core?.rest() == EngineReply.Broken) broke() }
+
+    private fun restSoon() {
+        resting?.cancel()
+        resting = own.launch {
+            delay(parts.restMs)
+            rest()
+        }
+    }
 
     private fun close() {
+        resting?.cancel()
         isReady = false
         core?.free()
         core = null
@@ -167,42 +200,56 @@ internal class LocalEngine(private val parts: Parts) {
     /** It is not to be relied on any more: a new one. */
     private fun broke() {
         close()
+        // (nor is what it unpacked)
+        release?.let(::unkeep)
         if (isWanted) open()
     }
 
     private suspend fun start() {
         checkedAt = parts.clockMs()
         mayOpen = true
-        val next = newest() ?: return
+        val next = newest() ?: return parts.log("Not open: the server does not answer")
         if (next.format != parts.format || !NAME.matches(next.release)) {
             mayOpen = false
+            parts.log("Not open: the server has ${if (next.format == 0) "no files" else "files of format ${next.format}"}")
             return turn.withLock { close() }
         }
         if (next == release && core != null) return
-        val base =
-            try {
-                file("base", next, BASE_MS)
-            } catch (_: IOException) {
-                return
-            }
-        turn.withLock {
-            if (!isWanted) return
-            // (never two of them in memory)
-            close()
-            try {
-                core = parts.open(base)
-            } catch (_: EngineFailure) {
-                return drop("base", next)
-            }
-            release = next
-            times++
-            isReady = true
+        if (core == null && !parts.hasRoom()) return parts.log("Not open: too little memory is free")
+        // What it unpacked another time is enough; if that is no good after all, once more with the file.
+        if (!(File(folder(next), "base.kept").exists() && opened(next, null))) {
+            val base =
+                try {
+                    file("base", next, BASE_MS)
+                } catch (e: IOException) {
+                    return parts.log("Not open: the timetable did not come, ${e.message}")
+                }
+            if (!opened(next, base)) return parts.log("Not open: the timetable is no good")
         }
-        tellOpen.trySend(Unit)
+        if (core == null) return
+        openings.value++
         own.launch(Dispatchers.IO) {
             keep(File(parts.folder, "release.json"), next.json().toByteArray())
             tidy(next)
         }
+    }
+
+    /** False: not with that. (True also when it is not wanted any more.) */
+    private suspend fun opened(next: EngineRelease, base: ByteArray?): Boolean = turn.withLock {
+        if (!isWanted) return@withLock true
+        // (never two of them in memory)
+        close()
+        try {
+            core = parts.open(folder(next), next.release, base) ?: return@withLock false
+        } catch (_: EngineFailure) {
+            if (base != null) drop("base", next)
+            unkeep(next)
+            return@withLock false
+        }
+        release = next
+        times++
+        isReady = true
+        true
     }
 
     /** The newest release there is, or the one of last time when the server does not answer. */
@@ -222,6 +269,7 @@ internal class LocalEngine(private val parts: Parts) {
      */
     suspend fun ask(method: String, request: ByteArray, alone: Boolean, began: () -> Unit = {}): Answer = inEngine {
         preparing?.cancel()
+        resting?.cancel()
         if (parts.clockMs() - checkedAt > CHECK_MS) open()
         if (!isReady) return@inEngine Answer.None
         if (!freshLive() && !alone) return@inEngine Answer.NoLive
@@ -268,6 +316,7 @@ internal class LocalEngine(private val parts: Parts) {
             Answer.None
         } finally {
             working = null
+            restSoon()
         }
     }
 
@@ -394,11 +443,19 @@ internal class LocalEngine(private val parts: Parts) {
     private suspend fun got(path: String, pauseMs: Int, etag: String? = null): EngineFile? =
         try {
             parts.get(path, pauseMs, etag)
-        } catch (_: IOException) {
+        } catch (e: IOException) {
+            parts.log("$path: $e")
             null
         }
 
-    private fun place(name: String, of: EngineRelease) = File(parts.folder, "${of.release}/$name.bin")
+    private fun folder(of: EngineRelease) = File(parts.folder, of.release)
+
+    private fun place(name: String, of: EngineRelease) = File(folder(of), "$name.bin")
+
+    /** What the engine unpacks, in files of its own (`base.kept` and others). */
+    private fun unkeep(of: EngineRelease) {
+        folder(of).listFiles()?.forEach { if (it.extension == "kept") it.delete() }
+    }
 
     private fun drop(name: String, of: EngineRelease) {
         place(name, of).delete()
@@ -469,7 +526,7 @@ internal class LocalEngine(private val parts: Parts) {
         val stays = setOf(now.release, "release.json", "meta")
         parts.folder.listFiles()?.forEach { if (it.name !in stays) it.deleteRecursively() }
         val pieces =
-            File(parts.folder, now.release).walk().filter { it.isFile && it.name != "base.bin" }.toList()
+            folder(now).walk().filter { it.isFile && it.extension == "bin" && it.name != "base.bin" }.toList()
         if (pieces.size <= FILES_MOST) return
         // (looked up once: sorting by something that changes meanwhile fails)
         pieces
@@ -489,6 +546,7 @@ internal class LocalEngine(private val parts: Parts) {
         const val NO_LIVE_MS = 15_000L
         const val CHECK_MS = 30 * 60_000L
         const val AGAIN_MS = 60_000L
+        const val SHORT_MS = 60_000L
         const val BASE_MS = 180_000L
         const val FILE_MS = 30_000L
         const val DAY_MS = 86_400_000L

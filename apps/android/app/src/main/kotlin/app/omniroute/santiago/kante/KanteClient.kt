@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.single
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Call
 import okhttp3.Callback
@@ -36,9 +37,12 @@ internal fun usesEngineClock(baseUrl: String, customHttp: Boolean): Boolean =
  * places and journeys, so don't follow redirects, save cookies or cache responses. The engine address is app
  * configuration, never a value from a shared link.
  */
-class KanteClient(
+class KanteClient
+internal constructor(
     baseUrl: String = ENGINE,
     http: OkHttpClient? = null,
+    /** The engine in the app, where there is one: it is asked first ([EngineSides]). */
+    internal val sides: EngineSides? = null,
 ) {
     // A custom URL, trust configuration or interceptor must never set the shared transit clock.
     private val syncClock = usesEngineClock(baseUrl, customHttp = http != null)
@@ -63,8 +67,48 @@ class KanteClient(
     var chooses = false
         internal set
 
-    suspend fun getMeta(request: MetaRequest = MetaRequest.getDefaultInstance()): Meta =
-        unary("GetMeta", request, Meta.parser(), 4_000).also { chooses = "choose" in it.featuresList }
+    suspend fun getMeta(request: MetaRequest = MetaRequest.getDefaultInstance()): Meta {
+        val meta =
+            try {
+                unary("GetMeta", request, Meta.parser(), 4_000).also { said ->
+                    sides?.run { withContext(Dispatchers.IO) { local.keepMeta(said.toByteArray()) } }
+                }
+            } catch (e: KanteException) {
+                keptMeta() ?: throw e
+            }
+        chooses = "choose" in meta.featuresList
+        return meta
+    }
+
+    /** For the engine in the app while the server does not answer: what it said last, less what only it can do. */
+    private suspend fun keptMeta(): Meta? {
+        val local = sides?.local?.takeIf { it.isReady } ?: return null
+        val kept =
+            try {
+                withContext(Dispatchers.IO) { local.meta }?.let(Meta::parseFrom) ?: return null
+            } catch (_: IOException) {
+                return null
+            }
+        return kept
+            .toBuilder()
+            .clearRealtime()
+            .clearFeatures()
+            .addAllFeatures(kept.featuresList - ONLY_THE_SERVERS)
+            .build()
+    }
+
+    /** The engine in the app has opened: what it can do is asked for when nobody has said it yet. */
+    internal suspend fun localOpened() {
+        if (chooses) return
+        try {
+            getMeta()
+        } catch (_: IOException) {}
+    }
+
+    /** A trip from or to these places is likely to be asked for next: the engine in the app gets ready for it. */
+    internal fun prepare(request: PlanRequest) {
+        sides?.prepare(request.toByteArray())
+    }
 
     suspend fun search(request: SearchRequest): SearchResponse =
         unary("Search", request, SearchResponse.parser(), 3_000)
@@ -81,6 +125,16 @@ class KanteClient(
         unary("Departures", request, DeparturesResponse.parser())
 
     suspend fun getTrip(request: TripRequest): Trip = unary("GetTrip", request, Trip.parser())
+
+    /**
+     * [getTrip] for a ride whose times are known already: the timetable alone is no answer, the delay known last says
+     * more.
+     */
+    suspend fun liveTrip(request: TripRequest): Trip {
+        val said = said("GetTrip", request, Trip.parser(), 8_000)
+        if (said.isTimetable) throw KanteException(14, "Only the timetable is there.")
+        return said.value
+    }
 
     suspend fun getFormation(request: FormationRequest): Formation = unary("GetFormation", request, Formation.parser())
 
@@ -107,10 +161,29 @@ class KanteClient(
         request: MessageLite,
         parser: Parser<T>,
         timeoutMs: Long = 8_000,
-    ): T =
-        withTimeoutOrNull(timeoutMs) {
-            call(method, request, parser, streaming = false).single()
-        } ?: throw KanteException(4, "The journey request timed out.")
+    ): T = said(method, request, parser, timeoutMs).value
+
+    /** Of the app's engine or the server's. */
+    private suspend fun <T : MessageLite> said(
+        method: String,
+        request: MessageLite,
+        parser: Parser<T>,
+        timeoutMs: Long,
+    ): Answered<T> {
+        suspend fun there() =
+            withTimeoutOrNull(timeoutMs) { call(method, request, parser, streaming = false).single() }
+                ?: throw KanteException(4, "The journey request timed out.")
+        val sides = sides ?: return Answered(there(), false)
+        val vias = (request as? PlanRequest)?.viaCount ?: 0
+        return sides.answer(
+            method,
+            request.toByteArray(),
+            isServers = method == "Search" || vias > 0,
+            vias = vias,
+            read = parser::parseFrom,
+            there = ::there,
+        )
+    }
 
     private fun <T : MessageLite> call(
         method: String,
@@ -174,4 +247,10 @@ class KanteClient(
     }
         .buffer(1)
         .flowOn(Dispatchers.IO)
+
+    private companion object {
+        /** Features that are the server's alone. */
+        val ONLY_THE_SERVERS =
+            setOf("stream", "due", "match", "identify", "formation", "formation-stops", "search-tags")
+    }
 }

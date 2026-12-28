@@ -1,6 +1,7 @@
 package app.omniroute.santiago.kante
 
 import android.util.Log
+import java.io.File
 
 /**
  * The team's engine as it runs in the app: the server's own answering code (engine/rust/crates/client) over those parts
@@ -18,7 +19,10 @@ internal interface EngineCore {
     /** A question that wanted files is not asked again. */
     fun giveUp()
 
-    /** Gives its memory back. Nothing is asked of it after that. */
+    /** There is a pause: gives back the memory that only makes the next question a little quicker. */
+    fun rest(): EngineReply
+
+    /** Gives all its memory back. Nothing is asked of it after that. */
     fun free()
 }
 
@@ -45,6 +49,8 @@ internal class EngineLibrary private constructor(private val handle: Long) : Eng
 
     override fun live(data: ByteArray?, nowS: Long) = reply { KanteNative.live(handle, data, nowS, it) }
 
+    override fun rest() = reply { KanteNative.rest(handle, it) }
+
     override fun giveUp() = KanteNative.giveUp(handle)
 
     override fun free() = KanteNative.free(handle)
@@ -61,14 +67,19 @@ internal class EngineLibrary private constructor(private val handle: Long) : Eng
             }
         }
 
-        /** [base]: the file `base` of a release. */
-        fun open(base: ByteArray): EngineCore {
+        /**
+         * [folder]: where it keeps what it unpacks of [base] (100 MB), read from there without taking memory of the app.
+         * [base]: the file of that name of the [release]; without it null when nothing is kept yet. [ways]: how much of
+         * the map one question may need, beyond which it is the server's; 0: as much as the engine finds right.
+         */
+        fun open(folder: File, release: String, base: ByteArray?, ways: Int): EngineCore? {
             val out = LongArray(1)
             // (two cores stay for the map)
             val threads = (Runtime.getRuntime().availableProcessors() - 2).coerceIn(1, 4)
-            val said = reply { KanteNative.open(base, threads, out, it) }
-            if (out[0] == 0L) throw EngineFailure(said)
-            return EngineLibrary(out[0])
+            val said = reply { KanteNative.open(folder.path, release, base, threads, ways, out, it) }
+            if (out[0] != 0L) return EngineLibrary(out[0])
+            if (said is EngineReply.Wants) return null
+            throw EngineFailure(said)
         }
 
         private inline fun reply(call: (IntArray) -> ByteArray): EngineReply {
@@ -92,7 +103,15 @@ internal class EngineLibrary private constructor(private val handle: Long) : Eng
 internal object KanteNative {
     external fun format(): Int
 
-    external fun open(base: ByteArray, threads: Int, out: LongArray, said: IntArray): ByteArray
+    external fun open(
+        folder: String,
+        release: String,
+        base: ByteArray?,
+        threads: Int,
+        ways: Int,
+        out: LongArray,
+        said: IntArray,
+    ): ByteArray
 
     external fun free(handle: Long)
 
@@ -101,6 +120,8 @@ internal object KanteNative {
     external fun add(handle: Long, name: String, data: ByteArray?, said: IntArray): ByteArray
 
     external fun live(handle: Long, data: ByteArray?, nowS: Long, said: IntArray): ByteArray
+
+    external fun rest(handle: Long, said: IntArray): ByteArray
 
     external fun giveUp(handle: Long)
 }

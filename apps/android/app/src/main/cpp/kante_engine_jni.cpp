@@ -68,13 +68,16 @@ KanteHandle *engine(jlong handle) { return reinterpret_cast<KanteHandle *>(handl
 
 KANTE(jint, format)(JNIEnv *, jobject) { return static_cast<jint>(kante_format()); }
 
-KANTE(jbyteArray, open)(JNIEnv *env, jobject, jbyteArray base, jint threads, jlongArray out, jintArray said) {
+KANTE(jbyteArray, open)
+(JNIEnv *env, jobject, jstring folder, jstring release, jbyteArray base, jint threads, jint ways, jlongArray out, jintArray said) {
     KanteHandle *made = nullptr;
     KanteReply reply;
     {
+        Text place(env, folder);
+        Text name(env, release);
         Bytes file(env, base);
-        if (file.failed()) return nullptr;
-        reply = kante_new(file.data(), file.size(), static_cast<size_t>(threads), &made);
+        if (place.failed() || name.failed() || file.failed()) return nullptr;
+        reply = kante_open(place.chars(), name.chars(), file.data(), file.size(), static_cast<size_t>(threads), static_cast<size_t>(ways), &made);
     }
     const jlong handle = reinterpret_cast<jlong>(made);
     env->SetLongArrayRegion(out, 0, 1, &handle);
@@ -101,6 +104,10 @@ KANTE(jbyteArray, live)(JNIEnv *env, jobject, jlong handle, jbyteArray content, 
     Bytes data(env, content);
     if (data.failed()) return nullptr;
     return answer(env, kante_live(engine(handle), data.data(), data.size(), now), said);
+}
+
+KANTE(jbyteArray, rest)(JNIEnv *env, jobject, jlong handle, jintArray said) {
+    return answer(env, kante_rest(engine(handle)), said);
 }
 
 KANTE(void, giveUp)(JNIEnv *, jobject, jlong handle) { kante_give_up(engine(handle)); }

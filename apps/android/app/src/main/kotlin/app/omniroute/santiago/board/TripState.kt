@@ -164,7 +164,7 @@ internal class TripSessionController(
                 )
             }
         try {
-            val loaded = dataSource.getTrip(request)
+            val loaded = if (uiState.trip == null) dataSource.getTrip(request) else dataSource.liveTrip(request)
             if (disposed || myGen != loadGen) return null
             val loadedAt = clockMs()
             val engineNowSec = engineFromPhoneMs(loadedAt) / 1000L

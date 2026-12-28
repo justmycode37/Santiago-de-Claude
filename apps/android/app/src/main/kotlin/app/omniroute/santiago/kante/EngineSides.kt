@@ -23,6 +23,8 @@ internal class Answered<T>(val value: T, val isTimetable: Boolean)
 internal class EngineSides(
     val local: LocalEngine,
     private val clockMs: () -> Long = EngineClock::elapsedMs,
+    /** Who answered what, and how fast: to look at a phone. */
+    private val log: ((String) -> Unit)? = null,
 ) {
     private var downAt = Long.MIN_VALUE / 2
     private var slow = 0
@@ -63,6 +65,34 @@ internal class EngineSides(
         request: ByteArray,
         isServers: Boolean,
         vias: Int = 0,
+        read: (ByteArray) -> T,
+        there: suspend () -> T,
+    ): Answered<T> {
+        if (log == null) return answered(method, request, isServers, vias, read, there)
+        val start = clockMs()
+        var by = "nobody"
+        try {
+            val said =
+                answered(
+                    method,
+                    request,
+                    isServers,
+                    vias,
+                    read = { data -> read(data).also { by = "app" } },
+                    there = { there().also { by = "server" } },
+                )
+            if (said.isTimetable) by += " by the timetable"
+            return said
+        } finally {
+            log.invoke("$method: $by, ${clockMs() - start} ms")
+        }
+    }
+
+    private suspend fun <T> answered(
+        method: String,
+        request: ByteArray,
+        isServers: Boolean,
+        vias: Int,
         read: (ByteArray) -> T,
         there: suspend () -> T,
     ): Answered<T> {

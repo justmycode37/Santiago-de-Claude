@@ -30,6 +30,8 @@ import app.omniroute.santiago.compat.ClassicHandoff
 import app.omniroute.santiago.i18n.AppLocalization
 import app.omniroute.santiago.incoming.sharedIn
 import app.omniroute.santiago.incoming.sharedInApprovedLink
+import app.omniroute.santiago.kante.EngineInFront
+import app.omniroute.santiago.live.EngineReady
 import app.omniroute.santiago.map.BaseMap
 import app.omniroute.santiago.map.MapStyles
 import app.omniroute.santiago.map.StyleKey
@@ -177,6 +179,7 @@ class MainActivity : ComponentActivity() {
         Follow.client = model.client
         Follow.restore(this, startService = false)
         lifecycleScope.launch { observePositionDemand() }
+        model.client.sides?.let { sides -> lifecycleScope.launch { EngineReady(model, sides).run(this@MainActivity) } }
         // Run initialization before setContent so cold starts finish synchronously (no spinner frame)
         // and the first composition already sees the saved theme, language, and any incoming link.
         lifecycleScope.launch {
@@ -257,6 +260,7 @@ class MainActivity : ComponentActivity() {
         backgroundTrimJob?.cancel()
         backgroundTrimJob = null
         Follow.setAppVisible(true)
+        EngineInFront.of(this)?.started()
         if (Follow.state.value != null) Follow.restore(this)
         if (model.ready) model.library.refreshTrips()
     }
@@ -320,6 +324,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         Follow.setAppVisible(false)
         if (!isChangingConfigurations) {
+            EngineInFront.of(this)?.stopped()
             val styleKey = if (model.ready) activeStyleKey() else null
             MemoryTrim.onUiHidden(styleKey)
             backgroundTrimJob?.cancel()
@@ -336,6 +341,8 @@ class MainActivity : ComponentActivity() {
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         MemoryTrim.onTrimMemory(level, if (model.ready) activeStyleKey() else null)
+        // (that it is not on the screen any more says nothing about the memory)
+        if (level != TRIM_MEMORY_UI_HIDDEN) EngineInFront.of(this)?.short()
     }
 
     override fun onNewIntent(intent: Intent) {
