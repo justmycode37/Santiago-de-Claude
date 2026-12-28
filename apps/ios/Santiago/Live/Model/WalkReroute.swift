@@ -12,8 +12,8 @@ nonisolated struct WalkReroute: Sendable {
     }
 
     struct Reply: Encodable {
-        var id: Int, result: String, at: Double, acc: Double
-        var d: Double?, km: Double?
+        var id: Int, result: String
+        var at: Double?, acc: Double?, d: Double?, km: Double?
     }
 
     private struct Question<Event: Encodable>: Encodable {
@@ -46,6 +46,8 @@ nonisolated struct WalkReroute: Sendable {
 nonisolated struct WalkAsk: Sendable {
     var step: Int
     var run: Int, id: Int
+    /// A newer station match supersedes a proposed path even after the match expires.
+    var stationAt: Double?
     /// Where they were, and how far into the step's line they had left its way.
     var from: CLLocationCoordinate2D
     var fromKm: Double
@@ -68,7 +70,8 @@ nonisolated extension TripFollower {
             noteThere(s.i, leftM: leftM, at: fixAt / 1000)
             if st.reroute != nil { trip.applyLiveTimes(at: s.place, now: now) }
         }
-        if isStationMatched(s.i, now: now) { reroute.reset(); return true }
+        // A temporary station match shields this walk from GPS. Replacing the walk resets the rules in stationWay.
+        if isStationMatched(s.i, now: now) { return true }
         let line = st.lines.flatMap { $0 }
         guard !s.guess, track?.arrived != true, track?.missed == nil, !arrivedForGood, st.routed,
               let parts = st.parts, !parts.approximate, let end = line.last,
@@ -89,7 +92,8 @@ nonisolated extension TripFollower {
             r.from.pos = Kante_V1_Coord(p)
             if let deg = course.walkCourse(fixAt: fixAt) { r.from.heading = Float(deg.rounded()) }
             rerouteLimit(&r, st, now: now)
-            ask = WalkAsk(step: s.i, run: reroute.run, id: out.id, from: p, fromKm: fromKm, request: r)
+            ask = WalkAsk(step: s.i, run: reroute.run, id: out.id, stationAt: stationMatch?.at,
+                          from: p, fromKm: fromKm, request: r)
         }
         return out.hold
     }
@@ -108,17 +112,21 @@ nonisolated extension TripFollower {
     mutating func answered(_ ask: WalkAsk, walk w: Kante_V1_Walk?, refused: Bool = false, now: Double) -> Bool {
         let i = ask.step
         guard ask.run == reroute.run else { return false }
-        var reply = WalkReroute.Reply(id: ask.id, result: "drop", at: fixAt, acc: rawAccuracy)
-        guard let t = track, t.i == i, !t.arrived, t.missed == nil, !arrivedForGood, let here = position,
-              !isStationMatched(i, now: now), trip.steps.indices.contains(i)
+        var reply = WalkReroute.Reply(id: ask.id, result: "drop")
+        guard trip.steps.indices.contains(i), !arrivedForGood,
+              track.map({ $0.i == i && !$0.arrived && $0.missed == nil }) ?? true
         else {
             _ = reroute.decide(["reply": reply], step: i, version: version, now: now)
             return false
         }
-        guard var w, !w.approximate, let parts = WalkParts(w), !parts.approximate, (parts.approxTo ?? 0) == 0,
+        guard var w, !w.approximate, let parts = WalkParts(w), !parts.approximate, (parts.approxTo ?? 0) == 0 else {
+            reply.result = w != nil || refused ? "refused" : "down"
+            _ = reroute.decide(["reply": reply], step: i, version: version, now: now)
+            return false
+        }
+        guard let t = track, let here = position, stationMatch?.step != i || stationMatch?.at == ask.stationAt,
               let near = LiveGeo.project(here, onto: parts.coordinates, LiveGeo.cumKm(parts.coordinates))
         else {
-            reply.result = w != nil || refused ? "refused" : "down"
             _ = reroute.decide(["reply": reply], step: i, version: version, now: now)
             return false
         }
@@ -132,7 +140,7 @@ nonisolated extension TripFollower {
             guess: true
         )) }
         let kmIn = behind.reduce(near.km) { $0 + $1.lengthKm }
-        (reply.result, reply.d, reply.km) = ("way", near.d, kmIn)
+        reply = WalkReroute.Reply(id: ask.id, result: "way", at: fixAt, acc: rawAccuracy, d: near.d, km: kmIn)
         guard reroute.decide(["reply": reply], step: i, version: version, now: now)?.take == true else { return false }
         walked[i] = behind
         if !w.to.hasQuay, let old = st.walks.last?.to, old.hasQuay { w.to = old }
