@@ -18,11 +18,12 @@ enum WorldScenes {
         },
         // On the S12 through the Limmattal, along its real way: `line-ride:47.42185,8.386,18,58,135`; `;-200` after that: it is that far before the middle of the map, and goes on. `;none`: only looked at.
         "line-ride": { app, at in await limmattal(app, at) },
-        // Trains leave a station's level into their tunnel: `line-pit:47.3796,8.5363,18.1,56,288,zurich,-4`.
+        // Trains leave a station's level into their tunnel: `line-pit:47.3796,8.5363,18.1,56,288,zurich,-4`; `line-pit:in`: one comes in.
         "line-pit": { app, at in
             await limmattal(app, ";none")
-            await level(app, at.isEmpty ? "47.3796,8.5363,18.1,56,288,zurich,-4" : at)
-            app.map.add(VehicleLayer(source: ClimbingRide(isRail: true, over: 15, custom: Polyline.decode(s12))))
+            await level(app, at.isEmpty || at == "in" ? "47.3796,8.5363,18.1,56,288,zurich,-4" : at)
+            let way = Polyline.decode(s12)
+            app.map.add(VehicleLayer(source: ClimbingRide(isRail: true, over: at == "in" ? -80 : 15, custom: at == "in" ? way.reversed() : way)))
         },
         "world": { app, at in await show(app, at) },
         // A station's level, as it is chosen there: `world-level:47.3779,8.5403,17.2,55,90,zurich,-2`. More levels after that: one after the other, each for so many seconds as the last number says (`…,-2,-1,none,6`).
@@ -260,9 +261,11 @@ enum WorldScenes {
     /// Out of the lower station of Zürich HB and through the Limmattal: under a flyover into its tunnel.
     private static let s12 = "wmxtf[wutzaD_`Sl_iA}wGhch@k}Hryd@wgEhr_@cyAb{J_`BjnHmnB~sGa}BjbGitItvRudEv`La{DdjM_qDj~NmwB`{KksMjrv@ws@xqFcjBbwRcx@zwGm}Gpw`@a~Jn`k@mvFhbX{jEf~P__Wty}@etCdcMoeCzwNycAxxHyjA~xLmjD~oj@uoAtgPkrBftPqsHtlh@yfBlsQ}~@dcOsjCbam@mq@nlKaaAhgLacBjhOypCr|RweTndnAyvGvg_@esKbuk@qdOnf~@a`Odpz@cfTnojAgkv@balE}iUf`kAa`C~`OmwAj~Lmp@xnIko@dhOsM~nLjGlcMp`Ez~uA|lAzrj@vnCdi}@f`Fxd`BfeHbkkBlxCdg~@vmA|vXlkBxk]dh@t_SpBjeMuKn`K}YjpJyu@z}Og`B|}T}nIdqaAak\\|sxDqiAx{JmkAluHepAroGidBl}GqvD~iLshF|mLejFb{ImnDxxEw|BxhCibGlwFe~GrtEsaF`lCmiTxyJgcx@tn^}hJjqEivIvzEapIluFchHtwFqoHh_HmbH`vH_hEfkFenIvrLegqCxjiEqme@rjs@qiHhvLwsHbeOgwHtnRkjE`vLusDbjMql}CrryL}zLzbd@{qb@rkaBqxv@jd{CsyGf}UmuHldTweHh{OajKjkSm`MhdSq_Nd`Rsjk@xgq@etO``QipE`qEwuHj`Hm{H~nGumHllF_~LvaI}kIbsEalPnpHilTlsIeeQryIa~N~jJa~PloM"
     private static func limmattal(_ app: AppModel, _ at: String) async {
-        let n = at.split(separator: ";", omittingEmptySubsequences: false).map(String.init), line = LiveLine(Polyline.decode(s12)), all = line.lengthKm
+        // (another ride: `-- -santiago.path <a file with its way, precision 5>`)
+        let path = UserDefaults.standard.string(forKey: "santiago.path").flatMap { try? String(contentsOfFile: $0, encoding: .utf8) } ?? s12
+        let n = at.split(separator: ";", omittingEmptySubsequences: false).map(String.init), line = LiveLine(Polyline.decode(path)), all = line.lengthKm
         var q = SceneTrip.levels(now: AppClock.now), ride = q.journeys[0].legs[2]
-        (ride.ride.path, ride.ride.from.quay.pos, ride.ride.to.quay.pos) = (s12, Kante_V1_Coord(line.points.first!), Kante_V1_Coord(line.points.last!))
+        (ride.ride.path, ride.ride.from.quay.pos, ride.ride.to.quay.pos) = (path, Kante_V1_Coord(line.points.first!), Kante_V1_Coord(line.points.last!))
         (ride.ride.from.quay.label, ride.ride.to.quay.label) = ("41/42", "1")
         q.journeys[0].legs = [ride]
         (app.from, app.to) = (SceneTrip.zurich, SceneTrip.baden)
@@ -291,6 +294,19 @@ enum WorldScenes {
             fix(from + Double(s) * 0.018, 18)
         }
         if n[0] != "" { await show(app, n[0]) }
+        // (how often the flat map is drawn for it: `-- -santiago.goesOn 0.17`, points, for another measure)
+        let host = app.map.hostView(), asked = UserDefaults.standard.double(forKey: "santiago.goesOn")
+        if asked > 0 {
+            MapHost.goesOn = asked
+            label(host)
+            Task { @MainActor in
+                while !Task.isCancelled {
+                    let was = host.flowing?.frames ?? 0
+                    try? await Task.sleep(for: .seconds(4))
+                    note.text = "every \(asked) points: \(Double((host.flowing?.frames ?? 0) - was) / 4) draws a second"
+                }
+            }
+        }
         let began = Date()
         while !Task.isCancelled {
             try? await Task.sleep(for: .seconds(1))
@@ -496,7 +512,7 @@ private final class ClimbingRide: VehicleSource {
         hop.lineName = line.name
         vehicles = [MapVehicle(id: "climb", hop: hop, make: .of(mode: line.mode, category: line.category, operator: isRail ? "Matterhorn Gotthard Bahn" : "Stoosbahnen", name: line.name), line: ShownLine(line, to: ""),
                                headsign: "", live: true, extra: false)]
-        (start, self.over, last) = (points[0], over, dep + metres / speed + speed - 0.5)
+        (start, self.over, last) = (points[0], over < 0 ? metres / speed + over : over, dep + metres / speed + speed - 0.5)
         Task { [layout] in layout.tunnels = await RailTunnels.load() }
     }
 
