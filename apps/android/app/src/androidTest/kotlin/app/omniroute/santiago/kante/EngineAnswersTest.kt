@@ -125,9 +125,13 @@ class EngineAnswersTest {
                 val sides = EngineSides(engine, log = { to.write("$what $it\n") })
                 for ((method, hex) in trips) {
                     val request = hex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
-                    sides.answer(method, request, isServers = false, read = ::text) {
-                        if (what == "alone") throw KanteException(14, "away")
-                        runInterruptible(Dispatchers.IO) { server(url, method, request) }
+                    try {
+                        sides.answer(method, request, isServers = false, read = ::text) {
+                            if (what == "alone") throw KanteException(14, "away")
+                            runInterruptible(Dispatchers.IO) { server(url, method, request) }
+                        }
+                    } catch (why: KanteException) {
+                        if (!why.refused) throw why // (that there is no such trip is an answer too)
                     }
                 }
             }
