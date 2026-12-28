@@ -314,20 +314,20 @@ fn as_run(h: &pb::HeldRide, trip: &pb::Trip, before: &mut u32) -> pb::RideLeg {
 /// What was known of a journey nothing was said of yet, because an app has put it together: a delay is in the times it holds already. No stay is known.
 pub fn unsaid(j: &pb::HeldJourney, trips: &[pb::Trip]) -> pb::JourneySaid {
     use pb::held_leg::Kind as Held;
-    let stop = |h: &pb::HeldRide, seq: u32, at: Option<u32>| {
+    let stop = |h: &pb::HeldRide, on: bool| {
+        let (seq, at) = if on { (h.from_seq, h.last_dep.or(h.dep)) } else { (h.to_seq, h.last_arr.or(h.arr)) };
         let trip = trips.iter().find(|t| t.trip_id == h.trip_id && t.service_date == h.service_date);
         let call = trip.and_then(|t| t.calls.iter().find(|c| c.seq == seq));
-        let aimed = call.and_then(|c| if seq == h.from_seq { c.aimed_dep.or(c.dep) } else { c.aimed_arr.or(c.arr) });
-        let by = at.zip(aimed).map_or(0, |(at, aimed)| i64::from(at) - i64::from(aimed));
-        Some(pb::SaidStop { late_min: (by != 0).then(|| (by as f64 / 60.0).round() as i32), ..Default::default() })
+        let aimed = call.and_then(|c| if on { c.aimed_dep.or(c.dep) } else { c.aimed_arr.or(c.arr) });
+        Some(pb::SaidStop { late_min: late_min(at != aimed, at, aimed), ..Default::default() })
     };
     let ride = |(i, l): (usize, &pb::HeldLeg)| match &l.kind {
         Some(Held::Ride(h)) => Some(pb::SaidRide {
             first_leg: i as u32,
             last_leg: i as u32,
             cancelled: h.cancelled,
-            board: stop(h, h.from_seq, h.last_dep.or(h.dep)),
-            alight: stop(h, h.to_seq, h.last_arr.or(h.arr)),
+            board: stop(h, true),
+            alight: stop(h, false),
         }),
         _ => None,
     };
@@ -662,6 +662,21 @@ mod tests {
         (h.onboard, h.dep) = (true, None);
         assert_eq!(ask(&mut j, &trips(Some(300))).unwrap().leave, T + 900);
         assert_eq!(ask(&mut pb::HeldJourney::default(), &[]), None);
+
+        // Rounded as everywhere: half a minute early is on time.
+        let known = |j: &pb::HeldJourney| {
+            let r = unsaid(j, &trips(None)).rides[0].clone();
+            (r.board.unwrap().late_min, r.alight.unwrap().late_min)
+        };
+        let mut j = holding(&[ride_of(&trip("a", a, None))], &[]);
+        assert_eq!(known(&j), (None, None));
+        let h = held_ride(&mut j, 0);
+        (h.dep, h.arr) = (Some(T - 30), Some(T + 600 + 300));
+        assert_eq!(known(&j), (Some(0), Some(5)));
+        // On board at the last stop already, which has no departure: its arrival is late.
+        let h = held_ride(&mut j, 0);
+        (h.dep, h.from_seq) = (None, h.to_seq);
+        assert_eq!(known(&j), (None, Some(5)));
     }
 
     #[test]
