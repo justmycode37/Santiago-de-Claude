@@ -922,6 +922,32 @@ constructor(
         outingReturn = previous
     }
 
+    /** A Ski day has already asked for this exact connection. Keep the sports panel under its results. */
+    fun showSkiJourney(trip: app.omniroute.santiago.sports.SkiDayJourney) {
+        if ((panel as? Panel.Addon)?.id != "ski") return
+        val previous = OutingReturn(trip.to, snapshot(), stack.toList())
+        clearWorkspace(keepRouteSession = true)
+        outingReturn = previous
+        gesture()
+        origin = trip.from
+        destination = trip.to
+        onboard = null
+        sharedVia = null
+        time = trip.request.time
+        arriveBy = trip.request.arriveBy
+        lastShared = null
+        lastCustom = null
+        routeSince = networkReturns
+        plannedFrom = trip.from
+        plannedTo = trip.to
+        lastRequest = trip.request
+        travelOptions = trip.request.options
+        plannedPreferences = routingPreferences()
+        setSchedule(trip.result)
+        showResults(Follow.state.value != null)
+        details(trip.journey)
+    }
+
     private fun clearForPlan(to: Place?) {
         val returning = outingReturn?.takeIf { to != null && samePlace(it.to, to) }
         clearWorkspace(keepRouteSession = true)

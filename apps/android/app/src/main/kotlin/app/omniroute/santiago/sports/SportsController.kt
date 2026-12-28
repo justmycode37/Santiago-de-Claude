@@ -55,6 +55,7 @@ internal class SportsController(
         private set
 
     var query by mutableStateOf("")
+    var skiDay by mutableStateOf<SkiDayDraft?>(null)
 
     var open by mutableStateOf<AreaInfo?>(null)
         private set
@@ -186,6 +187,7 @@ internal class SportsController(
     // ---- the areas ----
 
     fun openArea(info: AreaInfo) {
+        skiDay = null
         areaJob?.cancel()
         routeJob?.cancel()
         positionSide = null
@@ -229,6 +231,7 @@ internal class SportsController(
     }
 
     fun closeArea() {
+        skiDay = null
         areaJob?.cancel()
         routeJob?.cancel()
         positionSide = null
@@ -255,6 +258,10 @@ internal class SportsController(
      */
     fun back(): Boolean =
         when {
+            skiDay != null -> {
+                skiDay = null
+                true
+            }
             picking != null -> {
                 picking = null
                 true
@@ -310,6 +317,7 @@ internal class SportsController(
             positionSide = side.takeIf { planning },
             lastFit = lastFit.takeIf { side == null },
             stepsOpen = stepsOpen,
+            skiDay = skiDay,
         )
     }
 
@@ -344,6 +352,7 @@ internal class SportsController(
         statusLoading = false
         pisteMap = emptyList()
         stepsOpen = s.stepsOpen
+        skiDay = s.skiDay
         positionSide = s.positionSide
         picking = positionSide ?: s.picking
         keptChoice = s.chosen
@@ -412,6 +421,7 @@ internal class SportsController(
 
     /** Opens the route panel with this end (null: none yet) and, if you are in the area, you as the start. */
     fun beginRoute(to: Endpoint? = null, from: Endpoint? = null) {
+        skiDay = null
         keptChoice = null
         preferredHardest = null
         planning = true
@@ -434,6 +444,7 @@ internal class SportsController(
                 ?: (if (r.role == TripRole.JOURNEY) null else areaOfPlace(r.to))
                 ?: return false
         if (open?.id != info.id) openArea(info)
+        skiDay = null
         routeJob?.cancel()
         positionSide = null
         keptChoice = null
@@ -605,6 +616,10 @@ internal class SportsController(
         } else if (info != null && a != null) readStatus(info, a)
     }
 
+    /** A one-off Ski day inquiry never turns on lift busyness or changes routing. */
+    suspend fun checkDayLifts(info: AreaInfo, area: Area): LiftStatus? =
+        withContext(Dispatchers.IO) { radar?.status(info, area) }
+
     private fun readStatus(info: AreaInfo, a: Area) {
         val r = radar ?: return
         statusLoading = true
@@ -718,6 +733,7 @@ internal class SportsController(
 
     /** A tap on the map: sets the point being picked, else picks what is there, else opens the area that is there. */
     fun mapTap(at: LngLat) {
+        if (skiDay != null) return
         val a = area
         val side = picking
         if (a == null) {

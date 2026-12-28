@@ -1775,6 +1775,16 @@ private fun MapWorkspace(
                             },
                         transportTime = next?.let { formatted(it.dep, "HH:mm") }.orEmpty(),
                         memory = selectedSport.sportsMemory,
+                        skiDay =
+                            if (addon == "ski")
+                                app.omniroute.santiago.sports.SkiDayHost(
+                                    model.client,
+                                    model.settings.prefs.options(),
+                                    model.settings.prefs.lessOutside,
+                                    model.origin,
+                                    model::showSkiJourney,
+                                )
+                            else null,
                     )
                 }
             }
@@ -1954,6 +1964,10 @@ private fun SheetBody(model: Planner, target: SheetTarget, follow: FollowState?,
                         modifier = content,
                         language = model.settings.language,
                         initialHikeId = panel.hikeId,
+                        fix = model.fix?.takeIf { it.current }?.let {
+                            app.omniroute.santiago.hiking.HikeFix(it.point, it.accuracy, it.elapsed)
+                        },
+                        walkKmh = model.settings.prefs.walkKmh,
                         onEndpoints = { start, end ->
                             model.hikePins = if (start != null && end != null) HikePins(start, end) else null
                         },

@@ -192,11 +192,21 @@ internal fun AreasScreen(
 ) {
     val palette = rememberSportsPalette()
     val reduced = isReducedMotion
-    val ranked =
-        remember(c.areas, c.query, centerLon, centerLat, view) {
-            rankAreas(c.areas, c.query, centerLon, centerLat, view)
-        }
     val bike = c.sport == Sport.BIKE
+    val context = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    val query = c.query.trim()
+    var extra by remember(c.areas, query) { mutableStateOf<List<AreaInfo>>(emptyList()) }
+    LaunchedEffect(c.areas, query) {
+        if (!bike && query.isNotEmpty() && c.areas.isNotEmpty()) {
+            kotlinx.coroutines.delay(180)
+            extra = skiAreaMatches(context, c.areas, query)
+        }
+    }
+    val ranked = remember(c.areas, query, centerLon, centerLat, view, extra) {
+        val matches = rankAreas(c.areas, query, centerLon, centerLat, view)
+        val others = extra.map { RankedArea(it, it.distanceM(centerLon, centerLat), view?.intersects(it) == true) }
+        (matches + others).distinctBy { it.info.id }
+    }
     Column(modifier) {
         SportsHeaderBar(
             title = tr(if (bike) "Mountain biking" else "Ski areas"),
@@ -297,9 +307,16 @@ internal fun AreaScreen(
     onTransport: (() -> Unit)? = null,
     transportTime: String = "",
     modifier: Modifier = Modifier,
+    dayHost: SkiDayHost? = null,
+    nearby: kante.v1.Coord? = null,
 ) {
     val info = c.open ?: return
     val area = c.area
+    val draft = c.skiDay
+    if (area != null && draft != null && dayHost != null) {
+        SkiDayScreen(c, info, area, dayHost, draft, nearby, onWeb, onClose, modifier)
+        return
+    }
     var viewing by remember { mutableStateOf<Pair<PisteMap, DoubleArray?>?>(null) }
     viewing?.let { (m, xy) -> PisteMapViewer(m, xy, onLink) { viewing = null } }
     val bike = c.sport == Sport.BIKE
@@ -328,6 +345,13 @@ internal fun AreaScreen(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 if (area != null) {
+                    if (!bike && dayHost != null && app.omniroute.santiago.kante.Rules.isThere) {
+                        SportsActionPill(
+                            label = tr("Ski day"),
+                            glyphPath = SportsGlyphs.Train,
+                            onClick = { c.skiDay = usualDay(dayHost.origin) },
+                        )
+                    }
                     SportsActionPill(
                         label = tr(if (bike) "Way by bike" else "Way on skis"),
                         glyphPath = if (bike) SportsGlyphs.BikeMark else SportsGlyphs.SkiMark,

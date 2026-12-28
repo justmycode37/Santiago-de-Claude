@@ -638,7 +638,14 @@ class MapChromeTest {
                         },
                 )
                 .fetchSemanticsNodes()
-        assertEquals(7, unhiddenButtons.size) // More + Nearby + Saved + Events and places + Add-ons + Settings + Views
+        assertEquals(9, unhiddenButtons.size)
+        for (label in listOf("Now", "Explore")) {
+            assertEquals(
+                label,
+                1,
+                unhiddenButtons.count { it.config.getOrNull(SemanticsProperties.ContentDescription) == listOf(label) },
+            )
+        }
 
         val viewsFab = ui.onNodeWithContentDescription("Views")
         assertEquals(

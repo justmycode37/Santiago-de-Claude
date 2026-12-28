@@ -41,6 +41,25 @@ class SheetMemoryTest {
 
     private fun readsOfArea() = synchronized(reads) { reads.count { it == "ski/testhorn.json" } }
 
+    @Test
+    fun backFromTravelKeepsSkiDayThenReturnsToTheSameArea() {
+        val c = controller()
+        until("index") { c.indexState == Load.READY }
+        c.openArea(c.areas.single())
+        until("area") { c.area != null }
+        c.tab = AreaTab.LIFTS
+        c.skiDay = SkiDayDraft(java.time.LocalDate.of(2027, 1, 3), java.time.LocalTime.of(10, 15), null, selected = 0)
+        val back = controller()
+        back.restore(c.snapshot())
+        assertEquals(c.skiDay, back.skiDay)
+        assertTrue(back.back())
+        assertNull(back.skiDay)
+        assertEquals(AreaTab.LIFTS, back.tab)
+        assertEquals("testhorn", back.open?.id)
+        assertTrue(back.back())
+        assertNull(back.open)
+    }
+
     /**
      * An area open with a filter, a run picked, a route from the top to the bottom and its second alternative chosen.
      */

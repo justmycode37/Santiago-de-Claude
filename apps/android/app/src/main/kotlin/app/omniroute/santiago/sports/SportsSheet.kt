@@ -155,6 +155,7 @@ fun SportsSheet(
     onTransport: (() -> Unit)? = null,
     transportTime: String = "",
     memory: SportsSheetMemory? = null,
+    skiDay: SkiDayHost? = null,
 ) {
     val context = LocalContext.current
     val sport = if (bike) Sport.BIKE else Sport.SKI
@@ -308,7 +309,7 @@ fun SportsSheet(
         }
 
         // an area or a route asked for is worth more room than the list of areas needs at peek
-        LaunchedEffect(controller.open != null, controller.planning) {
+        LaunchedEffect(controller.open != null, controller.planning, controller.skiDay != null) {
             if (detent == 0 && (controller.open != null || controller.planning)) {
                 detent = 1
                 sheetHeight.settleTo(detents[1], scope, reduced)
@@ -417,6 +418,8 @@ fun SportsSheet(
                             SportsView.AREA ->
                                 AreaScreen(
                                     c = controller,
+                                    dayHost = skiDay,
+                                    nearby = userLocation,
                                     onDirections = stableDirections,
                                     onLink = stableOpenLink,
                                     onWeb = stableWeb,

@@ -47,4 +47,5 @@ internal data class SportsSnapshot(
     val positionSide: Side?,
     val lastFit: GeoBox?,
     val stepsOpen: Boolean = false,
+    val skiDay: SkiDayDraft? = null,
 )

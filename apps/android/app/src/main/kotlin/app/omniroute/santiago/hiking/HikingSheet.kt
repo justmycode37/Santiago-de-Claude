@@ -146,6 +146,8 @@ fun HikingSheet(
     initialHikeId: String? = null,
     onEndpoints: (start: Place?, end: Place?) -> Unit = { _, _ -> },
     onScrubMarker: (Coord?) -> Unit = {},
+    fix: HikeFix? = null,
+    walkKmh: Double = 4.7,
 ) {
     val context = LocalContext.current.applicationContext
     val store = remember(context) { FileHikeStore(context) }
@@ -165,6 +167,8 @@ fun HikingSheet(
         modifier = modifier,
         onEndpoints = onEndpoints,
         onScrubMarker = onScrubMarker,
+        fix = fix,
+        walkKmh = walkKmh,
     )
 }
 
@@ -183,6 +187,8 @@ internal fun HikingSheetContent(
     modifier: Modifier = Modifier,
     onEndpoints: (start: Place?, end: Place?) -> Unit = { _, _ -> },
     onScrubMarker: (Coord?) -> Unit = {},
+    fix: HikeFix? = null,
+    walkKmh: Double = 4.7,
 ) {
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
@@ -586,6 +592,7 @@ internal fun HikingSheetContent(
                 val trailIndex = remember(cardHike.points) { TrailDistanceIndex(cardHike.points) }
                 HikeDetailView(
                     hike = cardHike,
+                    progress = hikeProgress(trailIndex, cardHike.gapKm, retainedHeights, fix, walkKmh),
                     trailIndex = trailIndex,
                     isUnsaved = cardHike.id in unsavedIds,
                     heights = retainedHeights,
@@ -1028,6 +1035,7 @@ private fun HikesListView(
 @Composable
 private fun HikeDetailView(
     hike: Hike,
+    progress: HikeProgress?,
     trailIndex: TrailDistanceIndex,
     isUnsaved: Boolean,
     heights: List<Double>,
@@ -1162,7 +1170,8 @@ private fun HikeDetailView(
 
             // Web .hk-stats
             item(key = "card_stats") {
-                HikeStatsRow(stats = stats, heightsStatus = heightsStatus)
+                if (progress != null) ProgressSummary(progress)
+                HikeStatsRow(stats = stats, heightsStatus = heightsStatus, progress = progress)
             }
 
             // Web .hk-profile
@@ -1192,6 +1201,8 @@ private fun HikeDetailView(
                     ElevationProfileChart(
                         heights = heights,
                         distanceKm = stats.distanceKm,
+                        fractions = remember(trailIndex, heights) { heightFractions(trailIndex, heights) },
+                        position = progress?.fraction,
                         onScrub = onScrub,
                     )
                 }
