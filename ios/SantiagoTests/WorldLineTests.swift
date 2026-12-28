@@ -162,16 +162,18 @@ struct WorldLineTests {
         }
     }
 
-    /// The buffers are full: the line there is stays, and the new one comes once there is room again.
+    /// The buffers are full: the line there is stays, in its own colour, and the new one comes once there is room again.
     @Test func aLineWithoutRoomWaits() async throws {
         guard MTLCreateSystemDefaultDevice() != nil else { return }
         let part = LinePart()
         let made = await WorldPicture(feed: TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "no-world"))) { $0.add(GridPart(Self.bern, height: 540)); $0.add(part) }
         let p = try #require(made), camera = p.camera(Self.bern.latitude, Self.bern.longitude, 16, 60), arena = p.renderer.gpu.arena
-        func isBlue(_ north: Double) throws -> Bool {
+        func colour(_ north: Double) throws -> SIMD3<Double> {
             let f = try #require(p.renderer.frame), c = p.colour(try #require(f.point(f.metres(Self.at(-30, north), height: 540))))
-            return c.z > 0.9 && c.x < 0.1
+            return SIMD3(Double(c.x), Double(c.y), Double(c.z))
         }
+        func isBlue(_ north: Double) throws -> Bool { let c = try colour(north); return c.z > 0.9 && c.x < 0.1 }
+        func isRed(_ north: Double) throws -> Bool { let c = try colour(north); return c.x > 0.9 && c.z < 0.1 }
         func draw(_ isDone: () throws -> Bool) async throws { for _ in 0..<200 { await p.draw(camera); if try isDone() { return }; try await Task.sleep(for: .milliseconds(5)) } }
         part.lines = [Self.line(WorldLine(ways: [[Self.at(-300, 40), Self.at(300, 40)]]))]
         try await draw { part.isSettled }
@@ -180,13 +182,13 @@ struct WorldLineTests {
         var others: [WorldArena.Slice] = []
         arena.limit = 0
         for n in [1 << 20, 1 << 14, 256] { while let s = arena.take(n) { others.append(s) } }
-        part.lines = [Self.line(WorldLine(ways: [[Self.at(-300, -40), Self.at(300, -40)]]))]
+        part.lines = [Self.line(WorldLine(ways: [[Self.at(-300, -40), Self.at(300, -40)]]), SIMD4(1, 0, 0, 1))]
         for _ in 0..<30 { await p.draw(camera); try await Task.sleep(for: .milliseconds(5)) }
-        #expect(try isBlue(40) && !isBlue(-40) && !part.isSettled)
+        #expect(try isBlue(40) && !isRed(-40) && !part.isSettled)
         arena.limit = limit
         others.forEach { arena.give($0, after: 0) }
         // (nobody could give any back, so it is asked for again only after some seconds: `WorldArena.pause`, twice as long after one more refusal)
-        let isThere = try await p.rest(camera, within: min(WorldArena.latest, arena.pause * 2) + 6) { try part.isSettled && !isBlue(40) && isBlue(-40) }
+        let isThere = try await p.rest(camera, within: min(WorldArena.latest, arena.pause * 2) + 6) { try part.isSettled && !isBlue(40) && isRed(-40) }
         #expect(isThere)
     }
 

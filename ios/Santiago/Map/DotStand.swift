@@ -25,7 +25,8 @@ final class DotStand {
         guard var fix else { return CLLocationCoordinate2D() }
         guard let host, let world = host.world else { footing.leave(); return fix.at }
         (footing, version, seen) = (before, world.standVersion, nil)
-        let way = host.lead?.spot(fix.at, now: fix.time, within: max(20, min(fix.accuracy, 60)))
+        // (in a station it is known what they do there, and no ride counts: `MapModel.stands(inside:)`)
+        let way = fix.goes == nil ? host.lead?.spot(fix.at, now: fix.time, within: max(20, min(fix.accuracy, 60))) : nil
         turn(fix, way)
         if let way { fix.goes = way.line.kind == .ride ? .rides(way.line.way) : .walks(under: way.line.kind == .under) }
         var all = world.footings(at: fix.at, toward: toward)

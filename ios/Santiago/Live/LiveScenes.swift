@@ -33,6 +33,11 @@ enum LiveScenes {
         "tracking-change": { app, trip in await follow(app, trip.isEmpty ? "Bern>Winterthur, Technikum" : trip) { t in t.steps.firstIndex { $0.kind == .change }.map { ($0, 0.3) } } },
         // so far on the way from platform 11 to 41/42 of Zürich HB, down over its levels: "tracking-levels:0.45"
         "tracking-levels": { app, share in await follow(app, "levels") { t in t.steps.firstIndex { $0.kind == .change }.map { ($0, Double(share) ?? 0.45) } } },
+        // there, but by other stairs than the way says, so many seconds of it: "tracking-astray:60"
+        "tracking-astray": { app, seconds in
+            Task { await stray(seconds: Double(seconds) ?? 60) }
+            await follow(app, "levels") { t in t.steps.firstIndex { $0.kind == .change }.map { ($0, 0) } }
+        },
         "tracking-missed": { app, trip in
             app.journeys.query = .picked(arriveBy: false, Date().addingTimeInterval(-1500)) // (a train that has really left)
             await follow(app, trip, isLate: true) { t in t.steps.firstIndex { $0.isFoot }.map { ($0, 0.8) } }
@@ -180,8 +185,45 @@ enum LiveScenes {
         while !Task.isCancelled {
             try? await Task.sleep(for: .seconds(1))
             // (its lines may be others by now: the way through a 3D station comes after the start, and can be far from the engine's)
-            if let now = tracking?.trip, now.steps.count == t.steps.count { layout = TripLayout(now) }
+            // (not the way worked out anew from where they are: the same share of that is somewhere else)
+            if let now = tracking?.trip, now.steps.count == t.steps.count, now.steps[step].reroute == nil { layout = TripLayout(now) }
             fix(app, at(end + (rolls ? Date().timeIntervalSince(began) : 0)))
+        }
+    }
+
+    /// Walks through Zürich HB from where the change begins, down the nearest stairs its way does not take, and tells of it as the phone's sensors would. Then they stand there.
+    private static func stray(seconds: Double) async {
+        for _ in 0..<240 where tracking?.trip.flatMap({ t in tracking?.currentStep.map { t.steps[$0].kind == .change && t.steps[$0].isStations } }) != true { try? await Task.sleep(for: .milliseconds(500)) }
+        try? await Task.sleep(for: .seconds(3))
+        typealias R = StationRouter
+        guard let tracking, let i = tracking.currentStep, let t = tracking.trip, let c = t.steps[i].lines.first?.first, let to = JourneyStations(t, destination: nil).ends(ofWalk: i)?.to, let m = try? await Station3DLoader.shared.model("zurich"),
+              case let g = R.prepare(m), case let start = R.Endpoint.position(m.toLocal(c), level: 0), case let goal = to.endpoint(in: m), let planned = R.plan(m, start, goal, .init()) else { return }
+        let taken = Set(planned.r.segs.map(\.edge)), flights = m.graph.edges.indices.filter { g.ok[$0] && !taken.contains($0) && ["stairs", "escalator"].contains(m.graph.edges[$0].kind) && !m.graph.edges[$0].oneway }
+        let ways = flights.compactMap { e -> [Station3D.XYL]? in
+            let a = g.nodes[g.EA[e]].level == 0 ? g.EA[e] : g.EB[e], b = a == g.EA[e] ? g.EB[e] : g.EA[e]
+            guard g.nodes[a].level == 0, g.nodes[b].level < 0, let one = R.plan(m, start, .node(a), .init()), one.r.pts.allSatisfy({ $0.level == 0 }), let two = R.plan(m, .node(b), goal, .init()) else { return nil }
+            return one.r.pts + two.r.pts
+        }
+        func length(_ w: [Station3D.XYL]) -> Double {
+            var sum = 0.0
+            for (a, b) in zip(w, w.dropFirst()) { sum += hypot(hypot(a.x - b.x, a.y - b.y), m.z(a.level) - m.z(b.level)) }
+            return sum
+        }
+        guard let way = ways.min(by: { length($0) < length($1) }) else { return }
+        var walked = 0.0
+        while !Task.isCancelled {
+            var left = walked * 1.3, p = way[0]
+            for (a, b) in zip(way, way.dropFirst()) {
+                let l = length([a, b]), s = l > 0 ? min(1, left / l) : 1
+                p = .init(a.x + s * (b.x - a.x), a.y + s * (b.y - a.y), a.level + s * (b.level - a.level))
+                left -= l
+                if left <= 0 { break }
+            }
+            let level = m.levels.floor(of: p.level), high = m.z(p.level)
+            let at = IndoorEstimate(x: p.x, y: p.y, li: 0, level: level, levelProb: 1, levelProbs: [level: 1], sigma: 3, confident: true)
+            tracking.pretendedReading = .init(estimate: at, height: high, steps: Int(walked * 1.9), hasPressure: true, guesses: [SIMD4(p.x, p.y, high, 1)])
+            walked = min(walked + 0.33, seconds)
+            try? await Task.sleep(for: .milliseconds(330))
         }
     }
 

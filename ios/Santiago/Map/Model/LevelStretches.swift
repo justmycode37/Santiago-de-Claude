@@ -16,23 +16,24 @@ nonisolated struct LevelStretches: Sendable {
     /// All of a line, as it is where no level is looked at.
     static let whole = LevelStretches(parts: [Part(span: 0...1, strength: 1)], heights: [])
 
-    /// How strongly it is seen on the other levels.
+    /// How strongly a ride is seen on the other levels.
     static let other = 0.22
 
     /// - Parameters:
     ///   - levels: the level of each point
     ///   - share: which share of the line lies before a point
+    ///   - other: how strongly it is seen on the other levels
     ///   - isIn: whether a point is where the land is opened
     ///   - isOn: whether a level is the one that is shown, or a stair from it
     ///   - height: metres above the sea of a level
-    init(_ line: [CLLocationCoordinate2D], levels: [Double], share: (Int) -> Double, isIn: (CLLocationCoordinate2D) -> Bool, isOn: (Double) -> Bool, height: (Double) -> Double) {
+    init(_ line: [CLLocationCoordinate2D], levels: [Double], share: (Int) -> Double, other: Double = Self.other, isIn: (CLLocationCoordinate2D) -> Bool, isOn: (Double) -> Bool, height: (Double) -> Double) {
         guard line.count > 1, levels.count == line.count else { self = .whole; return }
         let inside = line.map(isIn)
         guard inside.contains(true) else { self = .whole; return }
         heights = line.indices.map { inside[$0] ? Float(height(levels[$0])) : .nan }
         parts = []
         var from = 0
-        func strength(_ i: Int) -> Double { !inside[i] && !inside[i + 1] || isOn((levels[i] + levels[i + 1]) / 2) ? 1 : Self.other }
+        func strength(_ i: Int) -> Double { !inside[i] && !inside[i + 1] || isOn((levels[i] + levels[i + 1]) / 2) ? 1 : other }
         for i in 1..<line.count where i == line.count - 1 || strength(i) != strength(from) {
             let a = from == 0 ? 0 : share(from), b = i == line.count - 1 ? 1 : share(i)
             if b > a { parts.append(Part(span: a...b, strength: strength(from))) }

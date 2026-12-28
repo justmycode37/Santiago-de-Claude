@@ -83,15 +83,15 @@ struct LevelStationTests {
     @Test func aWalkIsStrongOnTheLevelThatIsShown() {
         let levels: [Double] = [0, 0, -1, -1, -2]
         func made(_ shown: Double) -> LevelStretches {
-            LevelStretches(line, levels: levels, share: { Double($0) / 4 }, isIn: { $0.longitude > 8.0015 }, isOn: { abs($0 - shown) < 0.999 }, height: { 400 + 5 * $0 })
+            LevelStretches(line, levels: levels, share: { Double($0) / 4 }, other: 0, isIn: { $0.longitude > 8.0015 }, isOn: { abs($0 - shown) < 0.999 }, height: { 400 + 5 * $0 })
         }
         let up = made(0), down = made(-2)
-        #expect(up.parts == [.init(span: 0...0.5, strength: 1), .init(span: 0.5...1, strength: LevelStretches.other)])
+        #expect(up.parts == [.init(span: 0...0.5, strength: 1), .init(span: 0.5...1, strength: 0)])
         // (outside, on the land, it is what it was)
-        #expect(down.parts.map(\.strength) == [1, LevelStretches.other, 1] && down.parts[0].span == 0...0.25)
+        #expect(down.parts.map(\.strength) == [1, 0, 1] && down.parts[0].span == 0...0.25)
         #expect(up.heights[0].isNaN && up.heights[2] == 395 && up.heights[4] == 390)
         // each piece of what is behind and before the traveller, with nothing drawn twice
-        #expect(up.pieces(0...0.6).map(\.trim) == [0...0.5, 0.5...0.6] && up.pieces(0.6...1).map(\.trim) == [0.6...1])
+        #expect(up.pieces(0...0.6).map(\.trim) == [0...0.5] && up.pieces(0.6...1).isEmpty)
         #expect(LevelStretches.whole.pieces(nil).map(\.trim) == [nil] && LevelStretches.whole.pieces(0.2...1).map(\.trim) == [0.2...1])
     }
 

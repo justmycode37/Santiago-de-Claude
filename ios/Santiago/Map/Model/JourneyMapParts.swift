@@ -113,11 +113,12 @@ nonisolated struct JourneyMapParts: Sendable {
         var line: [CLLocationCoordinate2D]
         /// So many of its points are the way they had gone before they left it.
         var behind = 0
+        var pastLevels: [Double] = []
         /// The walk of what comes after them, with its levels, stairs and roofs; nil: only its line is known.
         var walk: Kante_V1_Walk?
 
         static func == (a: Self, b: Self) -> Bool {
-            a.behind == b.behind && a.line.count == b.line.count && zip(a.line, b.line).allSatisfy { $0.isSame(as: $1) } && a.walk.map(\.timeless) == b.walk.map(\.timeless)
+            a.behind == b.behind && a.pastLevels == b.pastLevels && a.line.count == b.line.count && zip(a.line, b.line).allSatisfy { $0.isSame(as: $1) } && a.walk.map(\.timeless) == b.walk.map(\.timeless)
         }
     }
 
@@ -261,7 +262,10 @@ nonisolated struct JourneyMapParts: Sendable {
         guard let w = now.walk, now.line.count - now.behind > 1 else { add(Way(now.line), .walk, step: i, from: 0); return }
         // (up to where the new way begins)
         let gone = Way(Array(now.line[...now.behind]))
-        if now.behind > 0 { add(gone, .walk, step: i, from: 0) }
+        if now.behind > 0 {
+            let floors = now.pastLevels.count == now.behind ? now.pastLevels + [now.pastLevels.last ?? 0] : []
+            add(gone, .walk, step: i, from: 0, levels: floors)
+        }
         walk(w, step: i, way: Way(Array(now.line[now.behind...])), from: gone.measure.cum.last ?? 0)
     }
 

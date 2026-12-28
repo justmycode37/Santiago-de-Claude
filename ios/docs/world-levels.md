@@ -82,8 +82,9 @@ in the world's own light and tones: a tone a face, no lines.
 
 ## The journey, the signs and the vehicles
 
-- A walk's line has the height of its level at every point, on stairs in between (`MapShape.heights`). It is strong on the
-  level shown and faint on the others (`LevelStretches`). So is a ride's, which goes on into its tunnel in one piece: a straight track gets
+- A walk's line has the height of its level at every point, on stairs in between (`MapShape.heights`). In the station it is seen on the level shown and on the stairs to it (`LevelStretches`),
+  not on the others: a platform's way over an underpass lay on the solid ground beside it. On a walk the level shown is the one they are on (`LevelGuide.go(…, isMatched:)`).
+  A ride's is strong on its level and faint on the others. It goes on into its tunnel in one piece: a straight track gets
   points of its own in here (`LevelStretches.fine`), and behind the walls of the open level the line is drawn faintly, after them (`LinePart`).
 - What there is to read (`LevelSign`): platform numbers (an island has one sign from afar, "41/42", and one at each edge from near; a tap opens
   the departures; where the journey has its own board, none), sectors, the names of passages and shops, the ways out, and under the street where a flight
