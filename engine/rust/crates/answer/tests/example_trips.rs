@@ -131,7 +131,8 @@ fn says_what_the_apps_show() {
         }
         let foot = answers.iter().find_map(|a| a.walk_only.as_ref()?.said.as_ref());
         let shown = &example["shows"]["onFoot"];
-        if let (Some(s), false) = (foot, shown.is_null()) {
+        assert_eq!(foot.is_some(), !shown.is_null(), "{name}: on foot");
+        if let Some(s) = foot {
             let is = (hm(s.leave), hm(s.arrive));
             if (Some(is.0.as_str()), Some(is.1.as_str())) != (shown["leaves"].as_str(), shown["arrives"].as_str()) {
                 wrong.push(format!("{name}, on foot: {shown} | {is:?}"));

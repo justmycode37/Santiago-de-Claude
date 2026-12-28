@@ -2583,14 +2583,15 @@ export declare const JourneySchema: GenMessage<Journey>;
  */
 export declare type JourneySaid = Message<"kante.v1.JourneySaid"> & {
   /**
-   * When to set out; without a walk at the start, when the first ride leaves.
+   * When to set out: Journey.dep, by the live times.
    *
    * @generated from field: uint32 leave = 1;
    */
   leave: number;
 
   /**
-   * With a walk at the start: when to be at its end. Whoever measures that walk anew sets out so much before.
+   * With a walk before the first ride that is worth a word (not some steps along the platform): when to be at its end. Whoever measures that walk anew
+   * sets out so much before.
    *
    * @generated from field: optional uint32 be_there = 2;
    */
@@ -2611,7 +2612,7 @@ export declare type JourneySaid = Message<"kante.v1.JourneySaid"> & {
   freeAt?: number | undefined;
 
   /**
-   * Of the first departure, where it is worth a word in a list: minutes late, less than 0 for early. Not of a journey that cannot be made, nor on board.
+   * Of the first departure, where it is worth a word in a list: minutes late, less than 0 for early. Not set where a ride is cancelled, nor on board.
    *
    * @generated from field: optional int32 late_min = 5;
    */
@@ -2632,7 +2633,7 @@ export declare type JourneySaid = Message<"kante.v1.JourneySaid"> & {
   changes: SaidChange[];
 
   /**
-   * To the first ride, where one walks to a place to stay at before it.
+   * To the first ride, where one walks to a place to stay at before it: from being there (be_there), so its walk is the one on from the place.
    *
    * @generated from field: kante.v1.SaidChange first = 8;
    */
@@ -2732,7 +2733,8 @@ export declare type SaidChange = Message<"kante.v1.SaidChange"> & {
   spareS?: number | undefined;
 
   /**
-   * For whoever measures the walk anew: longer than so many seconds it is tight, and too long for the change.
+   * For whoever measures the walk anew, from getting off to the next platform and by way of a place both walks together: longer than so many seconds it is
+   * tight, and too long for the change.
    * Too long is not set where the change was planned so and still stands: a longer walk of our own then makes it tight at most.
    * It does not hold for a walk from somewhere else than where the ride before stops.
    *
