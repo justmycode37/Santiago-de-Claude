@@ -66,6 +66,8 @@ nonisolated enum BusyStation {
                 layout.keep(Set(list.map(\.id)))
                 k += 1
             }
+            // (without an answer for so long the map drops them all)
+            if k > 0, t - answers[k - 1].at > VehicleLook.dropAfter, !list.isEmpty { list = []; layout.keep([]) }
             layout.step(list, at: t + ahead, clock: t)
             let placed = layout.place(list, clock: t) { _, _ in .yes }
             defer { t += dt }
