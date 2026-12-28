@@ -8,10 +8,7 @@ pub use lower_bounds::RideBounds;
 #[cfg(feature = "stats")]
 pub use plan::stats;
 #[cfg(test)]
-mod tests {
-    include!("tests.rs");
-    mod egress;
-}
+mod tests;
 
 use kante_core::geo::{BBox, CellGrid, LatLon};
 use kante_core::time::{service_day_start_unix, Date, Secs};
