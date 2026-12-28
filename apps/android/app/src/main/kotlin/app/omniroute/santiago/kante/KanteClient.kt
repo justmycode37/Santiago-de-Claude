@@ -27,7 +27,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 
-/** The hosted engine; in "Santiago Test" the one its build was given (build.gradle, the build type `own`). */
+/** The server: shared/server.json, or what a developer gave a debug build (build.gradle). */
 internal const val ENGINE = BuildConfig.ENGINE
 
 internal fun usesEngineClock(baseUrl: String, customHttp: Boolean): Boolean =
@@ -63,25 +63,16 @@ internal constructor(
             .build()
     }
 
-    /** Known to choose the list itself (`choose` in its features): nothing is searched for here on top. */
-    @Volatile
-    var chooses = false
-        internal set
-
-    suspend fun getMeta(request: MetaRequest = MetaRequest.getDefaultInstance()): Meta {
-        val meta =
-            try {
-                unary("GetMeta", request, Meta.parser(), 4_000).also { said ->
-                    sides?.run { withContext(Dispatchers.IO) { local.keepMeta(said.toByteArray()) } }
-                }
-            } catch (e: KanteException) {
-                keptMeta() ?: throw e
+    suspend fun getMeta(request: MetaRequest = MetaRequest.getDefaultInstance()): Meta =
+        try {
+            unary("GetMeta", request, Meta.parser(), 4_000).also { said ->
+                sides?.run { withContext(Dispatchers.IO) { local.keepMeta(said.toByteArray()) } }
             }
-        chooses = "choose" in meta.featuresList
-        return meta
-    }
+        } catch (e: KanteException) {
+            keptMeta() ?: throw e
+        }
 
-    /** For the engine in the app while the server does not answer: what it said last, less what only it can do. */
+    /** For the engine in the app while the server does not answer: what it said last. */
     private suspend fun keptMeta(): Meta? {
         val local = sides?.local?.takeIf { it.isReady } ?: return null
         val kept =
@@ -90,20 +81,7 @@ internal constructor(
             } catch (_: IOException) {
                 return null
             }
-        return kept
-            .toBuilder()
-            .clearRealtime()
-            .clearFeatures()
-            .addAllFeatures(kept.featuresList - ONLY_THE_SERVERS)
-            .build()
-    }
-
-    /** The engine in the app has opened: what it can do is asked for when nobody has said it yet. */
-    internal suspend fun localOpened() {
-        if (chooses) return
-        try {
-            getMeta()
-        } catch (_: IOException) {}
+        return kept.toBuilder().clearRealtime().build()
     }
 
     /**
@@ -264,10 +242,4 @@ internal constructor(
     }
         .buffer(1)
         .flowOn(Dispatchers.IO)
-
-    private companion object {
-        /** Features that are the server's alone. */
-        val ONLY_THE_SERVERS =
-            setOf("stream", "due", "match", "identify", "formation", "formation-stops", "search-tags")
-    }
 }

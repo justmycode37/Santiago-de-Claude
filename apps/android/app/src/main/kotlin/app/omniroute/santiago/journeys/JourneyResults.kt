@@ -23,7 +23,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -109,9 +108,7 @@ fun JourneyResults(
     onTime: (() -> Unit)? = null,
 ) {
     val kj = kjColors()
-    val shelters = rememberShelters(lessOutside)
-    val chosen =
-        selected ?: remember(plan, arriveBy, lessOutside, shelters) { preferredJourney(plan, arriveBy, lessOutside) }
+    val chosen = selected ?: remember(plan, arriveBy) { preferredJourney(plan, arriveBy) }
     val walk = if (plan.hasWalkOnly()) plan.walkOnly else null
     val rides = plan.journeysList
     val showTabs = walk != null && rides.isNotEmpty()
@@ -413,7 +410,6 @@ fun JourneyResults(
                             item,
                             item.sameAs(chosen),
                             lessOutside,
-                            shelters,
                             now,
                             transferMarginS,
                             stepFree,
@@ -894,7 +890,6 @@ private fun JourneyOption(
     journey: Journey,
     shown: Boolean,
     lessOutside: Boolean,
-    shelters: Map<String, Shelter>?,
     now: Long,
     transferMarginS: Int,
     stepFree: Boolean,
@@ -906,7 +901,7 @@ private fun JourneyOption(
     val rides = remember(parts) { parts.filterIsInstance<Part.Ride>() }
     val first = rides.firstOrNull()
     val changes = remember(parts) { transfers(parts) }
-    val outside = remember(journey, lessOutside, shelters) { journeyExposure(journey, lessOutside, shelters) }
+    val outside = remember(journey, lessOutside) { journeyExposure(journey, lessOutside) }
     val longWalkLegs =
         remember(journey) {
             journey.alertsList
@@ -1205,24 +1200,9 @@ private fun JourneyOption(
     }
 }
 
-/**
- * The shelter table while less outside is on, or null until it is read. Asks for it, and after a failed read asks again
- * once the cooldown is over, so a cold restored journey gets its roofs once they come.
- */
-@Composable
-internal fun rememberShelters(lessOutside: Boolean): Map<String, Shelter>? {
-    val load by JourneyData.shelterLoad.collectAsState()
-    LaunchedEffect(lessOutside, load) {
-        if (!lessOutside) return@LaunchedEffect
-        (load as? ShelterLoad.Failed)?.let { delay(maxOf(0L, it.retryAt - JourneyData.clock())) }
-        JourneyData.ensureShelters()
-    }
-    return if (lessOutside) (load as? ShelterLoad.Ready)?.shelters else null
-}
-
-/** Minutes outside to show, or null when they are not known: never every minute counted as open. */
-internal fun journeyExposure(journey: Journey, lessOutside: Boolean, shelters: Map<String, Shelter>?): Exposure? =
-    if (lessOutside && shelters != null && !journey.unknownWalk) exposure(journey, shelters) else null
+/** Minutes outside to show, or null when they are not known. */
+internal fun journeyExposure(journey: Journey, lessOutside: Boolean): Exposure? =
+    if (lessOutside && !journey.unknownWalk) exposure(journey) else null
 
 private fun Placeable.isMultiLine(): Boolean {
     val first = get(FirstBaseline)

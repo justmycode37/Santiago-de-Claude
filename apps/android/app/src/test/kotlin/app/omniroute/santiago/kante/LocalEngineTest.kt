@@ -7,10 +7,12 @@ import java.io.IOException
 import java.nio.file.Files
 import java.util.Collections
 import java.util.concurrent.atomic.AtomicInteger
+import kante.v1.TripRequest
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Test
@@ -590,6 +592,25 @@ class LocalEngineTest {
         server.isOff = false
         server.ms = 4_000
         assertEquals("server", server.asked(sides, "GetTrip", isLiveOnly = true).value)
+    }
+
+    @Test
+    fun openTripsAreNotRefreshedByTheTimetable() = runBlocking {
+        val w = world()
+        val off = OkHttpClient.Builder().addInterceptor { throw IOException("no connection") }.build()
+        val client = KanteClient("https://example.invalid", off, EngineSides(w.opened()) { w.t })
+        // The app's engine says by the timetable what it has no live data for, where it is allowed to.
+        w.hasLive = false
+        assertEquals(14, refusal { client.refresh(emptyList()) }.code)
+        assertEquals(14, refusal { client.liveTrip(TripRequest.getDefaultInstance()) }.code)
+        assertEquals(listOf("Refresh", "GetTrip"), w.asked.toList())
+        // Not even when it does so unasked.
+        w.replies = mapOf("Refresh" to Answer.Done(NONE, false), "GetTrip" to Answer.Done(NONE, false))
+        assertEquals(14, refusal { client.refresh(emptyList()) }.code)
+        assertEquals(14, refusal { client.liveTrip(TripRequest.getDefaultInstance()) }.code)
+        // With live data the app may.
+        w.replies = mapOf("Refresh" to Answer.Done(NONE, true))
+        assertEquals(0, client.refresh(emptyList()).tripsCount)
     }
 
     @Test

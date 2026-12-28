@@ -45,7 +45,6 @@ internal class EngineReady(private val model: Planner, private val sides: Engine
                     if (times != seen) {
                         seen = times
                         last = null
-                        launch { client.localOpened() }
                     }
                     snapshotFlow { model.fix }.collect { if (it != null) isNear(it) }
                 }

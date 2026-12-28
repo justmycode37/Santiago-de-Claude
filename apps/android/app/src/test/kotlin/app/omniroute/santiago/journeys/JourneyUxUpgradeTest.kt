@@ -553,6 +553,7 @@ class JourneyUxUpgradeTest {
                 .setTo(zurich)
                 .addJourneys(trip("fresh-1", railRide("f1", "IC", "1", "Bern", "Zürich HB", now + 900, now + 4500)))
                 .build()
+                .chosen()
 
         val client =
             KanteClient(
@@ -859,6 +860,7 @@ class JourneyUxUpgradeTest {
                 .addJourneys(healthy)
                 .addJourneys(cancelled)
                 .build()
+                .chosen()
 
         val client =
             KanteClient(

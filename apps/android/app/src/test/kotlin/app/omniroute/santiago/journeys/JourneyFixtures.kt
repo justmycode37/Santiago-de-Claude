@@ -105,4 +105,17 @@ internal fun Journey.changesSaid(stand: Boolean): Journey {
 }
 
 internal fun offer(vararg trips: Journey, direct: Journey? = null): PlanResponse =
-    PlanResponse.newBuilder().addAllJourneys(trips.asList()).apply { if (direct != null) setWalkOnly(direct) }.build()
+    PlanResponse.newBuilder()
+        .addAllJourneys(trips.asList())
+        .apply { if (direct != null) setWalkOnly(direct) }
+        .build()
+        .chosen()
+
+/** The engine lists all of them and shows [best] first. */
+internal fun PlanResponse.chosen(
+    best: Journey? = journeysList.firstOrNull() ?: walkOnly.takeIf { hasWalkOnly() },
+): PlanResponse {
+    val choice = Choice.newBuilder().addAllOffers(journeysList.map { Offer.newBuilder().setId(it.id).build() })
+    if (best != null) choice.setBest(best.id)
+    return toBuilder().setChoice(choice).build()
+}

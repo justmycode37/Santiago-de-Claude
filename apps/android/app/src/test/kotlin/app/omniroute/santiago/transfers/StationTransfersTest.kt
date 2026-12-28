@@ -9,7 +9,6 @@ import app.omniroute.santiago.journeys.missed
 import app.omniroute.santiago.journeys.offer
 import app.omniroute.santiago.journeys.parts
 import app.omniroute.santiago.journeys.preferredJourney
-import app.omniroute.santiago.journeys.preparePlan
 import app.omniroute.santiago.journeys.ride
 import app.omniroute.santiago.journeys.transfers
 import app.omniroute.santiago.journeys.trip
@@ -237,15 +236,13 @@ class StationTransfersTest {
     fun preferCatchableJourneyAfterLongerLiftWalk() = runBlocking {
         val missed = change(gap = 75, seconds = 140, stands = false)
         val other = trip("other", ride("direct", 30, 1420))
-        val input = offer(missed, other).toBuilder().setEarlier("back").setLater("next").build()
+        val choice = Choice.newBuilder().setBest(missed.id)
+        val input = offer(missed, other).toBuilder().setChoice(choice).setEarlier("back").setLater("next").build()
         val rows = stations.refine(input, stepFree)
         assertTrue(rows.getJourneys(0).missed)
         assertEquals(-27, transfers(rows.getJourneys(0).parts()).single().spare)
         assertEquals(other, preferredJourney(rows))
-        val prepared = preparePlan(rows, PlanRequest.newBuilder().setOptions(stepFree).build(), false)
-        assertEquals(listOf(other), prepared.journeysList)
-        assertEquals("back", prepared.earlier)
-        assertEquals("next", prepared.later)
+        assertEquals("back" to "next", rows.earlier to rows.later)
     }
 
     @Test
