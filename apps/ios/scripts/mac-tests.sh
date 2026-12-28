@@ -125,7 +125,7 @@ test_one() { # the commit $sha of $branch: writes $result, whose last line is th
   behind=$(git -C "$code" rev-list --count "$sha..origin/main")
   [ "$behind" = 0 ] || say "NOTE: main has $behind commits that this one does not: what is tested is not what a merge would give"
   # (what the runs before left makes the next one quicker, but goes first when there is little room)
-  [ "$(room)" -ge 10 ] || rm -rf "$dd" "$logic"
+  [ "$(room)" -ge 8 ] || rm -rf "$dd" "$logic"
   [ "$(room)" -ge 8 ] || {
     echo "STOPPED: only $(room) GB of the disk are free, 8 are needed" >>"$result"; return
   }
