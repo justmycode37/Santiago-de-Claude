@@ -26,6 +26,7 @@ import {
   type Walk,
   type WantedChange,
 } from './kante-api.ts';
+import { rideName } from './ride-name.ts';
 import { hear, unsay } from './said.ts';
 import { SETTINGS, type TransportMode } from './settings.ts';
 import type { JourneyChangeStep, JourneyStep, JourneyWalkStep } from './app/journey-steps.ts';
@@ -113,18 +114,8 @@ export const viaLeftOut = (o: JourneyOptions | null | undefined) =>
 export const rideLeg = (l: Leg | null | undefined): RideLeg | null => (l?.kind.case === 'ride' ? l.kind.value : null);
 export const walkLeg = (l: Leg | null | undefined): Walk | null => (l?.kind.case === 'walk' ? l.kind.value : null);
 export const rideLegs = (j: { legs: Leg[] }): RideLeg[] => j.legs.map(rideLeg).filter((l): l is RideLeg => !!l);
-/** Its rides by what stays the same when a new timetable numbers the trips anew (docs/shared-trips.md). */
-export const ridesOf = (j: { legs: Leg[] }) =>
-  rideLegs(j)
-    .map(({ from, to, line }) =>
-      [
-        from?.quay?.stationId,
-        from?.aimedDep,
-        to?.quay?.stationId,
-        (line?.name || line?.category || '').replace(/[\s|]/g, ''),
-      ].join('|'),
-    )
-    .join(' ');
+/** Its rides, each by its name. */
+export const ridesOf = (j: { legs: Leg[] }) => rideLegs(j).map(rideName).join(' ');
 export const noTimetable = (e: unknown) => KANTE.failure(e) === 'refused' && (e as KanteError).code === CODE.OutOfRange;
 const ENGINE_MODES: Record<TransportMode, Mode[]> = {
   train: [Mode.RAIL, Mode.RACK],

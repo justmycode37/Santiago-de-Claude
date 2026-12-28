@@ -187,6 +187,15 @@ await testAsync('trip-reminders: background platform/cancel notices & Live Updat
     const last = () => scheduled.at(-1)!;
     const s1 = ride('S1', 'S', 'Bern', '49', T + 10 * 60_000, 'ch:s1'),
       bus = ride('8', 'B', 'Thun', 'B', T + 50 * 60_000, 'ch:b8');
+    // The bell's trip is called as in a link, for the native app and a new timetable to know it again
+    const from = { quay: { ...s1.s.from.quay, stationId: 'st:b' }, aimedDep: T / 1000 + 600 };
+    journey.steps = [{ ...s1, s: { ...s1.s, from } }];
+    await rem.toggleLeave();
+    eq(JSON.parse(rig.kept!).leave.trip, `Thun|st:b@${T / 1000 + 600}@S1|Bern`);
+    assert(rem.leaveSet(), 'bell');
+    await rem.toggleLeave();
+    assert(!rem.leaveSet(), 'no bell');
+    scheduled.length = cancelled.length = 0;
     journey.steps = [{ type: 'walk' }, s1, bus];
     live();
     live(() => (s1.s.from.quay.label = '7'));
