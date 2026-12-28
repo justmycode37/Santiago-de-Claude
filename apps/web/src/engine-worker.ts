@@ -38,6 +38,7 @@ const say = (m: EngineSaid, transfer: Transferable[] = []) => (self as unknown a
 const asked = new Map<number, AbortController>();
 let server = '',
   wasm = '',
+  again = false,
   loaded: Promise<Program> | undefined,
   memory: WebAssembly.Memory | undefined,
   now: Open | null = null;
@@ -172,7 +173,16 @@ async function newest(): Promise<Release | null> {
 async function start(): Promise<void> {
   checkedAt = Date.now();
   try {
-    const next = await newest();
+    // In another's place: with its files, at once. Whether there is a newer release is found out a minute later.
+    let next: Release | null = again
+      ? await noted('release').then(
+          (r) => r?.json() ?? null,
+          () => null,
+        )
+      : null;
+    if (next) checkedAt -= CHECK_MS - 60e3;
+    again = false;
+    next ??= await newest();
     if (!next) return off('no files');
     const Kante = await (loaded ??= program.default({ module_or_path: wasm }).then((made) => {
       ({ memory } = made);
@@ -227,12 +237,18 @@ async function busy(work: () => Promise<void>): Promise<void> {
   clearTimeout(pause);
   pause = setTimeout(() => {
     void now?.engine.rest().catch(crashed);
-    if ((memory?.buffer.byteLength ?? 0) > ANEW_BYTES)
-      pause = setTimeout(() => {
-        say({ type: 'anew' });
-        self.close();
-      }, ANEW_MS - REST_MS);
+    if ((memory?.buffer.byteLength ?? 0) > ANEW_BYTES) pause = setTimeout(() => void anew(), ANEW_MS - REST_MS);
   }, REST_MS);
+}
+/** Only where the next one finds the timetable without the server. */
+async function anew(): Promise<void> {
+  const of = now?.release,
+    kept = of && (await caches.open(KEPT + of).catch(() => null)),
+    base = kept && (await kept.match(`${server}/client/${of}/base.bin`).catch(() => null)),
+    last = (await noted('release'))?.json().catch(() => null) as Promise<Release | null> | undefined;
+  if (!base || (await last)?.release !== of || atWork || opening || now?.release !== of) return;
+  say({ type: 'anew' });
+  self.close();
 }
 async function answer({ id, method, request, alone }: EngineAsk & { type: 'ask' }): Promise<void> {
   const stop = new AbortController(),
@@ -247,6 +263,7 @@ async function answer({ id, method, request, alone }: EngineAsk & { type: 'ask' 
   try {
     // (after another worker: asked before this one is open)
     if (!now) await opening;
+    if (stop.signal.aborted) return tell({});
     if (Date.now() - checkedAt > CHECK_MS) reopen();
     if (now && !(await freshLive()) && !alone) return tell({ noLive: true });
     if (!now) return tell({});
@@ -270,7 +287,7 @@ async function prepare(request: Uint8Array): Promise<void> {
 }
 self.onmessage = ({ data: m }: MessageEvent<EngineAsk>) => {
   if (m.type === 'start') {
-    [server, wasm] = [m.server, m.wasm];
+    [server, wasm, again] = [m.server, m.wasm, !!m.again];
     reopen();
   } else if (m.type === 'meta') void note('meta', m.meta as BodyInit);
   else if (m.type === 'abort') asked.get(m.id)?.abort();

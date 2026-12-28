@@ -107,7 +107,11 @@ export function openEngine(Kante: Program, base: Uint8Array, { file, live, broke
       }
       throw new Error('too many rounds');
     } catch (e) {
-      kante.giveUp();
+      try {
+        kante.giveUp();
+      } catch {
+        /* after a crash it cannot even do that: `e` says so */
+      }
       throw e;
     }
   }

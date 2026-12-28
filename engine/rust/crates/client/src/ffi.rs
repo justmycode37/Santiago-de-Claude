@@ -54,6 +54,9 @@ unsafe fn some<'a>(data: *const u8, len: usize) -> Option<&'a [u8]> {
     (!data.is_null()).then(|| unsafe { bytes(data, len) })
 }
 unsafe fn text<'a>(s: *const c_char) -> &'a str {
+    if s.is_null() {
+        return "";
+    }
     unsafe { CStr::from_ptr(s) }.to_str().unwrap_or("")
 }
 
@@ -92,6 +95,7 @@ pub unsafe extern "C" fn kante_open(
 ) -> Reply {
     let (folder, release, base) = unsafe { (text(folder), text(release), some(base, len)) };
     let (r, h) = made(threads, || {
+        anyhow::ensure!(!folder.is_empty(), "no folder");
         let mut e = Engine::in_folder(Path::new(folder), u64::from_str_radix(release, 16)?, base)?;
         if let (Some(e), true) = (&mut e, ways > 0) {
             e.ways_at_most = ways;
@@ -262,11 +266,15 @@ mod tests {
             r
         };
         assert_eq!(open(c"00000000000000ab", None), (Kind::Wants as i32, "base".into()));
-        // A damaged one is made anew, too.
+        // So does a damaged one.
         std::fs::write(folder.join("base.kept"), b"half of i").unwrap();
         assert_eq!(open(c"00000000000000ab", None), (Kind::Wants as i32, "base".into()));
         assert_eq!(open(c"00000000000000ab", Some(b"nothing")).0, Kind::Failed as i32);
         assert_eq!(open(c"no release", None).0, Kind::Failed as i32);
+        let mut out = std::ptr::dangling_mut::<Handle>();
+        let none = std::ptr::null();
+        let (kind, _) = said(unsafe { kante_open(none, c"ab".as_ptr(), std::ptr::null(), 0, 1, 0, &mut out) });
+        assert!(kind == Kind::Failed as i32 && out.is_null());
         std::fs::remove_dir_all(folder).unwrap();
     }
 

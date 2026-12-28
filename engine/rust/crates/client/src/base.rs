@@ -158,7 +158,7 @@ pub fn get_shapes(r: &mut In) -> Result<Shapes> {
     Ok(Shapes { pattern_shape, shape_off, shape_hops, relation, hop_kind, hop_m, ..Default::default() })
 }
 
-/// The base unpacked in a file, on a phone: its large arrays are read where they lie, which takes none of the app's own memory and no time.
+/// The base unpacked in a file, on a phone: its large arrays are read where they lie, which takes none of the app's own memory.
 #[cfg(not(target_arch = "wasm32"))]
 pub mod kept {
     use super::*;
@@ -166,7 +166,7 @@ pub mod kept {
     use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
-    /// One more with every change to how any of it is laid out.
+    /// One more with every change to how any of it is laid out, and to what `read` above makes of the file `base`.
     const LAYOUT: u32 = 2;
     type Ids<'a> = (
         &'a Vec<(String, String)>,
@@ -181,25 +181,20 @@ pub mod kept {
     }
     /// Every other content has another one.
     fn sum(path: &Path) -> Result<u64> {
-        let (mut file, mut block) = (std::fs::File::open(path)?, vec![0u8; 1 << 20]);
+        let (mut file, mut block) = (std::fs::File::open(path)?, Vec::with_capacity(1 << 20));
         let (mut lanes, mut len) = ([1u64, 2, 3, 4], 0u64);
         let mix = |h: u64, w: u64| (h ^ w).rotate_left(23).wrapping_mul(0x9e37_79b9_7f4a_7c15);
         loop {
-            let mut n = 0;
-            while n < block.len() {
-                match file.read(&mut block[n..])? {
-                    0 => break,
-                    more => n += more,
-                }
-            }
-            block[n..].fill(0);
-            for w in block[..n.next_multiple_of(32)].chunks_exact(32) {
+            block.clear();
+            let n = file.by_ref().take(1 << 20).read_to_end(&mut block)?;
+            block.resize(n.next_multiple_of(32), 0);
+            for w in block.chunks_exact(32) {
                 for (h, w) in lanes.iter_mut().zip(w.chunks_exact(8)) {
                     *h = mix(*h, u64::from_le_bytes(w.try_into()?));
                 }
             }
             len += n as u64;
-            if n < block.len() {
+            if n < 1 << 20 {
                 return Ok(lanes.into_iter().fold(len, mix));
             }
         }

@@ -317,8 +317,8 @@ await testAsync(
     await p;
     deepEq(
       [st.workers, st.told],
-      [2, ['start', 'ask']],
-      'the second is asked again, and not told what the first has kept',
+      [2, ['start', 'meta', 'ask']],
+      'the second is asked again, and told what the first may not have kept',
     );
     deepEq(took(), ['', 'Departures,Departures']);
     // And what comes before it is open waits for it there.

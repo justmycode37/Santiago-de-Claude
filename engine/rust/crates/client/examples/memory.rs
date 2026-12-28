@@ -94,7 +94,7 @@ fn main() -> anyhow::Result<()> {
                             .map(|s| s.gtfs_id.capacity() + s.name.capacity() + s.stops.capacity() * 4),
                     ),
             ),
-            ("ids", tt.trips.len(), tt.ids.as_ref().map_or(0, |i| 2 * (i.keys.capacity() + i.numbers.capacity()))),
+            ("ids", tt.trips.len(), tt.ids.as_ref().map_or(0, |i| i.keys.heap_bytes() + i.numbers.heap_bytes())),
             ("footpaths", e.app.fp_normal.edges.len(), e.app.fp_normal.edges.heap_bytes()),
             (
                 "station_norm",
