@@ -61,7 +61,7 @@ jobs:
           - name: Android tests
             tasks: :app:testDebugUnitTest -PsantiagoTestForks=3 -PsantiagoMaven=https://maven-central.storage-download.googleapis.com/maven2
           - name: Android APK
-            tasks: :app:assembleRelease
+            tasks: :app:assembleRelease :app:processOwnResources :app:mergeOwnAssets -PsantiagoEngine=https://engine.example
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -85,6 +85,9 @@ jobs:
       - name: ${{ matrix.name }}
         working-directory: android
         run: bash gradlew --no-daemon --continue ${{ matrix.tasks }}
+      - name: What Classic asks
+        if: matrix.name == 'Android APK'
+        run: node android/tools/test-classic-config.mjs https://engine.example
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

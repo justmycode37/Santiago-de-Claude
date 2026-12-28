@@ -2,7 +2,9 @@ package app.omniroute.santiago.board
 
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -11,10 +13,12 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -23,6 +27,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -32,6 +37,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import app.omniroute.santiago.journeys.LineColors
 import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.kante.KanteException
@@ -255,6 +261,26 @@ class BoardUiAndMotionTest {
             assertEquals(1, pickedClass)
             assertEquals(1, wheelchairToggled)
         }
+    }
+
+    /** German has "Erwartete Auslastung", "1. Klasse mittel", "2. Klasse mittel": the last word was cut off. */
+    @Test
+    fun crowdingThatDoesNotFitOnOneLineWraps() {
+        val crowd = Occupancy.newBuilder()
+            .setFirst(OccupancyLevel.OCCUPANCY_LEVEL_MEDIUM)
+            .setSecond(OccupancyLevel.OCCUPANCY_LEVEL_MEDIUM)
+            .build()
+        show {
+            Box(Modifier.testTag("wide")) { OccupancyMeter(crowd) }
+            Box(Modifier.width(240.dp).testTag("card")) { CrowdingForecast(crowd) }
+            Box(Modifier.width(110.dp).testTag("narrow")) { OccupancyMeter(crowd) }
+        }
+        fun bounds(tag: String) = ui.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
+        val meter = ui.onAllNodesWithContentDescription("Expected crowding: 1st moderate, 2nd moderate")[1]
+            .fetchSemanticsNode().boundsInRoot
+        assertEquals("as wide as it needs", bounds("wide").width, meter.width, 1f)
+        assertTrue("below the heading", meter.top > bounds("card").top)
+        assertTrue("one class below the other", bounds("narrow").height > 1.8f * bounds("wide").height)
     }
 
     @Test

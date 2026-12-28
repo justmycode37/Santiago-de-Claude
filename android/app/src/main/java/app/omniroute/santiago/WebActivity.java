@@ -433,7 +433,7 @@ public class WebActivity extends BridgeActivity {
     static String appLink(Uri u) {
         if (u == null || u.getHost() == null) return null;
         String host = u.getHost(), path = u.getPath() == null ? "" : u.getPath();
-        if (host.equals("kante.omniroute.app") && path.matches("/s/[0-9A-Za-z]{10}/?")) {
+        if (host.equals(Uri.parse(BuildConfig.ENGINE).getHost()) && path.matches("/s/[0-9A-Za-z]{10}/?")) {
             return LOCAL + "#s=" + path.replaceAll("^/s/|/$", "");
         }
         if (host.equals("justmycode37.github.io") && path.startsWith("/Santiago-de-Claude")) {

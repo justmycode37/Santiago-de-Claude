@@ -1614,7 +1614,7 @@ internal class Planner @JvmOverloads constructor(
         viewModelScope.launch {
             val url = try {
                 val id = client.saveShare(share).id
-                if (id.matches(Regex("[a-zA-Z0-9]{10}"))) "https://kante.omniroute.app/s/$id" else shareLink(share)
+                if (id.matches(Regex("[a-zA-Z0-9]{10}"))) "$ENGINE/s/$id" else shareLink(share)
             } catch (_: IOException) { shareLink(share) }
             send(Effect.Share(share.description, url))
         }

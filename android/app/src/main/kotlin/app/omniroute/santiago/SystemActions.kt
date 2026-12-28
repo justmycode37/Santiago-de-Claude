@@ -14,6 +14,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
+import app.omniroute.santiago.kante.ENGINE
 import app.omniroute.santiago.kante.uicOf
 import app.omniroute.santiago.storage.Recent
 import app.omniroute.santiago.storage.SavedPlace
@@ -37,7 +38,7 @@ internal fun Context.recentShortcuts(targets: List<Pair<String, String>>) {
         val room = (ShortcutManagerCompat.getMaxShortcutCountPerActivity(context) - 3).coerceAtLeast(0)
         val list = targets.take(room).mapIndexed { rank, (id, label) ->
             val intent = Intent(Intent.ACTION_VIEW, Uri.parse(SITE + "#go=recent&id=$id"))
-                .setClassName(context, "${context.packageName}.MainActivity")
+                .setClassName(context, MainActivity::class.java.name)
             ShortcutInfoCompat.Builder(context, "recent-$id")
                 .setShortLabel(clip(label, 25)).setLongLabel(clip(label, 60))
                 .setIcon(IconCompat.createWithResource(context, R.drawable.ic_shortcut_recent))
@@ -54,7 +55,7 @@ internal fun Context.canNotify(): Boolean = (Build.VERSION.SDK_INT < 33 ||
 internal fun Context.widgetStop(place: Place): String? {
     val uic = uicOf(place.id) ?: place.id.takeIf { it.matches(Regex("\\d{7}")) } ?: return null
     val json = JSONObject().put("id", uic).put("station", place.id).put("name", place.name)
-        .put("mode", place.modesList.firstOrNull()?.name.orEmpty()).put("engine", "https://kante.omniroute.app")
+        .put("mode", place.modesList.firstOrNull()?.name.orEmpty()).put("engine", ENGINE)
         .toString()
     if (BoardWidget.checkedStop(json) == null) return null
     BoardWidget.remember(this, json)
