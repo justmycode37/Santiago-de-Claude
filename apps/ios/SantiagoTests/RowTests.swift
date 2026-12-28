@@ -139,6 +139,14 @@ final class RowTests: XCTestCase {
         XCTAssertEqual(size(FieldPrompt(whole), width: long - 10).width, short, accuracy: 1)
     }
 
+    /// What the journeys say is as wide as what the search says, one over the other.
+    func testBothNoticesAreOfOneWidth() {
+        let bar = { (isWide: Bool) in JourneyNoticeBar(text: "Gespeichert", isWide: isWide) {} }
+        XCTAssertLessThan(size(bar(false), width: 343).width, 200)
+        XCTAssertEqual(size(bar(true), width: 343).width, 343, accuracy: 1)
+        XCTAssertEqual(size(bar(false), width: 343, .accessibility1).width, 343, accuracy: 1)
+    }
+
     /// What is chosen is read in full with very large text, under the title.
     func testAChoiceIsReadInFull() {
         let row = { (chosen: String) in
