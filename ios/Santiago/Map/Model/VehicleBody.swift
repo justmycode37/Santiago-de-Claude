@@ -10,6 +10,8 @@ nonisolated final class VehicleBodies {
     /// What it said (each is asked for several times a frame), and the ways with their ends laid on the marks.
     private var marks: [Halt: CLLocationCoordinate2D?] = [:]
     private var joined: [Joined: LiveLine] = [:]
+    private var seams: [Seam: LiveLine?] = [:]
+    private struct Seam: Hashable { var path: EncodedPath, x: Int, y: Int, isNext: Bool }
 
     private struct Spot: Hashable {
         var latitude: Double, longitude: Double
@@ -68,6 +70,22 @@ nonisolated final class VehicleBodies {
         return made
     }
 
+    /// The way before or after another one, up to where that begins or ends: a platform may have moved some metres along its track since the one was sent, and the train would lie in folds there.
+    /// nil: it is on another track there, as where the engine has two platforms for one stop. The train is not on it before it has gone over (`Shown.change`).
+    private func seam(_ line: LiveLine, _ path: EncodedPath, at end: CLLocationCoordinate2D, isNext: Bool) -> LiveLine? {
+        guard let own = isNext ? line.points.first : line.points.last, case let off = LiveGeo.distM(own, end), off > 0.5 else { return line }
+        let key = Seam(path: path, x: Int(end.longitude * 1e6), y: Int(end.latitude * 1e6), isNext: isNext)
+        if let hit = seams[key] { return hit }
+        var out: LiveLine? = off < 5 ? line : nil
+        if let p = line.project(end), p.d < 3, p.km > 0.0005, p.km < line.lengthKm - 0.0005, abs((isNext ? p.km : line.lengthKm - p.km) * 1000 - off) < 5 {
+            let k = LiveGeo.segAt(line.cum, p.km), at = LiveGeo.pointAt(line.points, line.cum, km: p.km)
+            out = isNext ? LiveLine([at] + line.points[k...], cum: [0] + line.cum[k...].map { $0 - p.km }) : LiveLine(line.points[..<k] + [at], cum: line.cum[..<k] + [p.km])
+        }
+        if seams.count > 300 { seams = [:] }
+        seams[key] = .some(out)
+        return out
+    }
+
     private func place(_ v: VehicleHop, share f: Double, length: Double, before: VehicleHop?, back: Double) -> Place? {
         let half = length / 2000, rail = Self.isRail(v), stand = v.standing
         var nextPath = v.onward.flatMap { $0.way.start <= 0 ? $0.way.path : nil }
@@ -80,6 +98,11 @@ nonisolated final class VehicleBodies {
         // (nor does it lie on the way it came where only a later part of this one is known: that one ended further back)
         if let l = behind, let now, a > 0 || Self.turnsBack(l, now) { behind = nil }
         guard let h = stand ? next ?? behind : now else { return nil }
+        if v.mode == .rail {
+            if let now, b == 1, let n = next, let path = nextPath, let end = now.points.last { next = seam(n, path, at: end, isNext: true) }
+            if let now, a == 0, let l = behind, let path = camePath, let from = now.points.first { behind = seam(l, path, at: from, isNext: false) }
+            if stand, let n = next, let l = behind, let path = camePath, let from = n.points.first { behind = seam(l, path, at: from, isNext: false) }
+        }
         let onBehind = stand && next == nil, total = h.lengthKm, path = stand ? (onBehind ? camePath : nextPath) : v.way?.path
         var onward = !stand && b >= 1 ? next : nil, rear = onBehind ? nil : behind, behindPath = camePath
         // Where none leads on, its front or its rear is on the tracks beyond the way.
