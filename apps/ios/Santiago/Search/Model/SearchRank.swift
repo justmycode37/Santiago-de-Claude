@@ -14,7 +14,7 @@ nonisolated enum SearchRank {
 
         init(_ title: String, _ p: HistoryPlace? = nil) {
             self.title = title
-            if let p { id = p.kanteID; ll = [p.lon, p.lat]; kind = p.kind }
+            if let p { id = p.kanteID; ll = [p.lon, p.lat]; kind = p.origin == "address" ? "address" : p.kind }
         }
 
         init(_ r: SearchResult, source: String = "engine", here: LatLon? = nil) {

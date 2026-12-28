@@ -371,12 +371,12 @@ class SearchParityTest {
         assertNotNull(catResult.category)
 
         val area = BBox.newBuilder().setSouthWest(coord(47.35, 8.50)).setNorthEast(coord(47.40, 8.58)).build()
-        val areaResult = lookup(client, dummyContext, "", center, category = toilets, area = area)
+        val areaResult = lookup(client, dummyContext, "", center, category = toilets, area = area, publicMap = center)
         assertEquals(35, areaResult.items.size)
 
         // Synthetic "See N places on the map" category (empty tags) queries by name and keeps only POI destinations.
         val synthetic = Category("“Migros”", listOf("Migros"), emptyList())
-        val mapListResult = lookup(client, dummyContext, "", center, category = synthetic)
+        val mapListResult = lookup(client, dummyContext, "", center, category = synthetic, here = center)
         assertFalse(capturedRequests.last().hasNear())
         assertFalse(capturedRequests.last().hasWithin())
         assertEquals("Migros", capturedRequests.last().q)

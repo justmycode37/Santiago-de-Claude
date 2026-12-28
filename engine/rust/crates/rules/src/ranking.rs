@@ -73,7 +73,7 @@ impl Row {
             "work" => "work arbeit buro geschaft office travail bureau lavoro ufficio",
             _ => "",
         };
-        let text = fold(&format!("{} {} {roles}", self.title, self.alias));
+        let text = format!("{} {} {roles}", self.title, self.alias);
         query.iter().all(|q| words(&text).any(|w| w.starts_with(q)))
     }
 
@@ -84,11 +84,8 @@ impl Row {
                 if a == b {
                     return true;
                 }
-                if a.starts_with("st:") && b.starts_with("st:") && self.kind == "station" && other.kind == "station" {
-                    // Device stops and engine stations can have different IDs for the same station.
-                } else if a.split(':').next() == b.split(':').next()
-                    || ![a, b].iter().any(|id| id.starts_with("pl:") || id.starts_with("swisstopo:"))
-                {
+                let namespace = |id: &str| id.starts_with("pl:") || id.starts_with("swisstopo:");
+                if a.split(':').next() == b.split(':').next() || !(namespace(a) || namespace(b)) {
                     return false;
                 }
             }
@@ -264,10 +261,10 @@ mod tests {
 
     #[test]
     fn public_before_saved_before_recent() {
-        let bern = json!({"id":"st:1","title":"Bern","ll":[7.44,46.95]});
+        let bern = json!({"kind":"station","id":"st:1","title":"Bern","ll":[7.44,46.95]});
         let street = json!({"title":"Bernstrasse","ll":[7.44,46.95],"kind":"address"});
         let answer = rank(json!({"text":"bern","hits":[bern],
-            "saved":[bern,street,{"title":"Bern","id":"st:2","ll":[7.44,46.95]}],
+            "saved":[bern,street,{"title":"Bern","kind":"station","id":"st:2","ll":[7.44,46.95]}],
             "recent":[street,bern,{"title":"Bernstrasse","ll":[7.44,46.9505],"kind":"address"},
                       {"title":"Bérn","ll":[7.44,46.951]}]}));
         assert_eq!(answer, json!({"hits":[0],"saved":[1,2],"recent":[2]}));
@@ -309,6 +306,9 @@ mod tests {
 
     #[test]
     fn fallback_names_and_address_intent() {
+        let duplicate = json!([{"source":"name","title":"Café","id":"pl:2","ll":[7.,47.]},
+            {"title":"Cafe","id":"poi:9","ll":[7.,47.0001]}]);
+        assert_eq!(rank(json!({"text":"Cafe","hits":duplicate}))["hits"], json!([1]));
         let hits = json!([{"source":"swiss","title":"Migros Strasse"},{"source":"online","title":"Migros"}]);
         assert_eq!(rank(json!({"text":"Migros","hits":hits}))["hits"], json!([1, 0]));
         assert_eq!(rank(json!({"text":"Migros 12","hits":hits}))["hits"], json!([0, 1]));

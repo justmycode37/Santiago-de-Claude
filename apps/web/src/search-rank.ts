@@ -2,7 +2,7 @@
 import { rulesNow } from './rules.ts';
 import type { SearchResult } from './app/search-dom.ts';
 import type { SavedPlace } from './saved-places.ts';
-import { entryTitle, score, type HistoryEntry, type HistoryPlace } from './search-history.ts';
+import { entryTitle, score, samePlace, type HistoryEntry, type HistoryPlace } from './search-history.ts';
 import { distKm } from './geo.ts';
 
 interface Order {
@@ -14,9 +14,14 @@ const hit = (r: SearchResult) => ({
   title: r.title,
   id: r.kanteId ?? (r.id?.startsWith('poi:') ? r.id : undefined),
   ll: r.lngLat,
-  kind: r.kind,
+  kind: r.origin === 'address' ? 'address' : r.kind,
 });
-const place = (p: HistoryPlace) => ({ title: p.title, id: p.kanteId, ll: p.ll, kind: p.kind });
+const place = (p: HistoryPlace) => ({
+  title: p.title,
+  id: p.kanteId,
+  ll: p.ll,
+  kind: p.origin === 'address' ? 'address' : p.kind,
+});
 
 export function suggestions(text: string, results: SearchResult[], saved: SavedPlace[], recent: HistoryEntry[]) {
   const ask = rulesNow();
@@ -59,15 +64,6 @@ export function ranked(
   const fallback = category
     ? [...results].sort((a, b) => (a.distance ?? Infinity) - (b.distance ?? Infinity))
     : results;
-  return fallback.filter(
-    (r, i) =>
-      !fallback
-        .slice(0, i)
-        .some(
-          (p) =>
-            p.title === r.title &&
-            distKm(p.lngLat, r.lngLat) < 0.03 &&
-            (!p.kanteId || !r.kanteId || p.kanteId === r.kanteId),
-        ),
-  );
+  const places = fallback.map((r) => ({ ...r, ll: r.lngLat }));
+  return fallback.filter((_, i) => !places.slice(0, i).some((p) => samePlace(p, places[i])));
 }

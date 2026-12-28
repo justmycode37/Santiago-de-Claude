@@ -681,9 +681,6 @@ await testAsync('a place tapped on the map: its hours in words, raw only when th
 });
 
 await testAsync('the rules return original search rows with their metadata and actions', async () => {
-  withRules();
-  const { loadRules } = await import('../src/rules.ts');
-  await loadRules();
   const { ranked, suggestions } = await loadMod('search-rank.ts', SRC_URL);
   const ll: LngLat = [7.44, 46.95];
   const row = {
@@ -695,6 +692,10 @@ await testAsync('the rules return original search rows with their metadata and a
     kanteId: 'poi:7',
     photo: 'x',
   } as const;
+  assert(ranked('cafe', { name: [row] }, false, null, () => true)[0] === row);
+  withRules();
+  const { loadRules } = await import('../src/rules.ts');
+  await loadRules();
   const rows = ranked('cafe', { online: [{ ...row, photo: '' }], engine: [row] }, false, ll, () => true);
   assert(rows.length === 1 && rows[0] === row);
   const p = { title: 'Café', ll, kind: 'cafe', origin: 'kante', sub: '', kanteId: 'poi:7' };

@@ -245,10 +245,11 @@ internal suspend fun lookup(
 
         if (category != null) {
             val cap = if (area != null) CATEGORY_AREA_LIMIT else CATEGORY_RESULTS_LIMIT
-            val localOnly = category.tags.isNotEmpty() && area == null && publicMap == null
+            val mapCenter = publicMap.takeIf { here == null }
+            val localOnly = category.tags.isNotEmpty() && mapCenter == null
             if (!localOnly)
                 try {
-                    val found = ofKind(client, category, publicMap, center, text, area, openNow = openNow)
+                    val found = ofKind(client, category, mapCenter, center, text, area, openNow = openNow)
                     prewarmPlaceFacts(found, swissNow())
                     return@withContext SearchResults(found, category = category, openNow = openNow)
                 } catch (e: CancellationException) {

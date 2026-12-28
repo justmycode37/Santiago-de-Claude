@@ -736,7 +736,9 @@ internal fun suggestions(
     // 32-bit builds without the engine library can still open their own places offline.
     val words = tokenizeWords(text)
     fun visible(p: Place) = hits.none { sameSearchPlace(it, p) }
-    val own = saved.filter { visible(it.place) && matchesTokens(it.name + " " + it.place.name + " " + it.role, words) }
+    val own = saved.filter {
+        visible(it.place) && matchesTokens(it.name + " " + it.place.name + " " + it.role.removePrefix("fav"), words)
+    }
     val last = history.filter { r ->
         val p = r.destination
         matchesTokens(p?.name ?: r.label, words) &&
