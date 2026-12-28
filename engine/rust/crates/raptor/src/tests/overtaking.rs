@@ -1,0 +1,73 @@
+use super::*;
+
+fn downstream_boarding(via: &[Via<'_>]) {
+    let w = net(
+        4,
+        &[
+            (Mode::Rail, &[0, 1], &[hm(7, 50), hm(7, 59)]),
+            (Mode::Bus, &[1, 2, 3], &[hm(8, 0), hm(8, 10), hm(8, 20)]),
+            (Mode::Bus, &[1, 2, 3], &[hm(8, 2), hm(8, 12), hm(8, 22)]),
+        ],
+    );
+    let fp = footpaths(4, &[(1, 2, 0, 300)]);
+    let mut live = TestLive::delayed(QD, w.t(1), 3, 2, 1200);
+    live.skip(QD, w.t(2), 3, 0).index(w.tt());
+    let js = w.q(hm(7, 49), 0, 3).margin(60).fp(&fp).via(via).live(&live).run();
+    assert_eq!(arrs(&js), [hm(8, 22)]);
+    assert_eq!(rides0(&js), [(w.t(0), 0, 1), (w.t(2), 1, 2)]);
+}
+
+#[test]
+fn walk_to_the_first_stop_served_by_the_faster_bus() {
+    downstream_boarding(&[]);
+}
+
+#[test]
+fn walk_to_the_first_stop_served_by_the_faster_bus_via_feeder_stop() {
+    downstream_boarding(&[stop_via(&[1], 0)]);
+}
+
+#[test]
+fn only_the_later_trip_continues_after_both_skip_a_stop() {
+    let mut b = Builder::new();
+    let [a, x, y, z] = b.stops(["A", "X", "Y", "Z"]);
+    let line = b.line("1", Mode::Bus);
+    let p = b.pattern(line, &[a, x, y]);
+    let ids = b.every(p, hm(8, 0), 600, 2, &[0, 300, 600]);
+    let onward = b.trip_at(line, &[y, z], &[hm(8, 21), hm(8, 30)]);
+    b.cont(ids[1], onward, NONE);
+    let w = World::new(b);
+    let mut live = TestLive::skipped(QD, w.t(ids[0]), 3, 1);
+    live.skip(QD, w.t(ids[1]), 3, 1).index(w.tt());
+    let js = w.q(hm(8, 0), a, z).max_tr(0).win(0).live(&live).run();
+    assert_eq!(dat(&js), [(hm(8, 10), hm(8, 30), 0)]);
+    assert_eq!(rides0(&js), [(w.t(ids[1]), 0, 2), (w.t(onward), 0, 1)]);
+}
+
+#[test]
+fn an_early_arrival_can_exceed_the_departure_slack() {
+    let w = net(2, &[(Mode::Bus, &[0, 1], &[hm(8, 0), hm(8, 20)]), (Mode::Bus, &[0, 1], &[hm(8, 6), hm(8, 26)])]);
+    let mut early = TripLive::with_stops(2);
+    early.set_arr_delay(1, -480);
+    let mut live = TestLive::one(QD, w.t(1), early);
+    live.index(w.tt());
+    assert_eq!(arrs(&w.go_live(hm(8, 0), 0, 1, &live)), [hm(8, 18)]);
+}
+
+#[cfg(feature = "stats")]
+#[test]
+fn a_punctual_second_trip_dominates_the_rest() {
+    let mut b = Builder::new();
+    let stops: Vec<_> = (0..61).map(|i| b.stop(&i.to_string())).collect();
+    let line = b.line("1", Mode::Bus);
+    let p = b.pattern(line, &stops);
+    let ids = b.every(p, hm(8, 0), 60, 120, &(0..=60).map(|i| i * 60).collect::<Vec<_>>());
+    let w = World::new(b);
+    let mut live = TestLive::delayed(QD, w.t(ids[0]), stops.len(), 1, 7200);
+    live.index(w.tt());
+    stats::take();
+    let js = w.q(hm(8, 0), 0, 60).max_tr(0).live(&live).run();
+    assert_eq!(arrs(&js), [hm(9, 1)]);
+    let steps = stats::take().into_iter().find(|x| x.0 == "ride_steps").unwrap().1;
+    assert_eq!(steps, 2 * 60);
+}

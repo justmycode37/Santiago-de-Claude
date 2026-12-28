@@ -7,6 +7,7 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 mod egress;
+mod overtaking;
 
 const D0: Date = 20_000;
 const N_DAYS: u32 = 16;
@@ -1008,10 +1009,9 @@ fn flags_modes_and_in_seat_continuation() {
     );
     assert_eq!(w.q(hm(7, 0), a, z).max_tr(0).run().len(), 1);
     let js = w.go(hm(8, 10), a, z);
-    assert!(
-        js.iter().all(|j| j.legs.iter().all(|l| !matches!(l, Leg::Ride { stay_seated: true, .. })))
-            && (js.is_empty() || js[0].arr > hm(10, 0))
-    );
+    // The 08:50 continuation is inactive today. Tomorrow's 08:00 is the next through ride.
+    assert_eq!(dat(&js), [(DAY + hm(8, 0), DAY + hm(9, 0), 0)]);
+    assert_eq!(rides0(&js), [(w.t(t1), 0, 1), (w.t(t2), 0, 2)]);
     assert_eq!(w.pq(hm(7, 0), &[(a, 0)], &[(y, 30)]).win(hm(2, 0)).run()[0].arr, hm(8, 45) + 30);
     assert_eq!(
         rides0(&w.go_live(hm(7, 0), a, z, &TestLive::cancelled(QD, w.t(t2)))),
@@ -2660,10 +2660,10 @@ fn ride_bounds_via_where_a_trip_runs_on() {
     assert_eq!(check_bounds_same(&w.rt, &w.q(hm(7, 20), o, d).via(&via).1, "via Z"), 1);
 }
 
-/// A trip of the day before is in the way of a better one of today: the search says it got on one.
+/// The search boards yesterday's trip but can still take today's through service.
 #[test]
 fn eve_is_told() {
-    for (late_bus, want) in [(true, (hm(25, 10), true)), (false, (hm(1, 10), false))] {
+    for late_bus in [true, false] {
         let mut b = Builder::new();
         let ([o, x, v, d], l) = (b.stops(["O", "X", "V", "D"]), b.line("N1", Mode::Bus));
         let (ox, xv, vd) = (b.pattern(l, &[o, x]), b.pattern(l, &[x, v]), b.pattern(l, &[v, d]));
@@ -2676,7 +2676,7 @@ fn eve_is_told() {
         let (w, vs, eve) = (World::new(b), [v], std::sync::atomic::AtomicBool::new(false));
         let via = [stop_via(&vs, 0)];
         let q = Query { window: 3600, transfer_margin: 120, eve: Some(&eve), ..w.q(hm(0, 5), o, d).via(&via).1 };
-        assert_eq!((w.rt.plan(&q)[0].arr, eve.load(Ordering::Relaxed)), want);
+        assert_eq!((w.rt.plan(&q)[0].arr, eve.load(Ordering::Relaxed)), (hm(1, 10), late_bus));
     }
 }
 

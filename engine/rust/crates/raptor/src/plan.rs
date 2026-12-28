@@ -1226,65 +1226,89 @@ impl<'a> Engine<'a> {
         self.follow::<L>(k, c);
     }
 
-    /// A later live departure can arrive first, even if no stops were skipped.
-    /// Within a service day, scheduled trips in a pattern never overtake. Stop
-    /// when even running early can't beat a boardable trip at any remaining stop.
-    fn alternatives(&self, h: &PatDays, p: PatternIdx, i: usize, first: &Cur<'a>, before: Secs) -> Vec<Cur<'a>> {
+    // Even a slower trip can be the only one that continues beyond the pattern.
+    fn has_continuations(&self, p: PatternIdx) -> bool {
+        let pat = &self.patterns[p as usize];
+        let links = &self.tt.continuations;
+        let i = links.partition_point(|c| c.from < pat.trips_off);
+        links.get(i).is_some_and(|c| c.from < pat.trips_off + pat.n_trips)
+    }
+
+    fn needs_alternatives(&self, p: PatternIdx) -> bool {
+        (self.live.is_some() && (0..3).any(|d| self.pat_back(d, p).is_some())) || self.has_continuations(p)
+    }
+
+    /// A trip already boarded upstream is still a useful comparison at a
+    /// marked stop, but its departure there is no upper bound on a faster ride.
+    fn alternatives(
+        &self,
+        h: &PatDays,
+        p: PatternIdx,
+        i: usize,
+        first: &Cur<'a>,
+        ready: std::ops::Range<Secs>,
+    ) -> Vec<Cur<'a>> {
         let mut out = Vec::new();
-        if self.live.is_none() || (0..3).all(|d| self.pat_back(d, p).is_none()) {
-            return out;
-        }
-        let dep = first.dep(self.times, i);
         let rest = i + 1..self.patterns[p as usize].n_stops as usize;
-        // A scheduled trip serves every stop by its final arrival. This
-        // usually rules out the next service day without opening its column.
-        let limit = if first.live.is_none() { before.min(first.arr(self.times, rest.end - 1)) } else { before };
+        let through = self.has_continuations(p);
         let complete = |c: &Cur<'_>| !c.live.is_some_and(|l| l.any_skipped_after(i));
-        let mut reference = complete(first).then_some(*first);
+        // EARLY_SLACK bounds departures only. A trip cannot arrive before
+        // boarding, so a complete ride bounds departures by its final arrival.
+        let last = rest.end - 1;
+        let mut limit = if complete(first) { first.arr(self.times, last) } else { ready.end };
         for d in 0..3 {
             let day = d as i8 - 1;
             let shift = self.days.shift(day as i32);
-            // Include trips scheduled before the first departure but delayed at boarding.
             let (back, early) = self.pat_back(d, p).map_or((0, 0), |b| (b, EARLY_SLACK));
-            let lo = sub_shift(dep.saturating_sub(back), shift);
-            if h.max < lo || h.min + shift - early >= limit {
+            let lo = sub_shift(ready.start.saturating_sub(back), shift);
+            let before = if through { ready.end } else { ready.end.min(limit) };
+            if h.max < lo || h.min + shift - early >= before {
                 continue;
             }
             let col = self.days.column(self.tt, h, d, i);
-            let start = if day == first.day { first.slot as usize } else { col.first_at(lo) };
+            let start =
+                if day == first.day && i == first.pos as usize { first.slot as usize } else { col.first_at(lo) };
+            let mut reference = *first;
+            let mut scheduled = false;
             for j in start..col.trips.len() {
-                if col.at(j) + shift - early >= limit {
+                let earliest_dep = col.at(j) + shift - early;
+                if earliest_dep >= before {
                     break;
                 }
                 let trip = col.trips[j];
                 if trip == first.trip && day == first.day {
+                    scheduled |= first.live.is_none();
                     continue;
                 }
-                if let Some(r) = &reference {
-                    let TripTimes { off, start } = self.trip_times[trip as usize];
-                    let earliest = start + shift - early;
-                    // Identical running times share an offset in the timetable.
-                    let beaten = if r.live.is_none() && off as usize == r.base {
-                        earliest >= r.t0
-                    } else {
-                        rest.clone().all(|k| self.times[off as usize + 2 * k] + earliest >= r.arr(self.times, k))
-                    };
-                    if beaten {
+                // Within this service day, later scheduled rides cannot
+                // overtake a boardable scheduled ride. Live ones still can.
+                let continues = through && self.rt.trip_has_cont(trip);
+                if earliest_dep >= limit || (scheduled && early == 0) {
+                    if !through {
                         break;
+                    }
+                    if !continues {
+                        continue;
                     }
                 }
                 let mut c = self.inst(trip, day, i as u16);
-                if c.skipped(i) || !(dep..before).contains(&c.dep(self.times, i)) {
+                if scheduled && c.live.is_none() && !continues {
                     continue;
                 }
-                if reference.is_none() && complete(&c) {
-                    reference = Some(c);
+                if c.skipped(i) || !ready.contains(&c.dep(self.times, i)) {
+                    continue;
                 }
-                if rest
-                    .clone()
-                    .any(|k| !c.skipped(k) && (first.skipped(k) || c.arr(self.times, k) < first.arr(self.times, k)))
-                {
-                    (c.lay, c.blay) = (first.lay, first.blay);
+                let improves = continues
+                    || rest.clone().any(|k| {
+                        !c.skipped(k) && (reference.skipped(k) || c.arr(self.times, k) < reference.arr(self.times, k))
+                    });
+                scheduled |= c.live.is_none();
+                if improves {
+                    if complete(&c) {
+                        limit = limit.min(c.arr(self.times, last));
+                        reference = c;
+                    }
+                    (c.lay, c.blay) = (first.lay, first.lay);
                     out.push(c);
                 }
             }
@@ -1299,9 +1323,13 @@ impl<'a> Engine<'a> {
         p: PatternIdx,
         i: usize,
         first: &Cur<'a>,
-        before: Secs,
+        ready: std::ops::Range<Secs>,
     ) {
-        for mut alt in self.alternatives(h, p, i, first, before) {
+        let before = ready.end.min(self.target_best[k]);
+        if ready.start >= before {
+            return;
+        }
+        for mut alt in self.alternatives(h, p, i, first, ready.start..before) {
             self.ride::<N>(k, &mut alt, i);
         }
     }
@@ -1315,8 +1343,8 @@ impl<'a> Engine<'a> {
         if h.mode & self.q.modes == 0 {
             return;
         }
-        let has_live = self.live.is_some();
-        let plain = !h.wraps() && (!has_live || (0..3).all(|d| self.pat_back(d, p).is_none()));
+        let check_others = self.needs_alternatives(p);
+        let plain = !h.wraps();
         count!(3);
         count!(4, n - start);
         let mut i = start;
@@ -1332,8 +1360,8 @@ impl<'a> Engine<'a> {
                     if r < upper {
                         if let Some(nc) = self.earliest(h, p, i, r, upper) {
                             count!(6);
-                            if has_live {
-                                self.ride_alternatives::<1>(k, h, p, i, &nc, upper);
+                            if check_others {
+                                self.ride_alternatives::<1>(k, h, p, i, &nc, r..upper);
                             }
                             i += 1;
                             break nc;
@@ -1345,8 +1373,8 @@ impl<'a> Engine<'a> {
             while i < n {
                 let (s, f) = (stops[i], flags[i]);
                 let sf = self.s.sflags.get(s);
-                let (slot, loaded) = if f & FLAG_NO_DROPOFF == 0 && (!has_live || !c.skipped(i)) {
-                    let a = if has_live { c.arr(times, i) } else { times[c.base + 2 * i] + c.t0 };
+                let (slot, loaded) = if f & FLAG_NO_DROPOFF == 0 && !c.skipped(i) {
+                    let a = c.arr(times, i);
                     self.try_arrive::<1>(k, 0, s, sf, a, &mut c, i)
                 } else {
                     (NONE, false)
@@ -1359,18 +1387,14 @@ impl<'a> Engine<'a> {
                 }
                 if i + 1 < n && sf & F_MARKED != 0 && f & FLAG_NO_PICKUP == 0 {
                     let si = if loaded { slot } else { self.s.stop_slot.get(s) } as usize;
-                    let (r, cd) = (
-                        self.s.lab[si][k - 1].ready,
-                        if has_live { c.dep(times, i) } else { times[c.base + 2 * i + 1] + c.t0 },
-                    );
-                    let upper = self.s.hot[si].bound.min(cd);
-                    if r < upper && (!(plain && c.slot != NONE) || self.prev_dep_ge(h, i, &c, r)) {
+                    let (r, bound) = (self.s.lab[si][k - 1].ready, self.s.hot[si].bound);
+                    let upper = bound.min(times[c.base + 2 * i + 1] + c.t0);
+                    if check_others {
+                        self.ride_alternatives::<1>(k, h, p, i, &c, r..bound);
+                    } else if r < upper && (!(plain && c.slot != NONE) || self.prev_dep_ge(h, i, &c, r)) {
                         if let Some(nc) = self.earliest(h, p, i, r, upper) {
                             self.follow::<1>(k, &mut c);
                             count!(6);
-                            if has_live {
-                                self.ride_alternatives::<1>(k, h, p, i, &nc, self.s.hot[si].bound);
-                            }
                             c = nc;
                         }
                     }
@@ -1391,7 +1415,8 @@ impl<'a> Engine<'a> {
         if h.mode & self.q.modes == 0 {
             return;
         }
-        let plain = !h.wraps() && (0..3).all(|d| self.pat_back(d, p).is_none());
+        let check_others = self.needs_alternatives(p);
+        let plain = !h.wraps();
         let (nl, n_st) = (self.nl, self.s.n_stops as u32);
         let mut curs: [Option<Cur<'a>>; L] = [None; L];
         count!(3);
@@ -1439,6 +1464,12 @@ impl<'a> Engine<'a> {
                 }
                 let si = self.s.stop_slot.get(vs) as usize;
                 let (r, bound) = (self.s.lab[si][k - 1].ready, self.s.hot[si].bound);
+                if check_others {
+                    if let Some(c) = cur.as_ref() {
+                        self.ride_alternatives::<L>(k, h, p, i, c, r..bound);
+                        continue;
+                    }
+                }
                 let again = j > 0 && self.s.sflags.get(vs - n_st) & F_VIA != 0;
                 let upper = cur.as_ref().map_or(bound, |c| bound.min(c.dep(times, i) + again as Secs));
                 let worth = match cur {
@@ -1452,7 +1483,9 @@ impl<'a> Engine<'a> {
                             self.leave(k, &mut old, stops, i);
                         }
                         count!(6);
-                        self.ride_alternatives::<L>(k, h, p, i, &nc, bound);
+                        if check_others {
+                            self.ride_alternatives::<L>(k, h, p, i, &nc, r..bound);
+                        }
                         *cur = Some(nc);
                     }
                 }
@@ -1677,7 +1710,12 @@ impl<'a> Engine<'a> {
             let (i, h) = (pos as usize, self.days.pat(p));
             if window == 0 {
                 if let Some(first) = self.earliest(h, p, i, r0, INF) {
-                    for c in std::iter::once(first).chain(self.alternatives(h, p, i, &first, INF)) {
+                    let alternatives = if self.needs_alternatives(p) {
+                        self.alternatives(h, p, i, &first, r0..INF)
+                    } else {
+                        Vec::new()
+                    };
+                    for c in std::iter::once(first).chain(alternatives) {
                         seeds.push(Seed {
                             tau: c.dep(self.times, i) - a,
                             trip: c.trip,
