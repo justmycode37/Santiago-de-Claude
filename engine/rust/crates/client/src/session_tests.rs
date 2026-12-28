@@ -82,7 +82,9 @@ impl Core for Fake {
         Ok(())
     }
     fn give_up(&mut self) {
-        self.w.borrow_mut().given_up += 1;
+        let mut w = self.w.borrow_mut();
+        w.misused += self.broken as usize;
+        w.given_up += 1;
     }
     fn rest(&mut self) -> Result<(), Fault> {
         self.w.borrow_mut().rested += 1;
@@ -121,6 +123,8 @@ struct App {
     said: BTreeMap<u64, (i64, Said)>,
     began: Vec<u64>,
     state: Vec<State>,
+    /// It could not be opened, or was closed again.
+    failed: usize,
     dropped: Vec<String>,
     noted: Vec<String>,
     quiet: usize,
@@ -160,6 +164,7 @@ impl App {
             said: BTreeMap::new(),
             began: vec![],
             state: vec![],
+            failed: 0,
             dropped: vec![],
             noted: vec![],
             quiet: 0,
@@ -216,6 +221,7 @@ impl App {
                 }
                 Do::Began(id) => self.began.push(id),
                 Do::Answer(id, said) => assert!(self.said.insert(id, (self.t, said)).is_none(), "answered twice"),
+                Do::State(State::Closed) if self.state.last().is_none_or(|&s| s == State::Closed) => self.failed += 1,
                 Do::State(s) => self.state.push(s),
                 Do::Drop(path) => self.dropped.push(path),
                 Do::Note(what) => self.noted.push(what),
@@ -556,7 +562,7 @@ fn opened_later_where_it_could_not_be_at_the_start() {
     a.w().is_off = false;
     assert_eq!(a.answer("Plan", false).0, "None");
     a.run(1_000);
-    assert!(a.state.is_empty() && a.times("release.json") == 1); // (not with every question)
+    assert!(a.state.is_empty() && a.failed == 1 && a.times("release.json") == 1); // (not with every question)
     a.s.again(true, a.t);
     a.run(100);
     assert_eq!(a.is(), State::Open);
@@ -657,6 +663,150 @@ fn what_nobody_waits_for_stops_and_what_is_on_its_way_is_not_asked_for_twice() {
     let (t, id) = (a.t, a.ask("Plan", false));
     a.run(40_000);
     assert_eq!(a.told(id, t), ("None".into(), 30_000));
+}
+
+#[test]
+fn the_next_release_is_not_followed_by_the_old_one() {
+    let mut a = App::open();
+    a.w().release = release(B);
+    a.w().takes.insert("client/00000000000000bb/base.bin".into(), 100_000);
+    a.run(31 * 60_000);
+    a.answer("Plan", false);
+    // The old one stays until then, however quiet it is.
+    a.run(80_000);
+    assert_eq!((a.is(), a.answer("Plan", false).0), (State::Open, "Plan  live".into()));
+    a.run(60_000);
+    assert_eq!((a.noted.len(), a.s.release.as_deref()), (2, Some(B)));
+}
+
+#[test]
+fn the_next_release_needs_memory_too() {
+    let mut a = App::open();
+    a.run(31 * 60_000);
+    a.w().release = release(B);
+    a.w().room = (true, true);
+    a.w().takes.insert("client/00000000000000bb/base.bin".into(), 5_000);
+    a.answer("Plan", false);
+    let opened = a.w().opened;
+    a.w().room = (false, true);
+    a.run(10_000);
+    assert_eq!((a.is(), a.w().opened), (State::Closed, opened));
+}
+
+#[test]
+fn an_answer_says_what_it_was_made_of() {
+    let mut a = App::open();
+    a.answer("Plan", false);
+    a.run(30_000);
+    a.w().wants = vec!["ground/1", "live/profiles"];
+    a.w().takes.insert("client/00000000000000aa/ground/1.bin".into(), 500);
+    a.w().says.insert("live/now".into(), (404, ""));
+    // (told checks that it says so if it is live)
+    assert_eq!(a.answer("Plan", false).0, "Plan ground/1,live/profiles live");
+    a.w().wants = vec![];
+    assert_eq!(a.answer("Plan", false).0, "NoLive");
+}
+
+#[test]
+fn a_bad_timetable_comes_once() {
+    let mut a = App::with(true, Some(r#"{"format":2,"release":"00000000000000aa"}"#), false);
+    a.w().is_base_bad = true;
+    a.w().takes.insert("client/release.json".into(), 500);
+    a.w().takes.insert("client/00000000000000aa/base.bin".into(), 1_000);
+    a.s.front(true, a.t);
+    a.run(29 * 60_000);
+    a.s.again(true, a.t);
+    a.run(5_000);
+    assert_eq!(a.times("base.bin"), 1);
+}
+
+#[test]
+fn not_the_timetable_of_last_time_first() {
+    let noted = Some(r#"{"format":2,"release":"00000000000000aa"}"#);
+    let mut a = App::with(true, noted, false);
+    a.w().release = release(B);
+    a.w().takes.insert("client/release.json".into(), 500);
+    a.s.front(true, a.t);
+    a.run(1_000);
+    assert_eq!(a.asked, ["client/release.json", "client/00000000000000bb/base.bin"]);
+    // But that where the server does not answer: the app may have it.
+    let mut a = App::with(true, noted, false);
+    a.w().says.insert("client/release.json".into(), (0, ""));
+    a.s.front(true, a.t);
+    a.run(1_000);
+    assert_eq!((a.is(), a.s.release.as_deref()), (State::Open, Some(A)));
+    // And at once what is unpacked.
+    let mut a = App::with(true, noted, false);
+    a.w().kept = vec![A.into()];
+    a.w().takes.insert("client/release.json".into(), 500);
+    a.s.front(true, a.t);
+    a.run(0);
+    assert_eq!(a.is(), State::Open);
+}
+
+#[test]
+fn a_timetable_on_its_way_still_comes() {
+    let mut a = App::new(true);
+    a.w().takes.insert("client/00000000000000aa/base.bin".into(), 5_000);
+    a.s.front(true, a.t);
+    a.run(1_000);
+    a.s.front(false, a.t);
+    a.run(1_000);
+    a.s.front(true, a.t);
+    a.run(4_000);
+    assert_eq!((a.is(), a.times("base.bin")), (State::Open, 1));
+}
+
+#[test]
+fn a_live_file_is_of_the_live_data_there_is() {
+    let mut a = App::open();
+    a.w().wants = vec!["live/profiles"];
+    a.w().takes.insert("live/profiles".into(), 3_000);
+    let first = a.ask("Plan", false);
+    a.run(100);
+    a.s.cancel(first, a.t);
+    a.s.front(false, a.t);
+    a.s.front(true, a.t);
+    a.run(0);
+    assert_eq!(a.answer("Plan", false).0, "nothing yet");
+    assert_eq!(a.times("live/profiles"), 2);
+}
+
+#[test]
+fn a_question_without_the_server_does_not_take_live_data_from_the_others() {
+    let mut a = App::new(false);
+    a.s.front(true, a.t);
+    a.run(100);
+    a.answer("Plan", false);
+    a.run(61_000);
+    a.w().takes.insert("live/now".into(), 1_000);
+    let (t, one, alone) = (a.t, a.ask("Plan", false), a.ask("Plan", true));
+    a.run(5_000);
+    assert_eq!(a.told(alone, t), ("Plan ".into(), 700));
+    assert_eq!(a.told(one, t), ("Plan  live".into(), 2_000));
+}
+
+#[test]
+fn memory_is_short_while_it_sleeps() {
+    let mut a = App::open();
+    a.answer("Plan", false);
+    a.run(55_000);
+    a.s.memory_is_short(a.t);
+    a.run(6_000);
+    assert_eq!(a.is(), State::Asleep);
+    a.s.memory_is_short(a.t);
+    assert_eq!(a.answer("Plan", false).0, "None");
+    assert_eq!(a.is(), State::Closed);
+}
+
+#[test]
+fn what_was_called_off_gets_no_answer() {
+    let mut a = App::open();
+    let (one, two) = (a.ask("Plan", false), a.ask("Plan", false));
+    a.s.front(false, a.t);
+    a.s.cancel(two, a.t);
+    a.run(100);
+    assert_eq!((a.told(one, 0).0, a.told(two, 0).0), ("None".into(), "nothing yet".into()));
 }
 
 /// Whatever happens in whatever order: nobody waits for nothing (`do_all`), nobody is answered twice, what broke is not used, and in the end it answers.

@@ -285,6 +285,7 @@ impl Source for Unpacked {
     type Core = Handle;
     fn open(&mut self, release: &str, base: Option<&[u8]>) -> Result<Option<Handle>, Fault> {
         caught(|| {
+            anyhow::ensure!(!self.folder.as_os_str().is_empty(), "no folder");
             let folder = self.folder.join(release);
             if base.is_some() {
                 // (where it cannot be, all of it is in memory)
@@ -550,6 +551,12 @@ mod tests {
             unsafe { kante_task_free(t) };
             it
         };
+        let next = |s, now| loop {
+            let it = next(s, now);
+            if it.0 != What::More as i32 {
+                break it;
+            }
+        };
         let none = || String::new();
         unsafe {
             let s = kante_session_new(path.as_ptr(), std::ptr::null(), 0, 1, 0, 1000);
@@ -576,6 +583,7 @@ mod tests {
             kante_session_room(s, true, true);
             assert_eq!(next(s, 1200), (What::Drop as i32, 0, 0, 0, base.into()));
             assert_eq!(next(s, 1200).0, What::Log as i32);
+            assert_eq!(next(s, 1200), (What::State as i32, 0, 0, 0, none()));
             kante_session_ask(s, 7, c"Plan".as_ptr(), std::ptr::null(), 0, false, 1300);
             assert_eq!(next(s, 1300), (What::None as i32, 0, 7, 0, none()));
             // A mistake in it does not leave the library either.

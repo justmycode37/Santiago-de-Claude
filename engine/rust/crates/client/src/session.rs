@@ -3,7 +3,7 @@
 //!
 //! It does nothing by itself. The app tells it what happened (`ask`, `got`, `front`, …) and then does what `next` says until that is `Wait`: fetching, files,
 //! memory and storage are the app's. All of it by one thread at a time, and one call of the engine for each `next`, so that what happened meanwhile (somebody
-//! no longer waits for his answer) can be told between two. Times are in ms on a clock that goes on while the phone sleeps.
+//! no longer waits for his answer) can be told between two. Times are in ms on a clock that goes on while the phone sleeps, and never back.
 use crate::Answer;
 use std::collections::VecDeque;
 
@@ -91,8 +91,8 @@ pub enum Do {
     Wait(Option<i64>),
     /// To ask again as soon as what happened meanwhile is told.
     More,
-    /// To fetch `path` from the server and say what came (`got`). `client/<release>/<name>.bin` never changes: it is kept, and taken from there. `etag`: the
-    /// version there is.
+    /// To fetch `path` from the server and say what came (`got`). `client/<release>/<name>.bin` never changes: it is kept, also when it comes too late, and
+    /// taken from there; asked for again while it is on its way, it is not fetched twice. `etag`: the version there is.
     Get {
         id: u32,
         path: String,
@@ -108,6 +108,7 @@ pub enum Do {
     /// The engine comes to this question now.
     Began(u64),
     Answer(u64, Said),
+    /// (`Closed` also each time that it could not be opened)
     State(State),
     /// What is kept of other releases may go, and of very many files those not used for long.
     Tidy(String),
@@ -171,7 +172,10 @@ enum Opening {
     No,
     /// Is there room? With `base` when that has come.
     Room(String, Option<Vec<u8>>),
+    /// The file is needed, but the server is still being asked for its newest release. Is there storage?
+    Check(String, bool),
     Base(String),
+    Came(String, Vec<u8>),
     Now(String, Option<Vec<u8>>, bool),
 }
 
@@ -271,8 +275,13 @@ impl<S: Source> Session<S> {
         }
         // (the one of last time, until there is a newer one)
         if self.may_open && self.state != State::Open {
-            self.wanted = self.release.clone();
+            self.want(self.release.clone());
         }
+    }
+
+    /// It is worth another try before long, where it is closed.
+    pub fn may_open(&self) -> bool {
+        self.may_open
     }
 
     /// It should be open but is not, for want of a connection perhaps. `online`: the device has one again.
@@ -292,12 +301,12 @@ impl<S: Source> Session<S> {
     /// Memory is short: it gives back what it can, and is closed until the app comes to the front again if that was not enough.
     pub fn memory_is_short(&mut self, now: i64) {
         self.now = now;
-        if self.core.is_none() {
-            return;
-        }
         if now - std::mem::replace(&mut self.short, now) < SHORT {
             self.is_front = false;
             return self.close();
+        }
+        if self.core.is_none() {
+            return;
         }
         self.nothing_ahead();
         if self.work.is_some() {
@@ -355,6 +364,7 @@ impl<S: Source> Session<S> {
     pub fn cancel(&mut self, id: u64, now: i64) {
         self.now = now;
         self.line.retain(|q| q.id != id);
+        self.out.retain(|d| !matches!(d, Do::Began(i) | Do::Answer(i, _) if *i == id));
         if self.work.as_ref().is_some_and(|q| q.id == id) {
             self.drop_work();
         }
@@ -362,7 +372,7 @@ impl<S: Source> Session<S> {
 
     pub fn room(&mut self, memory: bool, storage: bool) {
         if let Opening::Room(release, base) = std::mem::replace(&mut self.opening, Opening::No) {
-            // (the one that is open makes room for the next)
+            // (the one that is open goes before the next is opened, and it is asked again then)
             if !memory && self.core.is_none() {
                 return self.not_open("too little memory is free");
             }
@@ -382,9 +392,7 @@ impl<S: Source> Session<S> {
             For::Base(release) => match &self.opening {
                 Opening::Base(r) if *r == release => {
                     if status == 200 {
-                        // (it may have become less while the file came)
-                        self.opening = Opening::Room(release, Some(data));
-                        self.out.push_back(Do::Room);
+                        self.opening = Opening::Came(release, data);
                     } else {
                         self.opening = Opening::No;
                         self.not_open(&format!("the timetable did not come ({status})"));
@@ -394,7 +402,9 @@ impl<S: Source> Session<S> {
             },
             For::File(path) => {
                 let is_ours = |name: &str| self.path(name) == path;
-                let Some(n) = self.work.as_ref().and_then(|q| q.files.iter().position(|f| is_ours(&f.0))) else {
+                let Some(n) =
+                    self.work.as_ref().and_then(|q| q.files.iter().position(|f| f.1.is_none() && is_ours(&f.0)))
+                else {
                     return;
                 };
                 let is_live = path.starts_with("live/");
@@ -424,25 +434,24 @@ impl<S: Source> Session<S> {
         for id in self.gets.iter().filter(|g| g.till <= now).map(|g| g.id).collect::<Vec<_>>() {
             self.got(id, 0, Vec::new(), "", 0, now, now);
         }
-        let has_worked = self.out.is_empty() && self.work_on();
-        match self.out.pop_front() {
-            Some(it) => it,
-            None if has_worked => Do::More,
-            None => Do::Wait(self.wakes_at()),
+        if self.out.is_empty() && self.work_on() {
+            self.out.push_back(Do::More);
         }
+        self.out.pop_front().unwrap_or_else(|| Do::Wait(self.wakes_at()))
     }
 
     /// At most one call of the engine. False: there is nothing to do now.
     fn work_on(&mut self) -> bool {
         if self.work.is_none() {
-            if self.state == State::Asleep && !self.line.is_empty() && self.wanted.is_none() {
+            let is_at_it = self.wanted.is_some() || !matches!(self.opening, Opening::No);
+            if self.state == State::Asleep && !self.line.is_empty() && !is_at_it {
                 self.wanted = self.release.clone();
             }
             if self.open() || self.take_live() {
                 return true;
             }
-            if self.core.is_some() {
-                self.begin();
+            if self.core.is_some() && self.begin() {
+                return true;
             }
         }
         if self.work.is_some() {
@@ -459,7 +468,7 @@ impl<S: Source> Session<S> {
             self.rest();
             return true;
         }
-        if !self.is_quiet && self.now - self.busy >= SLEEP {
+        if !self.is_quiet && self.now - self.busy >= SLEEP && matches!(self.opening, Opening::No) {
             self.is_quiet = true;
             if self.rules.sleeps {
                 (self.core, self.live) = (None, NO);
@@ -479,8 +488,9 @@ impl<S: Source> Session<S> {
         let pause = match (self.is_rested, self.is_quiet) {
             _ if !is_idle => None,
             (false, _) => Some(self.busy + REST),
-            (true, false) => Some(self.busy + SLEEP),
-            (true, true) => None,
+            // (it stays while the next one is on its way)
+            (true, false) if matches!(self.opening, Opening::No) => Some(self.busy + SLEEP),
+            _ => None,
         };
         files.chain(alone).chain(pause).min()
     }
@@ -488,7 +498,7 @@ impl<S: Source> Session<S> {
     // ---- open and closed
 
     fn set(&mut self, state: State) {
-        if std::mem::replace(&mut self.state, state) != state {
+        if std::mem::replace(&mut self.state, state) != state || state == State::Closed {
             self.out.push_back(Do::State(state));
         }
     }
@@ -500,7 +510,7 @@ impl<S: Source> Session<S> {
         self.answer_all();
         (self.core, self.live, self.wanted, self.opening) = (None, NO, None, Opening::No);
         // (files still come, to be kept)
-        self.gets.retain(|g| matches!(g.what, For::File(_)));
+        self.gets.retain(|g| matches!(g.what, For::File(_) | For::Base(_)));
         self.set(State::Closed);
     }
     /// (another release may still be wanted)
@@ -524,6 +534,7 @@ impl<S: Source> Session<S> {
     fn is_broken(&mut self) {
         self.log("It broke");
         let release = self.release.clone();
+        self.core = None;
         self.close();
         let Some(release) = release else { return };
         self.source.forget(&release);
@@ -539,8 +550,11 @@ impl<S: Source> Session<S> {
         self.gets.push(Get { id: self.ids, what, till: self.now + within });
         self.out.push_back(Do::Get { id: self.ids, path, etag, pause });
     }
+    fn is_checking(&self) -> bool {
+        self.gets.iter().any(|g| g.what == For::Release)
+    }
     fn check(&mut self) {
-        if !self.gets.iter().any(|g| g.what == For::Release) {
+        if !self.is_checking() {
             (self.checked, self.may_open) = (self.now, true);
             self.get(For::Release, "client/release.json".into(), String::new(), CHECK_PAUSE, CHECK_PAUSE + 1000);
         }
@@ -561,9 +575,9 @@ impl<S: Source> Session<S> {
             (404, _) => (0, String::new()),
             _ => {
                 if self.state == State::Closed {
-                    self.wanted = self.release.clone();
-                    if self.wanted.is_none() {
-                        self.log("Not open: the server does not answer");
+                    self.want(self.release.clone());
+                    if self.release.is_none() {
+                        self.not_open("the server does not answer");
                     }
                 }
                 return;
@@ -575,7 +589,23 @@ impl<S: Source> Session<S> {
             return self.close();
         }
         if self.state == State::Closed || self.release.as_ref() != Some(&next.1) {
-            self.wanted = Some(next.1);
+            if matches!(&self.opening, Opening::Check(r, _) if *r != next.1) {
+                self.opening = Opening::No;
+            }
+            self.want(Some(next.1));
+        }
+    }
+    fn want(&mut self, release: Option<String>) {
+        let on_its_way = match &self.opening {
+            Opening::No => None,
+            Opening::Room(r, _)
+            | Opening::Check(r, _)
+            | Opening::Base(r)
+            | Opening::Came(r, _)
+            | Opening::Now(r, ..) => Some(r),
+        };
+        if release.as_ref() != on_its_way {
+            self.wanted = release;
         }
     }
 
@@ -591,18 +621,22 @@ impl<S: Source> Session<S> {
             self.out.push_back(Do::Room);
             return true;
         }
-        if !matches!(self.opening, Opening::Now(..)) {
-            return false;
-        }
-        let Opening::Now(release, base, storage) = std::mem::replace(&mut self.opening, Opening::No) else {
-            return false;
-        };
-        if base.is_some() || self.core.is_none() {
-            if self.core.take().is_some() {
-                self.live = NO;
+        let (release, base, storage) = match std::mem::replace(&mut self.opening, Opening::No) {
+            Opening::Now(release, base, storage) => (release, base, storage),
+            Opening::Check(release, storage) if !self.is_checking() => (release, None, storage),
+            Opening::Came(release, base) => {
+                (self.core, self.live) = (None, NO);
+                // (it may have become less while the file came)
+                self.opening = Opening::Room(release, Some(base));
+                self.out.push_back(Do::Room);
+                return true;
             }
-            // (an answer that the version there was still holds means nothing to a new one)
-            self.gets.retain(|g| g.what != For::Live { had: true });
+            other => {
+                self.opening = other;
+                return false;
+            }
+        };
+        if self.core.is_none() {
             match self.source.open(&release, base.as_deref()) {
                 Ok(Some(core)) => {
                     self.core = Some(core);
@@ -613,7 +647,7 @@ impl<S: Source> Session<S> {
                     // (not tried again soon: it is 14 MB each time)
                     self.source.forget(&release);
                     self.out.push_back(Do::Drop(format!("client/{release}/base.bin")));
-                    self.may_open = false;
+                    (self.may_open, self.checked) = (false, self.now);
                     self.not_open("the timetable is no good");
                     return true;
                 }
@@ -621,13 +655,21 @@ impl<S: Source> Session<S> {
             }
         }
         if !storage {
-            self.may_open = self.core.is_some();
+            (self.may_open, self.checked) = (self.core.is_some(), self.now);
             self.not_open("too little storage is free");
             return true;
         }
+        // (not 14 MB of a release that is over)
+        if self.is_checking() {
+            self.opening = Opening::Check(release, storage);
+            return true;
+        }
         self.opening = Opening::Base(release.clone());
-        let path = format!("client/{release}/base.bin");
-        self.get(For::Base(release), path, String::new(), FILE_PAUSE, BASE);
+        // (it may still be on its way since the app was in front last)
+        if !self.gets.iter().any(|g| g.what == For::Base(release.clone())) {
+            let path = format!("client/{release}/base.bin");
+            self.get(For::Base(release), path, String::new(), FILE_PAUSE, BASE);
+        }
         true
     }
     fn is_open(&mut self, release: String) {
@@ -662,14 +704,19 @@ impl<S: Source> Session<S> {
         let is_due =
             if self.live.there { age >= LIVE_OLD || age >= LIVE && since >= NO_LIVE } else { since >= NO_LIVE };
         if is_due && !self.is_live_on_its_way() {
-            let had = self.live.there;
-            self.get(For::Live { had }, "live/now".into(), self.live.etag.clone(), LIVE_PAUSE, LIVE_PAUSE + 1000);
+            self.get_live();
         }
+    }
+    fn get_live(&mut self) {
+        let what = For::Live { had: self.live.there };
+        self.get(what, "live/now".into(), self.live.etag.clone(), LIVE_PAUSE, LIVE_PAUSE + 1000);
     }
     fn got_live(&mut self, had: bool, status: u32, data: Vec<u8>, etag: &str, date: i64, came: i64) {
         match status {
             200 => self.live.next = Some(Some(News { data, date, etag: etag.into(), came })),
             304 if had && self.live.there => self.live.came = came,
+            // (what it had then it has no more)
+            304 if had => self.get_live(),
             // (one request that failed does not take away what is not old yet)
             0 | 500.. if self.is_live_fresh() => self.live.failed = self.now,
             0 | 500.. => self.no_live(),
@@ -679,19 +726,21 @@ impl<S: Source> Session<S> {
             }
         }
     }
-    /// From here on the timetable alone.
+    /// From here on the timetable alone, but for the question it is at.
     fn no_live(&mut self) {
-        let (next, had) = (self.live.next.take(), self.live.there);
-        self.live = Live { failed: self.now, next, ..NO };
-        if had {
-            self.live.next.get_or_insert(None);
+        self.live.failed = self.now;
+        if self.live.there {
+            self.live.next = Some(None);
         }
     }
     /// The engine gets what came.
     fn take_live(&mut self) -> bool {
         let Some(core) = &mut self.core else { return false };
         let Some(news) = self.live.next.take() else { return false };
+        // (what still comes for a question that was called off is of those before)
+        self.gets.retain(|g| !matches!(&g.what, For::File(path) if path.starts_with("live/")));
         let Some(News { data, date, etag, came }) = news else {
+            self.live = Live { failed: self.live.failed, ..NO };
             if let Err(Fault::Broken) = core.live(None, None) {
                 self.is_broken();
             }
@@ -713,8 +762,8 @@ impl<S: Source> Session<S> {
 
     // ---- questions
 
-    /// The first one that need not wait for live data.
-    fn begin(&mut self) {
+    /// The first one that need not wait for live data. True: the engine had something else to do before.
+    fn begin(&mut self) -> bool {
         let mut n = 0;
         while n < self.line.len() {
             if !self.is_live_fresh() {
@@ -732,11 +781,8 @@ impl<S: Source> Session<S> {
                 }
                 if self.live.there {
                     // (too old for an answer that says it is live)
-                    let next = self.live.next.take();
-                    self.live = Live { failed: self.live.failed, next, ..NO };
-                    if let Some(Err(Fault::Broken)) = self.core.as_mut().map(|c| c.live(None, None)) {
-                        return self.is_broken();
-                    }
+                    self.live.next = Some(None);
+                    return self.take_live();
                 }
             }
             let q = self.line.remove(n).unwrap();
@@ -744,8 +790,9 @@ impl<S: Source> Session<S> {
                 self.out.push_back(Do::Began(q.id));
             }
             self.work = Some(q);
-            return;
+            return false;
         }
+        false
     }
 
     fn path(&self, name: &str) -> String {

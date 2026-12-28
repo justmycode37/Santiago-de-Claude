@@ -669,7 +669,9 @@ mod web {
         pub ms: Option<f64>,
         pub text: String,
         pub etag: String,
+        pub code: String,
         pub live: bool,
+        pub soon: bool,
         pub data: Option<Vec<u8>>,
     }
     fn task(d: Do) -> Task {
@@ -689,7 +691,7 @@ mod web {
                 match said {
                     Said::Done { data, live } => Task { id, live, data: Some(data), ..of("done") },
                     Said::Refused { code, message } => {
-                        Task { id, etag: format!("{code:?}"), text: message, ..of("refused") }
+                        Task { id, code: format!("{code:?}"), text: message, ..of("refused") }
                     }
                     Said::None => Task { id, ..of("none") },
                     Said::Servers => Task { id, ..of("servers") },
@@ -718,9 +720,6 @@ mod web {
         pub fn front(&mut self, on: bool, now: f64) {
             self.0.front(on, now as i64);
         }
-        pub fn again(&mut self, online: bool, now: f64) {
-            self.0.again(online, now as i64);
-        }
         pub fn ask(&mut self, id: f64, method: &str, request: Vec<u8>, alone: bool, now: f64) {
             self.0.ask(id as u64, method, request, alone, now as i64);
         }
@@ -738,7 +737,8 @@ mod web {
             self.0.got(id as u32, status, data, etag, date as i64, came as i64, now as i64);
         }
         pub fn next(&mut self, now: f64) -> Task {
-            task(self.0.next(now as i64))
+            let task = task(self.0.next(now as i64));
+            Task { soon: self.0.may_open(), ..task }
         }
     }
 }

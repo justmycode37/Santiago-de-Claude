@@ -43,14 +43,15 @@ void kante_reply_free(KanteReply);
 
 // The engine with all that goes on round it, the same in every app (src/session.rs): when it opens, sleeps and closes, whose question is next, which files
 // are fetched, how old live data may be. The app tells it what happened, then does what kante_session_next() says until that is KANTE_WAIT. By one thread at
-// a time: a call of kante_session_next() may take a second. `now`, `came`: ms on a clock that goes on while the phone sleeps.
+// a time: a call of kante_session_next() may take a second. `now`, `came`: ms on a clock that goes on while the phone sleeps, and never back.
 typedef struct KanteSession KanteSession;
 
 enum {
   KANTE_WAIT = 0,       // nothing to do until something happens, or it is `ms` (-1: no such time)
   KANTE_MORE = 1,       // to call it again, as soon as it is told what happened meanwhile
   KANTE_GET = 2,        // to fetch `data` ("path\netag") from the server for `id`, `ms` being the longest pause; then kante_session_got().
-                        // What lies in client/<release>/ never changes: it is kept, and taken from there
+                        // What lies in client/<release>/ never changes: it is kept, also when it comes too late, and taken from there; asked for again
+                        // while it is on its way, it is not fetched twice
   KANTE_DROP = 3,       // the kept file `data` (a path) is no good
   KANTE_NOTE = 4,       // `data` is to be kept for kante_session_new() at the next start
   KANTE_ROOM = 5,       // whether there is memory and storage: kante_session_room()
@@ -63,7 +64,7 @@ enum {
   KANTE_STATE = 12,     // `code` 0: closed, 1: open, 2: asleep (it has no memory, and opens with the next question)
   KANTE_TIDY = 13,      // what is kept of other releases than `data` may go, and of very many files those not used for long
   KANTE_LOG = 14,       // `data` for the log
-  KANTE_ENDED = 15,     // after a mistake in it: it does nothing any more, and answers nothing
+  KANTE_ENDED = 15,     // after a mistake in it: it does nothing any more, and answers nothing. A new one is to be told that the app is in front
 };
 /// Freed with kante_task_free().
 typedef struct { int32_t kind, code; uint64_t id; int64_t ms; uint8_t *data; size_t len; } KanteTask;
