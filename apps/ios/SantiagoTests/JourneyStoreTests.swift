@@ -53,7 +53,7 @@ final class JourneyStoreTests: XCTestCase {
                               self.lock.withLock { self._reversed += 1 }
                               await self.gate?.wait()
                               let name = try self.place()
-                              return .with { $0.name = name; $0.pos = r.pos }
+                              return .with { ($0.name, $0.pos, $0.distM) = (name, r.pos, 4) }
                           })
         }
     }
@@ -682,7 +682,7 @@ final class JourneyStoreTests: XCTestCase {
         var found = await reopen()
         XCTAssertEqual(found, "b")
         XCTAssertEqual(app.path, [.journeys, .journeyDetail("b")])
-        // offered only with a bus after it now
+        // with a bus after it, it is another one: the engine finds the very rides wherever they still run
         var more = Fx.direct("b", dep: 40)
         more.id = "c"
         var bus = Fx.direct("x", dep: 110).legs[1] // (after the walk to it)
@@ -690,7 +690,7 @@ final class JourneyStoreTests: XCTestCase {
         more.legs.append(bus)
         answer(Fx.direct("a", dep: 10), more)
         found = await reopen()
-        XCTAssertEqual(found, "c")
+        XCTAssertEqual(found, "gone")
         answer(Fx.direct("a", dep: 10))
         found = await reopen()
         XCTAssertEqual(found, "gone")
@@ -987,8 +987,8 @@ final class JourneyStoreTests: XCTestCase {
         }
     }
 
-    /// The same where it has to be looked for (kept without its plan, or that cannot be shown) and is found only at its own time by now: it is in the
-    /// list of the time picked, and the next destination leaves then too.
+    /// The same where it has to be looked for (kept without its plan, or that cannot be shown): the engine has it in the list of the time picked,
+    /// whenever it leaves, and the next destination leaves then too.
     func testAKeptJourneyKeepsTheTimePicked() async throws {
         let its = Fx.direct("b", dep: 40), at100 = JourneyTimeQuery(arriveBy: true, date: Date(kante: Fx.at(100)))
         answer(its)
@@ -1005,11 +1005,9 @@ final class JourneyStoreTests: XCTestCase {
         )
         XCTAssertNil(unreadable.timeline(to: "Zürich HB"))
         engine.now = Date(kante: Fx.at(39))
-        engine
-            .plan = { r in .with { $0.journeys = [r.hasTime && !r.arriveBy && r.time <= t.journey.dep ? its : Fx.direct(
-                "a",
-                dep: 45
-            )] } }
+        engine.plan = { r in .with {
+            $0.journeys = (r.choose.wanted.rides == Journey(its).ridesKey ? [its] : []) + [Fx.direct("a", dep: 45)]
+        } }
         for picked in [JourneyTimeQuery(), at100] {
             for plan in [nil, unreadable] {
                 store = newStore()
@@ -1705,11 +1703,11 @@ final class JourneyStoreTests: XCTestCase {
         func change(_ now: UInt32?) -> Kante_V1_WantedChange {
             .with { ($0.stop, $0.dep) = ("Bern", Fx.at(40)); if let now { $0.depNow = now } }
         }
-        func answer(wanted: String?, _ c: Kante_V1_WantedChange) {
+        func answer(wanted: String?, _ c: Kante_V1_WantedChange?) {
             engine.plan = { _ in .with {
                 $0.journeys = [moved]
                 $0.choice.offers = [.with { $0.id = "moved" }]
-                ($0.choice.best, $0.choice.changes) = ("moved", [c])
+                ($0.choice.best, $0.choice.changes) = ("moved", c.map { [$0] } ?? [])
                 if let wanted { $0.choice.wanted = wanted }
             } }
         }
@@ -1721,7 +1719,10 @@ final class JourneyStoreTests: XCTestCase {
         XCTAssertEqual(store.shared?.rides, Journey(moved).ridesKey)
         XCTAssertEqual(app.path, [.journeys, .journeyDetail("moved")])
         store.noticeShown()
+        // (asked for by its new name, nothing of it has changed)
+        answer(wanted: "moved", nil)
         await store.refresh()
+        XCTAssertEqual(engine.plans.last?.choose.wanted.rides, Journey(moved).ridesKey)
         XCTAssertNil(store.notice, "once")
         XCTAssertNotNil(store.shared)
         // a new timetable while it is on show
@@ -1967,16 +1968,16 @@ final class JourneyStoreTests: XCTestCase {
     /// What is over leaves the device at the next start; what is under way, or may be by a clock that is wrong, never does.
     func testAJourneyLongOverIsNotKept() {
         let now = Int(Date().timeIntervalSince1970), hour = 3600
-        func entry(_ rides: String, arrives: Int) -> SavedJourney {
+        func entry(_ id: String, arrives: Int) -> SavedJourney {
             let j = SharedJourney(
                 from: JourneyEnd(title: "Bern", latitude: 46.949, longitude: 7.4391),
                 to: JourneyEnd(title: "Basel SBB", latitude: 47.5476, longitude: 7.5895),
                 arriveBy: false,
                 at: now + arrives - hour,
-                rides: rides,
-                description: rides
+                rides: "st:1|\(now + arrives - hour)|st:2|IC1",
+                description: id
             )
-            return SavedJourney(id: rides, j: j, dep: now + arrives - hour, arr: now + arrives, t: now * 1000)
+            return SavedJourney(id: id, j: j, dep: now + arrives - hour, arr: now + arrives, t: now * 1000)
         }
         func kept() -> [String] {
             SavedJourneyLog.read(defaults).items.map(\.id)

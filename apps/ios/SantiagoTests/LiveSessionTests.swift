@@ -277,17 +277,17 @@ final class LiveSessionTests: XCTestCase {
         for _ in 0 ..< 50 { await Task.yield() }; try? await Task.sleep(for: .milliseconds(50))
     }
     /// A train in `minutes`, half an hour long, on the list as journey `id`; with `walk` metres to its stop before it.
-    private func list(_ id: String, in minutes: Double, walk: Double? = nil) {
-        app.journeys.showOnboard(.init(journey: Journey(journey(id, in: minutes, walk: walk)), via: nil))
+    private func list(_ id: String, in minutes: Double, walk: Double? = nil, late: Double = 0) {
+        app.journeys.showOnboard(.init(journey: Journey(journey(id, in: minutes, walk: walk, late: late)), via: nil))
     }
-    private func journey(_ id: String, in minutes: Double, walk: Double? = nil) -> Kante_V1_Journey {
-        let t = now + minutes * 60, a = Town.stop(1, "a", "Bern", Town.at(0, 0), at: t), b = Town.stop(
-            2,
-            "b",
-            "Zug",
-            Town.at(20_000, 0),
-            at: t + 1800
-        )
+    private func journey(
+        _ id: String,
+        in minutes: Double,
+        walk: Double? = nil,
+        late: Double = 0
+    ) -> Kante_V1_Journey {
+        let t = now + minutes * 60, a = Town.stop(1, "a", "Bern", Town.at(0, 0), at: t, late: late * 60),
+            b = Town.stop(2, "b", "Zug", Town.at(20_000, 0), at: t + 1800, late: late * 60)
         let there = walk.map { Town.walk(.access, [Town.at(-$0, 0), Town.at(0, 0)], dep: t - $0, seconds: $0, to: a) }
         return Fx.journey(id, [there, Town.ride(id, a, b, category: "IC", mode: .rail)].compactMap { $0 })
     }
@@ -3596,7 +3596,7 @@ final class LiveSessionTests: XCTestCase {
         list("a", in: 60)
         _ = await live.reminders.toggleLeave(try XCTUnwrap(app.journeys.timelines["a"]), journey: nil)
         try await Task.sleep(for: .milliseconds(100))
-        list("a", in: 70)
+        list("a", in: 60, late: 10)
         await until("it has moved") { live.reminders.rules.leave.map { abs($0.at - (now + 4200)) < 2 } == true }
     }
 
