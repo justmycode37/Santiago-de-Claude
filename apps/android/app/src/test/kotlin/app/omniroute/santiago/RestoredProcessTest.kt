@@ -110,9 +110,7 @@ class RestoredProcessTest {
                 .build(),
         )
         val shared = requireNotNull(model.shareRecord())
-        assertEquals("st:8505000", shared.via.kanteId)
-        assertEquals("Café am See", shared.via.title)
-        assertEquals(1800, shared.viaStayS)
+        assertEquals(listOf(via), shared.vias)
     }
 
     /**

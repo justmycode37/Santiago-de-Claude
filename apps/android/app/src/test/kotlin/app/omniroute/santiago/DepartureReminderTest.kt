@@ -14,11 +14,11 @@ import app.omniroute.santiago.journeys.ride
 import app.omniroute.santiago.journeys.trip
 import app.omniroute.santiago.journeys.walk
 import app.omniroute.santiago.kante.coord
+import app.omniroute.santiago.sharing.SharedTrip
 import app.omniroute.santiago.storage.WebStorage
 import app.omniroute.santiago.storage.sharedKeys
 import kante.v1.AlertKind
-import kante.v1.ShareEnd
-import kante.v1.SharedJourney
+import kante.v1.Place
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.After
@@ -44,14 +44,15 @@ class DepartureReminderTest {
         get() = app.getSystemService(NotificationManager::class.java)!!.activeNotifications
 
     private val start = (System.currentTimeMillis() / 1000).toInt() + 600 - T
+    private val board = T + start + 240
     private val a =
-        SharedJourney.newBuilder()
-            .setFrom(ShareEnd.newBuilder().setTitle("Lausanne").setPos(coord(46.52, 6.63)))
-            .setTo(ShareEnd.newBuilder().setTitle("Bern").setPos(coord(46.95, 7.44)))
-            .setRides("train|20270115|1|4 bus|20270115|3|5")
-            .setAt(T + start)
-            .build()
-    private val b = a.toBuilder().setRides("other|20270115|1|4").build()
+        SharedTrip(
+            Place.newBuilder().setName("Lausanne").setPos(coord(46.52, 6.63)).build(),
+            Place.newBuilder().setName("Bern").setPos(coord(46.95, 7.44)).build(),
+            T + start,
+            "st:1|$board|st:2|IC1 st:2|${board + 400}|st:3|12",
+        )
+    private val b = a.copy(rides = "st:1|$board|st:2|S3")
 
     private fun plan(offset: Int = 0) =
         trip(
@@ -76,14 +77,14 @@ class DepartureReminderTest {
 
     @Test
     fun identityFollowsTheBoardingCallAndDestinationAcrossLaterTransferChanges() {
-        assertTrue(sameDeparture(a, a.toBuilder().setRides("train|20270115|1|5 tram|20270115|2|7").build()))
+        assertTrue(sameDeparture(a, a.copy(rides = "st:1|$board|st:9|IC1 st:9|${board + 500}|st:3|T6")))
         assertFalse(sameDeparture(a, b))
-        assertFalse(sameDeparture(a, a.toBuilder().setRides("train|20270115|3|4").build()))
-        assertFalse(sameDeparture(a, a.toBuilder().setRides("train|20270116|1|4").build()))
-        assertFalse(sameDeparture(a, a.toBuilder().setTo(a.to.toBuilder().setTitle("Biel")).build()))
-        val onFoot = a.toBuilder().clearRides().build()
+        assertFalse(sameDeparture(a, a.copy(rides = "st:4|$board|st:2|IC1")))
+        assertFalse(sameDeparture(a, a.copy(rides = "st:1|${board + 86_400}|st:2|IC1")))
+        assertFalse(sameDeparture(a, a.copy(to = a.to.toBuilder().setName("Biel").build())))
+        val onFoot = a.copy(rides = "")
         assertTrue(sameDeparture(onFoot, onFoot))
-        assertFalse(sameDeparture(onFoot, onFoot.toBuilder().setAt(a.at + 100).build()))
+        assertFalse(sameDeparture(onFoot, onFoot.copy(at = a.at + 100)))
         assertFalse(sameDeparture(onFoot, a))
     }
 
@@ -95,7 +96,7 @@ class DepartureReminderTest {
         val direct = departureFor(a, trip("trip", ride("train", start, start + 300)))
         assertEquals("Your ride leaves soon", direct.heading)
         assertTrue(direct.body().contains("From"))
-        val walk = departureFor(a.toBuilder().clearRides().build(), trip("walk", walk(start, 150)))
+        val walk = departureFor(a.copy(rides = ""), trip("walk", walk(start, 150)))
         assertEquals("Walk to Bern", walk.body())
         assertTrue(walk.due(walk.fireMs))
         assertFalse(walk.due(walk.fireMs - 45_000))
@@ -238,7 +239,7 @@ class DepartureReminderTest {
         JSONObject()
             .put(
                 "leave",
-                JSONObject().put("trip", "Bern|train@20270115|From").put("fireAt", fire).put("at", fire + 60_000),
+                JSONObject().put("trip", "Bern|st:1@$board@IC1|From").put("fireAt", fire).put("at", fire + 60_000),
             )
             .put("stops", org.json.JSONArray().put(103).put(105))
             .toString()
@@ -259,7 +260,7 @@ class DepartureReminderTest {
         )
         val published = JSONObject(snapshot.getValue(DepartureBridge.KEY)!!)
         val leave = published.getJSONObject("leave")
-        assertEquals("Bern|train@20270115|From", leave.getString("trip"))
+        assertEquals("Bern|st:1@$board@IC1|From", leave.getString("trip"))
         assertEquals(bell.fireMs, leave.getLong("fireAt"))
         assertEquals(bell.leaveMs, leave.getLong("at"))
         assertEquals(102, published.getJSONArray("stops").getInt(0))
@@ -323,7 +324,7 @@ class DepartureReminderTest {
     @Test
     fun aWalkUsesItsDepartureTimeInTheClassicKey() {
         val at = departureFor(a, plan()).leaveMs
-        assertEquals("Bern|$at|", DepartureBridge.classicId(a.toBuilder().clearRides().build(), at, ""))
+        assertEquals("Bern|$at|", DepartureBridge.classicId(a.copy(rides = ""), at, ""))
     }
 
     @Test

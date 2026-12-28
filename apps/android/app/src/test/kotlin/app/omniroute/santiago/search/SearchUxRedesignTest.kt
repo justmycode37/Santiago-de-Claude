@@ -58,6 +58,7 @@ import app.omniroute.santiago.Planner
 import app.omniroute.santiago.R
 import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.kante.coord
+import app.omniroute.santiago.sharing.SharedTrip
 import app.omniroute.santiago.storage.Recent
 import app.omniroute.santiago.storage.SavedPlace
 import app.omniroute.santiago.ui.LocalReducedMotion
@@ -66,9 +67,6 @@ import kante.v1.Mode
 import kante.v1.Place
 import kante.v1.PlaceKind
 import kante.v1.PoiInfo
-import kante.v1.ShareEnd
-import kante.v1.SharedJourney
-import kante.v1.TimeMode
 import kotlin.math.abs
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -447,14 +445,13 @@ class SearchUxRedesignTest {
         return sumX / count
     }
 
-    private fun savedTrip(from: String, to: String, dep: Int, rides: String): SharedJourney =
-        SharedJourney.newBuilder()
-            .setFrom(ShareEnd.newBuilder().setTitle(from).setPos(coord(46.9488, 7.4391)))
-            .setTo(ShareEnd.newBuilder().setTitle(to).setPos(coord(47.3779, 8.5402)))
-            .setMode(TimeMode.TIME_MODE_DEPART)
-            .setAt(dep)
-            .setRides(rides)
-            .build()
+    private fun savedTrip(from: String, to: String, dep: Int, rides: String) =
+        SharedTrip(
+            Place.newBuilder().setName(from).setPos(coord(46.9488, 7.4391)).build(),
+            Place.newBuilder().setName(to).setPos(coord(47.3779, 8.5402)).build(),
+            dep,
+            rides,
+        )
 
     @Test
     @Config(qualifiers = "w360dp-h460dp-mdpi")
@@ -492,21 +489,21 @@ class SearchUxRedesignTest {
         val now = (EngineClock.nowMs() / 1000L).toInt()
         assertTrue(
             model.library.saveTrip(
-                savedTrip("Bern", "Zürich HB", now + 600, "train|20270115|1|4"),
+                savedTrip("Bern", "Zürich HB", now + 600, "st:1|1800000000|st:4|IC1"),
                 now + 600,
                 now + 3600,
             ),
         )
         assertTrue(
             model.library.saveTrip(
-                savedTrip("Bern", "Basel SBB", now + 1200, "train|20270115|2|5"),
+                savedTrip("Bern", "Basel SBB", now + 1200, "st:2|1800000000|st:5|IC1"),
                 now + 1200,
                 now + 4200,
             ),
         )
         assertTrue(
             model.library.saveTrip(
-                savedTrip("Bern", "Genève", now + 1800, "train|20270115|3|6"),
+                savedTrip("Bern", "Genève", now + 1800, "st:3|1800000000|st:6|IC1"),
                 now + 1800,
                 now + 5400,
             ),

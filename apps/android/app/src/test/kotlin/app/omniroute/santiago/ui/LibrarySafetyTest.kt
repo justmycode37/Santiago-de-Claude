@@ -22,13 +22,12 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.LayoutDirection
 import app.omniroute.santiago.kante.coord
+import app.omniroute.santiago.sharing.SharedTrip
 import app.omniroute.santiago.storage.Recent
 import app.omniroute.santiago.storage.RemovedRecent
 import app.omniroute.santiago.storage.SavedTrip
 import kante.v1.Place
 import kante.v1.PlaceKind
-import kante.v1.ShareEnd
-import kante.v1.SharedJourney
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -205,11 +204,12 @@ class LibrarySafetyTest {
     @Test
     fun tripEntryKeepsRemoveActionOutsidePrimaryClickable() {
         val share =
-            SharedJourney.newBuilder()
-                .setFrom(ShareEnd.newBuilder().setTitle("Bern").setPos(coord(46.9488, 7.4391)))
-                .setTo(ShareEnd.newBuilder().setTitle("Zürich HB").setPos(coord(47.3779, 8.5402)))
-                .setAt(1_765_886_400)
-                .build()
+            SharedTrip(
+                Place.newBuilder().setName("Bern").setPos(coord(46.9488, 7.4391)).build(),
+                Place.newBuilder().setName("Zürich HB").setPos(coord(47.3779, 8.5402)).build(),
+                1_765_886_400,
+                "",
+            )
         val trip = SavedTrip("t1", share, dep = 1_765_886_400, arr = 1_765_889_760, time = 1_000L)
         var opened = 0
         var removed = 0

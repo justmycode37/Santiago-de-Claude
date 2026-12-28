@@ -40,6 +40,7 @@ import app.omniroute.santiago.journeys.chosen
 import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.kante.KanteClient
 import app.omniroute.santiago.kante.coord
+import app.omniroute.santiago.sharing.SharedTrip
 import app.omniroute.santiago.sharing.buildShare
 import com.google.protobuf.MessageLite
 import java.io.File
@@ -54,7 +55,6 @@ import kante.v1.Line
 import kante.v1.Mode
 import kante.v1.Place
 import kante.v1.PlaceKind
-import kante.v1.PlanOptions
 import kante.v1.PlanRequest
 import kante.v1.PlanResponse
 import kante.v1.PoiInfo
@@ -63,7 +63,6 @@ import kante.v1.QuayAccess
 import kante.v1.RideLeg
 import kante.v1.SearchRequest
 import kante.v1.SearchResponse
-import kante.v1.SharedJourney
 import kante.v1.StopCall
 import kante.v1.Trip
 import kante.v1.TripRequest
@@ -291,9 +290,9 @@ internal object PhoneExperienceFixtures {
             .build()
             .chosen()
 
-    fun savedJourneyShare(nowSec: Int = EngineClock.nowS().toInt()): Triple<SharedJourney, Int, Int> {
+    fun savedJourneyShare(nowSec: Int = EngineClock.nowS().toInt()): Triple<SharedTrip, Int, Int> {
         val j = directJourney(nowSec)
-        val share = buildShare(bern, zurich, j, arriveBy = false, options = PlanOptions.getDefaultInstance())
+        val share = buildShare(bern, zurich, j)
         return Triple(share, j.dep, j.arr)
     }
 
