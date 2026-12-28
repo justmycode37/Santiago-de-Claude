@@ -31,13 +31,12 @@ it does on phones of 32 bits.
 
 ## Who answers
 
-As on the [iPhone](../../ios/docs/engine.md#who-answers), with the same times: the app first, after 0.9 s for a trip (0.3 s for an address, 0.5 s else) the
-server as well, and the first answer counts. Searches and trips through other places are the server's while it answers. Vehicles, formations and shared
-links are always the server's.
+As [everywhere](../../../engine/client/README.md#who-answers): the app and the server are asked at the same time, and the first good answer counts. Searches
+and trips through other places are the server's while it answers (a search for 0.7 s: somebody is typing). Vehicles, formations and shared links are always
+the server's.
 
 - When the server does not answer, the app does, by the timetable if there is no live data, and says so once. A ride whose delay is known keeps it
   (`KanteClient.liveTrip`).
-- Time that a question waited for others does not count as "this phone is slow".
 - While a trip is followed in the background the engine is closed and the server answers.
 
 ## Memory, data, battery

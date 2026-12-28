@@ -46,8 +46,6 @@ internal sealed interface EngineTask {
 
     data object Room : EngineTask
 
-    class Began(val id: Long) : EngineTask
-
     class Said(val id: Long, val answer: LocalEngine.Answer) : EngineTask
 
     class Is(val state: LocalEngine.State) : EngineTask
@@ -89,7 +87,7 @@ internal class EngineLibrary private constructor(private val handle: Long) : Eng
                 KanteNative.next(handle, now, said)
             } catch (_: OutOfMemoryError) {
                 // (no memory for an answer: there is none; and the rest it can do without)
-                if (said[0] in SAID..NO_LIVE) return EngineTask.Said(said[2], LocalEngine.Answer.None)
+                if (said[0] in SAID..SERVERS) return EngineTask.Said(said[2], LocalEngine.Answer.None)
                 return EngineTask.More
             }
         val (kind, code, id, ms) = said
@@ -104,23 +102,20 @@ internal class EngineLibrary private constructor(private val handle: Long) : Eng
             3L -> EngineTask.Drop(text())
             4L -> EngineTask.Note(data)
             5L -> EngineTask.Room
-            6L -> EngineTask.Began(id)
             SAID -> EngineTask.Said(id, LocalEngine.Answer.Done(data, isLive = code == 1L))
-            8L -> EngineTask.Said(id, LocalEngine.Answer.Refused(code.toInt(), text()))
-            NOT_NOW -> EngineTask.Said(id, LocalEngine.Answer.None)
-            10L -> EngineTask.Said(id, LocalEngine.Answer.Servers)
-            NO_LIVE -> EngineTask.Said(id, LocalEngine.Answer.NoLive)
-            12L -> EngineTask.Is(LocalEngine.State.entries[code.toInt()])
-            13L -> EngineTask.Tidy(text())
-            14L -> EngineTask.Log(text())
+            7L -> EngineTask.Said(id, LocalEngine.Answer.Refused(code.toInt(), text()))
+            8L -> EngineTask.Said(id, LocalEngine.Answer.None)
+            SERVERS -> EngineTask.Said(id, LocalEngine.Answer.Servers)
+            10L -> EngineTask.Is(LocalEngine.State.entries[code.toInt()])
+            11L -> EngineTask.Tidy(text())
+            12L -> EngineTask.Log(text())
             else -> EngineTask.Ended
         }
     }
 
     companion object {
-        private const val SAID = 7L
-        private const val NOT_NOW = 9L
-        private const val NO_LIVE = 11L
+        private const val SAID = 6L
+        private const val SERVERS = 9L
 
         /** Not where the app was built without it, or for this phone (32 bits). */
         private val isThere by lazy {

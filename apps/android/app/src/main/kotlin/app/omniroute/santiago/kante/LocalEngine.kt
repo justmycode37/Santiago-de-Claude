@@ -45,14 +45,11 @@ internal class LocalEngine(private val parts: Parts) {
 
         data class Refused(val code: Int, val said: String) : Answer
 
-        /** Something is missing that cannot be had now. */
+        /** Something is missing that cannot be had now: a file, or live data (unless `alone`). */
         data object None : Answer
 
         /** Only the server can answer this. */
         data object Servers : Answer
-
-        /** There is no live data: only by the timetable (`alone`). */
-        data object NoLive : Answer
     }
 
     /** What it is made of; the tests bring their own. */
@@ -73,8 +70,6 @@ internal class LocalEngine(private val parts: Parts) {
         val worker: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1, "engine"),
     )
 
-    private class Question(val began: () -> Unit, val answer: CompletableDeferred<Answer> = CompletableDeferred())
-
     enum class State {
         Closed,
         Open,
@@ -83,7 +78,7 @@ internal class LocalEngine(private val parts: Parts) {
     }
 
     private val own = CoroutineScope(SupervisorJob() + parts.worker)
-    private val waiting = ConcurrentHashMap<Long, Question>()
+    private val waiting = ConcurrentHashMap<Long, CompletableDeferred<Answer>>()
     private val ids = AtomicLong()
     private val news = AtomicInteger()
     private val now = MutableStateFlow(State.Closed)
@@ -123,16 +118,16 @@ internal class LocalEngine(private val parts: Parts) {
     fun prepare(request: ByteArray, wakes: Boolean) = tell { prepare(request, wakes, it) }
 
     /**
-     * [alone]: the server does not answer, so by the timetable alone where there is no live data. [began]: told when it
-     * is this question's turn. Who does not wait any more leaves at once: a call of the library cannot be broken off.
+     * [alone]: the server does not answer, so by the timetable alone where there is no live data. Who does not wait any
+     * more leaves at once: a call of the library cannot be broken off.
      */
-    suspend fun ask(method: String, request: ByteArray, alone: Boolean, began: () -> Unit = {}): Answer {
+    suspend fun ask(method: String, request: ByteArray, alone: Boolean): Answer {
         val id = ids.incrementAndGet()
-        val question = Question(began)
-        waiting[id] = question
+        val answer = CompletableDeferred<Answer>()
+        waiting[id] = answer
         tell { ask(id, method, request, alone, it) }
         try {
-            return question.answer.await()
+            return answer.await()
         } finally {
             if (waiting.remove(id) != null) tell { cancel(id, it) }
         }
@@ -151,7 +146,7 @@ internal class LocalEngine(private val parts: Parts) {
     /** Without the library, or not started yet, or after it ended. */
     private fun nothing() {
         now.value = State.Closed
-        for (id in waiting.keys) waiting.remove(id)?.answer?.complete(Answer.None)
+        for (id in waiting.keys) waiting.remove(id)?.complete(Answer.None)
     }
 
     private suspend fun go() {
@@ -177,8 +172,7 @@ internal class LocalEngine(private val parts: Parts) {
                 is EngineTask.Drop -> place(task.path)?.delete()
                 is EngineTask.Note -> keep(noted, task.what)
                 EngineTask.Room -> session.room(parts.hasRoom(), parts.hasStorage())
-                is EngineTask.Began -> waiting[task.id]?.began?.invoke()
-                is EngineTask.Said -> waiting.remove(task.id)?.answer?.complete(task.answer)
+                is EngineTask.Said -> waiting.remove(task.id)?.complete(task.answer)
                 is EngineTask.Is -> {
                     // (what wakes it is what it is to get ready for)
                     if (task.state == State.Open && now.value != State.Asleep) openings.value++

@@ -114,7 +114,6 @@ class EngineAnswersTest {
                         is LocalEngine.Answer.Refused -> "!${here.code}"
                         LocalEngine.Answer.None -> "none"
                         LocalEngine.Answer.Servers -> "servers"
-                        LocalEngine.Answer.NoLive -> "no-live"
                     }
                 to.write("$method $hex $one $said $two $tookMs $serverMs $base $peak $isSteady\n")
             }
