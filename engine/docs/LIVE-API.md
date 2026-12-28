@@ -249,6 +249,11 @@ next in the same minute), and a stop no time to stand. The times positions are w
 - it stands at every stop between its first and last for a moment at least (trams 15 s, buses 12, regional trains 25,
   long-distance 45, metros 20, rack railways 25, funiculars and cableways 20, boats 45), arriving earlier and leaving
   later, as far as the hops beside it can give that (staying no faster than it runs);
+- a train leaves no earlier than 45 s (long distance) or 30 s (regional) after its timetabled time, until its departure is
+  measured: the published time is when its doors close, and the forecast of one that is not late repeats it. Measured on
+  28 Dec 2026 at 14 stations (735 departures): nine of ten long-distance trains left more than 43 s after their time, of the
+  regional ones more than 26 s. The mean error of a departure went from 32 to 28 s and from 23 to 19 s. Where that puts a departure later, `Vehicle` and its
+  `onward` tell the forecast too (`forecast_dep`), so that whoever reckons with trains leaving late does not do it twice;
 - a hop with far more time than it needs (a long wait written into it) is not crawled: the vehicle stands at the stop it
   leaves from until it can go at half its usual speed at least (trams 9 m/s usually, buses 9, regional trains 18,
   long-distance 30, metros 12, rack railways 7, funiculars and cableways 5, boats 7).

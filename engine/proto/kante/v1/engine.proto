@@ -451,6 +451,8 @@ message Vehicle {
   optional float heading = 18;
   Onward onward = 19;
   HopWay behind = 20;
+  // The forecast, where dep is later than that because a train leaves some time after its timetabled one.
+  optional uint32 forecast_dep = 21;
 }
 message Onward {
   uint32 next_seq = 1;
@@ -458,6 +460,8 @@ message Onward {
   uint32 dep = 3;
   uint32 arr = 4;
   HopWay way = 5;
+  // As in Vehicle.
+  optional uint32 forecast_dep = 6;
 }
 message DueRequest {
   oneof at {
