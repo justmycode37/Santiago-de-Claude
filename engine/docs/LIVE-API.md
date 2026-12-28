@@ -127,8 +127,9 @@ live_info {
 
 ## `Refresh` (`journeys`, `t`)
 
-Every trip of the journeys asked for once, as `GetTrip` answers it, and what each journey says by them (`JourneySaid`). At most 100 legs at once. A trip that is unknown
-is left out, and its journey's `said` is empty. All by one state of the live data. See [docs/journeys.md](../../docs/journeys.md), "A trip that is open".
+Every trip of the journeys asked for once, as `GetTrip` answers it, and what each journey says by them (`JourneySaid`). At most 100 legs at once. For a
+trip that is unknown, what the app knows of it last stands; the engine on a device answers "not found" instead, so that the server is asked. All by one state of the live
+data. See [docs/journeys.md](../../docs/journeys.md), "A trip that is open".
 
 ## `GetTrip` (`id`, `date`, `t`)
 

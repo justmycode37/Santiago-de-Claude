@@ -485,10 +485,12 @@ pub fn get_trip(app: &App, r: pb::TripRequest) -> Result<pb::Trip, Status> {
     trip_of(app, r.id, &r.date, at_opt(r.t)?, app.live_view().as_deref())
 }
 
+/// `whole`: not found when a trip asked for is unknown here, because the server can be asked for it. Without it, the rest is answered.
 pub fn refresh(
     _: &App,
     mut r: pb::RefreshRequest,
-) -> Result<impl FnOnce(&App) -> pb::RefreshResponse + Send + 'static, Status> {
+    whole: bool,
+) -> Result<impl FnOnce(&App) -> Result<pb::RefreshResponse, Status> + Send + 'static, Status> {
     let t = at_opt(r.t)?;
     if r.journeys.iter().map(|j| j.legs.len().max(1)).sum::<usize>() > MAX_HELD_LEGS {
         return Err(Status::invalid_argument(format!("at most {MAX_HELD_LEGS} legs at once")));
@@ -506,7 +508,10 @@ pub fn refresh(
         for l in r.journeys.iter().flat_map(|j| &j.legs) {
             let Some(pb::held_leg::Kind::Ride(h)) = &l.kind else { continue };
             if !said::is_over(h) && !trips.iter().any(|t| t.trip_id == h.trip_id && t.service_date == h.service_date) {
-                trips.extend(trip_of(app, h.trip_id.clone(), &h.service_date, t, live.as_deref()));
+                match trip_of(app, h.trip_id.clone(), &h.service_date, t, live.as_deref()) {
+                    Err(e) if whole => return Err(e),
+                    trip => trips.extend(trip),
+                }
             }
         }
         let said = r.journeys.iter().map(|j| said::held(j, &trips).unwrap_or_default()).collect();
@@ -521,7 +526,7 @@ pub fn refresh(
             .map(|h| (h.trip_id.as_str(), h.service_date.as_str()))
             .collect();
         trips.retain(|t| news.contains(&(t.trip_id.as_str(), t.service_date.as_str())));
-        pb::RefreshResponse { trips, said, realtime: live.is_some() }
+        Ok(pb::RefreshResponse { trips, said, realtime: live.is_some() })
     })
 }
 

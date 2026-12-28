@@ -505,7 +505,7 @@ fn answer(app: &App, method: &str, request: &[u8]) -> Result<Result<Vec<u8>, Sta
         "Reach" => bytes(answers::reach(app, to(request)?).and_then(|f| f(app))),
         "Departures" => bytes(answers::departures(app, to(request)?).map(|f| f(app))),
         "GetTrip" => bytes(answers::get_trip(app, to(request)?)),
-        "Refresh" => bytes(answers::refresh(app, to(request)?).map(|f| f(app))),
+        "Refresh" => bytes(answers::refresh(app, to(request)?, true).and_then(|f| f(app))),
         "Reverse" => bytes(answers::reverse(app, to::<pb::ReverseRequest>(request)?)),
         "Search" => {
             let asked: pb::SearchRequest = to(request)?;

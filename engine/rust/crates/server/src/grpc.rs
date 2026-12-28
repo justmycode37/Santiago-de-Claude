@@ -227,8 +227,8 @@ impl Engine for Service {
     }
 
     async fn refresh(&self, r: Request<pb::RefreshRequest>) -> Result<Response<pb::RefreshResponse>, Status> {
-        let work = answers::refresh(&self.app, r.into_inner()).map_err(refused)?;
-        heavy_ok(&self.app.due_slots, &self.app, work).await
+        let work = answers::refresh(&self.app, r.into_inner(), false).map_err(refused)?;
+        heavy_res(&self.app.due_slots, &self.app, work).await
     }
 
     async fn get_formation(&self, r: Request<pb::FormationRequest>) -> Result<Response<pb::Formation>, Status> {
@@ -493,6 +493,8 @@ mod tests {
         };
         for t in far_times() {
             assert!(refused_for_time(s.get_trip(trip(t)).await) && refused_for_time(s.vehicles(vehicles(t)).await));
+            let ask = pb::RefreshRequest { t: Some(t), ..Default::default() };
+            assert!(refused_for_time(s.refresh(Request::new(ask)).await));
             assert!(refused_for_time(s.due(due(t)).await) && refused_for_time(s.identify(identify(t)).await));
             assert!(
                 refused_for_time(s.r#match(matched(t, None)).await)
@@ -1283,6 +1285,13 @@ mod tests {
             r.service_date = r.service_date.replace('-', "");
         }
         let unsaid = pb::HeldJourney { said: None, ..held.clone() };
+        // (the engine on a phone leaves that to the server)
+        let here = |j: &pb::HeldJourney| {
+            let r = pb::RefreshRequest { journeys: vec![j.clone()], t: None };
+            answers::refresh(&s.app, r, true).unwrap()(&s.app.data)
+        };
+        assert_eq!(here(&gone).unwrap_err().code, kante_answer::status::Code::NotFound);
+        assert_eq!(here(&held).unwrap().trips.len(), 2);
         let now = s.refresh(ask(vec![held.clone(), gone, again, unsaid])).await.unwrap().into_inner();
         assert!(now.realtime && now.trips.len() == 2 && now.said.len() == 4);
         assert_eq!((&now.said[1], &now.said[2]), (&now.said[0], &now.said[0]));
