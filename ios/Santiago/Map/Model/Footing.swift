@@ -28,6 +28,8 @@ nonisolated struct Footing: Sendable {
     private static let half = 14.0, sure = 1.0
     /// Faster than anybody runs, metres a second.
     private static let fast = 7.0
+    /// Metres under a bridge from which on somebody walks there, and what then speaks against being on it.
+    private static let headroom = 4.0, onTop = 1.2
     /// After so many seconds or metres without a word it begins anew.
     private static let gap = (seconds: 60.0, metres: 1500.0)
 
@@ -43,7 +45,9 @@ nonisolated struct Footing: Sendable {
         let climbs = 3 + moved * ((f.speed ?? 0) > Self.fast ? 0.08 : 0.4)
         func leap(_ a: Place, _ b: Place) -> Double { min(5, max(0, abs(a.sea - b.sea) - climbs) / 2) }
         guesses = places.map { p in
-            let now = Self.against(p, f)
+            var now = Self.against(p, f)
+            // (somebody on foot, and nothing says how they came here: under a high bridge there is room for them, and more ways lead by there than over it; over a brook there is none)
+            if was.isEmpty, f.goes == nil, (f.speed ?? 0) <= Self.fast, p.on == .deck, p.way != .rail, let low = places.first(where: { $0.on == .land })?.sea, p.sea - low > Self.headroom { now += Self.onTop }
             guard !was.isEmpty else { return (p, now) }
             return (p, was.reduce(.infinity) { min($0, $1.cost * kept + leap($1.place, p)) } + now * (1 - kept))
         }

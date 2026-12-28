@@ -504,7 +504,7 @@ Not there: what fills an area (the circle of how exact a position is), and overl
 ### The traveller's dot
 A place on the map does not say whether one is on a bridge or under it. `Footing` weighs all there is to stand on at a fix (`MapWorld.footings`: the land, decks, a station's rails, the floors of short tunnels, the line of their ride):
 
-- **What speaks for one**: that the journey rides or walks here, whether they are faster than anybody runs, which way they go (a deck that only crosses does not count), the iPhone's height where it is good to 16 m, and above all how high they were a moment ago.
+- **What speaks for one**: that the journey rides or walks here, whether they are faster than anybody runs, which way they go (a deck that only crosses does not count), the iPhone's height where it is good to 16 m, and above all how high they were a moment ago. Somebody on foot of whom none of that is known is under a high bridge, not on it (over a brook, less than 4 m, on it).
   Half of it is forgotten in 14 s, and another one has to be clearly likelier: the dot never goes to and fro between two. As more of the world comes in the last fix is looked at again.
 - **Where it stands** (`DotStand`): in each frame at the height of that deck, line or land where the dot is seen, and over to another height within half a second (at once with Reduce Motion). Up to 9 m beside its deck, or beside its ride's line, it is put on it.
   An open level of a station goes before all that, and a marker's own height (`MapMarker.height`) before everything.
