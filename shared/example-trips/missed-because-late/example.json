@@ -235,6 +235,12 @@
         "Leave by 08:10 to be there 11 min early"
       ],
       "known": "android-start-not-moved"
+    },
+    {
+      "app": "ios",
+      "at": "opened.says",
+      "shows": "Not enough time to change at Bern · IR 66 leaves at 08:53",
+      "known": "ios-leaves-at"
     }
   ],
   "own": {

@@ -8,7 +8,7 @@ stored, and the time is fixed in each example.
 | --- | --- |
 | Website | `tools/test_example_trips.mts`, part of `npm test` |
 | Android | `android/app/src/test/kotlin/app/omniroute/santiago/examples/` (`./gradlew :app:testDebugUnitTest --tests '*ExampleTripsTest'`) |
-| iPhone | `ios/SantiagoTests/ExampleTripsTests.swift` (follows in its own pull request) |
+| iPhone | `ios/SantiagoTests/ExampleTripsTests.swift` (on a Mac: `ios/scripts/test-logic.sh --filter ExampleTripsTests`) |
 
 ## What is in a folder
 

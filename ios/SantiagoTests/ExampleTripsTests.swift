@@ -124,7 +124,7 @@ final class ExampleTripsTests: XCTestCase {
             func heard(_ t: JourneyTimeline) -> JourneyTimeline {
                 var t = t
                 let answers = t.rides.enumerated().flatMap { n, r in r.legs.enumerated().compactMap { k, leg in
-                    x.news.first { $0.tripID == leg.tripID && $0.serviceDate == leg.serviceDate }.map { (LiveAsk(ride: n, leg: k, trip: leg.tripID, date: leg.serviceDate), Optional($0)) }
+                    x.news.first { $0.tripID == leg.tripID && $0.serviceDate == leg.serviceDate }.map { (JourneyTimeline.LiveAsk(ride: n, leg: k, trip: leg.tripID, date: leg.serviceDate), Optional($0)) }
                 } }
                 t.take(answers, at: now)
                 return t

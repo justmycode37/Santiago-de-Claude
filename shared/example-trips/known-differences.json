@@ -124,5 +124,17 @@
   "android-one-minute-late": {
     "what": "Android also says that a train is one minute late, in the list and at the top of a trip; the others from two minutes on.",
     "right": "Either."
+  },
+  "ios-train-has-left": {
+    "what": "At the top of an open trip whose train has left, the iPhone app says \"Left 6 min ago\" and still the platform it left from, the website where the train is now.",
+    "right": "The website: one may be on it."
+  },
+  "ios-leaves-at": {
+    "what": "Of a change that cannot be made the iPhone app says \"IR 66 leaves at 08:53\", the website \"IR 66 leaves 08:53\".",
+    "right": "Either; one wording for all would be better."
+  },
+  "ios-old-way-dropped": {
+    "what": "When a train moves to another platform, the way to the old one is no longer right. The iPhone app leaves out its length and stairs at once, until it has asked for the new way; the website and Android show the old ones until then.",
+    "right": "The iPhone app."
   }
 }

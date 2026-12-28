@@ -170,6 +170,20 @@
       ]
     }
   },
+  "differs": [
+    {
+      "app": "ios",
+      "at": "opened.steps.3.far",
+      "shows": null,
+      "known": "ios-old-way-dropped"
+    },
+    {
+      "app": "ios",
+      "at": "opened.steps.3.way",
+      "shows": null,
+      "known": "ios-old-way-dropped"
+    }
+  ],
   "own": {
     "android": {
       "trips.0.gap": "10 min",
