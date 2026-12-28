@@ -181,6 +181,25 @@ final class RowTests: XCTestCase {
         }
     }
 
+    /// The labels over a hike's figures are all of one size, as small as the longest of them has to be, and none is cut.
+    func testTheLabelsOfFiguresAreOfOneSize() {
+        XCTAssertEqual(OutdoorFacts.labels(longest: 60, all: 362, least: 74), 1, "all have room")
+        let share = OutdoorFacts.labels(longest: 92, all: 362, least: 74)
+        XCTAssertLessThan(share, 1)
+        XCTAssertLessThanOrEqual(92 * share, (362 - 3 * 12) / 4)
+        for longest in stride(from: 40.0, through: 220, by: 6) as StrideThrough<CGFloat> {
+            for all in [303.0, 362, 400] as [CGFloat] {
+                let least = max(74, longest * OutdoorFacts.smallestLabel),
+                    columns = ((all + 12) / (least + 12)).rounded(.down)
+                XCTAssertLessThanOrEqual(
+                    longest * OutdoorFacts.labels(longest: longest, all: all, least: least),
+                    (all + 12) / columns - 12 + 0.01,
+                    "\(longest) in \(all)"
+                )
+            }
+        }
+    }
+
     /// What is chosen is read in full with very large text, under the title.
     func testAChoiceIsReadInFull() {
         let row = { (chosen: String) in
