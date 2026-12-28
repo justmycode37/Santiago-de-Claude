@@ -10,13 +10,15 @@ looks for them again every 30 minutes at most.
 | `tools/build-engine.sh` | Builds the library, for `arm64-v8a` and `x86_64` (`engine/<abi>/`, not in git) |
 | `app/src/main/cpp/kante_engine_jni.cpp` | The way in, over the interface that the iPhone app uses too (`apps/ios/KanteEngine/include/kante_engine.h`) |
 | `kante/EngineLibrary.kt` | The library in Kotlin |
-| `kante/LocalEngine.kt` | Loads what is missing, keeps it, fetches the live data; one question after the other |
+| `kante/LocalEngine.kt` | Does what the engine's session says: asks the server for files, keeps them, hands on the answers |
 | `kante/EngineSides.kt` | Who answers: the app or the server |
 | `kante/OwnEngine.kt` | On which phones, with which files and from where |
 | `kante/EngineInFront.kt` | When it is open |
 | `live/EngineReady.kt` | What it gets ready for, and the note that there is no server |
 
-Planning is in the shared library. The Kotlin beside it is what has to do with the phone: files, network, memory, the time in front.
+Planning is in the shared library, and so is what goes on round it, the same in every app: what to load and when, how old the live data may be, when to
+start again, when to rest ([the session](../../../engine/client/README.md)). The Kotlin beside it is what has to do with the phone: files, network,
+memory, the time in front, and the race with the server.
 
 ## Building it
 
@@ -35,8 +37,7 @@ links are always the server's.
 
 - When the server does not answer, the app does, by the timetable if there is no live data, and says so once. A ride whose delay is known keeps it
   (`KanteClient.liveTrip`).
-- Only on Android so far: one request for live data that fails does not take the delays away before they are a minute old; time that a question waited for
-  others does not count as "this phone is slow"; live data is as old as when it came, also if it had to wait for a long question.
+- Time that a question waited for others does not count as "this phone is slow".
 - While a trip is followed in the background the engine is closed and the server answers.
 
 ## Memory, data, battery
@@ -44,7 +45,8 @@ links are always the server's.
 - On phones that say they have 3.5 GB or more (sold with 4 GB), and only when 450 MB are free beyond the point where Android begins to end apps. Below
   5.3 GB a question that needs much of the map goes to the server (150,000 ways, else 300,000).
 - Open while the app is in front: 3 s after the start, closed 5 s after it left the screen.
-- 5 s after the last question it gives back what it can. Since Android 14 nobody tells an app on the screen that memory is short, so it looks itself every
+- 5 s after the last question it gives back what it can, and after a minute without one everything: it sleeps, and opens again (in under a second) with the
+  next question, or when a trip is being chosen. Since Android 14 nobody tells an app on the screen that memory is short, so it looks itself every
   10 s: under 150 MB it gives back what it can, and closes if that was not enough.
 - When the app ended twice within a week with the engine open on the screen, and not because somebody ended it (Android says why, from version 11 on), it
   stays off for the rest of the week, or until the next build.
@@ -68,27 +70,29 @@ of the app: `adb logcat -s Engine` then says who answered what.
 28 December 2026, **only on a simulated phone** (Android 16, x86_64, 4 GB, on a PC), with our own server. How fast a real phone is, and what it does to
 its battery and memory, is not known; the library for `arm64-v8a` has been built but never run.
 
-Four runs of random questions, on that day with its live data and on days after it: **334 of 335 answers are the same**. The other one arrives 13 s
-later, as the app's live data may be 25 s older. 16 trips were left to the server as too large, 11 questions not compared because the live data changed in
-between.
+100 random questions, twice, on days after it: **all trips, departures and addresses are the same**. One of ten searches (they are the server's while it
+answers) has the same places in another order. 16 trips were left to the server as too large, 4 questions not compared because the live data changed in between.
 
 | Median (90 % below) | App | Server |
 |---|---|---|
-| Trip | 280 to 560 ms (690 to 1220) | 60 to 110 ms (210 to 640) |
-| Way on foot | 35 to 99 ms (107 to 250) | 46 to 49 ms |
-| Departures | 3 to 13 ms (10 to 23) | 46 to 51 ms |
-| Address of a place | 7 to 69 ms (10 to 160) | 43 to 46 ms |
-| What is within reach | 44 to 79 ms (58 to 205) | 44 to 50 ms |
+| Trip | 219 to 225 ms (509 to 520) | 68 ms (128 to 237) |
+| Way on foot | 32 ms (54 to 60) | 47 ms |
+| Departures | 9 ms (17) | 46 ms |
+| Address of a place | 5 to 8 ms (12) | 45 ms |
+| What is within reach | 32 ms (40) | 46 ms |
+
+(With the parts of the map there already; loading them takes about 80 ms more for a trip.)
 
 | Memory of the app (without a map on the screen) | |
 |---|---|
-| Before | 248 to 255 MB |
-| Open | 42 to 53 MB more |
-| While it works out a question | 469 to 484 MB, 90 % below 528 MB, at most 583 MB |
-| When it has given back what it can | 382 to 425 MB |
-| Closed | 264 to 272 MB |
+| Before | 255 MB |
+| Open | 42 MB more |
+| While it works out a question | 477 MB, 90 % below 515 MB, at most 573 MB |
+| When it has given back what it can | 377 MB |
+| Asleep | 268 MB |
+| Closed | 270 MB |
 
-It opens in 0.5 s the first time after it was installed or updated, then in 0.1 s.
+It opens in 0.5 s the first time after it was installed or updated, then in 0.1 s. The first trip after it slept takes 0.9 s.
 
 Without a connection it plans where it has the parts of the map already. A trip to a new place, or an earlier one on another line, needs a file that is not
 there, and the app says that the planner cannot be reached.
