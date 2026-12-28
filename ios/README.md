@@ -4,12 +4,13 @@ The Santiago de Claude app rewritten in Swift: SwiftUI, swisstopo's map drawn by
 
 Open `Santiago.xcodeproj` in Xcode 26 and run the **Santiago** scheme (iOS 26 or later). The project is generated from
 `project.yml` with [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`xcodegen` in this folder); source folders are
-synced, so new files in `Santiago/` need no project change.
+synced, so new files in `Santiago/` need no project change. `scripts/build-engine.sh` builds the engine that runs in the app; without it the app asks the
+server everything.
 
 | Folder | What it is |
 |---|---|
 | `Santiago/App` | Entry point, shared state, the frame with the pages, tabs and side menu ([layout](docs/layout.md)) |
-| `Santiago/Kante` | The engine client; `Generated/` is made from `kante/proto` (see below) |
+| `Santiago/Kante`, `KanteEngine` | The engine: its client (`Generated/` is made from `kante/proto`, see below), and [the engine in the app itself](docs/engine.md) |
 | `Santiago/Core`, `Design` | Settings, location, places, the colour palette |
 | `Santiago/Now`, `Explore`, `Map`, `Search`, `Journey`, `Live`, `Addons`, `Settings`, `Onboarding`, `Station3D`, `AR` | The features |
 | `Santiago/Outside`, `SantiagoShared`, `SantiagoWidgets`, `SantiagoShare` | What stands outside the app: links, Siri, widgets, controls, the share sheet |

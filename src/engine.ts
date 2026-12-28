@@ -160,7 +160,8 @@ function noClient(got: Exclude<Got, { rpc: EngineRpc }>, mark: boolean, giveBack
     : got.failure === 'gone' ? reloadNote(got.error, 'to reach the engine') || 'its client could not be loaded' : 'its client did not load';
   return fail('down', 'engine: ' + why, CODE.Unavailable);
 }
-const answered = () => (setDown(null), void (!meta && !metaBusy && setTimeout(ready, 0)));
+/** (what the engine said another time is asked for again once it answers) */
+const answered = () => (setDown(null), void ((!meta || (local?.metaKept() && !local.alone())) && !metaBusy && setTimeout(ready, 0, true)));
 function mapError(rpc: EngineRpc, e: unknown, extraRefused?: Code): KanteError {
   const err = rpc.errorOf(e);
   if (unsent(err)) return fail('refused', 'engine: the request could not be sent: ' + err.rawMessage, CODE.InvalidArgument);
