@@ -282,7 +282,7 @@ final class VehicleLayer: MapLayer {
                 guard let s = source.layout.shown[v.id] else { continue }
                 // (the one that is followed or open: in a tunnel, not on the mountain over it)
                 let isUnder = scene.world != nil && scene.isMarked(v.id) && v.make.rail && source.layout.isUnder(v)
-                if v.id == led { surface.host.stood(scene.lead(s, at: s.coordinate, under: isUnder)) }
+                if v.id == led { surface.host.stood(scene.lead(s, at: s.coordinate, under: isUnder), isExact: false) }
                 guard let p = project.point(s.coordinate, height: scene.height(s, under: isUnder)), picture.contains(p) else { continue }
                 fastest = max(fastest, s.speed * perMetre)
                 seen.insert(v.id)
