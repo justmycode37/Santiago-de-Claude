@@ -336,13 +336,10 @@ final class ShellHostTests: XCTestCase {
             let f = try XCTUnwrap(field(in: window))
             window.makeKey()
             f.becomeFirstResponder() // (before that an empty field tells the same of its cursor on either side)
-            try await Task.sleep(for: .milliseconds(400))
-            XCTAssertEqual(
-                f.caretRect(for: f.beginningOfDocument).midX,
-                direction == .rightToLeft ? f.bounds.width : 0,
-                accuracy: 12,
-                "\(direction)"
-            )
+            await eventually("\(direction): the cursor stands where the prompt begins") {
+                f.isFirstResponder && abs(f.caretRect(for: f.beginningOfDocument).midX -
+                    (direction == .rightToLeft ? f.bounds.width : 0)) < 12
+            }
         }
     }
 
