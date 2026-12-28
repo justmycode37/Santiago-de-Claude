@@ -33,6 +33,7 @@ on:
       - "models/**"
       - "mtb/**"
       - "platforms.js"
+      - "shared/**"
       - "shelter.js"
       - "ski/**"
       - "stations3d/**"

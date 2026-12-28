@@ -262,7 +262,7 @@ fun JourneyDetails(
     val coachMap = rememberBoardingCoachMap(journey.id)
     val strips = remember(collapsed, coachMap) { BoardingStrips(active = !collapsed, coaches = coachMap) }
 
-    val durationText = duration(journey.arr - journey.dep)
+    val durationText = shownDuration(journey.dep, journey.arr)
     val modeSummary = if (ridesEmpty) {
         if (journey.walkM > 0) distance(journey.walkM) + " " + tr("on foot") else tr("On foot")
     } else {
@@ -276,13 +276,14 @@ fun JourneyDetails(
     val firstDep = journey.firstDepartureEpoch()
     val gone = !aboard && (firstDep - now) < -45
     val delay = firstRide?.from?.delay(true)
-    val disruptedHeader = !aboard && (journey.cancelled || hasMissed)
-    val missedDepartureCue = if (hasMissed && !aboard && !gone) departureMessage(journey, now) else ""
+    val leftOut = journey.leftOut
+    val disruptedHeader = !aboard && (journey.cancelled || hasMissed || leftOut != null)
     val headerActText = when {
         ended -> tr("This journey has ended")
         aboard && firstRide != null -> phrase("On board · get off at {1}", firstRide.to.quay.stationName)
         journey.cancelled -> tr("Cancelled")
         hasMissed -> tr("Missed")
+        leftOut != null -> tr("No longer stops at") + " " + leftOut
         else -> departureMessage(journey, now)
     }
     val headerActColor = when {
@@ -404,7 +405,7 @@ fun JourneyDetails(
                     if (collapsed && focusedLeg >= 0 && focusedLeg in previewLegs(parts)) {
                         StepPreview(journey, parts, focusedLeg, focusedStep, preview, overview, onExpand)
                     } else {
-                        val platCall = firstRide?.from?.takeIf { !aboard && it.quay.label.isNotBlank() }
+                        val platCall = firstRide?.from?.takeIf { !aboard && !gone && !disruptedHeader && it.quay.label.isNotBlank() }
                         val onReminder = actions.onReminder?.takeIf { showBell }
                         val headerDelay = if (!ended && !gone && !aboard && !journey.cancelled && delay != null && delay != 0) delay else null
                         val showActRow = (!collapsed || following) &&
@@ -535,14 +536,6 @@ fun JourneyDetails(
                                                             fontWeight = headerActWeight,
                                                         )
                                                     }
-                                                }
-                                                if (missedDepartureCue.isNotEmpty()) {
-                                                    Text(
-                                                        text = missedDepartureCue,
-                                                        color = kj.ink2,
-                                                        fontSize = 14.sp,
-                                                        lineHeight = 18.sp,
-                                                    )
                                                 }
                                                 if (headerDelay != null) {
                                                     DelayBadge(headerDelay, fontSize = 13.5.sp)
@@ -698,14 +691,6 @@ fun JourneyDetails(
                                                         fontWeight = headerActWeight,
                                                     )
                                                 }
-                                            }
-                                            if (missedDepartureCue.isNotEmpty()) {
-                                                Text(
-                                                    text = missedDepartureCue,
-                                                    color = kj.ink2,
-                                                    fontSize = 14.sp,
-                                                    lineHeight = 18.sp,
-                                                )
                                             }
                                             if (headerDelay != null) {
                                                 DelayBadge(headerDelay, fontSize = 14.sp)
@@ -1393,7 +1378,7 @@ private fun JourneyRecoveryCard(
                     changeLabel(altRides.size - 1)
                 }
                 val altTimes = swissTime(alternative.dep) + " – " + swissTime(alternative.arr)
-                val altDuration = duration(alternative.arr - alternative.dep)
+                val altDuration = shownDuration(alternative.dep, alternative.arr)
 
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
@@ -1596,7 +1581,7 @@ internal fun JourneyMoreSheetContent(
     val parts = remember(journey) { journey.parts() }
     val canStart = cannotStart == JourneyCannotStartReason.NONE
     val routeTitle = if (from.isNotBlank() && to.isNotBlank()) "$from → $to" else tr("Journey")
-    val tripTimeLine = swissTime(journey.dep) + " – " + swissTime(journey.arr) + " · " + duration(journey.arr - journey.dep)
+    val tripTimeLine = swissTime(journey.dep) + " – " + swissTime(journey.arr) + " · " + shownDuration(journey.dep, journey.arr)
     val hasTripActions = (!following && onReplan != null) || onReminder != null ||
         onSave != null || onShare != null || onTickets != null
 
