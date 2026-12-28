@@ -70,7 +70,8 @@ internal class Refreshed(val trips: Map<String, LiveTrip>, val said: Map<String,
 
 /**
  * Asks the engine for [journeys] as they are now, all at once. Null: they came without what it is asked with. [seen] is
- * brought up to date: a ride one is there with already, and the engine has nothing more of, is over.
+ * brought up to date: a ride one is there with already, and the engine has nothing more of, is over (if it has live
+ * data at all).
  */
 internal suspend fun askRefresh(
     journeys: List<Journey>,
@@ -85,7 +86,7 @@ internal suspend fun askRefresh(
     for (leg in journeys.flatMap { it.legsList }) {
         if (!leg.hasRide()) continue
         val arrival = leg.ride.to.arrival ?: continue
-        if (leg.ride.key in trips || arrival < now) seen[leg.ride.key] = now
+        if (leg.ride.key in trips || answer.realtime && arrival < now) seen[leg.ride.key] = now
     }
     val said =
         journeys.indices.mapNotNull { i ->

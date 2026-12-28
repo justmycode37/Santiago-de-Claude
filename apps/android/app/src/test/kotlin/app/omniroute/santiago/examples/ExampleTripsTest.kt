@@ -154,11 +154,9 @@ class ExampleTripsTest {
             // for the street)
             val news = runBlocking {
                 PlanLive(
-                        { q ->
-                            x.news.find { it.tripId == q.id && it.serviceDate == q.date }
-                                ?: throw IOException("nothing new")
-                        },
-                        { j, options ->
+                        get = { throw AssertionError("asked for one train") },
+                        ask = { { journeys -> x.answered(journeys) } },
+                        refine = { j, options ->
                             StationTransfers(emptyMap(), StreetRequests(true) { throw IOException("offline") }) { null }
                                 .refine(j, options)
                         },
