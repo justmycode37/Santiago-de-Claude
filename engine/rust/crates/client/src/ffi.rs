@@ -4,6 +4,7 @@ use crate::{Answer, Engine, FORMAT};
 use kante_answer::status::Code;
 use std::ffi::{c_char, CStr};
 use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::path::Path;
 
 /// As in the header.
 #[repr(i32)]
@@ -72,6 +73,36 @@ pub extern "C" fn kante_format() -> u32 {
 #[no_mangle]
 pub unsafe extern "C" fn kante_new(base: *const u8, len: usize, threads: usize, out: *mut *mut Handle) -> Reply {
     let base = unsafe { bytes(base, len) };
+    let (r, h) = made(threads, || Engine::new(base).map(Some));
+    unsafe { *out = h };
+    r
+}
+
+/// # Safety
+/// `folder` and `release` are C strings; `base` has `len` bytes, or is null; `out` is where the engine goes.
+#[no_mangle]
+pub unsafe extern "C" fn kante_open(
+    folder: *const c_char,
+    release: *const c_char,
+    base: *const u8,
+    len: usize,
+    threads: usize,
+    ways: usize,
+    out: *mut *mut Handle,
+) -> Reply {
+    let (folder, release, base) = unsafe { (text(folder), text(release), some(base, len)) };
+    let (r, h) = made(threads, || {
+        let mut e = Engine::in_folder(Path::new(folder), u64::from_str_radix(release, 16)?, base)?;
+        if let (Some(e), true) = (&mut e, ways > 0) {
+            e.ways_at_most = ways;
+        }
+        Ok(e)
+    });
+    unsafe { *out = h };
+    r
+}
+
+fn made(threads: usize, open: impl FnOnce() -> anyhow::Result<Option<Engine>> + Send) -> (Reply, *mut Handle) {
     let mut made = None;
     let r = whole(|| {
         let pool = rayon::ThreadPoolBuilder::new()
@@ -82,17 +113,17 @@ pub unsafe extern "C" fn kante_new(base: *const u8, len: usize, threads: usize, 
             .build();
         match pool
             .map_err(anyhow::Error::from)
-            .and_then(|pool| Ok(Handle { engine: pool.install(|| Engine::new(base))?, pool }))
+            .and_then(|pool| Ok(pool.install(open)?.map(|engine| Handle { engine, pool })))
         {
-            Ok(h) => {
+            Ok(Some(h)) => {
                 made = Some(h);
                 reply(Kind::Done, 0, Vec::new())
             }
+            Ok(None) => reply(Kind::Wants, 0, b"base".to_vec()),
             Err(e) => failed(e),
         }
     });
-    unsafe { *out = made.map_or(std::ptr::null_mut(), |h| Box::into_raw(Box::new(h))) };
-    r
+    (r, made.map_or(std::ptr::null_mut(), |h| Box::into_raw(Box::new(h))))
 }
 
 /// Somebody waits for the answer: the quick cores.
@@ -110,12 +141,16 @@ fn hurry() {
 }
 
 /// # Safety
-/// `h` is of `kante_new` and not freed; so in all of these.
+/// `h` is of `kante_new` or `kante_open` and not freed; so in all of these.
 #[no_mangle]
 pub unsafe extern "C" fn kante_free(h: *mut Handle) {
     if !h.is_null() {
         let h = unsafe { Box::from_raw(h) };
-        let _ = catch_unwind(AssertUnwindSafe(|| drop(h)));
+        let _ = catch_unwind(AssertUnwindSafe(|| {
+            drop(h);
+            kante_core::pool::trim(std::time::Duration::ZERO);
+            kante_core::pool::released();
+        }));
     }
 }
 
@@ -175,6 +210,18 @@ pub unsafe extern "C" fn kante_give_up(h: *mut Handle) {
 }
 
 /// # Safety
+/// See `kante_free`.
+#[no_mangle]
+pub unsafe extern "C" fn kante_rest(h: *mut Handle) -> Reply {
+    unsafe {
+        with(h, |e| {
+            e.rest();
+            reply(Kind::Done, 0, Vec::new())
+        })
+    }
+}
+
+/// # Safety
 /// `r` is what one of these returned, freed once.
 #[no_mangle]
 pub unsafe extern "C" fn kante_reply_free(r: Reply) {
@@ -200,6 +247,27 @@ mod tests {
         let (kind, _) = said(unsafe { kante_new(std::ptr::null(), 0, 1, &mut out) });
         assert!(kind == Kind::Failed as i32 && out.is_null());
         unsafe { kante_free(out) };
+    }
+
+    #[test]
+    fn what_is_not_unpacked_yet_wants_the_base() {
+        let folder = std::env::temp_dir().join(format!("kante-ffi-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = std::ffi::CString::new(folder.to_str().unwrap()).unwrap();
+        let open = |release: &CStr, base: Option<&[u8]>| {
+            let mut out = std::ptr::dangling_mut::<Handle>();
+            let (data, len) = base.map_or((std::ptr::null(), 0), |b| (b.as_ptr(), b.len()));
+            let r = said(unsafe { kante_open(path.as_ptr(), release.as_ptr(), data, len, 1, 0, &mut out) });
+            assert!(out.is_null());
+            r
+        };
+        assert_eq!(open(c"00000000000000ab", None), (Kind::Wants as i32, "base".into()));
+        // A damaged one is made anew, too.
+        std::fs::write(folder.join("base.kept"), b"half of i").unwrap();
+        assert_eq!(open(c"00000000000000ab", None), (Kind::Wants as i32, "base".into()));
+        assert_eq!(open(c"00000000000000ab", Some(b"nothing")).0, Kind::Failed as i32);
+        assert_eq!(open(c"no release", None).0, Kind::Failed as i32);
+        std::fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]

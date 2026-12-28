@@ -15,7 +15,7 @@ pub mod ground;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod pack;
 mod places;
-use ground::Tile;
+use ground::{Square, Tile};
 use places::Local;
 
 /// Of the files: a program reads only those of its own format. One more with every change to what is in them.
@@ -24,8 +24,9 @@ pub const FORMAT: u32 = 2;
 /// comes in; and unpacked.
 const WAYS_JOINED: usize = 15_000;
 const WAYS_KEPT: usize = 40_000;
-/// A question that needs more of the map than this is for the server, before this device has no memory left.
-const WAYS_AT_MOST: usize = 400_000;
+/// A question that needs more of the map than this is for the server, before this device has no memory left. Every hundredth trip does,
+/// between two cities mostly.
+const WAYS_AT_MOST: usize = 300_000;
 /// Lines of rides, in blocks.
 const SHAPES_KEPT: usize = 12;
 const SHAPES_AT_REST: usize = 4;
@@ -50,6 +51,8 @@ pub struct Engine {
     stale: bool,
     ways: usize,
     question: u64,
+    /// `WAYS_AT_MOST`, or fewer where there is less memory.
+    pub ways_at_most: usize,
     ids: ground::Ids,
     places: Local,
     /// The blocks of `shapes` that are loaded, the oldest first.
@@ -66,7 +69,7 @@ pub struct Engine {
 /// `asked`: the last question that needed it.
 struct Loaded {
     cell: Cell,
-    tile: Tile,
+    tile: Square,
     asked: u64,
 }
 
@@ -134,6 +137,7 @@ impl Engine {
             stale: true,
             ways: 0,
             question: 0,
+            ways_at_most: WAYS_AT_MOST,
             ids: Default::default(),
             places,
             shapes: Vec::new(),
@@ -166,21 +170,20 @@ impl Engine {
             self.tiles
                 .iter()
                 .take_while(|t| {
-                    ways += t.tile.edges.len();
+                    ways += t.tile.ways();
                     t.asked == self.question || ways <= most
                 })
                 .count()
         };
         let (joined, kept) = (upto(WAYS_JOINED), upto(WAYS_KEPT));
         self.tiles.truncate(kept);
-        self.ways = self.tiles[..joined].iter().map(|t| t.tile.edges.len()).sum();
-        ensure!(self.ways <= WAYS_AT_MOST, "too much of the map");
+        self.ways = self.tiles[..joined].iter().map(|t| t.tile.ways()).sum();
         self.ground.set(self.tiles[..joined].iter().map(|t| t.cell));
         // (the old network makes room for the new one)
         let hours = self.app.walk.take().map_or_else(Vec::new, |w| w.graph().attrs.edge_hours.to_vec());
         self.app.doors = None;
         note("tiles");
-        let tiles: Vec<&Tile> = self.tiles[..joined].iter().map(|t| &t.tile).collect();
+        let tiles: Vec<&Square> = self.tiles[..joined].iter().map(|t| &t.tile).collect();
         let part = ground::join(&tiles, &self.ground, &self.lifts)?;
         let links = &mut self.app.links.as_mut().context("no links")?.links;
         for l in links.iter_mut() {
@@ -205,6 +208,14 @@ impl Engine {
         self.stale = false;
         note("joined");
         Ok(())
+    }
+
+    /// How much of the map this question needs, so far.
+    fn asks_for(&self) -> usize {
+        self.tiles.iter().filter(|t| t.asked == self.question).map(|t| t.tile.ways()).sum()
+    }
+    fn is_too_much(&self) -> bool {
+        self.asks_for() > self.ways_at_most
     }
 
     /// Whether this square is here: then it will be in the network.
@@ -236,7 +247,8 @@ impl Engine {
                 match kind {
                     "ground" => {
                         let cell = *self.cells.get(name).context("no such square")?;
-                        if !self.recall(cell) {
+                        // (of what is too much no more is unpacked: `ask` says so)
+                        if !self.is_too_much() && !self.recall(cell) {
                             self.tiles.push(Loaded {
                                 cell,
                                 tile: file::read_one::<Tile>(data, self.release)?.unpack()?,
@@ -315,6 +327,11 @@ impl Engine {
             self.app.router.remember(true);
         }
         let answer = loop {
+            if self.is_too_much() {
+                self.tiles.retain(|t| t.asked != self.question);
+                self.stale = true;
+                return Ok(Answer::Wants(vec![kante_search::near::ELSEWHERE.into()]));
+            }
             self.join()?;
             self.ground.take();
             if self.profiles.0.is_some() && self.profiles.0 != self.profiles.1 {
@@ -363,7 +380,7 @@ impl Engine {
         kante_core::pool::trim(std::time::Duration::ZERO);
         self.places.rest();
         self.trim_shapes(SHAPES_AT_REST);
-        if self.tiles.iter().map(|t| t.tile.edges.len()).sum::<usize>() > WAYS_KEPT {
+        if self.tiles.iter().map(|t| t.tile.ways()).sum::<usize>() > WAYS_KEPT {
             self.note_used();
             self.question += 1;
             self.stale = true;
@@ -560,6 +577,9 @@ mod web {
         #[wasm_bindgen(js_name = giveUp)]
         pub fn give_up(&mut self) {
             self.0.give_up();
+        }
+        pub fn rest(&mut self) {
+            self.0.rest();
         }
         pub fn ask(&mut self, method: &str, request: &[u8]) -> Result<Reply, JsError> {
             let none = Reply { done: None, wants: None, code: None, message: None };

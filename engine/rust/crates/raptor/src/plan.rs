@@ -377,7 +377,11 @@ impl Scratch {
     #[cold]
     #[inline(never)]
     fn grow_slots(&mut self, need: usize) {
-        let n = need.next_power_of_two().max(1024);
+        // (all of them are written to, so that each takes memory)
+        let n = if crate::COMPACT { need + need / 4 } else { need.next_power_of_two() }.max(1024);
+        self.hot.reserve_exact(n - self.hot.len());
+        self.lab.reserve_exact(n - self.lab.len());
+        self.par.reserve_exact(n - self.par.len());
         self.hot.resize(n, EMPTY_HOT);
         self.lab.resize(n, [NO_LABEL; R]);
         self.par.resize(n, NO_PAR);
