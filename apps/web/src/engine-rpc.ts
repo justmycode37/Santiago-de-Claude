@@ -165,8 +165,7 @@ function withLocal(
     } catch {
       worker = null;
     }
-    // (that a second one cannot be had is as if the first had ended)
-    if (!worker) return void (again && over(Infinity));
+    if (!worker) return over(Infinity);
     onOnOff();
     worker.onerror = () => over(AGAIN_MS);
     worker.onmessage = ({ data: m }) => {
