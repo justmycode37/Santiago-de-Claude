@@ -1,5 +1,39 @@
 use super::*;
 
+#[test]
+fn later_at_the_via_but_first_at_the_destination() {
+    let w = net(
+        5,
+        &[
+            (Mode::Rail, &[0, 1], &[hm(7, 50), hm(7, 58)]),
+            (Mode::Bus, &[1, 2, 3, 4], &[hm(8, 0), hm(8, 5), hm(8, 10), hm(8, 15)]),
+            (Mode::Bus, &[1, 2, 3, 4], &[hm(8, 2), hm(8, 7), hm(8, 12), hm(8, 50)]),
+        ],
+    );
+    let fp = footpaths(5, &[(1, 2, 0, 300)]);
+    let mut live = TestLive::delayed(QD, w.t(1), 4, 2, 300);
+    live.skip(QD, w.t(1), 4, 1).skip(QD, w.t(2), 4, 0).index(w.tt());
+    let js = w.q(hm(7, 49), 0, 4).max_tr(1).fp(&fp).via(&[stop_via(&[2, 3], 0)]).live(&live).run();
+    assert_eq!(arrs(&js), [hm(8, 20)]);
+    assert_eq!(rides0(&js), [(w.t(0), 0, 1), (w.t(1), 0, 3)]);
+}
+
+#[test]
+fn only_riding_yesterdays_alternative_sets_eve() {
+    let w = net(2, &[(Mode::Bus, &[0, 1], &[hm(0, 5), hm(0, 20)]), (Mode::Bus, &[0, 1], &[hm(24, 10), hm(24, 30)])]);
+    for (skipped, delay, ridden) in [(true, -900, false), (false, 60, false), (false, -900, true)] {
+        let mut live = TestLive::delayed(QD - 1, w.t(1), 2, 1, delay);
+        if skipped {
+            live.skip(QD - 1, w.t(1), 2, 0);
+        }
+        live.index(w.tt());
+        let eve = std::sync::atomic::AtomicBool::new(false);
+        let q = Query { eve: Some(&eve), ..w.q(0, 0, 1).live(&live).1 };
+        assert_eq!(rides0(&w.plan(&q)), [(w.t(ridden as usize), 0, 1)]);
+        assert_eq!(eve.load(Ordering::Relaxed), ridden);
+    }
+}
+
 fn downstream_boarding(via: &[Via<'_>]) {
     let w = net(
         4,

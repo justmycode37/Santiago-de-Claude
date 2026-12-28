@@ -715,9 +715,6 @@ impl<'a> Engine<'a> {
     }
 
     fn inst(&self, trip: TripIdx, day: i8, pos: u16) -> Cur<'a> {
-        if day < 0 {
-            self.eve.set(true);
-        }
         let TripTimes { off, start } = self.trip_times[trip as usize];
         let shift = self.days.shift(day as i32);
         let live: Option<&'a dyn LiveView> = self.live;
@@ -1116,6 +1113,9 @@ impl<'a> Engine<'a> {
     }
 
     fn ride<const N: usize>(&mut self, k: usize, cur: &mut Cur<'a>, from: usize) {
+        if cur.day < 0 {
+            self.eve.set(true);
+        }
         let pat = &self.patterns[self.trips[cur.trip as usize].pattern as usize];
         let (off, n) = (pat.stops_off as usize, pat.n_stops as usize);
         let (stops, flags, times) = (&self.pattern_stops[off..off + n], &self.pattern_flags[off..off + n], self.times);
@@ -1177,9 +1177,6 @@ impl<'a> Engine<'a> {
             }) else {
                 continue;
             };
-            if day < 0 {
-                self.eve.set(true);
-            }
             let live: Option<&'a dyn LiveView> = self.live;
             let live_b = live.and_then(|l| l.trip(self.q.date + day as Date, b));
             let shift = self.days.shift(day as i32);
@@ -1443,10 +1440,15 @@ impl<'a> Engine<'a> {
                 }
                 let Some(mut c) = curs[j].take_if(|c| !c.skipped(i)) else { continue };
                 c.lay += 1;
-                let planned = |v: &Cur<'a>| times[v.base + 2 * i] + v.t0;
                 let mut left = match &curs[j + 1] {
-                    Some(o) if o.skipped(i) && planned(o) <= planned(&c) => c,
-                    Some(o) if !o.skipped(i) && o.arr(times, i) <= c.arr(times, i) => c,
+                    // Live rides can change order again. Keep the existing cursor
+                    // scanning and finish the incoming ride from its original boarding.
+                    Some(o) if c.live.is_some() || o.live.is_some() => {
+                        c.lay = self.passed(c.lay, s);
+                        self.ride::<L>(k, &mut c, i);
+                        continue;
+                    }
+                    Some(o) if o.arr(times, i) <= c.arr(times, i) => c,
                     _ => match curs[j + 1].replace(c) {
                         Some(o) => o,
                         None => continue,
@@ -1843,6 +1845,9 @@ impl<'a> Engine<'a> {
             return;
         }
         let mut cur = self.inst(ob.trip, day as i8, ob.next_pos);
+        if day < 0 {
+            self.eve.set(true);
+        }
         cur.onboard = true;
         self.ride_stamp = self.next_stamp();
         for i in ob.next_pos as usize..n {
