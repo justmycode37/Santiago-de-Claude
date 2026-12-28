@@ -628,6 +628,7 @@ pub(crate) struct PatDays {
     pub min: Secs,
     pub max: Secs,
     pub mode: u16,
+    pub through: bool,
 }
 
 impl PatDays {
@@ -763,7 +764,7 @@ impl DayCache {
                     }
                 }
                 sp_off.push(sp.len() as u32);
-                let pat = (0..tt.patterns.len())
+                let mut pat: Vec<_> = (0..tt.patterns.len())
                     .map(|p| PatDays {
                         col: std::array::from_fn(|d| if COMPACT { 0 } else { days[d].col_off[p] }),
                         lo: std::array::from_fn(|d| days[d].idx.pat_off[p]),
@@ -771,8 +772,12 @@ impl DayCache {
                         min: span[p].0,
                         max: span[p].1,
                         mode: tt.lines[tt.patterns[p].line as usize].mode.bit(),
+                        through: false,
                     })
                     .collect();
+                for c in &tt.continuations {
+                    pat[tt.trips[c.from as usize].pattern as usize].through = true;
+                }
                 DaySet { date, days, off: day_offsets(date), sp_off, sp, pat }
             },
         )

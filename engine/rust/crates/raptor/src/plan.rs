@@ -1227,15 +1227,8 @@ impl<'a> Engine<'a> {
     }
 
     // Even a slower trip can be the only one that continues beyond the pattern.
-    fn has_continuations(&self, p: PatternIdx) -> bool {
-        let pat = &self.patterns[p as usize];
-        let links = &self.tt.continuations;
-        let i = links.partition_point(|c| c.from < pat.trips_off);
-        links.get(i).is_some_and(|c| c.from < pat.trips_off + pat.n_trips)
-    }
-
-    fn needs_alternatives(&self, p: PatternIdx) -> bool {
-        (self.live.is_some() && (0..3).any(|d| self.pat_back(d, p).is_some())) || self.has_continuations(p)
+    fn needs_alternatives(&self, h: &PatDays, p: PatternIdx) -> bool {
+        h.through || (self.live.is_some() && (0..3).any(|d| self.pat_back(d, p).is_some()))
     }
 
     /// A trip already boarded upstream is still a useful comparison at a
@@ -1254,7 +1247,7 @@ impl<'a> Engine<'a> {
         }
         let pat = &self.patterns[p as usize];
         let rest = i + 1..pat.n_stops as usize;
-        let through = self.has_continuations(p);
+        let through = h.through;
         let last = rest.end - 1;
         // A transfer ride stops at a walkable pickup. In a window search the
         // departure there may be too late to have been seeded from the origin.
@@ -1362,7 +1355,7 @@ impl<'a> Engine<'a> {
         if h.mode & self.q.modes == 0 {
             return;
         }
-        let check_others = self.needs_alternatives(p);
+        let check_others = self.needs_alternatives(h, p);
         let plain = !h.wraps();
         count!(3);
         count!(4, n - start);
@@ -1434,7 +1427,7 @@ impl<'a> Engine<'a> {
         if h.mode & self.q.modes == 0 {
             return;
         }
-        let check_others = self.needs_alternatives(p);
+        let check_others = self.needs_alternatives(h, p);
         let plain = !h.wraps();
         let (nl, n_st) = (self.nl, self.s.n_stops as u32);
         let mut curs: [Option<Cur<'a>>; L] = [None; L];
@@ -1724,8 +1717,9 @@ impl<'a> Engine<'a> {
         self.ride::<N>(1, &mut cur, sd.pos as usize);
         if self.q.window <= 0 {
             let p = self.trips[sd.trip as usize].pattern;
-            if self.needs_alternatives(p) {
-                self.ride_alternatives::<N>(1, self.days.pat(p), p, sd.pos as usize, &first, sd.tau..INF);
+            let h = self.days.pat(p);
+            if self.needs_alternatives(h, p) {
+                self.ride_alternatives::<N>(1, h, p, sd.pos as usize, &first, sd.tau..INF);
             }
         }
     }
