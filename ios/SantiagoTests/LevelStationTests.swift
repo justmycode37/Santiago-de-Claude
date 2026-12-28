@@ -128,4 +128,33 @@ struct LevelStationTests {
         let other = LevelSight(scene: s, floor: s.floor(of: 0)).seen(train, round: s.frame)
         #expect(other.allSatisfy { !s.mesh.floors[s.floor(of: 0)].field.contains(SIMD2(Double($0.rear.x + $0.front.x), Double($0.rear.y + $0.front.y)) / 2) })
     }
+
+    /// Into the open level, metre by metre: whole from the first to the last, in one piece, and no part of it jumps, however far its tunnel's survey is from the station's tracks.
+    @Test(arguments: [-5.0, 2, 5]) nonisolated func aTrainComesIntoALevelAsAWhole(_ off: Double) async throws {
+        let s = try await LevelWordsTests.scene("zurich"), n = s.floor(of: -4), field = s.mesh.floors[n].field, up = s.height(ofLevel: -4) - 0.9, sight = LevelSight(scene: s, floor: n)
+        let ends = s.plans[n].tracks.flatMap { t -> [(at: SIMD2<Double>, way: SIMD2<Double>)] in
+            let m = t.map(s.frame.metres)
+            guard m.count > 1 else { return [] }
+            return [(m[0], simd_normalize(m[0] - m[1])), (m[m.count - 1], simd_normalize(m[m.count - 1] - m[m.count - 2]))]
+        }
+        let end = try #require(ends.first { e in field.contains(e.at) && s.rails.rail(at: e.at, sea: up)?.floor == n && stride(from: 60.0, to: 200, by: 5).allSatisfy { !field.contains(e.at + e.way * $0) } })
+        // eight coaches; `x`: metres the first is before the track's end
+        func train(_ x: Double) -> [Traffic.Coach] {
+            func corner(_ k: Int) -> SIMD3<Float> { let d = x + Double(k) * 25, p = end.at + end.way * d; return SIMD3(Float(p.x), Float(p.y), Float(up + off * min(1, max(0, d / 20)))) }
+            return (0..<8).map { Traffic.Coach(rear: corner($0), width: 3, front: corner($0 + 1), height: 4, colour: 0xff20_4060) }
+        }
+        var last: [Traffic.Coach]?, most: Float = 0, clearFrom: Double?
+        for x in stride(from: 150.0, through: -60, by: -1) {
+            let seen = sight.seen(train(x), round: s.frame)
+            #expect(seen.count == 8, "\(seen.count) parts \(x) m before the track")
+            let isClear = seen.allSatisfy { $0.flags & Traffic.Coach.clear != 0 }
+            if isClear, clearFrom == nil { clearFrom = x }
+            #expect(clearFrom == nil || isClear, "\(x)")
+            #expect(zip(seen, seen.dropFirst()).allSatisfy { abs($0.front.z - $1.rear.z) < 0.01 })
+            if let last, last.count == seen.count { most = max(most, zip(last, seen).map { abs($0.rear.z - $1.rear.z) }.max()!) }
+            last = seen
+        }
+        #expect(try #require(clearFrom) > 60 && most < 0.45, "clear from \(clearFrom ?? -1) m on, \(most) m in a metre")
+        #expect(abs(last![0].rear.z - Float(up)) < 1)
+    }
 }

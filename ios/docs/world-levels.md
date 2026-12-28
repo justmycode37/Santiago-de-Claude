@@ -92,7 +92,9 @@ in the world's own light and tones: a tone a face, no lines.
 - `LevelSight` keeps the vehicles of the other levels out, and stands those of this one on its tracks (`LevelRails`: the
   nearest track, not the height alone, as two stations lie under each other at Zürich HB). A train is on one level as a whole, the one most of its parts have a
   track on. On this one it stays whole, as clear as the level (`Coach.clear`), while all round it steps back; past the wall it goes on in its own tunnel, coming to
-  that height over 80 m. One on another level fades at the edge.
+  that height over 100 m, as the journey's line does. The plan's tracks end before the pit does: each is led straight on to the wall (`LevelRails.lead`), and a train
+  under the ground that has no part on a track yet, or none any more, is on the level of the one it goes to, from 100 m before the wall on. One on another level fades
+  at the edge.
 - The traveller's dot stands on their level (`MapLevels.height`, [The traveller's dot](map-3d.md#the-travellers-dot)).
 - Islands side by side have their numbers at different places along them (`LevelSignPlaces`), so that none covers another's.
 
