@@ -98,6 +98,18 @@ class StationTransfersTest {
             .changesSaid(stands)
 
     @Test
+    fun onlySurveyedEdgesPinTheWalkAlongThePlatform() = runBlocking {
+        val atEnd = quay("3").toBuilder().setPos(point(15))
+        suspend fun start() =
+            decodePath(stations.refine(change(a = atEnd.build()), plain).getLegs(1).walk.geometry).first()
+        assertEquals(point(7), start())
+        atEnd.setPrecision(QuayPrecision.QUAY_PRECISION_EDGE)
+        assertEquals(point(15), start())
+        atEnd.setPos(point(7))
+        assertEquals(point(7), start())
+    }
+
+    @Test
     fun changeUsesMeasuredPathAndKeptTimetable() = runBlocking {
         val input = change()
         val result = stations.refine(input, plain)
