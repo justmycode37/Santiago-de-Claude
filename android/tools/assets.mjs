@@ -34,7 +34,7 @@ fs.cpSync(dist, output, {
 });
 fs.copyFileSync(path.join(android, 'web-extra/android-bridge.js'), path.join(output, 'android-bridge.js'));
 fs.writeFileSync(path.join(output, 'index.html'), html.replace('<head>', '<head><script src="android-bridge.js"></script>'));
-fs.writeFileSync(path.join(output, 'config.js'), "window.APP_CONFIG = { appUrl: 'https://justmycode37.github.io/Santiago-de-Claude/' };\n");
+fs.writeFileSync(path.join(output, 'config.js'), '// android-bridge.js sets APP_CONFIG\n');
 fs.writeFileSync(path.join(output, 'version.js'), 'window.BUILD = ' +
   JSON.stringify({ commit, committed, repo: 'justmycode37/Santiago-de-Claude' }) + ';\n');
 fs.writeFileSync(path.join(assets, 'line-colors.json'), JSON.stringify(LINE_COLOR_DATA));
