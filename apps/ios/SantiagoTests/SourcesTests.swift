@@ -103,6 +103,7 @@ struct SourcesTests {
             "ShaderTimes.swift": ["report"], "EngineScenes.swift": ["memory"],
             "ExploreText.swift": ["englishKind"], // (a place's category: SearchWords)
             "OwnName.swift": ["english"], // (kept and compared, never shown)
+            "OwnDetect.swift": ["said"], "OwnTracker.swift": ["debugSaid"], // (a trace, only in builds for testing)
         ]
         // still to be done: whoever rewrites one of these takes it off the list
         let open: Set<String> = []

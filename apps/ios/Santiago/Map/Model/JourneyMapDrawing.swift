@@ -65,11 +65,27 @@ nonisolated struct JourneyMapDrawing: Sendable {
         asked = (reads, stops)
         return rides
     }
+    /// The rides on rails, by step, of which it is not known yet which tracks they go on: drawn now their line would go aside in a moment, by tens of metres in a tunnel.
+    var waiting: Set<Int> {
+        guard let journey, !ways.fresh.isEmpty else { return [] }
+        return ways.fresh
+            .filter { i in
+                if journey.parts.indices.contains(i),
+                   case .ride(let r) = journey.parts[i] { TrackNet.lays(r.mode) } else { false }
+            }
+    }
+    /// It takes too long: they are drawn as the engine has them. False: none was waited for.
+    mutating func stopWaiting() -> Bool {
+        defer { ways.settle() }
+        return !waiting.isEmpty
+    }
+
     /// - Parameter lines: the ways that are not the engine's, by step
     /// - Parameter of: the rides they were looked for; what has become another one meanwhile stays
     /// - Returns: something looks different
     mutating func lay(_ lines: [Int: LiveLine], of rides: [Int: JourneyRide]) -> Bool {
         guard let journey else { return false }
+        let waited = waiting
         var isNew = false
         for (i, was) in rides {
             guard journey.parts.indices.contains(i), case .ride(let r) = journey.parts[i], JourneyMapParts.Ways.isSame(
@@ -88,7 +104,7 @@ nonisolated struct JourneyMapDrawing: Sendable {
                 ways: &ways
             )
         }
-        return isNew
+        return isNew || waiting != waited
     }
     /// The lines of its rides, when one is another than when this was last asked: their tunnels are shares of a line's length.
     mutating func takeRides() -> [JourneyMapParts.Line] {

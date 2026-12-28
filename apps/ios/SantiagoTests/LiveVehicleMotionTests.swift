@@ -176,6 +176,40 @@ final class LiveVehicleMotionTests: XCTestCase {
         XCTAssertEqual(shown.f, VehicleMotion.hopFrac(newer, t), accuracy: 0.02)
     }
 
+    /// Its departure is known only a minute after it: it is to be a kilometre further on, and goes away and comes there, never seen between.
+    func testOneThatIsFarAheadIsNotSeenToLeap() {
+        let end = LiveGeo.offset(a, east: 6000, north: 0)
+        func hop(_ dep: Double) -> VehicleHop {
+            VehicleHop(
+                from: a,
+                to: end,
+                dep: dep,
+                arr: dep + 200,
+                nextSeq: 2,
+                way: HopWayData(path: path([a, end]))
+            )
+        }
+        let paths = HopPaths()
+        var s = VehicleMotion.show(nil, answer: hop(1000), at: 1001, dt: 0, paths: paths), was = s, least = 1.0,
+            t = 1001.0
+        for k in 1 ... 60 {
+            t = 1001 + Double(k) / 30
+            s = VehicleMotion.show(s, answer: hop(k < 10 ? 1000 : 930), at: t, dt: 1 / 30, paths: paths)
+            if LiveGeo.distM(s.coordinate, was.coordinate) > 10 { XCTAssertLessThan(s.strength, 0.2) }
+            (least, was) = (min(least, s.strength), s)
+        }
+        XCTAssertLessThan(least, 0.2)
+        XCTAssertEqual(s.strength, 1)
+        XCTAssertEqual(LiveGeo.distM(a, s.coordinate), (t - 930) * 30, accuracy: 60)
+        // (seen again after a while it is there at once)
+        XCTAssertEqual(
+            VehicleMotion
+                .show(VehicleMotion.show(nil, answer: hop(1000), at: 1001, dt: 0, paths: paths), answer: hop(930),
+                      at: 1010, dt: 9, paths: paths).strength,
+            1
+        )
+    }
+
     func testBoxes() {
         let box = LiveBox(south: 46.9, west: 7.4, north: 47.0, east: 7.5)
         XCTAssertTrue(VehicleMotion.pad(box, 0.3).contains(box))

@@ -197,8 +197,8 @@ final class IndoorNavigator {
     nonisolated private static func onPressure(_ s: IndoorSession) -> CMAltitudeHandler {
         { [weak s] d, _ in
             guard let d, let s else { return }
-            let hPa = d.pressure.doubleValue * 10, t = d.timestamp
-            s.assumeIsolated { $0.pressure(hPa, t: t) }
+            let hPa = d.pressure.doubleValue * 10, t = d.timestamp, height = d.relativeAltitude.doubleValue
+            s.assumeIsolated { $0.pressure(hPa, t: t, height: height) }
         }
     }
 

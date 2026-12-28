@@ -33,7 +33,7 @@ import Testing
         check(GroundShader.Head.self, metalSize: 96, "GroundShader.Head")
         check(GroundShader.Level.self, metalSize: 24, "GroundShader.Level / GroundLevel")
         check(LandPlace.self, metalSize: 64, "LandPlace")
-        check(LineLook.self, metalSize: 32, "LineLook")
+        check(LineLook.self, metalSize: 64, "LineLook")
 
         // Also compile the Metal shader sources to enforce every C++ static_assert(sizeof(...) == ...).
         if let device = MTLCreateSystemDefaultDevice() {

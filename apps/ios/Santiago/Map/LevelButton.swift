@@ -26,6 +26,7 @@ struct LevelButton: View {
             }
             .frame(width: RoundGlassButton.size, height: RoundGlassButton.size)
             .contentShape(Circle())
+            .contrastEdge(Circle())
             .glassEffect(.regular.interactive(), in: .circle)
         }
         .buttonStyle(.feltPlain)
@@ -102,8 +103,10 @@ struct LevelFan: View {
                         .multilineTextAlignment(.trailing).minimumScaleFactor(0.8)
                 }
                 .padding(.horizontal, 14).padding(.vertical, 6).frame(minHeight: 36)
+                .contrastEdge(RoundedRectangle(cornerRadius: 18))
                 .glassEffect(.regular, in: .rect(cornerRadius: 18))
                 tag().frame(width: RoundGlassButton.size, height: RoundGlassButton.size)
+                    .contrastEdge(Circle())
                     .glassEffect(.regular.interactive(), in: .circle)
             }
             .contentShape(Rectangle())

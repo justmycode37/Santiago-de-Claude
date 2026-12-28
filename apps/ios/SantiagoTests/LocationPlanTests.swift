@@ -23,6 +23,13 @@ struct LocationPlanTests {
         #expect(plan(.off, [.compass]) == LocationPlan(accuracy: .hundredMetres, filterM: 25, compass: true))
     }
 
+    /// Which vehicle they are in is told from good fixes, each as it comes, also from one that stands. Out of sight it is no reason to ask for any.
+    @Test func inAVehicleGoodFixesAreAskedFor() {
+        #expect(plan(.off, [.vehicle]) == LocationPlan(accuracy: .tenMetres))
+        #expect(plan(.off, [.vehicle, .map]) == LocationPlan())
+        #expect(!plan(.off, [.vehicle], front: false).runs)
+    }
+
     @Test func outOfSightItRunsOnlyForAJourney() {
         #expect(!plan(.off, [.map, .way, .measure, .compass], front: false).runs)
         #expect(!plan(front: false, settled: false).runs)
@@ -34,7 +41,7 @@ struct LocationPlanTests {
     /// Since iOS 16.4 an app out of sight that filters by distance, or asks for a place coarser than 100 m, may be put to sleep: the trip would then
     /// not begin half an hour before its start. (`Accuracy` has nothing coarser.)
     @Test func iOSHasNoReasonToPutTheAppToSleep() {
-        let needs: [LocationNeed] = [.map, .way, .camera, .measure, .record, .recordAtRest, .compass]
+        let needs: [LocationNeed] = [.map, .way, .camera, .measure, .record, .recordAtRest, .compass, .vehicle]
         let groups: [[LocationNeed]] = [[], needs] + needs.map { [$0] }
         for mode in [GpsMode.off, .coarse, .ride, .precise] {
             for some in groups {

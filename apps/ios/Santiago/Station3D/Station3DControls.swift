@@ -128,6 +128,7 @@ struct Station3DControls: View {
             .contentShape(Circle())
         }
         .buttonStyle(.feltPlain)
+        .contrastEdge(Circle())
         .glassEffect(.regular.interactive(), in: .circle)
         .glassEffectID("floors", in: glass)
         .accessibilityLabel(picksFloor ? Text("Close") : Text("Floors"))
@@ -178,12 +179,14 @@ struct Station3DControls: View {
                     .lineLimit(1)
                     .padding(.horizontal, 14)
                     .frame(minHeight: 40)
+                    .contrastEdge(Capsule())
                     .glassEffect(.regular.interactive(), in: .capsule)
             }
             .buttonStyle(PressFade())
             .accessibilityHidden(true)
             .glassEffectID(id + " word", in: glass)
             button()
+                .contrastEdge(Circle())
                 .glassEffect(.regular.interactive(), in: .circle)
                 .glassEffectID(id, in: glass)
         }

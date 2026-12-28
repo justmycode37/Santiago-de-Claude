@@ -4618,6 +4618,28 @@
         }
       }
     },
+    "A recording holds the exact way you travelled, and when. It stays on this iPhone, in no backup, unless you share it. After 7 days it is deleted the next time you open the app.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eine Aufnahme enthält den genauen Weg, den Sie gefahren sind, und wann. Sie bleibt auf diesem iPhone, in keinem Backup, ausser Sie teilen sie. Nach 7 Tagen wird sie gelöscht, sobald Sie die App das nächste Mal öffnen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un enregistrement contient le trajet exact que vous avez parcouru, et quand. Il reste sur cet iPhone, dans aucune sauvegarde, sauf si vous le partagez. Après 7 jours, il est supprimé à la prochaine ouverture de l’app."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Una registrazione contiene il percorso esatto che hai fatto, e quando. Resta su questo iPhone, in nessun backup, a meno che tu non la condivida. Dopo 7 giorni viene eliminata alla prossima apertura dell’app."
+          }
+        }
+      }
+    },
     "A stroll": {
       "localizations": {
         "de": {
@@ -13353,6 +13375,28 @@
         }
       }
     },
+    "Delete all recordings": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alle Aufnahmen löschen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supprimer tous les enregistrements"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elimina tutte le registrazioni"
+          }
+        }
+      }
+    },
     "Delete my bike history": {
       "localizations": {
         "de": {
@@ -17865,6 +17909,28 @@
         }
       }
     },
+    "For testing how the app finds the vehicle you are in. It notes where you are, which vehicles are near and what the app made of it, while the app is open or you follow a journey. It turns itself off 10 minutes after the ride, or after 4 hours.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zum Testen, wie die App das Fahrzeug findet, in dem Sie sitzen. Sie hält fest, wo Sie sind, welche Fahrzeuge in der Nähe sind und was die App daraus schliesst, solange die App offen ist oder Sie eine Reise mitverfolgen. Sie schaltet sich 10 Minuten nach der Fahrt oder nach 4 Stunden selbst aus."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pour tester comment l’app trouve le véhicule dans lequel vous êtes. Elle note où vous êtes, quels véhicules sont à proximité et ce que l’app en a conclu, tant que l’app est ouverte ou que vous suivez un trajet. L’enregistrement s’arrête de lui-même 10 minutes après le trajet, ou après 4 heures."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Per provare come l’app trova il veicolo in cui ti trovi. Annota dove sei, quali veicoli sono vicini e che cosa ne ha dedotto l’app, finché l’app è aperta o segui un viaggio. Si disattiva da sola 10 minuti dopo la corsa, o dopo 4 ore."
+          }
+        }
+      }
+    },
     "For the weekend": {
       "localizations": {
         "de": {
@@ -21871,6 +21937,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Davanti alla fotocamera"
+          }
+        }
+      }
+    },
+    "In test versions of the app, a ride you record yourself under “Ride recording”: the exact way you travelled. After 7 days it is deleted the next time you open the app. It leaves this iPhone only if you share it.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In Testversionen der App eine Fahrt, die Sie unter «Fahrt aufnehmen» selbst aufnehmen: der genaue Weg, den Sie gefahren sind. Nach 7 Tagen wird sie gelöscht, sobald Sie die App das nächste Mal öffnen. Sie verlässt dieses iPhone nur, wenn Sie sie teilen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dans les versions de test de l’app, un trajet que vous enregistrez vous-même sous « Enregistrer un trajet » : le parcours exact que vous avez suivi. Après 7 jours, il est supprimé à la prochaine ouverture de l’app. Il ne quitte cet iPhone que si vous le partagez."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nelle versioni di prova dell’app, una corsa che registri tu stesso in «Registra una corsa»: il percorso esatto che hai fatto. Dopo 7 giorni viene eliminata alla prossima apertura dell’app. Lascia questo iPhone solo se la condividi."
           }
         }
       }
@@ -29914,6 +30002,28 @@
         }
       }
     },
+    "No recordings": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine Aufnahmen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun enregistrement"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessuna registrazione"
+          }
+        }
+      }
+    },
     "No reference photos yet": {
       "localizations": {
         "de": {
@@ -35081,24 +35191,24 @@
         }
       }
     },
-    "Places, walking routes with their stairs and entrances, railway tunnels, how bridges are built, cableways in 3D (how many people they carry, which ones no longer run, two new lines, and the halls of new stations), stations in 3D, shelter at stops, and part of the stop positions and line colours.": {
+    "Places, walking routes with their stairs and entrances, railway tunnels, speed limits and platform numbers of tracks, how bridges are built, cableways in 3D (how many people they carry, which ones no longer run, two new lines, and the halls of new stations), stations in 3D, shelter at stops, and part of the stop positions and line colours.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Orte, Fusswege mit Treppen und Eingängen, Bahntunnel, Bauweise der Brücken, Seilbahnen in 3D (wie viele Personen sie fassen, welche nicht mehr fahren, zwei neue Linien und die Hallen neuer Stationen), Bahnhöfe in 3D, Unterstände an Haltestellen und ein Teil der Haltestellenpositionen und Linienfarben."
+            "value": "Orte, Fusswege mit Treppen und Eingängen, Bahntunnel, Höchstgeschwindigkeiten und Gleisnummern, Bauweise der Brücken, Seilbahnen in 3D (wie viele Personen sie fassen, welche nicht mehr fahren, zwei neue Linien und die Hallen neuer Stationen), Bahnhöfe in 3D, Unterstände an Haltestellen und ein Teil der Haltestellenpositionen und Linienfarben."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Lieux, itinéraires à pied avec escaliers et entrées, tunnels ferroviaires, construction des ponts, remontées mécaniques en 3D (combien de personnes elles transportent, lesquelles ne circulent plus, deux nouvelles lignes et les halles des nouvelles stations), gares en 3D, abris aux arrêts, et une partie des positions d’arrêts et des couleurs de lignes."
+            "value": "Lieux, itinéraires à pied avec escaliers et entrées, tunnels ferroviaires, vitesses maximales et numéros des voies, construction des ponts, remontées mécaniques en 3D (combien de personnes elles transportent, lesquelles ne circulent plus, deux nouvelles lignes et les halles des nouvelles stations), gares en 3D, abris aux arrêts, et une partie des positions d’arrêts et des couleurs de lignes."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Luoghi, percorsi a piedi con scale e ingressi, gallerie ferroviarie, struttura dei ponti, impianti a fune in 3D (quante persone trasportano, quali non sono più in servizio, due nuove linee e i padiglioni delle nuove stazioni), stazioni in 3D, ripari alle fermate e una parte delle posizioni delle fermate e dei colori delle linee."
+            "value": "Luoghi, percorsi a piedi con scale e ingressi, gallerie ferroviarie, velocità massime e numeri dei binari, struttura dei ponti, impianti a fune in 3D (quante persone trasportano, quali non sono più in servizio, due nuove linee e i padiglioni delle nuove stazioni), stazioni in 3D, ripari alle fermate e una parte delle posizioni delle fermate e dei colori delle linee."
           }
         }
       }
@@ -37184,6 +37294,28 @@
         }
       }
     },
+    "Record my next ride": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Meine nächste Fahrt aufnehmen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enregistrer mon prochain trajet"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Registra la mia prossima corsa"
+          }
+        }
+      }
+    },
     "Recorded so far": {
       "localizations": {
         "de": {
@@ -37225,6 +37357,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tragitti registrati cancellati."
+          }
+        }
+      }
+    },
+    "Recording": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nimmt auf"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En cours"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In corso"
+          }
+        }
+      }
+    },
+    "Recording ride": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fahrt wird aufgenommen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trajet en cours d’enregistrement"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Registrazione della corsa"
+          }
+        }
+      }
+    },
+    "Recordings": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aufnahmen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enregistrements"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Registrazioni"
           }
         }
       }
@@ -38200,6 +38398,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "In bici fin qui"
+          }
+        }
+      }
+    },
+    "Ride recording": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fahrt aufnehmen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enregistrer un trajet"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Registra una corsa"
           }
         }
       }
@@ -55554,28 +55774,6 @@
         }
       }
     },
-    "While the Now page is open: your exact position together with where you go, which is Home, Work, the places you pinned there and those you search for most: four at most, or as many as you pinned. It asks for each about every minute and a half, up to four times a minute while you are moving, and stops when you leave the page. That is how it can say when to leave.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Solange die Seite «Jetzt» offen ist: Ihre genaue Position zusammen mit Ihren Zielen, also Zuhause, Arbeit, die Orte, die Sie dort angeheftet haben, und die, die Sie am häufigsten suchen: höchstens vier oder so viele, wie Sie angeheftet haben. Gefragt wird für jeden etwa alle anderthalb Minuten, unterwegs bis zu viermal pro Minute, und nicht mehr, sobald Sie die Seite verlassen. Nur so kann sie sagen, wann Sie losmüssen."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tant que la page « Maintenant » est ouverte : votre position exacte avec vos destinations, c’est-à-dire le domicile, le travail, les lieux que vous y avez épinglés et ceux que vous cherchez le plus : quatre au maximum, ou autant que vous en avez épinglé. La demande part pour chacun environ toutes les minutes et demie, jusqu’à quatre fois par minute quand vous vous déplacez, et s’arrête quand vous quittez la page. C’est ainsi qu’elle peut dire quand partir."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Finché la pagina «Adesso» è aperta: la tua posizione esatta insieme alle tue destinazioni, cioè casa, lavoro, i luoghi che hai fissato lì e quelli che cerchi di più: al massimo quattro, o quanti ne hai fissati. La richiesta parte per ognuno circa ogni minuto e mezzo, fino a quattro volte al minuto mentre ti sposti, e si ferma quando lasci la pagina. Così può dire quando partire."
-          }
-        }
-      }
-    },
     "While the app is open, also which parts of the timetable and the map it loads to work out journeys on this iPhone: those around you, in squares 1 to 8 km wide, those around the first place you find in a search, and those along your journeys. They stay on this iPhone until iOS needs the space or the app is deleted.": {
       "localizations": {
         "de": {
@@ -55594,6 +55792,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Finché l’app è aperta, anche quali parti dell’orario e della mappa carica per calcolare i viaggi su questo iPhone: quelle intorno alla posizione, in quadrati larghi da 1 a 8 km, quelle intorno al primo luogo trovato in una ricerca e quelle lungo i viaggi. Restano su questo iPhone finché iOS non ha bisogno di spazio o l’app non viene eliminata."
+          }
+        }
+      }
+    },
+    "While the Now page is open: your exact position together with where you go, which is Home, Work, the places you pinned there and those you search for most: four at most, or as many as you pinned. It asks for each about every minute and a half, up to four times a minute while you are moving, and stops when you leave the page. That is how it can say when to leave.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solange die Seite «Jetzt» offen ist: Ihre genaue Position zusammen mit Ihren Zielen, also Zuhause, Arbeit, die Orte, die Sie dort angeheftet haben, und die, die Sie am häufigsten suchen: höchstens vier oder so viele, wie Sie angeheftet haben. Gefragt wird für jeden etwa alle anderthalb Minuten, unterwegs bis zu viermal pro Minute, und nicht mehr, sobald Sie die Seite verlassen. Nur so kann sie sagen, wann Sie losmüssen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tant que la page « Maintenant » est ouverte : votre position exacte avec vos destinations, c’est-à-dire le domicile, le travail, les lieux que vous y avez épinglés et ceux que vous cherchez le plus : quatre au maximum, ou autant que vous en avez épinglé. La demande part pour chacun environ toutes les minutes et demie, jusqu’à quatre fois par minute quand vous vous déplacez, et s’arrête quand vous quittez la page. C’est ainsi qu’elle peut dire quand partir."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finché la pagina «Adesso» è aperta: la tua posizione esatta insieme alle tue destinazioni, cioè casa, lavoro, i luoghi che hai fissato lì e quelli che cerchi di più: al massimo quattro, o quanti ne hai fissati. La richiesta parte per ognuno circa ogni minuto e mezzo, fino a quattro volte al minuto mentre ti sposti, e si ferma quando lasci la pagina. Così può dire quando partire."
           }
         }
       }

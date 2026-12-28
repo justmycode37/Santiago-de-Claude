@@ -112,7 +112,12 @@ nonisolated struct TripFollower: Sendable {
     /// How far the vehicle was taken along without fixes.
     private var rodeTo: (fixAt: Double, i: Int, kmIn: Double)?
 
+    /// Where a good fix has had them last, and when (s): it still counts when there is no other one for long.
+    var lastSeen: (i: Int, km: Double, at: Double)?
+
     var reroute = WalkReroute()
+    /// The walk the station has put them on, when, and whether they are on the platform it goes to (StationProgress.swift).
+    var stationMatch: (step: Int, at: Double, isThere: Bool)?
 
     init(
         _ trip: JourneyTimeline,
@@ -234,6 +239,13 @@ nonisolated struct TripFollower: Sendable {
         followOnce(now: now, ask: &ask)
         // (with the vehicle and without fixes: never back again)
         if let t = track, trip.steps[t.i].kind == .ride { rodeTo = (fixAt, t.i, ridingPlace(t, now: now).kmIn) }
+        if let t = track, !t.off, fixAge(now: now) <= T.rideStaleMs, (taken?.accuracy ?? .infinity) <= T.poorAcc,
+           !t.snap.guess || trip.steps[t.i].isFoot
+        { lastSeen = (
+            t.i,
+            t.kmIn,
+            fixAt / 1000
+        ) }
         if let t = track, !t.off, fixAge(now: now) <= 20_000 {
             if t.onRoute, let taken, taken.accuracy <= T.offAcc { lastOnWay = taken }
             for (i, st) in trip.steps.enumerated()
@@ -290,6 +302,10 @@ nonisolated struct TripFollower: Sendable {
             now: now
         )
         if let on = arrival?.snap { s = on }
+        // (inside a station its own graph knows better: a fix there lies as well on the way back a level below)
+        // (but from the platform the ride takes them away: only GPS sees that)
+        if let prev, isStationMatched(prev.i, now: now),
+           !(stationMatch!.isThere && s.i > prev.i && steps[s.i].kind == .ride && s.kmIn > T.atStopKm) { s = prev.snap }
         let st = steps[s.i]
         let tol = st.isFoot && st.routed && !s.guess ? max(25, tolAcc) + 20 : max(35, tolAcc) + 30
         let platform = s.d > 30 ? toPlatform(s, here) : .infinity,
@@ -517,6 +533,7 @@ nonisolated struct TripFollower: Sendable {
     func here(now: Double) -> FollowCam.Here? {
         guard let p = shownPosition(now: now), (taken?.accuracy ?? accuracy) < T.usableAcc else { return nil }
         var here = FollowCam.Here(position: p)
+        (here.fixAt, here.speed, here.accuracy) = (taken?.time, taken?.speed, taken?.accuracy)
         let clock = timeProgress(now: now)
         guard hasPosition(now: now) else {
             // (a phone that lies still tells no new place, nor one underground; whether they ride says the clock: `track` is forgotten by now)
@@ -533,10 +550,14 @@ nonisolated struct TripFollower: Sendable {
             return here
         }
         (here.onRide, here.bearing) = (h.onRide, h.bearing)
-        if h.onRide { here.span = span(t.i) } else if trip.steps[t.i].isFoot { here.bend = FollowCam.bend(
-            layout.steps[t.i].line,
-            fromKm: t.kmIn
-        ) }
+        if h.onRide {
+            (here.span, here.mode) = (span(t.i), trip.rides[trip.steps[t.i].ride!].mode)
+            if h.bearing != nil { here.bearing = FollowCam.lineBearing(
+                layout.steps[t.i].line,
+                atKm: t.kmIn,
+                ahead: FollowCam.ahead(speed: here.speed)
+            ) ?? h.bearing }
+        } else if trip.steps[t.i].isFoot { here.bend = FollowCam.bend(layout.steps[t.i].line, fromKm: t.kmIn) }
         return here
     }
 
@@ -617,6 +638,12 @@ nonisolated struct TripFollower: Sendable {
             now: now
         ) }
         return moved
+    }
+    /// The ride's times follow the vehicle they are in (`JourneyTimeline.correct`).
+    mutating func correct(isSeen: Bool, now: Double, by times: (String) -> [OwnRide.Times]) {
+        // (else the trip's end would go on with the clock, see `hasRideAhead`)
+        guard trip.correct(isSeen: isSeen, by: times) else { return }
+        trip.applyLiveTimes(at: track.map(\.snap.place), now: now)
     }
     /// They are on `t` in place of the vehicle planned for ride `n`: the ride goes by its times from here on.
     mutating func ride(_ n: Int, with t: Kante_V1_Trip, at: Double, now: Double) {

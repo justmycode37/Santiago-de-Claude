@@ -25,16 +25,12 @@ struct SavedJourneyCard: View {
             let layout = isLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) :
                 AnyLayout(HStackLayout(spacing: 14))
             layout {
-                Image(systemName: "bookmark").font(.system(size: 21)).frame(width: 30).accessibilityHidden(true)
+                CardSymbol("bookmark", isPinned: isLarge && card.isPinned)
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         // (two names, not one as on the other cards)
                         Text(verbatim: card.saved.ends(isRoomy: isRoomy)).font(.headline).lineLimit(isRoomy ? 2 : 4)
-                        if card
-                            .isPinned
-                        {
-                            Image(systemName: "pin").font(.footnote.weight(.medium)).foregroundStyle(.secondary)
-                        }
+                        if card.isPinned, !isLarge { CardPin() }
                     }
                     detail
                 }
@@ -97,7 +93,7 @@ struct SavedJourneyCard: View {
                     ridden([lines(" → "), from].compactMap(\.self).joined(separator: "\u{A0}· "), late: first.late)
                         .lineLimit(1)
                     VStack(alignment: .leading, spacing: 3) {
-                        ridden(lines(" → "), late: first.late).fixedSize(horizontal: false, vertical: true)
+                        ridden(lines(" → "), late: first.late)
                         if let from { Text(verbatim: from) }
                     }
                 }
@@ -111,10 +107,7 @@ struct SavedJourneyCard: View {
     }
 
     private func ridden(_ text: String, late: Int) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            PartsText(text)
-            if says.stage != .there { DelayText(minutes: late) }
-        }
+        RiddenLines(text: text, late: says.stage == .there ? 0 : late)
     }
 
     private func alert(_ text: String) -> some View {
@@ -230,6 +223,24 @@ private extension SavedSays.Off {
         case .ride(.from, let r): String(localized: "\(r.name) no longer stops at \(r.from)")
         case .ride(.to, let r): String(localized: "\(r.name) no longer stops at \(r.to)")
         case .missed(let r): String(localized: "Not enough time to change at \(r.from)")
+        }
+    }
+}
+
+/// "IC 8 → IR 17 +3 min". Where the lines need more than one row the delay stands under them, not in the middle of them.
+struct RiddenLines: View {
+    let text: String, late: Int
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                PartsText(text).lineLimit(1)
+                DelayText(minutes: late)
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                PartsText(text).fixedSize(horizontal: false, vertical: true)
+                DelayText(minutes: late)
+            }
         }
     }
 }

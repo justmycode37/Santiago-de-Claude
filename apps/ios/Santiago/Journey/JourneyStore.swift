@@ -1528,7 +1528,7 @@ final class JourneyStore {
         open(kept: e.j, exactly: true)
     }
     /// - Parameter picked: the time that was picked for its trip; without one its own
-    private func open(kept j: SharedJourney, exactly: Bool, at picked: TimeQuery? = nil) {
+    private func open(kept j: SharedJourney, exactly: Bool, at picked: TimeQuery? = nil, isBehind: Bool = false) {
         forgetLink()
         trip(j)
         if let picked { query = picked }
@@ -1537,7 +1537,7 @@ final class JourneyStore {
         restoring?.core = nil
         if exactly { restoring?.rides = SharedJourney.ridesKey(j.rides) }
         linkKey = tripKey
-        app.path = [.journeys]
+        if !isBehind { app.path = [.journeys] }
         plan()
     }
 
@@ -1567,15 +1567,22 @@ final class JourneyStore {
         return s
     }
     enum Reopened { case found(Journey), gone, unanswered }
+    /// The followed journey is brought back by itself (`goOn`, next): no page is opened or left for it. Who asked for it looks what is open once it is there.
+    @ObservationIgnored var staysBehind = false
     /// Finds it again and opens it: the one with its rides, or with others before or after them. `.unanswered`: the engine was not reached, or
     /// they are on another trip meanwhile.
     /// - Parameters:
     ///   - picked: the time that was picked for its trip; without one its own
     ///   - kept: it is shown as it was kept where the planner has it no more (a ride of it is cancelled, say) or does not answer
-    func reopen(_ s: SharedJourney, at picked: TimeQuery? = nil, orShow kept: KeptJourney? = nil) async -> Reopened {
+    func reopen(
+        _ s: SharedJourney,
+        at picked: TimeQuery? = nil,
+        orShow kept: KeptJourney? = nil,
+        isBehind: Bool = false
+    ) async -> Reopened {
         hasKept = kept != nil
         defer { hasKept = false }
-        open(kept: s, exactly: false, at: picked)
+        open(kept: s, exactly: false, at: picked, isBehind: isBehind)
         // (another plan may have taken its place: a refresh, a changed setting)
         var waited = -1
         while phase == .loading, waited != generation { waited = generation; await settled() }
@@ -1597,6 +1604,8 @@ final class JourneyStore {
     /// The followed journey goes on after the app was ended, as it was kept: with the ways of its walks, and without asking anybody. (Its live times
     /// come as ever, and the others of its trip once their list is opened.) One kept by an earlier version is looked for.
     func goOn(_ k: KeptTrip) async -> Reopened {
+        let isBehind = staysBehind
+        staysBehind = false
         guard let plan = k.plan else { return await reopen(k.journey, at: k.asked) }
         clear()
         trip(k.journey)
@@ -1605,15 +1614,15 @@ final class JourneyStore {
         if let asked = k.asked { query = asked }
         // (nothing is planned as its page opens)
         (planKey, phase) = (wantedKey, .loading)
-        app.path = [.journeys]
+        if !isBehind { app.path = [.journeys] }
         let started = generation
-        if let j = await show(plan, of: k.journey) { return .found(j) }
+        if let j = await show(plan, of: k.journey, isBehind: isBehind) { return .found(j) }
         // (they are on another trip meanwhile)
         guard started == generation else { return .unanswered }
-        return await reopen(k.journey, at: k.asked)
+        return await reopen(k.journey, at: k.asked, isBehind: isBehind)
     }
     /// Puts a kept journey in its place in the list, or alone where there is no list, and opens it.
-    private func show(_ kept: KeptJourney, of s: SharedJourney) async -> Journey? {
+    private func show(_ kept: KeptJourney, of s: SharedJourney, isBehind: Bool = false) async -> Journey? {
         let started = generation, to = app.to?.shownName ?? JourneyEnd.shown(s.to.title)
         func known() -> AwaitedJourney? {
             awaited
@@ -1651,7 +1660,7 @@ final class JourneyStore {
             show(PlanResult(list: [j], best: j, request: request), timelines: [j.id: t], selected: j.id)
             phase = .loaded
         }
-        app.showJourneys([.journeys, .journeyDetail(j.id)])
+        if !isBehind { app.showJourneys([.journeys, .journeyDetail(j.id)]) }
         startsHere()
         return j
     }

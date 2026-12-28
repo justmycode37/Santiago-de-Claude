@@ -7,6 +7,8 @@ import Foundation
 /// A part of a walk that is behind the traveller, from before it was asked again from where they were.
 nonisolated struct WalkedPiece: Sendable {
     var coordinates: [CLLocationCoordinate2D]
+    /// The level at each point, where it is known.
+    var levels: [Double] = []
     /// No way is mapped there: a straight line.
     var guess = false
     var lengthKm: Double { LiveGeo.lengthKm(coordinates) }

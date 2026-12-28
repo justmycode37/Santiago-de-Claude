@@ -256,6 +256,7 @@ nonisolated extension TripFollower {
             noteThere(s.i, leftM: leftM, at: fixAt / 1000)
             if st.reroute != nil { trip.applyLiveTimes(at: s.place, now: now) }
         }
+        if isStationMatched(s.i, now: now) { return true }
         let line = st.lines.flatMap { $0 }, done = walkedKm(s.i), near = LiveGeo.project(
             p,
             onto: line,
@@ -326,6 +327,8 @@ nonisolated extension TripFollower {
         }
         guard version == ask.version, let t = track, t.i == i, !t.arrived, t.missed == nil, !arrivedForGood,
               fixAge(now: now) < 20_000, let here = position,
+              // (the station has found them on its ways meanwhile)
+              !isStationMatched(i, now: now),
               rawAccuracy > 0, rawAccuracy <= R.maxAcc else { reroute.dropped(); return false }
         // (a walk that begins with a guess: the engine does not have them on a way)
         guard !w.approximate, let parts = WalkParts(w), !parts.approximate,
@@ -353,6 +356,12 @@ nonisolated extension TripFollower {
             parts,
             true
         )
+        (trip.steps[i].isStations, trip.steps[i].notice, trip.steps[i].stationExit, trip.steps[i].stationFromKm) = (
+            false,
+            nil,
+            nil,
+            0
+        )
         relaid()
         let kmIn = walkedKm(i) + near.km
         track!.snap = TripSnap(cost: t.snap.cost, d: near.d, i: i, kmIn: kmIn, km: layout.km0[i] + kmIn)
@@ -363,7 +372,7 @@ nonisolated extension TripFollower {
     }
 
     /// The walk's line up to `km`: what is behind the traveller.
-    private func walkedPieces(_ i: Int, upTo km: Double) -> [WalkedPiece] {
+    func walkedPieces(_ i: Int, upTo km: Double) -> [WalkedPiece] {
         var out = walked[i] ?? [], left = km - walkedKm(i)
         for p in TripLayout.pieces(trip.steps[i]) where left > 0 {
             let len = p.lengthKm

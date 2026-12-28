@@ -18,14 +18,18 @@ nonisolated struct LiveFix: Sendable, Equatable {
     var speed: Double?
     /// The course the phone gives with it (degrees clockwise from true north), if any.
     var course: Double?
+    /// How accurate that speed is (m/s), if known.
+    var speedAccuracy: Double?
 
     init(
         coordinate: CLLocationCoordinate2D,
         accuracy: Double,
         time: Double,
         speed: Double? = nil,
-        course: Double? = nil
+        course: Double? = nil,
+        speedAccuracy: Double? = nil
     ) {
+        self.speedAccuracy = speedAccuracy
         self.coordinate = coordinate
         self.accuracy = accuracy
         self.time = time
@@ -37,7 +41,8 @@ nonisolated struct LiveFix: Sendable, Equatable {
         guard l.horizontalAccuracy >= 0 else { return nil }
         let time = l.timestamp.timeIntervalSince1970 + AppClock.shared.offset // (in the app's time)
         self.init(coordinate: l.coordinate, accuracy: l.horizontalAccuracy, time: time * 1000,
-                  speed: l.speed >= 0 ? l.speed : nil, course: l.course >= 0 && l.courseAccuracy >= 0 ? l.course : nil)
+                  speed: l.speed >= 0 ? l.speed : nil, course: l.course >= 0 && l.courseAccuracy >= 0 ? l.course : nil,
+                  speedAccuracy: l.speed >= 0 && l.speedAccuracy > 0 ? l.speedAccuracy : nil)
     }
 
     static func == (a: LiveFix, b: LiveFix) -> Bool {

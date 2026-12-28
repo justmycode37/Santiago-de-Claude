@@ -377,18 +377,49 @@ final class LiveTripNowTests: XCTestCase {
         XCTAssertEqual(n.isThen, true)
         XCTAssertEqual(try XCTUnwrap(n.detail), "Platform 41/42 · \(Guidance.clock(start + 3900)) · level −3")
         XCTAssertNil(n.isNow)
-        // soon there: from which platform to which; two minutes before, as the alarm rings, the card is petrol
+        // in the last minutes still what comes, without a hurry
         m.wait(until: start + 2800)
         n = try now(m)
-        XCTAssertEqual(n.tone, .getOff)
-        XCTAssertTrue(try XCTUnwrap(n.detail).hasPrefix("Platform 11 → 41/42 · "))
+        XCTAssertEqual(n.tone, .ride)
         XCTAssertNil(n.isNow)
         XCTAssertEqual([n.verb, n.how], ["Get off", "Next stop"])
-        m.wait(until: start + 2881)
+        XCTAssertEqual(n.untilText, Guidance.clock(start + 3000))
+        // 90 seconds before, as the alarm rings, all of it at once: the card is petrol, "now", and from which platform to which
+        m.wait(until: start + 2911)
         n = try now(m)
+        XCTAssertEqual(n.tone, .getOff)
         XCTAssertEqual(n.isNow, true)
+        XCTAssertTrue(try XCTUnwrap(n.detail).hasPrefix("Platform 11 → 41/42 · "))
         XCTAssertEqual([n.verb, n.how], ["Get off now", nil])
         XCTAssertEqual(n.verbShort, "Get off", "beside the island's camera")
+    }
+
+    /// The card, the island and the lock screen (`TripNow`), the strip (`Guidance.symbol`), the buzz and the notification change in the same second, by the clock as by position, on a train
+    /// that is on time, that is late without a word, and that is early; and the Live Activity is told at once.
+    func testAllOfThemSayGetOffAtTheSameMoment() throws {
+        for (what, hasFix, late) in [
+            ("by the clock", false, 0.0),
+            ("by position", true, 0),
+            ("late", true, 300),
+            ("early", true, -120)
+        ] {
+            var m = train(), p = Pocket(), pace = ActivityPace(), card: Double?, strip: Double?, told: Double?
+            for k in 0 ..< (1790 + Int(late)) {
+                let t = start + 1200 + Double(k)
+                if hasFix { m.fix(300 + 20_000 * Double(k) / (1800 + late), 0, t, speed: 11) } else { m.wait(until: t) }
+                p.look(m)
+                let g = try XCTUnwrap(m.says), n = TripNow(m.f, g, now: t)
+                XCTAssertEqual(n.isNow == true, n.tone == .getOff, what)
+                if n.isNow == true, card == nil { card = t }
+                if g.symbol(isSoonOff: g.isSoonOff(now: t)) == "figure.walk.departure", strip == nil { strip = t }
+                if pace.isDue(n, now: t) { pace.told(n, now: t); if n.isNow == true, told == nil { told = t } }
+            }
+            let rung = p.rung.filter { $0.stop == "Zürich HB" }.map(\.at)
+            XCTAssertEqual(rung.count, 1, "\(what): \(rung)")
+            XCTAssertEqual(start + 3000 + late - (rung.first ?? 0), 90, accuracy: late == 0 ? 3 : 16, what)
+            XCTAssertEqual(card ?? 0, rung.first ?? 1, accuracy: 1, what)
+            XCTAssertEqual([strip, told], [card, card], what)
+        }
     }
 
     func testAChangeSaysThePlatformAndItsLevel() throws {

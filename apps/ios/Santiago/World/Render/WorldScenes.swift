@@ -10,6 +10,30 @@
     /// numbers on the map.
     enum WorldScenes {
         static let all: [String: DebugScene.Run] = [
+            // Over the viaduct in Bern in a train, without a journey: `dot-bridge:46.9551,7.44251,17.6,61,310`; or `;walk` after that: under it, along the river.
+            "dot-bridge": { app, at in
+                let n = at.split(separator: ";"), walks = n.count > 1
+                app.location.pretend(
+                    CLLocation(coordinate: CLLocationCoordinate2D(latitude: 46.9551, longitude: 7.44251),
+                               altitude: walks ? 505 : 544, horizontalAccuracy: 6, verticalAccuracy: 4,
+                               course: walks ? 120 : 30, speed: walks ? 1.4 : 19, timestamp: Date()),
+                    heading: walks ? 120 : 30
+                )
+                await show(app, n.first.map(String.init) ?? "46.9551,7.44251,17.6,61,310")
+            },
+            // On the S12 through the Limmattal, along its real way: `line-ride:47.42185,8.386,18,58,135`; `;-200` after that: it is that far before the middle of the map, and goes on. `;none`: only looked at.
+            "line-ride": { app, at in await limmattal(app, at) },
+            // Trains leave a station's level into their tunnel: `line-pit:47.3796,8.5363,18.1,56,288,zurich,-4`; `line-pit:in`: one comes in.
+            "line-pit": { app, at in
+                await limmattal(app, ";none")
+                await level(app, at.isEmpty || at == "in" ? "47.3796,8.5363,18.1,56,288,zurich,-4" : at)
+                let way = Polyline.decode(s12)
+                app.map.add(VehicleLayer(source: ClimbingRide(
+                    isRail: true,
+                    over: at == "in" ? -80 : 15,
+                    custom: at == "in" ? way.reversed() : way
+                )))
+            },
             "world": { app, at in await show(app, at) },
             // A station's level, as it is chosen there: `world-level:47.3779,8.5403,17.2,55,90,zurich,-2`. More levels after that: one after the other, each for so many seconds as the last number says (`…,-2,-1,none,6`).
             "world-level": { app, at in await level(app, at) },
@@ -99,6 +123,36 @@
             },
             // The live vehicles there; and what they cost while the map turns round and while it stands, drawn by the map and by the world (picture after 60 s): a sixth number says how many there are.
             "world-traffic": { app, at in await show(app, at, isLive: true) },
+            // The camera goes along with the live train, tram or other vehicle of a kind that is nearest to there and on its way: `world-ride:46.8364,9.5460,18,60,330,rail` (rail, tram, metro, rack, funicular; `-- -santiago.at 2026-12-28T17:30`
+            // for a time at which one comes by).
+            "world-ride": { app, at in
+                // (first from further away: near the ground only what is in the picture is asked for)
+                let c = camera(at)
+                await show(app, "\(c.center.latitude),\(c.center.longitude),15,\(c.pitch),\(c.heading)", isLive: true)
+                let kinds: [String: Kante_V1_Mode] = [
+                    "rail": .rail,
+                    "tram": .tram,
+                    "metro": .metro,
+                    "rack": .rack,
+                    "funicular": .funicular
+                ], mode = kinds[at.split(separator: ",").last.map(String.init) ?? ""] ?? .rail
+                guard let store = LiveScenes.vehicles else { return }
+                @MainActor func away(_ v: MapVehicle) -> Double {
+                    store.coordinate(of: v.id).map { LiveGeo.distM(
+                        $0,
+                        c.center
+                    ) } ?? .infinity
+                }
+                @MainActor func ride() -> MapVehicle? {
+                    store.vehicles
+                        .filter { $0.hop.mode == mode && !$0.hop.standing }.min { away($0) < away($1) }
+                }
+                for _ in 0 ..< 80 where ride() == nil { try? await Task.sleep(for: .milliseconds(250)) }
+                guard let v = ride(), let there = store.coordinate(of: v.id) else { return }
+                app.map.setCamera(center: there, zoom: c.zoom, heading: c.heading, pitch: c.pitch, duration: 0)
+                try? await Task.sleep(for: .seconds(0.5))
+                store.follow(v.id)
+            },
             // The same for a film: from 10 s on it is pushed quickly to and fro four times, then laid flat and tilted again twice.
             "world-traffic-pan": { app, at in
                 await show(app, at, isLive: true)
@@ -300,6 +354,85 @@
                     format: "%.2f",
                     $0.value / frames * 1000
                 ) }.joined(separator: ", ")
+        }
+
+        /// Out of the lower station of Zürich HB and through the Limmattal: under a flyover into its tunnel.
+        private static let s12 = "wmxtf[wutzaD_`Sl_iA}wGhch@k}Hryd@wgEhr_@cyAb{J_`BjnHmnB~sGa}BjbGitItvRudEv`La{DdjM_qDj~NmwB`{KksMjrv@ws@xqFcjBbwRcx@zwGm}Gpw`@a~Jn`k@mvFhbX{jEf~P__Wty}@etCdcMoeCzwNycAxxHyjA~xLmjD~oj@uoAtgPkrBftPqsHtlh@yfBlsQ}~@dcOsjCbam@mq@nlKaaAhgLacBjhOypCr|RweTndnAyvGvg_@esKbuk@qdOnf~@a`Odpz@cfTnojAgkv@balE}iUf`kAa`C~`OmwAj~Lmp@xnIko@dhOsM~nLjGlcMp`Ez~uA|lAzrj@vnCdi}@f`Fxd`BfeHbkkBlxCdg~@vmA|vXlkBxk]dh@t_SpBjeMuKn`K}YjpJyu@z}Og`B|}T}nIdqaAak\\|sxDqiAx{JmkAluHepAroGidBl}GqvD~iLshF|mLejFb{ImnDxxEw|BxhCibGlwFe~GrtEsaF`lCmiTxyJgcx@tn^}hJjqEivIvzEapIluFchHtwFqoHh_HmbH`vH_hEfkFenIvrLegqCxjiEqme@rjs@qiHhvLwsHbeOgwHtnRkjE`vLusDbjMql}CrryL}zLzbd@{qb@rkaBqxv@jd{CsyGf}UmuHldTweHh{OajKjkSm`MhdSq_Nd`Rsjk@xgq@etO``QipE`qEwuHj`Hm{H~nGumHllF_~LvaI}kIbsEalPnpHilTlsIeeQryIa~N~jJa~PloM"
+        private static func limmattal(_ app: AppModel, _ at: String) async {
+            // (another ride: `-- -santiago.path <a file with its way, precision 5>`)
+            let path = UserDefaults.standard.string(forKey: "santiago.path").flatMap { try? String(
+                contentsOfFile: $0,
+                encoding: .utf8
+            ) } ?? s12
+            let n = at.split(separator: ";", omittingEmptySubsequences: false).map(String.init),
+                line = LiveLine(Polyline.decode(path)), all = line.lengthKm
+            var q = SceneTrip.levels(now: AppClock.now), ride = q.journeys[0].legs[2]
+            (ride.ride.path, ride.ride.from.quay.pos, ride.ride.to.quay.pos) = (
+                path,
+                Kante_V1_Coord(line.points.first!),
+                Kante_V1_Coord(line.points.last!)
+            )
+            (ride.ride.from.quay.label, ride.ride.to.quay.label) = ("41/42", "1")
+            q.journeys[0].legs = [ride]
+            (app.from, app.to) = (SceneTrip.zurich, SceneTrip.baden)
+            await app.journeys.pretend(q, ago: 0)
+            app.open(.journeys)
+            guard n.last != "none", let metres = n.last.flatMap({ Double($0) }),
+                  let km = line.project(camera(n[0]).center)?.km
+            else {
+                app.open(.journeyDetail("levels"))
+                try? await Task.sleep(for: .seconds(2))
+                if n[0] != "" { await show(app, n[0]) }
+                return
+            }
+            for _ in 0 ..< 80
+                where app.journeys.selected == nil || app.journeys
+                .phase != .loaded { try? await Task.sleep(for: .milliseconds(250)) }
+            if let j = app.journeys.selected { app.open(.tracking(j.id)) }
+            for _ in 0 ..< 20 where LiveScenes.tracking?.trip == nil { try? await Task.sleep(for: .milliseconds(100)) }
+            guard let tracking = LiveScenes.tracking, let step = tracking.trip?.steps.first(
+                      where: { $0.kind == .ride }
+                  ),
+                  let t0 = step.t0, let t1 = step.t1 else { return }
+            app.detent = .peek
+            let from = km + metres / 1000, clock = tracking.now - EngineClock.ahead
+            /// (as fast as a train there, by the clock of the timetable or not)
+            func fix(_ km: Double, _ speed: Double) {
+                guard let p = line.point(atShare: km / all) else { return }
+                let to = line.point(atShare: min(1, km / all + 0.001)) ?? p, v = LocalFrame(p).metres(to)
+                app.location.pretend(CLLocation(
+                    coordinate: p,
+                    altitude: 0,
+                    horizontalAccuracy: 6,
+                    verticalAccuracy: -1,
+                    course: (atan2(v.x, v.y) * 180 / .pi + 360).truncatingRemainder(dividingBy: 360),
+                    speed: speed,
+                    timestamp: Date()
+                ))
+            }
+            for s in -60 ... 0 {
+                EngineClock.ahead = t0 + (t1 - t0) * from / all + Double(s) - clock
+                fix(from + Double(s) * 0.018, 18)
+            }
+            if n[0] != "" { await show(app, n[0]) }
+            // (how often the flat map is drawn for it: `-- -santiago.goesOn 0.17`, points, for another measure)
+            let host = app.map.hostView(), asked = UserDefaults.standard.double(forKey: "santiago.goesOn")
+            if asked > 0 {
+                MapHost.goesOn = asked
+                label(host)
+                Task { @MainActor in
+                    while !Task.isCancelled {
+                        let was = host.flowing?.frames ?? 0
+                        try? await Task.sleep(for: .seconds(4))
+                        note.text = "every \(asked) points: \(Double((host.flowing?.frames ?? 0) - was) / 4) draws a second"
+                    }
+                }
+            }
+            let began = Date()
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                fix(from + max(0, Date().timeIntervalSince(began) - 8) * 0.018, 18)
+            }
         }
 
         private static func climb(_ app: AppModel, _ at: String) async {
@@ -600,13 +733,13 @@
         private let began = Date(), over: Double, last: Double
         private static let zero = 1000.0
 
-        init(isRail: Bool, over: Double) {
+        init(isRail: Bool, over: Double, custom: [CLLocationCoordinate2D]? = nil) {
             let path = isRail
                 ? "axs{G_ims@y@sEI[We@][[I[Ao@Hm@NcC`Aq@^u@p@g@t@c@x@]`Ao@pBUf@o@v@c@XUJu@Nm@?i@KcBo@e@Gg@AmC^iHtAw@TURW^Wj@g@z@YVaFhDc@b@gEnDm@hAYx@]`CWbAg@|@_DbDy@lBu@p@_Aj@gAb@aEViEAwAXiBr@wAv@Y\\Sh@W`@gAV{@^YRyCxCUHg@CyAg@eDqDQKaAQeAc@_AcAo@eBk@_AgEcE{AgAW]y@cB}AyDa@{@U_@QK]Oa@E_BT_@?WEsBq@}A_@yCe@]Cs@By@?c@G"
                 : "ktv}G{_|s@eVyHiKmDi@MmCaAuBk@_KoD_JwC"
             // (both are kept from the top down)
-            let points = Array(EncodedPath(path).line.points.reversed()), metres = LiveLine(points).lengthKm * 1000,
-                speed = isRail ? 12.0 : 10.0
+            let points = custom ?? Array(EncodedPath(path).line.points.reversed()),
+                metres = LiveLine(points).lengthKm * 1000, speed = isRail ? 12.0 : 10.0
             var line = Kante_V1_Line()
             (line.mode, line.category, line.name) = (
                 isRail ? .rail : .funicular,
@@ -642,7 +775,11 @@
                 live: true,
                 extra: false
             )]
-            (start, self.over, last) = (points[0], over, dep + metres / speed + speed - 0.5)
+            (start, self.over, last) = (
+                points[0],
+                over < 0 ? metres / speed + over : over,
+                dep + metres / speed + speed - 0.5
+            )
             Task { [layout] in layout.tunnels = await RailTunnels.load() }
         }
 

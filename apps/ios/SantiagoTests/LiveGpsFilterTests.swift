@@ -165,6 +165,25 @@ final class LiveStreamWatchTests: XCTestCase {
         ))
     }
 
+    func testWhileAStreamSaysNothingTheyArePolled() {
+        let start = Date(timeIntervalSince1970: 1000)
+        func isLate(_ stream: Double?, _ answer: Double?, after s: Double) -> Bool {
+            StreamWatch.isLate(
+                lastStream: stream.map(start.addingTimeInterval),
+                lastAnswer: answer.map(start.addingTimeInterval),
+                started: start,
+                now: start.addingTimeInterval(s)
+            )
+        }
+        XCTAssertFalse(isLate(nil, nil, after: 4), "a slow engine is not asked twice at once")
+        XCTAssertTrue(isLate(nil, nil, after: 7))
+        XCTAssertTrue(isLate(-5, nil, after: 7), "that was an earlier stream's")
+        XCTAssertFalse(isLate(1, 1, after: 20))
+        // (of the same area it is known where all are)
+        XCTAssertFalse(isLate(-5, -5, after: 7))
+        XCTAssertTrue(isLate(-5, -5, after: 14))
+    }
+
     func testAnAnswerOfAnEarlierStreamDoesNotCountForANewOne() {
         let old = Date(timeIntervalSince1970: 1000), reopened = old.addingTimeInterval(100)
         XCTAssertFalse(StreamWatch.stalled(lastStream: old, started: reopened, now: reopened.addingTimeInterval(10)))

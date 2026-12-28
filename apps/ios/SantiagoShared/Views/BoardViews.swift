@@ -129,18 +129,12 @@ struct BoardSmall: View {
             Spacer(minLength: 4)
             if let d = shown.first {
                 VStack(alignment: .leading, spacing: 5) {
-                    HStack(spacing: 6) {
+                    ClockAndSign(sign: d.platform, isChanged: d.planned != nil) {
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
                             WidgetClock(until: d.date, words: shown.words, size: WidgetSize.clock)
                                 .foregroundStyle(ink.ink)
                             BoardNews(departure: d, words: shown.words).font(.subheadline.weight(.semibold))
                         }
-                        Spacer(minLength: 0)
-                        if let p = d.platform { TripSign(
-                            sign: p,
-                            size: p.count > 2 ? 18 : 24,
-                            isChanged: d.planned != nil
-                        ) }
                     }
                     .frame(height: WidgetSize.clock * 1.12)
                     HStack(spacing: 7) {
@@ -339,7 +333,7 @@ struct BoardRectangle: View {
             Text(verbatim: d.line.label).fontWeight(.bold).fixedSize()
             Text(verbatim: d.time).monospacedDigit().strikethrough(d.cancelled).fixedSize()
             if d.cancelled { Text(verbatim: shown.words.cancelled).lineLimit(1) }
-            else { FittedLine(text: d.to, size: 13) }
+            else { FittedLine(text: d.to, size: 13, grows: false) }
             Spacer(minLength: 0)
             BoardNews(departure: d, words: shown.words).opacity(d.cancelled ? 0 : 1).frame(width: d.cancelled ? 0 : nil)
             if let p = d.platform, !d.cancelled { TripSign(sign: p, size: 11, isChanged: d.planned != nil) }

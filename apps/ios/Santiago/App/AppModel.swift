@@ -169,6 +169,7 @@ final class AppModel {
         // (until there is a `MapPage` to say so)
         map.away = page == .map ? .no : .page
         map.isCovered = page != .map
+        map.goesOnUnseen = { [weak location] in location?.goesOnUnseen == true }
         if !location
             .isAuthorized
         {

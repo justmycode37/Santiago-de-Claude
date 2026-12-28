@@ -108,6 +108,15 @@ final class MapSurface {
         host.setShapes(list, of: self)
     }
 
+    /// The traveller has gone on along the lines (`MapShape.passed`).
+    func linesMoved() {
+        host.linesMoved()
+    }
+    /// Where their dot is seen this moment.
+    var dot: CLLocationCoordinate2D? { host.dot }
+    /// The map cannot draw them itself (`MapShape.behind`), or not yet.
+    var isPlain: Bool { host.flowing?.isThere != true }
+
     /// The whole map on the screen.
     var bounds: CGRect { host.view.bounds }
     /// nil: the map has no size yet.

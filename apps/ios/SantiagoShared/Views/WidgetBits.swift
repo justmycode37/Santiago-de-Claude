@@ -101,6 +101,8 @@ struct FittedLine: View {
     var weight = Font.Weight.regular
     /// There is room for two.
     var isTall = false
+    /// It grows with the letters of the iPhone. (Not on the Lock Screen, where the words beside it do not.)
+    var grows = true
     @ScaledMetric(relativeTo: .subheadline) private var scale = 1.0
 
     var body: some View {
@@ -127,7 +129,7 @@ struct FittedLine: View {
     }
     private func line(_ s: String, _ k: Double) -> some View {
         Text(verbatim: s).font(.system(
-            size: size * k * scale,
+            size: size * k * (grows ? scale : 1),
             weight: weight
         ))
     }
@@ -177,12 +179,46 @@ struct WidgetClock: View {
     }
 }
 
+/// How long until then at the start, at the end the platform: a long one ("41/42", "5E-H") gets smaller where both have no room.
+struct ClockAndSign<Clock: View>: View {
+    let sign: String?
+    var isChanged = false
+    @ViewBuilder let clock: Clock
+
+    var body: some View {
+        if let sign, sign.count > 2 {
+            ViewThatFits(in: .horizontal) {
+                row(sign, 18)
+                row(sign, 14)
+                row(sign, 11.5)
+            }
+        } else if let sign { row(sign, 24) // (it keeps its size; the clock gives way, as it can)
+        } else {
+            HStack(spacing: 6) { clock; Spacer(minLength: 0) }
+        }
+    }
+    private func row(_ sign: String, _ size: Double) -> some View {
+        HStack(spacing: 6) {
+            clock
+            Spacer(minLength: 0)
+            TripSign(sign: sign, size: size, isChanged: isChanged)
+        }
+    }
+}
+
 /// In place of the times, where there are none: what to do about it.
 struct WidgetSays: View {
     let text: String
     @Environment(\.tripInk) private var ink
+    @ScaledMetric(relativeTo: .subheadline) private var size = 15.0
+
+    /// How much smaller it may get, to be read to its end in the small widget: with large letters more, for they have further to go.
+    static func least(_ size: Double) -> Double {
+        11.25 / max(15, size)
+    }
+
     var body: some View {
-        Text(verbatim: text).font(.subheadline).foregroundStyle(ink.quiet).minimumScaleFactor(0.75).frame(
+        Text(verbatim: text).font(.subheadline).foregroundStyle(ink.quiet).minimumScaleFactor(Self.least(size)).frame(
             maxWidth: .infinity,
             alignment: .leading
         )

@@ -24,6 +24,8 @@ nonisolated final class IndoorFilter {
             liftSpeed = 1.0, liftRate = 0.08
         var baroSigma = 1.2, baroOutlier = 0.05, baroJump = 2.5, gpsMinSigma = 12.0, gpsOutlier = 0.15,
             resampleEss = 0.5
+        /// Metres a step on stairs goes along them (nil: like any other, as in the web app). One tread each: at a level step's length the guesses are at the top long before the person.
+        var stairsStep: Double?
         var seed: UInt32?
     }
     struct Candidate: Sendable {
@@ -254,7 +256,12 @@ nonisolated final class IndoorFilter {
         let L = length ?? o.stepLength, sg = headingSigma ?? o.headingSigma
         var lik = 0.0
         for i in 0 ..< N {
-            let fit = move(i, max(0.2, L * k[i] + o.stepSigma * R.gauss()), heading, sg), e = e[i]
+            let long = model.ek[e[i]] == .stairs ? min(L, o.stairsStep ?? L) : L, fit = move(
+                i,
+                max(0.2, long * k[i] + o.stepSigma * R.gauss()),
+                heading,
+                sg
+            ), e = e[i]
             let m: Double
             if let heading {
                 let off = model.ek[e] == .elevator ? 0 : Self.angle(heading + hb[i], bearing(e, d[i]))
@@ -422,6 +429,11 @@ nonisolated final class IndoorFilter {
         for i in 0 ..< N { w[i] /= sum; squares += w[i] * w[i] }
         if 1 / squares < Double(N) * o.resampleEss { resample() }
         return estimate()
+    }
+
+    /// All the guesses, metres and how likely each is.
+    var guesses: [SIMD4<Double>] {
+        initialised ? (0 ..< N).map { let p = at($0); return .init(p.x, p.y, p.z, w[$0]) } : []
     }
 
     private func resample() {

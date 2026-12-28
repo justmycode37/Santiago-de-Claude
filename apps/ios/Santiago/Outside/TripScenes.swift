@@ -177,19 +177,7 @@
                 TripSample(name: "ride", now: ride),
                 TripSample(
                     name: "soon",
-                    now: trip(
-                        120,
-                        .getOff,
-                        exit,
-                        off,
-                        next,
-                        hb,
-                        s15,
-                        "\(pl("11 → 41/42")) · \(changes) · \(level)",
-                        isThen: true,
-                        until: 124,
-                        .arrival
-                    )
+                    now: trip(120, .ride, "tram.fill", off, next, hb, s15, then, isThen: true, until: 124, .arrival)
                 ),
                 TripSample(
                     name: "now",

@@ -64,14 +64,15 @@ The whole world has one look: every shape, height and place is true, and every e
   Its resolution can so be lowered under load without touching names and signs, which are drawn after it at full sharpness.
 - The land under the middle of the screen lies on the map's plane: the world is shifted down by that height. The shift **stands still while a finger is
   down or the map glides** (or land above the middle would run away under the finger). At rest the ray through the middle is met with the
-  land, that point becomes the map's middle, and zoom and shift are worked out anew: the picture stays the same to the pixel. A flight goes from the start's height to the end's in one curve, not over
+  land, that point becomes the map's middle, and zoom and shift are worked out anew: the picture stays the same to the pixel. Signs and vehicles are put by the new shift from that moment (`WorldRenderer.plane`), and not only from the next frame. A flight goes from the start's height to the end's in one curve, not over
   the land between; a camera that jumps has the end's height at once.
 - **Along with something the plane goes with that** (`WorldAnchor.follow`): with the height the followed vehicle is drawn at (`VehicleLayer.Scene.lead`: its ride's heights, so rails, deck or tunnel; the land where nothing
   else is known), in the same frame. It is with it on a steady climb, calm over bumps, and takes some 1.2 s over to a height that is another at once, as when finer land has come. In a tunnel whose heights are not
   known yet it stays where it is, not up on the mountain. (Up to version 9 it stood still from the moment fine land was there: up the Stoos funicular, 700 m, the car was out of the picture, and in the Gotthard the tilt fell to 15°. The scene `world-climb` shows both rides, `FollowClimbTests` measures them.)
-  A followed trip looks ahead of the traveller: the plane is as high as the land under *them* (`MapModel.setCamera(…, over:)`).
+  A followed trip looks ahead of the traveller: the plane is as high as what is under *them* (`MapHost.stand`): on a ride rails and bridges, in a station its level, else the land. That is asked place by place, and leaps at each end of a bridge: `GroundGlide` goes over it in 4 s,
+  9 m/s at most. In a tunnel the land there is the mountain, and where a line crosses a tunnel that is far below: of the two heights the one counts that goes on from where they were (`GroundGlide.nearer`). The same for vehicles from so far away that they are not drawn on their own heights.
 - **What follows keeps its tilt.** Where land would come in the camera's way (a wall behind it, the mountain over a tunnel) it goes back along its own line of sight until it is 40 m above it (`WorldAnchor.back`), looking
-  four seconds ahead, over 1.5 s, and comes back as near as it was chosen after that (with Reduce Motion too): so what is followed stays in the middle. Seen again after a while, the map is there at once, plane and distance, as soon as
+  four seconds ahead, over 1.5 s, and comes back as near as it was chosen once there has been room for 2.5 s (`MapYield`: not in and out with each crest; with Reduce Motion too): so what is followed stays in the middle. Seen again after a while, the map is there at once, plane and distance, as soon as
   the vehicle's height is known (`MapWorld.leap`). `MapDolly.lift` is how far it is back; the zoom that was chosen is not touched.
 - Else the eye is kept above the land by lowering the highest pitch allowed, eased, never by moving the world. The last resort, where land comes near faster than the
   tilt gives way: the eye is lifted to 15 m above it, softly (0.08 s up, 0.4 s back down), and never drawn inside it.
@@ -164,6 +165,9 @@ two such falls in a row this build does not try again (`WorldAhead`); only a wor
   the map is opened the rest is asked for at once.
 - **It ends with the app out of sight.** Nothing is begun unless the app is in front, nor behind the tour of the first start. In the background the map is hidden, nothing is loaded and no frame asked for (a followed trip keeps the app going there, and iOS ends one whose
   graphics chip works, also with the map open: `WorldMap.asksForFrame` is the one door); it goes on as the app comes back (`MapHost.wentBehind`, `cameBack`).
+- **A followed trip in the pocket keeps no 3D.** It runs on there for an hour maybe, and iOS ends the biggest of such apps first. What was last in the picture stays for 20 s, for a short look at something else; then the whole world goes (`MapHost.leaves3D`), at once
+  where the system is short of memory. That goes for all that keeps the app going there (`MapModel.goesOnUnseen`: a trip, a day that is measured), whatever page is in front and whoever has the camera. On the way back the map is the flat one, tilted as before, until 3D is there again. `dev.sh shot <scene> out.png --memory` measures it. In the simulator, a followed ride over
+  the country in front 264 MB, a moment after 240, from then on 152 (before: 255 for as long as it was followed); in the middle of Zurich 418, 391 and 213.
 - **It gives way.** On a memory warning behind another page the map goes to sleep at once. Has nobody looked at it since the app was started, the world goes, and is not made ahead again in this start; the same when the app goes to the
   background. On the way back it is then made again for who used the map the last time, but only if it had not been done yet: not at each return. What goes ends what it has begun (`WorldRenderer.end`).
 - **Under the camera (AR), a station in 3D or a piste map** nothing is waited for: they need the phone, and the map sleeps after 2 s, whole or not (`MapModel.Away`).
@@ -486,17 +490,29 @@ The journey, a hike, a walk, a recorded track and the edges of areas, on the lan
 
 - **Seen through**: two draws of the same corners. The first comes with the solid things, after houses and trees and before the vehicles, and only where something is in front: about a third as strong. The
   second is the line itself, where one sees it. Nothing is read back from the depth.
-- **In a tunnel** a ride goes straight from portal to portal through the mountain, a little stronger than behind a house, with a small sign at both ends. `RailTunnels.stretches` finds where:
-  OpenStreetMap's rail tunnels under the ride's own way, those shorter than 40 m left out. Nor where the ride is on a track in the open over one ([Vehicles](map.md#vehicles)). Only the world asks for them; the flat map does nothing for it. The heights are always those of the rails
-  just outside of the real portals (at a portal the land is often the top of the rock, and a bridge may lead right up to it), also when the line begins or ends at a train in the middle; where neither is known there is a gap.
-  Under a valley it stays below the land, but goes down to it gently: OpenStreetMap's tunnel may begin a few metres before the mouth, where the line is still on its bridge.
-- **Over a valley** it is on its bridge: `WorldContext.way` with what the line goes on (`MapShape.on`: rails, a road, a path).
+- **A ride's line lies where its train goes** (`LineRide`): on the same surveyed tracks, decks, rails and floors as the vehicles, as one line from end to end (`RideProfile`, [Vehicles](#vehicles)). Near the eye (2.5 km) it is laid on
+  what is drawn there, further away on the survey alone, and it goes from one to the other within 200 m. It never looks for the nearest deck itself: beside a flyover it hopped up to that one just before its own tunnel. `LineRideTests` takes the line of
+  every real ride of the fixtures and allows no step, no kink and no turn a train could not take, and has it as high as the train on it. Its tracks are looked for once: through an open level the line gets more points, but is known by the way it had (`WorldLine.plain`). A walk, a hike and a ride of which nothing is surveyed lie on `WorldContext.way` (`MapShape.on`: a road, a path), as before.
+- **In a tunnel** the line alone says so: over the first 40 m it turns into a hollow one, its rims stronger than its middle, and back before the end. No signs stand at the mouths. A bridge over the tracks (up to 30 m) is no tunnel, nor is a gap of up to 40 m its end.
+  Through a level of a station that is looked at it is a whole line at the level's height, and comes there from its own height over 100 m.
+- **Behind the traveller** it is pale (`JourneyMapParts.pale`). `JourneyLead` says in each frame how far they are: where their dot is seen, else evenly from one step of the journey to the next. In a spiral or on a loop the way comes by the same place twice: a metre away from where they must be by now weighs a tenth of a metre beside the way, so it stays on the time round they are on. The shader turns the line from pale to full over 60 points that end at the
+  dot, so nothing is made anew as they move. Pale is mixed with the map's ground (`LinePart.paper`) and not seen through: the rails under it would look like a second line. On pictures from the air it is seen through. The flat map draws the journey the same way (`Map/FlatLines.swift`, a Metal layer of its own under the names); it is made with the first journey, and until its program is there, or should that not work, MapLibre's lines do it, in steps. Where nothing else moves, the map is drawn again only when they have gone on 5 points, less than the dot covers (`MapHost.goesOn`): 4 to 18 times a second on a train, not 41.
+  With Reduce Motion the line goes where the dot goes and does not glide by itself.
 - **Corners** are chosen away from the main thread by how far they are from the eye (`WorldLines`), 12 000 at most, and once more when the eye has gone a tenth of its distance. Their
   heights are looked up for 0.1 ms in a frame (1.5 ms for the first ones); until then, and until there is room for them in the buffers, the old ones are drawn.
 - **Width** is the flat map's in the middle of the screen, about half of it far away.
 - **Heights in tunnels** for whoever needs them, trains too: `TunnelHeights`. OpenStreetMap's pieces that meet are one tunnel; forks lie between the portals round them.
 
 Not there: what fills an area (the circle of how exact a position is), and overlays of tiles.
+
+### The traveller's dot
+A place on the map does not say whether one is on a bridge or under it. `Footing` weighs all there is to stand on at a fix (`MapWorld.footings`: the land, decks, a station's rails, the floors of short tunnels, the line of their ride):
+
+- **What speaks for one**: that the journey rides or walks here, whether they are faster than anybody runs, which way they go (a deck that only crosses does not count), the iPhone's height where it is good to 16 m, and above all how high they were a moment ago. Somebody on foot of whom none of that is known is under a high bridge, not on it (over a brook, less than 4 m, on it).
+  Half of it is forgotten in 14 s, and another one has to be clearly likelier: the dot never goes to and fro between two. As more of the world comes in the last fix is looked at again.
+- **Where it stands** (`DotStand`): in each frame at the height of that deck, line or land where the dot is seen, and over to another height within half a second (at once with Reduce Motion). Up to 9 m beside its deck, or beside its ride's line, it is put on it.
+  An open level of a station goes before all that, and a marker's own height (`MapMarker.height`) before everything.
+- **What ties it to the ground**: on a tilted map a shadow and a ring lie flat round its foot, on the deck or the platform (`MapMarker.liesFlat`), and so does the cone.
 
 ### Names
 MapLibre's names lie on the flat map. So towns, quarters, summits with their heights, lakes, waterfalls and streets are written once more, upright at the land's height:

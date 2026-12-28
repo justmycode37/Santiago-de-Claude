@@ -30,19 +30,33 @@ final class WhereYouAre: MapLayer {
 
     private func draw(on surface: MapSurface) {
         guard let map else { return }
-        guard map.showsUser, let here = map.here else { surface.setMarkers([]); surface.setShapes([]); return }
+        guard map.showsUser, var here = map.here else { surface.setMarkers([]); surface.setShapes([]); return }
+        // (in a vehicle the dot goes with it, frame by frame: `MapHost.carry`)
+        // (…as long as the map has that vehicle: where it was last says nothing any more)
+        let carried = map.carried == nil || map.carriedPlace(0) == nil ? nil : surface.host.carried
+        if let carried { here = (carried.at, nil) }
         var dot = MapMarker(id: "you", coordinate: here.at, icon: .you)
         dot.band = .user
         dot.order = 1
         dot.spoken = String(localized: "My location")
-        var list = [dot]
+        dot.height = carried?.sea
+        // (on a tilted map it stands on this: on the bridge, the platform or the street)
+        var foot = MapMarker(id: "foot", coordinate: here.at, icon: .youFoot)
+        foot.band = .user
+        foot.rotation = 0
+        (foot.liesFlat, foot.isFoot) = (true, true)
+        foot.height = carried?.sea
+        var list = [foot, dot]
         if let facing = map.facing {
             var cone = MapMarker(id: "cone", coordinate: here.at, icon: .youFace)
             cone.band = .user
             cone.rotation = facing
+            cone.height = carried?.sea
+            cone.order = 0.5
+            cone.liesFlat = true
             list.append(cone)
         }
-        surface.setMarkers(list, moving: Self.seconds(from: last, to: here.at))
+        surface.setMarkers(list, moving: carried == nil ? Self.seconds(from: last, to: here.at) : 0)
         last = here.at
         guard let r = here.accuracy,
               r > 15 else { surface.setShapes([]); return } // (nearer it would hide behind the dot)
@@ -60,6 +74,21 @@ extension MapIcon {
         let c = CGPoint(x: r.midX, y: r.midY)
         MapDraw.shadow(g, blur: 4, y: 1, alpha: 0.3) { MapDraw.disc(g, c, 11, .white) }
         MapDraw.disc(g, c, 8, theme.accent)
+    }
+
+    /// What it stands on: a soft shadow and a ring round it, flat on the ground.
+    static let youFoot = MapIcon(key: "|foot", size: CGSize(width: 46, height: 46)) { g, r, theme in
+        let c = CGPoint(x: r.midX, y: r.midY), ink = UIColor.black
+        let colors = [
+            ink.withAlphaComponent(theme.dark ? 0.55 : 0.32).cgColor,
+            ink.withAlphaComponent(0).cgColor
+        ] as CFArray
+        if let fade = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0.35, 1]) {
+            g.drawRadialGradient(fade, startCenter: c, startRadius: 0, endCenter: c, endRadius: 17, options: [])
+        }
+        g.setStrokeColor(theme.accent.withAlphaComponent(0.7).cgColor)
+        g.setLineWidth(2)
+        g.strokeEllipse(in: CGRect(x: c.x - 20, y: c.y - 20, width: 40, height: 40))
     }
 
     /// (points up, to the north; the map turns it)

@@ -10,8 +10,8 @@ nonisolated struct RailTracks: Sendable {
         static let bridge = Kind(rawValue: 1), under = Kind(rawValue: 2), inside = Kind(rawValue: 4),
                    tram = Kind(rawValue: 8), rack = Kind(rawValue: 16), funicular = Kind(rawValue: 32)
     }
-    /// A track beside a place.
-    struct Spot: Sendable { var line: Int32, kind: Kind, sea: Double, away: Double, along: Double }
+    /// A track beside a place. `point`: the one of all points it lies after.
+    struct Spot: Sendable { var line: Int32, point: Int32, kind: Kind, sea: Double, away: Double, along: Double }
 
     private var starts: [Int32] = [0], kinds: [Kind] = []
     /// Millionths of a degree to the east and to the north, and steps of 5 cm above the sea.
@@ -22,6 +22,7 @@ nonisolated struct RailTracks: Sendable {
     /// Millionths of a degree: some 230 by 220 metres.
     private static let wide: Int32 = 3000, tall: Int32 = 2000
     var count: Int { kinds.count }
+    var pointCount: Int { points.count }
 
     /// nil: not such a file, or a damaged one.
     init?(_ file: Data) {
@@ -146,6 +147,7 @@ nonisolated struct RailTracks: Sendable {
                     guard away <= room else { continue }
                     let s = Spot(
                         line: e.line,
+                        point: e.point,
                         kind: kinds[Int(e.line)],
                         sea: (Double(a.z) + Double(b.z &- a.z) * t) / 20,
                         away: away,

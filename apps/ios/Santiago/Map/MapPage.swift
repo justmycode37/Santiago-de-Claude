@@ -113,7 +113,9 @@ struct MapTraveller: View {
         if let fix { app.map.located(
             fix.coordinate,
             accuracy: fix.horizontalAccuracy,
-            speed: fix.speed >= 0 ? fix.speed : nil
+            speed: fix.speed >= 0 ? fix.speed : nil,
+            course: fix.course >= 0 ? fix.course : nil,
+            height: fix.verticalAccuracy > 0 ? (fix.altitude, fix.verticalAccuracy) : nil
         ) }
     }
 

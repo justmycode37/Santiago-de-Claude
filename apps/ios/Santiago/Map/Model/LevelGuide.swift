@@ -96,8 +96,11 @@ nonisolated struct LevelGuide: Sendable, Equatable {
     /// - Parameters:
     ///   - play: nil: nothing of the journey is at this station now
     ///   - indoor: the level the phone's sensors are sure of
+    ///   - isMatched: it is that of their place on the station's own ways (`StationProgress`), which has waited long enough itself
     /// - Returns: whether another level is to be shown
-    @discardableResult mutating func go(_ play: Play?, indoor: Double? = nil, now: Double = 0) -> Bool {
+    @discardableResult mutating func go(_ play: Play?, indoor: Double? = nil, isMatched: Bool = false,
+                                        now: Double = 0) -> Bool
+    {
         let was = level
         // (what was chosen by hand holds: nothing new has begun)
         guard let play else {
@@ -112,7 +115,7 @@ nonisolated struct LevelGuide: Sendable, Equatable {
             if let m = play.metres { follow(way, m); own = way.level(after: done) } else { own = play.level ?? way.end }
         } else { own = play.level }
         if isNew { known?.done = done }
-        listen(play, indoor, now)
+        listen(play, indoor, isMatched, now)
         return level != was
     }
 
@@ -127,8 +130,9 @@ nonisolated struct LevelGuide: Sendable, Equatable {
 
     /// The sensors know better, once they have said it for a while. On stairs and between two levels they are sure of nothing for some seconds: then what they were sure of last holds, until the walk itself comes to
     /// another level.
-    private mutating func listen(_ play: Play, _ indoor: Double?, _ now: Double) {
+    private mutating func listen(_ play: Play, _ indoor: Double?, _ isMatched: Bool, _ now: Double) {
         guard play.way == nil || play.metres != nil else { (heard, known) = (nil, nil); return }
+        if isMatched, let indoor { (heard, since, known, own) = (indoor, now, (indoor, now, done), indoor); return }
         if heard != indoor { (heard, since) = (indoor, now) }
         if let indoor, indoor == own || now - since >= Self.sure { known = (indoor, now, done) }
         if let k = known, k.done != done || now - k.at > Self.keeps { known = nil }

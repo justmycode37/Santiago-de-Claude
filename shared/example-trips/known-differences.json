@@ -38,6 +38,10 @@
     "what": "Without steps: Android says that getting in is not known to be possible, the website does not.",
     "right": "Android."
   },
+  "ios-late-as-shown": {
+    "what": "A train planned for 08:12 that leaves at 08:20:30 is shown at 08:20. The iPhone app says \"+8\" beside it, as the two times are shown; the others round the 8.5 minutes to \"+9\".",
+    "right": "The iPhone app: the planned time and the minutes make the time that is shown."
+  },
   "ios-own": {
     "what": "The iPhone app also says the sectors of a platform in the list (\"Platform 13 D–F\"), and the day above an opened trip that is not today (\"Tomorrow\").",
     "right": "The iPhone app: worth having in the others.",

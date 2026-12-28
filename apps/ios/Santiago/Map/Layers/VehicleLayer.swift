@@ -277,7 +277,8 @@ final class VehicleLayer: MapLayer {
         let camera = surface.camera, zoom = camera.zoom, screen = surface.bounds, list = source.vehicles
         let wide = screen.insetBy(dx: -screen.width, dy: -screen.height)
         // (the camera has moved the one it goes along with: a moment later it would be ahead of the camera)
-        let led = surface.host.leads ? source.focusedVehicle : nil
+        let led = surface.host.leads ? surface.host.isSteered ? surface.host.model.carried?.vehicle : source
+            .focusedVehicle : nil
         MapCost
             .time("v step") {
                 source.layout
@@ -300,6 +301,7 @@ final class VehicleLayer: MapLayer {
         )
         // (laid flat the map has them again only once the world has gone)
         let drives = surface.host.world?.drives ?? 0
+        scene.carried = surface.host.model.showsUser ? surface.host.model.carried : nil
         scene.world = camera.pitch > 0 || drives > 0 ? surface.host.world : nil
         (scene.drives, share) = (drives, drives)
         // (it knows them before its first picture)
@@ -329,7 +331,7 @@ final class VehicleLayer: MapLayer {
                 guard let s = source.layout.shown[v.id] else { continue }
                 // (the one that is followed or open: in a tunnel, not on the mountain over it)
                 let isUnder = scene.world != nil && scene.isMarked(v.id) && v.make.rail && source.layout.isUnder(v)
-                if v.id == led { surface.host.stood(scene.lead(s, at: s.coordinate, under: isUnder)) }
+                if v.id == led { surface.host.stood(scene.lead(s, at: s.coordinate, under: isUnder), isExact: false) }
                 guard let p = project.point(s.coordinate, height: scene.height(s, under: isUnder)),
                       picture.contains(p) else { continue }
                 fastest = max(fastest, s.speed * perMetre)
@@ -352,7 +354,7 @@ final class VehicleLayer: MapLayer {
                         list,
                         clock: start,
                         slack: slack,
-                        exact: source.focusedVehicle,
+                        exact: led ?? source.focusedVehicle,
                         decks: decks
                     ) { c, reach in
                         // (tilted, the middle of a long one may lie far below the screen, or behind the camera, and its front be in view)
@@ -434,6 +436,7 @@ final class VehicleLayer: MapLayer {
                 }
             }
         }
+        carry(scene)
         for (id, g) in glyphs where !seen.contains(id) {
             g.remove()
             glyphs[id] = nil
@@ -444,6 +447,29 @@ final class VehicleLayer: MapLayer {
         if scene.fills { isDriven = true; scene.world?.drive(traffic, now: !surface.isMoving) }
         else if isDriven { park() }
         drawSectors(scene)
+    }
+
+    /// Metres over the rails at which one sits.
+    fileprivate static let seatM = 1.5
+    /// The traveller's dot sits in the vehicle they are in: at its place in it, on its track, as high as it.
+    private func carry(_ scene: Scene) {
+        guard let host = surface?.host, let c = host.model.carried else { return }
+        let to = seat(c, scene, host)
+        // (the map does not have it any more, as after the ride of a journey: the dot is where the fixes are, not where that was last)
+        if to != nil || host.carried != nil { host.carry(to) }
+    }
+    private func seat(_ c: MapModel.Carried, _ scene: Scene,
+                      _ host: MapHost) -> (at: CLLocationCoordinate2D, sea: Double?)?
+    {
+        guard let v = source.vehicles.first(where: { $0.id == c.vehicle }) else { return nil }
+        if source.layout.isGoing(c.vehicle) { return host.model.carriedPlace(0).map { ($0, nil) } }
+        if let p = placed.first(where: { $0.vehicle.id == c.vehicle }), let (at, along) = p.place(ahead: c.metres) {
+            // (where one sits, not on the rails)
+            let sea = scene.world == nil ? nil : scene.heights(p)
+                .map { $0.at(along, now: CACurrentMediaTime()).sea + Self.seatM }
+            return (at, sea)
+        }
+        return source.layout.middle(of: v, ahead: c.metres).map { ($0, nil) }
     }
 
     /// All that the vehicles are laid out by but themselves: when nothing of it is another, only those are laid out again that have moved.
@@ -465,7 +491,8 @@ final class VehicleLayer: MapLayer {
                 Double(s.origin.x),
                 Double(s.origin.y),
                 s.world?.up(0) ?? 0,
-                s.world?.up(1000) ?? 0
+                s.world?.up(1000) ?? 0,
+                s.carried?.metres ?? -1e6
             ]
             (theme, focus, open, isOn, ground, zero) = (
                 s.theme,
@@ -631,6 +658,8 @@ final class VehicleLayer: MapLayer {
     struct Scene {
         var theme: MapTheme, camera: MapCameraFrame, project: MapProjection, origin: CGPoint, artZoom: Double
         var focus: String?, open: String?, stale: Bool
+        /// The one the traveller is in, and where in it their dot is.
+        var carried: MapModel.Carried?
         /// The land they stand on; nil on the flat map.
         var world: MapWorld?
         /// Until when this frame may draw new pictures and add layers.
@@ -1067,13 +1096,16 @@ final class VehicleGlyph {
         if !body.isHidden { body.isHidden = true }
         coaches.removeAll(keepingCapacity: true)
         (laidAs, stood) = (nil, nil)
-        let c = s.place(p), marked = s.focus == v.id || s.open == v.id
+        var c = s.place(p)
+        let marked = s.focus == v.id || s.open == v.id
         top.isHidden = false // (from near, those beside the one that is followed have none)
         // a dot in the line's colour; the followed one says which it is
         let size: CGSize
         if marked {
             let w = words(v, signed: false, s)
             size = w.size
+            // (above the traveller's dot, which would hide what it says)
+            if s.carried?.vehicle == v.id { c.y -= Self.dotRoom + size.height / 2 }
             Self.show(w.badge, on: badge, at: c)
         } else {
             let icon = dotIcon(v, s.theme), scale = VehicleLook.dotScale(s.camera.zoom)
@@ -1111,6 +1143,10 @@ final class VehicleGlyph {
         let heights = s.heights(p), height = s.height(p, heights), at = p.middle, pose = Pose(at, height: height, s)
         let there = p.shown.strength
         isComing = p.shown.change != nil
+        sits = s.carried?.vehicle == v.id ? p.place(ahead: s.carried!.metres).flatMap { s.point(
+            $0.at,
+            height: heights == nil ? height : height + VehicleLayer.seatM
+        ) } : nil
         laidAs = (p.stamp, heights?.version)
         if !isComing, let turn = s.turn, turn % Self.turns != slot, !marked, !body.isHidden, let pose, let laid,
            laid.tilted == s.tilted, cars.count == p.cars?.count ?? 0
@@ -1182,6 +1218,9 @@ final class VehicleGlyph {
     }
 
     private var middlePoint = CGPoint.zero
+    /// The traveller's dot in it, on the ground's content, and the room round its middle (its radius and a little).
+    private var sits: CGPoint?
+    private static let dotRoom: CGFloat = 14
     /// Its badge is on its way along it to where there is room.
     var isSettling: Bool { along != wanted }
 
@@ -1199,12 +1238,15 @@ final class VehicleGlyph {
     func box(at share: Double) -> CGRect {
         var p = middlePoint
         if share != 0, let a = place(share), let m = place(0) { p.x += a.x - m.x; p.y += a.y - m.y }
-        return CGRect(
+        let r = CGRect(
             x: p.x - badgeSize.width / 2,
             y: p.y - 4 - badgeSize.height,
             width: badgeSize.width,
             height: badgeSize.height
         )
+        // (the traveller's dot would hide what it says: it is above that wherever in it they sit, or it would jump from one side to the other as that is learned. On its way to where there is room it only keeps clear of it)
+        guard let sits, share == 0 || r.insetBy(dx: -Self.dotRoom, dy: -Self.dotRoom).contains(sits) else { return r }
+        return r.offsetBy(dx: sits.x - r.midX, dy: sits.y - Self.dotRoom - r.maxY)
     }
 
     /// On the body, a share of what is seen of it from its middle.

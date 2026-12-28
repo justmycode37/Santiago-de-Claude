@@ -189,6 +189,10 @@ nonisolated extension JourneyTimeline {
         guard steps.indices.contains(i), steps[i].isFoot, let old = steps[i].walks.last ?? bareWalk(i) else { return }
         let walk = way.walk(for: old)
         rewalked(i, walk, speed: speed)
+        (steps[i].stationExit, steps[i].stationFromKm) = (
+            way.after,
+            way.before.map { LiveGeo.lengthKm(Polyline.decode($0.geometry)) } ?? 0
+        )
         (steps[i].isStations, steps[i].notice) = (true, way.inside.notice)
         // (walks of several legs, and changes the engine has no walk for, are no single part of the journey)
         if steps[i].walks.count == 1, let p = JourneyStations.part(ofStep: i, in: self),
@@ -200,7 +204,7 @@ nonisolated extension JourneyTimeline {
     }
 
     /// A change the engine has no walk for, as one.
-    private func bareWalk(_ i: Int) -> Kante_V1_Walk? {
+    func bareWalk(_ i: Int) -> Kante_V1_Walk? {
         guard steps[i].kind == .change, let t0 = steps[i].t0 else { return nil }
         return .with { $0.kind = .transfer; $0.dep = UInt32(max(0, t0)) }
     }

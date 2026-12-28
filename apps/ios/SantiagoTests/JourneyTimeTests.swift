@@ -99,7 +99,12 @@ final class JourneyTimeTests: XCTestCase {
 
     func testLateMinutesNeedAForecastBesideTheTimetable() {
         let late = Fx.call(1, "A", label: "1", dep: Fx.at(5, 100), aimedDep: Fx.at(5), live: true)
-        XCTAssertEqual(late.lateMinutes(arrival: false), 2)
+        XCTAssertEqual(late.lateMinutes(arrival: false), 1, "9:05 and 1 minute is 9:06, which is shown")
+        // the time and the minutes beside it are of the same minute: no "9:05 +1" beside a planned 9:05
+        for s in stride(from: -200, through: 400, by: 7) {
+            let c = Fx.call(1, "A", label: "1", dep: Fx.at(5, s), aimedDep: Fx.at(5), live: true)
+            XCTAssertEqual(Int(c.dep / 60), Int(c.aimedDep / 60) + c.lateMinutes(arrival: false))
+        }
         let onTime = Fx.call(1, "A", label: "1", dep: Fx.at(5), live: true)
         XCTAssertEqual(onTime.lateMinutes(arrival: false), 0)
         let timetable = Fx.call(1, "A", label: "1", dep: Fx.at(9), aimedDep: Fx.at(5), live: false)

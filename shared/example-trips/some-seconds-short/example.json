@@ -181,6 +181,32 @@
       ]
     }
   },
+  "differs": [
+    {
+      "app": "ios",
+      "at": "trips.0.late",
+      "shows": 8,
+      "known": "ios-late-as-shown"
+    },
+    {
+      "app": "ios",
+      "at": "opened.says",
+      "shows": "Leave in 8 min +8 min",
+      "known": "ios-late-as-shown"
+    },
+    {
+      "app": "ios",
+      "at": "opened.steps.2.board.late",
+      "shows": 8,
+      "known": "ios-late-as-shown"
+    },
+    {
+      "app": "ios",
+      "at": "opened.steps.2.leave.late",
+      "shows": 8,
+      "known": "ios-late-as-shown"
+    }
+  ],
   "own": {
     "android": {
       "trips.0.gap": "1 min",

@@ -14,6 +14,8 @@ nonisolated struct HopMotion: Sendable, Equatable {
     var brake: Double
     var cruise: Double
     var lenM: Double
+    /// A train's, by what its line allows: it tells more than the others (`TrainRun`).
+    var run: TrainRun?
 }
 
 /// An encoded polyline as a key: its line is looked up many times a frame, and to hash hundreds of letters each time would
@@ -24,9 +26,12 @@ nonisolated struct EncodedPath: Hashable, Sendable {
     let side: TrackSide?
     /// That line, where it is known already: a train's over the points to its platform (`TrackNet`). It follows from the other two.
     private let laid: LiveLine?
+    /// What the survey knows of the tracks along it. It follows from them too.
+    let survey: WaySurvey?
     private let hash: Int
 
-    init(_ text: String, side: TrackSide? = nil, laid: LiveLine? = nil) {
+    init(_ text: String, side: TrackSide? = nil, laid: LiveLine? = nil, survey: WaySurvey? = nil) {
+        self.survey = survey
         self.text = text
         self.side = side
         self.laid = laid
@@ -35,6 +40,14 @@ nonisolated struct EncodedPath: Hashable, Sendable {
         h.combine(side)
         hash = h.finalize()
     }
+
+    /// The same, and what the survey knows of it.
+    func surveyed(_ s: WaySurvey?) -> EncodedPath {
+        EncodedPath(text, side: side, laid: laid, survey: s)
+    }
+
+    /// That line where it was known already (`RideLog`).
+    var laidLine: LiveLine? { laid }
 
     /// What is driven on.
     var line: LiveLine {
@@ -82,8 +95,8 @@ nonisolated struct HopWayData: Sendable, Equatable {
         }
     }
 
-    init(path: String? = nil, start: Double = 0, end: Double = 1, motion: HopMotion? = nil) {
-        self.path = path.map { EncodedPath($0) }
+    init(path: String? = nil, side: TrackSide? = nil, start: Double = 0, end: Double = 1, motion: HopMotion? = nil) {
+        self.path = path.map { EncodedPath($0, side: side) }
         self.start = start
         self.end = end
         self.motion = motion
@@ -135,8 +148,22 @@ nonisolated struct VehicleHop: Sendable {
     var behind: HopWayData?
     /// It drives on after this hop (its front may reach beyond the stop).
     var goesOn = false
+    /// `tripID|serviceDate`, if it is known.
+    var trip = ""
+    /// At a boarding point between two tracks, which of them it is given where it leaves and where it goes to (`TrackWays`).
+    var sides = (from: 0, to: 0)
     /// The line's name, for where that line halts at a tram stop.
     var lineName = ""
+    /// It halts at the stop it goes to only where somebody wants it.
+    var onRequest = false
+    /// Its times are those it most likely runs at (`likely`), not the ones the answer told.
+    var isLikely = false
+
+    /// The same hop with the same times and the same part of its way, wherever on it the vehicle is by now.
+    func tellsTheSame(_ b: VehicleHop) -> Bool {
+        nextSeq == b.nextSeq && dep == b.dep && arr == b.arr && way == b.way && behind == b.behind && onward == b.onward
+            && standing == b.standing && onRequest == b.onRequest
+    }
 
     /// It stands at a stop (the hop goes nowhere).
     var standing: Bool { from.latitude == to.latitude && from.longitude == to.longitude }
@@ -180,6 +207,7 @@ nonisolated struct VehicleHop: Sendable {
         mode = v.line.mode
         behind = v.hasBehind ? HopWayData(v.behind, v.line.mode) : nil
         lineName = v.line.name
+        trip = v.tripKey
     }
 }
 
@@ -221,6 +249,7 @@ nonisolated enum VehicleMotion {
     /// from the stop, running, braking into the next (the engine's `motion`); at an even pace without one.
     static func wayShare(_ m: HopMotion?, _ t: Double, _ f: Double) -> Double {
         let f = clamp01(f)
+        if let run = m?.run { return run.share(f) }
         guard let m, m.lenM > 0, t > 0, m.accel > 0, m.brake > 0 else { return f }
         let tau = f * t, t1 = m.cruise / m.accel, t3 = m.cruise / m.brake
         let d: Double
@@ -324,7 +353,26 @@ nonisolated enum VehicleMotion {
         var before: VehicleHop?
         /// It goes over to another track: seconds since that began. It fades out where it is and in where it is to be, and is never seen in between; meanwhile the camera that goes with it glides there.
         var change: Double?
-        fileprivate var left: CLLocationCoordinate2D?
+        fileprivate(set) var left: CLLocationCoordinate2D?
+        init(
+            hop: VehicleHop,
+            f: Double,
+            coordinate: CLLocationCoordinate2D,
+            speed: Double,
+            before: VehicleHop? = nil,
+            change: Double? = nil,
+            left: CLLocationCoordinate2D? = nil
+        ) {
+            (self.hop, self.f, self.coordinate, self.speed, self.before, self.change, self.left) = (
+                hop,
+                f,
+                coordinate,
+                speed,
+                before,
+                change,
+                left
+            )
+        }
         /// How much of it is there, 0…1.
         var strength: Double { change.map { abs(1 - 2 * $0 / VehicleMotion.changeS) } ?? 1 }
         /// Where the camera looks that goes with it.
@@ -339,8 +387,12 @@ nonisolated enum VehicleMotion {
     }
 
     static let glideS = 3.0, jumpS = 60.0
+    /// How fast a train goes at most to make good what it is behind (m/s): 200 km/h, as fast as any line allows but the two new ones.
+    private static let fastest = 55.6
     /// How long a train takes to go and to come on another track, and how far off its place another track is (m); further than `far` the camera does not glide there, but looks there at once while nothing of the train is seen.
     static let changeS = 0.6, beside = 2.0, far = 300.0
+    /// From so many metres on one is seen to leap.
+    private static let leapM = 25.0
     static let accelMax = 2.0,
                brakeInto = 1.2 // m/s²: the most its shown speed changes; how it brakes into a place it is to reach
 
@@ -417,9 +469,10 @@ nonisolated enum VehicleMotion {
     /// back along its way. What is shown has a speed of its own, which changes no faster than a vehicle speeds up or brakes:
     /// it never halts or sets off at once, and it comes to a stand at every stop (the end of each hop).
     /// A train that is to be on another track than it is shown on, as its platform is another one now, stays on its own to the stop and changes there (`Shown.change`).
+    /// One that is a minute or more ahead of where it is shown, as its departure is known only now, goes there in the same way: it is never seen to leap.
     static func show(_ s: Shown?, answer: VehicleHop, at tNow: Double, dt rawDt: Double, paths: HopPaths) -> Shown {
         let dt = s == nil ? 0 : min(1, max(0, rawDt))
-        var (new, off) = next(s, answer: answer, at: tNow, dt: dt, paths: paths)
+        var (new, off) = next(s, answer: answer, at: tNow, dt: dt, paths: paths, isWatched: rawDt < 2)
         guard let s, off > beside || s.change != nil else { return new }
         var c = s.change ?? 0
         guard off > beside else {
@@ -440,17 +493,23 @@ nonisolated enum VehicleMotion {
         if s.hop.standing || s.f >= 1 { on.speed = 0 } else {
             var hop = s.hop
             hop.onward = nil
-            on = next(s, answer: hop, at: tNow, dt: dt, paths: paths).shown
+            on = next(s, answer: hop, at: tNow, dt: dt, paths: paths, isWatched: true, leaps: false).shown
             on.hop.onward = s.hop.onward
         }
         (on.change, on.left) = (c, nil)
         return on
     }
 
-    /// Where it is shown next, and for a train how many metres beside where it is shown now that begins.
-    private static func next(_ s: Shown?, answer: VehicleHop, at tNow: Double, dt: Double,
-                             paths: HopPaths) -> (shown: Shown, off: Double)
-    {
+    /// Where it is shown next, and for a train how many metres beside where it is shown now that begins, or how far it leaps, if it `isWatched` (it was shown a moment ago).
+    private static func next(
+        _ s: Shown?,
+        answer: VehicleHop,
+        at tNow: Double,
+        dt: Double,
+        paths: HopPaths,
+        isWatched: Bool,
+        leaps: Bool = true
+    ) -> (shown: Shown, off: Double) {
         let v = hopAt(answer, tNow, paths: paths)
         // shares of the way's length (so a newer answer with other times or motion for the same hop moves nothing by
         // itself), and how fast that share grows (a second on)
@@ -534,14 +593,18 @@ nonisolated enum VehicleMotion {
             } else {
                 // metres along the hop: where it is shown, where it is to be and how fast that goes on
                 let at = from * len, to = goal * len, r = goalRate * len, err = to - at
-                if err > jumpS * max(r, pace(rec) * len) {
+                if leaps, err > jumpS * max(r, pace(rec) * len) {
                     f = goal
                     speed = r
+                    jumped = true
                 } else {
                     // the speed it is to have: its own, closing a gap in about glideS (or braking into it: no creeping up
                     // on it), at most twice its pace; behind it, slower (never back); and slow enough to stand at the stop
                     // the hop ends at
-                    let cap = max(2 * r, 2 * pace(rec) * len, 1)
+                    let cap = min(
+                        max(2 * r, 2 * pace(rec) * len, 1),
+                        v.mode == .rail ? max(r, Self.fastest) : .infinity
+                    )
                     var want = err >= 0 ? min(cap, max(r + err / glideS, (2 * brakeInto * err).squareRoot())) : max(
                         0,
                         r + err / glideS
@@ -569,6 +632,7 @@ nonisolated enum VehicleMotion {
         {
             off = LiveGeo.distM(rec.standing ? at : point(rec, share: start, paths: paths), s.coordinate)
         }
+        if let s, jumped, isWatched, case let gone = LiveGeo.distM(at, s.coordinate), gone > leapM { off = gone }
         return (Shown(hop: rec, f: f, coordinate: at, speed: speed, before: before), off)
     }
 
@@ -619,6 +683,11 @@ nonisolated enum VehicleMotion {
     /// The engine refuses boxes larger than this (diagonal, km).
     static let maxBoxKm = 120.0
 
+    /// The box to ask for: grown by `share`, or by as much as the engine allows; nil: it is too large by itself.
+    static func askable(_ b: LiveBox, _ share: Double) -> LiveBox? {
+        [share, share / 2, share / 4, 0].lazy.map { pad(b, $0) }.first(where: \.isAskable)
+    }
+
     /// A box (south, west, north, east) grown by `share` of its size each way.
     static func pad(_ b: LiveBox, _ share: Double) -> LiveBox {
         let dy = (b.north - b.south) * share, dx = (b.east - b.west) * share
@@ -640,6 +709,35 @@ nonisolated struct LiveBox: Sendable, Equatable {
     init(_ r: LiveRegion) {
         south = r.latitude - r.latitudeDelta / 2; north = r.latitude + r.latitudeDelta / 2
         west = r.longitude - r.longitudeDelta / 2; east = r.longitude + r.longitudeDelta / 2
+    }
+
+    /// The box to ask for the vehicles of rides, the one under way first: round as many of them as the engine answers for with a margin, round the first one alone if it does so at all; nil: it does not, or no way is known.
+    static func watched(_ ways: [[CLLocationCoordinate2D]]) -> LiveBox? {
+        func box(_ p: [CLLocationCoordinate2D]) -> LiveBox? {
+            guard let south = p.map(\.latitude).min(), let west = p.map(\.longitude).min() else { return nil }
+            return LiveBox(south: south, west: west, north: p.map(\.latitude).max()!, east: p.map(\.longitude).max()!)
+        }
+        for n in stride(from: ways.count, to: 1, by: -1) { if let b = box(ways.prefix(n).flatMap { $0 }),
+                                                              VehicleMotion.pad(
+                                                                  b,
+                                                                  0.3
+                                                              ).isAskable { return b }
+        }
+        return ways.first.flatMap(box).flatMap { $0.isAskable ? $0 : nil }
+    }
+
+    /// So many metres larger on every side.
+    func grown(by m: Double) -> LiveBox {
+        let dy = m / LiveGeo.mPerDeg, dx = m / LiveGeo.kx(at: (south + north) / 2)
+        return LiveBox(south: south - dy, west: west - dx, north: north + dy, east: east + dx)
+    }
+    func union(_ b: LiveBox) -> LiveBox {
+        LiveBox(
+            south: min(south, b.south),
+            west: min(west, b.west),
+            north: max(north, b.north),
+            east: max(east, b.east)
+        )
     }
 
     /// The point is inside the box.

@@ -33,6 +33,17 @@ nonisolated struct JourneyMapParts: Sendable {
         var mode: LineMode?
         /// It hangs on a cableway's rope.
         var isOnRope = false
+        /// What drives there, for the heights of its way; nil: it lies on the land, on water or on a rope.
+        var ride: Kante_V1_Mode? {
+            guard kind == .ride, !isOnRope else { return nil }
+            return switch mode {
+            case .train: .rail
+            case .tram: .tram
+            case .bus: .bus
+            case .cable: .funicular
+            case .boat, nil: nil
+            }
+        }
         var way: WorldWay {
             if isOnRope { return .rope }
             return switch mode {
@@ -40,13 +51,6 @@ nonisolated struct JourneyMapParts: Sendable {
             case .bus: .road
             case .boat, nil: .path
             }
-        }
-
-        /// The way ahead and the way behind you are one line in two strengths.
-        struct Piece: Equatable, Sendable { var id: String, trim: ClosedRange<Double>?, isDone: Bool }
-        var pieces: [Piece] {
-            (passed > 0 ? [Piece(id: "done", trim: passed < 1 ? 0 ... passed : nil, isDone: true)] : [])
-                + (passed < 1 ? [Piece(id: "", trim: passed > 0 ? passed ... 1 : nil, isDone: false)] : [])
         }
 
         static func == (a: Line, b: Line) -> Bool {
@@ -99,8 +103,6 @@ nonisolated struct JourneyMapParts: Sendable {
     var stops: [Stop] = []
     var signs: [Sign] = []
     var levels: [Level] = []
-    /// Where a walk goes below ground or comes up.
-    var portals: [(step: Int, coordinate: CLLocationCoordinate2D)] = []
     /// The door the last walk ends at.
     var door: CLLocationCoordinate2D?
     /// Where the journey starts, when it starts on foot, and where it ends.
@@ -112,11 +114,12 @@ nonisolated struct JourneyMapParts: Sendable {
         var line: [CLLocationCoordinate2D]
         /// So many of its points are the way they had gone before they left it.
         var behind = 0
+        var pastLevels: [Double] = []
         /// The walk of what comes after them, with its levels, stairs and roofs; nil: only its line is known.
         var walk: Kante_V1_Walk?
 
         static func == (a: Self, b: Self) -> Bool {
-            a.behind == b.behind && a.line.count == b.line.count && zip(a.line, b.line)
+            a.behind == b.behind && a.pastLevels == b.pastLevels && a.line.count == b.line.count && zip(a.line, b.line)
                 .allSatisfy { $0.isSame(as: $1) } && a.walk.map(\.timeless) == b.walk.map(\.timeless)
         }
     }
@@ -355,7 +358,10 @@ nonisolated struct JourneyMapParts: Sendable {
               now.line.count - now.behind > 1 else { add(Way(now.line), .walk, step: i, from: 0); return }
         // (up to where the new way begins)
         let gone = Way(Array(now.line[...now.behind]))
-        if now.behind > 0 { add(gone, .walk, step: i, from: 0) }
+        if now.behind > 0 {
+            let floors = now.pastLevels.count == now.behind ? now.pastLevels + [now.pastLevels.last ?? 0] : []
+            add(gone, .walk, step: i, from: 0, levels: floors)
+        }
         walk(w, step: i, way: Way(Array(now.line[now.behind...])), from: gone.measure.cum.last ?? 0)
     }
 
@@ -405,7 +411,6 @@ nonisolated struct JourneyMapParts: Sendable {
                     covered = roofs[j] != nil && !under
                 if j > a, under != wasUnder || covered != wasCovered {
                     close(j, &self)
-                    if under != wasUnder { portals.append((i, path[j])) }
                     k = j
                 }
                 (wasUnder, wasCovered) = (under, covered)
@@ -517,6 +522,11 @@ nonisolated struct JourneyMapParts: Sendable {
         )] = [:]
         /// How many have been read.
         private(set) var reads = 0
+        /// The rides that were read and not looked for on the tracks since.
+        private(set) var fresh: Set<Int> = []
+        mutating func settle() {
+            fresh = []
+        }
 
         mutating func ride(_ r: JourneyRide, step: Int) -> Way {
             if let hit = rides[step], Self.isSame(hit.legs, r.legs) { return hit.way }
@@ -524,12 +534,14 @@ nonisolated struct JourneyMapParts: Sendable {
             let way = Way(JourneyGeometry.ridePath(r))
             rides[step] = (r.legs, way)
             led.remove(step)
+            fresh.insert(step)
             return way
         }
         /// Those that are led.
         private var led: Set<Int> = []
         /// A train's as it is led over the points to its platforms (`TrackWays`); nil: the engine's again. False: it was that already.
         mutating func lay(_ line: LiveLine?, _ r: JourneyRide, step: Int) -> Bool {
+            fresh.remove(step)
             guard line != nil || led.contains(step) else { return false }
             if line == nil { led.remove(step) } else { led.insert(step) }
             rides[step] = (r.legs, line.map(Way.init) ?? Way(JourneyGeometry.ridePath(r)))
@@ -583,9 +595,11 @@ nonisolated struct JourneyMapParts: Sendable {
     }
 
     /// How strongly a part is drawn: what is behind the traveller faint, and the other steps than the one looked at fainter.
-    static func strength(done: Bool, step: Int, focus: Int?, dim: Double = 0.4, on: Double = 1) -> Double {
-        (done ? 0.27 : 1) * (focus == nil || focus == step ? on : dim)
+    static func strength(done: Bool = false, step: Int, focus: Int?, dim: Double = 0.4, on: Double = 1) -> Double {
+        (done ? pale : 1) * (focus == nil || focus == step ? on : dim)
     }
+
+    static let pale = 0.27
 
     /// An arrow along a walk.
     struct Arrow {

@@ -8,6 +8,35 @@ nonisolated struct MapShot: Sendable {
     var isValid: Bool { CLLocationCoordinate2DIsValid(center) && zoom.isFinite && heading.isFinite && pitch.isFinite }
 }
 
+/// What a camera shows in this frame that glides by itself (`MapModel.goAlong(at:by:chosen:with:)`), and what stands in its middle.
+nonisolated struct MapSteer: Sendable {
+    var shot: MapShot
+    /// What they ride in, where they do: it stands on rails and bridges.
+    var mode: Kante_V1_Mode?
+    /// It is a vehicle of the map, drawn there in this very frame: who draws it says how high that is (`MapHost.stood`).
+    var isVehicle = false
+    /// Nothing of it changes from here on, until somebody says so (`MapHost.looksAgain`): no frame has to be asked for it.
+    var isStill = false
+}
+
+/// How far the camera goes back out of the way of a mountain (`WorldAnchor.back`, looked at ten times a second): at once as far as it has to, and nearer again only once
+/// there has been room for some seconds. With each crest between it would go in and out else.
+nonisolated struct MapYield: Sendable {
+    private(set) var out = 0.0
+    private var room: (since: Double, most: Double)?
+    static let waits = 2.5, slack = 0.12
+
+    mutating func needs(_ steps: Double, at now: Double, atOnce: Bool = false) -> Double {
+        if atOnce || steps > out { (out, room) = (steps, nil); return out }
+        // (all the way back near as soon as nothing stands there any more; else not for a little)
+        guard out - steps > (steps == 0 ? 0 : Self.slack) else { room = nil; return out }
+        let r = (since: room?.since ?? now, most: max(room?.most ?? 0, steps))
+        room = r
+        if now - r.since >= Self.waits { (out, room) = (r.most, nil) }
+        return out
+    }
+}
+
 /// What is left between where something is and where it is meant to be, going away as on a spring that does not swing: whatever becomes of the
 /// goal, it goes on from the place and at the pace it has.
 nonisolated struct Easing<V: SIMD & Sendable>: Sendable where V.Scalar == Double {
@@ -191,6 +220,15 @@ nonisolated struct MapDolly: Sendable {
         ) } else {
             change(to: .along(view: view, at: SIMD2(now[0], now[1]), isSeen: false, pace: nil), takes: takes)
         }
+    }
+
+    /// How it lies in the frame to come, from a camera that glides by itself (`FollowGlide`): it is laid so, without another glide over that one.
+    mutating func lie(zoom: Double, heading: Double, pitch: Double) {
+        guard case .along(var view, let at, let isSeen, let pace) = rail else { return }
+        view[2] = zoom
+        view[3] += Self.turn(heading - view[3])
+        view[4] = pitch
+        rail = .along(view: view, at: at, isSeen: isSeen, pace: pace)
     }
 
     /// Softly to a stand, the way it goes: along with nothing any more.

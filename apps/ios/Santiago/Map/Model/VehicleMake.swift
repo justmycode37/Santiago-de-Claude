@@ -191,7 +191,7 @@ nonisolated struct VehicleMake: Hashable, Sendable {
             cabs: 1
         ),
     ]
-    private static let longDistance: Set<String> = [
+    static let longDistance: Set<String> = [
         "IC",
         "ICE",
         "ICN",

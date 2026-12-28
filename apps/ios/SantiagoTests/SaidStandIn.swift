@@ -194,6 +194,22 @@ nonisolated enum SaidStandIn {
         return say(legs, dep: dep, arr: last?.walkLeg?.arr ?? last?.ride.to.arr ?? 0, stays: stays(j.said, legs.count))
     }
 
+    /// The engine's library says it by the times of the train they are in; without it (scripts/test-logic.sh) this does.
+    static func open() {
+        #if !canImport(KanteEngine)
+            Rules.openedSaid = { journey, trips in
+                guard var j = try? Kante_V1_HeldJourney(serializedBytes: journey),
+                      let own = try? Kante_V1_RefreshResponse(serializedBytes: trips) else { return nil }
+                for i in j.legs.indices {
+                    guard case .ride(var h)? = j.legs[i].kind else { continue }
+                    h.clearLastAt()
+                    j.legs[i].ride = h
+                }
+                return try? held(j, own.trips).serializedData()
+            }
+        #endif
+    }
+
     static func refresh(_ journeys: [Kante_V1_HeldJourney], _ trips: [Kante_V1_Trip]) -> Kante_V1_RefreshResponse {
         .with { ($0.trips, $0.said, $0.realtime) = (trips, journeys.map { held($0, trips) }, true) }
     }

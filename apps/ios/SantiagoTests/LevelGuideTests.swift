@@ -68,6 +68,19 @@ struct LevelGuideTests {
         for n in 0 ..< 20 { #expect(g.go(at(100), indoor: n % 2 == 0 ? -4 : 0, now: 30 + Double(n)) == false) }
     }
 
+    /// Their place on the station's own ways has waited long enough itself (`StationProgress`).
+    @Test func theirPlaceInTheStationIsTakenAtOnce() {
+        var g = LevelGuide()
+        g.go(at(100), now: 0)
+        #expect(g.go(at(100), indoor: -4, isMatched: true, now: 1) && g.level == -4)
+        #expect(!g.go(at(102), indoor: -4, isMatched: true, now: 2) && g.go(
+            at(102),
+            indoor: -2,
+            isMatched: true,
+            now: 2.3
+        ) && g.level == -2)
+    }
+
     /// Between two levels the sensors are silent, and just there the walk comes to its next one: that is news, and no going back.
     @Test func theWalkGoesOnWhereTheSensorsAreSilent() {
         var g = LevelGuide(), shown: [Double?] = []

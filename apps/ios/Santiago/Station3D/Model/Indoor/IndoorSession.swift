@@ -30,7 +30,11 @@ actor IndoorSession {
     private var seenSigns: [String: Double] = [:]
     private var changed = false, tickedAt = 0.0, heardAt: Double?, movedAt: Double?
 
-    init(_ model: Station3D.Model, day: String? = nil, options: IndoorFilter.Options = .init()) {
+    init(
+        _ model: Station3D.Model,
+        day: String? = nil,
+        options: IndoorFilter.Options = .init(baroSigma: 0.7, stairsStep: 0.36)
+    ) {
         self.model = model
         graph = IndoorModel(model, day: day)
         filter = IndoorFilter(graph, options)
@@ -63,12 +67,30 @@ actor IndoorSession {
         movedAt = t
         heard(t)
         if let s = motion.motion(t: t, dt: dt, gravity: gravity, acceleration: acceleration, rotation: rotation) {
+            steps += 1
             filter.step(t: t, length: s.length, heading: s.heading, headingSigma: s.sigma)
             changed = true
         }
     }
 
-    func pressure(_ hPa: Double, t: Double) {
+    private var altitude: (height: Double, at: Double)?
+    private var steps = 0
+
+    func reading(for key: String, now: Double) -> StationProgress.Reading? {
+        guard key == model.key, live, !away, isPlaced, let e = filter.last else { return nil }
+        return .init(
+            estimate: e,
+            height: altitude.flatMap { now - $0.at < 3 ? $0.height : nil },
+            steps: steps,
+            hasPressure: filter.knowsHeight,
+            guesses: filter.guesses,
+            counts: movedAt.map { now - $0 < 3 } ?? false,
+            heightAt: altitude?.at
+        )
+    }
+
+    func pressure(_ hPa: Double, t: Double, height: Double? = nil) {
+        if let height, height.isFinite { altitude = (height, t) }
         heard(t)
         guard let p = motion.pressure(hPa) else { return }
         filter.pressure(t: t, hPa: p)
@@ -90,6 +112,13 @@ actor IndoorSession {
             SignLocator.apply(m, to: filter, t: now); live = true; changed = true; isTold = true; isPlaced = true
         }
         return m
+    }
+
+    /// They are on these stairs, or in this lift: a height between two floors is no other place.
+    func climbs(at p: Station3D.XY, now: Double) {
+        guard isPlaced, !away, !graph.levels.isEmpty else { return }
+        filter.landmark(t: now, [.init(x: p.x, y: p.y, sigma: 4)], strength: 0.7)
+        changed = true
     }
 
     /// You say where you are.

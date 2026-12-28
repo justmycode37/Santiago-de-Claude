@@ -384,6 +384,62 @@ struct MapHostTests {
         #expect(world != nil && s.host.world === world, "somebody has looked at it")
     }
 
+    /// A followed trip keeps the app going in the pocket, and iOS ends the biggest of such apps first: after a while all of 3D goes, or at once where memory is short, and is there again on the way back.
+    @Test(arguments: [true, false]) func aFollowedTripInThePocketKeepsNo3D(isShort: Bool) async {
+        var made = 0
+        let s = Start("pocket-\(isShort)", dozes: .seconds(60)) { made += 1; return World("p\(made)") }
+        s.model.isAway = false
+        #expect(await until { s.host.world != nil })
+        // Nothing goes on in the background: iOS stops the app, and it is to be as it was.
+        s.host.keeps3D = 0.05
+        var goesOn = false
+        s.model.goesOnUnseen = { goesOn }
+        s.host.wentBehind()
+        try? await Task.sleep(for: .milliseconds(300))
+        #expect(s.host.world != nil && made == 1)
+        s.host.cameBack()
+        // A trip is. (Nobody has the camera: a pan has taken it from them.)
+        goesOn = true
+        // A short look at something else.
+        s.host.keeps3D = 60
+        let first = s.host.world as? World
+        s.host.wentBehind()
+        s.host.cameBack()
+        #expect(s.host.world === first && made == 1)
+        if isShort { s.host.wentBehind(); s.host.shortOfMemory() } else {
+            // iOS had stopped the app, and the wait ends late: maybe somebody opens it. Nobody does: the next one counts.
+            (s.host.keeps3D, s.host.lates) = (0.05, -1)
+            s.host.wentBehind()
+            try? await Task.sleep(for: .milliseconds(300))
+            #expect(s.host.world === first)
+            s.host.lates = 5
+        }
+        #expect(await until { s.host.world == nil })
+        #expect(
+            first?.sleeps.last == true && s.host.showsFlat && s.model.in3D,
+            "what it was fetching ends, and the flat map is seen until the next one is there"
+        )
+        s.host.cameBack()
+        #expect(s.host.world != nil && made == 2)
+    }
+
+    /// The same with another page in front of the map: that is where most trips end up in the pocket.
+    @Test(arguments: [true, false]) func norBehindAnotherPage(isShort: Bool) async {
+        let s = Start("pocket-page-\(isShort)", dozes: .seconds(60)) { World("p") }
+        s.model.isAway = false
+        #expect(await until { s.host.world != nil })
+        s.model.isAway = true
+        #expect(s.host.world != nil)
+        s.model.goesOnUnseen = { true }
+        s.host.keeps3D = isShort ? 60 : 0.05
+        s.host.wentBehind()
+        if isShort { s.host.shortOfMemory() }
+        #expect(await until { s.host.world == nil })
+        s.host.cameBack()
+        s.model.isAway = false
+        #expect(await until { s.host.world != nil })
+    }
+
     /// The real one, over a map that is open, with the phone in the pocket: whoever wants one, the map, the vehicles, the names or a part of the world, no frame is asked for.
     @Test func theWorldAsksForNoFrameInTheBackground() async throws {
         guard let device = MTLCreateSystemDefaultDevice() else { return }
@@ -2327,5 +2383,21 @@ struct MapHostTests {
         #expect(model.follow == .location)
         model.setCamera(center: Self.hb, duration: 0)
         #expect(model.follow == .none)
+    }
+
+    /// The journey's lines: without one nothing is made for them; with one MapLibre's own line stands until ours can be drawn, and never neither.
+    @Test func aJourneysLineIsThereFromTheFirstFrame() async throws {
+        #expect(await until { layer.surface != nil && host.view.map.style != nil })
+        #expect(host.flowing == nil)
+        let way = [Self.hb, Self.c(8.55, 47.38)]
+        layer.surface.setShapes([MapShape(id: "ride", geometry: .line(way), stroke: .red, flows: true)])
+        let flowing = try #require(host.flowing), placed = try #require(layer.surface.shapes["ride"])
+        #expect(flowing.lines.count == 1 && (flowing.isThere || !placed.layers.isEmpty) && layer.surface
+            .isPlain == !flowing.isThere)
+        // (the world covers the flat map: nobody sees the change, and it need not be drawn first)
+        host.showsFlat = false
+        #expect(await until { flowing.isThere || flowing.isBroken })
+        #expect(flowing.isBroken || placed.layers.isEmpty && !layer.surface.isPlain)
+        #expect(host.view.map.style?.layer(withIdentifier: FlatLines.identifier) != nil || flowing.isBroken)
     }
 }

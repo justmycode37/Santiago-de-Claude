@@ -34,6 +34,9 @@ struct TrackingScreen: View {
                             VStack(alignment: .leading, spacing: 28) {
                                 VStack(alignment: .leading, spacing: 14) {
                                     TimelineView(.periodic(from: .now, by: 10)) { _ in TripArrival(trip: trip) }
+                                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { [keeper] in
+                                            keeper.heading = $0
+                                        }
                                     steps(trip, list)
                                 }
                                 if !hasHintAtHead { placeHint(isShort: false) }
@@ -62,6 +65,7 @@ struct TrackingScreen: View {
                         keeper.isHeld = phase == .tracking || phase == .interacting || phase == .decelerating
                     }
                     .onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.height } action: { keeper.seen = $1 }
+                    .modifier(HowMuchMore { [keeper] in keeper.over = $0 })
                     .task(id: ask) { await go(list) }
                 }
                 .safeAreaBar(edge: .top, spacing: 0) {
@@ -187,10 +191,13 @@ struct TrackingScreen: View {
     }
 
     private func show(_ place: TripList.Place, _ list: ScrollViewProxy) {
-        if case .step(let n) = place { list.scrollTo(
-            StepAnchor(step: n),
-            anchor: UnitPoint(x: 0, y: TripList.top(seen: keeper.seen))
-        ) } else { list.scrollTo(place, anchor: .top) }
+        if case .step(let n) = place,
+           !(isWhole && TripList.isWhole(over: keeper.over, heading: keeper.heading))
+        {
+            list.scrollTo(StepAnchor(step: n), anchor: UnitPoint(x: 0, y: TripList.top(seen: keeper.seen)))
+        } else {
+            list.scrollTo(TripList.Place.top, anchor: .top)
+        }
     }
 
     private func steps(_ trip: JourneyTimeline, _ list: ScrollViewProxy) -> some View {
@@ -266,6 +273,20 @@ struct TrackingScreen: View {
     }
     private func leave() {
         app.paths[.map].removeAll { $0 == .tracking(journeyID) }
+    }
+}
+
+/// Tells how much more of a list there is than is seen between its bars (below 0: room is left). (The container's size is without the bars.)
+struct HowMuchMore: ViewModifier {
+    let tell: (CGFloat) -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .onScrollGeometryChange(for: CGFloat.self) {
+                $0.contentSize.height - $0.containerSize.height
+            } action: {
+                tell($1)
+            }
     }
 }
 

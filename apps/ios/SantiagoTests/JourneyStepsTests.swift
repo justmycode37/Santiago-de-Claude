@@ -421,6 +421,49 @@ final class JourneyStepsTests: XCTestCase {
         XCTAssertEqual(l.stale(now: now, offline: true), "Offline · check times at the stop")
     }
 
+    /// The train they are in is four minutes late by where it is, and the engine knows nothing of it: the journey goes by that on the screen, and what the engine is
+    /// asked, and what is kept, by what the engine said.
+    func testTheTimesOfTheTrainTheyAreInStayOnThePhone() throws {
+        SaidStandIn.open()
+        let j = twoRides(), now = Date(timeIntervalSince1970: t(20))
+        var l = JourneyTimeline(j, destination: "Home")
+        l.hear([trip(j, 0) { _ in }, trip(j, 1) { _ in }].enumerated().map { n, x in
+            var x = x
+            (x.tripID, x.serviceDate) = (j.rides[n].legs[0].tripID, j.rides[n].legs[0].serviceDate)
+            return x
+        }, at: now.timeIntervalSince1970)
+        let asked = l.journey.asked(), arr = try XCTUnwrap(l.rides[0].to.live(arrival: true)),
+            spare = try XCTUnwrap(l.journey.saidChange(to: 1)).spareS, leg = l.rides[0].legs[0]
+        func correct(by s: Double) {
+            l.correct(isSeen: true) {
+                $0 == "\(leg.tripID)|\(leg.serviceDate)" ? [.init(seq: Int(leg.to.seq), arr: arr + s, dep: nil)] : []
+            }
+        }
+        for s in [240.0, 300, 240] { correct(by: s) }
+        XCTAssertEqual(l.rides[0].to.live(arrival: true), arr + 240)
+        XCTAssertEqual(l.journey.saidChange(to: 1)?.spareS, spare - 240, "each time from what the engine said")
+        XCTAssertEqual(l.rides[0].said?.alight.lateMin, 4)
+        XCTAssertEqual(l.journey.asked(), asked, "nothing of it is asked")
+        let kept = try XCTUnwrap(KeptJourney(l, withLive: true)?.timeline(to: "Home"))
+        XCTAssertEqual(kept.journey.asked(), asked, "nor kept")
+        XCTAssertEqual(kept.rides[0].to.live(arrival: true), arr)
+        // (no answer: it stays so; the next one counts again)
+        let q = try XCTUnwrap(l.question(now: now.timeIntervalSince1970))
+        l.take(nil, to: q, at: now)
+        XCTAssertEqual(l.rides[0].to.live(arrival: true), arr + 240)
+        l.take(SaidStandIn.refresh([q.journey], [try XCTUnwrap(l.rides[0].live[0].told)]), to: q, at: now)
+        XCTAssertEqual(l.rides[0].to.live(arrival: true), arr)
+        XCTAssertEqual(l.journey.saidChange(to: 1)?.spareS, spare)
+        // by the engine it is there, and it says nothing more of it; they are still on it: that is no failure, and the times are not old
+        correct(by: 600)
+        let later = Date(timeIntervalSince1970: arr + 200), ask = try XCTUnwrap(l.question(now: arr + 200))
+        XCTAssertEqual(ask.asks.map(\.ride), [0, 1])
+        l.take(SaidStandIn.refresh([ask.journey], []), to: ask, at: later)
+        XCTAssertEqual(l.rides[0].live[0].at, later)
+        XCTAssertEqual(l.rides[0].live[0].fails, 0)
+        XCTAssertEqual(l.rides[0].to.live(arrival: true), arr + 600)
+    }
+
     /// Heard last on the way, it should have arrived by now: it may be late, for all that is known.
     func testLiveTimesAreOldAlsoPastThePlannedArrival() {
         let j = twoRides(), later = Date(timeIntervalSince1970: t(76))

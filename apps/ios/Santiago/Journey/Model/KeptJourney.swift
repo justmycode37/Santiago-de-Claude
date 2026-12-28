@@ -21,7 +21,9 @@ nonisolated struct KeptJourney: Codable, Sendable, Equatable {
 
     /// - Parameter withLive: with what was heard live, for the journey that is followed. (A reminder to leave knows that itself.)
     init?(_ t: JourneyTimeline, at: Date = AppClock.now, withLive: Bool = false) {
-        guard let record = try? t.journey.api.serializedData(),
+        var api = t.journey.api
+        if let said = t.journey.engineSaid { api.said = said }
+        guard let record = try? api.serializedData(),
               let held = try? t.journey.held.serializedData() else { return nil }
         (rides, self.at, self.record, self.held, via, extraMin) = (
             t.journey.ridesKey,
@@ -42,7 +44,7 @@ nonisolated struct KeptJourney: Codable, Sendable, Equatable {
             }
         guard withLive else { return }
         heard = t.rides.enumerated().flatMap { i, r in
-            r.live.enumerated().compactMap { n, l in (try? l.trip?.kept(for: r.legs[n]).serializedData()).map { Heard(
+            r.live.enumerated().compactMap { n, l in (try? l.told?.kept(for: r.legs[n]).serializedData()).map { Heard(
                 ride: i,
                 leg: n,
                 at: l.at,
@@ -147,7 +149,7 @@ nonisolated struct AwaitedJourney: Sendable {
             for (n, own) in r.live.enumerated()
                 where new.rides[i].live.indices.contains(n) && own.at > new.rides[i].live[n].at
             {
-                guard let trip = own.trip else { continue }
+                guard let trip = own.told else { continue }
                 new.apply(trip, ride: i, leg: n, at: own.at)
                 isMissing = true
             }
@@ -155,7 +157,7 @@ nonisolated struct AwaitedJourney: Sendable {
         if isMissing {
             // (and what the engine said by it, as much later than planned: the walks may be others)
             if timeline.journey.api.hasSaid {
-                var said = timeline.journey.api.said
+                var said = timeline.journey.engineSaid ?? timeline.journey.api.said
                 let by = Int(said.leave) - Int(timeline.journey.api.dep)
                 said.leave = UInt32(clamping: Int(new.journey.api.dep) + by)
                 said.clearFreeAt()

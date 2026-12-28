@@ -101,4 +101,124 @@ import Testing
             )
         }
     }
+
+    /// One looks into a pit: before the level its front side stands up to the land, in the land's own colour (here a red nothing else has), and the floor shines through it a little. Beyond its edge there is only the level.
+    /// (Without that side nothing hides the floor, and the station floats over the land.)
+    @MainActor @Test(arguments: [false, true]) func aLevelLiesInAPit(isDark: Bool) async throws {
+        let s = try await LevelWordsTests.scene("zurich"), part = LevelPart(), floor = s.floor(of: -4),
+            f = s.mesh.floors[floor]
+        let made = await WorldPicture(
+            size: CGSize(width: 402, height: 640),
+            feed: TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "no-world"))
+        ) { $0.add(RedLand(s.frame, height: s.sea)); $0.add(part) }
+        let p = try #require(made), rings = f.field.rings()
+        #expect(p.renderer.troubles == [])
+        p.renderer.context.look = isDark ? .dark : .light
+        // (the south side of the largest place, seen from the south)
+        let ring = try #require(rings.max { $0.points.count < $1.points.count }),
+            front = ring.points.indices.filter { ring.inwards[$0].y > 0.9 }
+        let middle = s.frame.place(ring.points[try #require(front.dropFirst(front.count / 2).first)]),
+            camera = p.camera(
+                middle.latitude,
+                middle.longitude,
+                17,
+                50
+            )
+        part.stand(s)
+        part.show(floor)
+        #expect(await p.rest(camera, isStill: true) { part.now == floor && part.share == 1 })
+        let frame = try #require(p.renderer.frame)
+        /// How much of the land's red there is, 1 on the land.
+        func red(_ at: CGPoint) -> Double {
+            let c = p.colour(at); return c.x - c.z
+        }
+        func on(_ q: SIMD2<Double>, _ z: Double) -> CGPoint? {
+            frame.point(frame.metres(
+                s.frame.place(q),
+                height: s.sea + z
+            ))
+        }
+        var land: [Double] = [], side: [Double] = [], beyond: [Double] = []
+        for i in front where i % 4 == 0 {
+            // (upright: what the front side shows from its foot to its edge)
+            guard let foot = on(ring.points[i], f.top), let edge = on(ring.points[i], 0), edge.x > 20, foot.x > 20,
+                  edge.x < 380, foot.x < 380, edge.y > 40, foot.y < 600, foot.y - edge.y > 20 else { continue }
+            func along(_ t: Double) -> CGPoint {
+                CGPoint(
+                    x: foot.x + (edge.x - foot.x) * t,
+                    y: foot.y + (edge.y - foot.y) * t
+                )
+            }
+            land.append(red(along(-0.25)))
+            side += [0.4, 0.7].map { red(along($0)) }
+            beyond.append(red(along(1.3)))
+        }
+        try #require(land.count > 8, "\(land.count)")
+        func mean(_ v: [Double]) -> Double {
+            v.reduce(0, +) / Double(v.count)
+        }
+        let whole = mean(land)
+        #expect(whole > 0.1 && land.allSatisfy { abs($0 - whole) < 0.03 }, "\(land)")
+        #expect(side.allSatisfy { $0 > 0.55 * whole && $0 < 0.9 * whole }, "of \(whole): \(side)")
+        #expect(beyond.allSatisfy { $0 < 0.1 * whole }, "\(beyond)")
+    }
+}
+
+/// Flat red land that is left out over a level like the app's, and tells its colour as the ground's picture does.
+private final class RedLand: WorldPart, WorldGround {
+    private var plane: (any MTLRenderPipelineState)?, picture: (any MTLBuffer)?
+    private let middle: LocalFrame, level: Double
+    let heights: WorldHeights
+    var isThere: Bool { true }
+    var version: Int { 0 }
+
+    init(_ middle: LocalFrame, height: Double) {
+        (self.middle, level, heights) = (
+            middle,
+            height,
+            WorldHeights { _ in height }
+        )
+    }
+    func height(at p: CLLocationCoordinate2D) -> Double? {
+        level
+    }
+
+    func build(_ gpu: WorldGPU) async throws {
+        let l = try await gpu.library(Self.source)
+        plane = try await gpu.pipeline(l, "redVertex", "redFragment")
+        // (nothing but the colour there is where there is no picture)
+        let bytes = MemoryLayout<GroundShader.Head>.stride + GroundPages
+            .levels * (MemoryLayout<GroundShader.Level>.stride + GroundPages.window * GroundPages.window * 4)
+        let b = try #require(gpu.device.makeBuffer(length: bytes, options: .storageModeShared))
+        memset(b.contents(), 0, bytes)
+        var head = GroundShader.Head()
+        head.plain = SIMD4(0.8, 0.2, 0.2, 1)
+        b.contents().copyMemory(from: &head, byteCount: MemoryLayout<GroundShader.Head>.size)
+        picture = b
+    }
+    func bind(_ e: any MTLRenderCommandEncoder) {
+        e.setFragmentBuffer(picture, offset: 0, index: 1)
+    }
+    func prepare(_ frame: WorldFrame, _ world: WorldContext) -> Bool {
+        false
+    }
+    func encode(_ pass: WorldPass, _ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext) {
+        guard pass == .solid, let plane else { return }
+        var place = frame.place(middle, height: level)
+        e.setVertexBytes(&place, length: MemoryLayout<WorldPlace>.stride, index: 2)
+        e.setRenderPipelineState(plane)
+        e.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+    }
+
+    private static let source = """
+    struct Out { float4 at [[position]]; float3 p; };
+    vertex Out redVertex(uint i [[vertex_id]], constant World& w [[buffer(0)]], constant Place& t [[buffer(2)]]) {
+        float3 p = t.at(float3((float2(i & 1, i >> 1) * 2 - 1) * 3000, 0));
+        return { clipOf(w, p), p };
+    }
+    fragment float4 redFragment(Out in [[stage_in]], constant World& w [[buffer(0)]], texture2d_array<float> cut [[texture(\(WorldShaders.cut))]]) {
+        if (cutAway(w, cut, in.at, in.p)) discard_fragment();
+        return float4(hazed(w, float3(0.8, 0.2, 0.2) * (w.dark > 0 ? 1 : 0.978), in.p), 1);
+    }
+    """
 }

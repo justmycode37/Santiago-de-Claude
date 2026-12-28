@@ -134,7 +134,7 @@ nonisolated enum OutsideTrip {
         }
         func late(_ expected: UInt64?, _ aimed: UInt64?) -> Int {
             guard live, let expected, let aimed else { return 0 }
-            return max(0, Int(((Double(expected) - Double(aimed)) / 60).rounded()))
+            return max(0, Int(expected) / 60 - Int(aimed) / 60)
         }
     }
 }

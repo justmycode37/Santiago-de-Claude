@@ -172,8 +172,7 @@ struct SearchAreaButton: View {
                     .foregroundStyle(Palette.accentInk)
                     .frame(minHeight: 32)
                 }
-                .buttonStyle(.feltGlass)
-                .buttonBorderShape(.capsule)
+                .floating(isLarge: false)
                 .disabled(isLoading)
                 .dynamicTypeSize(...DynamicTypeSize.accessibility2)
                 .transition(still ? .opacity : .move(edge: .top).combined(with: .opacity))

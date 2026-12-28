@@ -289,20 +289,4 @@ extension MapIcon {
 
     /// The door the journey ends at.
     static let door = stopDot(10)
-
-    /// Where a walk goes below ground.
-    static let portal = MapIcon(key: "portal", size: CGSize(width: 14, height: 13)) { g, r, theme in
-        let p = CGMutablePath()
-        p.move(to: CGPoint(x: r.minX + 3, y: r.maxY - 2))
-        p.addLine(to: CGPoint(x: r.minX + 3, y: r.minY + 6))
-        p.addArc(center: CGPoint(x: r.midX, y: r.minY + 6), radius: 4, startAngle: .pi, endAngle: 0, clockwise: false)
-        p.addLine(to: CGPoint(x: r.maxX - 3, y: r.maxY - 2))
-        for (color, w) in [(theme.sign, 4), (theme.ink, 1.75)] as [(UIColor, CGFloat)] {
-            g.addPath(p)
-            g.setLineCap(.round)
-            g.setLineWidth(w)
-            g.setStrokeColor(color.cgColor)
-            g.strokePath()
-        }
-    }
 }

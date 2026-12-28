@@ -402,6 +402,77 @@ struct VehicleLayerTests {
         #expect(await until { drawn("planned").last ?? 1 < 1 && drawn("planned") == drawn("live") })
     }
 
+    /// The traveller's dot is in the train they are in, and hid its badge: that is above it, true to size and from further away.
+    @Test(arguments: [17, 14.5], [0, 50]) func theDotInItHidesNoBadge(zoom: Double, pitch: Double) async throws {
+        await start(["own": Self.hb], mode: .rail, zoom: zoom, pitch: pitch)
+        source.focusedVehicle = "own"
+        layer.themeChanged(host.theme)
+        #expect(await until { layer.debugBox("own") != nil })
+        func isHidden() throws -> Bool {
+            try #require(layer.debugBox("own")).insetBy(dx: -11, dy: -11)
+                .contains(mapHas(Self.hb))
+        }
+        if zoom < 15 { #expect(try isHidden()) } // (from near it is above the body, and only touches it)
+        (model.showsUser, model.carried) = (true, .init(vehicle: "own", metres: 0))
+        layer.themeChanged(host.theme)
+        #expect(try !isHidden())
+        // …and as they sit further ahead or behind it goes with the dot, on the same side of it.
+        for metres in [-40.0, -17, 17, 40] {
+            model.carried = .init(vehicle: "own", metres: metres)
+            layer.themeChanged(host.theme)
+            let box = try #require(layer.debugBox("own")), dot = mapHas(try #require(host.carried).at)
+            #expect(
+                zoom < 15 || box.maxY < dot.y - 11 && box.maxY > dot.y - 20 && abs(box.midX - dot.x) < 2,
+                "\(metres): \(box), \(dot)"
+            )
+        }
+    }
+
+    /// The ring under the dot goes with the vehicle in each frame, as the dot and the cone do.
+    @Test func theDotsFootGoesWithTheTrain() async throws {
+        await start(["own": Self.hb], mode: .rail, zoom: 17, pitch: 50)
+        model.showsUser = true
+        model.located(Self.at(0, 0))
+        #expect(await until { host.surfaces.contains { $0.markers["you"] != nil } })
+        let surface = try #require(host.surfaces.first { $0.markers["you"] != nil })
+        host.carry((Self.at(30, 0), 410))
+        for id in ["foot", "you"] {
+            let m = try #require(surface.markers[id])
+            #expect(LiveGeo.distM(m.seenAt, Self.at(30, 0)) < 0.1 && m.marker.height == 410, "\(id)")
+        }
+    }
+
+    /// The ride is over and the map does not have the train any more, while they still stand in its door: the dot is where the fixes are, and not where the train was last.
+    @Test func theDotDoesNotStayWithATrainThatIsGone() async throws {
+        await start(["own": Self.hb, "other": Self.at(0, 60)], mode: .rail, zoom: 17, pitch: 50)
+        (model.showsUser, model.carried) = (true, .init(vehicle: "own", metres: 0))
+        layer.themeChanged(host.theme)
+        #expect(await until { host.carried != nil })
+        source.vehicles.removeAll { $0.id == "own" }
+        layer.themeChanged(host.theme)
+        #expect(await until { host.carried == nil })
+    }
+
+    /// …also where no vehicle is drawn any more, and so nobody says that it is gone: with the next fix the dot is there.
+    @Test func theNextFixTakesTheDotOutOfATrainThatIsGone() async throws {
+        await start(["own": Self.hb], mode: .rail, zoom: 17, pitch: 50)
+        model.showsUser = true
+        model.located(Self.at(0, 0))
+        #expect(await until { host.surfaces.contains { $0.markers["you"] != nil } })
+        let surface = try #require(host.surfaces.first { $0.markers["you"] != nil })
+        func isAt(_ c: CLLocationCoordinate2D) -> Bool {
+            surface.markers["you"].map { LiveGeo.distM($0.marker.coordinate, c) < 0.5 } == true
+        }
+        // (it is there, as long as the map has the train)
+        model.carried = .init(vehicle: "gone", metres: 0)
+        model.carriedPlace = { _ in Self.at(30, 0) }
+        host.carry((Self.at(30, 0), nil))
+        #expect(isAt(Self.at(30, 0)))
+        model.carriedPlace = { _ in nil }
+        model.located(Self.at(4, 0))
+        #expect(await until { isAt(Self.at(4, 0)) })
+    }
+
     /// A train at a stop whose platform is another one now goes there unseen: it fades out, and in again over there.
     @Test(arguments: [17, 14.5]) func aTrainFadesToItsOtherPlatform(zoom: Double) async {
         await start(["train": Self.hb], mode: .rail, zoom: zoom)

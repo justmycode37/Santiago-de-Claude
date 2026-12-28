@@ -50,6 +50,12 @@ nonisolated enum TripList {
         height > room ? room / height : 0
     }
 
+    /// Nearly all of the list is seen: it could go no further than into the heading over the steps, which would rest there half faded. It stays at its top.
+    /// - Parameter over: how much more of the list there is than is seen
+    static func isWhole(over: CGFloat, heading: CGFloat) -> Bool {
+        over < heading
+    }
+
     /// Between what to do now and a hint under it.
     static let gap: CGFloat = 20
     /// Whether the lowest height, where nothing scrolls, has room for both.
@@ -79,6 +85,8 @@ nonisolated final class TripListKeeper {
     var isHeld = false { didSet { if isHeld != oldValue { touched = clock() } } }
     /// So much of the list is seen.
     var seen: CGFloat = 0
+    /// So much more of it there is, and so high is what stands over the steps.
+    var over: CGFloat = .infinity, heading: CGFloat = 0
     /// Since the list last went anywhere by itself.
     private var touched: Double?
     /// The last it was asked for that it has done.

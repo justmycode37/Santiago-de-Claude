@@ -245,6 +245,7 @@ private struct SideMenuFoot: View {
             button("gearshape", "Settings") { menu.close(); app.openSettings() }
         }
         .padding(.horizontal, 6)
+        .contrastEdge(Capsule())
         .glassEffect(.regular.interactive(), in: .capsule)
     }
 

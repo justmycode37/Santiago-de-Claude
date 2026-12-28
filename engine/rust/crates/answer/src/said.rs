@@ -337,6 +337,22 @@ pub fn fill(j: &mut pb::HeldJourney, trips: &[pb::Trip]) {
     }
 }
 
+/// What it says with the times a device knows better itself, for one: it is on that train. Such a trip counts whatever was known of it, also where it should be
+/// over by that. The apps ask this of their own library: nothing of it goes to the server.
+pub fn by_own(mut j: pb::HeldJourney, mut trips: Vec<pb::Trip>) -> Option<pb::JourneySaid> {
+    for t in &mut trips {
+        t.set_live(pb::LiveState::Observed);
+    }
+    for l in &mut j.legs {
+        let Some(pb::held_leg::Kind::Ride(h)) = &mut l.kind else { continue };
+        if trips.iter().any(|t| t.trip_id == h.trip_id && t.service_date == h.service_date) {
+            h.last_at = None;
+        }
+    }
+    fill(&mut j, &trips);
+    held(&j, &trips)
+}
+
 /// What a journey one holds says now that its trips run as in `trips`. None: it is no journey, or not known what it said (`fill`).
 pub fn held(j: &pb::HeldJourney, trips: &[pb::Trip]) -> Option<pb::JourneySaid> {
     use pb::held_leg::Kind as Held;
@@ -630,6 +646,28 @@ mod tests {
         // Without what it said nothing can be said: the stays are not known.
         j.said = None;
         assert_eq!(held(&j, &[]), None);
+    }
+
+    #[test]
+    fn who_is_on_the_train_knows_better_when_it_is_there() {
+        let (a, b) = ((T, T + 600), (T + 1200, T + 1800));
+        let walk = foot(pb::WalkKind::Transfer, T + 600, 120);
+        let mut j = holding(&[ride_of(&trip("a", a, Some(0))), walk, ride_of(&trip("b", b, Some(0)))], &[]);
+        let own = |late| {
+            let mut t = trip("a", a, Some(late));
+            t.live = pb::LiveState::Timetable as i32;
+            vec![t]
+        };
+        let s = by_own(j.clone(), own(300)).unwrap();
+        assert_eq!((s.changes[0].spare_s, s.rides[0].alight.as_ref().unwrap().late_min), (Some(180), Some(5)));
+        assert_eq!(s.rides[1], j.said.as_ref().unwrap().rides[1], "of the other nothing is new");
+        // By what the engine heard last it was there long ago.
+        let h = held_ride(&mut j, 0);
+        (h.last_arr, h.last_at) = (Some(a.1), Some(a.1 + 900));
+        assert_eq!(held(&j, &own(1200)).unwrap().changes[0].spare_s, Some(480));
+        let s = by_own(j.clone(), own(1200)).unwrap();
+        assert_eq!((level(&s.changes[0]), s.changes[0].spare_s), (pb::ChangeLevel::Missed, Some(-720)));
+        assert_eq!(by_own(pb::HeldJourney::default(), own(0)), None);
     }
 
     #[test]

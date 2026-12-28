@@ -372,21 +372,22 @@ final class WorldMap: MapWorld {
     }
 
     var standVersion: Int {
-        landVersion &* 1024 &+ (renderer.context.rails?.railsVersion ?? 0) &* 2 &+
-            (renderer.context.decks == nil ? 0 : 1) &+ CablewayRopes.shared.version &* 512
+        landVersion &* 1024 &+ (renderer.context.rails?.railsVersion ?? 0) &* 16 &+ renderer.context
+            .carriers &+ CablewayRopes.shared.version &* 512
     }
     var eye: (place: CLLocationCoordinate2D, height: Double)? {
         renderer.blend > 0 ? renderer.frame?.eyePlace : nil
     }
     func up(_ sea: Double) -> Double {
-        renderer.blend > 0 ? renderer.frame?.up(sea) ?? 0 : 0
+        renderer.blend > 0 ? renderer.frame
+            .map { (sea - renderer.plane($0)) * $0.rise } ?? 0 : 0
     }
 
     /// (each who asks keeps a copy of its own: it remembers the portals)
     private var tunnels: TunnelHeights?
     func height(at c: CLLocationCoordinate2D, toward: SIMD2<Double>, _ mode: Kante_V1_Mode, under: Bool) -> Double {
         guard renderer.blend > 0, let f = renderer.frame else { return 0 }
-        return stand(at: c, toward: toward, mode, under: under).map { f.up($0.sea) } ?? 0
+        return stand(at: c, toward: toward, mode, under: under).map { ($0.sea - renderer.plane(f)) * f.rise } ?? 0
     }
     func stand(at c: CLLocationCoordinate2D, toward: SIMD2<Double>, _ mode: Kante_V1_Mode,
                under: Bool) -> (sea: Double, before: Float)?
@@ -412,6 +413,55 @@ final class WorldMap: MapWorld {
             way: { world.way(at: $0, toward: $1, on: .rail)?.height }
         ) { return (h, 0) }
         return world.way(at: c, toward: toward, on: way).map { ($0.height, $0.before) }
+    }
+
+    func footings(at c: CLLocationCoordinate2D, toward: SIMD2<Double>) -> [Footing.Place] {
+        let world = renderer.context
+        var out: [Footing.Place] = []
+        if let h = world.height(at: c) { out.append(.init(on: .land, sea: h, at: c)) }
+        if let r = world.rails?.rail(at: c) { out.append(.init(on: .rails, way: .rail, sea: r.height, at: c)) }
+        for way in [WorldWay.rail, .road, .path] {
+            if let f = world.tunnels?.index?.floors.floor(at: c, toward: toward, on: way) { out.append(.init(
+                on: .floor,
+                way: way,
+                sea: f,
+                at: c
+            )) }
+            guard let d = world.decks?.deck(at: c, toward: toward, on: way)?.height else { continue }
+            out.append(.init(
+                on: .deck,
+                way: way,
+                sea: d,
+                at: Self
+                    .over(c, toward) { p in
+                        world.decks?.deck(at: p, toward: .zero, on: way).map { abs($0.height - d) < 1.5 } ?? false
+                    }
+            ))
+        }
+        return out
+    }
+    /// The place itself, or the next one to its side that is on the deck.
+    private static func over(
+        _ c: CLLocationCoordinate2D,
+        _ toward: SIMD2<Double>,
+        _ isOn: (CLLocationCoordinate2D) -> Bool
+    ) -> CLLocationCoordinate2D {
+        guard toward != .zero, !isOn(c) else { return c }
+        let side = simd_normalize(SIMD2(toward.y, -toward.x))
+        for m in 1 ... 9 { for s in [Double(m), -Double(m)] {
+            func at(_ m: Double) -> CLLocationCoordinate2D {
+                LiveGeo.offset(c, east: side.x * m, north: side.y * m)
+            }
+            guard isOn(at(s)) else { continue }
+            let further = at(s + (s < 0 ? -1 : 1))
+            return isOn(further) ? further : at(s)
+        } }
+        return c
+    }
+    func height(along way: [CLLocationCoordinate2D], _ mode: Kante_V1_Mode, metres: Double,
+                at c: CLLocationCoordinate2D) -> Double?
+    {
+        way.count > 1 ? lines.height(along: way, mode, metres: metres, land: renderer.context.height(at: c)) : nil
     }
 
     var drives: Double { traffic.share }
@@ -515,6 +565,10 @@ final class WorldMap: MapWorld {
         asksForFrame()
     }
 
+    func linesMoved() {
+        if renderer.blend > 0, !isCovered { asksForFrame() }
+    }
+
     func shapesChanged() {
         // (a map that stands still and has no room asks for it less and less often: something new does not wait for that)
         renderer.gpu.arena.pause = WorldArena.soonest
@@ -532,6 +586,7 @@ final class WorldMap: MapWorld {
             var (r, g, b, a) = (CGFloat(), CGFloat(), CGFloat(), CGFloat())
             c.getRed(&r, green: &g, blue: &b, alpha: &a)
             let ink = SIMD4(Float(r), Float(g), Float(b), Float(a * s.alpha))
+            let paper = s.flows ? LinePart.paper(dark: t.dark, satellite: t.satellite) : nil
             func line(_ way: WorldLine, _ lift: Lift = .land) -> LinePart.Line {
                 LinePart.Line(way: way) { [weak renderer = self.renderer] zoom in
                     let there = !s.zooms.contains(zoom) ? 0 : lift == .land ? 1 : Float(CablewayPart.line(
@@ -543,7 +598,10 @@ final class WorldMap: MapWorld {
                         colour: SIMD4(ink.x, ink.y, ink.z, ink.w * there),
                         width: s.width.value(at: zoom),
                         dash: s.dash,
-                        isRound: s.cap == .round
+                        isRound: s.cap == .round,
+                        passed: s.passed?.now(renderer?.frame?.time ?? CACurrentMediaTime()),
+                        pale: s.passed?.pale ?? 1,
+                        paper: paper
                     )
                 }
             }
@@ -560,7 +618,9 @@ final class WorldMap: MapWorld {
                     trim: s.trim,
                     tunnels: s.tunnels,
                     on: s.on,
-                    heights: way.count == s.heights.count ? s.heights : []
+                    heights: way.count == s.heights.count ? s.heights : [],
+                    ride: s.ride,
+                    plain: s.plain
                 ))]
             }
             let ways = p.outline.rings.isEmpty ? p.outline.lines : p.outline.rings
