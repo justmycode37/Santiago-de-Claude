@@ -9,7 +9,7 @@ those parts of the timetable and the map that a question needs. The web app does
 | `KanteEngine/` | The library as a Swift package: `include/kante_engine.h` is its interface (`engine/rust/crates/client/src/ffi.rs`) |
 | `Santiago/Kante/EngineLibrary.swift` | The library in Swift, and where its files are kept (`Caches/Kante`) |
 | `Santiago/Kante/LocalEngine.swift` | Does what the engine's session says: asks the server for files, keeps them, hands on the answers |
-| `Santiago/Kante/EngineSides.swift` | Who answers: the app or the server |
+| `Santiago/Kante/EngineSides.swift` | Runs the requests and timers chosen by Rust |
 | `Santiago/App/EngineInFront.swift` | When it is open, what it gets ready for, the note that there is no server |
 
 Planning is in the shared library, and so is what goes on round it, the same in every app: what to load and when, how old the live data may be, when to
@@ -29,13 +29,8 @@ them. With a library from before `kante_rules` the app is not linked: build it a
 
 ## Who answers
 
-As [everywhere](../../../engine/client/README.md#who-answers): the app and the server are asked at the same time, and the first good answer counts.
-
-- A place search and a trip through several places go to the server; the app answers them when there is none, and a search also when the server has not
-  answered after 0.7 s: somebody is typing.
-- When the server does not answer, the app does, and for the next 30 s it is asked first, or until the server or the connection is there again. Without live data that is by the timetable, and
-  the app says so; a ride whose delay is known keeps it (`liveTrip`).
-- Vehicles on the map, formations and the coach marks of a platform are the server's alone.
+[The shared rule](../../../engine/client/README.md#who-answers) decides when to use each engine.
+Swift handles the requests, timers and cancellation. The app announces when it falls back to the timetable.
 
 ## Memory, data, battery
 

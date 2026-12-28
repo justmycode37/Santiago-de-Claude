@@ -16,28 +16,36 @@ Without either of them every question goes to the server, as always.
 
 ## Who answers
 
-| Question | Asked |
+The [shared Rust rule](../rust/crates/rules/src/sides.rs) chooses when to ask each side. The apps keep the
+requests and answers, run timers and cancel outstanding work. The rule needs the method, number of waypoints,
+availability and outcome of each attempt. It never sees coordinates or saved places.
+
+| Question | When the server is available |
 | --- | --- |
-| `Plan`, `PlanWalk`, `Reach`, `Departures`, `GetTrip`, `Reverse` | browser and server at the same time: the first good answer counts |
-| `Plan` through other places, `Search` | server; the browser when it does not answer (12 s and more for such a trip, 1.8 s for a search) |
-| vehicles, `Due`, formations, camera, shared journeys | server |
+| Ordinary `Plan` | Start on the server. After 343 ms start a local plan with live data too. Allow a timetable answer after 7 s. |
+| `Plan` through one or more places | Start on the server. Allow a local answer after 12 s for one waypoint or 22 s for more. |
+| `Search` | Give the server 700 ms for its wider vocabulary, then try locally. A slow search alone never puts the app offline. |
+| `PlanWalk`, `Reach`, `Departures`, `GetTrip`, `Refresh`, `Reverse` | Start both. Allow a timetable answer after 3.5 s, or 1.2 s for `Reverse`. |
+| Vehicles, formations, shared journeys and other server methods | Ask the server only. |
 
-- With both asked, the browser answers only with live data, at most a minute old. When the server is away, or late (7 s for a trip, 3.5 s, 1.2 s for
-  `Reverse`), the browser is asked once more, for an answer by the timetable; the app says so once. The server may still be first.
-- When one of them has no answer or says no, the other's still counts. There is an error only when neither has one.
-- For the next 30 s after it was away or late the server is asked second: after half of those times, or when the browser has no answer. (Any answer of it ends that.)
-- When the server is first, the browser stops, but what a trip needs is still loaded after the other questions, for the time without a connection.
-- A ride whose delay is known is not answered by the timetable (`liveTrip`).
+In [30 phone measurements](../../apps/android/docs/engine.md#measured) the server won every plan and
+answered 90% within 343 ms. Giving it that time avoids fetching and rebuilding a walking graph for a plan
+that already has an answer. The search deadline follows the existing phone typing budget.
 
-Without a connection the browser can answer where the squares of the map are kept from
-before; elsewhere the question fails as it does without this engine.
+A failed connection lets the device try the timetable immediately. For 30 seconds the device starts first
+and the server joins after half the normal wait or a local miss. A successful server request or a restored
+connection clears that preference. A busy server remains eligible for the next request.
+
+The first usable answer wins. A refusal on one side still leaves the other side a chance. A known delay
+and a live refresh always need live data. A timetable answer cannot replace them. Without a connection,
+the device needs the relevant map files already in storage.
 
 ## How it works
 
 Every app has the engine and what goes on round it from here (`client/src/session.rs`): when it opens, rests, sleeps and closes, whose question is next,
 which files are fetched and which are no good, how old live data may be. The session does nothing by itself: the app tells it what happened and does what it
-says. In the browser that is `apps/web/src/local-engine.ts`, in a worker (`engine-worker.ts`) that has the network and the kept files. Who answers, the
-device or the server, is decided in each app (`engine-rpc.ts`): a page has none of the program in it.
+says. In the browser that is `apps/web/src/local-engine.ts`, in a worker (`engine-worker.ts`) that has the network and the kept files. The page runs the
+shared decision through `rules.ts` and handles transport in `engine-rpc.ts`.
 
 `ask` runs the question over what is loaded. Every look at a place on the map notes the squares it needed
 (`kante_core::Ground`). If one was missing, the answer is thrown away, the missing files are loaded and the question is
@@ -95,4 +103,4 @@ node engine/client/two.mjs …                             # compares a server w
 ```
 
 `delays.mjs` writes a feed with made-up delays, cancellations, platforms and extra trains to compare with.
-`apps/web/tests/test_engine_browser.mts` tests who answers when.
+The decision tests run in `kante-rules`. `apps/web/tests/test_engine_browser.mts` checks the browser transport and worker.
