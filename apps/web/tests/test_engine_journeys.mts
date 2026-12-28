@@ -37,6 +37,7 @@ import {
   test,
   testAsync,
   sayer,
+  withRules,
 } from './test-util.mts';
 
 let prefs: Record<string, unknown> = {
@@ -1041,6 +1042,8 @@ await testAsync('joinPlans: engine failures, requests at a time, other ways, jou
   }
 });
 group('The last connection home');
+withRules();
+await (await loadMod('rules.ts', SRC_URL)).loadRules();
 await testAsync(
   'the last sensible one before 04:00: not the first train, a night at a station, a cancelled or a missed one',
   async () => {
