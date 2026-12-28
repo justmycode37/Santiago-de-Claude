@@ -263,7 +263,7 @@ print(json.dumps({"v": 1, "items": [at("home", "Länggassstrasse 12", 46.9527, 7
     parts="$dd/parts"
     rm -rf "$parts"
     mkdir -p "$parts"
-    # The app's tests in one part, those that tap through it (each starts it anew) in parts of 12: a suite stays whole. Which there are is read from the
+    # The app's tests in one part, those that tap through it (each starts it anew) in parts of 6: a suite stays whole. Which there are is read from the
     # sources: to have Xcode list them takes two minutes.
     taps=$taps python3 - "$parts" "$here" "$@" <<'PY' || exit
 import glob, os, re, sys
@@ -288,7 +288,7 @@ if how:
         if suite not in taps: taps[t] = 1
 parts, n = [("SantiagoTests", app)], 99
 for s in sorted(taps):
-    if n + taps[s] > 12: parts.append(("SantiagoUITests", {})); n = 0
+    if n + taps[s] > 6: parts.append(("SantiagoUITests", {})); n = 0
     parts[-1][1][s] = taps[s]; n += taps[s]
 for i, (target, p) in enumerate(parts, 1):
     open(f"{out}/{i:02}.tests", "w").write("".join(f"-only-testing:{target}/{s}\n" for s in p)); open(f"{out}/{i:02}.count", "w").write(str(sum(p.values())))
