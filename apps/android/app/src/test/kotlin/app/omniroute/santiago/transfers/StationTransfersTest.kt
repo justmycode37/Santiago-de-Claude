@@ -1,6 +1,7 @@
 package app.omniroute.santiago.transfers
 
 import app.omniroute.santiago.journeys.T
+import app.omniroute.santiago.journeys.changesSaid
 import app.omniroute.santiago.journeys.confirmedStepFree
 import app.omniroute.santiago.journeys.hasStairs
 import app.omniroute.santiago.journeys.missed
@@ -71,25 +72,28 @@ class StationTransfersTest {
         b: Quay = quay("1"),
         gap: Int = 300,
         seconds: Int = 12,
+        /** What the engine says of it: it can be made as planned. */
+        stands: Boolean = true,
     ): Journey =
         trip(
-            "change",
-            arrival(a),
-            walk(300, seconds) {
-                setFrom(a.end())
-                    .setTo(b.end())
-                    .setOfficialMinS(90)
-                    .setApproximate(true)
-                    .setApproxStart(1)
-                    .setGeometry("old")
-                    .setClosedM(2)
-                    .setStepFree(true)
-                    .setStairsUp(21)
-                    .addSteps(WalkStep.newBuilder().setText("Old directions"))
-                    .addCovered(Covered.newBuilder().setFrom(0).setTo(17))
-            },
-            departure(b, gap),
-        )
+                "change",
+                arrival(a),
+                walk(300, seconds) {
+                    setFrom(a.end())
+                        .setTo(b.end())
+                        .setOfficialMinS(90)
+                        .setApproximate(true)
+                        .setApproxStart(1)
+                        .setGeometry("old")
+                        .setClosedM(2)
+                        .setStepFree(true)
+                        .setStairsUp(21)
+                        .addSteps(WalkStep.newBuilder().setText("Old directions"))
+                        .addCovered(Covered.newBuilder().setFrom(0).setTo(17))
+                },
+                departure(b, gap),
+            )
+            .changesSaid(stands)
 
     @Test
     fun changeUsesMeasuredPathAndKeptTimetable() = runBlocking {
@@ -129,36 +133,19 @@ class StationTransfersTest {
     fun someSecondsTooShortOnlyByTheMeasuredWalkIsTight() = runBlocking {
         fun Journey.change() = transfers(parts()).single()
         fun Journey.kinds() = alertsList.map { it.kind }
-        val tight = stations.refine(change(gap = 40, seconds = 35), plain)
+        fun said(stands: Boolean) = change(gap = 40, seconds = 35, stands = stands)
+        val tight = stations.refine(said(stands = true), plain)
         assertEquals(-10, tight.change().spare)
         assertFalse(tight.change().missed)
         assertEquals(listOf(AlertKind.ALERT_KIND_TIGHT_CHANGE), tight.kinds())
         assertSame("known the next time as well", tight, stations.refine(tight, plain))
-        // A minute less than the engine's own walk
-        val late = stations.refine(change(gap = 40, seconds = 100), plain)
+        // The engine says that it does not stand, as with another platform than planned
+        val late = stations.refine(said(stands = false), plain)
         assertTrue(late.change().missed)
         assertEquals(listOf(AlertKind.ALERT_KIND_MISSED_CONNECTION), late.kinds())
-        // Another platform than planned
-        val moved =
-            change(gap = 40, seconds = 35)
-                .toBuilder()
-                .apply {
-                    setLegs(
-                        2,
-                        Leg.newBuilder()
-                            .setRide(
-                                getLegs(2)
-                                    .ride
-                                    .toBuilder()
-                                    .setFrom(getLegs(2).ride.from.toBuilder().setPlannedLabel("2")),
-                            ),
-                    )
-                }
-                .build()
-        assertTrue(stations.refine(moved, plain).change().missed)
         // The engine has no walk here at all
-        val none = change(gap = 40)
-        assertTrue(stations.refine(none.toBuilder().removeLegs(1).build(), plain).change().missed)
+        val none = said(stands = false).toBuilder().removeLegs(1).build()
+        assertTrue(stations.refine(none, plain).change().missed)
     }
 
     @Test
@@ -242,7 +229,7 @@ class StationTransfersTest {
 
     @Test
     fun preferCatchableJourneyAfterLongerLiftWalk() = runBlocking {
-        val missed = change(gap = 75, seconds = 140)
+        val missed = change(gap = 75, seconds = 140, stands = false)
         val other = trip("other", ride("direct", 30, 1420))
         val input = offer(missed, other).toBuilder().setEarlier("back").setLater("next").build()
         val rows = stations.refine(input, stepFree)
@@ -278,7 +265,7 @@ class StationTransfersTest {
 
     @Test
     fun actualTimeChangesWithLivePlatformAndDeparture() = runBlocking {
-        val first = stations.refine(change(gap = 35, seconds = 100), plain)
+        val first = stations.refine(change(gap = 35, seconds = 100, stands = false), plain)
         assertTrue(first.missed)
         val different = first.toBuilder().setLegs(2, departure(quay("A", bus), 500)).build()
         val result = stations.refine(different, plain)
@@ -409,7 +396,7 @@ class StationTransfersTest {
     fun changingSectorsOnTheSamePlatformCanStillRequireAWalk() = runBlocking {
         val start = quay("1", sector = "A")
         val end = quay("1", sector = "C")
-        val result = stations.refine(change(start, end, gap = 30, seconds = 100), plain)
+        val result = stations.refine(change(start, end, gap = 30, seconds = 100, stands = false), plain)
         val w = result.getLegs(1).walk
         assertEquals(80, w.distanceM)
         assertTrue(result.missed)

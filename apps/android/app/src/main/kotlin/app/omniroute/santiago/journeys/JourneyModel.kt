@@ -1,6 +1,5 @@
 package app.omniroute.santiago.journeys
 
-import app.omniroute.santiago.board.platformKey
 import app.omniroute.santiago.transfers.directionsUnavailable
 import java.time.Instant
 import java.time.ZoneId
@@ -273,27 +272,6 @@ internal val Part.Ride.split: TrainSplit?
         return null
     }
 
-/**
- * By how much shorter than the engine's own walk the time for a change must be to be too short for it: some seconds of
- * delay are no reason.
- */
-private const val SHORT_OF_WALK_S = 60
-
-/**
- * A change still fits the engine's own walk ([engineS]; null: it has none for it): both platforms are the planned ones,
- * and the time between the rides as they now run is not a minute shorter than that walk. With too little time by our
- * own walk it is then tight, not missed ("Tight or missed" in docs/journeys.md).
- */
-internal fun isAsPlanned(before: StopCall, after: StopCall, gap: Int, engineS: Int?): Boolean {
-    fun moved(call: StopCall) =
-        platformKey(call.plannedLabel).let { it.isNotEmpty() && it != platformKey(call.quay.label) }
-    return engineS != null && gap > 0 && engineS - gap < SHORT_OF_WALK_S && !moved(before) && !moved(after)
-}
-
-/** How long the engine says this walk takes; null: it has no such walk. */
-internal val Walk.engineSeconds: Int?
-    get() = if (hasEngineS()) engineS.takeIf { it >= 0 } else durationS
-
 /** The gap includes the walk, not a stay at a via. Spare time is what remains at the next platform. */
 internal data class Transfer(
     val before: Part.Ride,
@@ -304,23 +282,15 @@ internal data class Transfer(
     /** How long to stay on the way, at a via. */
     val stayS: Int = 0,
 ) {
-    /** A walk to a via or on from it keeps its own rule: too late for the ride is missed. */
-    private val throughVia = walks.any {
-        it.walk.kind == WalkKind.WALK_KIND_TO_VIA || it.walk.kind == WalkKind.WALK_KIND_FROM_VIA
-    }
-    private val engineS =
-        walks
-            .map { it.walk.engineSeconds }
-            .let { all -> if (all.isEmpty() || null in all) null else all.sumOf { it!! } }
-
     /**
      * With [room] between the rides there is too little time for the walks, which take [walkS], and it is not only by
-     * our own measure.
+     * our own measure. Where one gets there later than is said of it, the engine's own walk has to fit still.
      */
-    fun isMissedWith(room: Int, walkS: Int) =
-        room < 0 ||
-            walkS > room &&
-                !(after.change?.stands ?: (!throughVia && isAsPlanned(before.to, after.from, room, engineS)))
+    fun isMissedWith(room: Int, walkS: Int): Boolean {
+        val change = after.change
+        val asPlanned = change.stands && (change == null || gap - room <= maxOf(0, change.spareS))
+        return room < 0 || walkS > room && !asPlanned
+    }
 
     val officialSeconds = walks.firstNotNullOfOrNull { it.walk.officialMinS.takeIf { n -> n > 0 } }
     val missingPath = walks.any { it.walk.directionsUnavailable }

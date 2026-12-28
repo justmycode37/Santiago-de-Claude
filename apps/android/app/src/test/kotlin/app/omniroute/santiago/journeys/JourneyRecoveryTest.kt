@@ -292,7 +292,8 @@ class JourneyRecoveryTest {
     @Test
     fun departAtMissedTransferKeepsTheQueryAndTheSavedTimeMode() {
         val model = planner()
-        val missed = trip("missed", ride("m1", 600, 1200), walk(1200, 300), ride("m2", 1320, 2100))
+        val missed =
+            trip("missed", ride("m1", 600, 1200), walk(1200, 300), ride("m2", 1320, 2100)).changesSaid(stand = false)
         assertEquals(
             JourneyCannotStartReason.MISSED,
             journeyCannotStartReason(missed, transfers(missed.parts()), T.toLong()),
@@ -439,11 +440,12 @@ class JourneyRecoveryTest {
         val model = planner()
         val later =
             trip(
-                "onboard-later-missed",
-                ride("o1", -600, 0) { setOnboard(true) },
-                walk(0, 300),
-                ride("o2", 120, 900),
-            )
+                    "onboard-later-missed",
+                    ride("o1", -600, 0) { setOnboard(true) },
+                    walk(0, 300),
+                    ride("o2", 120, 900),
+                )
+                .changesSaid(stand = false)
         assertEquals(
             JourneyCannotStartReason.MISSED,
             journeyCannotStartReason(later, transfers(later.parts()), T.toLong()),

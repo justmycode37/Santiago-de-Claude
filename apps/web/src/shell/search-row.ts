@@ -53,7 +53,7 @@ export function connectionRow(conn: Journey, now: number): HTMLElement {
     t0 = span.t0,
     t1 = Math.max(span.t1, t0 + 60000),
     walks = span.own || steps[0]?.type === 'walk';
-  const notes = rowNotes(conn, extraChangeMin || 0, rowSpares(steps)),
+  const notes = rowNotes(conn, rowSpares(steps)),
     cancelled = notes.cancelled && !aboard;
   const boards = first && !aboard ? liveMs(first.from, 'dep') : null,
     secs = ((walks || boards == null ? t0 : boards) - now) / 1000;
@@ -69,7 +69,7 @@ export function connectionRow(conn: Journey, now: number): HTMLElement {
   const flag = (cls: string, ...kids: (Node | string)[]) =>
     h('strong', 'jt-flag ' + cls, kIcon('alert', 15), h('span', null, ...kids));
   const board = boards != null && walks && !cancelled ? h('span', null, `Board ${fmtTime(boards)}`) : null,
-    late = first && boards != null && !cancelled ? (saidLate(first) ?? lateMin(first.from, 'dep')) : 0;
+    late = first && boards != null && !cancelled ? saidLate(first) : 0;
   const row = kBtn(
     `jt${state.kind === 'gone' || cancelled ? ' gone' : ''}${cancelled ? ' off' : ''}`,
     null,

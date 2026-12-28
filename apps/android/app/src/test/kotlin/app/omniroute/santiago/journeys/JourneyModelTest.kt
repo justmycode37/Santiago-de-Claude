@@ -171,6 +171,7 @@ class JourneyModelTest {
                 .toBuilder()
                 .addAlerts(JourneyAlert.newBuilder().setKind(AlertKind.ALERT_KIND_MISSED_CONNECTION).setLeg(1))
                 .build()
+                .changesSaid(stand = room >= 140)
         assertFalse(warned(140).missed)
         assertTrue(warned(100).missed)
         // Of another change the way is not known: the warning is not about that one.
@@ -192,8 +193,8 @@ class JourneyModelTest {
     }
 
     @Test
-    fun aWalkThroughAPlaceKeepsItsOwnRule() {
-        fun late(kind: WalkKind) =
+    fun someSecondsTooShortAreMissedOnlyByTheEnginesWord() {
+        fun late(kind: WalkKind, stands: Boolean) =
             transfers(
                     trip(
                             "via",
@@ -204,12 +205,13 @@ class JourneyModelTest {
                             },
                             ride("b", 700, 1200),
                         )
+                        .changesSaid(stands)
                         .parts(),
                 )
                 .single()
-        assertEquals(-20, late(WalkKind.WALK_KIND_TRANSFER).spare)
-        assertFalse("only some seconds", late(WalkKind.WALK_KIND_TRANSFER).missed)
-        assertTrue("too late for the ride on from the place", late(WalkKind.WALK_KIND_TO_VIA).missed)
+        assertEquals(-20, late(WalkKind.WALK_KIND_TRANSFER, true).spare)
+        assertFalse(late(WalkKind.WALK_KIND_TRANSFER, true).missed)
+        assertTrue("too late for the ride on from the place", late(WalkKind.WALK_KIND_TO_VIA, false).missed)
     }
 
     @Test
@@ -380,7 +382,14 @@ class JourneyModelTest {
         val first =
             ride("A", 60, 500) {
                 setFrom(
-                    testCall("Station", 1, dep = 60).toBuilder().setPlannedLabel("5").setLive(true).setAimedDep(T),
+                    testCall("Station", 1, dep = 60)
+                        .toBuilder()
+                        .setPlannedLabel("5")
+                        .setLive(true)
+                        .setAimedDep(T)
+                        .apply {
+                            setQuay(quay.toBuilder().setLabel("6"))
+                        },
                 )
             }
         val access = warning(0, "Entrance closed")

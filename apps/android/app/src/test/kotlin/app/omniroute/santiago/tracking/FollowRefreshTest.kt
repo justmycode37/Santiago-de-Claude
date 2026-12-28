@@ -15,9 +15,12 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kante.v1.Floor
 import kante.v1.Journey
+import kante.v1.JourneySaid
 import kante.v1.Leg
 import kante.v1.PlanOptions
 import kante.v1.Range
+import kante.v1.RefreshResponse
+import kante.v1.SaidRide
 import kante.v1.Trip
 import kante.v1.WalkRequest
 import okhttp3.OkHttpClient
@@ -50,6 +53,14 @@ class FollowRefreshTest {
         }
         fail("Timed out waiting for the local response")
     }
+
+    /** The one trip as [trip] runs: one leaves at [leave] and is at the stop at [there]. */
+    private fun refreshed(trip: Trip, leave: Int, there: Int): RefreshResponse =
+        RefreshResponse.newBuilder()
+            .addTrips(trip)
+            .addSaid(JourneySaid.newBuilder().setLeave(leave).setBeThere(there).addRides(SaidRide.getDefaultInstance()))
+            .setRealtime(true)
+            .build()
 
     /** Followed before setting out: the walk to a late train starts later here too, as the trip itself says it. */
     @Test
@@ -85,9 +96,10 @@ class FollowRefreshTest {
         val http =
             OkHttpClient.Builder()
                 .addInterceptor { chain ->
-                    if (chain.request().url.pathSegments.last() != "GetTrip")
+                    if (chain.request().url.pathSegments.last() != "Refresh")
                         throw java.io.IOException("Unexpected method")
-                    val bytes = Buffer().writeByte(0).writeInt(late.serializedSize).write(late.toByteArray())
+                    val news = refreshed(late, start.dep + 420, walk.arr + 420)
+                    val bytes = Buffer().writeByte(0).writeInt(news.serializedSize).write(news.toByteArray())
                     val status = "grpc-status:0\r\n".toByteArray()
                     bytes.writeByte(128).writeInt(status.size).write(status)
                     Response.Builder()
@@ -116,7 +128,7 @@ class FollowRefreshTest {
     }
 
     /**
-     * A GetTrip answer changes the platform and arrival time. Hold the first PlanWalk response until new mobility
+     * A Refresh answer changes the platform and arrival time. Hold the first PlanWalk response until new mobility
      * settings cause a replacement request. All requests stay in-process.
      */
     @Test
@@ -161,7 +173,7 @@ class FollowRefreshTest {
                     val req = chain.request()
                     val result: MessageLite =
                         when (req.url.pathSegments.last()) {
-                            "GetTrip" -> trip
+                            "Refresh" -> refreshed(trip, start.dep, walk.arr)
                             "PlanWalk" -> {
                                 val body = Buffer().also { req.body!!.writeTo(it) }
                                 body.skip(5)

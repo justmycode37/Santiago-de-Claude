@@ -81,6 +81,16 @@ internal fun trip(id: String, vararg legs: Leg, alert: AlertKind? = null): Journ
         .addAllLegs(legs.asList())
         .apply { if (alert != null) addAlerts(JourneyAlert.newBuilder().setKind(alert)) }
         .build()
+        .let { if (alert == AlertKind.ALERT_KIND_MISSED_CONNECTION) it.changesSaid(stand = false) else it }
+}
+
+/** The engine says of its changes that they can be made as planned, or that they are missed. */
+internal fun Journey.changesSaid(stand: Boolean): Journey {
+    val said = JourneySaid.newBuilder()
+    repeat(legsList.count { it.hasRide() && !it.ride.stayOnBoard } - 1) {
+        said.addChanges(SaidChange.newBuilder().setSpareS(0).apply { if (!stand) setMissedOverS(0) })
+    }
+    return toBuilder().setSaid(said).build()
 }
 
 internal fun offer(vararg trips: Journey, direct: Journey? = null): PlanResponse =

@@ -1029,7 +1029,7 @@ export declare type Trip = Message<"kante.v1.Trip"> & {
 export declare const TripSchema: GenMessage<Trip>;
 
 /**
- * Journeys got from Plan and still open or saved, with the live times of now (feature "refresh"): every trip in them once, as GetTrip answers it, and what
+ * Journeys got from Plan, or put together in an app from such ones, and still open or saved, with the live times of now (feature "refresh"): every trip in them once, as GetTrip answers it, and what
  * each journey says by them. Says nothing of the traveller: no place, no way, no walk the phone has measured.
  *
  * @generated from message kante.v1.RefreshRequest
@@ -1064,7 +1064,8 @@ export declare type HeldJourney = Message<"kante.v1.HeldJourney"> & {
   legs: HeldLeg[];
 
   /**
-   * Always: the last the app has, from Plan, then from each answer. The stays asked for are in it, and what is known of a ride there is no news of.
+   * The last the app has, from Plan, then from each answer. The stays asked for are in it, and what is known of a ride there is no news of.
+   * Not set: a journey the app has put together itself. Nothing is said of it yet, a delay known is in its times, and how long one wants to stay anywhere is not known.
    *
    * @generated from field: kante.v1.JourneySaid said = 2;
    */
@@ -1173,7 +1174,7 @@ export declare type HeldRide = Message<"kante.v1.HeldRide"> & {
   lastAt?: number | undefined;
 
   /**
-   * Cancelled as known last, from the plan or since.
+   * Cancelled as known last, from the plan or since: this trip itself, not the ride of several trips it is part of (SaidRide.cancelled).
    *
    * @generated from field: bool cancelled = 12;
    */
@@ -1237,7 +1238,7 @@ export declare type RefreshResponse = Message<"kante.v1.RefreshResponse"> & {
   trips: Trip[];
 
   /**
-   * One for each journey asked for, in their order. With leave 0 and nothing in it: not a journey, or asked for without said (one from an older server).
+   * One for each journey asked for, in their order. With leave 0 and nothing in it: not a journey.
    *
    * @generated from field: repeated kante.v1.JourneySaid said = 2;
    */

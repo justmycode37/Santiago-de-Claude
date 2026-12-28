@@ -1,4 +1,4 @@
-// Live journey polling from Kante GetTrip, staleness reporting, and screen-reader change announcements.
+// Live journey polling from Kante, staleness reporting, and screen-reader change announcements.
 import {
   applyLiveTimes,
   fmtTime,
@@ -22,7 +22,7 @@ import { KANTE } from '../engine.ts';
 import { KANTE_LIVE } from '../live.ts';
 import { KanteJourney, type Journey, type JourneyRide } from '../engine-journey.ts';
 import { announce, type Said } from '../announce.ts';
-import { hear, held, saidChange, saidLeaveBy, saidOf, saidWith, unsay } from '../said.ts';
+import { hear, held, saidChange, saidLeaveBy, saidOf, saidWith } from '../said.ts';
 import { nowMs } from '../now.ts';
 import type { Trip } from '../kante-api.ts';
 import { seeRides } from './trip-reminders.ts';
@@ -72,7 +72,6 @@ export function sayLiveChanges(conn: Journey) {
       late = lateMin(s.from, 'dep'),
       plat = platformOf(s.from);
     const off = isOff(s),
-      unsure = !off && s.live.some((k) => k.trip?.cancelled == null),
       skip = skippedStop(s);
     const riding = skip === 'to' && last.skip !== 'to' && (liveMs(s.to, 'arr') ?? 0) > now; // (your stop to get off, left out while you ride)
     if ((dep == null || dep < now - 60000) && !riding) return void (said[i] = { late, plat, cancelled: off, skip });
@@ -80,7 +79,7 @@ export function sayLiveChanges(conn: Journey) {
     if (off && !last.cancelled) news.push([`${name} is cancelled.`]);
     else if (!off && skip)
       skip !== last.skip && news.push([`${name} no longer stops at`, { asIs: `${stopName(s[skip])}.` }]);
-    else if (!off && dep != null && !(unsure && last.cancelled)) {
+    else if (!off && dep != null) {
       if (plat !== last.plat && plat !== '–' && last.plat !== '–')
         news.push([`${name} now leaves from ${platformWord(s.line).toLowerCase()} ${plat}.`]);
       if (Math.abs(late - last.late) >= 2) {
@@ -95,7 +94,7 @@ export function sayLiveChanges(conn: Journey) {
       }
     }
     if (plat !== '–') last.plat = plat;
-    if (!unsure) last.cancelled = off;
+    last.cancelled = off;
     last.skip = skip;
   });
   if (!news.length || journey.list || document.hidden) return;
@@ -162,9 +161,9 @@ function kanteConnect(force?: boolean) {
 }
 export const rideTrip = (s: JourneyRide | null | undefined, n: number, anyState?: boolean) =>
   ((k) => (k?.trip && nowMs() - k.at <= 100000 && (anyState || isLiveTrip(k.trip)) ? k.trip : null))(s?.live[n]);
-/** The question for all of the open trip that is out: for which, and on which vehicles. `asked`: how many there have been. */
-let asking: { id: number; conn: Journey; on: JourneyRide['live'] } | null = null,
-  asked = 0;
+/** The question for the open trip that is out: for which opening of it, and on which vehicles. */
+let asking: { id: number; on: JourneyRide['live'] } | null = null;
+/** Brings the open trip up to date with one question: the engine answers with its trains and with what the trip says by them. */
 export async function livePoll() {
   if (
     !journey.conn ||
@@ -174,60 +173,35 @@ export async function livePoll() {
   )
     return;
   const id = journey.req,
-    now = nowMs(),
-    conn = journey.conn;
-  // The engine says with it what the trip says now. An older one is asked for each train, and it is worked out here.
-  const whole = KANTE.has('refresh'),
-    on = () => conn.parts.flatMap((p) => (p.type === 'ride' ? p.live : [])),
-    were = on();
+    conn = journey.conn,
+    on = () => rides(conn).flatMap((s) => s.live),
+    were = on(),
+    same = (q: typeof asking) => q?.id === journey.req && on().every((k, n) => k === q.on[n]);
   const todo = rides()
-    .flatMap((s) => s.legs.map((leg, n) => ({ s, leg, n })))
-    .filter(({ s, n }) => (whole || !s.live[n].busy) && legEnd(s, n) > knownAt(s, n, now) - 120000);
-  if (!todo.length || (whole && asking?.id === id && asking.conn === conn && asking.on.every((k, n) => k === were[n])))
-    return;
-  const before = liveSig();
+    .flatMap((s) => s.live.map((k, n) => ({ s, n, k })))
+    .filter(({ s, n }) => legEnd(s, n) > knownAt(s, n, nowMs()) - 120000);
+  if (!todo.length || same(asking)) return;
+  const question = held(conn),
+    mine = (asking = { id, on: were });
   [() => seeLive(conn), seeRides].forEach((f) => f());
   polling++;
-  if (whole) [asking, asked] = [{ id, conn, on: were }, asked + 1];
-  const all = whole ? KANTE.refresh([held(conn)]).catch(() => null) : null,
-    mine = asked;
-  // (an answer for all counts as a whole: nothing asked for before it is taken any more, and not this one either once they are on another vehicle)
-  const late = () => id !== journey.req || asked !== mine || (whole && !on().every((k, n) => k === were[n]));
-  let dropped = false;
-  try {
-    await Promise.all(
-      todo.map(async ({ s, leg, n }) => {
-        const k = s.live[n],
-          one = ({ tripId, serviceDate }: Trip) => tripId === leg.tripId && serviceDate === leg.serviceDate,
-          trip =
-            ((k.busy = !whole),
-            await (all ? all.then((r) => r?.trips.find(one)) : KANTE.trip(leg.tripId, leg.serviceDate)).then(
-              (t) => (KANTE.timetableOnly?.() ? null : t),
-              () => null,
-            )); // (the delay known last says more than the timetable)
-        k.busy = false;
-        const live = !whole || !!(await all)?.realtime; // (without live data an arrival by the timetable says nothing of when it is over)
-        if (late() || s.live[n] !== k) return; // (or they are on another vehicle by now: `rideOn`)
-        if (trip) {
-          Object.assign(k, { trip, at: live ? nowMs() : k.at, fails: 0 }), KanteJourney.applyTrip(s, n, trip);
-          if (!whole) conn.parts.forEach(unsay); // (what the plan said is older than these times)
-        } else if (whole && live && !KANTE.timetableOnly?.() && k.trip && legEnd(s, n) < nowMs())
-          k.at = nowMs(); // (there already, and the engine has nothing more of it)
-        else k.fails++;
-      }),
-    );
-  } finally {
-    polling--;
-    dropped = late();
-    if (whole && asked === mine) asking = null;
+  const res = await KANTE.refresh([question]).catch(() => null),
+    answer = KANTE.timetableOnly?.() ? null : res; // (the delay known last says more than the timetable)
+  polling--;
+  if (asking === mine) asking = null;
+  if (!same(mine)) return; // (another trip is open by now, or they are on another vehicle: that has been asked for)
+  const before = liveSig(),
+    now = nowMs();
+  for (const { s, n, k } of todo) {
+    if (KanteJourney.take(s, n, answer, now)) continue;
+    if (answer?.realtime && legEnd(s, n) < now)
+      k.at = now; // (there already, and the engine has nothing more of it)
+    else k.fails++;
   }
-  if (dropped) return;
-  const answer = await all,
-    news = KANTE.timetableOnly?.() ? null : answer; // (as above)
-  if (news) news.said[0]?.leave ? hear(conn, news.said[0]) : conn.parts.forEach(unsay);
+  hear(conn, answer?.said[0]);
   showLive(before);
   renderHead();
-  if (journey.conn === conn) sayLiveChanges(conn);
+  sayLiveChanges(conn);
   refineWalks(id, true);
 }
 /** They are on `trip` in place of the vehicle planned for the ride: it goes by that one's times at once, everywhere. */
@@ -237,7 +211,7 @@ export function rideOn(s: JourneyRide, trip: Trip, tripAt: number) {
   showLive(before);
   renderHead();
   refineWalks(journey.req, true);
-  if (KANTE?.has('refresh')) void livePoll(); // (what the trip says with this one)
+  void livePoll(); // (what the trip says with this one)
 }
 function showLive(before: string) {
   const id = journey.req;

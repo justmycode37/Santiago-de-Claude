@@ -1,5 +1,5 @@
-// What the engine says of a journey by the times known last (docs/journeys.md, "The engine says it too"). Whatever shows a ride or a change asks here first; there is
-// nothing for an engine that does not say it yet, nor for a journey put together here (join-trip.ts): then the rules in journey-notes.ts and journey-steps.ts do.
+// What the engine says of a journey by the times known last (docs/journeys.md, "The engine says it"). Whatever shows a ride or a change asks here:
+// nobody else works out what is cancelled, left out, tight or missed. Nothing is said of a journey put together here, or of another vehicle than planned, until the engine is asked.
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import type { Journey, JourneyRide } from './engine-journey.ts';
 import type { HeldJourneySchema, HeldLegSchema, JourneySaid, SaidChange, SaidRide } from './kante-api.ts';
@@ -26,9 +26,8 @@ export const saidOf = (r: object): SaidRide | undefined => ((o) => o?.of.said?.r
 /** The change to this ride from the one before. */
 export const saidChange = (r: object): SaidChange | undefined =>
   ((o) => (o?.n && OF.has(o.rides[o.n - 1]) ? o.of.said?.changes[o.n - 1] : undefined))(OF.get(r));
-/** The first ride's delay where it is worth a word in a list, in minutes (less than 0: early), else 0. undefined: not said. */
-export const saidLate = (r: object | null | undefined): number | undefined =>
-  ((s) => s && (s.lateMin ?? 0))(saidWith(r));
+/** The first ride's delay where it is worth a word in a list, in minutes (less than 0: early), else 0. */
+export const saidLate = (r: object | null | undefined): number => saidWith(r)?.lateMin ?? 0;
 
 /** `j` as the engine is asked for it again. No place and nothing measured here goes with it: which trips, from which stop to which, and the times it came with. */
 export function held(j: Journey): MessageInitShape<typeof HeldJourneySchema> {
@@ -45,11 +44,11 @@ export function held(j: Journey): MessageInitShape<typeof HeldJourneySchema> {
     const { from, to, stayOnBoard, onboard } = kind.value,
       { leg, known } = now[k++],
       calls = known.trip?.calls,
-      [a, b] = [leg.from!, leg.to!].map(({ seq }) => calls?.find((c) => c.seq === seq));
+      [a, b] = [leg.from!, leg.to!].map((c) => calls?.find(({ seq }) => seq === c.seq) ?? c);
     const value = {
       ...{ tripId: leg.tripId, serviceDate: leg.serviceDate, fromSeq: leg.from!.seq, toSeq: leg.to!.seq },
       ...{ dep: from?.dep, arr: to?.arr, stayOnBoard, onboard, cancelled: known.trip?.cancelled ?? leg.cancelled },
-      ...(a && b ? { lastDep: a.dep, lastArr: b.arr, lastAt: Math.floor(known.at / 1000) } : {}),
+      ...(calls || known.at ? { lastDep: a.dep, lastArr: b.arr, lastAt: Math.floor(known.at / 1000) } : {}),
     };
     return [{ kind: { case: 'ride', value } }];
   });

@@ -25,6 +25,7 @@ import {
 } from './kante-api.ts';
 import { distM } from './geo.ts';
 import { nowMs } from './now.ts';
+import { hear, held } from './said.ts';
 
 export interface Meeting {
   /** Where and when both are on the same vehicle (ms), and until when. */
@@ -259,6 +260,23 @@ export async function joinPlans(
     });
     return j;
   });
+  // (one question may be of 100 legs)
+  const asks: Journey[][] = [];
+  for (const j of list) {
+    const legs = (asks.at(-1) ?? []).reduce((n, x) => n + x.legs.length, j.legs.length);
+    if (!asks.length || legs > 100) asks.push([j]);
+    else asks.at(-1)!.push(j);
+  }
+  await Promise.all(
+    asks.map(async (some) => {
+      const answer = await get(() => KANTE.refresh(some.map(held)));
+      some.forEach((j, n) => {
+        for (const s of j.parts)
+          if (s.type === 'ride') s.live.forEach((_, k) => KanteJourney.take(s, k, answer, nowMs()));
+        hear(j, answer?.said[n]);
+      });
+    }),
+  );
   const best = list[0];
   // Going alone is only worth showing when every way together costs time.
   if (solo && (!best || meetings.get(best)!.extraS >= 300)) list.push(journeyOf(solo));

@@ -67,11 +67,6 @@ internal constructor(
     var chooses = false
         internal set
 
-    /** Known to bring an open trip up to date with one question ([refresh]). */
-    @Volatile
-    var refreshes = false
-        internal set
-
     suspend fun getMeta(request: MetaRequest = MetaRequest.getDefaultInstance()): Meta {
         val meta =
             try {
@@ -82,7 +77,6 @@ internal constructor(
                 keptMeta() ?: throw e
             }
         chooses = "choose" in meta.featuresList
-        refreshes = "refresh" in meta.featuresList
         return meta
     }
 

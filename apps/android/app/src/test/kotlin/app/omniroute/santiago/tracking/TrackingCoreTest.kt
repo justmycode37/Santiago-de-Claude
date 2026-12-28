@@ -1,5 +1,6 @@
 package app.omniroute.santiago.tracking
 
+import app.omniroute.santiago.journeys.changesSaid
 import app.omniroute.santiago.journeys.parts
 import app.omniroute.santiago.journeys.transfers
 import app.omniroute.santiago.tracking.TestTrips.T
@@ -228,7 +229,7 @@ class DescribeTest {
     /** As the trip itself says it: the time to stay at a place on the way is no time to change. */
     @Test
     fun aStayOnTheWayIsNoTimeToChange() {
-        fun with(stay: Int, room: Int): Boolean {
+        fun with(stay: Int, room: Int, stands: Boolean = true): Boolean {
             val j = TestTrips.journey().toBuilder()
             val station = j.legsList[1].ride.to.quay.stationId
             j.setLegs(
@@ -242,7 +243,7 @@ class DescribeTest {
                     .setRide(TestTrips.ride(depOffset = 600L + room).toBuilder().setTripId("trip-11")),
             )
             j.addVia(kante.v1.Via.newBuilder().setStation(station).setStayS(stay))
-            val mm = TestTrips.model(j.build())
+            val mm = TestTrips.model(j.build().changesSaid(stands))
             assertEquals(
                 "the same as in the trip",
                 transfers(mm.journey.parts()).single().missed,
@@ -251,7 +252,7 @@ class DescribeTest {
             return tooTight(mm, mm.steps[2] as FootStep)
         }
         assertFalse(with(stay = 600, room = 700))
-        assertTrue(with(stay = 600, room = 610))
+        assertTrue(with(stay = 600, room = 610, stands = false))
         assertFalse(with(stay = 0, room = 610))
     }
 

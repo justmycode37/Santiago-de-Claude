@@ -1865,7 +1865,7 @@ constructor(
         timetable = result
         plan = result
         liveReader =
-            PlanLive(client::liveTrip, { if (client.refreshes) client::refresh else null }) { trip, options ->
+            PlanLive(client::refresh) { trip, options ->
                 refineTransfers(getApplication(), trip, options, client)
             }
         liveStaleAt = null
@@ -1873,8 +1873,7 @@ constructor(
 
     /**
      * Only while a result or its details are visible. A request can finish after paging, a back gesture or a different
-     * selection. Never resurrect it. False when no trip at all answered: one that always fails must not slow down the
-     * others.
+     * selection. Never resurrect it. False when nobody answered.
      */
     suspend fun refreshTimes(force: Boolean = false, now: Long = System.currentTimeMillis()): Boolean {
         val selected = active ?: return true
@@ -1893,11 +1892,11 @@ constructor(
             )
         currentCoroutineContext().ensureActive()
         if (selected !== active || rows !== plan || reader !== liveReader || panel != visible || loading) return true
-        if (result.count == 0) {
+        if (result.answered == null) {
             liveStaleAt = null
             return true
         }
-        if (result.failed.isEmpty()) {
+        if (result.answered) {
             lastRefreshMs = now
             liveStaleAt = null
         } else if (now - lastRefreshMs > 75_000L) liveStaleAt = lastRefreshMs
@@ -1916,7 +1915,7 @@ constructor(
         }
         if (result.plan != rows) plan = result.plan
         if (result.selected != selected) active = result.selected
-        return result.failed.size < result.count
+        return result.answered
     }
 
     fun mountainConnection(trip: SportsTripRequest, journey: Journey) {
