@@ -19,7 +19,8 @@ import { filled, render } from './search-pins.ts';
 import { GROUP_BY_KEY, PLACES, PLACES_NEAR_KM, ensurePlacesNear, loadPlaces as loadMapPlaces } from './map-places.ts';
 import { fmtDist } from '../util.ts';
 import { distKm, distM } from '../geo.ts';
-import { journey, searchState } from './state.ts';
+import { searchState } from './state.ts';
+import { publicMap } from './search-map.ts';
 import {
   PlaceSearch,
   onStreet,
@@ -150,7 +151,7 @@ function placeResult(row: MapPlaceRow, km: number): SearchResult {
     subtitle: [row[3] ? label : '', fmtDist(km * 1000), addr0 && /\d/.test(addr0) ? addr0 : '']
       .filter(Boolean)
       .join(' · '),
-    kind: 'place',
+    kind: g === 'toilets' ? 'toilet' : 'place',
     origin: 'place',
     distance: km * 1000,
     lngLat: [row[0], row[1]],
@@ -497,7 +498,6 @@ export async function searchKante(text: string, quiet = false): Promise<SearchRe
   ];
 }
 // A private map may use the places already indexed, without requesting tiles for its bounds.
-const publicMap = () => !userLngLat && !searchState.tripStart && !journey.origin && !journey.dest && !journey.via;
 export const loadPlaces = (bbox?: PlaceBbox) => (publicMap() ? loadMapPlaces(bbox) : Promise.resolve(false));
 export function searchPlacesOnline(text: string, bbox?: PlaceBbox): Promise<PlaceSearchAnswer | null> {
   if (!PlaceSearch) return Promise.resolve(null);

@@ -191,8 +191,9 @@ private suspend fun ofKind(
                 .resultsList
                 .filter { it.hasPos() && isPlaceDestination(it) && (area == null || area.holds(it)) }
                 .map { it.measuredFrom(origin) }
-        val filtered = if (openNow) filterOpenFirst(raw, swissNow()) else raw
-        return onceEach(distinctPlaces(filtered)).take(cap)
+        // A chain can have more branches than the map shows. Select the nearest before cutting the list.
+        val ranked = bestFirst(raw, distanceOnly = true)
+        return (if (openNow) filterOpenFirst(ranked, swissNow()) else ranked).take(cap)
     }
     val request =
         SearchRequest.newBuilder()

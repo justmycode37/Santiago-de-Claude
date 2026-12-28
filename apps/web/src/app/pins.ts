@@ -6,27 +6,21 @@ import { setMenu } from './overlays.ts';
 import { showToast } from '../toast.ts';
 import { inSwitzerland } from './location.ts';
 import { PIN_ART, destMarker, form, inputs, startMarker, toks, type SearchField, type SearchResult } from './search.ts';
-import { pins } from './search-pins.ts';
 import {
   blurSearch,
   closeEmptyVia,
   closeSearch,
   pointOf,
   putVia,
-  setField,
   setPlanOpen,
   setStart,
   showDestinationJourney,
-  showVias,
 } from './trip-ends.ts';
 import { platformPopup } from './platforms.ts';
 import { journeyEl } from './journey-map.ts';
 import { setDetent, sheetDetent } from './sheet.ts';
-import { renderSheet } from './sheet-content.ts';
-import { journey, searchState, type JourneyDest, type JourneyVia } from './state.ts';
-import { viasAt } from './journey-steps.ts';
+import { journey, type JourneyVia } from './state.ts';
 import { MAX_VIAS, viasOf } from '../shared-journey.ts';
-import { PlaceSearch } from '../places.ts';
 import { LAYERS, popupLayer } from '../layers.ts';
 import { SLOTS } from '../extensions/slots.ts';
 import { mk } from '../dom.ts';
@@ -98,32 +92,7 @@ export function dropPin(f: SearchField, lngLat: LngLat, name?: string, more = fa
   if (f === 'via') putVia(target as JourneyVia, more);
   else if (!(f === 'from' ? setStart(target as SearchResult) : showDestinationJourney(target as SearchResult, true)))
     return false;
-  return (!name && void namePin(target), true);
-}
-function nameVia(via: JourneyVia, title: string) {
-  journey.steps.forEach((st) => st.via === 'to' && viasAt(st).includes(via) && (st.toName = title));
-  via.title = title;
-  const row = journey.via?.next && document.getElementById(`viaName${viasOf(journey.via).indexOf(via)}`);
-  if (row)
-    row.textContent = title; // (its stay's picker may be open)
-  else if (document.activeElement !== inputs.via && pins?.field !== 'via') showVias();
-  if (inJourney()) renderSheet();
-}
-async function namePin(r: JourneyDest) {
-  const hit = PlaceSearch?.reverse ? await PlaceSearch.reverse(r.lngLat).catch(() => null) : null;
-  const via = viasOf(journey.via).find((v) => v.lngLat === r.lngLat),
-    f = searchState.tripStart === r ? 'from' : journey.dest === r ? 'to' : via ? 'via' : null;
-  if (!hit || !f) return;
-  if (via && f === 'via') return nameVia(via, hit.title);
-  const was = r.title;
-  r.title = hit.title;
-  if (inputs[f].value === was || (document.activeElement !== inputs[f] && pins?.field !== f)) setField(f, r.title);
-  if (f === 'from') journey.from = r.title;
-  else
-    journey.steps.forEach(
-      (st) => (st.final && (st.toName = r.title), st.type === 'arrive' && (st.destTitle = r.title)),
-    );
-  if (inJourney()) renderSheet();
+  return true;
 }
 function pinDropPoint(d: PinDrag): [x: number, y: number] | null {
   const x = d.x,

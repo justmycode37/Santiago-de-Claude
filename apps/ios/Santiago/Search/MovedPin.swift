@@ -11,27 +11,23 @@ struct MovedPin: Equatable {
 
 /// "Hold a pin and move it" (`dropPin` of apps/web/src/app/pins.ts).
 extension SearchStore {
-    /// The trip's pin was let go there: its place is set, by the name of what stands there if that comes soon, and the journeys are planned again. False, and
+    /// The trip's pin was let go there: its place stays a local pin, and the journeys are planned again. False, and
     /// said so: it cannot be there.
     func movePin(_ end: TripEnd, to c: CLLocationCoordinate2D) -> Bool {
         guard let app, let place = pinPlace(end, at: c, from: app.from, to: app.to) else { return false }
-        // (the pin moved before this one still waits for its name: it is set without)
-        let hasOther = if let was = moved, isNamingMoved { set(was.end, to: was.place) } else { false }
-        let pin = MovedPin(end: end, place: place), at = LatLon(c)
+        // Also apply the previous move if its task has not started yet.
+        let hasOther = if let was = moved, isPlacingMoved { set(was.end, to: was.place) } else { false }
+        let pin = MovedPin(end: end, place: place)
         moved = pin
-        isNamingMoved = true
+        isPlacingMoved = true
         let trip = tripAsked
         moveTask?.cancel()
-        moveTask = Task { [weak self, places] in
-            let asked = Task { try? await places.reverse(at) }
-            let name = await Within.seconds(2) { await asked.value }
-            let found = Self.pin(at, title: name), isLate = name == nil || Task.isCancelled
-            if isLate { Task { [weak self] in if let name = await asked.value { self?.rename(found, title: name) } } }
+        moveTask = Task { [weak self] in
             guard let self, !Task.isCancelled else { return }
-            isNamingMoved = false
+            isPlacingMoved = false
             // (closed meanwhile, or it is another trip by now)
             guard trip == tripAsked else { return moved = nil }
-            guard set(end, to: found.appPlace) || hasOther else { return moved = nil }
+            guard set(end, to: place) || hasOther else { return moved = nil }
             if !app.path.contains(where: \.isTrip) { app.open(.journeys) }
             app.planTripAgain()
             while app.journeys.phase == .loading, !Task.isCancelled { await app.journeys.settled() }
@@ -43,7 +39,7 @@ extension SearchStore {
 
     /// The pin that stands where it was let go. No journeys go there: it stays, to be moved on, as long as the trip asks for that place.
     var movedPin: MovedPin? {
-        guard let app, let moved, !moved.isAsking, !isNamingMoved else { return moved }
+        guard let app, let moved, !moved.isAsking, !isPlacingMoved else { return moved }
         let vias = app.journeys.vias, asked: LatLon?
         switch moved.end {
         case .from: asked = app.from.map { LatLon($0.coordinate) }

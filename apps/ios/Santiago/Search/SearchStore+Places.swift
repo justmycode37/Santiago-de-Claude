@@ -260,8 +260,9 @@ extension SearchStore {
     func dropPin(at c: CLLocationCoordinate2D) {
         let at = LatLon(c)
         guard at.inSwitzerland else { flash(Self.onlySwitzerland); return }
-        let r = Self.pin(at)
+        let r = Self.pin(at), mayName = context.publicMap
         openCard(r)
+        guard mayName else { return }
         Task { [weak self, places] in
             if let name = try? await places.reverse(at) { self?.rename(r, title: name) }
         }
