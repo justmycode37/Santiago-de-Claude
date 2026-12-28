@@ -35,7 +35,8 @@ nonisolated extension Journey {
         let rides = rides
         guard n > 0, rides.indices.contains(n), rides[n - 1].said != nil, rides[n].said != nil,
               api.said.changes.indices.contains(n - 1) else { return nil }
-        return api.said.changes[n - 1]
+        let change = api.said.changes[n - 1]
+        return change.level == .unspecified ? nil : change
     }
     /// Its first departure is so many minutes late (less than 0: early), where that is worth a word; else 0.
     var saidLate: Int { rides.first?.said == nil ? 0 : Int(api.said.lateMin) }

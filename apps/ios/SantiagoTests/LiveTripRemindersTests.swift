@@ -253,6 +253,31 @@ final class LiveTripRemindersTests: XCTestCase {
         XCTAssertTrue(l.isOf(again))
     }
 
+    /// What was heard of a ride stays with it where the new plan has a walk less, or one more, before it.
+    func testTheReminderKeepsACancellationWithAnotherWalkAtTheStart() throws {
+        let walking = trip().f.trip
+        var api = walking.journey.api
+        api.legs.removeFirst()
+        api.dep = api.legs[0].ride.from.dep
+        let short = JourneyTimeline(Journey(SaidStandIn.said(api)), destination: "Seen")
+        XCTAssertEqual([walking, short].map { $0.rides.map(\.leg) }, [[1, 2], [0, 1]])
+        for (old, new) in [(walking, short), (short, walking)] {
+            for n in 0 ... 1 {
+                var own = AwaitedJourney(trip: TripReminders.tripID(old), old)
+                let leg = old.rides[n].legs[0]
+                own.hear(
+                    [.with { ($0.tripID, $0.serviceDate, $0.cancelled) = (leg.tripID, leg.serviceDate, true) }],
+                    at: t0
+                )
+                XCTAssertEqual(own.timeline.rides[n].trouble(), .cancelled)
+                own.take(from: new)
+                XCTAssertEqual(own.timeline.rides.map(\.leg), new.rides.map(\.leg), "the new plan's")
+                XCTAssertEqual(own.timeline.rides.map { $0.trouble() }, n == 0 ? [.cancelled, nil] : [nil, .cancelled])
+                XCTAssertEqual(own.timeline.journey.asked().said.rides.map { Int($0.lastLeg) }, new.rides.map(\.leg))
+            }
+        }
+    }
+
     /// The page plans the reminder's journey anew: its walks and planned times count, and what was heard live since stays.
     func testTheReminderTakesItsJourneyFromANewPlan() throws {
         let t = trip().f.trip, later = trip(dep: 14, arr: 44).f.trip, longer = trip(walk: 6).f.trip

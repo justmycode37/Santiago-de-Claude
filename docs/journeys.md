@@ -798,6 +798,9 @@ the platform (at least a minute to spare), and goes on with their rides from the
   together as it costs. Leaving up to five minutes earlier counts as the same. The rest are behind "More ways to
   meet". "+30 min" is against going alone and arriving at the same time; going alone is listed too when every way
   together costs five minutes or more.
+- **Whether it runs** is asked of the engine for all of them (`Refresh`). Without an answer, or with one by the timetable alone, what was said
+  of the two journeys a way is put together from counts still (`saidOfBoth()`, `JoinPlanner.said` on the iPhone): with a cancelled train
+  of theirs it is no way. Such ways say "Live times unavailable" and come after those that are known to run, going alone among them.
 - **What it shows:** each row draws both ways on one time scale, theirs above; the map has their way dashed; the
   journey says "Together from". Changing the start looks again; another destination, time or via ends it, and Back
   returns to their journey.
