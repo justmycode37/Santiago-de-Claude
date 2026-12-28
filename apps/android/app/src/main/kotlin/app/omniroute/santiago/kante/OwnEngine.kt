@@ -184,7 +184,7 @@ private class EngineFiles(private val app: Context, private val server: String) 
                 if (source.request(MOST_BYTES + 1L)) throw IOException("Too long")
                 source.buffer.readByteArray()
             }
-        return EngineFile(reply.code, data, reply.header("ETag").orEmpty(), (date ?: 0) / 1000)
+        return EngineFile(reply.code, data, reply.header("ETag").orEmpty(), (date ?: 0) / 1000, came)
     }
 
     private companion object {

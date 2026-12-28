@@ -204,7 +204,7 @@ internal class EngineSides(
                     is Event.NotThere -> if (failure == null) failure = event.why
                     // While the app could answer instead, the server is not waited for as long.
                     Event.TooLate ->
-                        if (failure == null && (isAtWork || isSpare || !asksHere)) {
+                        if (failure == null && !isOnlyServers && (isAtWork || isSpare || !asksHere)) {
                             failure = KanteException(4, "The journey request timed out.")
                         }
                 }

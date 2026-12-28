@@ -229,6 +229,11 @@ class LocalEngineTest {
                 assertEquals("server", server.answered(sides, "Plan"))
                 delay(10)
             }
+            // Nor when the app comes to the front, or the phone is online again.
+            e.isInFront(false)
+            e.isInFront(true)
+            sides.wake()
+            delay(30)
             assertEquals(listOf("client/release.json"), w.loaded.toList())
             assertEquals(0, w.opened.get())
             w.t += 30 * 60_000
@@ -288,6 +293,56 @@ class LocalEngineTest {
         long.await()
         until { w.nowS != 1_798_419_600L }
         assertEquals(1_798_419_608, w.nowS)
+        // (and it is no fresher for having waited)
+        w.t += 18_000
+        e.said("Plan")
+        until { w.times("live/now") == 3 }
+    }
+
+    @Test
+    fun aNewReleaseIsNotOpenedWithoutRoomForIt() = runBlocking {
+        val w = world()
+        val e = w.opened()
+        w.release = "00000000000000bb"
+        w.hasRoom = false
+        w.t += 3_600_000
+        e.said("Plan")
+        until { !e.isReady }
+        delay(50)
+        assertEquals(1, w.opened.get())
+        assertEquals(1, w.freed.get())
+        w.hasRoom = true
+        w.t += 61_000
+        e.again()
+        until { e.isReady }
+        assertEquals(2, w.opened.get())
+    }
+
+    @Test
+    fun restsAfterAQuestionThatCameToNothingToo() = runBlocking {
+        val w = world()
+        val e = w.opened(restMs = 200)
+        e.said("Plan")
+        w.hasLive = false
+        w.t += 100_000
+        assertEquals("no live data", e.said("Plan"))
+        until { w.rested.get() == 1 }
+    }
+
+    @Test
+    fun whatWaitsWhenTheAppLeavesTheScreenIsNotBegun() = runBlocking {
+        val w = world()
+        val e = w.opened()
+        w.wants = listOf("ground/1")
+        w.slowMs = 30_000
+        val first = async { e.said("Plan") }
+        until { "Plan" in w.asked }
+        val second = async { e.said("Departures") }
+        delay(50)
+        e.isInFront(false)
+        assertEquals("none", first.await())
+        assertEquals("none", second.await())
+        assertFalse("Departures" in w.asked)
     }
 
     @Test
@@ -626,6 +681,16 @@ class LocalEngineTest {
     }
 
     @Test
+    fun aSearchThatOnlyTheServerCanDoIsWaitedFor() = runBlocking {
+        val w = world()
+        val sides = EngineSides(w.opened()) { w.t }
+        w.replies = mapOf("Search" to EngineReply.Wants(listOf("server")))
+        val server = Server()
+        server.ms = 2_500
+        assertEquals("server", server.answered(sides, "Search", isServers = true))
+    }
+
+    @Test
     fun anAnswerThatCannotBeReadIsNone() = runBlocking {
         val w = world()
         val sides = EngineSides(w.opened()) { w.t }
@@ -717,6 +782,7 @@ class LocalEngineTest {
 
         suspend fun until(what: () -> Boolean) {
             repeat(2_000) { if (what()) return else delay(5) }
+            throw AssertionError("It did not come to that")
         }
 
         fun text(answer: LocalEngine.Answer) =

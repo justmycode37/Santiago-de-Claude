@@ -50,8 +50,17 @@ internal data class EngineRelease(val format: Int, val release: String) {
     }
 }
 
-/** What came of a file asked of the server. [dateS]: its clock then (unix s, 0: not said). */
-internal class EngineFile(val code: Int, val data: ByteArray, val etag: String = "", val dateS: Long = 0)
+/**
+ * What came of a file asked of the server. [dateS]: its clock then (unix s, 0: not said). [cameMs]: when it began to
+ * come, by the clock of the phone (null: just now).
+ */
+internal class EngineFile(
+    val code: Int,
+    val data: ByteArray,
+    val etag: String = "",
+    val dateS: Long = 0,
+    val cameMs: Long? = null,
+)
 
 /**
  * The engine in the app: answers questions as the server does, with the server's live data. The same as
@@ -142,7 +151,11 @@ internal class LocalEngine(private val parts: Parts) {
     suspend fun isInFront(on: Boolean) =
         withContext(parts.worker) {
             isWanted = on
-            if (on) return@withContext open()
+            if (on) {
+                // (a server that has nothing for it is not asked each time)
+                if (mayOpen || parts.clockMs() - checkedAt > CHECK_MS) open()
+                return@withContext
+            }
             preparing?.cancel()
             working?.cancel()
             turn.withLock { if (!isWanted) close() }
@@ -201,7 +214,7 @@ internal class LocalEngine(private val parts: Parts) {
      */
     fun again(atOnce: Boolean = false) {
         own.launch {
-            val pause = if (atOnce) 0 else if (mayOpen) AGAIN_MS else CHECK_MS
+            val pause = if (!mayOpen) CHECK_MS else if (atOnce) 0 else AGAIN_MS
             if (isWanted && core == null && parts.clockMs() - checkedAt > pause) open()
         }
     }
@@ -227,6 +240,8 @@ internal class LocalEngine(private val parts: Parts) {
         }
         if (next == release && core != null) return
         if (core == null && !parts.hasRoom()) return parts.log("Not open: too little memory is free")
+        // (a file that is on its way still comes when the app leaves the screen, for the next time; none is begun)
+        if (!isWanted) return
         // What it unpacked another time is enough; if that is no good after all, once more with the file.
         if (!(File(folder(next), "base.kept").exists() && opened(next, null))) {
             val base =
@@ -248,13 +263,13 @@ internal class LocalEngine(private val parts: Parts) {
     /** False: not with that. (True also when it is not wanted any more.) */
     private suspend fun opened(next: EngineRelease, base: ByteArray?): Boolean = turn.withLock {
         if (!isWanted) return@withLock true
+        // (never two of them in memory)
+        close()
         // (it may have become less while the file came)
-        if (core == null && !parts.hasRoom()) {
+        if (!parts.hasRoom()) {
             parts.log("Not open: too little memory is free")
             return@withLock true
         }
-        // (never two of them in memory)
-        close()
         try {
             core = parts.open(folder(next), next.release, base)
             if (core == null) {
@@ -293,12 +308,13 @@ internal class LocalEngine(private val parts: Parts) {
     suspend fun ask(method: String, request: ByteArray, alone: Boolean, began: () -> Unit = {}): Answer = inEngine {
         preparing?.cancel()
         resting?.cancel()
-        if (parts.clockMs() - checkedAt > CHECK_MS) open()
-        if (!isReady) return@inEngine Answer.None
-        if (!freshLive() && !alone) return@inEngine Answer.NoLive
         try {
-            // (its turn may come when the live data has gone, or is too old)
+            if (parts.clockMs() - checkedAt > CHECK_MS) open()
+            if (!isReady) return@inEngine Answer.None
+            if (!freshLive() && !alone) return@inEngine Answer.NoLive
+            // (its turn may come when the app has left the screen, or the live data has gone or is too old)
             turn.withLock {
+                if (!isWanted) return@withLock Answer.None
                 began()
                 if (hasLive && parts.clockMs() - liveAt > LIVE_LAST_MS) noLiveInCore()
                 if (hasLive || alone) answer(method, request) else Answer.NoLive
@@ -417,19 +433,20 @@ internal class LocalEngine(private val parts: Parts) {
         if (core == null) return false
         val was = times
         val said = got("live/now", 4_000, liveTag.takeIf { hasLive })
-        val came = parts.clockMs()
+        // (it may have to wait for a long question now, and is not newer for that)
+        val came = said?.cameMs ?: parts.clockMs()
         return turn.withLock {
             val core = core
             if (core == null || times != was) return@withLock false // (another one meanwhile)
             when {
                 said?.code == 304 && hasLive -> {
-                    liveAt = parts.clockMs()
+                    liveAt = came
                     return@withLock true
                 }
                 said?.code == 200 ->
                     when (core.live(said.data, nowS(said.dateS, came))) {
                         is EngineReply.Done -> {
-                            liveAt = parts.clockMs()
+                            liveAt = came
                             liveTag = said.etag
                             hasLive = true
                             return@withLock true

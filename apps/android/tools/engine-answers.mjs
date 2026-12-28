@@ -64,7 +64,8 @@ const lines = gunzipSync(adb('exec-out', 'run-as', APP, 'cat', 'files/engine-ans
 let same = 0,
   differ = 0,
   moved = 0,
-  left = 0;
+  left = 0,
+  failed = 0;
 const took = {},
   peaks = [],
   mb = (kb) => Math.round(kb / 1024);
@@ -78,8 +79,12 @@ for (const line of lines) {
     { input, output } = Engine.method[method[0].toLowerCase() + method.slice(1)],
     read = (s) => (s[0] === '!' ? { refused: s } : fromBinary(output, Buffer.from(s, 'base64')));
   peaks.push([+peak, +base]);
-  if (here === 'none' || here === 'no-live') {
+  if (here === 'servers') {
     left++;
+    continue;
+  }
+  if (here === 'none' || here === 'no-live') {
+    failed++;
     console.log(`${method}: ${here}`);
     continue;
   }
@@ -132,6 +137,6 @@ console.log(
   )} MB, most ${mb(Math.max(...peaks.map((p) => p[0])))} MB`,
 );
 console.log(
-  `${same} the same, ${differ} differ, ${left} left to the server, ${moved} not compared (the live data changed meanwhile)`,
+  `${same} the same, ${differ} differ, ${left} left to the server, ${failed} without an answer, ${moved} not compared (the live data changed meanwhile)`,
 );
-process.exit(differ ? 1 : 0);
+process.exit(differ || failed || same < lines.length / 2 ? 1 : 0);

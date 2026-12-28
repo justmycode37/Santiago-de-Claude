@@ -4,6 +4,8 @@ import android.util.Base64
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.GZIPOutputStream
 import kotlin.concurrent.thread
 import kotlinx.coroutines.delay
@@ -64,14 +66,15 @@ class EngineAnswersTest {
         val app = run.targetContext
         val questions = File(app.filesDir, "engine-questions").readLines().filter(String::isNotBlank)
         val atStart = ownKb()
-        var most = 0
-        var isOver = false
-        val watch = thread {
-            while (!isOver) {
-                most = maxOf(most, ownKb())
-                Thread.sleep(10)
+        val most = AtomicInteger()
+        val isOver = AtomicBoolean()
+        val watch =
+            thread(isDaemon = true) {
+                while (!isOver.get()) {
+                    ownKb().let { now -> most.accumulateAndGet(now, ::maxOf) }
+                    Thread.sleep(10)
+                }
             }
-        }
         val engine = OwnEngine.local(app, url!!)
         assertNotNull(engine)
         engine!!.isInFront(true)
@@ -87,11 +90,11 @@ class EngineAnswersTest {
                 val before = live(url)
                 val one = server(url, method, request)
                 val base = ownKb()
-                most = 0
+                most.set(0)
                 val start = System.nanoTime()
                 val here = engine.ask(method, request, alone = false)
                 val tookMs = (System.nanoTime() - start) / 1_000_000
-                val peak = maxOf(most, ownKb())
+                val peak = maxOf(most.get(), ownKb())
                 val again = System.nanoTime()
                 val two = server(url, method, request)
                 val serverMs = (System.nanoTime() - again) / 1_000_000
@@ -101,19 +104,19 @@ class EngineAnswersTest {
                         is LocalEngine.Answer.Done -> text(here.data)
                         is LocalEngine.Answer.Refused -> "!${here.code}"
                         LocalEngine.Answer.None -> "none"
-                        LocalEngine.Answer.Servers -> "none"
+                        LocalEngine.Answer.Servers -> "servers"
                         LocalEngine.Answer.NoLive -> "no-live"
                     }
                 to.write("$method $hex $one $said $two $tookMs $serverMs $base $peak $isSteady\n")
             }
             engine.memoryIsShort()
             delay(500)
-            to.write("rest ${ownKb()}\n")
+            to.write("given back ${ownKb()}\n")
             engine.isInFront(false)
             delay(500)
             to.write("closed ${ownKb()}\n")
         }
-        isOver = true
+        isOver.set(true)
         watch.join()
     }
 }

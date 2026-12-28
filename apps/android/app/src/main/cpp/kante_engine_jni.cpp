@@ -73,30 +73,38 @@ KANTE(jbyteArray, open)
     KanteHandle *made = nullptr;
     KanteReply reply;
     {
+        // (each looked at before the next: with something thrown nothing more may be asked of Java)
         Text place(env, folder);
+        if (place.failed()) return nullptr;
         Text name(env, release);
+        if (name.failed()) return nullptr;
         Bytes file(env, base);
-        if (place.failed() || name.failed() || file.failed()) return nullptr;
+        if (file.failed()) return nullptr;
         reply = kante_open(place.chars(), name.chars(), file.data(), file.size(), static_cast<size_t>(threads), static_cast<size_t>(ways), &made);
     }
     const jlong handle = reinterpret_cast<jlong>(made);
     env->SetLongArrayRegion(out, 0, 1, &handle);
-    return answer(env, reply, said);
+    jbyteArray data = answer(env, reply, said);
+    // (thrown: nobody takes it)
+    if (data == nullptr && made != nullptr) kante_free(made);
+    return data;
 }
 
 KANTE(void, free)(JNIEnv *, jobject, jlong handle) { kante_free(engine(handle)); }
 
 KANTE(jbyteArray, ask)(JNIEnv *env, jobject, jlong handle, jstring method, jbyteArray request, jintArray said) {
     Text name(env, method);
+    if (name.failed()) return nullptr;
     Bytes data(env, request);
-    if (name.failed() || data.failed()) return nullptr;
+    if (data.failed()) return nullptr;
     return answer(env, kante_ask(engine(handle), name.chars(), data.data(), data.size()), said);
 }
 
 KANTE(jbyteArray, add)(JNIEnv *env, jobject, jlong handle, jstring file, jbyteArray content, jintArray said) {
     Text name(env, file);
+    if (name.failed()) return nullptr;
     Bytes data(env, content);
-    if (name.failed() || data.failed()) return nullptr;
+    if (data.failed()) return nullptr;
     return answer(env, kante_add(engine(handle), name.chars(), data.data(), data.size()), said);
 }
 

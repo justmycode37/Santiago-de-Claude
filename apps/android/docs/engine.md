@@ -85,7 +85,7 @@ between.
 | Before | 252 to 255 MB |
 | Open | 42 to 53 MB more |
 | While it works out a question | 480 to 484 MB, 90 % below 528 MB, at most 583 MB |
-| 5 s after the last question | 382 to 425 MB |
+| When it has given back what it can | 382 to 425 MB |
 | Closed | 264 to 272 MB |
 
 It opens in 0.5 s the first time after it was installed or updated, then in 0.1 s.
