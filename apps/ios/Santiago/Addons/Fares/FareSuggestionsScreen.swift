@@ -20,7 +20,7 @@ struct FareSuggestionsScreen: View {
             } else {
                 nothingYet(r)
             }
-            if !hasGA, let route = r.repeatedRoute, let url = URL(string: FareRecommender.regionalURL) {
+            if let route = r.repeatedRoute, let url = URL(string: route.url) {
                 Section {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(verbatim: "\(route.from) ↔ \(route.to)").font(.headline)
@@ -76,11 +76,10 @@ struct FareSuggestionsScreen: View {
                     }
                 }
                 Text(verbatim: best.detail).font(.subheadline).foregroundStyle(.secondary)
-                let savings = ((r.monthlySpend * Double(months) - best.cost) * 100).rounded() / 100
-                if savings > 0 {
+                if r.savings > 0 {
                     Label {
                         Text(
-                            "Estimated savings of \(savings.chf) over \(period) compared with buying the same route tickets."
+                            "Estimated savings of \(r.savings.chf) over \(period) compared with buying the same route tickets."
                         )
                     } icon: { Image(systemName: "arrow.down.circle") }
                         .font(.subheadline.weight(.medium)).foregroundStyle(Palette.live)
@@ -154,7 +153,7 @@ struct FareSuggestionsScreen: View {
                         .foregroundStyle(.secondary)
                 }
                 .accessibilityElement(children: .combine)
-                SpendingChart(days: FareRecommender.spending(fares.trips, halfFare: fares.profile.hasHalfFare == true))
+                SpendingChart(days: FareRecommender.spending(fares.trips, profile: fares.profile))
             }
             .padding(.vertical, 6)
             if r.missingCount > 0 {
