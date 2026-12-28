@@ -29,6 +29,13 @@ nonisolated struct TripFeel: Sendable {
     /// A new way after leaving the old one.
     mutating func rerouted() { pending = pending ?? .next }
 
+    /// After a start, or back in front: where the notification has said it, it is not felt as well.
+    mutating func remember(_ trip: JourneyTimeline, alarms: TripReminders, now: Double) {
+        for (index, ride) in trip.rides.enumerated() where alarms.alreadyTold(ride, now: now) {
+            said.insert(Self.alight(Guidance.alightKey(index)))
+        }
+    }
+
     /// The alarm for their stop has sounded over the app: it is not felt as well.
     mutating func heard(_ g: Guidance) { said.insert(Self.alight(g.key)) }
 

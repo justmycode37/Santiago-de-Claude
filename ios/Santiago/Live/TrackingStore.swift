@@ -188,6 +188,7 @@ final class TrackingStore {
         session += 1
         anotherWayBy = wantsAnotherWay && leftOff == nil && !isResuming ? now + Self.findS : nil // (not for another one than that)
         (leftOff, isGone, isResuming, isHearing, wantsAnotherWay, feel) = (nil, false, false, false, false, TripFeel())
+        if !reminders.isDenied { feel.remember(t, alarms: reminders.rules, now: now) }
         reminders.run(reminders.rules.dropSnoozed(of: t))
         own = resumed?.id == id ? resumed?.trip : app.journeys.followed(id)
         resumed = nil
@@ -493,6 +494,7 @@ final class TrackingStore {
     // MARK: What is felt and read out
 
     /// What has come up since the last look (`TripFeel`). Out of sight nothing is felt: a notification says it there.
+            if !reminders.isDenied { feel.remember(f.trip, alarms: reminders.rules, now: now) }
     private func tell(_ g: Guidance?, _ f: TripFollower) {
         let said = feel.look(g, buzz: settings.alightBuzz, hasAlarms: !reminders.isDenied, isSeen: !isHidden, now: now)
         // (in Low Power Mode the system lets nothing be felt)

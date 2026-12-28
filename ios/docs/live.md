@@ -108,12 +108,15 @@ In the background the app gets time only through location updates, so whatever h
   when its trip starts. Until then **Now** has a line for it below the cards (`LeaveReminders`): where to and when to leave; a tap opens the trip, the ✕ takes it back.
   With the app out of sight it stays at the time last known.
 - **The last way home**: half an hour before it is time to leave, where "Remind me" was tapped on its line on Now ([now.md](now.md), "The last way home"). A tap plans it.
-- **Get off at the next stop**: two minutes before each arrival (on a shorter ride as it leaves), booked when following starts and moved by live times and GPS. It comes even
+- **Get off at the next stop**: 90 seconds before the arrival (`Guidance.soonS`), and **never while the vehicle has still to leave the stop before theirs** (`beforeLastDeparture`: by position once it is out of that stop, else by the
+  time it leaves there): on a short hop it comes as the vehicle leaves that stop. The app buzzes, and a notification is booked for the same moment, in case the app cannot: when following starts, for two minutes before the arrival, as no position
+  says better; from the first position on that ride for the 90 seconds. Whichever comes first silences the other, over a restart too (`TripFeel.remember`). A vehicle that is late without a word of it puts the booked one off for as long as the fixes have it before
+  that stop; should they cease, it comes. Live times move it. (Up to version 16 it could be said five minutes before, on a line with a stop a minute four stops too early.) It comes even
   if the app is ended. Once it has come and the arrival is then at least five minutes later than it said (a train that stands on open track), it is booked again, and says the new time.
-  The others need no such thing: a change is said again whenever it changes, and after "Time to leave" they are on their way. GPS brings it forward only once the stop is less than five minutes away: on a nonstop train it is the next stop all along.
-  Less than that by the planned time, or by the share still to go of the way from the stop before (`TripFollower.isClose`): on an earlier vehicle than the planned one the stop comes long before its time.
+  The others need no such thing: a change is said again whenever it changes, and after "Time to leave" they are on their way. GPS brings it forward only once the stop is less than 90 seconds away: on a nonstop train it is the next stop all along.
+  Less than that by the time it is due, or by the share still to go of the way from the stop before (`TripFollower.isClose`): on an earlier vehicle than the planned one the stop comes long before its time.
   With the app on screen the app says it itself, by where they are, and the alarm is silent. If it has not by the alarm's time (no position in a tunnel, Low Power Mode, "Vibrate before your stop" off, or
-  the app was ended and its question not answered yet) **the alarm is heard over the app**, and no buzz follows for the same stop. Where notifications are off the app buzzes at that time.
+  the app was ended) **the alarm is heard over the app**, and no buzz follows for the same stop. Where notifications are off the app buzzes at that time.
 - **Platform changed, ride cancelled, stop skipped, ride missed**: found out from the live times (every 30 s), a missed ride by the clock and their place alone, while following, so only as long as iOS
   lets the app run. The notice for a missed ride is the native app's own; the web says it on the page only.
 
@@ -174,7 +177,7 @@ is the line, or what comes "Then", and at the foot the trip as the line `Journey
 | On the way to a ride, a change | the platform, with its level if it is not at street level; from far away the stop | it leaves |
 | Too little time | the same | the clock is orange, and red once it is too late |
 | On board | the stop to get off at; under it the next line and its platform, near the stop "11 → 41/42" | it is there |
-| Get off now (the last two minutes, when the alarm rings) | the same; its sign stands on petrol and the clock is petrol, as in the small island | |
+| Get off now (the last 90 seconds, when the app buzzes) | the same; its sign stands on petrol and the clock is petrol, as in the small island | |
 | Missed, cancelled, no time to change | red: what it is, and a button to find another way (`FindWayIntent` opens the app and plans) | – |
 | No news for 4 minutes | the same, with "As of 20:29" | grey; it runs on, but they stay where they were on the line |
 | Arrived | the place | – |
