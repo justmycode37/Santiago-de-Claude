@@ -160,4 +160,32 @@ nonisolated enum Fx {
             ride("trip-\(id)", line: ic, headsign: "Zürich HB", from: a, to: b),
         ])
     }
+
+    /// The answer as the engine gives it to a request with `choose`: every journey by its departure, the quickest that runs first, or
+    /// the wanted one. (Which ones it would leave out is its own rule: engine/rust/crates/answer/src/choose.rs.)
+    static func chosen(_ answer: Kante_V1_PlanResponse, for r: Kante_V1_PlanRequest) -> Kante_V1_PlanResponse {
+        if case .onboard = r.start { return answer }
+        guard r.hasChoose, !answer.hasChoice else { return answer }
+        func offer(_ j: Kante_V1_Journey) -> Kante_V1_Offer {
+            .with { o in
+                (o.id, o.rides, o.dep, o.arr, o.transfers) = (j.id, Journey.ridesKey(j), j.dep, j.arr, j.transfers)
+                o.cancelled = j.legs.contains(where: \.ride.cancelled)
+            }
+        }
+        func isWanted(_ o: Kante_V1_Offer) -> Bool {
+            let w = r.choose.wanted
+            return r.choose.hasWanted && (o.rides == w.rides || SharedJourney.ridesKey(o.rides) == w.rides)
+        }
+        let new = answer.journeys.map(offer), rides = Set(new.map(\.rides))
+        let offers = (r.choose.shown.offers.filter { !rides.contains($0.rides) } + new).sorted { $0.dep < $1.dep }
+        let quickest = offers.min { a, b in
+            a.cancelled == b.cancelled ? a.arr + a.transfers * 180 < b.arr + b.transfers * 180 : b.cancelled
+        }
+        var out = answer
+        out.choice.offers = offers
+        if let wanted = offers.first(where: isWanted) { out.choice.wanted = wanted.id }
+        let walk = answer.hasWalkOnly ? answer.walkOnly.id : nil
+        if let best = out.choice.hasWanted ? out.choice.wanted : quickest?.id ?? walk { out.choice.best = best }
+        return out
+    }
 }

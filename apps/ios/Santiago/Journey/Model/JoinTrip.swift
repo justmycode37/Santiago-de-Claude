@@ -137,7 +137,7 @@ nonisolated struct JoinPlanner: Sendable {
             let ask = r
             return await asker.get { try await walk(ask) }
         }
-        if OutsideModel.distanceM(from, here) < Self.walkM, let w = await walkTo(from),
+        if GuidanceMath.distance(from, here) < Self.walkM, let w = await walkTo(from),
            Double(w.durationS) <= Double(options.maxWalkMin) * 60
         {
             return Way(

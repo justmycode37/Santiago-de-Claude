@@ -56,7 +56,7 @@ The model, by what it answers:
 
 | Files in `Model/` | Question |
 |---|---|
-| `JourneyTrip`, `JourneyPlanning`, `OpenShared`, `OnboardPlanning`, `JoinTrip` | What the engine is asked, and which journeys are offered: vias, Less outside, pages, a link's rides, from on board, onto a friend's trains |
+| `JourneyTrip`, `JourneyPlanning`, `OpenShared`, `OnboardPlanning`, `JoinTrip` | What the engine is asked, and how its choice is shown: vias, Less outside, pages, a link's rides, from on board, onto a friend's trains |
 | `JourneyModel`, `JourneySteps`, `WalkParts`, `JourneyLive` | A journey as steps (`JourneyTimeline`), its live times, moved platforms, the via's stay, the news of a poll |
 | `JourneySheet`, `JourneyList`, `JourneyNotes`, `QuayText`, `TrainSplit` | What the sheet and the list say: rows, ladders, other ways, notes, chains, days |
 | `SharedJourney`, `SavedJourneys`, `JourneyShare`, `JourneyActions`, `FareQuote` | Links, saved journeys, the text of a share, the copy for no signal, SBB's ticket link, the standard fare |
@@ -173,7 +173,7 @@ Beside its two times a length is the difference of the minutes they show (`short
 - Past the timetable's edge a page comes back empty and without a token: the list then ends, with "No later journeys: the timetable ends
   on …" where that is why. A page that fails or is refused is said in `notice`, and can be asked for again.
 - `transport.opendata.ch` answers for three things only: the coaches of a train (where the engine has none for this stop,
-  whatever its reason), how full a train is (where the engine's list of features has no `occupancy`), and fares. Journeys and boards never fall back to it.
+  whatever its reason), how full a train is (where the engine has no figure), and fares. Journeys and boards never fall back to it.
 
 ## Words
 
@@ -204,8 +204,8 @@ is a tap away. Names that stand for a place in stored trips ("Your location", "M
 
 ## Data and scripts
 
-`apps/ios/scripts/build-journey-data.mjs` turns the web app's `line-color-data.ts`, `data/stops/shelter.js` and `data/stations3d/index.js` into the JSON
-under `Resources/Data/Journey/` (about 460 kB). Run it again when those change.
+`apps/ios/scripts/build-journey-data.mjs` turns the web app's `line-color-data.ts` and `data/stations3d/index.js` into the JSON
+under `Resources/Data/Journey/` (about 50 kB). Run it again when those change.
 
 ## Scenes
 

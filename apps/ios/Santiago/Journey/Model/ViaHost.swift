@@ -56,7 +56,7 @@ nonisolated extension JourneyEnd {
         if isSame(as: o) { return true }
         // (a town or a café beside the tracks is no stop of the station)
         guard station != nil || Self.isStation(title), o.station != nil || Self.isStation(o.title),
-              OutsideModel.distanceM(
+              GuidanceMath.distance(
                   coordinate,
                   o.coordinate
               ) < Self.stationM else { return false }

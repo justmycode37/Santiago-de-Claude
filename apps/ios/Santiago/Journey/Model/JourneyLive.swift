@@ -227,7 +227,7 @@ nonisolated extension JourneyTimeline {
         }
         let on = v.walk == .to ? v.i + 1 : v.walk != nil || v.stop == 0 ? v.i : v.i + 1
         let well = via.place.station != nil ? 300.0 : 100
-        let left = here.flatMap { h in by?.got.map { OutsideModel.distanceM(h, $0.coordinate) >= well } } ?? false
+        let left = here.flatMap { h in by?.got.map { GuidanceMath.distance(h, $0.coordinate) >= well } } ?? false
         let past = at != nil && p != nil && p!.i >= on && steps.indices.contains(on) && steps[on]
             .kind != .ride && (p!.i > on || left)
         return (rodePast(on - 1, p) || past, at)

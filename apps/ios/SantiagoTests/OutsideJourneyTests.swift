@@ -68,7 +68,7 @@ struct OutsideJourneyTests {
         return frame(0, message) + frame(0x80, Data("grpc-status: 0\r\n".utf8))
     }
     private let ok = HTTPURLResponse(
-        url: URL(string: OutsideState.engine)!,
+        url: URL(string: OwnServer.address)!,
         statusCode: 200,
         httpVersion: nil,
         headerFields: ["Content-Type": "application/grpc-web+proto"]
@@ -165,8 +165,8 @@ struct OutsideJourneyTests {
             httpVersion: nil,
             headerFields: ["grpc-status": "5"]
         )!
-        let got = try await OutsideTrip.load(journey(), engine: OutsideState.engine) { q in
-            #expect(q.url?.absoluteString == "https://kante.omniroute.app/kante.v1.Engine/GetTrip")
+        let got = try await OutsideTrip.load(journey(), engine: OwnServer.address) { q in
+            #expect(q.url?.absoluteString == "\(OwnServer.address)/kante.v1.Engine/GetTrip")
             let t = try Kante_V1_TripRequest(serializedBytes: q.httpBody!.dropFirst(5))
             asked.append("\(t.id) \(t.date)")
             return t.id == "tS3" ? (answer, ok) : (Data(), unknown)

@@ -374,7 +374,7 @@ extension SportTripPlanner {
                 options: settings.planOptions,
                 lessOutside: settings.lessOutside
             )
-            guard let r = try? await trip.plan(engine, shelter: .bundled).result else { return nil }
+            guard let r = try? await trip.plan(engine).result else { return nil }
             return SportPlans(journeys: r.list, walk: r.walk, best: r.best)
         }
     }
@@ -416,11 +416,11 @@ extension SkiDayStore.Services {
                     query: query,
                     options: s.planOptions,
                     lessOutside: s.lessOutside
-                ).plan(engine, shelter: .bundled).result
+                ).plan(engine).result
             },
             home: { from, to, day in
                 let s = app.settings.settings
-                return try await JourneyPlanner(plan: engine.plan, shelter: .bundled)
+                return try await JourneyPlanner(plan: engine.plan)
                     .lastConnection(
                         from: from.coordinate,
                         to: to.coordinate,

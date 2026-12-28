@@ -63,13 +63,13 @@ nonisolated struct StationWay: Sendable {
         {
             .with { $0.pos = Kante_V1_Coord(c); $0.exact = true }
         }
-        if !inside.startsAtPlatform, OutsideModel.distanceM(ask.whole.from.pos.coordinate, first) >= joinM {
+        if !inside.startsAtPlatform, GuidanceMath.distance(ask.whole.from.pos.coordinate, first) >= joinM {
             var r = ask.whole
             r.to = edge(first)
             guard let w = try? await street(r) else { return nil }
             way.before = w
         }
-        if !inside.endsAtPlatform, ask.toPlace || OutsideModel.distanceM(last, ask.whole.to.pos.coordinate) >= joinM {
+        if !inside.endsAtPlatform, ask.toPlace || GuidanceMath.distance(last, ask.whole.to.pos.coordinate) >= joinM {
             var r = ask.whole
             r.from = edge(last)
             guard let w = try? await street(r) else { return nil }

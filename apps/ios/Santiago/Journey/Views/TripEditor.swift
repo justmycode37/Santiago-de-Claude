@@ -294,19 +294,13 @@ struct TripSheets: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            // (asked again once the network is back or the engine answers, while it has not said)
-            .task(id: "\(store.isOnline)|\(store.answers)") { await store.askFeatures() }
             .sheet(item: Bindable(app).tripSheet.only(isOn), onDismiss: {
                 if wantsSettings { wantsSettings = false; app.openSettings(at: .access) }
                 gone()
             }) { sheet in
                 switch sheet {
                 case .end(let end):
-                    PlacePicker(
-                        end: end,
-                        stationsOnly: end.isVia && !store.features.contains("via_place"),
-                        asksForStart: store.join?.needsStart == true
-                    ) { pick(end, $0) }
+                    PlacePicker(end: end, asksForStart: store.join?.needsStart == true) { pick(end, $0) }
                 case .time:
                     JourneyTimeSheet(
                         query: store.query,

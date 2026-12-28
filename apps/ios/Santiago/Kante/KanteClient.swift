@@ -12,9 +12,9 @@ nonisolated final class KanteClient: @unchecked Sendable {
     #if DEBUG
         /// (`-santiago.engine.url https://…`: another one, such as one's own)
         static let defaultURL = UserDefaults.standard.string(forKey: "santiago.engine.url")
-            .flatMap(URL.init(string:)) ?? URL(string: "https://kante.omniroute.app")!
+            .flatMap(URL.init(string:)) ?? OwnServer.url
     #else
-        static let defaultURL = URL(string: "https://kante.omniroute.app")!
+        static let defaultURL = OwnServer.url
     #endif
     static let shared = KanteClient(local: LocalEngine.own(of: defaultURL))
 
@@ -31,7 +31,7 @@ nonisolated final class KanteClient: @unchecked Sendable {
     private var metaAt = -Double.infinity
     private var metaTask: Task<Kante_V1_Meta?, Never>?
     private var metaFailedAt = -Double.infinity
-    /// After a failed ask the engine is not asked what it can do again for this long (seconds).
+    /// After a failed ask the engine is not asked about itself again for this long (seconds).
     static let retryS = 30.0
     /// What it said is asked for again after this long (seconds): the timetable goes on, and the app may stay in memory for days.
     static let metaS = 12 * 3600.0
@@ -40,12 +40,8 @@ nonisolated final class KanteClient: @unchecked Sendable {
     /// How long a whole answer may take (`limit(pause:)`).
     private let limit: @Sendable (TimeInterval) -> TimeInterval
 
-    /// What the engine said of itself (its features, the days its timetable has); nil until it has answered once.
+    /// What the engine said of itself (the days its timetable has, its notices); nil until it has answered once.
     var knownMeta: Kante_V1_Meta? { lock.withLock { _meta } }
-    /// Whether the engine has this feature ("via", "via_place", "occupancy" …); false while it has not said.
-    func has(_ feature: String) -> Bool {
-        knownMeta?.features.contains(feature) == true
-    }
 
     /// What the engine says of itself: asked once and kept for half a day, asked again at the earliest 30 s after a failure. What it said before
     /// stays while no new answer comes.
@@ -112,7 +108,7 @@ nonisolated final class KanteClient: @unchecked Sendable {
         Task { await ready() }
     }
 
-    /// Any answer says that the engine is there: what it can do is asked for now, when that is not known yet, or was asked long ago.
+    /// Any answer says that the engine is there: what it says of itself is asked for now, when that is not known yet, or was asked long ago.
     private func mark(_ up: Bool) {
         let now = clock()
         let asks = lock.withLock {
@@ -132,24 +128,13 @@ nonisolated final class KanteClient: @unchecked Sendable {
         sides?.local.keep(meta: try m.serializedData())
         return m
     }
-    /// For the engine in the app while the server does not answer: what it said last, less what only it can do.
+    /// For the engine in the app while the server does not answer: what it said last, less its live data.
     private func keptMeta() -> Kante_V1_Meta? {
         guard let sides, sides.local.isReady, let kept = sides.local.meta,
               var m = try? Kante_V1_Meta(serializedBytes: kept) else { return nil }
-        m.features.removeAll { Self.servers.contains($0) }
         m.clearRealtime()
         return m
     }
-    /// Features that are the server's alone.
-    private static let servers: Set = [
-        "stream",
-        "due",
-        "match",
-        "identify",
-        "formation",
-        "formation-stops",
-        "search-tags"
-    ]
     /// A trip from or to these places is likely to be asked for next: the engine in the app gets ready for it. `wakes`: also when it is asleep.
     func prepare(_ r: Kante_V1_PlanRequest, wakes: Bool) {
         guard let sides, let data = try? EngineTime.at(AppClock.shared.simS, r).serializedData() else { return }

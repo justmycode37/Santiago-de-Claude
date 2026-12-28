@@ -28,7 +28,7 @@ final class NowStoreTests: XCTestCase {
                 let failure = self.failure
                 await self.gate?.wait()
                 if let failure { throw failure }
-                return .with { a in a.journeys = journeys }
+                return Fx.chosen(.with { $0.journeys = journeys }, for: r)
             }, walk: { _ in throw KanteError(reason: .down) }, trip: { r in
                 self.lock.withLock { self._trips.append(r.id) }
                 throw KanteError(reason: .refused)
@@ -64,7 +64,7 @@ final class NowStoreTests: XCTestCase {
         tell: @escaping (NowKept) -> Void = { _ in }
     ) -> NowStore {
         let answers = answers
-        return NowStore(app: app, search: search, engine: answers.engine, shelter: .empty, defaults: defaults,
+        return NowStore(app: app, search: search, engine: answers.engine, defaults: defaults,
                         savedJourneys: saved ?? SavedJourneyStore(defaults: defaults), now: { answers.now },
                         secs: { answers.now.timeIntervalSince1970 }, online: { looked(); return answers.isOnline },
                         tell: tell)
