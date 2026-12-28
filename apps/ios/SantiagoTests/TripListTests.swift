@@ -42,6 +42,14 @@ struct TripListTests {
         )
     }
 
+    /// Going to its step it would come to rest in the middle of the heading.
+    @Test func staysAtTheTopWhereNearlyAllIsSeen() {
+        #expect(TripList.isWhole(over: 14, heading: 58))
+        #expect(TripList.isWhole(over: -120, heading: 58), "all of it")
+        #expect(!TripList.isWhole(over: 58, heading: 58), "the heading is gone, whole")
+        #expect(!TripList.isWhole(over: .infinity, heading: 58), "not known yet")
+    }
+
     @Test func unfoldsWhatIsBehindThemForAStepOfIt() {
         #expect(Ask(height: .half, current: 3).folds(true))
         #expect(Ask(height: .half, focus: 4, current: 3).folds(true))

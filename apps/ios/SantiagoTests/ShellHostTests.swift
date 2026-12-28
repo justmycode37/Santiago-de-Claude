@@ -301,6 +301,25 @@ final class ShellHostTests: XCTestCase {
         await eventually("they are asked for again") { asked.lists > before }
     }
 
+    /// So much more of a list there is than is seen, with a bar over it and one under it (`TripListKeeper.over`).
+    func testHowMuchMoreOfAListThereIs() async throws {
+        final class Heard { var over: CGFloat? }
+        let heard = Heard()
+        let list = ScrollView { Color.red.frame(height: 500) }
+            .modifier(HowMuchMore { heard.over = $0 })
+            .safeAreaBar(edge: .top, spacing: 0) { Color.clear.frame(height: 40) }
+            .safeAreaBar(edge: .bottom, spacing: 0) { Color.clear.frame(height: 60) }
+            .frame(height: 300)
+        let window =
+            UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+                    .first))
+        window.rootViewController = UIHostingController(rootView: list)
+        window.isHidden = false
+        defer { window.isHidden = true }
+        await eventually("it is measured") { heard.over != nil }
+        XCTAssertEqual(try XCTUnwrap(heard.over), 300, accuracy: 1)
+    }
+
     /// In a tile of an iPhone's width a figure is never cut, however large the text; short ones stay side by side.
     func testALongFigureHasAColumnWideEnough() {
         let gap = 12.0
