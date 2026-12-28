@@ -8,7 +8,7 @@ One shared engine, and an app of its own for each platform around it.
 | `apps/ios/` | The iPhone app, in Swift. [More](../apps/ios/README.md) |
 | `apps/android/` | The Android app, in Kotlin. [More](../apps/android/README.md) |
 | `apps/android-web/` | The website packed as an Android app, from before the native one. [More](../apps/android-web/README.md) |
-| `engine/` | The journey planner all of them use, called Kante. `rust/`: its program, for the server, the browser and the iPhone. `proto/`: its API, from which every app's code for it is made (`npm run proto`). `client/`: the browser's build. `scripts/`, `tools/`: its data and its checks. [More](../engine/README.md) |
+| `engine/` | The journey planner all of them use, called Kante. `rust/`: its program, for the server, the browser, the iPhone and Android. `proto/`: its API, from which every app's code for it is made (`npm run proto`). `client/`: the browser's build. `scripts/`, `tools/`: its data and its checks. [More](../engine/README.md) |
 | `shared/` | What the apps share, written once |
 | `shared/i18n/` | The translations: German, French, Italian |
 | `shared/fixtures/` | Files that tests of more than one app read |

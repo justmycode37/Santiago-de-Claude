@@ -221,7 +221,7 @@ internal class Planner
 @JvmOverloads
 constructor(
     app: Application,
-    val client: KanteClient = KanteClient(),
+    val client: KanteClient = KanteClient(sides = OwnEngine.of(app)),
 ) : AndroidViewModel(app) {
     val storage = WebStorage(app)
     val settings = Settings(storage, app)
@@ -1865,7 +1865,7 @@ constructor(
         timetable = result
         plan = result
         liveReader =
-            PlanLive(client::getTrip) { trip, options -> refineTransfers(getApplication(), trip, options, client) }
+            PlanLive(client::liveTrip) { trip, options -> refineTransfers(getApplication(), trip, options, client) }
         liveStaleAt = null
     }
 

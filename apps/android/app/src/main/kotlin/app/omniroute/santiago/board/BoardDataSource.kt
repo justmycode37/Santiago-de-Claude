@@ -19,6 +19,9 @@ internal interface BoardDataSource {
 
     suspend fun getTrip(request: TripRequest): Trip
 
+    /** For a ride whose times are known: not by the timetable alone. */
+    suspend fun liveTrip(request: TripRequest): Trip = getTrip(request)
+
     suspend fun getFormation(request: FormationRequest): Formation
 }
 
@@ -28,6 +31,8 @@ internal class KanteBoardDataSource(
     override suspend fun departures(request: DeparturesRequest): DeparturesResponse = client.departures(request)
 
     override suspend fun getTrip(request: TripRequest): Trip = client.getTrip(request)
+
+    override suspend fun liveTrip(request: TripRequest): Trip = client.liveTrip(request)
 
     override suspend fun getFormation(request: FormationRequest): Formation = client.getFormation(request)
 }

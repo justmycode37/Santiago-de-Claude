@@ -1031,7 +1031,7 @@ object Follow {
                         async {
                             try {
                                 kante()
-                                    .getTrip(
+                                    .liveTrip(
                                         TripRequest.newBuilder().setId(r.leg.tripId).setDate(r.leg.serviceDate).build(),
                                     )
                             } catch (e: CancellationException) {
