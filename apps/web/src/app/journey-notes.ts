@@ -18,7 +18,7 @@ import {
 
 export interface ChangeSpare {
   s: number;
-  level: 'ok' | 'tight' | 'missed';
+  level: 'ok' | 'tight' | 'missed' | null;
   short: boolean;
 }
 export interface WalkFacts {
@@ -92,7 +92,7 @@ export function measuredChange(roomS: number, walkS: number, seen: boolean, next
   if (result) return result;
   // Without the library the journey still has the engine's own assessment.
   const level = c ? LEVEL[c.level as keyof typeof LEVEL] : undefined;
-  return { spare: roomS - walkS, level: level ?? 'tight', stands: level !== 'missed' };
+  return { spare: roomS - walkS, level: level ?? null, stands: level != null && level !== 'missed' };
 }
 const LEVEL = { [ChangeLevel.OK]: 'ok', [ChangeLevel.TIGHT]: 'tight', [ChangeLevel.MISSED]: 'missed' } as const;
 /** The change to `next` as the engine says it. */

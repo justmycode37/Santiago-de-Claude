@@ -255,7 +255,7 @@ function app(planKey?: string): AppPage {
     refresh: async () => create(RefreshResponseSchema, { trips: Object.values(page.trips), realtime: true }),
     listDrawn: 0,
   };
-  Object.assign(S.journey, { steps: [], req: 1, routeKey: '', conn: null, dest: null, platKey: '' });
+  Object.assign(S.journey, { steps: [], req: 1, routeKey: '', conn: null, dest: null });
   S.tracking.geoVersion = 0;
   R.forgetStationWalks();
   return page;
@@ -354,7 +354,6 @@ async function show(legs: Leg[], dest: LngLat, planKey?: string | false): Promis
     dest: { lngLat: dest, title: 'Kunsthaus' },
     steps: JS.buildSteps(o!.best, 'Kunsthaus'),
   });
-  S.journey.platKey = LE.platSig();
   R.refineWalks(1);
   return S.journey.steps;
 }
@@ -417,11 +416,6 @@ const qEdge = (p: LngLat, label: string, withId = true): FakeQuay => ({
   label,
   level: 0,
 });
-const edgeAt = (ref: string, p: LngLat) => ({
-  ll: p,
-  edge: { ref, bearing: null, level: 0, ll: p, side: '' },
-  travel: null,
-});
 const mkRide = (dep: string, arr: string, d: LngLat, a: LngLat, withId = true) => {
   const stops = [{ quay: qEdge(d, dep, withId) }, { quay: qEdge(a, arr, withId) }];
   const s = withId ? { stops, from: stops[0], to: stops[1], legs: [{}] } : { stops, legs: [{}] };
@@ -430,8 +424,8 @@ const mkRide = (dep: string, arr: string, d: LngLat, a: LngLat, withId = true) =
     s,
     depLL: d,
     arrLL: a,
-    depAt: edgeAt(dep, d),
-    arrAt: edgeAt(arr, a),
+    depAt: J.at(s, 0),
+    arrAt: J.at(s, 1),
     stops: [d, a],
     path: [d, a],
   };
@@ -478,6 +472,17 @@ const startHill = async (climb = 0, key?: string) =>
   chg(await show(xfer(23, 120, Q9, climb ? { climbM: climb } : {}), A, key));
 
 group('Walk refinement, requay & station models (1-10)');
+test('a sector change on the same platform refreshes the walk once', () => {
+  const ride = mkRide('1', '5', B, C);
+  const stop = ride.s.stops[0];
+  stop.quay = Object.assign(qEdge(B, '1'), { sectors: 'A' });
+  const steps = [{ ...ride, depAt: J.at(ride.s, 0), arrAt: J.at(ride.s, 1) }, { type: 'arrive' }];
+  let updates = 0;
+  stop.quay = Object.assign(qEdge(B, '1'), { sectors: 'D' });
+  J.requay(steps, () => updates++);
+  J.requay(steps, () => updates++);
+  eq(updates, 1);
+});
 await testAsync('1-3: cancelled walk, moved station walk & same-point platform change', async () => {
   const st1 = initStep([chStep([[A, B]])]); // 1
   eq(nAsk(), 0);

@@ -24,7 +24,7 @@ import {
 } from './journey-steps.ts';
 import { nowMarker, placeUserDot, vehMarker } from './tracking.ts';
 import { distKm, lengthKm } from '../geo.ts';
-import { platformOf, vehUpdate } from './live-vehicles.ts';
+import { vehUpdate } from './live-vehicles.ts';
 import { queueSheet, refreshList } from './sheet-content.ts';
 import { cancelSheetDrag, dismissSheet, sheetOverSearch } from './sheet.ts';
 import { s3Plan, s3Prefs } from './station-walk.ts';
@@ -33,7 +33,7 @@ import { homeView, journey, searchState, sheet, tracking } from './state.ts';
 import { Station3D, stationRouter, type Station3DEndpoint } from '../station3d.ts';
 import { KANTE, type KanteFloorChange, type KanteWalkDir } from '../engine.ts';
 import { SLOTS } from '../extensions/slots.ts';
-import { KanteJourney, type Journey } from '../engine-journey.ts';
+import { KanteJourney, walkQuay, type Journey } from '../engine-journey.ts';
 import { coord } from '../kante-api.ts';
 import { rerouteAsk, rerouteTimes } from './walk-reroute.ts';
 import { planClosed } from './journey-nav.ts';
@@ -227,7 +227,7 @@ const walkEnds = (st: FootStep) =>
   JSON.stringify([
     st.ends?.length ? [st.ends[0][0], st.ends.at(-1)![1]] : [],
     (st.type === 'change' ? [st.prev.to, st.next.from] : [st.from?.to, st.next?.from]).map((s) =>
-      s ? platformOf(s) : '',
+      s ? walkQuay(s) : undefined,
     ),
   ]);
 const walkSig = (st: FootStep) =>

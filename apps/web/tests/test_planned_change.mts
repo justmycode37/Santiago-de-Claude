@@ -20,6 +20,10 @@ import {
   withRules,
 } from './test-util.mts';
 withRules();
+await testAsync('no invented transfer warning before the local rules arrive', async () => {
+  const { measuredChange } = await loadMod('journey-notes.ts');
+  eq(measuredChange(1800, 0, true).level, null);
+});
 await loadRules();
 import { FEl, setupTranslateDom } from './test_translate_sweep.mts';
 import { installSheetMocks, mkQuay, mkWalkLeg } from './test_translate_names.mts';

@@ -25,6 +25,7 @@ import {
   type Trip,
   type Walk,
 } from './kante-api.ts';
+import { rulesNow } from './rules.ts';
 import { hear, unsay } from './said.ts';
 import { SETTINGS, type TransportMode } from './settings.ts';
 import type { JourneyChangeStep, JourneyStep, JourneyWalkStep } from './app/journey-steps.ts';
@@ -104,7 +105,16 @@ export interface JourneyEdge {
   ll: LngLat;
   side: string;
 }
+/** A snapshot for comparing the walk with the next live platform, including sectors. */
+export function walkQuay(stop: StopCall) {
+  const q = stop.quay;
+  if (!q) return;
+  const { label, stationId, id, sloid, sectors, level } = q;
+  const pos = q.precision === QuayPrecision.EDGE && q.pos ? [q.pos.latE7 / 1e7, q.pos.lonE7 / 1e7] : undefined;
+  return { label, stationId, id, sloid, sectors, level, pos };
+}
 export interface JourneyPlatformAt {
+  endpoint: ReturnType<typeof walkQuay>;
   ll: LngLat;
   quay?: string;
   edge: JourneyEdge | null;
@@ -309,6 +319,7 @@ function at(ride: JourneyRide, k: number): JourneyPlatformAt {
   return {
     ll: pos,
     quay: q.id,
+    endpoint: walkQuay(ride.stops[k]),
     travel: (k === 0 ? ride.legs[0].bearing : null) ?? null,
     edge: exact ? { ref: q.label || '', level: q.level ?? null, ll: pos, side: q.side ? q.side.text : '' } : null,
   };
@@ -569,10 +580,14 @@ function setWalk(st: JourneyWalkStep | JourneyChangeStep, leg: Walk) {
     ((r) => r && (st.walks = [{ ...r, coords: st.lines[0] }]))(routed(leg));
 }
 function requay(steps: JourneyStep[], changed: () => void) {
-  const sameEdge = (x: JourneyPlatformAt, y: JourneyPlatformAt | null | undefined) =>
-    (x.edge?.ref ?? null) === (y?.edge?.ref ?? null) &&
-    (x.edge?.level ?? null) === (y?.edge?.level ?? null) &&
-    x.quay === y?.quay;
+  const rules = rulesNow();
+  const changedEnd = (before: JourneyPlatformAt, after: JourneyPlatformAt) => {
+    const was = before?.endpoint,
+      now = after.endpoint;
+    if (rules && was && now) return rules<boolean>('ways', { moved: { was, now } });
+    // Invalidate a changed snapshot while the shared rules load.
+    return JSON.stringify(was) !== JSON.stringify(now);
+  };
   const level = (x: JourneyPlatformAt | null | undefined) => x?.edge?.level || 0;
   const rewalk = new Map<JourneyWalkStep | JourneyChangeStep, [LngLat, LngLat]>();
   const floorOnly = (w: JourneyStep | undefined) =>
@@ -590,15 +605,17 @@ function requay(steps: JourneyStep[], changed: () => void) {
       [st.path, st.pathIdx, moved] = [[st.path[0], ...way.path, st.path.at(-1)!], way.idx.map((k) => k + 1), true];
     const d = at(st.s, 0),
       a = at(st.s, st.s.stops.length - 1),
-      sd = sameLL(d.ll, st.depLL),
-      sa = sameLL(a.ll, st.arrLL);
-    if (sd && sa && sameEdge(d, st.depAt) && sameEdge(a, st.arrAt)) return;
+      dep = changedEnd(st.depAt, d),
+      arr = changedEnd(st.arrAt, a);
+    if (!dep && !arr) return;
+    const sd = !dep || sameLL(d.ll, st.depLL),
+      sa = !arr || sameLL(a.ll, st.arrLL);
     const prev = steps[i - 1],
       next = steps[i + 1],
       final = steps.at(-1)!;
     moved = true;
-    if (sd && !sameEdge(d, st.depAt)) floorOnly(prev);
-    if (sa && !sameEdge(a, st.arrAt)) floorOnly(next);
+    if (sd && dep) floorOnly(prev);
+    if (sa && arr) floorOnly(next);
     if (sd && sa) return void Object.assign(st, { depAt: d, arrAt: a });
     if (!sd && (prev?.type === 'walk' || prev?.type === 'change')) {
       const from = prev.walked ? prev.lines[0]?.[0] : prev.type === 'change' ? prev.points[0] : prev.lines[0]?.[0];
