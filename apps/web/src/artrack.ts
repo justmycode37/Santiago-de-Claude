@@ -1,16 +1,45 @@
-// DOM-free AR vehicle tracker: track ownership, display-read assignment, safety gating, and labels.
+// DOM-free AR vehicle tracker: which vehicle a text belongs to, what several pictures say together, and when that may be shown. What one picture says is
+// worked out by the rules shared with the phones (sight.ts).
+import { rulesNow } from './rules.ts';
 import {
-  ARCORE,
-  type ArBox,
-  type ArCandidate,
-  type ArDecision,
-  type ArExpectation,
-  type ArReading,
-  type ArText,
-} from './arcore.ts';
+  openSight,
+  sightText,
+  type Sight,
+  type SightBox as ArBox,
+  type SightDeparture,
+  type SightDisplay,
+  type SightReading,
+  type SightText,
+} from './sight.ts';
 import { swissHm } from './swiss-time.ts';
 import { DueState, wordOf, type DueResponse } from './kante-api.ts';
-export type { ArBox, ArText };
+export type { ArBox };
+export interface ArText {
+  text: string;
+  box: ArBox;
+  score: number;
+}
+/** A departure as a label names it. */
+export interface ArCandidate {
+  line: string;
+  destination: string;
+  /** The text fits several about as well: these, the likeliest in view first. */
+  group?: ArCandidate[];
+}
+/** One picture of one vehicle. */
+interface ArReading {
+  frameId: string;
+  at: number;
+  /** Two displays in one box: it says nothing. */
+  ambiguous: boolean;
+  seen: SightDisplay;
+}
+export interface ArDecision {
+  state: 'unknown' | 'wrong' | 'match';
+  reason: string;
+  other?: ArCandidate;
+  frames?: number;
+}
 export interface ArDet {
   box: ArBox;
   score: number;
@@ -101,14 +130,18 @@ export const AR_LIMITS = {
   LATCH_FRAMES: 2,
   LATCH_S: 6,
   MEMORY_S: 20,
+  RANKED: 3,
   PICTURE_MIN: 0.35,
+  SINGLE_MIN: 0.6,
   LATCH_SINGLE_MIN: 0.8,
   FORGET_FRAMES: 2,
   SPLIT_GAP: 0.12,
   RECHECK_S: 1.5,
   LOG_S: 10,
 };
-type Claim = { key: string; decision: ArDecision };
+/** `displays`: the names (sight.ts) of what is shown, for a key "other:…". */
+type Claim = { key: string; displays: string[]; decision: ArDecision };
+type Said = Claim & { strength: number };
 interface Track {
   id: number;
   box: ArBox;
@@ -120,17 +153,30 @@ interface Track {
   history: { at: number; box: ArBox }[];
   readings: ArReading[];
   decision: ArDecision | null;
+  claim: Claim | null;
   decidedAt: number;
   contestedAt: number;
   twoAt: number;
   lastRead: number;
-  memory: (Claim & { since: number; lastSupport: number; frames: number; support: ArReading[]; board: string }) | null;
+  memory:
+    | (Claim & {
+        since: number;
+        lastSupport: number;
+        frames: number;
+        support: ArReading[];
+        board: string;
+      })
+    | null;
   named: (Claim & { at: number; frame: string; reading: ArReading })[];
   against: { at: number; frame: string }[];
 }
-const iou = ARCORE.iou,
-  groupOf = (c: ArCandidate) => c.group || [c];
-let frameSeq = 0; // unique across sessions because ARCORE memoises by frameId
+const iou = (a: ArBox, b: ArBox) => {
+  const w = Math.min(a[0] + a[2], b[0] + b[2]) - Math.max(a[0], b[0]),
+    h = Math.min(a[1] + a[3], b[1] + b[3]) - Math.max(a[1], b[1]),
+    both = w > 0 && h > 0 ? w * h : 0;
+  return both / Math.max(1e-6, a[2] * a[3] + b[2] * b[3] - both);
+};
+let frameSeq = 0;
 const shifted = (b: ArBox, s: ArShift | null): ArBox => (s ? [b[0] + s.dx, b[1] + s.dy, b[2], b[3]] : b);
 const midX = (b: ArBox) => b[0] + b[2] / 2,
   area = (b: ArBox) => b[2] * b[3];
@@ -147,32 +193,23 @@ const insideShare = (a: ArBox, b: ArBox) =>
   Math.max(1e-9, area(a));
 const agree = (a: Claim, b: Claim) =>
   a.key === b.key ||
-  (a.key.startsWith('other:') &&
-    b.key.startsWith('other:') &&
-    !!a.decision.other &&
-    !!b.decision.other &&
-    groupOf(a.decision.other).some((x) => groupOf(b.decision.other!).some((y) => ARCORE.sameDisplay(x, y))));
-function joinReadings(a: ArReading, b: ArReading, frameId: string): ArReading {
-  const pair = (r: ArReading) => (r.line != null && r.destination != null ? `${r.line}|${r.destination}` : null);
-  const pa = pair(a),
-    pb = pair(b),
-    clash = !!pa && !!pb && pa !== pb,
-    pick = clash ? null : pa ? a : pb ? b : null;
-  return {
-    frameId,
-    at: a.at,
-    line: pick?.line ?? null,
-    destination: pick?.destination ?? null,
-    outOfService: a.outOfService || b.outOfService,
-    ambiguous: a.ambiguous || b.ambiguous || clash,
-    raw: [...new Set([...a.raw, ...b.raw])],
-    frameQuality: Math.max(a.frameQuality, b.frameQuality),
-    observed: [
-      ...a.observed,
-      ...b.observed.filter((t) => !a.observed.some((o) => o.text === t.text && iou(o.box, t.box) > 0.5)),
+  (a.key.startsWith('other:') && b.key.startsWith('other:') && a.displays.some((x) => b.displays.includes(x)));
+const boxOf = ([, , ...box]: SightText) => box as ArBox,
+  rightOf = (t: SightText) => t[2] + t[4];
+/** Two looks at one picture. */
+const joinReadings = (a: ArReading, b: ArReading, frameId: string): ArReading => ({
+  frameId,
+  at: a.at,
+  ambiguous: a.ambiguous || b.ambiguous,
+  seen: {
+    quality: Math.max(a.seen.quality, b.seen.quality),
+    texts: [
+      ...a.seen.texts,
+      ...b.seen.texts.filter((t) => !a.seen.texts.some((o) => o[0] === t[0] && iou(boxOf(o), boxOf(t)) > 0.5)),
     ].slice(0, 24),
-  };
-}
+  },
+});
+/** Without the shared rules (they are loading, or could not be) it reads nothing. */
 export function createArSession(ride: ArRide, onEvent?: (e: ArEvent) => void) {
   const L = AR_LIMITS,
     log: ArEvent[] = [],
@@ -183,7 +220,8 @@ export function createArSession(ride: ArRide, onEvent?: (e: ArEvent) => void) {
     readTurn = 0,
     board: ArBoard | null = null,
     lastDetections = -Infinity,
-    lastBoardEvent: ArEvent | null = null;
+    lastBoardEvent: ArEvent | null = null,
+    sight: Sight | null = null;
   const note = (e: ArEvent) => {
     onEvent?.(e);
     log.push(e);
@@ -192,7 +230,15 @@ export function createArSession(ride: ArRide, onEvent?: (e: ArEvent) => void) {
   const contest = (t: Track, at: number, why: string) => (
     (t.decision || t.readings.length) && note({ at, type: 'revoke', track: t.id, why }),
     t.memory && note({ at, type: 'forget', track: t.id, why }),
-    Object.assign(t, { contestedAt: at, readings: [], decision: null, memory: null, named: [], against: [] })
+    Object.assign(t, {
+      contestedAt: at,
+      readings: [],
+      decision: null,
+      claim: null,
+      memory: null,
+      named: [],
+      against: [],
+    })
   );
   const doubt = (t: Track, at: number, why: string) =>
     !t.memory
@@ -202,7 +248,13 @@ export function createArSession(ride: ArRide, onEvent?: (e: ArEvent) => void) {
         t.against.length >= L.FORGET_FRAMES && contest(t, at, why));
   function detections(dets: ArDet[], at: number, shift: ArShift | null = null, pan: number | null = null) {
     if (at <= lastDetections) return note({ at, type: 'detections_dropped', why: 'out_of_order' });
-    note({ at, type: 'detections', dets: dets.map(({ box, score, cls }) => ({ box, score, cls })), shift, pan });
+    note({
+      at,
+      type: 'detections',
+      dets: dets.map(({ box, score, cls }) => ({ box, score, cls })),
+      shift,
+      pan,
+    });
     const live = tracks.filter((t) => at - t.lastSeen <= L.LOST_S),
       use = derot.on ? shift : null,
       shiftMag = shift ? Math.hypot(shift.dx, shift.dy) : 0;
@@ -215,7 +267,11 @@ export function createArSession(ride: ArRide, onEvent?: (e: ArEvent) => void) {
       const nextOn = derot.on
         ? !(derot.worse * 2 > derot.better)
         : derot.better >= 8 && derot.better >= 4 * derot.worse;
-      if (nextOn !== derot.on) note({ at, type: (derot.on = nextOn) ? 'derotation_on' : 'derotation_off' });
+      if (nextOn !== derot.on)
+        note({
+          at,
+          type: (derot.on = nextOn) ? 'derotation_on' : 'derotation_off',
+        });
     }
     const m = live.map((_, i) => dets.map((d) => iou(pred[i], d.box))),
       matched: [number, number][] = [],
@@ -280,6 +336,7 @@ export function createArSession(ride: ArRide, onEvent?: (e: ArEvent) => void) {
           history: [{ at, box: d.box }],
           readings: [],
           decision: null,
+          claim: null,
           decidedAt: -Infinity,
           contestedAt: -Infinity,
           memory: null,
@@ -329,8 +386,6 @@ export function createArSession(ride: ArRide, onEvent?: (e: ArEvent) => void) {
   const boardFresh = (now: number) => !!board && now - board.at <= L.BOARD_STALE_S;
   const isRider = (e: ArBoardEntry) =>
     !!ride.tripId && e.tripId === ride.tripId && (!ride.serviceDate || e.serviceDate === ride.serviceDate);
-  const matchesEntry = (e: ArBoardEntry, c: { line: string; destination: string }) =>
-    !e.cancelled && !!e.line && !!e.headsign && ARCORE.sameDisplay({ line: e.line, destination: e.headsign }, c);
   const inView = (e: ArBoardEntry, now: number) =>
     !e.live || e.etaS == null || !board
       ? 0.3
@@ -348,73 +403,102 @@ export function createArSession(ride: ArRide, onEvent?: (e: ArEvent) => void) {
                   : eta <= 300
                     ? 0.3
                     : 0.1)(e.etaS - (now - board.at));
-  const expectation = (now: number): ArExpectation => ({
-    line: ride.line,
-    destination: ride.destination,
-    vias: ride.vias,
-    stopsBefore: ride.stopsBefore,
-    board:
-      board && now - board.at <= L.BOARD_MATCH_S
-        ? board.entries
-            .filter((e) => e.line && e.headsign && !e.cancelled)
-            .map((e) => ({ line: e.line, destination: e.headsign, vias: e.vias, rank: inView(e, now) }))
-        : [],
-  });
-  function twoDisplays(observed: ArText[], box: ArBox, now: number) {
-    const words = observed.filter((x) => /\p{L}{3}/u.test(x.text)).sort((a, b) => a.box[0] - b.box[0]);
-    if (words.length < 2) return false;
-    const groups = words
-      .slice(1)
-      .reduce<ArText[][]>(
-        (gs, w) => (
-          w.box[0] - Math.max(...gs.at(-1)!.map((x) => x.box[0] + x.box[2])) > L.SPLIT_GAP * box[2]
-            ? gs.push([w])
-            : gs.at(-1)!.push(w),
-          gs
-        ),
-        [[words[0]]],
-      );
-    if (groups.length < 2) return false;
-    const e = expectation(now),
-      cands: ArCandidate[] = [{ line: e.line, destination: e.destination, vias: e.vias }, ...(e.board || [])];
-    const routes = observed.filter((x) => ARCORE.isRouteToken(ARCORE.lineKey(x.text)));
-    return (
-      groups.filter((g) =>
-        ((x0, x1) =>
-          ARCORE.match(
-            [...g, ...routes.filter((r) => r.box[0] >= x0 && r.box[0] + r.box[2] <= x1 && !g.includes(r))],
-            cands,
-          ).outcome === 'matched')(
-          Math.min(...g.map((x) => x.box[0])) - box[2] * 0.1,
-          Math.max(...g.map((x) => x.box[0] + x.box[2])) + box[2] * 0.1,
-        ),
-      ).length >= 2
+  /** What the displays are compared with: the ride's own first, then the board's. Made ready once for each board. */
+  let listed: {
+    board: ArBoard | null;
+    rows: ArBoardEntry[];
+    names: (string | null)[];
+    said: WeakMap<object, SightReading>;
+  } | null = null;
+  function listing(now: number, s: Sight) {
+    const valid = board && now - board.at <= L.BOARD_MATCH_S ? board : null;
+    if (listed && listed.board === valid) return listed;
+    const rows = valid?.entries.filter((e) => e.line && e.headsign && !e.cancelled) ?? [],
+      all: SightDeparture[] = [
+        { line: ride.line, destination: ride.destination, vias: ride.vias },
+        ...rows.map((e) => ({
+          line: e.line,
+          destination: e.headsign,
+          vias: e.vias,
+        })),
+      ];
+    return (listed = {
+      board: valid,
+      rows,
+      names: s.departures(all, 0, ride.stopsBefore),
+      said: new WeakMap(),
+    });
+  }
+  const rules = () => (sight ??= ((ask) => (ask ? openSight(ask) : null))(rulesNow()));
+  /** What one picture shows, by the present board. */
+  function look(seen: SightDisplay, now: number): SightReading {
+    const s = rules()!,
+      { said } = listing(now, s),
+      known = said.get(seen) ?? s.compare(seen);
+    said.set(seen, known);
+    return known;
+  }
+  /** The board's departures with one of these displays. */
+  const entriesOf = (displays: (string | null)[], now: number) =>
+    ((s) => (s ? listing(now, s) : null))(rules())?.rows.filter((_, i) => displays.includes(listed!.names[i + 1])) ??
+    [];
+  const otherBoards = (now: number) =>
+    new Set(
+      listing(now, rules()!)
+        .names.slice(1)
+        .filter((n) => n !== listed!.names[0]),
     );
+  function twoDisplays({ texts, quality }: SightDisplay, box: ArBox, now: number) {
+    const words = texts.filter((t) => /\p{L}{3}/u.test(t[0])).sort((a, b) => a[2] - b[2]),
+      groups: SightText[][] = [];
+    for (const w of words) {
+      const last = groups.at(-1);
+      if (last && w[2] - Math.max(...last.map(rightOf)) <= L.SPLIT_GAP * box[2]) last.push(w);
+      else groups.push([w]);
+    }
+    if (groups.length < 2) return false;
+    // (each with the numbers above, below and beside it)
+    const names = (g: SightText[]) => {
+      const x0 = Math.min(...g.map((t) => t[2])) - box[2] * 0.1,
+        x1 = Math.max(...g.map(rightOf)) + box[2] * 0.1,
+        numbers = texts.filter((t) => /\d/.test(t[0]) && t[2] >= x0 && rightOf(t) <= x1 && !g.includes(t)),
+        { shows, departures } = look({ texts: [...g, ...numbers], quality }, now);
+      return shows === 'wanted' || (shows === 'other' && departures.length === 1);
+    };
+    return groups.filter(names).length >= 2;
   }
   function words(texts: ArText[], capturedAt: number, now: number) {
     const f = `ar${++frameSeq}`;
     note({ at: now, type: 'words', capturedAt, texts });
     if (now - capturedAt > L.LATE_S || capturedAt > now + 0.05)
       return note({ at: now, type: 'words_dropped', why: 'late' });
+    const s = rules();
+    if (!s) return note({ at: now, type: 'words_dropped', why: 'no_rules' });
+    const all = texts.map(sightText);
     const placed = [
-      ...tracks.map((t) => ({ t, box: boxAt(t, capturedAt), owner: t.contestedAt < capturedAt })),
+      ...tracks.map((t) => ({
+        t,
+        box: boxAt(t, capturedAt),
+        owner: t.contestedAt < capturedAt,
+      })),
       ...gone.map((t) => ({ t, box: boxAt(t, capturedAt), owner: false })),
     ];
     const checkTwo = (t: Track, r: ArReading, box: ArBox) =>
       !r.ambiguous &&
-      twoDisplays(r.observed, box, now) &&
+      twoDisplays(r.seen, box, now) &&
       (([r.ambiguous, t.twoAt] = [true, Math.max(t.twoAt, capturedAt)]),
       note({ at: now, type: 'two_displays', track: t.id }));
     for (const { t, box, owner } of placed) {
       if (!box || !owner) continue;
-      const read = ARCORE.read(
-        texts,
-        { box, score: t.score },
-        placed.filter((p) => p.t !== t && p.box).map((p) => p.box!),
-        capturedAt,
-        `${f}:${t.id}`,
-      );
-      if (!read.raw.length && !read.observed.length) continue;
+      const others = placed.filter((p) => p.t !== t && p.box).map((p) => p.box!),
+        seen = s.display(all, box, t.score, others);
+      if (!seen.texts.length) continue;
+      const read: ArReading = {
+        frameId: `${f}:${t.id}`,
+        at: capturedAt,
+        ambiguous: false,
+        seen,
+      };
       checkTwo(t, read, box);
       const twin = t.readings.find((x) => Math.abs(x.at - capturedAt) <= L.SAME_FRAME_S),
         r = twin ? joinReadings(twin, read, `${f}:${t.id}`) : read;
@@ -424,85 +508,115 @@ export function createArSession(ride: ArRide, onEvent?: (e: ArEvent) => void) {
       decideTrack(t, now, t.readings.includes(r) ? r : null);
     }
   }
-  const keyOf = (d: ArDecision): string | null =>
-    d.state === 'match'
-      ? 'mine'
-      : d.state !== 'wrong'
-        ? null
-        : d.reason === 'out_of_service'
-          ? 'out_of_service'
-          : d.other
-            ? 'other:' + ARCORE.identity(d.other)
-            : d.reason === 'display_short_turn_before_alighting'
-              ? 'short_turn'
-              : null;
-  function pictureSays(r: ArReading, now: number): (Claim & { strength: number }) | null {
+  const shownAs = (e: ArBoardEntry): ArCandidate => ({
+    line: e.line,
+    destination: e.headsign,
+  });
+  /** What a picture says, however weakly. */
+  function claimOf(r: ArReading, now: number): Said | null {
     if (r.ambiguous) return null;
-    if (r.outOfService)
-      return { key: 'out_of_service', decision: { state: 'wrong', reason: 'out_of_service', frames: 1 }, strength: 0 };
-    const e = expectation(now),
-      own: ArCandidate = { line: e.line, destination: e.destination, vias: e.vias, isExpected: true };
-    const alts = (e.board || []).filter((c) => !ARCORE.sameDisplay(c, own));
-    if (!e.board?.length || !r.observed.length) return null;
-    const mine = (confidence: number, strength: number) => ({
-      key: 'mine',
-      decision: {
-        state: 'match' as const,
-        reason: 'display_matches',
-        basis: 'consensus' as const,
-        confidence,
-        frames: 1,
-      },
-      strength,
-    });
-    if (!alts.length) {
-      const m1 = ARCORE.match(
-        r.observed.filter((x) => x.score >= 0.7),
-        [own],
-      );
-      return m1.outcome === 'matched' && m1.best?.line === 'exact' && m1.best.destination >= 0.85
-        ? mine(m1.confidence, m1.confidence * r.frameQuality)
-        : null;
-    }
-    const m = ARCORE.match(r.observed, [own, ...alts]),
-      ny = m.outcome === 'ambiguous' ? m.notYours : null,
-      strength = (ny ? ny.confidence : m.confidence) * r.frameQuality;
-    if ((m.outcome !== 'matched' && !ny) || !m.best || strength < L.PICTURE_MIN) return null;
-    const c = ny ? ny.candidate : m.best.candidate;
-    if (c.isExpected) return mine(m.confidence, strength);
-    const shortTurn =
-      !c.group &&
-      ARCORE.lineKey(c.line) === ARCORE.lineKey(e.line) &&
-      (e.stopsBefore || []).some((x) => ARCORE.sameDestination(x, c.destination));
-    return {
-      key: 'other:' + ARCORE.identity(c),
-      strength,
-      decision: {
+    const { shows, sure, departures, endsBefore } = look(r.seen, now),
+      { rows, names } = listed!,
+      say = (key: string, displays: string[], decision: ArDecision): Said => ({
+        key,
+        displays,
+        decision: { frames: 1, ...decision },
+        strength: sure,
+      });
+    if (shows === 'outOfService')
+      return say('out_of_service', [], {
         state: 'wrong',
-        basis: 'consensus',
-        confidence: m.confidence,
-        frames: 1,
-        reason: shortTurn ? 'display_short_turn_before_alighting' : 'display_matches_other_departure',
-        other: c,
-        observed: `${c.line} ${c.destination}`,
-      },
-    };
+        reason: 'out_of_service',
+      });
+    if (shows === 'wanted') return say('mine', [], { state: 'match', reason: 'display_matches' });
+    if (shows !== 'other') return null;
+    const reason = endsBefore != null ? 'display_short_turn_before_alighting' : 'display_matches_other_departure',
+      other = (displays: string[], c: ArCandidate) =>
+        say('other:' + [...displays].sort().join('+'), displays, {
+          state: 'wrong',
+          reason,
+          other: c,
+        });
+    if (!departures.length) {
+      const stop = ride.stopsBefore![endsBefore!];
+      return other([`ends|${stop}`], { line: ride.line, destination: stop });
+    }
+    const near = (d: number[]) => Math.max(...d.map((i) => inView(rows[i - 1], now))),
+      kinds = departures.slice().sort((a, b) => near(b) - near(a)),
+      displays = kinds.map((d) => names[d[0]]!),
+      group = kinds.map((d) => shownAs(rows[d[0] - 1]));
+    if (group.length === 1) return other(displays, group[0]);
+    const same = new Set(displays.map((n) => n.split('|')[1])).size === 1;
+    return other(displays, {
+      line: [...new Set(group.map((c) => c.line))].join('/'),
+      destination: same ? group[0].destination : '',
+      group,
+    });
+  }
+  const pictureSays = (r: ArReading, now: number): Said | null =>
+    ((c) => (c && (c.key === 'out_of_service' || (listed!.rows.length && c.strength >= L.PICTURE_MIN)) ? c : null))(
+      claimOf(r, now),
+    );
+  /** What the pictures of the last two seconds say together. */
+  function decide(all: ArReading[], now: number): { decision: ArDecision; claim: Claim | null } {
+    const latest = all.at(-1)!,
+      readings = all.filter((r) => latest.at - r.at <= 2),
+      unknown = (reason: string) => ({
+        decision: { state: 'unknown' as const, reason },
+        claim: null,
+      }),
+      says = readings.map((r) => claimOf(r, now)),
+      closed = says.filter((c) => c?.key === 'out_of_service');
+    const result = (c: Claim, frames: number) =>
+      ((decision) => ({
+        decision,
+        claim: { key: c.key, displays: c.displays, decision },
+      }))({ ...c.decision, frames });
+    if (closed.length) return result(closed[0]!, closed.length);
+    if (readings.some((r) => r.ambiguous)) return unknown('ambiguous_display');
+    const scored = says.filter((c) => !!c),
+      top = scored
+        .slice()
+        .sort((a, b) => b.strength - a.strength)
+        .slice(0, L.RANKED);
+    if (!otherBoards(now).size) {
+      // (nothing else to compare with: only a display that is read again and again)
+      const mine = readings.filter((_, i) => says[i]?.key === 'mine');
+      if (mine.length >= 3 && latest.at - mine[0].at >= 0.8 && mine.at(-1) === latest)
+        return result(scored.find((c) => c.key === 'mine')!, mine.length);
+      if (mine.length) return unknown('insufficient_temporal_evidence');
+    } else if (top.length) {
+      const same = (c: Said) => top.filter((x) => x.key === c.key),
+        lead = top.slice().sort((a, b) => same(b).length - same(a).length || b.strength - a.strength)[0],
+        votes = same(lead),
+        frames = (c: Said) => scored.filter((x) => x.key === c.key).length;
+      if (votes.length >= 2 && votes.at(-1)!.strength >= L.PICTURE_MIN) {
+        const rival = Math.max(0, ...top.filter((c) => c.key !== lead.key).map((c) => c.strength));
+        if (rival >= lead.strength * 0.8) return unknown('display_matches_several_departures');
+        return result(lead, frames(lead));
+      }
+      const [best] = top;
+      if (best.strength >= L.SINGLE_MIN)
+        return scored.some((c) => c.key !== best.key && c.strength >= best.strength * 0.5)
+          ? unknown('display_matches_several_departures')
+          : result(best, frames(best));
+      return unknown('insufficient_temporal_evidence');
+    }
+    const unlisted = readings.filter((r) => look(r.seen, now).shows === 'unlisted').length;
+    return unlisted >= 2
+      ? {
+          decision: {
+            state: 'wrong',
+            reason: 'display_unlisted',
+            frames: unlisted,
+          },
+          claim: null,
+        }
+      : unknown(unlisted ? 'display_conflict_unconfirmed' : 'display_unreadable');
   }
   const contradicts = (t: Track, r: ArReading, said: Claim | null, now: number, m = t.memory!) =>
-    said
-      ? !agree(said, m)
-      : r.ambiguous
-        ? true
-        : r.outOfService
-          ? m.key !== 'out_of_service'
-          : m.key === 'mine'
-            ? ARCORE.credibleContradiction(r, expectation(now))
-            : m.key.startsWith('other:') &&
-              !!m.decision.other &&
-              groupOf(m.decision.other).every((c) =>
-                ARCORE.credibleContradiction(r, { line: c.line, destination: c.destination, vias: c.vias }),
-              );
-  const boardKey = (now: number) => [...new Set((expectation(now).board || []).map(ARCORE.identity))].sort().join(';');
+    said ? !agree(said, m) : r.ambiguous || (m.key !== 'out_of_service' && look(r.seen, now).shows === 'unlisted');
+  const boardKey = (now: number) => [...otherBoards(now)].sort().join(';');
   const holdsAnother = (t: Track) =>
     tracks.some(
       (o) =>
@@ -520,9 +634,10 @@ export function createArSession(ride: ArRide, onEvent?: (e: ArEvent) => void) {
           ? contest(t, now, 'board_changed')
           : (m.board = key))(says.filter((x) => x && agree(x, m))))(m.support.map((x) => pictureSays(x, now)));
   function decideTrack(t: Track, now: number, fresh: ArReading | null = null) {
-    if (!t.readings.length) return void ((t.decision = null), t.memory && !fresh && recheck(t, now));
+    if (!t.readings.length) return void ((t.decision = t.claim = null), t.memory && !fresh && recheck(t, now));
     const newest = t.readings.at(-1)!,
-      d = (t.decision = ARCORE.decide(t.readings, newest.at, expectation(now), newest.at));
+      { decision: d, claim } = decide(t.readings, now);
+    [t.decision, t.claim] = [d, claim];
     t.decidedAt = newest.at;
     note({
       at: now,
@@ -538,7 +653,7 @@ export function createArSession(ride: ArRide, onEvent?: (e: ArEvent) => void) {
       said = pictureSays(fresh, now),
       samePic = (x: { at: number }) => Math.abs(x.at - at) <= L.SAME_FRAME_S;
     if (said && !t.named.some((x) => agree(x, said) && samePic(x)))
-      t.named.push({ key: said.key, at, frame: fresh.frameId, decision: said.decision, reading: fresh });
+      t.named.push({ ...said, at, frame: fresh.frameId, reading: fresh });
     const latest = Math.max(...t.named.map((x) => x.at), at);
     t.named = t.named.filter((x) => latest - x.at <= L.LATCH_S);
     if (t.memory) {
@@ -571,13 +686,23 @@ export function createArSession(ride: ArRide, onEvent?: (e: ArEvent) => void) {
           ((p) => !!p && agree(p, claim) && !t.named.some((n) => n.reading === x))(pictureSays(x, now)),
         ),
       ];
-      [t.memory, t.against] = [{ ...claim, since, lastSupport: at, frames, support, board: boardKey(now) }, []];
+      [t.memory, t.against] = [
+        {
+          key: claim.key,
+          displays: claim.displays,
+          decision: claim.decision,
+          since,
+          lastSupport: at,
+          frames,
+          support,
+          board: boardKey(now),
+        },
+        [],
+      ];
       note({ at: now, type: 'remember', track: t.id, key: claim.key });
     };
-    const k = keyOf(d),
-      same = said ? t.named.filter((x) => agree(x, said)) : [];
-    if (k && (d.frames || 0) >= L.LATCH_FRAMES && allAgree({ key: k, decision: d }))
-      latch({ key: k, decision: d }, at, d.frames || 0);
+    const same = said ? t.named.filter((x) => agree(x, said)) : [];
+    if (claim && (d.frames || 0) >= L.LATCH_FRAMES && allAgree(claim)) latch(claim, at, d.frames || 0);
     else if (
       said &&
       (same.length >= L.LATCH_FRAMES || (said.key === 'mine' && said.strength >= L.LATCH_SINGLE_MIN)) &&
@@ -590,7 +715,7 @@ export function createArSession(ride: ArRide, onEvent?: (e: ArEvent) => void) {
     c.group && !c.destination
       ? c.group.map((g) => display(g.line, g.destination)).join(' / ')
       : display(c.line, c.destination);
-  const plausibleWhy = (runs = board!.entries.filter((e) => matchesEntry(e, ride))) =>
+  const plausibleWhy = (now: number, runs = entriesOf([listing(now, rules()!).names[0]], now)) =>
     !runs.length
       ? 'no_such_run_due'
       : runs.some((e) => e.dep === null || e.pickup === false)
@@ -617,7 +742,12 @@ export function createArSession(ride: ArRide, onEvent?: (e: ArEvent) => void) {
         if (holdsAnother(t)) return mk('none', '', 'box_holds_another');
         const m = t.memory && now - t.memory.lastSupport <= L.MEMORY_S ? t.memory : null;
         if (m && t.against.length) return mk('none', '', 'display_contradicted');
-        const d = m ? { ...m.decision, frames: Math.max(m.decision.frames || 0, m.frames) } : t.decision;
+        const d = m
+          ? {
+              ...m.decision,
+              frames: Math.max(m.decision.frames || 0, m.frames),
+            }
+          : t.decision;
         if (!m && (!d || now - t.decidedAt > L.HOLD_S || t.contestedAt > t.decidedAt))
           return mk('none', '', d ? 'expired' : 'no_read');
         if (!d) return null;
@@ -626,15 +756,16 @@ export function createArSession(ride: ArRide, onEvent?: (e: ArEvent) => void) {
             why
               ? mk('neutral', `Display: ${ownText}`, why)
               : mk('green', `Your ${ride.mode || 'ride'} ${ownText}`, d.reason))(
-            !board ? 'no_board' : !fresh ? 'board_stale' : !board.complete ? 'board_incomplete' : plausibleWhy(),
+            !board ? 'no_board' : !fresh ? 'board_stale' : !board.complete ? 'board_incomplete' : plausibleWhy(now),
           );
         if (d.state !== 'wrong') return mk('none', '', d.reason);
-        const other = d.other ? nameOf(d.other) : '',
+        const displays = (m ?? t.claim)?.displays ?? [],
+          other = d.other ? nameOf(d.other) : '',
           text = d.reason === 'out_of_service' ? 'Not in service' : other ? `Not yours: ${other}` : 'Not yours';
         const named =
           d.reason === 'out_of_service' ||
           d.reason === 'display_short_turn_before_alighting' ||
-          (!!d.other && groupOf(d.other).every((c) => !!board && board.entries.some((e) => matchesEntry(e, c))));
+          (!!d.other && displays.every((n) => entriesOf([n], now).length));
         const why = !fresh
           ? board
             ? 'board_stale'
@@ -644,11 +775,13 @@ export function createArSession(ride: ArRide, onEvent?: (e: ArEvent) => void) {
             : !named
               ? 'names_nothing_listed'
               : '';
+        // (no departure listed ends there: one picture is too little even to name it)
+        const shown = why === 'one_frame_only' && displays[0]?.startsWith('ends|') ? '' : other;
         return !why
           ? mk('red', text, d.reason)
           : mk(
-              other || d.reason === 'out_of_service' ? 'neutral' : 'none',
-              other ? `Display: ${other}` : d.reason === 'out_of_service' ? 'Display: not in service' : '',
+              shown || d.reason === 'out_of_service' ? 'neutral' : 'none',
+              shown ? `Display: ${other}` : d.reason === 'out_of_service' ? 'Display: not in service' : '',
               why,
             );
       })
@@ -656,7 +789,11 @@ export function createArSession(ride: ArRide, onEvent?: (e: ArEvent) => void) {
     if (out.filter((l) => l.kind === 'green').length > 1)
       for (const l of out)
         if (l.kind === 'green')
-          Object.assign(l, { kind: 'neutral', text: `Display: ${ownText}`, reason: 'multiple_matching_vehicles' });
+          Object.assign(l, {
+            kind: 'neutral',
+            text: `Display: ${ownText}`,
+            reason: 'multiple_matching_vehicles',
+          });
     return out;
   }
   const riderRun = (now: number): ArBoardEntry | null =>
@@ -668,8 +805,16 @@ export function createArSession(ride: ArRide, onEvent?: (e: ArEvent) => void) {
     const head = display(ride.line, ride.destination),
       planned = ride.dep ? ` · planned ${swissHm(ride.dep * 1000)}` : '',
       e = boardFresh(now) ? riderRun(now) : undefined;
-    if (e === undefined) return { text: `${head}${planned} · live times unavailable`, state: 'no_live' };
-    if (!e) return { text: `${head}${planned} · not on the live board`, state: 'not_on_board' };
+    if (e === undefined)
+      return {
+        text: `${head}${planned} · live times unavailable`,
+        state: 'no_live',
+      };
+    if (!e)
+      return {
+        text: `${head}${planned} · not on the live board`,
+        state: 'not_on_board',
+      };
     if (e.cancelled) return { text: `${head} · cancelled`, state: 'cancelled' };
     const eta = e.etaS == null ? null : e.etaS - (now - board!.at);
     const quay =
@@ -719,6 +864,8 @@ export function createArSession(ride: ArRide, onEvent?: (e: ArEvent) => void) {
         contestedAt: t.contestedAt,
       })),
     derotation: () => ({ ...derot }),
+    /** The shared rules forget what was made ready for it. */
+    close: () => sight?.close(),
     lastDetections: () => lastDetections,
   };
 }

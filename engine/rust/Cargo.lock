@@ -715,6 +715,7 @@ dependencies = [
  "bincode",
  "chrono",
  "chrono-tz",
+ "kante-text",
  "libc",
  "memmap2 0.9.12",
  "rustc-hash",
@@ -892,10 +893,14 @@ dependencies = [
 name = "kante-sight"
 version = "0.1.0"
 dependencies = [
- "kante-core",
+ "kante-text",
  "serde",
  "serde_json",
 ]
+
+[[package]]
+name = "kante-text"
+version = "0.1.0"
 
 [[package]]
 name = "kante-walk"
