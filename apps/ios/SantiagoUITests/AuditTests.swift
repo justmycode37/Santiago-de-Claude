@@ -87,15 +87,60 @@ final class AuditTests: XCTestCase {
             app.launchEnvironment["SANTIAGO_SCENE"] = scene
             app.launchArguments = ["-santiago.onboarded", "YES", "-AppleLanguages", "(en)"]
             app.launch()
-            _ = app.buttons.firstMatch.waitForExistence(timeout: 30)
-            sleep(6) // (what it shows is loaded)
             // (a control's frame says nothing of its touch area, and iOS's own audit also names what is hidden from VoiceOver: here only the names)
-            let page = try app.snapshot()
-            let wrong = Self.controls(page).filter { !Self.isDrawn($0) && !Self.isStepperOfARow($0, page) }
+            let page = try snapshot(app, for: scene)
+            let checked = Self.controls(page).filter { !Self.isDrawn($0) && !Self.isStepperOfARow($0, page) }
+            XCTAssertFalse(checked.isEmpty, scene)
+            let wrong = checked
                 .filter { $0.label.isEmpty || $0.label.contains(/^[a-z0-9]+(\.[a-z0-9]+)+$|^(.+), \2$/) }
                 .map { "\($0.type.rawValue) “\($0.label)” \($0.frame.integral)" }
             XCTAssertEqual(wrong, [], scene)
         }
+    }
+
+    /// Words from the scene's own content. For a list filled later, wait for a row or a section that needs rows.
+    private static let content = [
+        "search-start": ["Edit saved places", "Saved journeys"],
+        "saved-places": ["Change home", "Change work"],
+        "search-history": ["Remember searches", "Clear search history"],
+        "timetable-start": ["Timetable", "Bundesplatz 3"],
+        "explore-list": ["Barrier-free", "Nearest first"],
+        "event": ["German conversation café in Witikon", "Website"],
+        "side-menu": ["Follow a train", "New trip"],
+        "map-layers": ["Satellite", "Look across in 3D"],
+        "settings": ["New to Switzerland", "Remember searches"],
+        "settings-privacy": ["There is no account, no advertising"],
+        "settings-language": ["German", "French"],
+        "settings-transport": ["Tram", "Cable car and funicular"],
+        "addons": ["3D stations", "Community events"],
+        "addon-detail:events": ["Community events", "About this add-on"],
+        "fares": ["Travel profile", "Trip history"],
+        "stations": ["Stations in 3D", "Aarau"],
+        "ar-denied": ["Camera access is off", "Open Settings"],
+        "first-start": ["Start from where you are", "Continue"],
+    ]
+
+    /// Audit the very snapshot that has the content. Even on timeout, report bad names alongside what never appeared.
+    @MainActor private func snapshot(_ app: XCUIApplication, for scene: String) throws -> any XCUIElementSnapshot {
+        guard let words = Self.content[scene] else {
+            // Keep the old wait where more controls can arrive independently, e.g. departures under the notices.
+            _ = app.buttons.firstMatch.waitForExistence(timeout: 30)
+            sleep(6)
+            return try app.snapshot()
+        }
+        var page: (any XCUIElementSnapshot)?, missing = words
+        let ready = until {
+            guard let next = try? app.snapshot() else { return false }
+            page = next
+            missing = words.filter { !Self.has($0, in: next) }
+            return missing.isEmpty
+        }
+        XCTAssertTrue(ready, "\(scene) missing \(missing)")
+        return try page ?? app.snapshot()
+    }
+
+    private static func has(_ words: String, in e: any XCUIElementSnapshot) -> Bool {
+        e.label.localizedCaseInsensitiveContains(words) || e.children.contains { has(words, in: $0) }
     }
 
     private struct Control { let type: XCUIElement.ElementType, label: String, frame: CGRect }
