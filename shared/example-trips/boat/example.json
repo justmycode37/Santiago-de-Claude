@@ -161,5 +161,12 @@
       "shows": "1 h 05 min",
       "known": "android-arrival-cut"
     }
-  ]
+  ],
+  "own": {
+    "android": {
+      "trips.1.gap": "6 min",
+      "trips.3.gap": "6 min",
+      "trips.5.gap": "11 min"
+    }
+  }
 }

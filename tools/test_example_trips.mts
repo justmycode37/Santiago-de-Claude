@@ -14,6 +14,8 @@ test('each has its question and an answer, or that there is none', () => {
     const s = stored(n), x = read(n);
     assert(s.asked.length && (s.refused ? !s.answers.length : s.answers.length === s.asked.length), n);
     assert(!!x.later === !!s.news.length, `${n}: what is heard later`);
+    assert(s.asked.every((q) => q.choose), `${n}: every app asks the engine to choose`);
+    assert(s.answers.every((a) => !!a.choice !== (x.engine === 'old')), `${n}: the engine chooses, but for an old one`);
     assert(!!x.about && !!x.shows && !!x.leave !== !!x.arrive, `${n}: about, shows, and leave or arrive`);
   }
 });

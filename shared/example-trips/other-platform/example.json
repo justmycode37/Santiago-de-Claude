@@ -96,6 +96,7 @@
       "changes": "Direct",
       "says": "Leave in 5 min",
       "platform": "Platform 5",
+      "was": "8",
       "steps": [
         {
           "place": "Bern",
@@ -124,13 +125,5 @@
         }
       ]
     }
-  },
-  "differs": [
-    {
-      "app": "android",
-      "at": "opened.was",
-      "shows": "8",
-      "known": "android-changed-at-top"
-    }
-  ]
+  }
 }

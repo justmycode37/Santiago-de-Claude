@@ -143,5 +143,14 @@
       ],
       "known": "android-level"
     }
-  ]
+  ],
+  "own": {
+    "android": {
+      "trips.0.nights": "+1",
+      "trips.1.nights": "+1",
+      "trips.2.nights": "+1",
+      "trips.2.gap": "6 min",
+      "opened.nights": "+1"
+    }
+  }
 }

@@ -74,7 +74,7 @@
     "right": "The website and the iPhone app."
   },
   "android-start-not-moved": {
-    "what": "When the first train gets later while the trip is open, Android leaves the time to set out as it was, and its length with it.",
+    "what": "When the first train gets later while the trip is open, Android leaves the time to set out as it was, and its length with it (\"Leave by 08:10 to be there 11 min early\").",
     "right": "The website and the iPhone app."
   },
   "android-seconds-short": {
@@ -82,7 +82,7 @@
     "right": "The website and the iPhone app (docs/journeys.md, \"Tight or missed\")."
   },
   "android-why-not": {
-    "what": "At the top of a trip that cannot be made Android says \"Cancelled\" or \"Missed\", and why only in a card below it. The others say which train and where.",
+    "what": "At the top of a trip that cannot be made Android says only \"Missed\" or \"No longer stops at Thun\", and why in a card below it. The others say which train and where.",
     "right": "The website and the iPhone app."
   },
   "android-train-has-left": {
@@ -110,23 +110,19 @@
     "right": "The website and the iPhone app."
   },
   "android-train-splits": {
-    "what": "A train that splits on the way: Android does not say which part to board, nor that it splits there, and counts the stops on to the end, not to the split.",
+    "what": "A train that splits on the way: Android does not say which part to board, nor that it splits there (only \"Stay on board at Kerzers\"), and counts the minute at that stop to the ride after it.",
     "right": "The website and the iPhone app."
   },
   "android-step-free-words": {
     "what": "Without steps: Android says that getting in is not known to be possible, the website does not.",
     "right": "Android."
   },
-  "android-changed-at-top": {
-    "what": "At the top of an opened trip Android also says which platform was planned.",
-    "right": "Android: worth having in the others."
-  },
   "android-via-stay": {
     "what": "Where one stays at a via, Android counts the stay as time to spare (1 h 02 min instead of 2 min).",
     "right": "The website and the iPhone app."
   },
   "android-one-minute-late": {
-    "what": "Android also says that a train is one minute late in the list and at the top of a trip; the others from two minutes on, and always when it is early.",
+    "what": "Android also says that a train is one minute late, in the list and at the top of a trip; the others from two minutes on.",
     "right": "Either."
   }
 }

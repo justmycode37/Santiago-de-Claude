@@ -123,5 +123,11 @@
         }
       ]
     }
+  },
+  "own": {
+    "android": {
+      "trips.1.gap": "1 min",
+      "trips.4.gap": "1 min"
+    }
   }
 }

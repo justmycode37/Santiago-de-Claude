@@ -71,7 +71,12 @@
         "platform": "Bay L"
       }
     ],
-    "onFoot": true,
+    "onFoot": {
+      "leaves": "08:00",
+      "arrives": "08:48",
+      "lasts": "48 min",
+      "far": "3.6 km"
+    },
     "first": 1,
     "opened": {
       "trip": 2,
@@ -120,6 +125,11 @@
           "time": "08:22"
         }
       ]
+    }
+  },
+  "own": {
+    "android": {
+      "trips.2.gap": "1 min"
     }
   }
 }

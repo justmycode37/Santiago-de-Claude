@@ -167,5 +167,14 @@
       ],
       "known": "android-level"
     }
-  ]
+  ],
+  "own": {
+    "android": {
+      "trips.0.gap": "3 min",
+      "trips.1.gap": "6 min",
+      "trips.2.gap": "5 min",
+      "trips.3.gap": "6 min",
+      "trips.5.gap": "5 min"
+    }
+  }
 }

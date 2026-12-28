@@ -20,6 +20,7 @@ import app.omniroute.santiago.journeys.preferredJourney
 import app.omniroute.santiago.journeys.sameAs
 import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.kante.KanteClient
+import app.omniroute.santiago.kante.KanteException
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.live.PlanLive
 import app.omniroute.santiago.storage.Preferences
@@ -27,6 +28,7 @@ import app.omniroute.santiago.ui.SantiagoTheme
 import com.google.protobuf.MessageLite
 import java.io.File
 import java.io.IOException
+import java.util.Locale
 import kante.v1.Coord
 import kante.v1.Journey
 import kante.v1.Place
@@ -35,7 +37,6 @@ import kante.v1.PlanRequest
 import kante.v1.PlanResponse
 import kante.v1.ShareEnd
 import kante.v1.SharedJourney
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -69,8 +70,10 @@ class ExampleTripsTest {
     @get:Rule val ui = createEmptyComposeRule()
     private lateinit var host: ActivityController<ComponentActivity>
 
-    @Before fun setup() { host = Robolectric.buildActivity(ComponentActivity::class.java).setup() }
-    @After fun tearDown() { skew.value = 0L; host.pause().stop().destroy() }
+    private val language = Locale.getDefault()
+
+    @Before fun setup() { Locale.setDefault(Locale.US); host = Robolectric.buildActivity(ComponentActivity::class.java).setup() }
+    @After fun tearDown() { clock = null; Locale.setDefault(language); host.pause().stop().destroy() }
 
     @Test fun everyExampleIsThere() {
         assertEquals(ExampleTrip.made, ExampleTrip.all.map { it.name })
@@ -101,9 +104,9 @@ class ExampleTripsTest {
         val stored = x.asked.indexOf(asked)
         if (stored < 0) throw AssertionError("the app asks the engine something else than what is stored:\n$asked\nstored:\n${x.asked.first()}")
         var plan = try {
-            runBlocking { client { x.answers.getOrNull(stored) }.planJourneys(asked.toBuilder().clearChoose().build(), prefs.lessOutside) }
-        } catch (e: IOException) {
-            if (x.refused == null) throw e
+            runBlocking { client(x.refused) { x.answers.getOrNull(stored) }.planJourneys(asked.toBuilder().clearChoose().build(), prefs.lessOutside) }
+        } catch (e: KanteException) {
+            if (x.refused?.getInt("code") != e.code || e.message != x.refused.getString("message")) throw e
             return mapOf("trips" to "none")
         }
         var best = preferredJourney(plan, asked.arriveBy, prefs.lessOutside, prefs.maxWalkMin.toFloat()) ?: return mapOf("trips" to "none")
@@ -136,12 +139,15 @@ class ExampleTripsTest {
             }
         }
         visit(list)
+        val card = if (!plan.hasWalkOnly()) null else screen(now) { JourneyResults(plan = plan, onSelect = {}, selected = plan.walkOnly, from = from, to = to,
+            transferMarginS = margin, stepFree = prefs.needsStepFree, modifier = Modifier.fillMaxSize()) }.all().single { row -> row.isRow && row.seen().any { it.text == "Walking directions" } }
+            .let { Reader(it.seen()).card() } // (at once: the next screen takes its place)
         val open = x.json.opt("open") ?: if (isWalk) "walk" else plan.journeysList.indexOfFirst { it.sameAs(best) } + 1
         val journey: Journey = if (open == "walk") plan.walkOnly else plan.getJourneys(open as Int - 1)
         val sheet = screen(now) { JourneyDetails(journey = journey, onBack = {}, from = from, to = to, transferMarginS = margin,
             stepFree = prefs.needsStepFree, lessOutside = prefs.lessOutside, modifier = Modifier.fillMaxSize()) }
         return linkedMapOf<String, Any?>("trips" to trips).apply {
-            if (plan.hasWalkOnly()) put("onFoot", true)
+            card?.let { put("onFoot", it) }
             put("first", if (isWalk) "on foot" else plan.journeysList.indexOfFirst { it.sameAs(best) } + 1)
             put("opened", linkedMapOf<String, Any?>("trip" to open) + Reader(sheet.seen()).opened())
         }
@@ -150,7 +156,7 @@ class ExampleTripsTest {
     /** What the app asks for these places, this time and these settings. */
     private fun question(x: ExampleTrip): PlanRequest {
         var asked: PlanRequest? = null
-        val model = Planner(host.get().application, client { asked = it; null })
+        val model = Planner(host.get().application, client(JSONObject("""{"code":3,"message":"only asked"}""")) { asked = it; null })
         model.ready = true
         model.storage["app-settings"] = (x.json.optJSONObject("settings") ?: JSONObject()).toString()
         model.settings.load()
@@ -177,38 +183,36 @@ class ExampleTripsTest {
             .apply { if (end.has("id")) setId(end.getString("id")).setKind(PlaceKind.PLACE_KIND_STATION) }.build()
     }
 
-    /** The app's own client; [answer] stands for the server, null for one that refuses. */
-    private fun client(answer: (PlanRequest) -> PlanResponse?) = KanteClient(http = OkHttpClient.Builder().addInterceptor { chain ->
+    /** The app's own client; [answer] stands for the server, which refuses where there is none. */
+    private fun client(refused: JSONObject? = null, answer: (PlanRequest) -> PlanResponse?) = KanteClient(http = OkHttpClient.Builder().addInterceptor { chain ->
         val req = chain.request()
         if (req.url.pathSegments.last() != "Plan") throw IOException("not asked for in this test")
         val body = Buffer().also { req.body!!.writeTo(it); it.skip(5) }
         val reply: MessageLite? = answer(PlanRequest.parseFrom(body.readByteArray()))
         val frame = Buffer()
         if (reply != null) frame.writeByte(0).writeInt(reply.serializedSize).write(reply.toByteArray())
-        val status = if (reply != null) "grpc-status: 0\r\n" else "grpc-status: 3\r\n"
+        val status = if (reply != null) "grpc-status: 0\r\n" else "grpc-status: ${refused!!.getInt("code")}\r\ngrpc-message: ${refused.getString("message")}\r\n"
         frame.writeByte(128).writeInt(status.length).write(status.toByteArray())
         Response.Builder().request(req).protocol(Protocol.HTTP_2).code(200).message("OK")
             .header("Content-Type", "application/grpc-web+proto").body(frame.readByteArray().toResponseBody()).build()
     }.build())
 
-    /** How far the app's clock is from this computer's. */
-    @Suppress("UNCHECKED_CAST")
-    private val skew by lazy {
-        val estimate = EngineClock::class.java.getDeclaredField("estimate").apply { isAccessible = true }.get(EngineClock)!!
-        estimate.javaClass.getDeclaredField("skew").apply { isAccessible = true }.get(estimate) as MutableStateFlow<Long>
-    }
-
-    /** What is on the screen at [now]; read again where the computer was so slow that a second has gone by. */
-    private fun screen(now: Int, content: @Composable () -> Unit): SemanticsNode {
-        repeat(8) {
-            skew.value = now * 1000L - System.currentTimeMillis()
-            host.get().setContent {
-                CompositionLocalProvider(LocalInspectionMode provides true) { SantiagoTheme(language = "en", dark = false) { content() } }
-            }
-            ui.waitForIdle()
-            val root = ui.onNode(isRoot(), useUnmergedTree = true).fetchSemanticsNode()
-            if (EngineClock.nowS() == now) return root
+    /** The app's clock, in milliseconds: it stands still at the example's time; null: this computer's. */
+    private var clock: Long? = null
+        set(value) {
+            field = value
+            val estimate = EngineClock::class.java.getDeclaredField("estimate").apply { isAccessible = true }.get(EngineClock)!!
+            estimate.javaClass.getDeclaredField("wall").apply { isAccessible = true }.set(estimate, value?.let { { it } } ?: System::currentTimeMillis)
         }
-        throw AssertionError("this computer takes more than a second for one screen")
+
+    /** What is on the screen at [now]. */
+    private fun screen(now: Int, content: @Composable () -> Unit): SemanticsNode {
+        clock = now * 1000L
+        host.get().setContent {
+            CompositionLocalProvider(LocalInspectionMode provides true) { SantiagoTheme(language = "en", dark = false) { content() } }
+        }
+        ui.waitForIdle()
+        assertEquals("the app's clock stands still", now, EngineClock.nowS())
+        return ui.onNode(isRoot(), useUnmergedTree = true).fetchSemanticsNode()
     }
 }

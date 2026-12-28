@@ -159,11 +159,11 @@ fun JourneyResults(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     if (walk != null && rides.isNotEmpty()) {
-                        val fastestPt = remember(rides) { rides.minOf { maxOf(0, it.arr - it.dep) } }
+                        val fastestPt = remember(rides) { rides.minOf { shownSeconds(it.dep, it.arr) } }
                         ResultsTabBar(
                             active = tab,
                             ptSecs = fastestPt,
-                            walkSecs = walk.durationS,
+                            walkSecs = shownSeconds(walk.dep, walk.arr),
                             onSelect = { tab = it },
                             modifier = Modifier.weight(1f),
                         )
@@ -254,7 +254,7 @@ fun JourneyResults(
                             maxLines = 1,
                         )
                         Text(
-                            text = "· " + duration(chosen.durationS),
+                            text = "· " + shownDuration(chosen.dep, chosen.arr),
                             color = kj.ink2,
                             fontSize = 14.sp,
                             lineHeight = 18.sp,
@@ -633,7 +633,7 @@ private fun WalkOnlyCard(walk: Journey, shown: Boolean, onClick: () -> Unit) {
                 verticalAlignment = Alignment.Bottom,
             ) {
                 Text(
-                    text = duration(walk.durationS),
+                    text = shownDuration(walk.dep, walk.arr),
                     modifier = Modifier.alignByBaseline(),
                     color = kj.ink,
                     fontSize = 30.sp,

@@ -152,7 +152,7 @@
           },
           "timetableOnly": true,
           "turns": [
-            "09:30 Train splits at Kerzers"
+            "09:30 Stay on board · Train splits at Kerzers · S5 to Neuchâtel · 7 stops · 25 min"
           ],
           "notes": [
             "Board the section for Neuchâtel. Train splits at Kerzers."
@@ -164,21 +164,25 @@
   "differs": [
     {
       "app": "android",
-      "at": "opened.steps.4.stops",
-      "shows": "7 stops · 26 min",
+      "at": "opened.steps.4.notes",
+      "shows": null,
       "known": "android-train-splits"
     },
     {
       "app": "android",
       "at": "opened.steps.4.turns.0",
-      "shows": "09:30 Stay on board at Kerzers",
-      "known": "android-train-splits"
-    },
-    {
-      "app": "android",
-      "at": "opened.steps.4.notes",
-      "shows": null,
+      "shows": "09:30 Stay on board · at Kerzers · S5 to Neuchâtel · 7 stops · 26 min",
       "known": "android-train-splits"
     }
-  ]
+  ],
+  "own": {
+    "android": {
+      "trips.0.gap": "12 min",
+      "trips.1.gap": "10 min",
+      "trips.2.gap": "12 min",
+      "trips.3.gap": "10 min",
+      "trips.4.gap": "12 min",
+      "trips.5.gap": "10 min"
+    }
+  }
 }

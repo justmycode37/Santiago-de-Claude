@@ -51,7 +51,12 @@
         "boards": "10:10"
       }
     ],
-    "onFoot": true,
+    "onFoot": {
+      "leaves": "10:00",
+      "arrives": "10:10",
+      "lasts": "10 min",
+      "far": "770 m"
+    },
     "first": 1,
     "opened": {
       "trip": 2,
@@ -82,11 +87,13 @@
         },
         {
           "change": "to 2",
+          "to": "Zürich, Klusplatz",
           "at": [
             "10:07 · Zürich, Kantonalbank · 2 leaves first",
             "10:08 · Zürich, Bürkliplatz · 2 10:08 · Planned"
           ],
-          "spare": "0 s to spare"
+          "spare": "0 s to spare",
+          "tail": "11 goes on to Zürich Tiefenbrunnen, Bahnhof"
         },
         {
           "ride": "2",

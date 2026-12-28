@@ -108,7 +108,7 @@
       "arrives": "09:28",
       "lasts": "1 h 18 min",
       "changes": "1 change",
-      "says": "IR 66 is cancelled",
+      "says": "Cancelled",
       "steps": [
         {
           "place": "Thun",
@@ -168,12 +168,6 @@
   "differs": [
     {
       "app": "android",
-      "at": "opened.says",
-      "shows": "Cancelled",
-      "known": "android-why-not"
-    },
-    {
-      "app": "android",
       "at": "opened.steps.4.stops",
       "shows": "Non-stop · 35 min",
       "known": "android-stops-cancelled"
@@ -186,5 +180,15 @@
       ],
       "known": "android-why-not"
     }
-  ]
+  ],
+  "own": {
+    "android": {
+      "trips.0.gap": "10 min",
+      "trips.1.gap": "12 min",
+      "trips.2.gap": "10 min",
+      "trips.3.gap": "12 min",
+      "trips.4.gap": "10 min",
+      "trips.5.gap": "12 min"
+    }
+  }
 }

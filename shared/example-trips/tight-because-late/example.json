@@ -183,5 +183,15 @@
       "shows": "08:43",
       "known": "android-timetable-times"
     }
-  ]
+  ],
+  "own": {
+    "android": {
+      "trips.0.gap": "3 min",
+      "trips.1.gap": "12 min",
+      "trips.2.gap": "10 min",
+      "trips.3.gap": "12 min",
+      "trips.4.gap": "10 min",
+      "trips.5.gap": "12 min"
+    }
+  }
 }

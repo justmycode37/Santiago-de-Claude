@@ -2,6 +2,7 @@
 //   npm run examples -- make [--engine "path/to/kante serve --data path/to/data"] [example…]
 //   npm run examples -- draft [example…]     what the website shows of the stored answers; written down only where an example has no "shows" yet
 //   npm run examples -- accept <example…>    writes down what the website shows now as what every app must show; read the change first (draft)
+//   npm run examples -- own [example…]       writes down what only Android says ("*" in known-differences.json), from what its test last showed (android/app/build/example-trips)
 //   npm run examples -- place "Thun" …       a place as an example has it
 import { realFetch, realTimeout } from './real.mts';
 import { spawn, type ChildProcess } from 'node:child_process';
@@ -16,7 +17,7 @@ import type { PlanRequest, PlanResponse, StopCall, Trip } from '../../src/kante-
 import { swissHm } from '../../src/swiss-time.ts';
 import { ROOT } from '../test-util.mts';
 import { kanteClient } from '../lib.mts';
-import { FOLDER, differences, known, names, plans, read, refusal, seconds, shown, stored, type Example, type Refusal } from './shown.mts';
+import { FOLDER, differences, fits, known, names, ownPlaces, plans, read, refusal, seconds, shown, stored, type Example, type Refusal } from './shown.mts';
 
 /** A made-up change to a train of the timetable, or an extra one. Stops by their names. */
 interface Change {
@@ -124,7 +125,7 @@ async function make() {
     const out = { asked: [] as PlanRequest[], answers: [] as PlanResponse[], news: [] as Trip[], refused: undefined as Refusal | undefined };
     await plans(examples.get(name)!, async (q) => {
       try {
-        const r = await k.plan(q);
+        const r = await k.plan(examples.get(name)!.engine === 'old' ? create(PlanRequestSchema, { ...q, choose: undefined }) : q); // (an old server passes over what it does not know)
         out.asked.push(stay(q));
         out.answers.push(create(PlanResponseSchema, { ...r, tookMs: 0 }));
         return structuredClone(r);
@@ -186,7 +187,19 @@ async function draft(todo: string[], accept = false) {
     } else say(`${name}: another thing than its "shows" (shows | now)`, differences(known(x, 'web'), got));
   }
 }
+function own(todo: string[]) {
+  for (const name of todo) {
+    const file = path.join(ROOT, 'android', 'app', 'build', 'example-trips', `${name}.json`), x = read(name), own: Record<string, unknown> = {};
+    if (!fs.existsSync(file)) { console.log(`${name}: Android's test has shown nothing of it`); continue; }
+    const walk = (v: unknown, at: string): void => { if (v && typeof v === 'object') for (const [k, below] of Object.entries(v)) { const place = at ? `${at}.${k}` : k; if (ownPlaces('android').some((r) => fits(place, r))) own[place] = below; else walk(below, place); } };
+    walk(JSON.parse(fs.readFileSync(file, 'utf8')), '');
+    const { own: was, ...rest } = x, others = Object.fromEntries(Object.entries(was ?? {}).filter(([app]) => app !== 'android')), now = { ...others, ...(Object.keys(own).length && { android: own }) };
+    say(`${name} (before | now)`, differences(was?.android ?? {}, own));
+    write(name, Object.keys(now).length ? { ...rest, own: now } : rest);
+  }
+}
 if (what === 'make') await make();
+else if (what === 'own') own(only());
 else if (what === 'draft') await draft(only());
 else if (what === 'accept') {
   if (!args.length) throw new Error('which examples?');
@@ -194,6 +207,6 @@ else if (what === 'accept') {
 } else if (what === 'place') {
   const k = await start(siriOf([], Math.floor(Date.now() / 1000)), 0);
   for (const a of args) for (const p of (await k.search({ q: a, limit: 4 })).results) console.log(JSON.stringify({ name: p.name, at: [p.pos!.latE7 / 1e7, p.pos!.lonE7 / 1e7], id: p.id }));
-} else throw new Error('make, draft, accept or place? (see the top of this file)');
+} else throw new Error('make, draft, accept, own or place? (see the top of this file)');
 await stop();
 realTimeout(() => process.exit(), 200); // (at once, Node on Windows trips over connections still closing)

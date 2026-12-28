@@ -27,10 +27,10 @@ internal class ExampleTrip(folder: File) {
         for (id in known.keys()) {
             val always = known.getJSONObject(id).optJSONArray("always") ?: continue
             for (rule in always.objects()) if (rule.getString("app") == APP) {
+                if (rule.opt("shows") == "*") continue // (something of its own, which stands in "own")
                 val words = rule.optJSONObject("shows")
-                val own = rule.opt("shows") == "*"
-                at(shows, rule.getString("at").split('.'), missing = own) { was ->
-                    if (own) "*" else if (words == null) null else if (words.has(was.toString())) plain(words.get(was.toString())) else was
+                at(shows, rule.getString("at").split('.')) { was ->
+                    if (words == null) null else if (words.has(was.toString())) plain(words.get(was.toString())) else was
                 }
             }
         }
@@ -38,6 +38,13 @@ internal class ExampleTrip(folder: File) {
             var found = false
             at(shows, d.getString("at").split('.'), missing = true) { found = true; plain(d.get("shows")) }
             check(found) { "$name: \"differs\" at ${d.getString("at")}: there is no such thing in \"shows\"" }
+        }
+        json.optJSONObject("own")?.optJSONObject(APP)?.let { own ->
+            for (place in own.keys()) {
+                var found = false
+                at(shows, place.split('.'), missing = true) { found = true; plain(own.get(place)) }
+                check(found) { "$name: \"own\" at $place: there is no such thing in \"shows\"" }
+            }
         }
         return shows
     }
@@ -91,7 +98,6 @@ internal fun at(x: Any?, path: List<String>, missing: Boolean = false, change: (
 
 /** "trips.0.late: 3 | nothing", for each place where [must] and [is] differ. */
 internal fun differences(must: Any?, shown: Any?, where: String = ""): List<String> = when {
-    must == "*" -> emptyList() // (something of its own: known-differences.json)
     must is Map<*, *> && shown is Map<*, *> -> (must.keys + shown.keys).flatMap { differences(must[it], shown[it], "$where.$it") }
     must is List<*> && shown is List<*> -> (0 until maxOf(must.size, shown.size)).flatMap { differences(must.getOrNull(it), shown.getOrNull(it), "$where.$it") }
     must == shown -> emptyList()

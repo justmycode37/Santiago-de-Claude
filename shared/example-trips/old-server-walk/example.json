@@ -40,7 +40,12 @@
         "platform": "Bay A"
       }
     ],
-    "onFoot": true,
+    "onFoot": {
+      "leaves": "10:00",
+      "arrives": "10:04",
+      "lasts": "4 min",
+      "far": "360 m"
+    },
     "first": "on foot",
     "opened": {
       "trip": "walk",

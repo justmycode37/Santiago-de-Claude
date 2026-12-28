@@ -14,8 +14,10 @@ export interface End { name: string; at: [number, number]; id?: string; stayMin?
 /** One example, as its example.json has it (shared/example-trips/README.md). */
 export interface Example {
   about: string; now: string; from: End; to: End; via?: End[]; leave?: string; arrive?: string; settings?: Record<string, number | boolean>;
-  engine?: 'old'; live?: object[]; later?: { now: string; live: object[] }; open?: number | 'walk'; shows?: Shown; differs?: Difference[];
+  engine?: 'old'; live?: object[]; later?: { now: string; live: object[] }; open?: number | 'walk'; shows?: Shown; differs?: Difference[]; own?: Own;
 }
+/** What only one app has, by its place: "trips.0.gap": "8 min" (known-differences.json, "*"). */
+export type Own = Partial<Record<Difference['app'], Record<string, unknown>>>;
 export interface Difference { app: 'web' | 'ios' | 'android'; at: string; shows: unknown; known: string }
 export type Shown = Record<string, unknown>;
 export const names = () => fs.readdirSync(FOLDER, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).sort();
@@ -79,7 +81,10 @@ const { fromSwiss, swissParts } = await import('../../src/swiss-time.ts');
 const S: { journey: Record<string, unknown>; tracking: { track: object | null; geoVersion: number } } = await loadMod('state.ts');
 const JS: { buildSteps(c: Conn, title: string): object[]; applyLiveTimes(steps: object[]): void; dayLabel(ms: number): string } = await loadMod('journey-steps.ts');
 const NOTES: { isOff?: unknown; hearTrip?: unknown } = await loadMod('journey-notes.ts');
-const SC: { renderSheet(): void; openStops?: Set<string> } = await loadMod('sheet-content.ts');
+const SC: { renderSheet(): void } = await loadMod('sheet-content.ts');
+// (the look everyone has: what of it draws the head, the map and the foot is not needed here)
+const { TRIP } = await loadMod('shell/trip-seam.ts', SRC_URL) as { TRIP: { look: object | null } };
+TRIP.look = { head: nothing, body: nothing, foot: nothing, placed: nothing, held: nothing, heights: (p: object) => p, still: () => false, leave: () => false, goesOn: () => false, keeps: () => false, scrolls: () => false };
 const ROW: { connectionRow(c: Conn, now: number): FEl } = await loadMod('shell/search-row.ts', SRC_URL);
 void APP_URL, NOTES;
 
@@ -103,21 +108,47 @@ export async function plans(x: Example, answer: (q: PlanRequest) => Promise<Plan
 // ---- Reading it ----
 const isEl = (n: FNode): n is FEl => n.nodeType === 1;
 /** What is seen of it: without the words only for screen readers. */
-const seen = (n: FNode | null | undefined): string => (!n ? '' : isEl(n) ? (n.classList.contains('sr-only') ? '' : n.childNodes.map(seen).join('')) : n.textContent).replace(/\s+/g, ' ');
+const seen = (n: FNode | null | undefined): string => (!n ? '' : isEl(n) ? (n.classList.contains('sr-only') ? '' : n.childNodes.map(seen).join('')) : (was.add(n), n.textContent)).replace(/\s+/g, ' ');
+const was = new Set<FNode>();
+/** What is on the screen and not compared (README, "What is not compared"): buttons, the cards of where to stand and of other ways, and what is said a second time. */
+const ASIDE = ['sheet-title', 'actionbar', 'trip-extras', 'follow-cue', 'tl-cue', 'stand', 'boarding-details', 'leeway', 'pill-btn', 'walkcard-cta'];
+/** Fails where there is a text that was not read: a new one is to be read too, or named above. */
+function allRead(e: FEl) {
+  const left = (n: FNode): string[] => (!isEl(n) ? (was.has(n) || !/[\p{L}\p{N}]/u.test(n.textContent) ? [] : [n.textContent.trim()])
+    : n.classList.contains('sr-only') || ASIDE.some((c) => n.classList.contains(c)) || (n.classList.contains('expander') && /^Walking directions/.test(n.textContent)) ? []
+      : n.childNodes.flatMap(left).map((t) => (t.includes(' (in .') ? t : `${t} (in .${n.className})`))), news = left(e);
+  was.clear();
+  if (news.length) throw new Error(`the website shows what nobody reads: ${news.slice(0, 8).join(' / ')}`);
+}
 const text = (n: FNode | null | undefined) => seen(n).trim();
 const spaced = (e: FEl | null | undefined) => (e ? e.childNodes.map(text).filter(Boolean).join(' ') : '');
 const some = <T extends Record<string, unknown>>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v != null && v !== '' && v !== false && !(Array.isArray(v) && !v.length)));
 const late = (e: FEl | null | undefined) => { const m = /^([+−])(\d+) min$/.exec(text(e?.querySelector('.delay'))); return m ? (m[1] === '+' ? 1 : -1) * Number(m[2]) : undefined; };
-const plat = (e: FEl | null | undefined) => { const p = e?.querySelector('.plat'), said = p?.querySelector('.sr-only')?.textContent, m = /^(.*?)(?:, changed from (.*))?$/.exec(said ?? ''); return p ? { platform: m![1], was: m![2] } : {}; };
+/** As a screen reader says it; what is written must be the same. */
+const plat = (e: FEl | null | undefined) => {
+  const p = e?.querySelector('.plat'), said = p?.querySelector('.sr-only')?.textContent, m = /^(.*?)(?:, changed from (.*))?$/.exec(said ?? '');
+  if (!p) return {};
+  const is = spaced(p), short = m![1].replace(/^Platform /, 'Pl. ');
+  if (is !== m![1] && is !== short) throw new Error(`a platform is written "${is}" and said "${said}"`);
+  return { platform: m![1], was: m![2] };
+};
 const chain = (e: FEl) => e.querySelectorAll('.badge,.chain-walk,.chain-via').map((c) => (c.classList.contains('chain-walk') ? `walk ${text(c)}${c.classList.contains('over') ? ' (too long)' : ''}`
   : c.classList.contains('chain-via') ? `via ${c.childNodes.at(-1)!.textContent}` : text(c)));
 
 function rowOf(c: Conn, day: string | null) {
   const r = ROW.connectionRow(c, clock), times = text(r.querySelector('.jt-times')).split(' – '), words = r.querySelector('.jt-words'), [changes, board] = [text(words?.children[0]), text(words?.children[1])];
   const flags = r.querySelectorAll('.jt-flag');
-  return some({ day, says: text(r.querySelector('.jt-state')), leaves: times[0], arrives: times[1], lasts: text(r.querySelector('.jt-dur')), changes, chain: chain(r),
+  const row = some({ day, says: text(r.querySelector('.jt-state')), leaves: times[0], arrives: times[1], lasts: text(r.querySelector('.jt-dur')), changes, chain: chain(r),
     boards: board.replace(/^Board /, ''), ...plat(r.querySelector('.jt-way')), late: late(r.querySelector('.jt-more')),
     trouble: text(flags.find((f) => /No longer/.test(text(f)))), flag: text(flags.find((f) => / connection$/.test(text(f)))), alert: text(r.querySelector('.jt-note')) });
+  allRead(r);
+  return row;
+}
+/** The card of the way on foot. */
+function cardOf(e: FEl) {
+  const [big, sub] = [e.querySelector('.walkcard-big'), text(e.querySelector('.walkcard-sub')).split(' – ')], card = some({ leaves: sub[0], arrives: sub[1], lasts: text(big?.children[0]), far: text(big?.children[1]) });
+  allRead(e);
+  return card;
 }
 const notesOf = (e: FEl) => e.querySelectorAll('.quiet-line').filter((q) => !q.closest('.ride-sum')).map(spaced);
 const spareOf = (e: FEl) => { const s = e.querySelector('.spare'); return s ? text(s) : ''; };
@@ -130,16 +161,20 @@ function walkStep(li: FEl) {
     way: [...meta.filter((m) => m !== easy && m !== far).flatMap((m) => m.split(', ')), ...tags], spare: easy ?? spareOf(li), notes: notesOf(li) });
 }
 function ladderStep(li: FEl) {
-  return some({ change: `to ${text(li.querySelector('.lad-head .badge'))}`, at: li.querySelectorAll('.lad-row').filter((r) => r.querySelector('.lad-spare') || r.classList.contains('no'))
-    .map((r) => [text(r.querySelector('.tl-time')), text(r.querySelector('.lad-name') ?? r.querySelector('.lad-only')), text(r.querySelector('.lad-meta'))].join(' · ').replace('Planned ', '')),
-  spare: spareOf(li), notes: notesOf(li) });
+  const rows = li.querySelectorAll('.lad-row'), stops = rows.filter((r) => r.querySelector('.lad-name') || r.querySelector('.lad-only') || r.classList.contains('fold'));
+  const head = text(li.querySelector('.lad-head')), badge = text(li.querySelector('.lad-head .badge')), m = /^Change to (.*)$/.exec(head);
+  if (!m?.[1].startsWith(badge)) throw new Error(`a change says "${head}"`);
+  return some({ change: `to ${badge}`, to: m[1].slice(badge.length).replace(/^\s*→?\s*/, ''), at: stops.map((r) => (r.classList.contains('fold') ? text(r)
+    : [text(r.querySelector('.tl-time')), text(r.querySelector('.lad-name') ?? r.querySelector('.lad-only')), text(r.querySelector('.tl-via')), text(r.querySelector('.lad-meta')).replace('Planned ', '')].filter(Boolean).join(' · '))),
+  spare: spareOf(li), notes: notesOf(li), tail: text(rows.find((r) => r.classList.contains('tail'))) });
 }
 function rideStep(li: FEl) {
-  const row = (c: string) => li.querySelector('.' + c), stop = (r: FEl | null) => r && some({ time: text(r.querySelector('.tl-time b') ?? r.querySelector('.tl-time')), late: late(r.querySelector('.tl-time')), stop: text(r.querySelector('.tl-name strong')), ...plat(r) });
-  const trouble = li.querySelector('.tl-main > .spare.missed');
-  return some({ ride: text(li.querySelector('.ride-line .badge')), to: text(li.querySelector('.ride-line .ride-head')), board: stop(row('board')), stops: text(li.querySelector('.ride-sum')?.children[0]), leave: stop(row('alight')),
-    trouble: text(trouble), timetableOnly: !!li.querySelector('.live-tag') || undefined,
-    turns: li.querySelectorAll('.turn').map((t) => `${text(t.querySelector('.tl-time b'))} ${text(t.querySelector('.stay-at'))}`.trim()).filter(Boolean), notes: notesOf(li) });
+  const row = (c: string) => li.querySelector('.' + c), stop = (r: FEl | null) => r && some({ time: text(r.querySelector('.tl-time b') ?? r.querySelector('.tl-time')), late: late(r.querySelector('.tl-time')), stop: text(r.querySelector('.tl-name strong')), via: text(r.querySelector('.tl-via')), ...plat(r) });
+  const trouble = li.querySelector('.tl-main > .spare.missed'), sums = li.querySelectorAll('.ride-sum'), then = li.querySelectorAll('.ride-line').filter((r) => r.classList.contains('then'));
+  return some({ ride: text(li.querySelector('.ride-line .badge')), to: text(li.querySelector('.ride-line .ride-head')), board: stop(row('board')), stops: text(sums[0]?.children[0]), leave: stop(row('alight')),
+    trouble: text(trouble), timetableOnly: text(li.querySelector('.live-tag')) === 'Timetable' || undefined,
+    turns: li.querySelectorAll('.tl-row').filter((r) => r.classList.contains('turn')).map((t, n) => [`${text(t.querySelector('.tl-time'))} ${text(t.querySelector('.stay-head'))}`, text(t.querySelector('.stay-at')), text(t.querySelector('.tl-via')),
+      `${text(then[n].querySelector('.badge'))} to ${text(then[n].querySelector('.ride-head'))}`, text(sums[n + 1])].filter(Boolean).join(' · ')), notes: notesOf(li) });
 }
 const placeStep = (li: FEl) => some({ place: text(li.querySelector('.tl-name strong')), time: text(li.querySelector('.tl-time')), note: text(li.querySelector('.tl-name small')) });
 function opened(x: Example, c: Conn, options: Options) {
@@ -150,8 +185,10 @@ function opened(x: Example, c: Conn, options: Options) {
   S.tracking.geoVersion++;
   SC.renderSheet();
   const times = journeyEl.querySelector('.jhead-times'), act = journeyEl.querySelector('.jhead-act'), [leaves, arrives] = text(times?.children[0]).split(' – '), [lasts, ...changes] = text(times?.children[1]).split(' · ');
-  return some({ leaves, arrives, lasts, changes: changes.join(' · '), says: act ? spaced(act.children[0]) : '', platform: plat(act).platform, alerts: journeyEl.querySelectorAll('.notice').map(text),
+  const is = some({ leaves, arrives, lasts, changes: changes.join(' · '), says: act ? spaced(act.children[0]) : '', ...plat(act), alerts: journeyEl.querySelectorAll('.notice').map(text),
     steps: journeyEl.querySelector('.tl')!.children.map((li) => (li.classList.contains('tl-place') ? placeStep(li) : li.classList.contains('tl-ladder') ? ladderStep(li) : li.classList.contains('tl-ride') ? rideStep(li) : walkStep(li))) });
+  allRead(journeyEl);
+  return is;
 }
 /** What the website shows of it: the list, what is offered first, and that trip opened. */
 export async function shown(x: Example, s: Stored): Promise<Shown> {
@@ -173,12 +210,18 @@ export async function shown(x: Example, s: Stored): Promise<Shown> {
   Object.assign(S.journey, { conn: null, steps: [], list: true, options: o, dest: { title: x.to.name, lngLat: lngLat(x.to), kanteId: x.to.id }, from: x.from.name, via: viaOf(x.via) });
   let last = 'Today';
   const trips = o.list.map((c) => { const day = JS.dayLabel(c.t0), own = day === last ? null : day; last = day; return rowOf(c, own); });
+  let onFoot: Shown | undefined;
+  if (o.walk) {
+    S.journey.tab = 'walk';
+    SC.renderSheet();
+    onFoot = cardOf(journeyEl.querySelector('.walkcard')!);
+  }
   const which = x.open ?? (o.best === o.walk ? 'walk' : o.list.indexOf(o.best) + 1), c = which === 'walk' ? o.walk : o.list[(which as number) - 1];
   if (!c) throw new Error(`there is no trip ${which} to open`);
-  return { trips, ...(o.walk && { onFoot: true }), first: o.best === o.walk ? 'on foot' : o.list.indexOf(o.best) + 1, opened: { trip: which, ...opened(x, c, o) } };
+  return { trips, ...(onFoot && { onFoot }), first: o.best === o.walk ? 'on foot' : o.list.indexOf(o.best) + 1, opened: { trip: which, ...opened(x, c, o) } };
 }
-/** What one app shows otherwise in every example: `shows` null, it leaves it out; "*", something of its own, whatever it is; else its words for the other
- *  apps' (null: left out of a list). */
+/** What one app shows otherwise in every example: `shows` null, it leaves it out; "*", it has something of its own there, which stands in the example's "own";
+ *  else its words for the other apps' (null: left out of a list). */
 export interface Always { app: Difference['app']; at: string; shows: null | '*' | Record<string, string | null> }
 /** The differences between the apps that are known: which, and which app is right. */
 export const knownOnes = (): Record<string, { what: string; right: string; always?: Always[] }> => JSON.parse(fs.readFileSync(path.join(FOLDER, 'known-differences.json'), 'utf8'));
@@ -194,11 +237,14 @@ function put(o: Shown | unknown[] | undefined, [key, ...rest]: string[], change:
   if (Array.isArray(o) && key === '*' && !rest.length) o.splice(0, o.length, ...o.filter((v) => v !== undefined));
 }
 /** Each rule as `known()` counts it in `used`: the test says which are out of date. */
-export const rulesOf = (app: Difference['app']) => Object.entries(knownOnes()).flatMap(([id, one]) => (one.always ?? []).filter((r) => r.app === app && r.shows !== '*')
-  .flatMap((r) => (r.shows === null ? [`${id} ${r.at}`] : Object.keys(r.shows).map((w) => `${id} ${r.at} ${w}`))));
+export const rulesOf = (app: Difference['app']) => Object.entries(knownOnes()).flatMap(([id, one]) => (one.always ?? []).filter((r) => r.app === app)
+  .flatMap((r) => (r.shows === '*' ? [`${r.at} *`] : r.shows === null ? [`${id} ${r.at}`] : Object.keys(r.shows).map((w) => `${id} ${r.at} ${w}`))));
+/** The places that hold something of one app's own ("*"). */
+export const ownPlaces = (app: Difference['app']) => Object.values(knownOnes()).flatMap((one) => (one.always ?? []).filter((r) => r.app === app && r.shows === '*').map((r) => r.at));
+export const fits = (place: string, rule: string) => new RegExp(`^${rule.split('.').map((k) => (k === '*' ? '\\d+' : k)).join('\\.')}$`).test(place);
 function always(shows: Shown, app: Difference['app'], used?: Set<string>): void {
   for (const [id, one] of Object.entries(knownOnes())) for (const r of one.always ?? []) if (r.app === app) put(shows, r.at.split('.'), (was) => {
-    if (r.shows === '*') return '*';
+    if (r.shows === '*') return was;
     if (was === undefined) return undefined;
     if (r.shows === null) { used?.add(`${id} ${r.at}`); return null; }
     if (!(was as string in r.shows)) return was;
@@ -222,13 +268,20 @@ export function known(x: Example, app: Difference['app'], used?: Set<string>): S
     if (d.shows === null && Array.isArray(there)) throw new Error(`"differs" at ${d.at} (${d.app}): name the whole list where one of it is missing`);
     if (d.shows === null) delete there[last]; else there[last] = d.shows;
   }
+  for (const [one, own] of Object.entries(x.own ?? {}) as [Difference['app'], Shown][]) for (const [place, v] of Object.entries(own)) {
+    const rule = ownPlaces(one).find((r) => fits(place, r)), keys = place.split('.'), last = keys.pop()!, there = (one === app ? out : x.shows) && keys.reduce<Shown | undefined>((o, k) => o?.[k] as Shown | undefined, one === app ? out : x.shows);
+    if (!rule) throw new Error(`"own" has ${place} (${one}), and known-differences.json has no "*" there`);
+    if (!there || last in there) throw new Error(`"own" at ${place} (${one}): ${there ? 'every app shows something there' : 'there is no such thing in "shows"'}`);
+    if (one !== app) continue;
+    there[last] = v;
+    used?.add(`${rule} *`);
+  }
   return out;
 }
 /** Of `time`, for a file: "2027-01-12 07:55". */
 export const written = (ms: number) => ((p) => `${p.date} ${p.time}`)(swissParts(ms));
 /** Where two plain things differ: "trips.0.late: 3 | nothing". */
 export function differences(a: unknown, b: unknown, where = ''): string[] {
-  if (a === '*') return []; // (something of its own: known-differences.json)
   const show = (v: unknown) => (v === undefined || v === null ? 'nothing' : ((s) => (s.length > 100 ? `${s.slice(0, 100)}…` : s))(JSON.stringify(v)));
   if (a && b && typeof a === 'object' && typeof b === 'object' && Array.isArray(a) === Array.isArray(b))
     return [...new Set([...Object.keys(a), ...Object.keys(b)])].flatMap((k) => differences((a as Shown)[k], (b as Shown)[k], `${where}.${k}`));

@@ -154,5 +154,10 @@
       ],
       "known": "android-step-free-words"
     }
-  ]
+  ],
+  "own": {
+    "android": {
+      "trips.1.gap": "1 min"
+    }
+  }
 }

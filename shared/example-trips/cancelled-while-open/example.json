@@ -92,7 +92,7 @@
       "arrives": "08:23",
       "lasts": "23 min",
       "changes": "Direct",
-      "says": "IC 81 is cancelled",
+      "says": "Cancelled",
       "steps": [
         {
           "place": "Bern",
@@ -124,12 +124,6 @@
     }
   },
   "differs": [
-    {
-      "app": "android",
-      "at": "opened.says",
-      "shows": "Cancelled",
-      "known": "android-why-not"
-    },
     {
       "app": "android",
       "at": "opened.alerts",

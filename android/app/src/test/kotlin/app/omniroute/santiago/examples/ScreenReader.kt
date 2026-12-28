@@ -45,6 +45,7 @@ internal class Reader(seen: List<Seen>) {
     fun takeIf(want: (Seen) -> Boolean): String? = next?.takeIf(want)?.let { take().text }
     fun written(want: Regex) = takeIf { !it.said && want.matches(it.text) }
     fun said(want: Regex) = takeIf { it.said && want.matches(it.text) }
+    fun begins(with: String) = takeIf { it.text.startsWith(with) }
     fun word(text: String) = takeIf { it.text == text } != null
     fun must(what: String, want: Regex) = written(want) ?: fail("$what is expected")
     fun any(what: String) = if (isDone) fail("$what is expected") else take().text
@@ -96,6 +97,16 @@ internal fun Reader.row(day: String?): Map<String, Any?> = shape {
     put("notes", notes)
 }
 
+/** The card of the way on foot, on its own tab. */
+internal fun Reader.card(): Map<String, Any?> = shape {
+    put("lasts", must("how long it takes", length))
+    put("far", must("how far it is", far))
+    val (leaves, arrives) = span.matchEntire(must("from when to when", span))!!.destructured
+    put("leaves", leaves)
+    put("arrives", arrives)
+    if (!word("Walking directions") || !isDone) fail("nothing more is expected than the way to the directions")
+}
+
 /** The trip opened, from its first line to its last. */
 internal fun Reader.opened(): Map<String, Any?> = shape {
     if (!word("All journeys")) fail("the way back to the list is expected")
@@ -138,12 +149,14 @@ private fun Reader.isPlace(): Boolean = peek(2).let { it == null || length.match
 
 private val spare = Regex(""".* to spare.*|Missed change — .*|Change may be missed.*|Missed|Longer than your maximum walk.*""")
 /** What only this app says beside a walk or a ride. */
-private val own = listOf(Regex("""Walking directions \(\d+\)"""), Regex("Leave by .*"), Regex("Then stops at .*"), Regex("Leaves towards the .*"),
-    Regex("Sectors? .*"), Regex("Level .*"), Regex(".* side of .*"), Regex("Changed today: .*"), Regex("Also at .*"), Regex(".* goes on to .*|.* ends at .*"),
-    Regex("Platform or bay unknown.*"))
+private val own = listOf(Regex("""Walking directions \(\d+\)"""), Regex("Then stops at .+"), Regex("Leaves towards the [a-z-]+"),
+    Regex("Sectors? [A-Z](?:–?[A-Z])*"), Regex("""Level [−-]?\d+"""), Regex("(?:On .+, )?(?:[Nn]orth|[Ee]ast|[Ss]outh|[Ww]est)(?:-east|-west)? side of .+"),
+    Regex("""Changed today: (?:Platform|Bay|Pier) \S+ \(was \S+\)"""), Regex("""Platform or bay unknown\. Map pin shows the stop\."""))
+private val line = Regex("""[A-Z]+|(?:[A-Z]+ ?)?\d+""")
+private val tail = Regex("""(?:[A-Z]+|(?:[A-Z]+ ?)?\d+) (?:goes on to|ends at) .+""")
 private fun Reader.own(): String? {
     // (other lines that go there too)
-    if (word("Or")) { while (next?.said == true) take(); return "Or" }
+    if (word("Or")) { while (next?.let { it.said && line.matches(badge(it.text)) } == true) take(); return "Or" }
     return takeIf { s -> own.any { it.matches(s.text) } }
 }
 
@@ -179,19 +192,25 @@ private fun Reader.walk(): Map<String, Any?> = shape {
 private fun Reader.ladder(): Map<String, Any?> = shape {
     take()
     put("change", "to " + badge(any("the line to change to")))
-    if (next?.text?.startsWith("→ ") == true) take()
+    begins("→ ")?.let { put("to", it.removePrefix("→ ")) }
     val rows = mutableListOf<String>()
     while (next != null && clock.matches(next!!.text)) {
         var row = take().text + " · " + any("the stop to change at")
-        while (next != null && !clock.matches(next!!.text) && !own.any { it.matches(next!!.text) } && !far.matches(next!!.text.substringBefore(" · "))) {
+        while (next != null && !clock.matches(next!!.text) && !own.any { it.matches(next!!.text) } && !tail.matches(next!!.text) && !next!!.text.startsWith("Also at ") && !far.matches(next!!.text.substringBefore(" · "))) {
             val text = take().text
             if (spare.matches(text) && "spare" !in this) put("spare", text) else row += " · " + text.removeSuffix(" ·")
         }
         rows += row
+        begins("Also at ")?.let { rows += it }
     }
     put("at", rows)
     val notes = mutableListOf<String>()
-    while (own() == null || next?.text?.let { own.any { o -> o.matches(it) } } == true) { if (isDone) break; if (next?.let { n -> own.none { it.matches(n.text) } } == true) notes += take().text }
+    // (up to the badge of the train changed to)
+    while (next?.said == false) when {
+        own() != null -> Unit
+        tail.matches(next!!.text) -> put("tail", take().text)
+        else -> notes += take().text
+    }
     put("notes", notes)
 }
 
@@ -204,15 +223,17 @@ private fun Reader.ride(boards: Boolean): Map<String, Any?> = shape {
     put("ride", badge(take().text))
     put("to", any("where it goes"))
     val turns = mutableListOf<String>()
+    var isAfterTurn = false
     while (!isDone) {
         if (own() != null) continue
         val text = next!!.text
         when {
-            stops.matches(text) || length.matches(text) && "stops" !in this -> put("stops", take().text)
+            (stops.matches(text) || length.matches(text)) && "stops" !in this -> put("stops", take().text)
+            stops.matches(text) || length.matches(text) -> if (isAfterTurn) { turns += turns.removeLast() + " · " + take().text; isAfterTurn = false } else fail("the stops stand here twice")
             text == "Live times" -> take()
             text == "Timetable" -> { take(); put("timetableOnly", true) }
             clock.matches(text) && (1..3).any { peek(it)?.text == "Get off at" } -> { put("leave", stop()); break }
-            clock.matches(text) && peek(1)?.text == "Stay on board" -> { turns += (1..3).joinToString(" ") { take().text }; badge(take().text); take() }
+            clock.matches(text) && peek(1)?.text == "Stay on board" -> { isAfterTurn = true; turns += "${take().text} ${take().text} · ${take().text} · ${badge(take().text)} to ${take().text}" }
             text == "Change to" || text.startsWith("Total walking: ") -> break
             else -> notes += take().text
         }

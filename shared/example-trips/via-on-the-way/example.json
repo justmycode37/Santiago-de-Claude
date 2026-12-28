@@ -134,6 +134,7 @@
           "leave": {
             "time": "10:30",
             "stop": "Olten",
+            "via": "Via",
             "platform": "Platform 7"
           },
           "timetableOnly": true
@@ -195,6 +196,21 @@
       "at": "opened.steps.5.lasts",
       "shows": "< 1 min",
       "known": "android-under-a-minute"
+    },
+    {
+      "app": "android",
+      "at": "opened.steps.2.leave.via",
+      "shows": null,
+      "known": "android-no-via"
     }
-  ]
+  ],
+  "own": {
+    "android": {
+      "trips.0.gap": "≥ 5 min",
+      "trips.1.gap": "5 min",
+      "trips.2.gap": "10 min",
+      "trips.4.gap": "≥ 5 min",
+      "trips.5.gap": "5 min"
+    }
+  }
 }

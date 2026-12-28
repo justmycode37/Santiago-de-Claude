@@ -261,6 +261,23 @@
         "Not enough time to change."
       ],
       "known": "android-seconds-short"
+    },
+    {
+      "app": "android",
+      "at": "opened.steps.1.notes",
+      "shows": [
+        "Leave by 08:17 to be there 2 min early"
+      ],
+      "known": "android-start-not-moved"
     }
-  ]
+  ],
+  "own": {
+    "android": {
+      "trips.1.gap": "12 min",
+      "trips.2.gap": "10 min",
+      "trips.3.gap": "12 min",
+      "trips.4.gap": "10 min",
+      "trips.5.gap": "12 min"
+    }
+  }
 }

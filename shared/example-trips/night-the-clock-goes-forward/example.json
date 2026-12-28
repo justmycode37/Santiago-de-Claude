@@ -134,5 +134,12 @@
         }
       ]
     }
+  },
+  "own": {
+    "android": {
+      "trips.0.gap": "34 min",
+      "trips.1.gap": "≥ 5 min",
+      "trips.4.gap": "≥ 5 min"
+    }
   }
 }

@@ -33,9 +33,10 @@ internal fun duration(seconds: Int): String {
 }
 
 /** From one time to another as their clocks show them, so that a length beside two times adds up: 08:00 – 08:23 is 23 min, whatever their seconds. */
-internal fun shownDuration(from: Int, to: Int): String {
+internal fun shownDuration(from: Int, to: Int): String = duration(shownSeconds(from, to))
+internal fun shownSeconds(from: Int, to: Int): Int {
     val minutes = Math.floorDiv(to, 60) - Math.floorDiv(from, 60)
-    return duration(if (minutes > 0) minutes * 60 else (to - from).coerceIn(0, 59))
+    return if (minutes > 0) minutes * 60 else (to - from).coerceIn(0, 59)
 }
 
 internal fun exactDuration(seconds: Int): String = when {
@@ -72,8 +73,9 @@ internal fun StopCall.delay(boarding: Boolean): Int? {
 }
 
 /** The stop to get on or off at that a train of this trip, which does run, leaves out by now. */
-internal val Journey.leftOut: String? get() = legsList.asSequence().filter { it.hasRide() && !it.ride.cancelled }
-    .flatMap { sequenceOf(it.ride.from, it.ride.to) }.firstOrNull { it.skipped }?.quay?.stationName
+internal val Journey.leftOut: String? get() = parts().filterIsInstance<Part.Ride>().filter { !it.cancelled }
+    // (not where one stays on board, nor where one got on before)
+    .firstNotNullOfOrNull { ride -> ride.from.takeIf { it.skipped && !ride.first.onboard } ?: ride.to.takeIf { it.skipped } }?.quay?.stationName
 
 internal val Journey.cancelled: Boolean get() = legsList.any { it.hasRide() && it.ride.cancelled } ||
     alertsList.any { it.kind == AlertKind.ALERT_KIND_CANCELLED }
