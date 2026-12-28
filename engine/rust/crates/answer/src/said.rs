@@ -311,10 +311,11 @@ fn as_run(h: &pb::HeldRide, trip: &pb::Trip, before: &mut u32) -> pb::RideLeg {
     ride
 }
 
-/// What a journey one holds says now that its trips run as in `trips`. None: it is no journey, or not known what it said.
+/// What a journey one holds says now that its trips run as in `trips`. None: it is no journey. Where nothing was said of it yet, no stay is known.
 pub fn held(j: &pb::HeldJourney, trips: &[pb::Trip]) -> Option<pb::JourneySaid> {
     use pb::held_leg::Kind as Held;
-    let was = j.said.as_ref()?;
+    let none = pb::JourneySaid::default();
+    let was = j.said.as_ref().unwrap_or(&none);
     let mut rides: Vec<Option<(pb::RideLeg, &pb::HeldRide)>> = Vec::with_capacity(j.legs.len());
     let mut before = 0;
     for (i, l) in j.legs.iter().enumerate() {
@@ -370,7 +371,7 @@ pub fn held(j: &pb::HeldJourney, trips: &[pb::Trip]) -> Option<pb::JourneySaid> 
     }
     let dep = match legs.first()?.kind.as_ref()? {
         Kind::Walk(w) => w.dep,
-        Kind::Ride(r) if r.onboard => was.leave,
+        Kind::Ride(r) if r.onboard && was.leave > 0 => was.leave,
         Kind::Ride(r) => r.from.as_ref()?.dep?,
     };
     let arr = match legs.last()?.kind.as_ref()? {
@@ -596,13 +597,19 @@ mod tests {
         held_ride(&mut j, 2).cancelled = false;
         let mut skips = trip("b", b, Some(0));
         (skips.calls[1].skipped, skips.calls[0].planned_label) = (true, Some("9".into()));
-        let s = held(&j, &[skips]).unwrap();
+        let s = held(&j, std::slice::from_ref(&skips)).unwrap();
         let (board, alight) = (s.rides[1].board.clone().unwrap(), s.rides[1].alight.clone().unwrap());
         assert!(!s.rides[1].cancelled && alight.left_out && board.moved_from.as_deref() == Some("9"));
         j.said = Some(s.clone());
         assert_eq!(held(&j, &[]).unwrap().rides[1], s.rides[1]);
-        // Without what it said nothing can be said: the stays are not known.
+        // A trip put together in the app has nothing said yet: the same is said of it, by the timetable where there is no news.
         j.said = None;
+        let now = held(&j, &[skips]).unwrap();
+        assert_eq!((now.leave, now.arrive, &now.rides[1], &now.changes), (s.leave, s.arrive, &s.rides[1], &s.changes));
+        assert!(held(&j, &[]).is_some_and(|s| s.leave > 0 && s.rides.len() == 2 && s.changes.len() == 1));
+        held_ride(&mut j, 0).onboard = true;
+        assert!(held(&j, &[]).unwrap().leave > 0);
+        j.legs.clear();
         assert_eq!(held(&j, &[]), None);
     }
 

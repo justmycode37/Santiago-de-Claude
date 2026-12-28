@@ -1312,7 +1312,9 @@ mod tests {
         let now = s.refresh(ask(vec![held.clone(), gone, again, unsaid])).await.unwrap().into_inner();
         assert!(now.realtime && now.trips.len() == 2 && now.said.len() == 4);
         assert_eq!((&now.said[1], &now.said[2]), (&now.said[0], &now.said[0]));
-        assert_eq!(now.said[3], pb::JourneySaid::default());
+        // (of one nothing was said of yet the same, only without the stay asked for)
+        assert_eq!((now.said[3].leave, &now.said[3].rides), (now.said[0].leave, &now.said[0].rides));
+        assert_eq!((now.said[0].changes[0].stay_s, now.said[3].changes[0].stay_s), (240, 0));
         let (was, is) = (&first.said[0], &now.said[0]);
         assert_eq!((is.leave, is.arrive, is.late_min), (was.leave + 420, was.arrive, Some(7)));
         assert_eq!(is.changes[0].spare_s, was.changes[0].spare_s.map(|s| s - 420));
