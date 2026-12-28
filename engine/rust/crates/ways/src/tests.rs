@@ -38,6 +38,20 @@ fn one_way_and_partial_edges() {
     assert_eq!((walk.length, walk.seconds), (6, 5));
 }
 #[test]
+fn avoid_escalators_or_report_the_exception() {
+    let prefs = Prefs { no_escalators: true, ..Default::default() };
+    let alternate = station().route(&node(1), &node(5), &prefs).unwrap();
+    assert_eq!(alternate.nodes, [1, 3, 4, 5]);
+    assert!(alternate.relaxed.is_empty());
+    let only = Station::new(&json!({"graph":{"nodes":[[0,0,0],[10,0,1]],
+        "edges":[{"a":0,"b":1,"kind":"escalator"}]}}))
+    .unwrap();
+    let walk = only.route(&node(0), &node(1), &prefs).unwrap();
+    assert_eq!(walk.relaxed, ["noEscalators"]);
+    assert_ne!(walk.used, 0);
+}
+
+#[test]
 fn date_bounds_and_sector_choice() {
     let g = station();
     let mut p = Prefs { day: "2026-01-01".into(), ..Default::default() };
