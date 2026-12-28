@@ -28,6 +28,7 @@ const WAYS_KEPT: usize = 40_000;
 const WAYS_AT_MOST: usize = 400_000;
 /// Lines of rides, in blocks.
 const SHAPES_KEPT: usize = 12;
+const SHAPES_AT_REST: usize = 4;
 
 pub enum Answer {
     /// The response message.
@@ -57,6 +58,9 @@ pub struct Engine {
     occupancy: Option<u64>,
     profiles: (Option<u64>, Option<u64>),
     was: Option<BTreeSet<String>>,
+    /// Where it may keep what it has unpacked.
+    #[cfg(not(target_arch = "wasm32"))]
+    folder: Option<std::path::PathBuf>,
 }
 
 /// `asked`: the last question that needed it.
@@ -69,10 +73,37 @@ struct Loaded {
 impl Engine {
     /// `data`: the file `base`.
     pub fn new(data: &[u8]) -> Result<Engine> {
-        let (release, (map, tt, links, paths, shapes)) = file::read(data, 0, |r| {
-            let map: base::Map = file::get(r)?;
-            Ok((map, base::get_timetable(r)?, base::get_links(r)?, base::get_footpaths(r)?, base::get_shapes(r)?))
-        })?;
+        let (release, base) = base::read(data)?;
+        Self::of(release, base)
+    }
+    /// With the large arrays in files in `folder`, for the system to read as they are needed: they do not count as this app's memory.
+    /// `None`: they are not there yet, `data` is needed.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn in_folder(folder: &std::path::Path, release: u64, data: Option<&[u8]>) -> Result<Option<Engine>> {
+        let file = folder.join("base.kept");
+        let base = match (base::kept::read(&file, release), data) {
+            (Ok(b), _) => b,
+            (Err(_), None) => return Ok(None),
+            (Err(_), Some(data)) => {
+                let (own, b) = base::read(data)?;
+                ensure!(own == release, "a file of another release");
+                // (a full disk only means that all of it is in memory)
+                match base::kept::write(&file, release, &b) {
+                    Ok(()) => {
+                        drop(b);
+                        base::kept::read(&file, release)?
+                    }
+                    Err(_) => b,
+                }
+            }
+        };
+        let mut e = Self::of(release, base)?;
+        e.folder = Some(folder.to_owned());
+        kante_core::pool::released();
+        Ok(Some(e))
+    }
+    fn of(release: u64, base: base::Base) -> Result<Engine> {
+        let base::Base { map, tt, links, paths, shapes } = base;
         ensure!(
             links.links.len() == tt.stops.len() && paths.off.len() == tt.stops.len() + 1,
             "links or footpaths of another timetable"
@@ -109,6 +140,8 @@ impl Engine {
             occupancy: None,
             profiles: (None, None),
             was: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            folder: None,
         };
         e.join()?;
         Ok(e)
@@ -220,6 +253,11 @@ impl Engine {
                     }
                     "footpaths" => {
                         let paths = file::read(data, self.release, base::get_footpaths)?.1;
+                        #[cfg(not(target_arch = "wasm32"))]
+                        let paths = match &self.folder {
+                            Some(f) => base::kept::footpaths(&f.join(format!("{}.kept", if rest == "few" { "few" } else { "step-free" })), self.release, paths),
+                            None => paths,
+                        };
                         *(if rest == "few" { &mut self.app.fp_few } else { &mut self.app.fp_step_free }) = paths;
                     }
                     "near" | "search" => self.places.add(name, data, self.release)?,
@@ -260,13 +298,16 @@ impl Engine {
 
     /// `method`: a call of the API that needs nothing but the timetable, the map and the live data.
     pub fn ask(&mut self, method: &str, request: &[u8]) -> Result<Answer> {
+        let answer = self.go_on(method, request);
+        if answer.is_err() {
+            self.give_up();
+        }
+        answer
+    }
+    fn go_on(&mut self, method: &str, request: &[u8]) -> Result<Answer> {
         if self.was.is_none() {
             self.places.trim();
-            if let Some(lazy) = self.app.shapes.as_mut().and_then(|s| s.lazy.as_mut()) {
-                for b in self.shapes.drain(..self.shapes.len().saturating_sub(SHAPES_KEPT)) {
-                    lazy.blocks[b] = None;
-                }
-            }
+            self.trim_shapes(SHAPES_KEPT);
             self.note_used();
             self.question += 1;
             // (what a large question needed does not stay)
@@ -295,7 +336,6 @@ impl Engine {
             let had = self.was.get_or_insert_default();
             let more = wants.iter().filter(|w| had.insert(w.to_string())).count();
             if more == 0 {
-                self.give_up();
                 bail!("{} did not help", wants.join(", "));
             }
             return Ok(Answer::Wants(wants));
@@ -315,6 +355,35 @@ impl Engine {
         self.drop_question();
     }
 
+    /// Nobody has asked for a while: what only makes a next question quicker goes, but for what is round the last places.
+    pub fn rest(&mut self) {
+        if self.was.is_some() {
+            return;
+        }
+        kante_core::pool::trim(std::time::Duration::ZERO);
+        self.places.rest();
+        self.trim_shapes(SHAPES_AT_REST);
+        if self.tiles.iter().map(|t| t.tile.edges.len()).sum::<usize>() > WAYS_KEPT {
+            self.note_used();
+            self.question += 1;
+            self.stale = true;
+            // (if it fails, it is done with the next question, which then says so)
+            let _ = self.join();
+        }
+        kante_core::pool::released();
+    }
+    fn trim_shapes(&mut self, kept: usize) {
+        if let Some(lazy) = self.app.shapes.as_mut().and_then(|s| s.lazy.as_mut()) {
+            for b in self.shapes.drain(..self.shapes.len().saturating_sub(kept)) {
+                lazy.blocks[b] = None;
+            }
+        }
+    }
+    /// How many ways the network has.
+    #[cfg(feature = "mem")]
+    pub fn ways(&self) -> usize {
+        self.ways
+    }
     /// What of the memory is for what, each of it let go of in turn (examples/memory.rs).
     #[cfg(all(feature = "mem", not(target_arch = "wasm32")))]
     pub fn parts(self) -> Vec<(&'static str, usize)> {

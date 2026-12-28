@@ -222,7 +222,7 @@ pub fn identify(app: &App, q: &IdentifyQuery) -> pb::IdentifyResponse {
             liveapi::due_in(app, live, &DueQuery { stops, t: q.t, before: 180, after: 300, limit: 200, to: None }).due
         {
             let dist =
-                app.stop_ids.get(&d.quay_id).map(|&s| tt.stops[s as usize].pos.dist_m(&q.pos)).unwrap_or(q.radius);
+                app.stop_by_id(&d.quay_id).map(|s| tt.stops[s as usize].pos.dist_m(&q.pos)).unwrap_or(q.radius);
             let (at, gone) =
                 (d.arr.or(d.dep).map(i64::from).unwrap_or(q.t), d.dep.or(d.arr).map(i64::from).unwrap_or(q.t));
             let time_off = if q.t < at {

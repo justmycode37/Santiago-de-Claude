@@ -73,9 +73,7 @@ pub struct App {
     pub fp_few: Footpaths,
     pub search: Option<Box<dyn Places>>,
     pub stop_grid: PointGrid,
-    pub station_ids: FxHashMap<String, StationIdx>,
-    pub stop_ids: FxHashMap<String, StopIdx>,
-    pub sloid_stops: FxHashMap<String, Vec<StopIdx>>,
+    ids: Ids,
     pub station_norm: Vec<String>,
     pub live: RwLock<LiveState>,
     pub profiles: RwLock<crate::profiles::Profiles>,
@@ -86,6 +84,33 @@ pub struct App {
     pub shapes: Option<kante_shapes::Shapes>,
     pub reaches: Mutex<ReachCache>,
     pub last_time: std::sync::OnceLock<Secs>,
+}
+
+/// The timetable's stations and stops in the order of their ids, to find them by it without a second copy of all the ids.
+struct Ids {
+    stations: Vec<StationIdx>,
+    stops: Vec<StopIdx>,
+    sloids: Vec<StopIdx>,
+}
+impl Ids {
+    fn new(tt: &Timetable, with_sloids: bool) -> Ids {
+        fn sorted<'a>(all: impl Iterator<Item = u32>, id: impl Fn(u32) -> &'a str) -> Vec<u32> {
+            let mut v: Vec<u32> = all.collect();
+            v.sort_unstable_by_key(|&i| (id(i), i));
+            v
+        }
+        let stops = || 0..tt.stops.len() as u32;
+        let sloid = |s: u32| tt.stops[s as usize].sloid.as_str();
+        Ids {
+            stations: sorted(0..tt.stations.len() as u32, |s| &tt.stations[s as usize].gtfs_id),
+            stops: sorted(stops(), |s| &tt.stops[s as usize].gtfs_id),
+            sloids: sorted(stops().filter(|&s| with_sloids && !sloid(s).is_empty()), sloid),
+        }
+    }
+    fn find<'a, 'b>(all: &'b [u32], id: &str, of: impl Fn(u32) -> &'a str) -> &'b [u32] {
+        let from = all.partition_point(|&i| of(i) < id);
+        &all[from..from + all[from..].partition_point(|&i| of(i) == id)]
+    }
 }
 
 pub struct Endpoint {
@@ -297,12 +322,6 @@ fn in_area(lat: f64, lon: f64) -> bool {
 impl App {
     /// Stations and rides alone: no walking network, places or live data yet.
     pub fn new(tt: Arc<Timetable>, router: Router, with_sloids: bool) -> App {
-        let mut sloid_stops: FxHashMap<String, Vec<StopIdx>> = FxHashMap::default();
-        if with_sloids {
-            for (i, s) in tt.stops.iter().enumerate().filter(|(_, s)| !s.sloid.is_empty()) {
-                sloid_stops.entry(s.sloid.clone()).or_default().push(i as StopIdx);
-            }
-        }
         App {
             router,
             walk: None,
@@ -315,9 +334,7 @@ impl App {
             fp_step_free: Footpaths::default(),
             fp_few: Footpaths::default(),
             stop_grid: PointGrid::new(tt.stops.iter().enumerate().map(|(i, s)| (i as u32, s.pos)), 250.0),
-            station_ids: tt.stations.iter().enumerate().map(|(i, s)| (s.gtfs_id.clone(), i as u32)).collect(),
-            stop_ids: tt.stops.iter().enumerate().map(|(i, s)| (s.gtfs_id.clone(), i as u32)).collect(),
-            sloid_stops,
+            ids: Ids::new(&tt, with_sloids),
             station_norm: tt.stations.iter().map(|s| text::normalize(&s.name)).collect(),
             live: RwLock::new(LiveState { view: None, meta: Default::default(), siri_at: None, gtfs_at: None }),
             profiles: Default::default(),
@@ -355,7 +372,18 @@ impl App {
         self.tt.pattern_stops(self.tt.trips[t as usize].pattern)
     }
     pub fn quays_of(&self, id: &str) -> Vec<StopIdx> {
-        self.sloid_stops.get(id).cloned().unwrap_or_else(|| self.stop_ids.get(id).map(|&s| vec![s]).unwrap_or_default())
+        let known = Ids::find(&self.ids.sloids, id, |s| &self.tt.stops[s as usize].sloid);
+        if known.is_empty() {
+            self.stop_by_id(id).into_iter().collect()
+        } else {
+            known.to_vec()
+        }
+    }
+    pub fn stop_by_id(&self, id: &str) -> Option<StopIdx> {
+        Ids::find(&self.ids.stops, id, |s| &self.tt.stops[s as usize].gtfs_id).last().copied()
+    }
+    pub fn station_by_id(&self, id: &str) -> Option<StationIdx> {
+        Ids::find(&self.ids.stations, id, |s| &self.tt.stations[s as usize].gtfs_id).last().copied()
     }
     pub fn live_view(&self) -> Option<Arc<dyn LiveView>> {
         self.live.read().view.clone()
@@ -495,7 +523,7 @@ impl App {
     pub fn resolve(&self, r: &wire::PlaceRef) -> Result<Endpoint, String> {
         if let Some(id) = r.id.as_deref() {
             if let Some(st) = id.strip_prefix("st:") {
-                return Ok(self.station_end(*self.station_ids.get(st).ok_or_else(|| format!("unknown station {id}"))?));
+                return Ok(self.station_end(self.station_by_id(st).ok_or_else(|| format!("unknown station {id}"))?));
             }
             if id.starts_with("addr:") || id.starts_with("poi:") {
                 if let Some(hit) = self

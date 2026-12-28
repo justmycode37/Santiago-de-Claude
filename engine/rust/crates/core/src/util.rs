@@ -213,6 +213,23 @@ pub mod pool {
         unsafe {
             libc::malloc_trim(0);
         }
+        #[cfg(target_vendor = "apple")]
+        {
+            extern "C" {
+                fn malloc_zone_pressure_relief(zone: *mut std::ffi::c_void, goal: usize) -> usize;
+            }
+            // SAFETY: as above, for all zones.
+            unsafe { malloc_zone_pressure_relief(std::ptr::null_mut(), 0) };
+        }
+        #[cfg(target_os = "android")]
+        {
+            extern "C" {
+                fn mallopt(what: i32, value: i32) -> i32;
+            }
+            const M_PURGE: i32 = -101;
+            // SAFETY: as above.
+            unsafe { mallopt(M_PURGE, 0) };
+        }
     }
 }
 

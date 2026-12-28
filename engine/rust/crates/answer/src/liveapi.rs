@@ -926,7 +926,7 @@ pub fn is_part(parts: &[String], headsign: &str) -> bool {
 }
 pub fn station_of(app: &App, id: &str) -> Option<StationIdx> {
     if let Some(s) = id.strip_prefix("st:") {
-        return app.station_ids.get(s).copied();
+        return app.station_by_id(s);
     }
     let n: u32 = id.trim().parse().ok()?;
     let mut keys = vec![n.to_string(), format!("Parent{n}")];
@@ -934,7 +934,7 @@ pub fn station_of(app: &App, id: &str) -> Option<StationIdx> {
         keys.insert(0, format!("Parentch:1:sloid:{}", n - 8_500_000));
         keys.insert(1, format!("ch:1:sloid:{}", n - 8_500_000));
     }
-    keys.iter().find_map(|k| app.station_ids.get(k.as_str()).copied())
+    keys.iter().find_map(|k| app.station_by_id(k))
 }
 
 // ------------------------------------------------------------------ Vehicles & StreamVehicles

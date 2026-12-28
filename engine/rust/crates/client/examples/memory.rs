@@ -33,13 +33,54 @@ fn main() -> anyhow::Result<()> {
         }
         Some(std::fs::read(release.join(format!("{name}.bin"))).unwrap_or_else(|e| panic!("{name}: {e}")))
     };
+    let none = mem::heap();
     let base = read("base").unwrap();
     mem::reset_peak();
-    let (none, t) = (mem::heap(), Instant::now());
-    let mut e = pool.install(|| Engine::new(&base))?;
+    let t = Instant::now();
+    // KEEP: a folder for what is unpacked, as on a phone; REST=1: a pause after every tenth question.
+    let mut e = match std::env::var_os("KEEP") {
+        None => pool.install(|| Engine::new(&base))?,
+        Some(f) => {
+            let id = u64::from_str_radix(release.file_name().unwrap().to_str().unwrap(), 16)?;
+            match pool.install(|| Engine::in_folder(Path::new(&f), id, None))? {
+                Some(e) => e,
+                None => pool.install(|| Engine::in_folder(Path::new(&f), id, Some(&base)))?.unwrap(),
+            }
+        }
+    };
     drop(base);
     let of = |b: usize| mem::mb(b.saturating_sub(none));
     println!("open: {:.0} MB, at most {:.0}, {:.2} s", of(mem::heap()), of(mem::heap_peak()), t.elapsed().as_secs_f64());
+    if std::env::var_os("SIZES").is_some() {
+        let tt = &e.app.tt;
+        let strings = |v: &mut dyn Iterator<Item = usize>| v.sum::<usize>();
+        for (what, n, bytes) in [
+            ("trips", tt.trips.len(), tt.trips.heap_bytes()),
+            ("trip_times", tt.trip_times.len(), tt.trip_times.heap_bytes()),
+            ("times", tt.times.len(), tt.times.heap_bytes()),
+            ("strings", tt.strings.len(), tt.strings.heap_bytes()),
+            ("service_bits", tt.service_bits.len(), tt.service_bits.heap_bytes()),
+            ("patterns", tt.patterns.len(), tt.patterns.capacity() * size_of_val(&tt.patterns[0])),
+            ("pattern_stops", tt.pattern_stops.len(), tt.pattern_stops.heap_bytes()),
+            ("stop_patterns", tt.stop_patterns.len(), tt.stop_patterns.capacity() * 8),
+            ("continuations", tt.continuations.len(), tt.continuations.heap_bytes()),
+            ("transfers", tt.official_transfers.len(), tt.official_transfers.capacity() * size_of_val(&tt.official_transfers[0])),
+            ("lines", tt.lines.len(), tt.lines.capacity() * size_of_val(&tt.lines[0])),
+            ("stops", tt.stops.len(), tt.stops.capacity() * size_of_val(&tt.stops[0]) + strings(&mut tt.stops.iter().map(|s| s.gtfs_id.capacity() + s.sloid.capacity() + s.label.capacity() + s.sectors.capacity()))),
+            ("stations", tt.stations.len(), tt.stations.capacity() * size_of_val(&tt.stations[0]) + strings(&mut tt.stations.iter().map(|s| s.gtfs_id.capacity() + s.name.capacity() + s.stops.capacity() * 4))),
+            ("ids", tt.trips.len(), tt.ids.as_ref().map_or(0, |i| 2 * (i.keys.capacity() + i.numbers.capacity()))),
+            ("footpaths", e.app.fp_normal.edges.len(), e.app.fp_normal.edges.heap_bytes()),
+            ("station_norm", e.app.station_norm.len(), strings(&mut e.app.station_norm.iter().map(|k| k.capacity() + 24))),
+        ] {
+            println!("  {:6.1} MB {n:9} {what}", mem::mb(bytes));
+        }
+        let (a, b) = tt.times.iter().fold((i32::MAX, i32::MIN), |(a, b), &t| (a.min(t), b.max(t)));
+        println!("  times from {a} to {b}");
+        for (what, bytes) in e.parts() {
+            println!("  {:6.1} MB  {what}", mem::mb(bytes));
+        }
+        return Ok(());
+    }
     if live.is_some() {
         mem::reset_peak();
         let now = read("live/now");
@@ -88,7 +129,10 @@ fn main() -> anyhow::Result<()> {
                     break s;
                 }
                 Ok(Answer::Refused(s)) => break format!("{:?}: {}", s.code, s.message),
-                Err(e) => break format!("failed: {e:#}"),
+                Err(why) => {
+                    e.give_up();
+                    break format!("failed: {why:#}");
+                }
             }
         };
         writeln!(said, "{method} {answer}")?;
@@ -97,7 +141,12 @@ fn main() -> anyhow::Result<()> {
             took.push(ms);
         }
         if std::env::var_os("EACH").is_some() {
-            println!("{n} {method}: {ms:.0} ms, {rounds} rounds, {:.0} MB, at most {:.0}; {}", of(mem::heap()), of(mem::heap_peak()), mem::scratch_line());
+            println!("{n} {method}: {ms:.0} ms, {rounds} rounds, {} ways, {:.0} MB, at most {:.0}; {}", e.ways(), of(mem::heap()), of(mem::heap_peak()), mem::scratch_line());
+        }
+        if std::env::var_os("REST").is_some() && n % 10 == 9 {
+            let (was, t) = (mem::heap(), Instant::now());
+            pool.install(|| e.rest());
+            println!("rest: {:.0} → {:.0} MB in {:.0} ms; {}", of(was), of(mem::heap()), t.elapsed().as_secs_f64() * 1e3, mem::line());
         }
         fixed = mem::heap();
     }
@@ -110,6 +159,7 @@ fn main() -> anyhow::Result<()> {
     if let Some(file) = args.get(3) {
         match std::fs::read_to_string(file) {
             Ok(was) => {
+                anyhow::ensure!(was.lines().count() == said.lines().count(), "another number of answers in {file}");
                 let other: Vec<usize> = was.lines().zip(said.lines()).enumerate().filter(|(_, (a, b))| a != b).map(|(i, _)| i).collect();
                 println!("{} answers, {} other than in {file}: {other:?}", said.lines().count(), other.len());
             }
