@@ -32,7 +32,7 @@ it does on phones of 32 bits.
 ## Who answers
 
 As [everywhere](../../../engine/client/README.md#who-answers): the app and the server are asked at the same time, and the first good answer counts. Searches
-and trips through other places are the server's while it answers (a search for 0.7 s: somebody is typing). Vehicles, formations and shared links are always
+and trips through other places are the server's while it answers (a search for 0.7 s: somebody is typing). Vehicles and formations are always
 the server's.
 
 - When the server does not answer, the app does, by the timetable if there is no live data, and says so once. A ride whose delay is known keeps it
