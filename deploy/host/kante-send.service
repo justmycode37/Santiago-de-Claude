@@ -1,0 +1,22 @@
+# On the building machine (deploy/README.md, "Our server"). Not the user `kante`: what is built there must not reach the
+# tailnet, nor this key.
+[Unit]
+Description=Send the newest trip server release to the machine that is always on
+
+[Service]
+Type=oneshot
+User=kante-send
+Group=kante-send
+StateDirectory=kante-send
+ExecStart=/usr/local/lib/kante-send/send.sh
+TimeoutStartSec=1h
+Nice=10
+ProtectSystem=strict
+ProtectHome=yes
+TemporaryFileSystem=/mnt
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+IPAddressDeny=any
+# IPAddressAllow=<the server>: in kante-send.service.d/server.conf

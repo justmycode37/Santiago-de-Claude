@@ -14,25 +14,62 @@ lives in `~/kante-host`.
 ## Our server
 
 All three apps ask one server, at the address in [`shared/server.json`](../shared/server.json) (try `GetMeta`). It is
-the team's own: a Windows PC, on which the engine runs in WSL (Ubuntu) as a user of its own, `kante`. Tailscale Funnel
-leads from the public address to `127.0.0.1:8480` and nowhere else. When the PC is off, the apps answer by themselves,
-by the timetable and with the map they have loaded.
+the team's own, and two machines share the work:
 
-- **It follows `main`** (`kante-deploy.timer`): a new version is built beside the running one, has to keep its features,
-  and is gone back from when it does not start or answer.
-- **What runs there is what is on `main`**, so the user `kante` is shut in: it sees neither the PC's files nor the
-  other users', cannot become root, and reaches no private address of the home network or the tailnet (below). It does
-  reach what listens on `127.0.0.1` inside WSL, and it has the keys to the live data: a program on `main` could read them.
+- **The building machine**, a Windows PC, on which everything in this file runs in WSL (Ubuntu) as the user `kante`. It
+  follows `main` and builds, checks and runs each release as described below. Nothing leads to it from outside.
+- **The always-on server**, a small Linux machine, runs what the building machine has finished. It builds nothing.
+  Tailscale Funnel leads from the public address to its `127.0.0.1:8480` and nowhere else.
+
+How a release gets from the one to the other (`bash deploy/test_server.sh` checks it without either):
+
+1. `host/send.sh` looks every minute whether the release that runs on the building machine has proved itself and is not
+   on the server yet. It sends only what differs, without the live-data keys. A new occupancy forecast or new travel
+   times go over the same way, without a new release.
+2. `server/receive.sh` starts it there as a trial beside the running one (`kante@next`, port 8479, no live data).
+   Started means that it answers, with its timetable, its search and the files for the apps (`server/check.sh`).
+3. Only then the server switches to it (`kante@current`, some seconds without an answer), and goes back to the one before
+   when it does not answer. One that was refused is not sent again; the next one is.
+
+**When the building machine is off**, the server keeps what it has and goes on, live data included: no update comes, and
+nothing breaks before the timetable ends. When it is on again, it builds what is new on `main` and sends it.
+**When the server is off**, the apps answer by themselves, by the timetable and with the map they have loaded.
+
+What keeps the server's other work and the home network safe:
+
+- **Little may be used:** 4 GB of memory for all of it (`server/kante.slice`), little of the processor when others want
+  it, and it is the first to go when the machine runs out of memory. Nothing is taken with less than 8 GB of disk free.
+- **Little may be done** (`server/kante@.service`): its user `kante` writes only the shared journeys and its counts, sees
+  no home folder and cannot become root. It connects only to HTTPS addresses in the internet (`server/net.nft`), not to
+  the machine's other services, the home network or the tailnet.
+- **The building machine's key** does one thing: hand over a release (`server/receive.sh`), from that machine's address
+  only. What is built from `main` cannot reach the key: it belongs to another user, `kante-send`.
+- **What is on `main` runs there**, and can read the keys to the live data.
 - **Too many questions** of one asker are refused (`limits.rs`): about 180 trips at once, then four a second; 24 questions,
   64 files and 16 streams at the same time, each until its last byte is through; 30 train formations not asked for
   before, then ten a minute; no question over 64 kB. Who asks is the last address in `X-Forwarded-For`, which the proxy
   in front writes. A question without it comes from this machine and is not counted: nothing else may lead to the port.
-- **More than about 300 questions in the same instant** (measured from outside, all askers together): Tailscale answers
-  some with 502 before they reach the engine. The apps then answer by themselves, as if the server were away.
+- **More than about 300 questions in the same instant** (measured from outside, all askers together, while the server ran
+  in WSL): Tailscale answers some with 502 before they reach the engine. The apps then answer by themselves.
+
+Live-data keys allow 2 requests a minute (SIRI-ET) and 5 (GTFS-RT); a running engine makes one and two. So only the
+server has the keys, not the building machine.
+
+### Day to day
+
+```sh
+systemctl status kante@current           # on the server: does it run, how much memory does it take
+journalctl -u kante@current -f           # its log (with sudo)
+readlink /var/lib/kante/current          # which release it is
+journalctl -u kante-send -n 20           # on the building machine: what was sent
+```
+
+To go back by hand, on the server as root: `ln -sfn releases/<older> /var/lib/kante/current && systemctl restart
+kante@current`. The next release that is sent replaces it.
 
 ### Setting it up again
 
-In WSL, as root (`wsl -d Ubuntu -u root`):
+The building machine, in WSL as root (`wsl -d Ubuntu -u root`):
 
 ```sh
 useradd --system --create-home --home-dir /var/lib/kante --shell /bin/bash kante
@@ -42,12 +79,30 @@ loginctl enable-linger kante
 ```
 
 Then as that user (`systemd-run --user -M kante@ --pty bash` starts inside of what shuts it in; `su` does not) Rust and the
-engine as under "Setting up a machine", with `KANTE_PORT=8480 … --install --no-tunnel`. In Windows:
+engine as under "Setting up a machine", with `KANTE_PORT=8480 … --install --no-tunnel`. Its processor may know more than
+the server's: put `RUSTFLAGS="-C target-cpu=x86-64-v3"` in `~/kante-host/config.env` before the first build. WSL stops
+when nothing on Windows uses it: a task of the Task Scheduler, "at log on", with `wsl.exe -d Ubuntu --exec sleep
+infinity`, keeps it running.
 
-- `tailscale funnel --bg --https=10000 http://127.0.0.1:8480` makes it public; `tailscale funnel --https=10000 off`
-  takes it off the net again.
-- WSL stops when nothing on Windows uses it. A task of the Task Scheduler, "at log on", with `wsl.exe -d Ubuntu --exec
-  sleep infinity`, keeps it running: after a restart of the PC the server is there again once somebody has logged on.
+What sends, as root there as well (`<server>` is its address in the tailnet, `100.…`):
+
+```sh
+useradd --system --user-group --no-create-home --shell /usr/sbin/nologin kante-send
+install -d -o kante-send -g kante-send -m 700 /etc/kante-send && cd /etc/kante-send
+echo <server> >server && ssh-keygen -q -t ed25519 -N '' -C kante-send -f key && ssh-keyscan -t ed25519 <server> >known_hosts
+chown kante-send: * && cat key.pub                # compare known_hosts with the server's /etc/ssh/ssh_host_ed25519_key.pub
+cd <checkout>/deploy/host && install -D -m 755 -t /usr/local/lib/kante-send send.sh
+install -m 644 kante-send.{service,timer} /etc/systemd/system/
+mkdir -p /etc/systemd/system/kante-send.service.d
+printf '[Service]\nIPAddressAllow=%s\n' <server> >/etc/systemd/system/kante-send.service.d/server.conf
+systemctl daemon-reload && systemctl enable --now kante-send.timer
+```
+
+The server: copy `deploy/server` there and, as root, run `setup.sh '<key.pub>' <the building machine's address in the
+tailnet>`. The keys to the live data go into `/var/lib/kante/secrets/otd.json` (below; root's, group `kante`, mode 640). Then
+`tailscale funnel --bg --https=10000 http://127.0.0.1:8480` makes it public, and `tailscale funnel --https=10000 off` takes
+it off the net again. What root owns there is not updated by a release: after a change in `deploy/server` run `setup.sh`
+again, after one in `deploy/host/send.sh` or its units copy them again.
 
 ## Setting up a machine
 

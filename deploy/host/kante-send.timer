@@ -1,0 +1,9 @@
+[Unit]
+Description=Look every minute whether the always-on trip server lacks something
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=1min
+
+[Install]
+WantedBy=timers.target
