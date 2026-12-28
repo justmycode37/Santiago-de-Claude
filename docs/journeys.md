@@ -52,7 +52,7 @@ another trip:
 | `stops`, `from`, `to` | the engine's stop calls (`StopCall`: boarding point `quay`, `arr`/`dep` expected and `aimedArr`/`aimedDep` timetabled, `plannedLabel`) at every stop it stops at; one call at the stop where the trip changes |
 | `seqIdx` | for each leg, its call's `seq` → the stop's place in `stops` |
 | `line`, `headsign` | the first leg's line as the badges read it (`ShownLine`: category and number), and where it goes |
-| `live` | for each leg, the last `GetTrip` answer and when it came in |
+| `live` | for each leg, its trip as it came last (as `GetTrip` answers it) and when that was |
 
 The journey sheet, the map, the pill, tracking, the AR camera, the SBB link and the fare all read these directly:
 `stopName()`, `stopUic()`, `liveMs()`, `lateMin()`, `hasForecast()` and `platformOf()` (`apps/web/src/app/journey-steps.ts`,
@@ -288,14 +288,14 @@ therefore "Tight connection" while it still fits the engine's, and missed as soo
 3. The walk is one from where the traveller is, off its way, or they are late at a via, or by now on the way to it.
 4. The engine has no walk for it: our own counts.
 
-The engine warns by the same rule, and by it leaves out a trip with a missed change while there is another (`at_change()` in `said.rs`).
-`isAsPlanned()` and `spareLevel()` in `apps/web/src/app/journey-notes.ts`, with the third in `spareOf()`, decide it, as in the iPhone app, for all that ask: the row, the
-step, the sheet, Now, the other journeys offered, and the trip under way with its "Not enough time to change" and "Replan" (`apps/web/tests/test_planned_change.mts`). The walk
-on from a via keeps its own rule: too late for its ride, it is missed.
+This rule is the engine's (`at_change()` in `said.rs`), which also leaves out a trip with a missed change while there is another. An app reads it: `isAsPlanned()` in
+`apps/web/src/app/journey-notes.ts` asks what is said of the change. Only the third is the app's, since only the phone knows it (`spareOf()` in `journey-steps.ts`): so much
+later than said, the engine's own walk has to fit still. The row, the step, the sheet, Now, the other journeys offered, and the trip under way with its "Not enough time to
+change" and "Replan" all ask there (`apps/web/tests/test_planned_change.mts`). The walk on from a via keeps its own rule: too late for its ride, it is missed.
 
-**The engine says it too.** With each journey it sends `said` (`JourneySaid` in the schema, worked out by `engine/rust/crates/answer/src/said.rs`; feature "said"): when to
+**The engine says it.** With each journey it sends `said` (`JourneySaid` in the schema, worked out by `engine/rust/crates/answer/src/said.rs`; feature "said"): when to
 leave and arrive as shown, and for each ride whether it is cancelled, leaves out your stop, is late or leaves from another platform, and for each change how
-tight it is. By the same rules as here; `engine/rust/crates/answer/tests/example_trips.rs` compares it with what the [example trips](../shared/example-trips/README.md) must show. Facts and times only: the words are the apps'. The website (`apps/web/src/said.ts`) and Android (`journeys/JourneySaid.kt`) read it, the iPhone app not yet ([the plan](shared-logic.md)). Two things stay with whoever reads it:
+tight it is. By the rules here; `engine/rust/crates/answer/tests/example_trips.rs` compares it with what the [example trips](../shared/example-trips/README.md) must show. Facts and times only: the words are the apps'. The website (`apps/web/src/said.ts`) and Android (`journeys/JourneySaid.kt`) read it, the iPhone app not yet ([the plan](shared-logic.md)). Two things stay with whoever reads it:
 
 - Its times are by the engine's own walks. An app that measures a walk anew has `beThere` and `freeAt` to add it to, and for each change how long a walk may be before
   it is tight (`tightOverS`) and too long (`missedOverS`; not set where the change stands as planned).
@@ -303,7 +303,7 @@ tight it is. By the same rules as here; `engine/rust/crates/answer/tests/example
   change is missed when the walk gets there after the ride leaves), and the *Extra change time*.
 
 **A trip that is open** is brought up to date with one question, `Refresh` (feature "refresh"): the app sends the rides and walks as they came with the journey (which
-trips, from which stop to which, the times, no place and nothing the phone has measured) and its `said`, and gets every trip once, as `GetTrip` answers it, and a new
+trips, from which stop to which, the times, no place and nothing the phone has measured) and its `said` (none yet for one the app has put together itself, `unsaid()`: then no stay is known), and gets every trip once, as `GetTrip` answers it, and a new
 `said` for each journey. The walk at the start moves with its ride since the journey was planned, never later for a cancelled one; what follows a ride moves with its arrival.
 `hold()` in `said.rs` shows what is sent, and with it goes what the app knows last (`last…`, `said`): that stands for a ride that is over, a trip nobody knows any more, and one with
 only the timetable left for these stops where a delay was known. Such a trip is not in the answer, and the others get their news all the same. When an answer has nothing of a
@@ -350,8 +350,8 @@ keeps its plan, and there is nothing to be early for) nor for a walk rerouted fr
 
 ## Live data: `apps/web/src/app/live-engine.ts`
 
-Every ride knows its trips, so while a journey is on (from 30 minutes before to 30 minutes after) each trip of each
-ride still to come is asked of `GetTrip` every 30 s and when the tab comes back. A ride whose arrival has passed is still
+While a journey is on (from 30 minutes before to 30 minutes after) and a ride is still to come, the engine is asked
+for all of it with one question (`Refresh`, see "The engine says it") every 30 s, when the tab comes back and when one has taken another train. A ride whose arrival has passed is still
 to come until an answer from two minutes after it says so: with the phone locked or offline meanwhile, it may have
 become late (`livePoll()` in `apps/web/src/app/live-engine.ts`). `KanteJourney.applyTrip()`
 writes the answer into the ride's stop calls (times, delays, boarding point); `KanteJourney.requay()` then moves the

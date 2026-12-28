@@ -103,7 +103,7 @@ internal class StationTransfers(
         for ((i, leg) in legs.withIndex()) {
             currentCoroutineContext().ensureActive()
             if (leg.hasRide() && !(leg.ride.stayOnBoard && i > 0)) rides++
-            val stands = said.getOrNull(rides - 1)?.stands // (of the change after the ride one has been on)
+            val stands = said.getOrNull(rides - 1).stands // (of the change after the ride one has been on)
             indices[i] = out.size
             if (i < firstLeg) {
                 out.add(leg)
@@ -123,7 +123,7 @@ internal class StationTransfers(
             // Kante can omit a zero-metre change. Live platform moves can
             // turn that gap into a real walk, even at the same map position.
             if (allowInsert && leg.hasRide() && next != null && !next.stayOnBoard) {
-                val missing = Walk.newBuilder().setKind(WalkKind.WALK_KIND_TRANSFER).setEngineS(-1).build()
+                val missing = Walk.newBuilder().setKind(WalkKind.WALK_KIND_TRANSFER).build()
                 val added = replace(missing, leg.ride.to, next.from, options, stands) ?: continue
                 if (added.keepEnginePath) continue // No walk to retain here.
                 changes[out.size] = added
@@ -138,7 +138,7 @@ internal class StationTransfers(
         before: StopCall?,
         after: StopCall?,
         options: PlanOptions,
-        stands: Boolean?,
+        stands: Boolean,
     ): TimedWalk? {
         when (original.kind) {
             WalkKind.WALK_KIND_TRANSFER -> if (before == null || after == null) return null

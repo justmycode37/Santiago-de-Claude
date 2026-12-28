@@ -1,10 +1,11 @@
-import { kDur, platformKey } from '../util.ts';
+import { kDur } from '../util.ts';
 export { kDur };
 import type { Journey, JourneyRide } from '../engine-journey.ts';
 import { saidChange, saidOf } from '../said.ts';
 import {
   AlertKind,
   AlertSeverity,
+  ChangeLevel,
   QuayAccess,
   WalkKind,
   type Journey as ApiJourney,
@@ -75,54 +76,29 @@ export const topAlerts = (j: ApiJourney) =>
     )
     .sort((a, b) => b.severity - a.severity);
 /** By what was heard last, however long ago: a cancellation stays until a newer answer says otherwise, also the one it was planned with. */
-export const isOff = (s: Pick<JourneyRide, 'legs' | 'live'>) =>
-  saidOf(s)?.cancelled ?? s.legs.some((l, n) => s.live?.[n]?.trip?.cancelled ?? l.cancelled);
+export const isOff = (s: JourneyRide) => !!saidOf(s)?.cancelled;
 export type StopTime = 'arr' | 'dep';
 export const AIMED = { arr: 'aimedArr', dep: 'aimedDep' } as const;
 export const hasForecast = (c: StopCall | null | undefined, which: StopTime) =>
   !!c && c[which] != null && c.live && c[AIMED[which]] != null;
-const isMoved = (c: StopCall) => !!c.plannedLabel && platformKey(c.plannedLabel) !== platformKey(c.quay?.label);
-/** So many seconds less than the engine's walk takes are too little for it. */
-const SHORT_OF_WALK_S = 60;
-/** The engine says it (`missedOverS`), or for one that does not: the change still fits the engine's own walk (`walkS`; null: it has none for it): both platforms are the planned ones, and the time between the
- *  rides as they now run (`roomS`, less a stay) is not a minute shorter than that walk. None at all is too little for any walk. */
-export const isAsPlanned = (
-  prev: Pick<JourneyRide, 'to'>,
-  next: Pick<JourneyRide, 'from'>,
-  roomS: number,
-  walkS: number | null,
-  seen = false, // the phone knows better when one is there: then the engine's word is not asked for
-): boolean => {
-  const said = seen ? undefined : saidChange(next);
-  if (said?.spareS != null) return said.missedOverS == null;
-  return walkS != null && roomS > 0 && walkS - roomS < SHORT_OF_WALK_S && !isMoved(prev.to) && !isMoved(next.from);
+/** The engine holds the change to `next` for one that can be made as planned: with too little time for the walk as we measure it, it is tight, not missed.
+ *  `laterS`: so much later than it is said to one gets there, as the phone has seen; then the engine's own walk has to fit still. */
+export const isAsPlanned = (next: JourneyRide, laterS = 0): boolean => {
+  const c = saidChange(next);
+  return c?.spareS != null && c.missedOverS == null && (laterS <= 0 || laterS <= c.spareS);
 };
 /** With too little time such a change is tight, not missed: it is only our own walk that takes longer (JourneyNotes.swift). */
 export const spareLevel = (s: number, asPlanned: boolean): ChangeSpare['level'] =>
   s < 0 && !asPlanned ? 'missed' : s < 120 ? 'tight' : 'ok';
-export function changeSpares(conn: Pick<Journey, 'parts'>, extraMin = 0): ChangeSpare[] {
-  const out: ChangeSpare[] = [];
-  let prev: JourneyRide | null = null,
-    walkS = 0;
-  for (const p of conn.parts) {
-    if (p.type === 'walk') {
-      if (p.kind === WalkKind.TO_VIA || p.kind === WalkKind.FROM_VIA) prev = null;
-      else if (prev) walkS += p.durationS || 0;
-      continue;
-    }
-    const a = prev?.to?.arr,
-      d = p.from?.dep,
-      s = a != null && d != null ? d - a - walkS : null;
-    if (s != null)
-      out.push({
-        s,
-        level: spareLevel(s, isAsPlanned(prev!, p, d! - a!, walkS)),
-        short: extraMin > 0 && s < extraMin * 60,
-      });
-    [prev, walkS] = [p, 0];
-  }
-  return out;
-}
+const LEVEL = { [ChangeLevel.OK]: 'ok', [ChangeLevel.TIGHT]: 'tight', [ChangeLevel.MISSED]: 'missed' } as const;
+/** Its changes as the engine says them. */
+export const changeSpares = (conn: Pick<Journey, 'parts'>, extraMin = 0): ChangeSpare[] =>
+  conn.parts.flatMap((p) => {
+    const c = p.type === 'ride' ? saidChange(p) : undefined;
+    if (c?.spareS == null) return [];
+    const level = LEVEL[c.level as keyof typeof LEVEL] ?? 'ok';
+    return [{ s: c.spareS, level, short: extraMin > 0 && c.spareS < extraMin * 60 }];
+  });
 export function rowNotes(conn: Journey, extraMin = 0, shown?: readonly Pick<ChangeSpare, 'level' | 'short'>[] | null) {
   const spares = shown || changeSpares(conn, extraMin);
   const flag: 'tight' | 'missed' | null = spares.some((s) => s.level === 'missed')

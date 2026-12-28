@@ -517,6 +517,7 @@ function fromStop(j: ApiJourney, trip: Trip, fromSeq: number): ApiJourney {
     ...j,
     dep,
     durationS: j.arr - dep,
+    said: j.said && { ...j.said, leave: dep },
     legs: [{ ...j.legs[0], kind: { case: 'ride', value: ride } }, ...j.legs.slice(1)],
   };
 }

@@ -3,6 +3,7 @@ import { create, type MessageInitShape } from '@bufbuild/protobuf';
 import {
   AlertKind,
   AlertSeverity,
+  ChangeLevel,
   LiveState,
   Mode,
   QuayAccess,
@@ -24,7 +25,7 @@ import {
 import { fromSwiss } from '../src/swiss-time.ts';
 import { trainSplit } from '../src/train-split.ts';
 import * as PB from '../src/gen/kante/v1/engine_pb.js';
-import { SRC_URL, assert, deepEq, eq, fakeModule, finish, group, loadMod, testAsync } from './test-util.mts';
+import { SRC_URL, assert, deepEq, eq, fakeModule, finish, group, loadMod, testAsync, sayer } from './test-util.mts';
 
 let prefs: Record<string, unknown> = {
   walkKmh: 4.7,
@@ -192,28 +193,24 @@ await testAsync(
       planHandler = async () => create(PB.PlanResponseSchema, { journeys, walkOnly, tookMs: 1, realtime: true });
       return KanteJourney.plans([7.44, 46.95], { lngLat: [7.5, 46.84] });
     };
-    const late = (c: StopCall, dep: boolean, s: number) => {
-      if (dep) c.dep = (c.aimedDep ??= c.dep)! + s;
-      else c.arr = (c.aimedArr ??= c.arr)! + s;
-      c.live = true;
-    };
     const j = (await planOpts([
       journey(
         [walk(WalkKind.ACCESS, T, 570), s44, change, bus],
         [al(WARNING, AlertKind.TIGHT_CHANGE, 'Tight change', 2)],
       ),
     ]))!.best;
-    const [train, coach] = j.parts.filter((p: { type: string }) => p.type === 'ride');
+    const say = await sayer(),
+      change1 = (level: ChangeLevel, spareS: number) => say(j, {}, [], [{ level, spareS }]);
+    change1(ChangeLevel.TIGHT, 86);
     const tightOk =
       N.changeSpares(j)[0].s === 86 &&
       N.rowNotes(j).flag === 'tight' &&
       !N.rowNotes(j).alert &&
       N.rowNotes(j, 2).flag === 'tight' &&
       N.changeSpares(j, 2)[0].short;
-    late(coach.from, true, 300);
+    change1(ChangeLevel.OK, 386);
     const okAfter = N.rowNotes(j).flag === null;
-    late(coach.from, true, -60);
-    late(train.to, false, 60);
+    change1(ChangeLevel.MISSED, -34);
     assert(
       tightOk &&
         okAfter &&
@@ -263,6 +260,7 @@ await testAsync(
     const later = mkIc('l', 2160, 5700),
       missed = journey([s44, change, bus], [al(SEVERE, AlertKind.MISSED_CONNECTION, 'missed', 1)], 'm');
     const o = (await planOpts([cancelled, sound, later, missed]))!;
+    say(o.list[0], {}, [{ cancelled: true }]);
     assert(
       o.list.map((x: { id: string }) => x.id).join() === 'c,s,l' &&
         o.best.id === 's' &&
@@ -270,10 +268,8 @@ await testAsync(
         !N.rowNotes(o.list[1]).cancelled &&
         N.rowNotes(o.list[0]).alert === null,
     );
-    const off = o.list[0].parts.find((p: { type: string }) => p.type === 'ride')!;
-    off.live[0] = { trip: { cancelled: false }, at: 1, fails: 0 };
+    say(o.list[0]);
     assert(!N.rowNotes(o.list[0]).cancelled, 'a newer answer says that it runs');
-    off.live[0] = { at: 0, fails: 0 };
     const both = journey(cancelled.legs, [...cancelled.alerts, al(SEVERE, AlertKind.MISSED_CONNECTION, 'm', 0)], 'b');
     for (const [js, wo, wantList, wantBest] of [
       [[sound, mkIc('f', 480, 3600, true)], undefined, 's,f', null],

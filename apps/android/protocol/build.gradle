@@ -26,9 +26,6 @@ java {
 def noted = [
     // What the journey was asked to go through, and what the engine is asked with while it is open: as it came, before any walk was measured here.
     'message Journey {': 'repeated Via via = 1001; HeldJourney held = 1002;',
-    // The engine's own walking time where this walk is a station model's; -1: the engine has none here.
-    // A first walk moved with its ride: when it got there as offered, and how long before the ride.
-    'message Walk {': 'optional int32 engine_s = 1001; optional uint32 offered_arr = 1002; optional int32 offered_lead_s = 1003;',
 ]
 def source = rootProject.file('../../engine/proto/kante/v1/engine.proto')
 def session = file('src/main/proto/session.proto')

@@ -2,8 +2,6 @@ package app.omniroute.santiago.transfers
 
 import app.omniroute.santiago.journeys.arrival
 import app.omniroute.santiago.journeys.departure
-import app.omniroute.santiago.journeys.engineSeconds
-import app.omniroute.santiago.journeys.isAsPlanned
 import kante.v1.AlertKind
 import kante.v1.AlertSeverity
 import kante.v1.Journey
@@ -43,7 +41,7 @@ internal fun StationPath.timed(
     before: StopCall?,
     after: StopCall?,
     options: PlanOptions,
-    stands: Boolean? = null,
+    stands: Boolean = false,
 ): TimedWalk? {
     val unknown = walk.directionsUnavailable
     val start =
@@ -77,15 +75,7 @@ internal fun StationPath.timed(
         if (original.hasDoor()) result.setDoor(original.door)
         result.setNoStepFreeDoor(original.noStepFreeDoor)
     }
-    val engineS = original.engineSeconds
-    // (also of a walk not known now: the platform may move back)
-    if (transfer && engineS != walk.durationS) result.setEngineS(engineS ?: -1)
-    if (original.hasOfferedArr()) result.setOfferedArr(original.offeredArr).setOfferedLeadS(original.offeredLeadS)
-    val asPlanned =
-        transfer &&
-            spare != null &&
-            before != null &&
-            (stands ?: isAsPlanned(before, after, spare + walk.durationS, engineS))
+    val asPlanned = transfer && spare != null && before != null && spare + walk.durationS > 0 && stands
     return TimedWalk(result.build(), spare, notice, asPlanned = asPlanned)
 }
 

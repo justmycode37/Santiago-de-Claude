@@ -37,6 +37,7 @@ import {
   group,
   loadMod,
   nothing,
+  sayer,
 } from './test-util.mts';
 
 type LngLat = [number, number];
@@ -283,6 +284,7 @@ const given: Record<string, Record<string, unknown>> = {
       available: () => true,
       vehicles: async () => (vehiclesAsked++, around),
       trip: async () => (tripsAsked++, trip),
+      refresh: async () => null,
       uicOf: () => null,
       walk: () => Promise.reject(new Error('down')),
     },
@@ -422,6 +424,7 @@ fakePkg('maplibre-gl', {
 });
 
 type Via = { title: string; lngLat: LngLat; stayS: number; kanteId?: string };
+const say = await sayer();
 const S = (await loadMod('app/state.ts', SRC_URL)) as {
   journey: {
     dest?: { title: string; lngLat: LngLat };
@@ -1919,9 +1922,10 @@ group('28: A via added on board: on from the vehicle, not from the middle of its
     return dep;
   };
   const then = (go: () => Promise<number>, change: () => void) => async () => ((dep) => (change(), dep))(await go());
-  const off = (n: number) => () => {
-      buses()[n].s.legs[0].cancelled = true;
-    },
+  /** The engine says of the ride `n` that it is cancelled, or `what`. */
+  const tell = (n: number, what: object = { cancelled: true }) =>
+      say(S.journey.conn as Parameters<typeof say>[0], {}, [...Array.from({ length: n }, () => ({})), what]),
+    off = (n: number) => () => void tell(n),
     typed = () => {
       S.searchState.tripStart = { title: 'Start', lngLat: O };
     };
@@ -1947,26 +1951,16 @@ group('28: A via added on board: on from the vehicle, not from the middle of its
       280,
       'bus',
     ],
-    ['it is cancelled', async () => ((dep) => ((bus().s.legs[0].cancelled = true), dep))(await near()), 60, [600, 100]],
-    [
-      'and once its ride would be over',
-      async () => ((dep) => ((bus().s.legs[0].cancelled = true), dep))(await near()),
-      700,
-      [600, 100],
-    ],
+    ['it is cancelled', async () => ((dep) => (tell(0), dep))(await near()), 60, [600, 100]],
+    ['and once its ride would be over', async () => ((dep) => (tell(0), dep))(await near()), 700, [600, 100]],
     [
       'it leaves out the stop',
-      async () => ((dep) => ((bus().s.from.skipped = true), dep))(await near()),
+      async () => ((dep) => (tell(0, { board: { leftOut: true } }), dep))(await near()),
       700,
       [600, 100],
     ],
     ['a ride after one that could be reached counts', two, 600, '12-0'],
-    [
-      'but not one that does not run',
-      async () => ((dep) => ((buses()[1].s.legs[0].cancelled = true), dep))(await two()),
-      600,
-      'Bern, Kornhausplatz',
-    ],
+    ['but not one that does not run', async () => ((dep) => (tell(1), dep))(await two()), 600, 'Bern, Kornhausplatz'],
     ['a start typed, and got off it', then(seenOn, typed), 700, 'Bern, Kornhausplatz'],
     ['a start typed, and it is cancelled with them on it', then(seenOn, () => (typed(), off(0)())), 150, [400, -350]],
     ['and once its ride would be over', then(seenOn, () => (typed(), off(0)())), 700, [400, -350]],
@@ -1974,6 +1968,7 @@ group('28: A via added on board: on from the vehicle, not from the middle of its
       'it leaves out the stop where they get off: the last one before',
       then(seenOn, () => {
         bus().s.to.skipped = true;
+        tell(0, { alight: { leftOut: true } });
       }),
       700,
       'Bern, Zytglogge',
@@ -1988,6 +1983,7 @@ group('28: A via added on board: on from the vehicle, not from the middle of its
       'nor where that was heard before the signal went',
       then(seenAt(false), () => {
         Object.assign(buses()[0].s.live[0], { trip: { cancelled: true } });
+        tell(0);
       }),
       600,
       [400, -100],
@@ -1995,7 +1991,7 @@ group('28: A via added on board: on from the vehicle, not from the middle of its
     [
       'nor where it leaves out their stop',
       then(seenAt(false), () => {
-        bus().s.from.skipped = true;
+        tell(0, { board: { leftOut: true } });
       }),
       600,
       [400, -100],
@@ -2165,9 +2161,7 @@ group('28: A via added on board: on from the vehicle, not from the middle of its
     '28u. on foot: from where you are; no journeys: it stays',
   );
   await board(250);
-  (
-    S.journey.steps.find((s) => s.type === 'ride') as unknown as { s: { legs: { cancelled?: boolean }[] } }
-  ).s.legs[0].cancelled = true;
+  say(S.journey.conn as Parameters<typeof say>[0], {}, [{ cancelled: true }]);
   await replan();
   check(start()?.case === 'from', '28v. it is cancelled: from where you are');
 

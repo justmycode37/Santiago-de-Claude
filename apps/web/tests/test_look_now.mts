@@ -58,6 +58,7 @@ import {
   test,
   testAsync,
   withMocks,
+  sayer,
 } from './test-util.mts';
 
 const bern: LngLat = [7.439, 46.949],
@@ -793,11 +794,8 @@ await testAsync('when to leave, with what and from where; none that cannot be ma
       const { optionOf } = (await import(`${new URL('../src/shell/now-option.ts', import.meta.url).href}`)) as {
         optionOf(j: unknown): NowOption | null;
       };
-      const j = {
-        t0: 600_000,
-        t1: 1_900_000,
-        parts: [{ type: 'walk' }, ride(call('A', 600, 420, 'U', 'T')), ride(call('B', 900))],
-      };
+      const parts = [{ type: 'walk' }, ride(call('A', 600, 420, 'U', 'T')), ride(call('B', 900))],
+        j = (await sayer())({ t0: 600_000, t1: 1_900_000, parts }, { lateMin: 3 }, [{ board: { movedFrom: 'T' } }]);
       steps = [{ type: 'walk', t0: 300_000 }, { type: 'ride' }, { type: 'change' }, { type: 'ride' }];
       deepEq(optionOf(j), {
         leave: 300,

@@ -69,7 +69,7 @@ export function connectionRow(conn: Journey, now: number): HTMLElement {
   const flag = (cls: string, ...kids: (Node | string)[]) =>
     h('strong', 'jt-flag ' + cls, kIcon('alert', 15), h('span', null, ...kids));
   const board = boards != null && walks && !cancelled ? h('span', null, `Board ${fmtTime(boards)}`) : null,
-    late = first && boards != null && !cancelled ? (saidLate(first) ?? lateMin(first.from, 'dep')) : 0;
+    late = first && boards != null && !cancelled ? saidLate(first) : 0;
   const row = kBtn(
     `jt${state.kind === 'gone' || cancelled ? ' gone' : ''}${cancelled ? ' off' : ''}`,
     null,
