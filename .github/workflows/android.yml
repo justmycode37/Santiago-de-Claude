@@ -60,7 +60,7 @@ jobs:
           - name: Android tests
             tasks: :app:testDebugUnitTest -PsantiagoTestForks=3 -PsantiagoMaven=https://maven-central.storage-download.googleapis.com/maven2
           - name: Android APK
-            tasks: :app:assembleRelease :app:processOwnResources -PsantiagoEngine=https://engine.example
+            tasks: :app:assembleRelease :app:processOwnResources :app:mergeOwnAssets -PsantiagoEngine=https://engine.example
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7

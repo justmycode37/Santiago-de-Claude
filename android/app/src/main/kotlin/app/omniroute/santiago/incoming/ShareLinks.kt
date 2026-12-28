@@ -55,12 +55,14 @@ fun withoutShare(search: String): String {
 internal fun String.stripTrailingPunctuation() = trimEnd('.', ',', ';', ':', '!', '?', ')', '\'', '"', ']')
 
 /** URI parsing and authority checks only. Never ask a browser or a resolver to open an intent.
- * Validate the same authority OkHttp will see, with no user info, escapes or alternate ports. */
-internal fun approvedHttps(raw: String): URI? {
+ * Validate the same authority OkHttp will see, with no user info, escapes or alternate ports;
+ * only the engine of "Santiago Test" may have a port of its own. */
+internal fun approvedHttps(raw: String, engine: URI = app.omniroute.santiago.incoming.engine): URI? {
     if (raw.length > MAX_PAGE || !raw.startsWith("https://", true) || !raw.wellFormed()) return null
     val parsed = try { URI(raw) } catch (_: java.net.URISyntaxException) { return null }
     val host = parsed.host ?: return null
-    if (parsed.rawUserInfo != null || parsed.port != -1 && parsed.port != 443 && parsed.port != engine.port) return null
+    if (parsed.rawUserInfo != null || parsed.port != -1 && parsed.port != 443 &&
+        !(parsed.port == engine.port && host.equals(engine.host, true))) return null
     if (!parsed.rawAuthority.equals(host, true) && !parsed.rawAuthority.equals("$host:${parsed.port}", true)) return null
     return parsed
 }

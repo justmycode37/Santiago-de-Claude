@@ -13,6 +13,7 @@ def localSigning = providers.gradleProperty('santiagoLocalSigning').getOrElse('f
 def generatedAssets = layout.buildDirectory.dir('santiagoAssets')
 // "Santiago Test" (the build type `own`) asks this engine; no other build reads it (android/README.md).
 def ownEngine = providers.gradleProperty('santiagoEngine').getOrElse('').replaceAll('/+$', '')
+if (!(ownEngine ==~ /https:\/\/[a-z0-9.-]+(:\d+)?/)) ownEngine = ''
 def ownAssets = layout.buildDirectory.dir('santiagoOwnAssets')
 
 android {
@@ -100,7 +101,7 @@ tasks.register('ownEngineConfig') {
     inputs.property('engine', ownEngine)
     outputs.dir(ownAssets)
     doLast {
-        if (!(ownEngine ==~ /https:\/\/[a-z0-9.-]+(:\d+)?/)) {
+        if (!ownEngine) {
             throw new GradleException('Santiago Test needs the address of its engine: -PsantiagoEngine=https://host:port')
         }
         def site = 'https://justmycode37.github.io/Santiago-de-Claude/'
