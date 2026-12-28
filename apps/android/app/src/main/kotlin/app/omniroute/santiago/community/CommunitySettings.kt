@@ -14,16 +14,22 @@ import kotlinx.coroutines.launch
 /** A place to keep a few strings: the app's own SharedPreferences, or a map in the tests. */
 internal interface KeyValues {
     fun get(key: String): String?
+
     fun put(key: String, value: String)
 }
 
 internal class PrefsValues(context: Context) : KeyValues {
     private val app = context.applicationContext
-    private val prefs by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-        app.getSharedPreferences(FILE, Context.MODE_PRIVATE)
-    }
+    private val prefs by
+        lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+            app.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+        }
+
     override fun get(key: String): String? = prefs.getString(key, null)
-    override fun put(key: String, value: String) { prefs.edit().putString(key, value).apply() }
+
+    override fun put(key: String, value: String) {
+        prefs.edit().putString(key, value).apply()
+    }
 
     companion object {
         /** Its own file: nothing of the app's other preferences is read or changed. */
@@ -39,13 +45,16 @@ private val KNOWN_GROUPS: Set<String> = PlaceCatalog.groups.mapTo(LinkedHashSet(
  */
 data class CommunityLayers(val on: Set<String>) {
     /** Community events show on the map. */
-    val events: Boolean get() = EVENTS_GROUP in on
+    val events: Boolean
+        get() = EVENTS_GROUP in on
 
     /** Any group of places shows on the map. */
-    val places: Boolean get() = on.any { it != EVENTS_GROUP }
+    val places: Boolean
+        get() = on.any { it != EVENTS_GROUP }
 
     /** The groups of places that show. */
-    val placeGroups: Set<String> get() = on - EVENTS_GROUP
+    val placeGroups: Set<String>
+        get() = on - EVENTS_GROUP
 
     fun with(key: String, enabled: Boolean) = CommunityLayers(if (enabled) on + key else on - key)
 
@@ -57,16 +66,20 @@ data class CommunityLayers(val on: Set<String>) {
 /**
  * What is saved on the device: the map groups and the event filters. Never sent anywhere.
  *
- * Acts as the single in-memory observable source for community layers and event filters across
- * Compose screens while serializing disk reads and writes in strict order off the UI thread,
- * surviving screen disposal on fast Back navigation.
+ * Acts as the single in-memory observable source for community layers and event filters across Compose screens while
+ * serializing disk reads and writes in strict order off the UI thread, surviving screen disposal on fast Back
+ * navigation.
  */
 internal class CommunitySettings(
     private val store: KeyValues,
     private val asyncStore: Boolean = store is PrefsValues,
     persistenceDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
-    private enum class FiltersInit { NONE, BROAD_ONLY, FULL }
+    private enum class FiltersInit {
+        NONE,
+        BROAD_ONLY,
+        FULL,
+    }
 
     private val lock = Any()
     private val scope = CoroutineScope(SupervisorJob() + persistenceDispatcher)
@@ -83,8 +96,7 @@ internal class CommunitySettings(
     private var lastRawFilters: String? = if (asyncStore) null else store.get(FILTERS)
     private var lastRawKinds: String? = if (asyncStore) null else store.get(KINDS)
 
-    private var layersValue: CommunityLayers =
-        if (asyncStore) CommunityLayers.FIRST else parseLayers(lastRawLayers)
+    private var layersValue: CommunityLayers = if (asyncStore) CommunityLayers.FIRST else parseLayers(lastRawLayers)
     private var filtersValue: EventFilters =
         if (asyncStore) EventFilters() else parseFilters(lastRawFilters, lastRawKinds)
 
@@ -123,9 +135,10 @@ internal class CommunitySettings(
 
     fun layers(): CommunityLayers {
         if (!asyncStore) return synchronized(lock) { layersFromDirectStoreLocked() }
-        val cached = synchronized(lock) {
-            if (diskLoaded || layersAuthoritative) layersValue else null
-        }
+        val cached =
+            synchronized(lock) {
+                if (diskLoaded || layersAuthoritative) layersValue else null
+            }
         if (cached != null) return cached
         loadFromStoreOnce()
         return synchronized(lock) { layersValue }
@@ -150,38 +163,40 @@ internal class CommunitySettings(
         }
     }
 
-    fun updateLayers(transform: (CommunityLayers) -> CommunityLayers): CommunityLayers = synchronized(lock) {
-        if (!asyncStore) {
-            val clean = sanitizeLayers(transform(layersFromDirectStoreLocked()))
-            val encoded = encodeLayers(clean)
-            lastRawLayers = encoded
+    fun updateLayers(transform: (CommunityLayers) -> CommunityLayers): CommunityLayers =
+        synchronized(lock) {
+            if (!asyncStore) {
+                val clean = sanitizeLayers(transform(layersFromDirectStoreLocked()))
+                val encoded = encodeLayers(clean)
+                lastRawLayers = encoded
+                layersValue = clean
+                layersAuthoritative = true
+                diskLoaded = true
+                publishLayersLocked(clean, ready = true)
+                store.put(LAYERS, encoded)
+                return@synchronized clean
+            }
+            val clean = sanitizeLayers(transform(layersValue))
             layersValue = clean
-            layersAuthoritative = true
-            diskLoaded = true
             publishLayersLocked(clean, ready = true)
-            store.put(LAYERS, encoded)
-            return@synchronized clean
+            if (diskLoaded || layersAuthoritative) {
+                layersAuthoritative = true
+                val encoded = encodeLayers(clean)
+                ensureWarmUpQueuedLocked()
+                enqueueWriteLocked { store.put(LAYERS, encoded) }
+            } else {
+                pendingLayerTransforms += transform
+                ensureWarmUpQueuedLocked()
+            }
+            clean
         }
-        val clean = sanitizeLayers(transform(layersValue))
-        layersValue = clean
-        publishLayersLocked(clean, ready = true)
-        if (diskLoaded || layersAuthoritative) {
-            layersAuthoritative = true
-            val encoded = encodeLayers(clean)
-            ensureWarmUpQueuedLocked()
-            enqueueWriteLocked { store.put(LAYERS, encoded) }
-        } else {
-            pendingLayerTransforms += transform
-            ensureWarmUpQueuedLocked()
-        }
-        clean
-    }
 
     fun filters(): EventFilters {
         if (!asyncStore) return synchronized(lock) { filtersFromDirectStoreLocked() }
-        val cached = synchronized(lock) {
-            if (diskLoaded || filtersMode == FiltersInit.FULL) filtersValue else null
-        }
+        val cached =
+            synchronized(lock) {
+                if (diskLoaded || filtersMode == FiltersInit.FULL) filtersValue else null
+            }
         if (cached != null) return cached
         loadFromStoreOnce()
         return synchronized(lock) { filtersValue }
@@ -211,14 +226,15 @@ internal class CommunitySettings(
         }
     }
 
-    fun updateFilters(transform: (EventFilters) -> EventFilters) = synchronized(lock) {
-        val current = if (asyncStore) filtersValue else filtersFromDirectStoreLocked()
-        setFilters(transform(current))
-    }
+    fun updateFilters(transform: (EventFilters) -> EventFilters) =
+        synchronized(lock) {
+            val current = if (asyncStore) filtersValue else filtersFromDirectStoreLocked()
+            setFilters(transform(current))
+        }
 
     /**
-     * Updates the five Classic-shared event filters while preserving native-only [EventFilters.kinds]
-     * and [EventFilters.languageCourses], without blocking the UI thread if disk warm-up is still in flight.
+     * Updates the five Classic-shared event filters while preserving native-only [EventFilters.kinds] and
+     * [EventFilters.languageCourses], without blocking the UI thread if disk warm-up is still in flight.
      */
     fun setBroadFilters(
         newcomer: Boolean,
@@ -229,18 +245,26 @@ internal class CommunitySettings(
     ) {
         if (!asyncStore) {
             val current = filters()
-            val next = current.copy(
-                newcomer = newcomer, lowVision = lowVision, freeFood = freeFood,
-                women = women, adaptiveSport = adaptiveSport,
-            )
+            val next =
+                current.copy(
+                    newcomer = newcomer,
+                    lowVision = lowVision,
+                    freeFood = freeFood,
+                    women = women,
+                    adaptiveSport = adaptiveSport,
+                )
             if (next != current) setFilters(next)
             return
         }
         synchronized(lock) {
-            val next = filtersValue.copy(
-                newcomer = newcomer, lowVision = lowVision, freeFood = freeFood,
-                women = women, adaptiveSport = adaptiveSport,
-            )
+            val next =
+                filtersValue.copy(
+                    newcomer = newcomer,
+                    lowVision = lowVision,
+                    freeFood = freeFood,
+                    women = women,
+                    adaptiveSport = adaptiveSport,
+                )
             val alreadyInit = diskLoaded || filtersMode != FiltersInit.NONE
             if (alreadyInit && next == filtersValue) return
             filtersValue = next
@@ -312,14 +336,15 @@ internal class CommunitySettings(
 
     private fun drainWrites() {
         while (true) {
-            val next = synchronized(lock) {
-                if (writeQueue.isEmpty()) {
-                    writerActive = false
-                    null
-                } else {
-                    writeQueue.removeFirst()
-                }
-            } ?: return
+            val next =
+                synchronized(lock) {
+                    if (writeQueue.isEmpty()) {
+                        writerActive = false
+                        null
+                    } else {
+                        writeQueue.removeFirst()
+                    }
+                } ?: return
             runCatching { next() }
         }
     }
@@ -340,9 +365,10 @@ internal class CommunitySettings(
                         layersValue = parsedLayers
                         publishLayersLocked(parsedLayers, ready = true)
                     } else {
-                        val merged = sanitizeLayers(
-                            pendingLayerTransforms.fold(parsedLayers) { acc, fn -> fn(acc) },
-                        )
+                        val merged =
+                            sanitizeLayers(
+                                pendingLayerTransforms.fold(parsedLayers) { acc, fn -> fn(acc) },
+                            )
                         pendingLayerTransforms.clear()
                         layersValue = merged
                         layersAuthoritative = true
@@ -361,10 +387,11 @@ internal class CommunitySettings(
                         publishFiltersLocked(parsedFilters, ready = true)
                     }
                     FiltersInit.BROAD_ONLY -> {
-                        val merged = filtersValue.copy(
-                            kinds = parsedFilters.kinds,
-                            languageCourses = parsedFilters.languageCourses,
-                        )
+                        val merged =
+                            filtersValue.copy(
+                                kinds = parsedFilters.kinds,
+                                languageCourses = parsedFilters.languageCourses,
+                            )
                         filtersValue = merged
                         filtersMode = FiltersInit.FULL
                         publishFiltersLocked(merged, ready = true)
@@ -414,12 +441,20 @@ internal class CommunitySettings(
 
         fun parseFilters(savedFilters: String?, savedKinds: String?): EventFilters {
             val saved = savedFilters?.takeIf { it.isNotEmpty() }?.split(',')?.toSet().orEmpty()
-            val kinds = savedKinds?.takeIf { it.isNotEmpty() }?.split(',')
-                ?.filterTo(LinkedHashSet()) { EventKind.of(it) != null }.orEmpty()
+            val kinds =
+                savedKinds
+                    ?.takeIf { it.isNotEmpty() }
+                    ?.split(',')
+                    ?.filterTo(LinkedHashSet()) { EventKind.of(it) != null }
+                    .orEmpty()
             return EventFilters(
-                newcomer = "newcomer" in saved, lowVision = "lowVision" in saved, freeFood = "freeFood" in saved,
-                women = "women" in saved, adaptiveSport = "adaptiveSport" in saved,
-                kinds = kinds, languageCourses = "languageCourses" in saved,
+                newcomer = "newcomer" in saved,
+                lowVision = "lowVision" in saved,
+                freeFood = "freeFood" in saved,
+                women = "women" in saved,
+                adaptiveSport = "adaptiveSport" in saved,
+                kinds = kinds,
+                languageCourses = "languageCourses" in saved,
             )
         }
 
@@ -435,7 +470,8 @@ internal class CommunitySettings(
             if (filters.women) add("women")
             if (filters.adaptiveSport) add("adaptiveSport")
             if (filters.languageCourses) add("languageCourses")
-        }.joinToString(",")
+        }
+            .joinToString(",")
 
         fun encodeFilterKinds(filters: EventFilters): String =
             filters.kinds.filter { EventKind.of(it) != null }.sorted().joinToString(",")

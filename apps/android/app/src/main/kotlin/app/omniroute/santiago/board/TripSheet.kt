@@ -86,12 +86,16 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
-private enum class TripBodyPhase { LOADING, ERROR, CONTENT }
+private enum class TripBodyPhase {
+    LOADING,
+    ERROR,
+    CONTENT,
+}
 
 /**
- * Bounded bottom-sheet trip detail view for [request], with live 30 s updates, smooth 5 s vehicle
- * position progression, train formation (class/sector coaches + wheelchair & split-train support),
- * occupancy forecasts, interactive stop timeline, and "Already on board" routing handoff.
+ * Bounded bottom-sheet trip detail view for [request], with live 30 s updates, smooth 5 s vehicle position progression,
+ * train formation (class/sector coaches + wheelchair & split-train support), occupancy forecasts, interactive stop
+ * timeline, and "Already on board" routing handoff.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -173,15 +177,17 @@ internal fun internalTripSheet(
     val isPreview = LocalInspectionMode.current
     var networkOffline by remember { mutableStateOf(false) }
 
-    val controller = remember(requestKey, dataSource) {
-        TripSessionController(
-            request = request,
-            requestKey = requestKey,
-            dataSource = dataSource,
-            initialPlatform = initialPlatform,
-            clockMs = clockMs,
-        ).apply { setNetworkOffline(networkOffline) }
-    }
+    val controller =
+        remember(requestKey, dataSource) {
+            TripSessionController(
+                    request = request,
+                    requestKey = requestKey,
+                    dataSource = dataSource,
+                    initialPlatform = initialPlatform,
+                    clockMs = clockMs,
+                )
+                .apply { setNetworkOffline(networkOffline) }
+        }
     DisposableEffect(controller) {
         onDispose { controller.cancelAll() }
     }
@@ -193,16 +199,18 @@ internal fun internalTripSheet(
 
     // Initial load & manual refresh scoped to this keyed request
     LaunchedEffect(controller, refreshTrigger) {
-        controller.launchLoad(
-            scope = this,
-            silent = refreshTrigger > 0 && controller.uiState.trip != null,
-            onLoaded = { loaded, loadedAt ->
-                if (currentRequestKey == controller.requestKey) {
-                    nowMs = maxOf(nowMs, loadedAt)
-                    currentOnLoaded(loaded)
-                }
-            },
-        ).join()
+        controller
+            .launchLoad(
+                scope = this,
+                silent = refreshTrigger > 0 && controller.uiState.trip != null,
+                onLoaded = { loaded, loadedAt ->
+                    if (currentRequestKey == controller.requestKey) {
+                        nowMs = maxOf(nowMs, loadedAt)
+                        currentOnLoaded(loaded)
+                    }
+                },
+            )
+            .join()
     }
 
     // Live 30 s updates (until the trip has ended) and the 5 s progress tick, only while the screen is STARTED.
@@ -233,20 +241,22 @@ internal fun internalTripSheet(
             launch {
                 snapshotFlow {
                     controller.uiState.trip to controller.uiState.lastLoadedMs
-                }.collectLatest { (currentTrip, loadedAt) ->
-                    while (true) {
-                        val now = clockMs()
-                        nowMs = now
-                        val engineSec = EngineClock.fromPhone(now) / 1000L
-                        val pos = if (currentTrip != null && currentTrip.hasPosition()) {
-                            advancePosition(currentTrip.position, currentTrip.callsList, engineSec)
-                        } else {
-                            null
-                        }
-                        val waitMs = nextTripTickDelayMs(currentTrip, pos, loadedAt, now, engineSec) ?: break
-                        delay(waitMs)
-                    }
                 }
+                    .collectLatest { (currentTrip, loadedAt) ->
+                        while (true) {
+                            val now = clockMs()
+                            nowMs = now
+                            val engineSec = EngineClock.fromPhone(now) / 1000L
+                            val pos =
+                                if (currentTrip != null && currentTrip.hasPosition()) {
+                                    advancePosition(currentTrip.position, currentTrip.callsList, engineSec)
+                                } else {
+                                    null
+                                }
+                            val waitMs = nextTripTickDelayMs(currentTrip, pos, loadedAt, now, engineSec) ?: break
+                            delay(waitMs)
+                        }
+                    }
             }
             runResilientLivePolling(
                 intervalMs = TRIP_REFRESH_MS,
@@ -255,26 +265,33 @@ internal fun internalTripSheet(
                 isOnline = { !networkOffline },
             ) {
                 val currentTrip = controller.uiState.trip
-                val currentPos = if (currentTrip != null && currentTrip.hasPosition()) {
-                    advancePosition(currentTrip.position, currentTrip.callsList, EngineClock.fromPhone(clockMs()) / 1000L)
-                } else {
-                    null
-                }
+                val currentPos =
+                    if (currentTrip != null && currentTrip.hasPosition()) {
+                        advancePosition(
+                            currentTrip.position,
+                            currentTrip.callsList,
+                            EngineClock.fromPhone(clockMs()) / 1000L,
+                        )
+                    } else {
+                        null
+                    }
                 if (currentTrip == null || isTripEnded(currentTrip, currentPos) || controller.uiState.isRefreshing) {
                     return@runResilientLivePolling true
                 }
                 var ok = false
-                controller.launchLoad(
-                    scope = this,
-                    silent = true,
-                    onLoaded = { loaded, loadedAt ->
-                        ok = true
-                        if (currentRequestKey == controller.requestKey) {
-                            nowMs = maxOf(nowMs, loadedAt)
-                            currentOnLoaded(loaded)
-                        }
-                    },
-                ).join()
+                controller
+                    .launchLoad(
+                        scope = this,
+                        silent = true,
+                        onLoaded = { loaded, loadedAt ->
+                            ok = true
+                            if (currentRequestKey == controller.requestKey) {
+                                nowMs = maxOf(nowMs, loadedAt)
+                                currentOnLoaded(loaded)
+                            }
+                        },
+                    )
+                    .join()
                 ok
             }
         }
@@ -283,13 +300,14 @@ internal fun internalTripSheet(
     // Load train formation for rail trips (with 3-min cache and [2s, 6s, 15s, 40s] retry backoff)
     val trip = uiState.trip
     val isRail = remember(trip) { trip != null && trip.hasLine() && isRailLine(trip.line) }
-    val formationIdentity = remember(trip) {
-        if (trip != null && trip.hasLine() && isRailLine(trip.line)) {
-            "${trip.line.operator}|${trip.serviceDate}|${if (trip.hasNumber()) trip.number else ""}|${trip.tripId}"
-        } else {
-            null
+    val formationIdentity =
+        remember(trip) {
+            if (trip != null && trip.hasLine() && isRailLine(trip.line)) {
+                "${trip.line.operator}|${trip.serviceDate}|${if (trip.hasNumber()) trip.number else ""}|${trip.tripId}"
+            } else {
+                null
+            }
         }
-    }
     // The load and its retry backoff stop with the screen; back on screen a load cut short runs again (its finished
     // answer stays: [formationDone] names the identity and retry it settled).
     var formationDone by remember(controller) { mutableStateOf<String?>(null) }
@@ -333,53 +351,62 @@ internal fun internalTripSheet(
 
     val isOffline = networkOffline || uiState.isOffline
     val nowSec = EngineClock.fromPhone(nowMs) / 1000L
-    val advancedPos = remember(trip, nowSec) {
-        if (trip != null && trip.hasPosition()) {
-            advancePosition(trip.position, trip.callsList, nowSec)
-        } else {
-            null
+    val advancedPos =
+        remember(trip, nowSec) {
+            if (trip != null && trip.hasPosition()) {
+                advancePosition(trip.position, trip.callsList, nowSec)
+            } else {
+                null
+            }
         }
-    }
     val formationUics = remember(uiState.formationState) { formationStateStopUics(uiState.formationState) }
     var publicCrowd by remember(controller) { mutableStateOf<Pair<Int, kante.v1.Occupancy>?>(null) }
-    val stopItems = remember(trip, advancedPos, nowSec, formationUics) {
-        if (trip != null) buildStopItems(trip, advancedPos, nowSec, formationUics) else emptyList()
-    }
-    val statusSummary = remember(trip, advancedPos, nowSec) {
-        if (trip != null) computeTripStatusSummary(trip, advancedPos, nowSec) else null
-    }
-    val isStale = uiState.refreshFailed ||
-        (uiState.lastLoadedMs != null &&
-            !isTripEnded(trip, advancedPos) &&
-            nowMs - uiState.lastLoadedMs!! > TRIP_STALE_MS)
+    val stopItems =
+        remember(trip, advancedPos, nowSec, formationUics) {
+            if (trip != null) buildStopItems(trip, advancedPos, nowSec, formationUics) else emptyList()
+        }
+    val statusSummary =
+        remember(trip, advancedPos, nowSec) {
+            if (trip != null) computeTripStatusSummary(trip, advancedPos, nowSec) else null
+        }
+    val isStale =
+        uiState.refreshFailed ||
+            (uiState.lastLoadedMs != null &&
+                !isTripEnded(trip, advancedPos) &&
+                nowMs - uiState.lastLoadedMs!! > TRIP_STALE_MS)
 
     val line = trip?.takeIf { it.hasLine() }?.line
-    val lineColor = remember(line, trip?.headsign, palette.isDark) {
-        boardLineStrokeColor(line, trip?.headsign.orEmpty(), palette.isDark)
-    }
-    val tripWord = tr("Trip")
-    val headerTitle = when {
-        trip != null && trip.headsign.isNotBlank() -> trip.headsign
-        trip != null -> formatLineLabel(line, if (trip.hasNumber()) trip.number else null).ifEmpty { tripWord }
-        else -> tripWord
-    }
-    val headerSubtitle = remember(trip) {
-        if (trip == null) {
-            request.date
-        } else {
-            buildList {
-                if (trip.hasNumber() && trip.number.isNotBlank()) add("#${trip.number}")
-                if (trip.hasLine() && trip.line.operator.isNotBlank()) add(trip.line.operator)
-                if (trip.serviceDate.isNotBlank()) add(trip.serviceDate)
-            }.joinToString(" · ")
+    val lineColor =
+        remember(line, trip?.headsign, palette.isDark) {
+            boardLineStrokeColor(line, trip?.headsign.orEmpty(), palette.isDark)
         }
-    }
+    val tripWord = tr("Trip")
+    val headerTitle =
+        when {
+            trip != null && trip.headsign.isNotBlank() -> trip.headsign
+            trip != null -> formatLineLabel(line, if (trip.hasNumber()) trip.number else null).ifEmpty { tripWord }
+            else -> tripWord
+        }
+    val headerSubtitle =
+        remember(trip) {
+            if (trip == null) {
+                request.date
+            } else {
+                buildList {
+                        if (trip.hasNumber() && trip.number.isNotBlank()) add("#${trip.number}")
+                        if (trip.hasLine() && trip.line.operator.isNotBlank()) add(trip.line.operator)
+                        if (trip.serviceDate.isNotBlank()) add(trip.serviceDate)
+                    }
+                    .joinToString(" · ")
+            }
+        }
 
-    val bodyPhase = when {
-        uiState.isLoading && trip == null -> TripBodyPhase.LOADING
-        uiState.error != null && trip == null -> TripBodyPhase.ERROR
-        else -> TripBodyPhase.CONTENT
-    }
+    val bodyPhase =
+        when {
+            uiState.isLoading && trip == null -> TripBodyPhase.LOADING
+            uiState.error != null && trip == null -> TripBodyPhase.ERROR
+            else -> TripBodyPhase.CONTENT
+        }
 
     Column(modifier = modifier.fillMaxWidth()) {
         // Compact sheet header with large web .kj .badge.lg line badge
@@ -404,11 +431,12 @@ internal fun internalTripSheet(
             val loadedAt = uiState.lastLoadedMs
             if (loadedAt != null) {
                 val stamp = formatSwissTimeMs(EngineClock.fromPhone(loadedAt))
-                val msg = if (isOffline) {
-                    "${tr("No connection")} · ${tr("Last live update")} $stamp"
-                } else {
-                    "${tr("Last live update")} $stamp"
-                }
+                val msg =
+                    if (isOffline) {
+                        "${tr("No connection")} · ${tr("Last live update")} $stamp"
+                    } else {
+                        "${tr("Last live update")} $stamp"
+                    }
                 StaleNoticeBanner(
                     message = msg,
                     onRetry = { refreshTrigger++ },
@@ -421,9 +449,7 @@ internal fun internalTripSheet(
 
         AnimatedContent(
             targetState = bodyPhase,
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f, fill = false),
+            modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
             transitionSpec = {
                 if (reducedMotion) {
                     ContentTransform(EnterTransition.None, ExitTransition.None)
@@ -447,62 +473,82 @@ internal fun internalTripSheet(
                 }
                 TripBodyPhase.CONTENT -> {
                     if (trip != null) {
-                        val selectedStop = stopItems.firstOrNull { it.seq == uiState.selectedFormationSeq }
-                            ?: stopItems.firstOrNull { !it.skipped }
-                        val stopFormationView = remember(selectedStop, uiState.formationState, stopItems) {
-                            val destUic = stopItems.lastOrNull { !it.skipped }?.uic
-                            stopFormationFor(
-                                state = uiState.formationState,
-                                uic = selectedStop?.uic,
-                                fallbackSectors = selectedStop?.sectors,
-                                toUic = destUic?.takeIf { it != selectedStop?.uic },
-                                arriving = selectedStop?.isDestination == true,
-                            )
-                        }
-                        val boardingCoaches = remember(stopFormationView, selectedStop, uiState.selectedTravelClass, uiState.wheelchairRequired) {
-                            if (!isRail || selectedStop == null) {
-                                null
-                            } else {
-                                boardingCoachesOf(
-                                    view = stopFormationView,
-                                    stationUic = selectedStop.uic,
-                                    platformLabel = selectedStop.platformLabel,
-                                    travelClass = uiState.selectedTravelClass,
-                                    wheelchair = uiState.wheelchairRequired,
+                        val selectedStop =
+                            stopItems.firstOrNull { it.seq == uiState.selectedFormationSeq }
+                                ?: stopItems.firstOrNull { !it.skipped }
+                        val stopFormationView =
+                            remember(selectedStop, uiState.formationState, stopItems) {
+                                val destUic = stopItems.lastOrNull { !it.skipped }?.uic
+                                stopFormationFor(
+                                    state = uiState.formationState,
+                                    uic = selectedStop?.uic,
+                                    fallbackSectors = selectedStop?.sectors,
+                                    toUic = destUic?.takeIf { it != selectedStop?.uic },
+                                    arriving = selectedStop?.isDestination == true,
                                 )
                             }
-                        }
+                        val boardingCoaches =
+                            remember(
+                                stopFormationView,
+                                selectedStop,
+                                uiState.selectedTravelClass,
+                                uiState.wheelchairRequired,
+                            ) {
+                                if (!isRail || selectedStop == null) {
+                                    null
+                                } else {
+                                    boardingCoachesOf(
+                                        view = stopFormationView,
+                                        stationUic = selectedStop.uic,
+                                        platformLabel = selectedStop.platformLabel,
+                                        travelClass = uiState.selectedTravelClass,
+                                        wheelchair = uiState.wheelchairRequired,
+                                    )
+                                }
+                            }
                         LaunchedEffect(boardingCoaches) { currentOnCoaches?.invoke(boardingCoaches) }
                         // how full, where the engine has no forecast at this stop: the public station board (crowdAt)
                         val engineOccupancyHere = selectedStop?.occupancy
-                        LaunchedEffect(controller, selectedStop?.seq, isRail, engineOccupancyHere == null, publicSource) {
+                        LaunchedEffect(
+                            controller,
+                            selectedStop?.seq,
+                            isRail,
+                            engineOccupancyHere == null,
+                            publicSource,
+                        ) {
                             val stop = selectedStop ?: return@LaunchedEffect
                             val uic = stop.uic ?: return@LaunchedEffect
                             val dep = stop.depSec ?: return@LaunchedEffect
-                            if (!isRail || engineOccupancyHere != null || publicSource == null || trip.cancelled) return@LaunchedEffect
+                            if (!isRail || engineOccupancyHere != null || publicSource == null || trip.cancelled)
+                                return@LaunchedEffect
                             if (publicCrowd?.first == stop.seq) return@LaunchedEffect
-                            val got = loadStationboardOccupancy(
-                                publicSource = publicSource,
-                                uic = uic,
-                                depSec = dep,
-                                trainNumber = if (trip.hasNumber()) trip.number else null,
-                                lineLabel = if (trip.hasLine()) formatLineLabel(trip.line).replace(" ", "") else null,
-                                platformRef = stop.platformLabel,
-                            )
+                            val got =
+                                loadStationboardOccupancy(
+                                    publicSource = publicSource,
+                                    uic = uic,
+                                    depSec = dep,
+                                    trainNumber = if (trip.hasNumber()) trip.number else null,
+                                    lineLabel =
+                                        if (trip.hasLine()) formatLineLabel(trip.line).replace(" ", "") else null,
+                                    platformRef = stop.platformLabel,
+                                )
                             if (got != null) publicCrowd = stop.seq to got
                         }
-                        val selectableFormationStops = remember(stopItems) {
-                            stopItems.filter { it.hasFormationAtStop && !it.skipped }
-                        }
-                        val selectedOccupancy = remember(trip, selectedStop, publicCrowd) {
-                            selectedStop?.occupancy
-                                ?: publicCrowd?.takeIf { it.first == selectedStop?.seq }?.second
-                                ?: occupancyForStop(trip, selectedStop?.seq)
-                        }
+                        val selectableFormationStops =
+                            remember(stopItems) {
+                                stopItems.filter { it.hasFormationAtStop && !it.skipped }
+                            }
+                        val selectedOccupancy =
+                            remember(trip, selectedStop, publicCrowd) {
+                                selectedStop?.occupancy
+                                    ?: publicCrowd?.takeIf { it.first == selectedStop?.seq }?.second
+                                    ?: occupancyForStop(trip, selectedStop?.seq)
+                            }
                         val showBoardAction = canBoardTrip(trip, advancedPos, nowSec)
-                        val nextBoardCall = remember(trip, advancedPos, nowSec) {
-                            onboardNextCall(trip, advancedPos, nowSec)
-                        }
+                        val nextBoardCall =
+                            remember(trip, advancedPos, nowSec) {
+                                onboardNextCall(trip, advancedPos, nowSec)
+                            }
                         val canFollow = onFollowVehicle != null && !trip.cancelled && !isTripEnded(trip, advancedPos)
                         val platformQuay = selectedStop?.quay
                         val canShow3D = isRail && onStation3D != null && platformQuay != null
@@ -526,9 +572,7 @@ internal fun internalTripSheet(
                             if (canFollow || canShow3D) {
                                 item(key = "trip_actions") {
                                     FlowRow(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 16.dp, vertical = 2.dp),
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         verticalArrangement = Arrangement.spacedBy(4.dp),
                                     ) {
@@ -565,7 +609,8 @@ internal fun internalTripSheet(
                                 }
                             }
 
-                            // Train formation & occupancy card (for rail trips, or occupancy card if non-rail has crowding)
+                            // Train formation & occupancy card (for rail trips, or occupancy card if non-rail has
+                            // crowding)
                             if (isRail) {
                                 item(key = "train_formation") {
                                     TrainFormationCard(
@@ -588,9 +633,7 @@ internal fun internalTripSheet(
                             } else if (hasOccupancyData(selectedOccupancy) && selectedOccupancy != null) {
                                 item(key = "non_rail_occupancy") {
                                     Surface(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 16.dp, vertical = 6.dp),
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
                                         shape = RoundedCornerShape(14.dp),
                                         color = palette.card,
                                         border = BorderStroke(1.dp, palette.line),
@@ -620,7 +663,8 @@ internal fun internalTripSheet(
                                 TripStopRow(
                                     item = item,
                                     lineColor = lineColor,
-                                    isSelectedForFormation = isRail && item.seq == selectedStop?.seq && item.hasFormationAtStop,
+                                    isSelectedForFormation =
+                                        isRail && item.seq == selectedStop?.seq && item.hasFormationAtStop,
                                     onClick = {
                                         item.quay?.let(onStation)
                                     },
@@ -641,31 +685,32 @@ private fun TripStatusSection(
     summary: TripStatusSummary,
     palette: BoardPalette,
 ) {
-    val statusText = when (summary.kind) {
-        TripStatusKind.CANCELLED -> tr("Cancelled today")
-        TripStatusKind.BEFORE_START -> {
-            val stop = summary.primaryStopName
-            val time = summary.primaryTimeSec?.let(::formatSwissTime)
-            when {
-                stop != null && time != null -> "${tr("Not on its way yet: due to start at")} $stop, $time"
-                time != null -> "${tr("Not on its way yet: due to start at")} $time"
-                else -> tr("Not on its way yet: due to start at")
+    val statusText =
+        when (summary.kind) {
+            TripStatusKind.CANCELLED -> tr("Cancelled today")
+            TripStatusKind.BEFORE_START -> {
+                val stop = summary.primaryStopName
+                val time = summary.primaryTimeSec?.let(::formatSwissTime)
+                when {
+                    stop != null && time != null -> "${tr("Not on its way yet: due to start at")} $stop, $time"
+                    time != null -> "${tr("Not on its way yet: due to start at")} $time"
+                    else -> tr("Not on its way yet: due to start at")
+                }
+            }
+            TripStatusKind.AT_STOP -> {
+                val stop = summary.primaryStopName ?: tr("Stop")
+                "${tr("At")} $stop"
+            }
+            TripStatusKind.BETWEEN_STOPS -> {
+                val stop = summary.primaryStopName ?: tr("its last stop")
+                "${tr("Next stop:")} $stop"
+            }
+            TripStatusKind.ENDED -> tr("This trip has ended")
+            TripStatusKind.UNKNOWN -> {
+                val stop = summary.primaryStopName
+                if (stop != null) "${tr("Next stop:")} $stop" else ""
             }
         }
-        TripStatusKind.AT_STOP -> {
-            val stop = summary.primaryStopName ?: tr("Stop")
-            "${tr("At")} $stop"
-        }
-        TripStatusKind.BETWEEN_STOPS -> {
-            val stop = summary.primaryStopName ?: tr("its last stop")
-            "${tr("Next stop:")} $stop"
-        }
-        TripStatusKind.ENDED -> tr("This trip has ended")
-        TripStatusKind.UNKNOWN -> {
-            val stop = summary.primaryStopName
-            if (stop != null) "${tr("Next stop:")} $stop" else ""
-        }
-    }
 
     val liveTags = buildList {
         when {
@@ -677,26 +722,27 @@ private fun TripStatusSection(
         if (summary.congestion) add(tr("Traffic delays") to BoardTagStyle.WARN)
     }
 
-    val containerColor = when {
-        summary.kind == TripStatusKind.CANCELLED -> palette.alertContainer
-        summary.isStaleFeed -> palette.warnContainer
-        else -> palette.card
-    }
-    val contentColor = when {
-        summary.kind == TripStatusKind.CANCELLED -> palette.alert
-        summary.isStaleFeed -> palette.warnTextOnTint
-        else -> palette.ink
-    }
-    val borderColor = when {
-        summary.kind == TripStatusKind.CANCELLED -> palette.alert.copy(alpha = 0.28f)
-        summary.isStaleFeed -> palette.warn.copy(alpha = 0.3f)
-        else -> palette.line
-    }
+    val containerColor =
+        when {
+            summary.kind == TripStatusKind.CANCELLED -> palette.alertContainer
+            summary.isStaleFeed -> palette.warnContainer
+            else -> palette.card
+        }
+    val contentColor =
+        when {
+            summary.kind == TripStatusKind.CANCELLED -> palette.alert
+            summary.isStaleFeed -> palette.warnTextOnTint
+            else -> palette.ink
+        }
+    val borderColor =
+        when {
+            summary.kind == TripStatusKind.CANCELLED -> palette.alert.copy(alpha = 0.28f)
+            summary.isStaleFeed -> palette.warn.copy(alpha = 0.3f)
+            else -> palette.line
+        }
 
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         if (statusText.isNotEmpty() || liveTags.isNotEmpty()) {
@@ -707,9 +753,7 @@ private fun TripStatusSection(
                 border = BorderStroke(1.dp, borderColor),
             ) {
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     if (statusText.isNotEmpty()) {
@@ -718,24 +762,28 @@ private fun TripStatusSection(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             when {
-                                summary.kind == TripStatusKind.CANCELLED -> Icon(
-                                    imageVector = BoardIcons.Alert,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp),
-                                )
+                                summary.kind == TripStatusKind.CANCELLED ->
+                                    Icon(
+                                        imageVector = BoardIcons.Alert,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                    )
                                 summary.isLive -> LiveDot(live = true, pulse = true)
-                                else -> Icon(
-                                    imageVector = BoardIcons.Clock,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(15.dp),
-                                    tint = palette.ink2,
-                                )
+                                else ->
+                                    Icon(
+                                        imageVector = BoardIcons.Clock,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(15.dp),
+                                        tint = palette.ink2,
+                                    )
                             }
                             Text(
                                 text = statusText,
                                 fontSize = 14.sp,
                                 lineHeight = 19.sp,
-                                fontWeight = if (summary.kind == TripStatusKind.CANCELLED) FontWeight.Bold else FontWeight.SemiBold,
+                                fontWeight =
+                                    if (summary.kind == TripStatusKind.CANCELLED) FontWeight.Bold
+                                    else FontWeight.SemiBold,
                             )
                         }
                     }
@@ -797,25 +845,18 @@ private fun AlreadyOnBoardCard(
 ) {
     val palette = rememberBoardPalette()
     Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
         shape = RoundedCornerShape(16.dp),
         color = palette.card,
         border = BorderStroke(1.dp, palette.line),
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .background(palette.tonal),
+                modifier = Modifier.size(36.dp).clip(CircleShape).background(palette.tonal),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
@@ -854,9 +895,9 @@ private fun AlreadyOnBoardCard(
 }
 
 /**
- * Interactive Swiss transit stop timeline row matching `.kj .tl-row` & `.tl-rail.ride`
- * (`index.html:1333-1390`): bold `14dp` line-colored rail with pill-rounded ends, white stop dots,
- * animated live vehicle marker, tabular times, and single-node spoken accessibility semantics.
+ * Interactive Swiss transit stop timeline row matching `.kj .tl-row` & `.tl-rail.ride` (`index.html:1333-1390`): bold
+ * `14dp` line-colored rail with pill-rounded ends, white stop dots, animated live vehicle marker, tabular times, and
+ * single-node spoken accessibility semantics.
  */
 @Composable
 internal fun TripStopRow(
@@ -867,11 +908,12 @@ internal fun TripStopRow(
 ) {
     val palette = rememberBoardPalette()
     val reducedMotion = rememberBoardReducedMotion()
-    val dimAlpha = when {
-        item.skipped -> 0.48f
-        item.isPassed && !item.isCurrent -> 0.58f
-        else -> 1f
-    }
+    val dimAlpha =
+        when {
+            item.skipped -> 0.48f
+            item.isPassed && !item.isCurrent -> 0.58f
+            else -> 1f
+        }
     val arrStr = item.arrSec?.let(::formatSwissTime)
     val depStr = item.depSec?.let(::formatSwissTime)
     val aimedArrStr = item.aimedArrSec?.let(::formatSwissTime)
@@ -888,22 +930,25 @@ internal fun TripStopRow(
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
 
-    val targetSurfaceColor = when {
-        pressed && item.quay != null -> palette.tonal
-        item.isCurrent -> palette.brandTint
-        isSelectedForFormation -> palette.okContainer.copy(alpha = 0.72f)
-        else -> Color.Transparent
-    }
-    val surfaceColor by animateColorAsState(
-        targetValue = targetSurfaceColor,
-        animationSpec = SantiagoMotion.easeTween(160, reducedMotion),
-        label = "stopRowBg",
-    )
-    val animatedFrac by animateFloatAsState(
-        targetValue = item.vehicleBetweenFrac.coerceIn(0.24f, 0.85f),
-        animationSpec = SantiagoMotion.easeTween(360, reducedMotion),
-        label = "vehicleBetweenFrac",
-    )
+    val targetSurfaceColor =
+        when {
+            pressed && item.quay != null -> palette.tonal
+            item.isCurrent -> palette.brandTint
+            isSelectedForFormation -> palette.okContainer.copy(alpha = 0.72f)
+            else -> Color.Transparent
+        }
+    val surfaceColor by
+        animateColorAsState(
+            targetValue = targetSurfaceColor,
+            animationSpec = SantiagoMotion.easeTween(160, reducedMotion),
+            label = "stopRowBg",
+        )
+    val animatedFrac by
+        animateFloatAsState(
+            targetValue = item.vehicleBetweenFrac.coerceIn(0.24f, 0.85f),
+            animationSpec = SantiagoMotion.easeTween(360, reducedMotion),
+            label = "vehicleBetweenFrac",
+        )
 
     val railPassedColor = palette.tonal2
     val liveBlue = palette.you
@@ -912,28 +957,25 @@ internal fun TripStopRow(
 
     Surface(color = surfaceColor) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(IntrinsicSize.Min)
-                .defaultMinSize(minHeight = 52.dp)
-                .clickable(
-                    enabled = item.quay != null,
-                    role = Role.Button,
-                    interactionSource = interaction,
-                    indication = null,
-                    onClick = onClick,
-                )
-                .padding(horizontal = 16.dp)
-                // one node per stop: times, platform chip, wheelchair badge and crowding are all in stopA11y
-                .clearAndSetSemantics { contentDescription = stopA11y },
+            modifier =
+                Modifier.fillMaxWidth()
+                    .height(IntrinsicSize.Min)
+                    .defaultMinSize(minHeight = 52.dp)
+                    .clickable(
+                        enabled = item.quay != null,
+                        role = Role.Button,
+                        interactionSource = interaction,
+                        indication = null,
+                        onClick = onClick,
+                    )
+                    .padding(horizontal = 16.dp)
+                    // one node per stop: times, platform chip, wheelchair badge and crowding are all in stopA11y
+                    .clearAndSetSemantics { contentDescription = stopA11y },
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // Times column (tabular numerals)
             Column(
-                modifier = Modifier
-                    .width(56.dp)
-                    .alpha(dimAlpha)
-                    .padding(vertical = 8.dp),
+                modifier = Modifier.width(56.dp).alpha(dimAlpha).padding(vertical = 8.dp),
                 horizontalAlignment = Alignment.End,
             ) {
                 if (showBothTimes) {
@@ -959,11 +1001,12 @@ internal fun TripStopRow(
                         text = primaryTime,
                         fontSize = 13.sp,
                         lineHeight = 16.sp,
-                        fontWeight = if (item.isOrigin || item.isDestination || item.isCurrent || item.isNext) {
-                            FontWeight.Bold
-                        } else {
-                            FontWeight.Medium
-                        },
+                        fontWeight =
+                            if (item.isOrigin || item.isDestination || item.isCurrent || item.isNext) {
+                                FontWeight.Bold
+                            } else {
+                                FontWeight.Medium
+                            },
                         color = if (primaryDelay > 0) palette.alert else palette.ink,
                         textDecoration = if (item.skipped) TextDecoration.LineThrough else TextDecoration.None,
                         style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
@@ -993,9 +1036,7 @@ internal fun TripStopRow(
 
             // Bold Swiss transit rail (.tl-rail.ride) & live vehicle position indicator
             Canvas(
-                modifier = Modifier
-                    .width(30.dp)
-                    .fillMaxHeight(),
+                modifier = Modifier.width(30.dp).fillMaxHeight(),
             ) {
                 val cx = size.width / 2f
                 val cy = size.height / 2f
@@ -1036,11 +1077,12 @@ internal fun TripStopRow(
                 }
                 // Rounded rail caps at origin / destination (and single-stop trips)
                 if (item.isOrigin || item.isDestination) {
-                    val capColor = when {
-                        item.isOrigin && item.vehicleBetweenAfter -> railPassedColor
-                        item.isOrigin -> bottomColor
-                        else -> topColor
-                    }
+                    val capColor =
+                        when {
+                            item.isOrigin && item.vehicleBetweenAfter -> railPassedColor
+                            item.isOrigin -> bottomColor
+                            else -> topColor
+                        }
                     drawCircle(
                         color = capColor,
                         radius = capR,
@@ -1098,21 +1140,19 @@ internal fun TripStopRow(
 
             // Stop name, tags, wheelchair access, occupancy
             Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .alpha(dimAlpha)
-                    .padding(vertical = 8.dp),
+                modifier = Modifier.weight(1f).alpha(dimAlpha).padding(vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text(
                     text = item.stationName,
                     fontSize = if (item.isOrigin || item.isDestination || item.isCurrent) 15.sp else 14.5.sp,
                     lineHeight = 19.sp,
-                    fontWeight = if (item.isOrigin || item.isDestination || item.isCurrent || item.isNext) {
-                        FontWeight.Bold
-                    } else {
-                        FontWeight.Normal
-                    },
+                    fontWeight =
+                        if (item.isOrigin || item.isDestination || item.isCurrent || item.isNext) {
+                            FontWeight.Bold
+                        } else {
+                            FontWeight.Normal
+                        },
                     color = palette.ink,
                     textDecoration = if (item.skipped) TextDecoration.LineThrough else TextDecoration.None,
                     maxLines = 2,
@@ -1122,7 +1162,8 @@ internal fun TripStopRow(
                 val metaLine = buildList {
                     if (item.skipped) add(skippedWord)
                     if (item.onRequest) add(onRequestWord)
-                }.joinToString(" · ")
+                }
+                    .joinToString(" · ")
                 if (metaLine.isNotEmpty()) {
                     Text(
                         text = metaLine,

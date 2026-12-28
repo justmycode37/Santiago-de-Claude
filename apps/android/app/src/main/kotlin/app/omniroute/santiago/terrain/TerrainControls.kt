@@ -12,7 +12,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -35,6 +34,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -94,8 +94,8 @@ import androidx.compose.ui.unit.sp
 import app.omniroute.santiago.R
 import app.omniroute.santiago.ui.ChromeFab
 import app.omniroute.santiago.ui.ChromePalette
-import app.omniroute.santiago.ui.ChromeSwitch
 import app.omniroute.santiago.ui.ChromeSpringEasing
+import app.omniroute.santiago.ui.ChromeSwitch
 import app.omniroute.santiago.ui.NorthNeedleIcon
 import app.omniroute.santiago.ui.chromePalette
 import app.omniroute.santiago.ui.currentTranslationSnapshot
@@ -107,8 +107,8 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
- * Short, fluid camera transitions for 3D terrain button actions with zero overshoot, shortest-angle
- * bearing interpolation, chained tap accumulation, and strict reduced-motion respect (0 ms snap).
+ * Short, fluid camera transitions for 3D terrain button actions with zero overshoot, shortest-angle bearing
+ * interpolation, chained tap accumulation, and strict reduced-motion respect (0 ms snap).
  */
 internal object TerrainCameraMotion {
     const val MIN_DURATION_MS = 180
@@ -120,7 +120,8 @@ internal object TerrainCameraMotion {
         val durationMs: Int,
         val animatesBearing: Boolean = true,
     ) {
-        val isInstant: Boolean get() = durationMs <= 0
+        val isInstant: Boolean
+            get() = durationMs <= 0
 
         /** Camera pose at normalized progress [fraction] in 0..1. */
         fun at(fraction: Double): TerrainCamera {
@@ -134,11 +135,12 @@ internal object TerrainCameraMotion {
                 targetZ = lerp(from.targetZ, to.targetZ, e),
                 zoom = lerp(from.zoom, to.zoom, e).coerceIn(MIN_ZOOM, MAX_ZOOM),
                 pitchDeg = lerp(from.pitchDeg, to.pitchDeg, e).coerceIn(MIN_PITCH, MAX_PITCH),
-                bearingDeg = if (animatesBearing) {
-                    TerrainCamera.normalizeBearing(from.bearingDeg + bearingDelta * e)
-                } else {
-                    from.bearingDeg
-                },
+                bearingDeg =
+                    if (animatesBearing) {
+                        TerrainCamera.normalizeBearing(from.bearingDeg + bearingDelta * e)
+                    } else {
+                        from.bearingDeg
+                    },
             )
         }
 
@@ -177,11 +179,12 @@ internal object TerrainCameraMotion {
         reducedMotion: Boolean = false,
         animatesBearing: Boolean = true,
     ): Transition {
-        val target = to.copy(
-            zoom = to.zoom.coerceIn(MIN_ZOOM, MAX_ZOOM),
-            pitchDeg = to.pitchDeg.coerceIn(MIN_PITCH, MAX_PITCH),
-            bearingDeg = TerrainCamera.normalizeBearing(to.bearingDeg),
-        )
+        val target =
+            to.copy(
+                zoom = to.zoom.coerceIn(MIN_ZOOM, MAX_ZOOM),
+                pitchDeg = to.pitchDeg.coerceIn(MIN_PITCH, MAX_PITCH),
+                bearingDeg = TerrainCamera.normalizeBearing(to.bearingDeg),
+            )
         if (reducedMotion) return Transition(target, target, durationMs = 0, animatesBearing = animatesBearing)
         val panUnits = hypot(target.targetX - from.targetX, target.targetY - from.targetY)
         val zDelta = abs(target.targetZ - from.targetZ)
@@ -192,23 +195,26 @@ internal object TerrainCameraMotion {
             return Transition(target, target, durationMs = 0, animatesBearing = animatesBearing)
         }
         val refSpan = max(100.0, from.unitsPerDp * 320.0)
-        val effort = (
-            (panUnits / refSpan).coerceIn(0.0, 1.5) * 0.45 +
-                (zoomDelta / 2.5).coerceIn(0.0, 1.5) * 0.35 +
-                (pitchDelta / 30.0).coerceIn(0.0, 1.5) * 0.25 +
-                (bearingDelta / 90.0).coerceIn(0.0, 1.5) * 0.30
-            ).coerceIn(0.0, 1.0)
-        val duration = (MIN_DURATION_MS + (MAX_DURATION_MS - MIN_DURATION_MS) * effort).roundToInt()
-            .coerceIn(MIN_DURATION_MS, MAX_DURATION_MS)
+        val effort =
+            ((panUnits / refSpan).coerceIn(0.0, 1.5) * 0.45 +
+                    (zoomDelta / 2.5).coerceIn(0.0, 1.5) * 0.35 +
+                    (pitchDelta / 30.0).coerceIn(0.0, 1.5) * 0.25 +
+                    (bearingDelta / 90.0).coerceIn(0.0, 1.5) * 0.30)
+                .coerceIn(0.0, 1.0)
+        val duration =
+            (MIN_DURATION_MS + (MAX_DURATION_MS - MIN_DURATION_MS) * effort)
+                .roundToInt()
+                .coerceIn(MIN_DURATION_MS, MAX_DURATION_MS)
         return Transition(from, target, durationMs = duration, animatesBearing = animatesBearing)
     }
 
     /** Base camera for chained button presses so rapid taps accumulate cleanly. */
-    fun baseCamera(current: TerrainCamera, activeTransition: Transition?): TerrainCamera = when {
-        activeTransition == null -> current
-        activeTransition.animatesBearing -> activeTransition.to
-        else -> activeTransition.to.copy(bearingDeg = current.bearingDeg)
-    }
+    fun baseCamera(current: TerrainCamera, activeTransition: Transition?): TerrainCamera =
+        when {
+            activeTransition == null -> current
+            activeTransition.animatesBearing -> activeTransition.to
+            else -> activeTransition.to.copy(bearingDeg = current.bearingDeg)
+        }
 
     private fun lerp(a: Double, b: Double, t: Double): Double = a + (b - a) * t
 }
@@ -226,9 +232,7 @@ internal fun terrainRailLayout(
     showQuickStopOrbit: Boolean,
 ): TerrainRailLayout {
     // Compass (44) + gap (10) + Zoom pill (89) + gap (10) + Layers (44) + gap (10) + More (44) = 251 dp
-    val optionalCount = (if (hasUserLocation) 1 else 0) +
-        (if (hasRoute) 1 else 0) +
-        (if (showQuickStopOrbit) 1 else 0)
+    val optionalCount = (if (hasUserLocation) 1 else 0) + (if (hasRoute) 1 else 0) + (if (showQuickStopOrbit) 1 else 0)
     val neededHeight = (251 + optionalCount * 54).dp
     return if (availableHeight >= neededHeight + 92.dp) {
         TerrainRailLayout.SingleColumn
@@ -259,10 +263,7 @@ internal fun TerrainErrorFallback(
 ) {
     val palette = chromePalette()
     Column(
-        modifier = modifier
-            .safeDrawingPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(24.dp),
+        modifier = modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(
@@ -302,10 +303,10 @@ internal fun TerrainErrorFallback(
 /**
  * Full Santiago-native HUD over the 3D terrain canvas:
  * - Top-start floating back pill matching Santiago's map chrome;
- * - Top-end compact control rail (real rotating compass needle, grouped zoom capsule, map/satellite,
- *   location, fit-route, active stop-orbit, and `•••` expandable 3D camera controls popover);
- * - Bottom-start compact scale/elevation chip expanding to full telemetry, transient status/retry
- *   banner, and always-visible attribution pill.
+ * - Top-end compact control rail (real rotating compass needle, grouped zoom capsule, map/satellite, location,
+ *   fit-route, active stop-orbit, and `•••` expandable 3D camera controls popover);
+ * - Bottom-start compact scale/elevation chip expanding to full telemetry, transient status/retry banner, and
+ *   always-visible attribution pill.
  */
 @Composable
 internal fun TerrainControlsOverlay(
@@ -346,19 +347,17 @@ internal fun TerrainControlsOverlay(
     val showQuickStopOrbit = orbit && !controlsExpanded
 
     BoxWithConstraints(
-        modifier = modifier
-            .fillMaxSize()
-            .safeDrawingPadding()
-            .padding(12.dp),
+        modifier = modifier.fillMaxSize().safeDrawingPadding().padding(12.dp),
     ) {
         val viewportW = maxWidth
         val viewportH = maxHeight
-        val railLayout = terrainRailLayout(
-            availableHeight = viewportH,
-            hasUserLocation = hasUserLocation,
-            hasRoute = hasRoute,
-            showQuickStopOrbit = showQuickStopOrbit,
-        )
+        val railLayout =
+            terrainRailLayout(
+                availableHeight = viewportH,
+                hasUserLocation = hasUserLocation,
+                hasRoute = hasRoute,
+                showQuickStopOrbit = showQuickStopOrbit,
+            )
         val railWidthDp = if (railLayout == TerrainRailLayout.TwoColumn) 98.dp else 44.dp
         val maxBackWidth = (viewportW - railWidthDp - 12.dp).coerceAtLeast(120.dp)
         var backPillHeightPx by remember { mutableIntStateOf(0) }
@@ -370,10 +369,10 @@ internal fun TerrainControlsOverlay(
             palette = palette,
             isRtl = isRtl,
             onClick = onBack,
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .widthIn(max = maxBackWidth)
-                .onSizeChanged { backPillHeightPx = it.height },
+            modifier =
+                Modifier.align(Alignment.TopStart).widthIn(max = maxBackWidth).onSizeChanged {
+                    backPillHeightPx = it.height
+                },
         )
 
         // Bottom-start compact telemetry pill, expandable details card, status banner & attribution
@@ -394,25 +393,27 @@ internal fun TerrainControlsOverlay(
             maxDetailsHeight = maxDetailsHeight,
             palette = palette,
             reducedMotion = reducedMotion,
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .padding(end = bottomEndPad)
-                .widthIn(max = maxReadoutWidth)
-                .onSizeChanged(onCardSizeChanged),
+            modifier =
+                Modifier.align(Alignment.BottomStart)
+                    .padding(end = bottomEndPad)
+                    .widthIn(max = maxReadoutWidth)
+                    .onSizeChanged(onCardSizeChanged),
         )
 
         // Top-end right-hand primary rail + expandable rare 3D camera controls card
         val menuOriginX = if (isRtl) 0f else 1f
-        val popoverProgress by animateFloatAsState(
-            targetValue = if (controlsExpanded) 1f else 0f,
-            animationSpec = tween(if (reducedMotion) 0 else 220, easing = ChromeSpringEasing),
-            label = "terrainControlsScale",
-        )
-        val popoverAlpha by animateFloatAsState(
-            targetValue = if (controlsExpanded) 1f else 0f,
-            animationSpec = tween(if (reducedMotion) 0 else 150),
-            label = "terrainControlsAlpha",
-        )
+        val popoverProgress by
+            animateFloatAsState(
+                targetValue = if (controlsExpanded) 1f else 0f,
+                animationSpec = tween(if (reducedMotion) 0 else 220, easing = ChromeSpringEasing),
+                label = "terrainControlsScale",
+            )
+        val popoverAlpha by
+            animateFloatAsState(
+                targetValue = if (controlsExpanded) 1f else 0f,
+                animationSpec = tween(if (reducedMotion) 0 else 150),
+                label = "terrainControlsAlpha",
+            )
         val maxPopoverWidth = minOf(268.dp, (viewportW - railWidthDp - 10.dp).coerceAtLeast(120.dp))
         val maxPopoverHeight = (viewportH - popoverTopDp - 8.dp).coerceAtLeast(96.dp)
 
@@ -440,23 +441,23 @@ internal fun TerrainControlsOverlay(
                     },
                     national = readout.national,
                     onNationalMapChange = if (satellite) null else onNationalMapChange,
-                    modifier = Modifier
-                        .padding(top = popoverTopDp, end = railWidthDp + 10.dp)
-                        .widthIn(min = minOf(196.dp, maxPopoverWidth), max = maxPopoverWidth)
-                        .heightIn(max = maxPopoverHeight)
-                        .graphicsLayer {
-                            alpha = popoverAlpha.coerceIn(0f, 1f)
-                            scaleX = cardScale
-                            scaleY = cardScale
-                            transformOrigin = TransformOrigin(menuOriginX, 0f)
-                        }
-                        .then(
-                            if (!controlsExpanded) {
-                                Modifier.clearAndSetSemantics { hideFromAccessibility() }
-                            } else {
-                                Modifier
-                            },
-                        ),
+                    modifier =
+                        Modifier.padding(top = popoverTopDp, end = railWidthDp + 10.dp)
+                            .widthIn(min = minOf(196.dp, maxPopoverWidth), max = maxPopoverWidth)
+                            .heightIn(max = maxPopoverHeight)
+                            .graphicsLayer {
+                                alpha = popoverAlpha.coerceIn(0f, 1f)
+                                scaleX = cardScale
+                                scaleY = cardScale
+                                transformOrigin = TransformOrigin(menuOriginX, 0f)
+                            }
+                            .then(
+                                if (!controlsExpanded) {
+                                    Modifier.clearAndSetSemantics { hideFromAccessibility() }
+                                } else {
+                                    Modifier
+                                },
+                            ),
                 )
             }
 
@@ -495,21 +496,23 @@ private fun TerrainBackPill(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val bg by animateColorAsState(
-        targetValue = if (pressed) palette.pressed else palette.barBg,
-        animationSpec = tween(if (pressed) 60 else 220),
-        label = "terrainBackBg",
-    )
+    val bg by
+        animateColorAsState(
+            targetValue = if (pressed) palette.pressed else palette.barBg,
+            animationSpec = tween(if (pressed) 60 else 220),
+            label = "terrainBackBg",
+        )
     Surface(
-        modifier = modifier
-            .heightIn(min = 44.dp)
-            .clip(RoundedCornerShape(22.dp))
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                role = Role.Button,
-                onClick = onClick,
-            ),
+        modifier =
+            modifier
+                .heightIn(min = 44.dp)
+                .clip(RoundedCornerShape(22.dp))
+                .clickable(
+                    interactionSource = interaction,
+                    indication = null,
+                    role = Role.Button,
+                    onClick = onClick,
+                ),
         shape = RoundedCornerShape(22.dp),
         color = bg,
         contentColor = palette.barText,
@@ -524,9 +527,7 @@ private fun TerrainBackPill(
             Icon(
                 painter = painterResource(R.drawable.chrome_pill_back),
                 contentDescription = null,
-                modifier = Modifier
-                    .size(20.dp)
-                    .graphicsLayer { scaleX = if (isRtl) -1f else 1f },
+                modifier = Modifier.size(20.dp).graphicsLayer { scaleX = if (isRtl) -1f else 1f },
                 tint = palette.icon,
             )
             Text(
@@ -644,9 +645,7 @@ private fun TerrainPrimaryRail(
         )
     }
 
-    val scrollMod = Modifier
-        .heightIn(max = maxHeight)
-        .verticalScroll(rememberScrollState())
+    val scrollMod = Modifier.heightIn(max = maxHeight).verticalScroll(rememberScrollState())
 
     if (layout == TerrainRailLayout.TwoColumn) {
         Row(
@@ -734,16 +733,16 @@ private fun TerrainPillIconSlot(
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     Box(
-        modifier = Modifier
-            .size(44.dp)
-            .background(if (pressed) palette.pressed else Color.Transparent)
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                role = Role.Button,
-                onClick = onClick,
-            )
-            .semantics { contentDescription = description },
+        modifier =
+            Modifier.size(44.dp)
+                .background(if (pressed) palette.pressed else Color.Transparent)
+                .clickable(
+                    interactionSource = interaction,
+                    indication = null,
+                    role = Role.Button,
+                    onClick = onClick,
+                )
+                .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
         Icon(
@@ -761,36 +760,42 @@ private fun TerrainMoreFab(
     reducedMotion: Boolean,
     onClick: () -> Unit,
 ) {
-    val dotsAlpha by animateFloatAsState(
-        targetValue = if (expanded) 0f else 1f,
-        animationSpec = tween(if (reducedMotion) 0 else 150),
-        label = "terrainMoreDotsAlpha",
-    )
-    val closeAlpha by animateFloatAsState(
-        targetValue = if (expanded) 1f else 0f,
-        animationSpec = tween(if (reducedMotion) 0 else 150),
-        label = "terrainMoreCloseAlpha",
-    )
-    val dotsRotation by animateFloatAsState(
-        targetValue = if (expanded && !reducedMotion) 90f else 0f,
-        animationSpec = tween(if (reducedMotion) 0 else 250, easing = ChromeSpringEasing),
-        label = "terrainMoreDotsRot",
-    )
-    val dotsScale by animateFloatAsState(
-        targetValue = if (expanded && !reducedMotion) 0.5f else 1f,
-        animationSpec = tween(if (reducedMotion) 0 else 250, easing = ChromeSpringEasing),
-        label = "terrainMoreDotsScale",
-    )
-    val closeRotation by animateFloatAsState(
-        targetValue = if (!expanded && !reducedMotion) -90f else 0f,
-        animationSpec = tween(if (reducedMotion) 0 else 250, easing = ChromeSpringEasing),
-        label = "terrainMoreCloseRot",
-    )
-    val closeScale by animateFloatAsState(
-        targetValue = if (!expanded && !reducedMotion) 0.5f else 1f,
-        animationSpec = tween(if (reducedMotion) 0 else 250, easing = ChromeSpringEasing),
-        label = "terrainMoreCloseScale",
-    )
+    val dotsAlpha by
+        animateFloatAsState(
+            targetValue = if (expanded) 0f else 1f,
+            animationSpec = tween(if (reducedMotion) 0 else 150),
+            label = "terrainMoreDotsAlpha",
+        )
+    val closeAlpha by
+        animateFloatAsState(
+            targetValue = if (expanded) 1f else 0f,
+            animationSpec = tween(if (reducedMotion) 0 else 150),
+            label = "terrainMoreCloseAlpha",
+        )
+    val dotsRotation by
+        animateFloatAsState(
+            targetValue = if (expanded && !reducedMotion) 90f else 0f,
+            animationSpec = tween(if (reducedMotion) 0 else 250, easing = ChromeSpringEasing),
+            label = "terrainMoreDotsRot",
+        )
+    val dotsScale by
+        animateFloatAsState(
+            targetValue = if (expanded && !reducedMotion) 0.5f else 1f,
+            animationSpec = tween(if (reducedMotion) 0 else 250, easing = ChromeSpringEasing),
+            label = "terrainMoreDotsScale",
+        )
+    val closeRotation by
+        animateFloatAsState(
+            targetValue = if (!expanded && !reducedMotion) -90f else 0f,
+            animationSpec = tween(if (reducedMotion) 0 else 250, easing = ChromeSpringEasing),
+            label = "terrainMoreCloseRot",
+        )
+    val closeScale by
+        animateFloatAsState(
+            targetValue = if (!expanded && !reducedMotion) 0.5f else 1f,
+            animationSpec = tween(if (reducedMotion) 0 else 250, easing = ChromeSpringEasing),
+            label = "terrainMoreCloseScale",
+        )
     val expansionState = if (expanded) tr("Expanded") else tr("Collapsed")
     ChromeFab(
         description = tr("More"),
@@ -801,9 +806,8 @@ private fun TerrainMoreFab(
             Icon(
                 painter = painterResource(R.drawable.chrome_menu_dots),
                 contentDescription = null,
-                modifier = Modifier
-                    .size(22.dp)
-                    .graphicsLayer {
+                modifier =
+                    Modifier.size(22.dp).graphicsLayer {
                         alpha = dotsAlpha
                         rotationZ = dotsRotation
                         scaleX = dotsScale
@@ -814,9 +818,8 @@ private fun TerrainMoreFab(
             Icon(
                 painter = painterResource(R.drawable.chrome_menu_close),
                 contentDescription = null,
-                modifier = Modifier
-                    .size(22.dp)
-                    .graphicsLayer {
+                modifier =
+                    Modifier.size(22.dp).graphicsLayer {
                         alpha = closeAlpha
                         rotationZ = closeRotation
                         scaleX = closeScale
@@ -846,7 +849,7 @@ private fun TerrainCameraControlsCard(
     modifier: Modifier = Modifier,
 ) {
     Surface(
-        modifier = modifier.pointerInput(Unit) { detectTapGestures { } },
+        modifier = modifier.pointerInput(Unit) { detectTapGestures {} },
         shape = RoundedCornerShape(22.dp),
         color = palette.barBg,
         contentColor = palette.barText,
@@ -854,9 +857,7 @@ private fun TerrainCameraControlsCard(
         shadowElevation = 6.dp,
     ) {
         Column(
-            modifier = Modifier
-                .verticalScroll(rememberScrollState())
-                .padding(8.dp),
+            modifier = Modifier.verticalScroll(rememberScrollState()).padding(8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             CameraStepRow(
@@ -895,15 +896,28 @@ private fun TerrainCameraControlsCard(
             if (onNationalMapChange != null) {
                 HorizontalDivider(color = palette.hair, thickness = 0.5.dp)
                 Row(
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(16.dp))
-                        .toggleable(value = national, enabled = enabled, role = Role.Switch,
-                            onValueChange = onNationalMapChange)
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    modifier =
+                        Modifier.fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .toggleable(
+                                value = national,
+                                enabled = enabled,
+                                role = Role.Switch,
+                                onValueChange = onNationalMapChange,
+                            )
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Text(tr("National map"), color = palette.barText, fontSize = 14.sp,
-                        lineHeight = 19.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    Text(
+                        tr("National map"),
+                        color = palette.barText,
+                        fontSize = 14.sp,
+                        lineHeight = 19.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f),
+                    )
                     ChromeSwitch(national, palette, rememberReducedMotion())
                 }
             }
@@ -998,18 +1012,18 @@ private fun StepActionTile(
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     Box(
-        modifier = Modifier
-            .size(44.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(if (pressed) palette.pressed else palette.rowBg)
-            .clickable(
-                enabled = enabled,
-                interactionSource = interaction,
-                indication = null,
-                role = Role.Button,
-                onClick = onClick,
-            )
-            .semantics { contentDescription = description },
+        modifier =
+            Modifier.size(44.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(if (pressed) palette.pressed else palette.rowBg)
+                .clickable(
+                    enabled = enabled,
+                    interactionSource = interaction,
+                    indication = null,
+                    role = Role.Button,
+                    onClick = onClick,
+                )
+                .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
         Icon(
@@ -1030,22 +1044,19 @@ private fun OrbitToggleRow(
 ) {
     val label = if (orbit) tr("Stop orbiting") else tr("Orbit")
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 44.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(if (orbit) palette.rowBg else Color.Transparent)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .semantics(mergeDescendants = true) { selected = orbit }
-            .padding(horizontal = 8.dp, vertical = 6.dp),
+        modifier =
+            Modifier.fillMaxWidth()
+                .heightIn(min = 44.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(if (orbit) palette.rowBg else Color.Transparent)
+                .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+                .semantics(mergeDescendants = true) { selected = orbit }
+                .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Box(
-            modifier = Modifier
-                .size(30.dp)
-                .clip(CircleShape)
-                .background(if (orbit) palette.navy else palette.rowBg),
+            modifier = Modifier.size(30.dp).clip(CircleShape).background(if (orbit) palette.navy else palette.rowBg),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
@@ -1084,11 +1095,12 @@ private fun TerrainBottomChrome(
     reducedMotion: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val chevronRotation by animateFloatAsState(
-        targetValue = if (detailsExpanded) 180f else 0f,
-        animationSpec = tween(if (reducedMotion) 0 else 200, easing = ChromeSpringEasing),
-        label = "terrainDetailsChevron",
-    )
+    val chevronRotation by
+        animateFloatAsState(
+            targetValue = if (detailsExpanded) 180f else 0f,
+            animationSpec = tween(if (reducedMotion) 0 else 200, easing = ChromeSpringEasing),
+            label = "terrainDetailsChevron",
+        )
     val toggleState = if (detailsExpanded) tr("Expanded") else tr("Collapsed")
     val toggleActionLabel = if (detailsExpanded) tr("Show less") else tr("Show more")
 
@@ -1106,12 +1118,13 @@ private fun TerrainBottomChrome(
                 shadowElevation = 5.dp,
             ) {
                 Row(
-                    modifier = Modifier.padding(
-                        start = 12.dp,
-                        end = if (readout.canRetry) 4.dp else 12.dp,
-                        top = 6.dp,
-                        bottom = 6.dp,
-                    ),
+                    modifier =
+                        Modifier.padding(
+                            start = 12.dp,
+                            end = if (readout.canRetry) 4.dp else 12.dp,
+                            top = 6.dp,
+                            bottom = 6.dp,
+                        ),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
@@ -1119,9 +1132,7 @@ private fun TerrainBottomChrome(
                         text = readout.statusText,
                         style = MaterialTheme.typography.bodySmall,
                         color = palette.barText,
-                        modifier = Modifier
-                            .weight(1f, fill = false)
-                            .semantics { liveRegion = LiveRegionMode.Polite },
+                        modifier = Modifier.weight(1f, fill = false).semantics { liveRegion = LiveRegionMode.Polite },
                     )
                     if (readout.canRetry) {
                         TextButton(onClick = onRetry) {
@@ -1134,7 +1145,7 @@ private fun TerrainBottomChrome(
 
         // Compact readout chip that smoothly expands into full terrain & route details
         Surface(
-            modifier = Modifier.pointerInput(Unit) { detectTapGestures { } },
+            modifier = Modifier.pointerInput(Unit) { detectTapGestures {} },
             shape = RoundedCornerShape(if (detailsExpanded) 18.dp else 20.dp),
             color = palette.barBg.copy(alpha = if (detailsExpanded) 0.97f else 0.93f),
             contentColor = palette.barText,
@@ -1143,20 +1154,21 @@ private fun TerrainBottomChrome(
         ) {
             Column {
                 val groundText = readout.groundMetres?.let(::formatTerrainMetres)
-                val routeDistText = readout.routeStats?.let { s ->
-                    val approx = if (s.approximate) "≈ " else ""
-                    approx + TerrainScale.distanceLabel(s.metres.coerceAtLeast(0.0))
-                }
+                val routeDistText =
+                    readout.routeStats?.let { s ->
+                        val approx = if (s.approximate) "≈ " else ""
+                        approx + TerrainScale.distanceLabel(s.metres.coerceAtLeast(0.0))
+                    }
                 Row(
-                    modifier = Modifier
-                        .heightIn(min = 44.dp)
-                        .clickable(
-                            role = Role.Button,
-                            onClickLabel = toggleActionLabel,
-                            onClick = { onDetailsExpandedChange(!detailsExpanded) },
-                        )
-                        .semantics(mergeDescendants = true) { stateDescription = toggleState }
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    modifier =
+                        Modifier.heightIn(min = 44.dp)
+                            .clickable(
+                                role = Role.Button,
+                                onClickLabel = toggleActionLabel,
+                                onClick = { onDetailsExpandedChange(!detailsExpanded) },
+                            )
+                            .semantics(mergeDescendants = true) { stateDescription = toggleState }
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -1215,33 +1227,33 @@ private fun TerrainBottomChrome(
                     Icon(
                         painter = painterResource(R.drawable.chrome_chevron_down),
                         contentDescription = null,
-                        modifier = Modifier
-                            .size(12.dp)
-                            .graphicsLayer { rotationZ = chevronRotation },
+                        modifier = Modifier.size(12.dp).graphicsLayer { rotationZ = chevronRotation },
                         tint = palette.barSecondary,
                     )
                 }
 
                 AnimatedVisibility(
                     visible = detailsExpanded,
-                    enter = if (reducedMotion) {
-                        fadeIn(tween(0))
-                    } else {
-                        expandVertically(tween(220, easing = ChromeSpringEasing)) + fadeIn(tween(150))
-                    },
-                    exit = if (reducedMotion) {
-                        fadeOut(tween(0))
-                    } else {
-                        shrinkVertically(tween(180, easing = ChromeSpringEasing)) + fadeOut(tween(120))
-                    },
+                    enter =
+                        if (reducedMotion) {
+                            fadeIn(tween(0))
+                        } else {
+                            expandVertically(tween(220, easing = ChromeSpringEasing)) + fadeIn(tween(150))
+                        },
+                    exit =
+                        if (reducedMotion) {
+                            fadeOut(tween(0))
+                        } else {
+                            shrinkVertically(tween(180, easing = ChromeSpringEasing)) + fadeOut(tween(120))
+                        },
                 ) {
                     Column {
                         HorizontalDivider(color = palette.hair, thickness = 0.5.dp)
                         Column(
-                            modifier = Modifier
-                                .heightIn(max = maxDetailsHeight)
-                                .verticalScroll(rememberScrollState())
-                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                            modifier =
+                                Modifier.heightIn(max = maxDetailsHeight)
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(horizontal = 12.dp, vertical = 9.dp),
                             verticalArrangement = Arrangement.spacedBy(3.dp),
                         ) {
                             val style = MaterialTheme.typography.bodySmall
@@ -1252,45 +1264,51 @@ private fun TerrainBottomChrome(
                             )
                             if (hasUserLocation) {
                                 Text(
-                                    text = "${tr("Your position")}: ${readout.userMetres?.let(::formatTerrainMetres) ?: "–"}",
+                                    text =
+                                        "${tr("Your position")}: ${readout.userMetres?.let(::formatTerrainMetres) ?: "–"}",
                                     style = style,
                                     color = palette.barText,
                                 )
                             }
                             Text(
-                                text = "${tr("Tilt")} ${camera.pitchDeg.roundToInt()}° · ${tr("Heading")} $heading° $cardinal",
+                                text =
+                                    "${tr("Tilt")} ${camera.pitchDeg.roundToInt()}° · ${tr("Heading")} $heading° $cardinal",
                                 style = style,
                                 color = palette.barText,
                             )
                             readout.routeStats?.let { s ->
                                 val approx = if (s.approximate) "≈ " else ""
                                 Text(
-                                    text = "${tr("Route")}: $approx${TerrainScale.distanceLabel(s.metres.coerceAtLeast(0.0))}",
+                                    text =
+                                        "${tr("Route")}: $approx${TerrainScale.distanceLabel(s.metres.coerceAtLeast(0.0))}",
                                     style = style,
                                     fontWeight = FontWeight.SemiBold,
                                     color = palette.barText,
                                 )
                                 if (s.ascentM != null && s.descentM != null) {
                                     Text(
-                                        text = "↑ ${formatTerrainMetres(s.ascentM)}  ↓ ${formatTerrainMetres(s.descentM)}",
+                                        text =
+                                            "↑ ${formatTerrainMetres(s.ascentM)}  ↓ ${formatTerrainMetres(s.descentM)}",
                                         style = style,
                                         color = palette.barText,
                                     )
                                 }
                                 if (s.minM != null && s.maxM != null) {
                                     Text(
-                                        text = "${tr("Lowest")} ${formatTerrainMetres(s.minM)} · ${tr("Highest")} ${formatTerrainMetres(s.maxM)}",
+                                        text =
+                                            "${tr("Lowest")} ${formatTerrainMetres(s.minM)} · ${tr("Highest")} ${formatTerrainMetres(s.maxM)}",
                                         style = style,
                                         color = palette.barSecondary,
                                     )
                                 }
                             }
                             Text(
-                                text = when {
-                                    readout.satellite -> tr("SWISSIMAGE aerial images")
-                                    readout.national -> tr("National map")
-                                    else -> "swissTLM 3D"
-                                },
+                                text =
+                                    when {
+                                        readout.satellite -> tr("SWISSIMAGE aerial images")
+                                        readout.national -> tr("National map")
+                                        else -> "swissTLM 3D"
+                                    },
                                 style = style,
                                 color = palette.barSecondary,
                             )

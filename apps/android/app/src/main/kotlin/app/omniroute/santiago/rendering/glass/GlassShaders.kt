@@ -4,16 +4,34 @@ package app.omniroute.santiago.rendering.glass
  * GLSL ES 3.00 for the glass. Every pass draws one quad (a triangle strip of four vertices made from gl_VertexID) and
  * works out its sampling positions from gl_FragCoord, so no vertex data exists.
  *
- * Spaces: "screen" is MapView pixels, y down from the viewport's top left (the space of [GlassRegion]); the
- * framebuffer and every texture are GL's, y up. The maps from one to the other are uniforms (see [GlassPlan]).
+ * Spaces: "screen" is MapView pixels, y down from the viewport's top left (the space of [GlassRegion]); the framebuffer
+ * and every texture are GL's, y up. The maps from one to the other are uniforms (see [GlassPlan]).
  */
 internal object GlassShaders {
     /** Uniforms of the composite program packed into [COMPOSITE_DATA] (`uData[19]`), in [GlassPlan]'s vector order. */
     const val COMPOSITE_DATA = "uData"
-    val COMPOSITE_VECTORS = listOf(
-        "uRect", "uShape", "uLens", "uTone", "uTone2", "uMix", "uTint", "uRim", "uRim2", "uGlow", "uSheen",
-        "uShadow", "uContact", "uSharpMap", "uBlurMap", "uSharpClamp", "uBlurClamp", "uQuad", "uPress",
-    )
+    val COMPOSITE_VECTORS =
+        listOf(
+            "uRect",
+            "uShape",
+            "uLens",
+            "uTone",
+            "uTone2",
+            "uMix",
+            "uTint",
+            "uRim",
+            "uRim2",
+            "uGlow",
+            "uSheen",
+            "uShadow",
+            "uContact",
+            "uSharpMap",
+            "uBlurMap",
+            "uSharpClamp",
+            "uBlurClamp",
+            "uQuad",
+            "uPress",
+        )
     val COMPOSITE_OTHERS = listOf("uView", "uSharp", "uBlurred")
 
     /** Uniforms of the blur program packed into [BLUR_PASS] (`uPass[4]`), in [GlassPlan]'s vector order. */
@@ -30,7 +48,8 @@ internal object GlassShaders {
     const val RING_INNER = "uInner"
     const val QUAD_UNIFORM = "uQuad"
 
-    const val VERTEX = """#version 300 es
+    const val VERTEX =
+        """#version 300 es
 // x0, y0, x1, y1 of the quad in clip space.
 uniform vec4 uQuad;
 void main() {
@@ -40,10 +59,11 @@ void main() {
 """
 
     /**
-     * Watertight hollow rectangle between [RING_OUTER] and [RING_INNER] (each x0, y0, x1, y1 in clip space), drawn as
-     * a 10-vertex triangle strip so the inner hole is never rasterized.
+     * Watertight hollow rectangle between [RING_OUTER] and [RING_INNER] (each x0, y0, x1, y1 in clip space), drawn as a
+     * 10-vertex triangle strip so the inner hole is never rasterized.
      */
-    const val RING_VERTEX = """#version 300 es
+    const val RING_VERTEX =
+        """#version 300 es
 uniform vec4 uOuter;
 uniform vec4 uInner;
 void main() {
@@ -56,7 +76,8 @@ void main() {
 }
 """
 
-    val BLUR_VERTEX = """#version 300 es
+    val BLUR_VERTEX =
+        """#version 300 es
 // Packed blur pass vectors; uPass[${GlassPlan.P_QUAD}] is the quad (x0, y0, x1, y1 in clip space).
 uniform vec4 uPass[${GlassPlan.BLUR}];
 void main() {
@@ -70,7 +91,8 @@ void main() {
      * Drop and contact shadow outside the surface (d >= 0.5), drawn with [RING_VERTEX] to skip the opaque interior.
      * Exact partition with [COMPOSITE_FRAGMENT] (which keeps d < 0.5) using identical gl_FragCoord and sdDist math.
      */
-    val SHADOW_FRAGMENT = """#version 300 es
+    val SHADOW_FRAGMENT =
+        """#version 300 es
 precision highp float;
 uniform vec4 uView;
 uniform vec4 uData[${GlassPlan.COMPOSITE}];
@@ -117,11 +139,12 @@ void main() {
 """
 
     /**
-     * The pre-downsample: each small texel is the mean, in linear light, of its pre × pre captured pixels (exact
-     * texel reads, each decoded, clamped to the readable capture). The target is sRGB8_ALPHA8, so the passes after
-     * it read and filter it in linear light. Color accumulation uses mediump (max 0.09 level FP16 error).
+     * The pre-downsample: each small texel is the mean, in linear light, of its pre × pre captured pixels (exact texel
+     * reads, each decoded, clamped to the readable capture). The target is sRGB8_ALPHA8, so the passes after it read
+     * and filter it in linear light. Color accumulation uses mediump (max 0.09 level FP16 error).
      */
-    const val PRE_FRAGMENT = """#version 300 es
+    const val PRE_FRAGMENT =
+        """#version 300 es
 precision mediump float;
 precision highp int;
 uniform sampler2D uSrc;  // the captured map, sRGB-encoded
@@ -147,12 +170,13 @@ void main() {
 """
 
     /**
-     * One axis of the separable Gaussian. uDecode = 1 reads the captured map (sRGB-encoded RGBA8) and decodes it,
-     * so the blur happens in linear light; the target is sRGB8_ALPHA8, which encodes on write and decodes on read.
-     * uCenter = 0: the output sits on a texel boundary and every tap is a pair (no centre read).
-     * Coordinates stay highp; linear colour accumulation uses mediump (max 0.09 level FP16 error).
+     * One axis of the separable Gaussian. uDecode = 1 reads the captured map (sRGB-encoded RGBA8) and decodes it, so
+     * the blur happens in linear light; the target is sRGB8_ALPHA8, which encodes on write and decodes on read. uCenter
+     * = 0: the output sits on a texel boundary and every tap is a pair (no centre read). Coordinates stay highp; linear
+     * colour accumulation uses mediump (max 0.09 level FP16 error).
      */
-    val BLUR_FRAGMENT = """#version 300 es
+    val BLUR_FRAGMENT =
+        """#version 300 es
 precision highp float;
 uniform mediump sampler2D uSrc;
 uniform vec4 uPass[${GlassPlan.BLUR}]; // quad, map, clamp, dir
@@ -198,21 +222,22 @@ void main() {
      * The material. Its order is what keeps it both clear and readable:
      * 1. The lens: the backdrop is read through one smooth bend along the edge's normal that never folds back, with a
      *    trace of dispersion, crisper towards the edge, where the bend is what shows it is glass. A pressed bar or pill
-     *    bulges around the contact: a soft dome that magnifies a little and looks crisper (by uShape.z, not by the quieter
-     *    resting edge), gone again at its rim.
+     *    bulges around the contact: a soft dome that magnifies a little and looks crisper (by uShape.z, not by the
+     *    quieter resting edge), gone again at its rim.
      * 2. Legibility: saturation, the broad highlight, the local average brought into range by a gain (so the map's own
      *    contrast survives), then every pixel softly limited. Night glass does this in linear light, day glass on the
      *    inverse of the encoded colour, a white veil that keeps a dark map's detail. The glass's own colour follows,
      *    always on the readable side of the limit. Nothing after this step reaches the content's inset.
      * 3. The light zone, uGlow.y wide: thickness shading, the caustic opposite the light (brighter where bright map
      *    passes under it), the surroundings reflected in the edge, and two glints that taper out along the outline.
-     * 4. Press light, dither, and the analytical drop and contact shadows. Output is premultiplied sRGB, faded by uMix.z.
-     *    On a bar or pill a press stays in its dome. By day it adds light there (here and in the highlight of 2). At night
-     *    added light would push the map into the limit and flatten it, so there the press lifts the map's own detail in 2
-     *    and shines only here, in the edge, where no text stands.
-     * Nothing depends on time: the light moves because the map or the surface does.
+     * 4. Press light, dither, and the analytical drop and contact shadows. Output is premultiplied sRGB, faded by
+     *    uMix.z. On a bar or pill a press stays in its dome. By day it adds light there (here and in the highlight of
+     *    2). At night added light would push the map into the limit and flatten it, so there the press lifts the map's
+     *    own detail in 2 and shines only here, in the edge, where no text stands. Nothing depends on time: the light
+     *    moves because the map or the surface does.
      */
-    val COMPOSITE_FRAGMENT = """#version 300 es
+    val COMPOSITE_FRAGMENT =
+        """#version 300 es
 precision highp float;
 uniform sampler2D uSharp;    // the captured map, sRGB-encoded
 uniform mediump sampler2D uBlurred;  // the frosted map, linear (sRGB8 storage)

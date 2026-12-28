@@ -31,15 +31,19 @@ import app.omniroute.santiago.ui.tr
 import kotlin.math.roundToInt
 
 /** A device fix as the speed measuring takes it. */
-fun Location.toSportsFix(): SportsFix = SportsFix(
-    time, longitude, latitude, if (hasAccuracy()) accuracy.toDouble() else Double.POSITIVE_INFINITY,
-    if (hasSpeed()) speed.toDouble() else null,
-    if (Build.VERSION.SDK_INT >= 31) isMock else @Suppress("DEPRECATION") isFromMockProvider,
-)
+fun Location.toSportsFix(): SportsFix =
+    SportsFix(
+        time,
+        longitude,
+        latitude,
+        if (hasAccuracy()) accuracy.toDouble() else Double.POSITIVE_INFINITY,
+        if (hasSpeed()) speed.toDouble() else null,
+        if (Build.VERSION.SDK_INT >= 31) isMock else @Suppress("DEPRECATION") isFromMockProvider,
+    )
 
 /**
- * Settings › Add-ons › Ski areas (or Mountain biking) › Your skiing / riding: measuring your speed (off until switched on), what
- * it measured (the last day and all, by kind), and deleting it. Mirrors web `.ski-stats` / `.mtb-stats`.
+ * Settings › Add-ons › Ski areas (or Mountain biking) › Your skiing / riding: measuring your speed (off until switched
+ * on), what it measured (the last day and all, by kind), and deleting it. Mirrors web `.ski-stats` / `.mtb-stats`.
  */
 @Composable
 fun SportsSpeedSettings(bike: Boolean, modifier: Modifier = Modifier) {
@@ -59,11 +63,11 @@ fun SportsSpeedSettings(bike: Boolean, modifier: Modifier = Modifier) {
             modifier = Modifier.padding(bottom = 6.dp),
         )
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .defaultMinSize(minHeight = 52.dp)
-                .toggleable(value = sp.tracking, role = Role.Switch, onValueChange = { sp.setTracking(it) })
-                .padding(vertical = 4.dp),
+            modifier =
+                Modifier.fillMaxWidth()
+                    .defaultMinSize(minHeight = 52.dp)
+                    .toggleable(value = sp.tracking, role = Role.Switch, onValueChange = { sp.setTracking(it) })
+                    .padding(vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -77,10 +81,13 @@ fun SportsSpeedSettings(bike: Boolean, modifier: Modifier = Modifier) {
                     color = palette.barText,
                 )
                 Text(
-                    text = tr(
-                        if (bike) "How fast you ride and climb each kind of trail, from this device’s location. Kept on this device as a sum per day, no track."
-                        else "How fast you ski each kind of run, from this device’s location. Kept on this device as a sum per day, no track.",
-                    ),
+                    text =
+                        tr(
+                            if (bike)
+                                "How fast you ride and climb each kind of trail, from this device’s location. Kept on this device as a sum per day, no track."
+                            else
+                                "How fast you ski each kind of run, from this device’s location. Kept on this device as a sum per day, no track.",
+                        ),
                     fontSize = 13.sp,
                     lineHeight = 18.sp,
                     color = palette.barSecondary,
@@ -128,8 +135,13 @@ fun SportsSpeedSettings(bike: Boolean, modifier: Modifier = Modifier) {
             }
             sp.kmh?.let { k ->
                 Text(
-                    text = tr("Your pace") + ": " + kmhText(k) + (sp.climb?.let { " · ${it.roundToInt()} m/h" } ?: "") + ". " +
-                        tr("Pick “Mine” under a route to use it."),
+                    text =
+                        tr("Your pace") +
+                            ": " +
+                            kmhText(k) +
+                            (sp.climb?.let { " · ${it.roundToInt()} m/h" } ?: "") +
+                            ". " +
+                            tr("Pick “Mine” under a route to use it."),
                     modifier = Modifier.padding(top = 8.dp),
                     fontSize = 13.sp,
                     lineHeight = 18.sp,
@@ -152,26 +164,36 @@ fun SportsSpeedSettings(bike: Boolean, modifier: Modifier = Modifier) {
             color = palette.barSecondary,
         )
     }
-    if (confirm) AlertDialog(
-        onDismissRequest = { confirm = false },
-        containerColor = palette.sheetBg,
-        title = {
-            Text(
-                text = tr(if (bike) "Delete the riding speeds measured on this device?" else "Delete the skiing speeds measured on this device?"),
-                color = palette.barText,
-            )
-        },
-        confirmButton = {
-            TextButton(onClick = { sp.delete(); confirm = false }) {
-                Text(tr("Delete"), color = palette.alert, fontWeight = FontWeight.SemiBold)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = { confirm = false }) {
-                Text(tr("Cancel"), color = palette.accentInk)
-            }
-        },
-    )
+    if (confirm)
+        AlertDialog(
+            onDismissRequest = { confirm = false },
+            containerColor = palette.sheetBg,
+            title = {
+                Text(
+                    text =
+                        tr(
+                            if (bike) "Delete the riding speeds measured on this device?"
+                            else "Delete the skiing speeds measured on this device?",
+                        ),
+                    color = palette.barText,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        sp.delete()
+                        confirm = false
+                    },
+                ) {
+                    Text(tr("Delete"), color = palette.alert, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirm = false }) {
+                    Text(tr("Cancel"), color = palette.accentInk)
+                }
+            },
+        )
 }
 
 @Composable
@@ -256,7 +278,20 @@ internal fun speedRows(sport: Sport, sums: Map<String, Tally>): List<SpeedRowDat
     } else {
         for (kind in listOf("down", "flat", "up")) for (d in 0..5) {
             val t = sums["$kind$d"] ?: continue
-            out.add(SpeedRowData(when (kind) { "down" -> "down"; "flat" -> "on the flat"; else -> "up" }, t.kmh, t.top, t.s, "S$d", grade = d))
+            out.add(
+                SpeedRowData(
+                    when (kind) {
+                        "down" -> "down"
+                        "flat" -> "on the flat"
+                        else -> "up"
+                    },
+                    t.kmh,
+                    t.top,
+                    t.s,
+                    "S$d",
+                    grade = d,
+                ),
+            )
         }
     }
     return out

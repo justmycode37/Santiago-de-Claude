@@ -26,8 +26,10 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
-/** One request per distinct trip, even where alternative journeys share a train.
- * A deep page of results must not multiply polling without bound. */
+/**
+ * One request per distinct trip, even where alternative journeys share a train. A deep page of results must not
+ * multiply polling without bound.
+ */
 internal fun tripsToRefresh(active: Journey, other: List<Journey>, now: Long): Map<String, TripRequest> {
     val requested = linkedMapOf<String, TripRequest>()
     for (journey in sequenceOf(active) + other.asSequence().filterNot { it.sameAs(active) }) {
@@ -51,8 +53,10 @@ internal data class LiveResult(
     val count: Int,
 )
 
-/** One reader per open plan. A brief return from a trip sheet reuses a recent
- * answer, but never masks errors with stale forecast data. */
+/**
+ * One reader per open plan. A brief return from a trip sheet reuses a recent answer, but never masks errors with stale
+ * forecast data.
+ */
 internal class PlanLive(
     private val get: suspend (TripRequest) -> Trip,
     private val refine: suspend (Journey, PlanOptions) -> Journey,
@@ -66,51 +70,65 @@ internal class PlanLive(
         nowMs: Long,
         alternatives: Boolean,
         force: Boolean = false,
-    ): LiveResult = withContext(Dispatchers.Default) {
-        val requests = tripsToRefresh(active, if (alternatives) plan?.journeysList.orEmpty() else emptyList(), nowMs / 1000)
-        if (requests.isEmpty()) return@withContext LiveResult(plan, active, emptySet(), 0)
-        recent.entries.removeAll { nowMs - it.value.at !in 0L..100_000L }
-        val known = recent.toMap()
-        val permits = Semaphore(4)
-        val updates = coroutineScope {
-            requests.map { (key, req) ->
-                async {
-                    val saved = known[key]
-                    if (!force && saved != null && nowMs - saved.at < 23_000L) return@async key to saved
-                    permits.withPermit {
-                        try {
-                            val trip = get(req)
-                            if (tripKey(trip.tripId, trip.serviceDate) == key && (trip.callsCount > 0 || trip.cancelled))
-                                key to LiveTrip(trip, nowMs) else null
-                        } catch (_: IOException) { null }
+    ): LiveResult =
+        withContext(Dispatchers.Default) {
+            val requests =
+                tripsToRefresh(active, if (alternatives) plan?.journeysList.orEmpty() else emptyList(), nowMs / 1000)
+            if (requests.isEmpty()) return@withContext LiveResult(plan, active, emptySet(), 0)
+            recent.entries.removeAll { nowMs - it.value.at !in 0L..100_000L }
+            val known = recent.toMap()
+            val permits = Semaphore(4)
+            val updates = coroutineScope {
+                requests
+                    .map { (key, req) ->
+                        async {
+                            val saved = known[key]
+                            if (!force && saved != null && nowMs - saved.at < 23_000L) return@async key to saved
+                            permits.withPermit {
+                                try {
+                                    val trip = get(req)
+                                    if (
+                                        tripKey(trip.tripId, trip.serviceDate) == key &&
+                                            (trip.callsCount > 0 || trip.cancelled)
+                                    )
+                                        key to LiveTrip(trip, nowMs)
+                                    else null
+                                } catch (_: IOException) {
+                                    null
+                                }
+                            }
+                        }
+                    }
+                    .awaitAll()
+                    .filterNotNull()
+                    .toMap()
+            }
+            recent.putAll(updates)
+            val failed = requests.keys - updates.keys
+            suspend fun fresh(journey: Journey): Journey {
+                val rides = applyTrips(journey, updates)
+                if (rides === journey) return journey
+                return refine(rides.retimeWalks(journey, options, updates.keys), options)
+            }
+            val selected = fresh(active)
+            var changed: PlanResponse.Builder? = null
+            if (plan != null) {
+                for ((i, j) in plan.journeysList.withIndex()) {
+                    val result = if (active.sameAs(j)) selected else fresh(j)
+                    if (result !== j && result != j) {
+                        if (changed == null) changed = plan.toBuilder()
+                        changed.setJourneys(i, result)
                     }
                 }
-            }.awaitAll().filterNotNull().toMap()
-        }
-        recent.putAll(updates)
-        val failed = requests.keys - updates.keys
-        suspend fun fresh(journey: Journey): Journey {
-            val rides = applyTrips(journey, updates)
-            if (rides === journey) return journey
-            return refine(rides.retimeWalks(journey, options, updates.keys), options)
-        }
-        val selected = fresh(active)
-        var changed: PlanResponse.Builder? = null
-        if (plan != null) {
-            for ((i, j) in plan.journeysList.withIndex()) {
-                val result = if (active.sameAs(j)) selected else fresh(j)
-                if (result !== j && result != j) {
-                    if (changed == null) changed = plan.toBuilder()
-                    changed.setJourneys(i, result)
-                }
             }
+            LiveResult(changed?.build() ?: plan, selected, failed, requests.size)
         }
-        LiveResult(changed?.build() ?: plan, selected, failed, requests.size)
-    }
 }
 
-/** The walk to the first ride moves with its departure, by as much as that moved since the trip was offered ([old]: before these
- * live times): one sets out later for a late train, never for a cancelled one. */
+/**
+ * The walk to the first ride moves with its departure, by as much as that moved since the trip was offered ([old]:
+ * before these live times): one sets out later for a late train, never for a cancelled one.
+ */
 internal fun Journey.withFirstWalkMoved(old: Journey): Journey {
     val walk = legsList.firstOrNull()?.takeIf { it.hasWalk() }?.walk ?: return this
     if (walk.kind == WalkKind.WALK_KIND_TO_VIA || walk.dep <= 0) return this
@@ -124,15 +142,23 @@ internal fun Journey.withFirstWalkMoved(old: Journey): Journey {
     val arrival = offered + if (ride.cancelled) minOf(0, by) else by
     // (what was offered is kept as soon as the ride moved, also while the walk stays: a cancelled train can run again)
     if (by == 0 && arrival == end || arrival <= walk.durationS) return this
-    val moved = walk.toBuilder().setDep(arrival - walk.durationS).setArr(arrival).setOfferedArr(offered).setOfferedLeadS(lead)
+    val moved =
+        walk.toBuilder().setDep(arrival - walk.durationS).setArr(arrival).setOfferedArr(offered).setOfferedLeadS(lead)
     if (walk.hasSlackS()) moved.slackS = departure - arrival
     val next = moved.build()
-    return if (next == walk) this else toBuilder().setLegs(0, getLegs(0).toBuilder().setWalk(next)).setDep(next.dep)
-        .setDurationS(maxOf(0, arr - next.dep)).build()
+    return if (next == walk) this
+    else
+        toBuilder()
+            .setLegs(0, getLegs(0).toBuilder().setWalk(next))
+            .setDep(next.dep)
+            .setDurationS(maxOf(0, arr - next.dep))
+            .build()
 }
 
-/** The first walk moves with its ride. Time changes and the last walk from the new arrival. The station router then rechecks the geometry
- * against the updated platforms, including a possible inserted transfer. */
+/**
+ * The first walk moves with its ride. Time changes and the last walk from the new arrival. The station router then
+ * rechecks the geometry against the updated platforms, including a possible inserted transfer.
+ */
 internal fun Journey.retimeWalks(old: Journey, options: PlanOptions, refreshed: Set<String>): Journey =
     withFirstWalkMoved(old).retimeChanges(options, refreshed)
 
@@ -164,18 +190,23 @@ private fun Journey.retimeChanges(options: PlanOptions, refreshed: Set<String>):
     out.clearAlerts()
     for (alert in alertsList) {
         val ride = if (alert.hasLeg()) legsList.getOrNull(alert.leg)?.takeIf { it.hasRide() }?.ride else null
-        val obsolete = when (alert.kind) {
-            AlertKind.ALERT_KIND_MISSED_CONNECTION -> changes.isNotEmpty() && changes.none { it.missed }
-            AlertKind.ALERT_KIND_TIGHT_CHANGE -> changes.isNotEmpty() && changes.none {
-                it.spare < maxOf(120, options.transferMarginS) || (it.officialSeconds ?: 0) > it.gap
+        val obsolete =
+            when (alert.kind) {
+                AlertKind.ALERT_KIND_MISSED_CONNECTION -> changes.isNotEmpty() && changes.none { it.missed }
+                AlertKind.ALERT_KIND_TIGHT_CHANGE ->
+                    changes.isNotEmpty() &&
+                        changes.none {
+                            it.spare < maxOf(120, options.transferMarginS) || (it.officialSeconds ?: 0) > it.gap
+                        }
+                AlertKind.ALERT_KIND_CANCELLED ->
+                    if (ride == null) allRidesUpdated && legsList.none { it.hasRide() && it.ride.cancelled }
+                    else ride.key in refreshed && !ride.cancelled
+                // The row and ride now state these directly. Don't retain text that
+                // mentions a previous delay or the platform before the change.
+                AlertKind.ALERT_KIND_DELAY,
+                AlertKind.ALERT_KIND_PLATFORM_CHANGE -> ride != null && ride.key in refreshed
+                else -> false
             }
-            AlertKind.ALERT_KIND_CANCELLED -> if (ride == null) allRidesUpdated && legsList.none { it.hasRide() && it.ride.cancelled }
-                else ride.key in refreshed && !ride.cancelled
-            // The row and ride now state these directly. Don't retain text that
-            // mentions a previous delay or the platform before the change.
-            AlertKind.ALERT_KIND_DELAY, AlertKind.ALERT_KIND_PLATFORM_CHANGE -> ride != null && ride.key in refreshed
-            else -> false
-        }
         if (!obsolete) out.addAlerts(alert)
     }
     return out.build()

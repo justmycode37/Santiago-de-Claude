@@ -7,9 +7,17 @@ import vm from 'node:vm';
 
 const built = (p) => readFileSync(new URL('../app/build/' + p, import.meta.url), 'utf8');
 function config(file) {
-  const page = { navigator: { share() {}, wakeLock: {} }, document: { addEventListener() {}, documentElement: {}, querySelectorAll: () => [] }, addEventListener() {} };
+  const page = {
+    navigator: { share() {}, wakeLock: {} },
+    document: { addEventListener() {}, documentElement: {}, querySelectorAll: () => [] },
+    addEventListener() {},
+  };
   page.window = page;
-  try { vm.runInNewContext(built('santiagoAssets/public/android-bridge.js'), page); } catch { /* only what it does to APP_CONFIG counts */ }
+  try {
+    vm.runInNewContext(built('santiagoAssets/public/android-bridge.js'), page);
+  } catch {
+    /* only what it does to APP_CONFIG counts */
+  }
   vm.runInNewContext(built(file), page);
   return { ...page.APP_CONFIG };
 }

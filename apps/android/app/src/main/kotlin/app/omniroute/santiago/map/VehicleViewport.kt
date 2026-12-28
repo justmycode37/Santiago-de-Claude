@@ -7,8 +7,10 @@ import app.omniroute.santiago.storage.metres
 import kante.v1.BBox
 import kotlin.math.cos
 
-/** One instance per visible map subscription. A GPS nudge should not download a new full
- * snapshot, but zooming in should not leave a city-wide stream running for a single stop. */
+/**
+ * One instance per visible map subscription. A GPS nudge should not download a new full snapshot, but zooming in should
+ * not leave a city-wide stream running for a single stop.
+ */
 internal class VehicleViewport {
     private var subscribed: BBox? = null
     private var initialSpan = 0.0
@@ -28,12 +30,13 @@ internal class VehicleViewport {
         val marginM = (span * 0.12).coerceIn(120.0, 1_500.0)
         val dy = marginM / 111_195.0
         val dx = dy / cos(Math.toRadians((sw.lat + ne.lat) / 2)).coerceAtLeast(0.1)
-        val expanded = BBox.newBuilder()
-            .setSouthWest(coord((sw.lat - dy).coerceAtLeast(-90.0), (sw.lon - dx).coerceAtLeast(-180.0)))
-            .setNorthEast(coord((ne.lat + dy).coerceAtMost(90.0), (ne.lon + dx).coerceAtMost(180.0))).build()
+        val expanded =
+            BBox.newBuilder()
+                .setSouthWest(coord((sw.lat - dy).coerceAtLeast(-90.0), (sw.lon - dx).coerceAtLeast(-180.0)))
+                .setNorthEast(coord((ne.lat + dy).coerceAtMost(90.0), (ne.lon + dx).coerceAtMost(180.0)))
+                .build()
         initialSpan = span
-        return (if (metres(expanded.southWest, expanded.northEast) > MAX_M) view else expanded)
-            .also { subscribed = it }
+        return (if (metres(expanded.southWest, expanded.northEast) > MAX_M) view else expanded).also { subscribed = it }
     }
 
     private fun clear(): BBox? {

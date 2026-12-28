@@ -14,20 +14,31 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-/** Mirrors apps/web/src/outside.ts. Only open and roofed stretches count toward the minutes shown.
- * Underground costs less than walking outdoors when comparing two routes. */
+/**
+ * Mirrors apps/web/src/outside.ts. Only open and roofed stretches count toward the minutes shown. Underground costs
+ * less than walking outdoors when comparing two routes.
+ */
 internal enum class Cover(val weight: Double) {
-    OPEN(1.0), ROOF(.5), UNDER(.25), INDOOR(0.0);
-    val outside get() = this == OPEN || this == ROOF
+    OPEN(1.0),
+    ROOF(.5),
+    UNDER(.25),
+    INDOOR(0.0);
+
+    val outside
+        get() = this == OPEN || this == ROOF
 }
 
 internal data class Shelter(val cover: Cover, val refugeSeconds: Int?)
+
 internal data class OutsideSpan(val start: Double, val end: Double, val cover: Cover)
+
 internal data class StopWait(val seconds: Int, val cover: Cover, val indoorWalk: Int?)
+
 internal data class Exposure(
     val spans: List<OutsideSpan>,
     val beforeLeg: Map<Int, StopWait>,
-    val riskSeconds: Double, val riskCost: Double,
+    val riskSeconds: Double,
+    val riskCost: Double,
 ) {
     val seconds = spans.sumOf { if (it.cover.outside) it.end - it.start else 0.0 }
     val cost = spans.sumOf { it.cover.weight * (it.end - it.start) }
@@ -45,12 +56,13 @@ internal fun parseShelters(raw: String): Map<String, Shelter> {
             val i = point.indexOfFirst { it in 'a'..'z' }
             if (i < 0) continue
             val key = if (i == 0) station.toString() else "$station:" + point.take(i)
-            val cover = when (point[i]) {
-                'r' -> Cover.ROOF
-                'u' -> Cover.UNDER
-                'i' -> Cover.INDOOR
-                else -> Cover.OPEN
-            }
+            val cover =
+                when (point[i]) {
+                    'r' -> Cover.ROOF
+                    'u' -> Cover.UNDER
+                    'i' -> Cover.INDOOR
+                    else -> Cover.OPEN
+                }
             result[key] = Shelter(cover, point.substring(i + 1).toIntOrNull())
         }
     }
@@ -68,11 +80,14 @@ private fun MutableList<OutsideSpan>.walkSpans(walk: Walk) {
     val start = walk.dep.toDouble()
     val end = walk.arr.toDouble()
     if (end <= start) return
-    val points = if (walk.approximate) emptyList() else try {
-        decodePath(walk.geometry)
-    } catch (_: IllegalArgumentException) {
-        emptyList()
-    }
+    val points =
+        if (walk.approximate) emptyList()
+        else
+            try {
+                decodePath(walk.geometry)
+            } catch (_: IllegalArgumentException) {
+                emptyList()
+            }
     val lengths = DoubleArray((points.size - 1).coerceAtLeast(0)) { angle(points[it], points[it + 1]) }
     val total = lengths.sum()
     if (total <= 0) {
@@ -88,12 +103,13 @@ private fun MutableList<OutsideSpan>.walkSpans(walk: Walk) {
     fun level(index: Int) = walk.levelsList.getOrNull(index)?.level ?: 0f
     var t = start
     for (i in lengths.indices) {
-        val cover = when {
-            kinds[i] == CoverKind.COVER_KIND_INDOORS -> Cover.INDOOR
-            kinds[i] == CoverKind.COVER_KIND_UNDERPASS || level(i) + level(i + 1) < 0f -> Cover.UNDER
-            kinds[i] == CoverKind.COVER_KIND_ARCADE || kinds[i] == CoverKind.COVER_KIND_PASSAGE -> Cover.ROOF
-            else -> Cover.OPEN
-        }
+        val cover =
+            when {
+                kinds[i] == CoverKind.COVER_KIND_INDOORS -> Cover.INDOOR
+                kinds[i] == CoverKind.COVER_KIND_UNDERPASS || level(i) + level(i + 1) < 0f -> Cover.UNDER
+                kinds[i] == CoverKind.COVER_KIND_ARCADE || kinds[i] == CoverKind.COVER_KIND_PASSAGE -> Cover.ROOF
+                else -> Cover.OPEN
+            }
         val next = t + (end - start) * lengths[i] / total
         val previous = lastOrNull()
         if (previous?.cover == cover && previous.end == t) this[lastIndex] = previous.copy(end = next)
@@ -103,22 +119,26 @@ private fun MutableList<OutsideSpan>.walkSpans(walk: Walk) {
 }
 
 // Measured against Ist-Daten in engine/tools/outside/RESULTS.md.
-private fun missProbability(spare: Int): Double = when {
-    spare < 30 -> .49
-    spare < 60 -> .32
-    spare < 120 -> .20
-    spare < 240 -> .12
-    spare < 480 -> .06
-    else -> .03
-}
+private fun missProbability(spare: Int): Double =
+    when {
+        spare < 30 -> .49
+        spare < 60 -> .32
+        spare < 120 -> .20
+        spare < 240 -> .12
+        spare < 480 -> .06
+        else -> .03
+    }
 
-private fun headway(ride: RideLeg): Int = if (ride.headwayS > 0) minOf(ride.headwayS, 1800)
-else when (ride.line.mode) {
-    Mode.MODE_TRAM, Mode.MODE_METRO -> 450
-    Mode.MODE_BUS -> 600
-    Mode.MODE_RAIL -> if (ride.line.category.uppercase() in setOf("S", "SN")) 900 else 1800
-    else -> 900
-}
+private fun headway(ride: RideLeg): Int =
+    if (ride.headwayS > 0) minOf(ride.headwayS, 1800)
+    else
+        when (ride.line.mode) {
+            Mode.MODE_TRAM,
+            Mode.MODE_METRO -> 450
+            Mode.MODE_BUS -> 600
+            Mode.MODE_RAIL -> if (ride.line.category.uppercase() in setOf("S", "SN")) 900 else 1800
+            else -> 900
+        }
 
 internal fun exposure(journey: Journey, shelters: Map<String, Shelter> = JourneyData.shelters): Exposure {
     val spans = mutableListOf<OutsideSpan>()

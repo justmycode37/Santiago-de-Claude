@@ -22,18 +22,26 @@ class EngineClockTest {
     private var elapsed = 123_000L
     private val clock = ClockEstimate({ wall }, { elapsed })
 
-    @Test fun onlyTheBuiltInTrustedClientMayCorrectTransitTime() {
+    @Test
+    fun onlyTheBuiltInTrustedClientMayCorrectTransitTime() {
         val url = "https://kante.omniroute.app"
         assertTrue(usesEngineClock(url, false))
         assertTrue(usesEngineClock(url + "/", false))
         assertFalse(usesEngineClock(url, true))
-        for (other in listOf(
-            "http://kante.omniroute.app", "https://kante.omniroute.app.evil.test", "https://kante.omniroute.app@localhost",
-            "https://example.invalid", url + "/proxy", url + ":8080", url + "?q=1",
-        )) assertFalse(usesEngineClock(other, false))
+        for (other in
+            listOf(
+                "http://kante.omniroute.app",
+                "https://kante.omniroute.app.evil.test",
+                "https://kante.omniroute.app@localhost",
+                "https://example.invalid",
+                url + "/proxy",
+                url + ":8080",
+                url + "?q=1",
+            )) assertFalse(usesEngineClock(other, false))
     }
 
-    @Test fun closePhoneTimeAvoidsVisibleCountdownJitter() {
+    @Test
+    fun closePhoneTimeAvoidsVisibleCountdownJitter() {
         assertEquals(epoch, clock.nowMs())
         assertEquals(epoch / 1000.0, clock.engineNow(), 0.0)
         clock.note(wall + 20_000, elapsed)
@@ -47,7 +55,8 @@ class EngineClockTest {
         assertEquals(epoch + 27_000, clock.nowMs())
     }
 
-    @Test fun leastDelayTracksMonotonicTimeEvenWithAFastPhone() {
+    @Test
+    fun leastDelayTracksMonotonicTimeEvenWithAFastPhone() {
         wall += 123_000
         clock.note(epoch - 3_000, elapsed)
         clock.note(epoch, elapsed)
@@ -60,7 +69,8 @@ class EngineClockTest {
         assertEquals(epoch / 1000.0 + 0.5, clock.engineNow(), 0.0)
     }
 
-    @Test fun lastTwentySamplesExpireAndVehicleTimeNeverRunsBackwards() {
+    @Test
+    fun lastTwentySamplesExpireAndVehicleTimeNeverRunsBackwards() {
         clock.note(epoch + 120_000, elapsed)
         assertEquals((epoch + 120_000) / 1000.0, clock.engineNow(), 0.0)
         repeat(19) { clock.note(epoch, elapsed) }
@@ -72,7 +82,8 @@ class EngineClockTest {
         assertEquals((epoch + 121_000) / 1000.0, clock.engineNow(), 0.0)
     }
 
-    @Test fun failedOrExpiredSamplesDoNotSetTheClock() {
+    @Test
+    fun failedOrExpiredSamplesDoNotSetTheClock() {
         clock.note(0, elapsed)
         clock.note(10_000, elapsed)
         clock.note(Long.MAX_VALUE, elapsed)
@@ -82,7 +93,8 @@ class EngineClockTest {
         assertEquals(epoch, clock.nowMs())
     }
 
-    @Test fun explicitForecastTimesAreNeverLiveSamples() {
+    @Test
+    fun explicitForecastTimesAreNeverLiveSamples() {
         val second = (epoch / 1000).toInt()
         val vehicles = VehiclesResponse.newBuilder().setT(second).build()
         val due = DueResponse.newBuilder().setT(second).build()

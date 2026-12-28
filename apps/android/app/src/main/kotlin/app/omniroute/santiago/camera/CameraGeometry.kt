@@ -23,15 +23,19 @@ internal fun cameraFix(position: Coord?, accuracy: Float?, age: Long?): CameraFi
 }
 
 internal data class Offset(val east: Double, val north: Double) {
-    val metres get() = hypot(east, north)
-    val bearing get() = ((Math.toDegrees(atan2(east, north)) + 360) % 360).toFloat()
+    val metres
+        get() = hypot(east, north)
+
+    val bearing
+        get() = ((Math.toDegrees(atan2(east, north)) + 360) % 360).toFloat()
 }
 
 /** Tangent plane at the camera, in metres. The arrow is a direction, never a floor anchor. */
-internal fun Coord.offset(target: Coord) = Offset(
-    (target.lon - lon) * 111_195.0 * cos(Math.toRadians(lat)),
-    (target.lat - lat) * 111_195.0,
-)
+internal fun Coord.offset(target: Coord) =
+    Offset(
+        (target.lon - lon) * 111_195.0 * cos(Math.toRadians(lat)),
+        (target.lat - lat) * 111_195.0,
+    )
 
 internal fun CameraFix.arrow(target: Coord?, heading: Float?): Float? {
     if (target == null || heading == null || !heading.isFinite() || accuracy == null || accuracy > 30f) return null
@@ -40,10 +44,12 @@ internal fun CameraFix.arrow(target: Coord?, heading: Float?): Float? {
 }
 
 internal data class StopEdge(val id: Int, val label: String, val position: Coord, val bearing: Int?, val level: Float?)
-internal fun Platforms.stopEdges(place: Place) = edges(place.id).mapNotNull { index ->
-    val pos = at(index)?.pos ?: return@mapNotNull null
-    StopEdge(index, ref(index), pos, bearing(index), level(index))
-}
+
+internal fun Platforms.stopEdges(place: Place) =
+    edges(place.id).mapNotNull { index ->
+        val pos = at(index)?.pos ?: return@mapNotNull null
+        StopEdge(index, ref(index), pos, bearing(index), level(index))
+    }
 
 /** A changed unlabelled quay can still be resolved by the vehicle's departure bearing. */
 internal fun List<StopEdge>.departure(run: Due): StopEdge? {
@@ -68,7 +74,13 @@ internal fun roadSide(
     if (mode != Mode.MODE_BUS && mode != Mode.MODE_TRAM) return null
     val accuracy = fix?.accuracy ?: return null
     if (accuracy > 30) return null
-    data class Pairing(val first: StopEdge, val second: StopEdge, val offset: Double, val width: Double, val near: Double)
+    data class Pairing(
+        val first: StopEdge,
+        val second: StopEdge,
+        val offset: Double,
+        val width: Double,
+        val near: Double,
+    )
     val candidates = mutableListOf<Pairing>()
     val ground = edges.filter { it.bearing != null && (it.level == null || it.level == 0f) }
     for ((i, left) in ground.withIndex()) for (right in ground.drop(i + 1)) {
@@ -93,9 +105,13 @@ internal fun roadSide(
     val mine = if (best.offset > 0) best.first else best.second
     val other = if (best.offset > 0) best.second else best.first
     if (confidence >= 1.5) return RoadSide(mine, other, true)
-    if (seen?.bearing != null && (seen == mine || seen == other) && heading != null &&
-        abs(turn(heading, (seen.bearing + 90f) % 360f)) < 40 &&
-        fix.position.offset(seen.position).metres > max(best.width * .6, accuracy.toDouble())
-    ) return RoadSide(if (seen == mine) other else mine, seen, false)
+    if (
+        seen?.bearing != null &&
+            (seen == mine || seen == other) &&
+            heading != null &&
+            abs(turn(heading, (seen.bearing + 90f) % 360f)) < 40 &&
+            fix.position.offset(seen.position).metres > max(best.width * .6, accuracy.toDouble())
+    )
+        return RoadSide(if (seen == mine) other else mine, seen, false)
     return if (confidence >= .8) RoadSide(mine, other, false) else RoadSide(null, null, false)
 }

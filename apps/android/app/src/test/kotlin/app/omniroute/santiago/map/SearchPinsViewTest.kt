@@ -10,6 +10,7 @@ import app.omniroute.santiago.search.SearchGlyphs
 import kante.v1.Mode
 import kante.v1.Place
 import kante.v1.PlaceKind
+import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -27,11 +28,8 @@ import org.maplibre.android.maps.MapLibreMap
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import kotlin.coroutines.CoroutineContext
 
-/**
- * Pure JVM rules tests — zero Android runtime, zero Robolectric and zero I/O dependencies.
- */
+/** Pure JVM rules tests — zero Android runtime, zero Robolectric and zero I/O dependencies. */
 class SearchPinsRulesTest {
 
     private fun placeLayout(
@@ -99,9 +97,15 @@ class SearchPinsRulesTest {
 
     @Test
     fun badgesMatchNativeSearchPaletteAndLiftNavyInDarkMode() {
-        val toilet = Place.newBuilder()
-            .setId("poi:1").setName("Toilets").setCategory("Toilets").setIcon("toilets")
-            .setKind(PlaceKind.PLACE_KIND_POI).setPos(coord(46.95, 7.44)).build()
+        val toilet =
+            Place.newBuilder()
+                .setId("poi:1")
+                .setName("Toilets")
+                .setCategory("Toilets")
+                .setIcon("toilets")
+                .setKind(PlaceKind.PLACE_KIND_POI)
+                .setPos(coord(46.95, 7.44))
+                .build()
         val lightToilet = searchPinBadge(toilet, dark = false)
         val darkToilet = searchPinBadge(toilet, dark = true)
         assertEquals(0xFF344D77L, lightToilet.fill)
@@ -112,53 +116,98 @@ class SearchPinsRulesTest {
             searchPinSpriteKey(darkToilet, dark = true),
         )
 
-        val bundledWc = Place.newBuilder()
-            .setId("pl:toilets:7440000:46950000").setName("Public toilet").setCategory("Public toilet")
-            .setIcon("wc").setKind(PlaceKind.PLACE_KIND_POI).setPos(coord(46.95, 7.44)).build()
+        val bundledWc =
+            Place.newBuilder()
+                .setId("pl:toilets:7440000:46950000")
+                .setName("Public toilet")
+                .setCategory("Public toilet")
+                .setIcon("wc")
+                .setKind(PlaceKind.PLACE_KIND_POI)
+                .setPos(coord(46.95, 7.44))
+                .build()
         assertEquals(PlaceCatalog.glyphs.getValue("wc"), searchPinBadge(bundledWc, dark = false).path)
 
-        val cafe = Place.newBuilder()
-            .setId("poi:2").setName("Adriano's").setCategory("Café").setIcon("cafe")
-            .setKind(PlaceKind.PLACE_KIND_POI).setPos(coord(46.95, 7.44)).build()
+        val cafe =
+            Place.newBuilder()
+                .setId("poi:2")
+                .setName("Adriano's")
+                .setCategory("Café")
+                .setIcon("cafe")
+                .setKind(PlaceKind.PLACE_KIND_POI)
+                .setPos(coord(46.95, 7.44))
+                .build()
         val cafeBadge = searchPinBadge(cafe, dark = false)
         assertEquals(0xFFFF7241L, cafeBadge.fill)
         assertEquals(SearchGlyphs.CAFE, cafeBadge.path)
 
-        val tramStop = Place.newBuilder()
-            .setId("st:8507000").setName("Bern").setKind(PlaceKind.PLACE_KIND_STATION)
-            .addModes(Mode.MODE_TRAM).setPos(coord(46.95, 7.44)).build()
+        val tramStop =
+            Place.newBuilder()
+                .setId("st:8507000")
+                .setName("Bern")
+                .setKind(PlaceKind.PLACE_KIND_STATION)
+                .addModes(Mode.MODE_TRAM)
+                .setPos(coord(46.95, 7.44))
+                .build()
         assertEquals(SearchGlyphs.TRAM, searchPinBadge(tramStop, dark = false).path)
     }
 
     @Test
     fun titlesLocalizeUnnamedFallbackKindsWithoutAlteringProperNamesAndStaySingleLine() {
-        val unnamedWc = Place.newBuilder()
-            .setId("poi:wc1").setName("Toilets").setCategory("Toilets").setIcon("toilets")
-            .setKind(PlaceKind.PLACE_KIND_POI).setPos(coord(46.95, 7.44)).build()
+        val unnamedWc =
+            Place.newBuilder()
+                .setId("poi:wc1")
+                .setName("Toilets")
+                .setCategory("Toilets")
+                .setIcon("toilets")
+                .setKind(PlaceKind.PLACE_KIND_POI)
+                .setPos(coord(46.95, 7.44))
+                .build()
         assertEquals("Toilettes", searchPinTitle(unnamedWc, "fr"))
         assertEquals("Toiletten", searchPinTitle(unnamedWc, "de-CH"))
         assertEquals("Servizi igienici", searchPinTitle(unnamedWc, "it"))
         assertEquals("Toilets", searchPinTitle(unnamedWc, "en"))
 
-        val operatorWc = Place.newBuilder()
-            .setId("poi:wc2").setName("Toilets (Stadt Bern)").setCategory("Toilets").setIcon("toilets")
-            .setKind(PlaceKind.PLACE_KIND_POI).setPos(coord(46.95, 7.44)).build()
+        val operatorWc =
+            Place.newBuilder()
+                .setId("poi:wc2")
+                .setName("Toilets (Stadt Bern)")
+                .setCategory("Toilets")
+                .setIcon("toilets")
+                .setKind(PlaceKind.PLACE_KIND_POI)
+                .setPos(coord(46.95, 7.44))
+                .build()
         assertEquals("Toilettes (Stadt Bern)", searchPinTitle(operatorWc, "fr"))
 
-        val bareIconWc = Place.newBuilder()
-            .setId("poi:wc3").setName("Toilets").setIcon("toilets")
-            .setKind(PlaceKind.PLACE_KIND_POI).setPos(coord(46.95, 7.44)).build()
+        val bareIconWc =
+            Place.newBuilder()
+                .setId("poi:wc3")
+                .setName("Toilets")
+                .setIcon("toilets")
+                .setKind(PlaceKind.PLACE_KIND_POI)
+                .setPos(coord(46.95, 7.44))
+                .build()
         assertEquals("Toilettes", searchPinTitle(bareIconWc, "fr"))
 
-        val parkRestaurant = Place.newBuilder()
-            .setId("poi:r1").setName("Park").setCategory("Restaurant").setIcon("restaurant")
-            .setDetail("Restaurant · Seestrasse 2").setKind(PlaceKind.PLACE_KIND_POI)
-            .setPos(coord(46.95, 7.44)).build()
+        val parkRestaurant =
+            Place.newBuilder()
+                .setId("poi:r1")
+                .setName("Park")
+                .setCategory("Restaurant")
+                .setIcon("restaurant")
+                .setDetail("Restaurant · Seestrasse 2")
+                .setKind(PlaceKind.PLACE_KIND_POI)
+                .setPos(coord(46.95, 7.44))
+                .build()
         assertEquals("Park", searchPinTitle(parkRestaurant, "fr"))
 
-        val multiline = Place.newBuilder()
-            .setId("poi:n1").setName("  Nette\n\tToilette   Bern  ").setCategory("Toilets")
-            .setKind(PlaceKind.PLACE_KIND_POI).setPos(coord(46.95, 7.44)).build()
+        val multiline =
+            Place.newBuilder()
+                .setId("poi:n1")
+                .setName("  Nette\n\tToilette   Bern  ")
+                .setCategory("Toilets")
+                .setKind(PlaceKind.PLACE_KIND_POI)
+                .setPos(coord(46.95, 7.44))
+                .build()
         assertEquals("Nette Toilette Bern", searchPinTitle(multiline, "fr"))
     }
 
@@ -172,10 +221,16 @@ class SearchPinsRulesTest {
         assertEquals(0, unselected.hit(508f, 303f, 0f))
 
         // Selecting overlapping pin #1 flips priority: #1 pops to 1.25x on top and suppresses #0.
-        val withSecondSelected = placeLayout(
-            500f, 300f, 508f, 303f, 500f, 338f,
-            selectedIndex = 1,
-        )
+        val withSecondSelected =
+            placeLayout(
+                500f,
+                300f,
+                508f,
+                303f,
+                500f,
+                338f,
+                selectedIndex = 1,
+            )
         assertFalse(withSecondSelected.placed[0])
         assertTrue(withSecondSelected.visible[1])
         assertTrue(withSecondSelected.visible[2])
@@ -228,12 +283,15 @@ class SearchPinsRulesTest {
 
     @Test
     fun hitRespectsRoundDiscGeometryShownLabelsAndEdgeCulling() {
-        val p = placeLayout(
-            500f, 500f,
-            -25f, 800f, // placed inside 100px margin, completely off-screen -> not visible or hittable
-            labelW = floatArrayOf(80f, 0f),
-            labelH = floatArrayOf(14f, 0f),
-        )
+        val p =
+            placeLayout(
+                500f,
+                500f,
+                -25f,
+                800f, // placed inside 100px margin, completely off-screen -> not visible or hittable
+                labelW = floatArrayOf(80f, 0f),
+                labelH = floatArrayOf(14f, 0f),
+            )
         assertEquals(0, p.hit(513.5f, 500f, 0f))
         assertEquals(-1, p.hit(510.5f, 510.5f, 0f)) // outside 14px circle, inside bounding square
         assertEquals(-1, p.hit(516f, 500f, 0f))
@@ -255,7 +313,11 @@ class SearchPinsRulesTest {
         assertEquals(1f, spring.discScale(2, 1000L, reducedMotion = false), 1e-3f)
         // Overshoots slightly past 1.25 mid-flight, then settles to exact 1.25.
         assertTrue(spring.discScale(2, 1125L, reducedMotion = false) > 1.25f)
-        assertEquals(1.25f, spring.discScale(2, 1000L + SearchPinsMetrics.POP_DURATION_MS, reducedMotion = false), 1e-4f)
+        assertEquals(
+            1.25f,
+            spring.discScale(2, 1000L + SearchPinsMetrics.POP_DURATION_MS, reducedMotion = false),
+            1e-4f,
+        )
         assertFalse(spring.isAnimating(1000L + SearchPinsMetrics.POP_DURATION_MS, reducedMotion = false))
 
         // Press feedback scales by 0.9x.
@@ -320,9 +382,15 @@ class SearchPinsRulesTest {
 
     @Test
     fun genericTitlesAreDetectedWithoutTouchingProperNamesOrOperatorForms() {
-        fun poi(name: String, category: String = "", icon: String = "") = Place.newBuilder()
-            .setId("poi:g").setName(name).setCategory(category).setIcon(icon)
-            .setKind(PlaceKind.PLACE_KIND_POI).setPos(coord(46.95, 7.44)).build()
+        fun poi(name: String, category: String = "", icon: String = "") =
+            Place.newBuilder()
+                .setId("poi:g")
+                .setName(name)
+                .setCategory(category)
+                .setIcon(icon)
+                .setKind(PlaceKind.PLACE_KIND_POI)
+                .setPos(coord(46.95, 7.44))
+                .build()
 
         assertTrue(searchPinTitleIsGeneric(poi("Toilets", category = "Toilets", icon = "toilets")))
         assertTrue(searchPinTitleIsGeneric(poi("Toilets", icon = "toilets")))
@@ -331,8 +399,13 @@ class SearchPinsRulesTest {
         assertFalse(searchPinTitleIsGeneric(poi("Toilets (Stadt Bern)", category = "Toilets")))
         assertFalse(searchPinTitleIsGeneric(poi("Hygienecenter", category = "Toilets", icon = "toilets")))
         assertFalse(searchPinTitleIsGeneric(poi("Park", category = "Restaurant", icon = "restaurant")))
-        val station = Place.newBuilder().setId("st:1").setName("Bern").setKind(PlaceKind.PLACE_KIND_STATION)
-            .setPos(coord(46.95, 7.44)).build()
+        val station =
+            Place.newBuilder()
+                .setId("st:1")
+                .setName("Bern")
+                .setKind(PlaceKind.PLACE_KIND_STATION)
+                .setPos(coord(46.95, 7.44))
+                .build()
         assertFalse(searchPinTitleIsGeneric(station))
     }
 
@@ -341,26 +414,43 @@ class SearchPinsRulesTest {
         val w = floatArrayOf(60f, 60f, 60f)
         val generic = booleanArrayOf(true, true, true)
         // Three identical generic pins in view: the icon already says it, no repeated captions.
-        val crowded = placeWith(200f, 300f, 500f, 300f, 800f, 300f, labelW = w, generic = generic, groups = intArrayOf(0, 0, 0))
+        val crowded =
+            placeWith(200f, 300f, 500f, 300f, 800f, 300f, labelW = w, generic = generic, groups = intArrayOf(0, 0, 0))
         assertTrue(crowded.visible[0] && crowded.visible[1] && crowded.visible[2])
         assertFalse(crowded.labeled[0] || crowded.labeled[1] || crowded.labeled[2])
 
         // Two identical pins (sparse / zoomed in): captions are helpful and stay.
-        val sparse = placeWith(200f, 300f, 500f, 300f, labelW = w, generic = booleanArrayOf(true, true), groups = intArrayOf(0, 0))
+        val sparse =
+            placeWith(
+                200f,
+                300f,
+                500f,
+                300f,
+                labelW = w,
+                generic = booleanArrayOf(true, true),
+                groups = intArrayOf(0, 0),
+            )
         assertTrue(sparse.labeled[0] && sparse.labeled[1])
 
         // Same count but different icons never counts as repeated.
-        val mixed = placeWith(200f, 300f, 500f, 300f, 800f, 300f, labelW = w, generic = generic, groups = intArrayOf(0, 1, 2))
+        val mixed =
+            placeWith(200f, 300f, 500f, 300f, 800f, 300f, labelW = w, generic = generic, groups = intArrayOf(0, 1, 2))
         assertTrue(mixed.labeled[0] && mixed.labeled[1] && mixed.labeled[2])
 
         // Selected and proper-named pins keep their captions inside a crowd.
-        val named = placeWith(
-            200f, 300f, 500f, 300f, 800f, 300f,
-            selectedIndex = 0,
-            labelW = w,
-            generic = booleanArrayOf(true, false, true),
-            groups = intArrayOf(0, 0, 0),
-        )
+        val named =
+            placeWith(
+                200f,
+                300f,
+                500f,
+                300f,
+                800f,
+                300f,
+                selectedIndex = 0,
+                labelW = w,
+                generic = booleanArrayOf(true, false, true),
+                groups = intArrayOf(0, 0, 0),
+            )
         assertTrue(named.labeled[0])
         assertTrue(named.labeled[1])
         assertFalse(named.labeled[2])
@@ -369,12 +459,16 @@ class SearchPinsRulesTest {
     @Test
     fun properNamesWinLabelSpaceOverEarlierGenericCaptions() {
         // Pins 30 px apart with 100 px captions: only one caption fits. The earlier pin is generic.
-        val p = placeWith(
-            500f, 400f, 530f, 400f,
-            labelW = floatArrayOf(100f, 100f),
-            generic = booleanArrayOf(true, false),
-            groups = intArrayOf(0, 0),
-        )
+        val p =
+            placeWith(
+                500f,
+                400f,
+                530f,
+                400f,
+                labelW = floatArrayOf(100f, 100f),
+                generic = booleanArrayOf(true, false),
+                groups = intArrayOf(0, 0),
+            )
         assertTrue(p.visible[0] && p.visible[1])
         assertFalse(p.labeled[0])
         assertTrue(p.labeled[1])
@@ -431,9 +525,16 @@ class SearchPinsRulesTest {
 
     @Test
     fun captionsUseOperatorOnlyForGeneratedCategoryOperatorFormsAndPreserveActualNames() {
-        fun poi(name: String, category: String = "", icon: String = "", detail: String = "") = Place.newBuilder()
-            .setId("poi:op").setName(name).setCategory(category).setIcon(icon).setDetail(detail)
-            .setKind(PlaceKind.PLACE_KIND_POI).setPos(coord(46.95, 7.44)).build()
+        fun poi(name: String, category: String = "", icon: String = "", detail: String = "") =
+            Place.newBuilder()
+                .setId("poi:op")
+                .setName(name)
+                .setCategory(category)
+                .setIcon(icon)
+                .setDetail(detail)
+                .setKind(PlaceKind.PLACE_KIND_POI)
+                .setPos(coord(46.95, 7.44))
+                .build()
 
         val santaLucia = poi("Toilets (Ristorante Santa Lucia)", category = "Toilets", icon = "toilets")
         assertEquals("Toilettes (Ristorante Santa Lucia)", searchPinTitle(santaLucia, "fr"))
@@ -492,9 +593,14 @@ class SearchPinsRulesTest {
         assertEquals("Toilettes", searchPinCaption(bareToilet, "fr"))
         assertEquals(SearchPinLabelTier.GENERIC, searchPinLabelTier(bareToilet))
 
-        val station = Place.newBuilder().setId("st:1").setName("Bern (Marzilibahn)")
-            .setCategory("Station").setKind(PlaceKind.PLACE_KIND_STATION)
-            .setPos(coord(46.95, 7.44)).build()
+        val station =
+            Place.newBuilder()
+                .setId("st:1")
+                .setName("Bern (Marzilibahn)")
+                .setCategory("Station")
+                .setKind(PlaceKind.PLACE_KIND_STATION)
+                .setPos(coord(46.95, 7.44))
+                .build()
         assertEquals("Bern (Marzilibahn)", searchPinCaption(station, "fr"))
         assertEquals(SearchPinLabelTier.REAL, searchPinLabelTier(station))
     }
@@ -503,12 +609,16 @@ class SearchPinsRulesTest {
     fun labelPriorityFavorsSelectedThenRealNamesThenOperatorThenGeneric() {
         val w = floatArrayOf(100f, 100f)
         // Real name (index 1) wins label space over earlier generated operator caption (index 0); both stay tappable.
-        val realOverOp = placeWith(
-            500f, 400f, 530f, 400f,
-            labelW = w,
-            labelTier = byteArrayOf(SearchPinLabelTier.OPERATOR, SearchPinLabelTier.REAL),
-            groups = intArrayOf(0, 0),
-        )
+        val realOverOp =
+            placeWith(
+                500f,
+                400f,
+                530f,
+                400f,
+                labelW = w,
+                labelTier = byteArrayOf(SearchPinLabelTier.OPERATOR, SearchPinLabelTier.REAL),
+                groups = intArrayOf(0, 0),
+            )
         assertTrue(realOverOp.visible[0] && realOverOp.visible[1])
         assertFalse(realOverOp.labeled[0])
         assertTrue(realOverOp.labeled[1])
@@ -516,32 +626,44 @@ class SearchPinsRulesTest {
         assertEquals(1, realOverOp.hit(530f, 400f, 0f))
 
         // Operator caption (index 1) wins over earlier bare generic caption (index 0).
-        val opOverGeneric = placeWith(
-            500f, 400f, 530f, 400f,
-            labelW = w,
-            labelTier = byteArrayOf(SearchPinLabelTier.GENERIC, SearchPinLabelTier.OPERATOR),
-            groups = intArrayOf(0, 0),
-        )
+        val opOverGeneric =
+            placeWith(
+                500f,
+                400f,
+                530f,
+                400f,
+                labelW = w,
+                labelTier = byteArrayOf(SearchPinLabelTier.GENERIC, SearchPinLabelTier.OPERATOR),
+                groups = intArrayOf(0, 0),
+            )
         assertFalse(opOverGeneric.labeled[0])
         assertTrue(opOverGeneric.labeled[1])
 
         // Selected operator pin beats an adjacent real name.
-        val selOverReal = placeWith(
-            500f, 400f, 530f, 400f,
-            selectedIndex = 0,
-            labelW = w,
-            labelTier = byteArrayOf(SearchPinLabelTier.OPERATOR, SearchPinLabelTier.REAL),
-            groups = intArrayOf(0, 0),
-        )
+        val selOverReal =
+            placeWith(
+                500f,
+                400f,
+                530f,
+                400f,
+                selectedIndex = 0,
+                labelW = w,
+                labelTier = byteArrayOf(SearchPinLabelTier.OPERATOR, SearchPinLabelTier.REAL),
+                groups = intArrayOf(0, 0),
+            )
         assertTrue(selOverReal.labeled[0])
         assertFalse(selOverReal.labeled[1])
 
         // Selected pin whose below label would cover a neighbour disc flips cleanly above instead.
-        val selFlips = placeWith(
-            500f, 300f, 500f, 332f,
-            selectedIndex = 0,
-            labelW = floatArrayOf(110f, 90f),
-        )
+        val selFlips =
+            placeWith(
+                500f,
+                300f,
+                500f,
+                332f,
+                selectedIndex = 0,
+                labelW = floatArrayOf(110f, 90f),
+            )
         assertTrue(selFlips.labeled[0])
         assertEquals(266.5f, selFlips.labelTop[0], 1e-3f)
         assertTrue(selFlips.labeled[1])
@@ -571,7 +693,8 @@ class SearchPinsRulesTest {
         // either side instead of the fallback width for ordinary text.
         val large = placeWith(850f, 750f, labelW = w, insetBottom = 200f, creditWidthPx = 885, creditHeightPx = 53)
         assertEquals(720f, large.labelTop[0], 1e-3f)
-        val largeRtl = placeWith(150f, 750f, labelW = w, insetBottom = 200f, creditWidthPx = 885, creditHeightPx = 53, rtl = true)
+        val largeRtl =
+            placeWith(150f, 750f, labelW = w, insetBottom = 200f, creditWidthPx = 885, creditHeightPx = 53, rtl = true)
         assertEquals(720f, largeRtl.labelTop[0], 1e-3f)
 
         // RTL mirrors the credits chip to the lower-right corner.
@@ -599,10 +722,14 @@ class SearchPinsRulesTest {
 
     @Test
     fun entryCapAndBoundedCacheEnforceLimitsWhilePreservingSelection() {
-        val many = (0 until 150).map { i ->
-            Place.newBuilder().setId("poi:$i").setName("Place $i")
-                .setPos(coord(46.90 + i * 1e-4, 7.40 + i * 1e-4)).build()
-        }
+        val many =
+            (0 until 150).map { i ->
+                Place.newBuilder()
+                    .setId("poi:$i")
+                    .setName("Place $i")
+                    .setPos(coord(46.90 + i * 1e-4, 7.40 + i * 1e-4))
+                    .build()
+            }
         val capped = resolveSearchPinEntries(many, selected = many[142], maxPins = SearchPinsMetrics.MAX_PINS)
         assertEquals(SearchPinsMetrics.MAX_PINS, capped.size)
         assertTrue(capped.any { it.selected && it.place.id == "poi:142" })
@@ -631,9 +758,11 @@ class SearchPinsViewTest {
 
     private class Queue : CoroutineDispatcher() {
         val tasks = ArrayDeque<Runnable>()
+
         override fun dispatch(context: CoroutineContext, block: Runnable) {
             tasks.add(block)
         }
+
         fun drain() {
             while (tasks.isNotEmpty()) tasks.removeFirst().run()
         }
@@ -643,13 +772,15 @@ class SearchPinsViewTest {
     private val queue = Queue()
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val scope = CoroutineScope(Dispatchers.Unconfined)
-    private val view = SearchPinsLayer(context, scope, queue, clockMs = { nowMs }).apply {
-        setViewportSize(1000, 1000)
-    }
+    private val view =
+        SearchPinsLayer(context, scope, queue, clockMs = { nowMs }).apply {
+            setViewportSize(1000, 1000)
+        }
     private val dp = context.resources.displayMetrics.density
 
     // 1e-4° -> 10 px around 46.95 / 7.44, north up.
     private fun at(x: Float, y: Float) = coord(46.95 - y / 1e5, 7.44 + x / 1e5)
+
     private val flat: (DoubleArray, DoubleArray) -> Unit = { coords, out ->
         for (i in 0 until coords.size / 2) {
             out[i * 2] = (coords[i * 2 + 1] - 7.44) * 1e5
@@ -664,14 +795,15 @@ class SearchPinsViewTest {
         name: String = "Place $id",
         category: String = "Toilets",
         icon: String = "toilets",
-    ): Place = Place.newBuilder()
-        .setId("poi:$id")
-        .setKind(PlaceKind.PLACE_KIND_POI)
-        .setName(name)
-        .setCategory(category)
-        .setIcon(icon)
-        .setPos(at(x, y))
-        .build()
+    ): Place =
+        Place.newBuilder()
+            .setId("poi:$id")
+            .setKind(PlaceKind.PLACE_KIND_POI)
+            .setName(name)
+            .setCategory(category)
+            .setIcon(icon)
+            .setPos(at(x, y))
+            .build()
 
     @Test
     fun publicApiSignaturesMatchContract() {
@@ -726,12 +858,13 @@ class SearchPinsViewTest {
         val nette = poi("1", 300f, 300f, name = "Nette Toilette")
         val stacked = poi("4", 300f + 6f * dp, 300f, name = "Toilets")
         val unnamed = poi("5", 650f, 300f, name = "Toilets")
-        val longName = poi(
-            "6",
-            650f,
-            650f,
-            name = "Toilettes publiques de la Grande Place de la Gare Centrale de Berne Ouest",
-        )
+        val longName =
+            poi(
+                "6",
+                650f,
+                650f,
+                name = "Toilettes publiques de la Grande Place de la Gare Centrale de Berne Ouest",
+            )
 
         view.onCamera(15.5, 0.0, 500f, flat)
         view.setPlaces(listOf(nette, stacked, unnamed, longName), null, "fr", dark = false, satellite = false)
@@ -765,8 +898,8 @@ class SearchPinsViewTest {
         queue.drain()
         assertTrue(view.spriteCount > 2)
 
-        val lightProps = JSONObject(view.currentGeoJson).getJSONArray("features")
-            .getJSONObject(0).getJSONObject("properties")
+        val lightProps =
+            JSONObject(view.currentGeoJson).getJSONArray("features").getJSONObject(0).getJSONObject("properties")
         assertTrue(lightProps.getString("icon").endsWith(":0"))
         assertTrue(lightProps.getBoolean("selected"))
         assertEquals(SearchPinsMetrics.SELECTED_SCALE.toDouble(), lightProps.getDouble("scale"), 1e-2)
@@ -775,26 +908,38 @@ class SearchPinsViewTest {
         // Satellite & Dark switches update synchronously without rebuilding the PinSet.
         view.setPlaces(listOf(rtlWc), rtlWc, "fr", dark = false, satellite = true)
         assertTrue(queue.tasks.isEmpty())
-        val satProps = JSONObject(view.currentGeoJson).getJSONArray("features")
-            .getJSONObject(0).getJSONObject("properties")
+        val satProps =
+            JSONObject(view.currentGeoJson).getJSONArray("features").getJSONObject(0).getJSONObject("properties")
         assertTrue(satProps.getString("icon").endsWith(":0"))
 
         view.setPlaces(listOf(rtlWc), rtlWc, "fr", dark = true, satellite = false)
         assertTrue(queue.tasks.isEmpty())
-        val darkProps = JSONObject(view.currentGeoJson).getJSONArray("features")
-            .getJSONObject(0).getJSONObject("properties")
+        val darkProps =
+            JSONObject(view.currentGeoJson).getJSONArray("features").getJSONObject(0).getJSONObject("properties")
         assertTrue(darkProps.getString("icon").endsWith(":1"))
 
         // Press feedback touch observer shrinks scale to 0.9x in GeoJSON and restores cleanly.
         val down = MotionEvent.obtain(nowMs, nowMs, MotionEvent.ACTION_DOWN, 500f, 500f, 0)
         val up = MotionEvent.obtain(nowMs, nowMs + 40L, MotionEvent.ACTION_UP, 500f, 500f, 0)
         view.onTouchFeedback(down)
-        val pressedScale = JSONObject(view.currentGeoJson).getJSONArray("features")
-            .getJSONObject(0).getJSONObject("properties").getDouble("scale")
-        assertEquals((SearchPinsMetrics.SELECTED_SCALE * SearchPinsMetrics.PRESSED_SCALE).toDouble(), pressedScale, 1e-2)
+        val pressedScale =
+            JSONObject(view.currentGeoJson)
+                .getJSONArray("features")
+                .getJSONObject(0)
+                .getJSONObject("properties")
+                .getDouble("scale")
+        assertEquals(
+            (SearchPinsMetrics.SELECTED_SCALE * SearchPinsMetrics.PRESSED_SCALE).toDouble(),
+            pressedScale,
+            1e-2,
+        )
         view.onTouchFeedback(up)
-        val restoredScale = JSONObject(view.currentGeoJson).getJSONArray("features")
-            .getJSONObject(0).getJSONObject("properties").getDouble("scale")
+        val restoredScale =
+            JSONObject(view.currentGeoJson)
+                .getJSONArray("features")
+                .getJSONObject(0)
+                .getJSONObject("properties")
+                .getDouble("scale")
         assertEquals(SearchPinsMetrics.SELECTED_SCALE.toDouble(), restoredScale, 1e-2)
         down.recycle()
         up.recycle()
@@ -853,13 +998,25 @@ class SearchPinsViewTest {
     /** The pins' source is written up to thirty times a second while a pin springs open. */
     @Test
     fun pinSourceIsValidJsonAndCheapToWriteAgain() {
-        val layer = SearchPinsLayer(context, CoroutineScope(Dispatchers.Unconfined), work = Dispatchers.Unconfined, clockMs = { 10_000L })
+        val layer =
+            SearchPinsLayer(
+                context,
+                CoroutineScope(Dispatchers.Unconfined),
+                work = Dispatchers.Unconfined,
+                clockMs = { 10_000L },
+            )
         layer.setViewportSize(1080, 2400)
         val name = "Café \"Bern\" \\ </b>\n\u0001"
-        val places = List(60) { i ->
-            Place.newBuilder().setId("p$i").setName(name).setKind(PlaceKind.PLACE_KIND_POI).setIcon("cafe")
-                .setPos(coord(46.948 + i / 10 * 0.001, 7.439 + i % 10 * 0.001)).build()
-        }
+        val places =
+            List(60) { i ->
+                Place.newBuilder()
+                    .setId("p$i")
+                    .setName(name)
+                    .setKind(PlaceKind.PLACE_KIND_POI)
+                    .setIcon("cafe")
+                    .setPos(coord(46.948 + i / 10 * 0.001, 7.439 + i % 10 * 0.001))
+                    .build()
+            }
         layer.setPlaces(places, places.first(), "en")
         layer.onCamera(16.0, 0.0, 1000f) { coords, out ->
             for (i in 0 until coords.size / 2) {

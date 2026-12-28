@@ -76,24 +76,29 @@ class PinDragTest {
 
         // Touch slop uses Euclidean distance >= 8dp
         assertFalse(exceedsPinDragSlop(Offset(10f, 10f), Offset(15f, 15f), 8f)) // ~7.07
-        assertTrue(exceedsPinDragSlop(Offset(10f, 10f), Offset(18f, 10f), 8f))  // 8.0
-        assertTrue(exceedsPinDragSlop(Offset(10f, 10f), Offset(16f, 16f), 8f))  // ~8.49
+        assertTrue(exceedsPinDragSlop(Offset(10f, 10f), Offset(18f, 10f), 8f)) // 8.0
+        assertTrue(exceedsPinDragSlop(Offset(10f, 10f), Offset(16f, 16f), 8f)) // ~8.49
 
         // Valid drop applies vertical tip offset
-        val drop = computePinDropPoint(
-            pointerInRoot = Offset(200f, 300f),
-            liftPx = lift,
-            viewportBounds = viewport,
-            cardBounds = card,
-            sheetBounds = sheet,
-            cardMarginPx = 6f,
-        )
+        val drop =
+            computePinDropPoint(
+                pointerInRoot = Offset(200f, 300f),
+                liftPx = lift,
+                viewportBounds = viewport,
+                cardBounds = card,
+                sheetBounds = sheet,
+                cardMarginPx = 6f,
+            )
         assertEquals(Offset(200f, 248f), drop)
 
         // Over card (including 6dp margin) or above card returns null
-        assertNull(computePinDropPoint(Offset(100f, 116f), lift, viewport, card, null, 6f)) // tipY = 64 == card.bottom + 6
+        assertNull(
+            computePinDropPoint(Offset(100f, 116f), lift, viewport, card, null, 6f),
+        ) // tipY = 64 == card.bottom + 6
         assertNotNull(computePinDropPoint(Offset(100f, 117f), lift, viewport, card, null, 6f)) // tipY = 65 > 64
-        assertNull(computePinDropPoint(Offset(336f, 90f), lift, viewport, card, null, 6f)) // x == card.right + 6, tipY = 38 <= 64
+        assertNull(
+            computePinDropPoint(Offset(336f, 90f), lift, viewport, card, null, 6f),
+        ) // x == card.right + 6, tipY = 38 <= 64
         assertNotNull(computePinDropPoint(Offset(337f, 90f), lift, viewport, card, null, 6f)) // x > card.right + 6
 
         // Over/below sheet returns null; above sheet top is valid
@@ -137,11 +142,12 @@ class PinDragTest {
         val drops = mutableListOf<Pair<Boolean, Offset>>()
         val ends = mutableListOf<Pair<Boolean, Boolean>>()
         val pans = mutableListOf<Offset>()
-        val controller = PinDragController(
-            onEdgePan = { pans += it },
-            onDrop = { start, offset -> drops += start to offset },
-            onDragEnd = { start, dropped -> ends += start to dropped },
-        )
+        val controller =
+            PinDragController(
+                onEdgePan = { pans += it },
+                onDrop = { start, offset -> drops += start to offset },
+                onDragEnd = { start, dropped -> ends += start to dropped },
+            )
         controller.updateDensity(1f)
         controller.updateMapBounds(Rect(50f, 0f, 450f, 800f))
         controller.updateCardBounds(Rect(62f, 12f, 380f, 58f))
@@ -180,17 +186,18 @@ class PinDragTest {
 
         host.get().setContent {
             SantiagoTheme("en", false) {
-                controller = rememberPinDragController(
-                    onDragStart = { starts += it },
-                    onDrop = { start, offset -> drops += start to offset },
-                )
+                controller =
+                    rememberPinDragController(
+                        onDragStart = { starts += it },
+                        onDrop = { start, offset -> drops += start to offset },
+                    )
                 Box(Modifier.fillMaxSize()) {
                     PlannerBar(
                         model = model,
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .padding(start = 12.dp, end = 68.dp, top = 12.dp)
-                            .fillMaxWidth(),
+                        modifier =
+                            Modifier.align(Alignment.TopCenter)
+                                .padding(start = 12.dp, end = 68.dp, top = 12.dp)
+                                .fillMaxWidth(),
                         pinDrag = controller,
                     )
                     PinDragOverlay(controller)
@@ -242,16 +249,17 @@ class PinDragTest {
 
         host.get().setContent {
             SantiagoTheme("en", false) {
-                controller = rememberPinDragController(
-                    onDrop = { start, offset -> drops += start to offset },
-                )
+                controller =
+                    rememberPinDragController(
+                        onDrop = { start, offset -> drops += start to offset },
+                    )
                 Box(Modifier.fillMaxSize()) {
                     PlannerBar(
                         model = model,
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .padding(start = 12.dp, end = 68.dp, top = 12.dp)
-                            .fillMaxWidth(),
+                        modifier =
+                            Modifier.align(Alignment.TopCenter)
+                                .padding(start = 12.dp, end = 68.dp, top = 12.dp)
+                                .fillMaxWidth(),
                         pinDrag = controller,
                     )
                     PinDragOverlay(controller)
@@ -305,17 +313,18 @@ class PinDragTest {
 
         host.get().setContent {
             SantiagoTheme("en", false) {
-                controller = rememberPinDragController(
-                    onDrop = { start, offset -> drops += start to offset },
-                    onDragEnd = { start, dropped -> ends += start to dropped },
-                )
+                controller =
+                    rememberPinDragController(
+                        onDrop = { start, offset -> drops += start to offset },
+                        onDragEnd = { start, dropped -> ends += start to dropped },
+                    )
                 Box(Modifier.fillMaxSize()) {
                     PlannerBar(
                         model = model,
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .padding(start = 12.dp, end = 68.dp, top = 12.dp)
-                            .fillMaxWidth(),
+                        modifier =
+                            Modifier.align(Alignment.TopCenter)
+                                .padding(start = 12.dp, end = 68.dp, top = 12.dp)
+                                .fillMaxWidth(),
                         planExpanded = true,
                         pinDrag = controller,
                     )
@@ -354,17 +363,18 @@ class PinDragTest {
         host.get().setContent {
             SantiagoTheme("en", false) {
                 CompositionLocalProvider(LocalReducedMotion provides true) {
-                    controller = rememberPinDragController(
-                        onEdgePan = { pans += it },
-                        onDrop = { start, offset -> drops += start to offset },
-                    )
+                    controller =
+                        rememberPinDragController(
+                            onEdgePan = { pans += it },
+                            onDrop = { start, offset -> drops += start to offset },
+                        )
                     Box(Modifier.fillMaxSize()) {
                         PlannerBar(
                             model = model,
-                            modifier = Modifier
-                                .align(Alignment.TopCenter)
-                                .padding(start = 12.dp, end = 68.dp, top = 12.dp)
-                                .fillMaxWidth(),
+                            modifier =
+                                Modifier.align(Alignment.TopCenter)
+                                    .padding(start = 12.dp, end = 68.dp, top = 12.dp)
+                                    .fillMaxWidth(),
                             planExpanded = true,
                             pinDrag = controller,
                         )

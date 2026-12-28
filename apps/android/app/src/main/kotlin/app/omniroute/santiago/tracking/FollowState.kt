@@ -71,14 +71,16 @@ data class FollowState(
     val offline: Boolean = false,
     val notices: Set<FollowNotice> = emptySet(),
     val startedAtMs: Long = 0,
-    /** A confirmed different vehicle than the planned one, with the journey from on board it to the destination, waiting
-     *  for "Update route" (Follow.acceptRideOffer) or "No" (Follow.dismissRideOffer). null: none. */
+    /**
+     * A confirmed different vehicle than the planned one, with the journey from on board it to the destination, waiting
+     * for "Update route" (Follow.acceptRideOffer) or "No" (Follow.dismissRideOffer). null: none.
+     */
     val rideOffer: RideOffer? = null,
 )
 
 /**
- * "Looks like you are on the 10 to Ostring: update route?" The fixes fitted that trip twice in a row (RideDetect), it is
- * none of the planned rides, and the engine planned a sensible way to the destination from on board it (`journey`).
+ * "Looks like you are on the 10 to Ostring: update route?" The fixes fitted that trip twice in a row (RideDetect), it
+ * is none of the planned rides, and the engine planned a sensible way to the destination from on board it (`journey`).
  * Accepting starts following that journey; dismissing leaves that vehicle alone for the rest of the trip.
  */
 data class RideOffer(

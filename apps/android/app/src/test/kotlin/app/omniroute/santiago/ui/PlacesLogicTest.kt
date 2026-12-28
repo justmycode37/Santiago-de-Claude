@@ -34,14 +34,13 @@ class PlacesLogicTest {
 
     private class TestLifecycleOwner : LifecycleOwner {
         val registry: LifecycleRegistry = LifecycleRegistry.createUnsafe(this)
-        override val lifecycle: Lifecycle get() = registry
+        override val lifecycle: Lifecycle
+            get() = registry
     }
 
-    @Before
-    fun setUp() = Dispatchers.setMain(dispatcher)
+    @Before fun setUp() = Dispatchers.setMain(dispatcher)
 
-    @After
-    fun tearDown() = Dispatchers.resetMain()
+    @After fun tearDown() = Dispatchers.resetMain()
 
     private fun TestScope.nowMs(): Long = testScheduler.currentTime
 
@@ -53,15 +52,16 @@ class PlacesLogicTest {
         distM: Int? = null,
         detail: String = "",
         modes: List<Mode> = emptyList(),
-    ): Place = Place.newBuilder()
-        .setId(id)
-        .setName(name)
-        .setKind(PlaceKind.PLACE_KIND_STATION)
-        .setPos(coord(lat, lon))
-        .setDetail(detail)
-        .addAllModes(modes)
-        .apply { if (distM != null) setDistM(distM) }
-        .build()
+    ): Place =
+        Place.newBuilder()
+            .setId(id)
+            .setName(name)
+            .setKind(PlaceKind.PLACE_KIND_STATION)
+            .setPos(coord(lat, lon))
+            .setDetail(detail)
+            .addAllModes(modes)
+            .apply { if (distM != null) setDistM(distM) }
+            .build()
 
     private fun vehicle(
         tripId: String,
@@ -69,13 +69,14 @@ class PlacesLogicTest {
         lineName: String = "IC 1",
         headsign: String = "Zürich HB",
         nextSeq: Int = 2,
-    ): Vehicle = Vehicle.newBuilder()
-        .setTripId(tripId)
-        .setServiceDate(serviceDate)
-        .setNextSeq(nextSeq)
-        .setHeadsign(headsign)
-        .setLine(Line.newBuilder().setMode(Mode.MODE_RAIL).setCategory("IC").setName(lineName).build())
-        .build()
+    ): Vehicle =
+        Vehicle.newBuilder()
+            .setTripId(tripId)
+            .setServiceDate(serviceDate)
+            .setNextSeq(nextSeq)
+            .setHeadsign(headsign)
+            .setLine(Line.newBuilder().setMode(Mode.MODE_RAIL).setCategory("IC").setName(lineName).build())
+            .build()
 
     @Test
     fun stablePlaceKeysAvoidCollisionsForSameNamesBlankIdsAndDuplicates() {
@@ -138,7 +139,8 @@ class PlacesLogicTest {
 
     @Test
     fun stationAndOnboardSubtitlesCombineModesDetailAndDistance() {
-        val railStop = station("st:8507000", "Bern", 46.9487, 7.4392, distM = 140, modes = listOf(Mode.MODE_RAIL, Mode.MODE_TRAM))
+        val railStop =
+            station("st:8507000", "Bern", 46.9487, 7.4392, distM = 140, modes = listOf(Mode.MODE_RAIL, Mode.MODE_TRAM))
         assertEquals("Train, Tram · 140 m", stationRowSubtitle(railStop, "en"))
 
         val detailedStop = station("st:8507000", "Bern", 46.9487, 7.4392, distM = 80, detail = "Bahnhofplatz")
@@ -164,11 +166,23 @@ class PlacesLogicTest {
         assertEquals(OnboardUiPhase.LOADING, onboardUiPhase(null, 0, hasFilter = false, failed = true, loading = true))
         assertEquals(OnboardUiPhase.ERROR, onboardUiPhase(null, 0, hasFilter = false, failed = true, loading = false))
         // Empty response followed by failed refresh renders ERROR (not contradictory EMPTY_NEARBY).
-        assertEquals(OnboardUiPhase.ERROR, onboardUiPhase(emptyList(), 0, hasFilter = false, failed = true, loading = false))
-        assertEquals(OnboardUiPhase.EMPTY_NEARBY, onboardUiPhase(emptyList(), 0, hasFilter = false, failed = false, loading = false))
-        assertEquals(OnboardUiPhase.EMPTY_FILTERED, onboardUiPhase(oneVehicle, 0, hasFilter = true, failed = false, loading = false))
+        assertEquals(
+            OnboardUiPhase.ERROR,
+            onboardUiPhase(emptyList(), 0, hasFilter = false, failed = true, loading = false),
+        )
+        assertEquals(
+            OnboardUiPhase.EMPTY_NEARBY,
+            onboardUiPhase(emptyList(), 0, hasFilter = false, failed = false, loading = false),
+        )
+        assertEquals(
+            OnboardUiPhase.EMPTY_FILTERED,
+            onboardUiPhase(oneVehicle, 0, hasFilter = true, failed = false, loading = false),
+        )
         // Existing vehicles remain usable even if a background refresh fails.
-        assertEquals(OnboardUiPhase.LIST, onboardUiPhase(oneVehicle, 1, hasFilter = false, failed = true, loading = false))
+        assertEquals(
+            OnboardUiPhase.LIST,
+            onboardUiPhase(oneVehicle, 1, hasFilter = false, failed = true, loading = false),
+        )
 
         assertEquals(ModelListUiPhase.LOADING, modelListUiPhase(null, ""))
         assertEquals(ModelListUiPhase.EMPTY_SEARCH, modelListUiPhase(emptyList<Any>(), "xyz"))
@@ -177,69 +191,77 @@ class PlacesLogicTest {
     }
 
     @Test
-    fun onboardPollingPausesWhenStoppedResumesByStalenessAndDebouncesMapPan() = runTest(dispatcher) {
-        val owner = TestLifecycleOwner()
-        val bern = coord(46.9487, 7.4392)
-        val zurich = coord(47.3782, 8.5402)
-        val centerFlow = MutableStateFlow<Coord>(bern)
-        var lastCenter: Coord? = null
-        var lastLoadedMs: Long? = null
-        val fetches = mutableListOf<Pair<Long, Coord>>()
+    fun onboardPollingPausesWhenStoppedResumesByStalenessAndDebouncesMapPan() =
+        runTest(dispatcher) {
+            val owner = TestLifecycleOwner()
+            val bern = coord(46.9487, 7.4392)
+            val zurich = coord(47.3782, 8.5402)
+            val centerFlow = MutableStateFlow<Coord>(bern)
+            var lastCenter: Coord? = null
+            var lastLoadedMs: Long? = null
+            val fetches = mutableListOf<Pair<Long, Coord>>()
 
-        val job = launch {
-            runOnboardVehiclePolling(
-                lifecycleOwner = owner,
-                centerFlow = centerFlow,
-                clockMs = { nowMs() },
-                lastCenter = { lastCenter },
-                lastLoadedMs = { lastLoadedMs },
-            ) { center ->
-                fetches += nowMs() to center
-                lastCenter = center
-                lastLoadedMs = nowMs()
+            val job = launch {
+                runOnboardVehiclePolling(
+                    lifecycleOwner = owner,
+                    centerFlow = centerFlow,
+                    clockMs = { nowMs() },
+                    lastCenter = { lastCenter },
+                    lastLoadedMs = { lastLoadedMs },
+                ) { center ->
+                    fetches += nowMs() to center
+                    lastCenter = center
+                    lastLoadedMs = nowMs()
+                }
             }
+
+            // Starts immediately when visible and repeats every 12 s.
+            owner.registry.currentState = Lifecycle.State.RESUMED
+            runCurrent()
+            assertEquals(listOf(0L to bern), fetches)
+            advanceTimeBy(12_000L)
+            runCurrent()
+            assertEquals(listOf(0L to bern, 12_000L to bern), fetches)
+
+            // App paused/stopped for 5 minutes: zero live vehicle requests in the background.
+            owner.registry.currentState = Lifecycle.State.CREATED
+            advanceTimeBy(300_000L)
+            runCurrent()
+            assertEquals(2, fetches.size)
+
+            // Returned while stale (>= 12 s elapsed): refreshes immediately.
+            owner.registry.currentState = Lifecycle.State.STARTED
+            runCurrent()
+            assertEquals(3, fetches.size)
+            assertEquals(312_000L to bern, fetches.last())
+
+            // Brief pause (< 12 s): waits out the remainder of the 12 s interval without hammering Kante.
+            owner.registry.currentState = Lifecycle.State.CREATED
+            advanceTimeBy(4_000L)
+            runCurrent()
+            owner.registry.currentState = Lifecycle.State.STARTED
+            runCurrent()
+            assertEquals(3, fetches.size)
+            advanceTimeBy(7_999L)
+            runCurrent()
+            assertEquals(3, fetches.size)
+            advanceTimeBy(1L)
+            runCurrent()
+            assertEquals(4, fetches.size)
+            assertEquals(324_000L to bern, fetches.last())
+
+            // Map pan is debounced (220 ms) and fetches for the new center.
+            centerFlow.value = zurich
+            advanceTimeBy(219L)
+            runCurrent()
+            assertEquals(4, fetches.size)
+            advanceTimeBy(1L)
+            runCurrent()
+            assertEquals(5, fetches.size)
+            assertEquals(zurich, fetches.last().second)
+
+            job.cancel()
+            assertTrue(onboardPollDelayMs(null, 100_000L) == 0L)
+            assertEquals(5_000L, onboardPollDelayMs(93_000L, 100_000L, 12_000L))
         }
-
-        // Starts immediately when visible and repeats every 12 s.
-        owner.registry.currentState = Lifecycle.State.RESUMED
-        runCurrent()
-        assertEquals(listOf(0L to bern), fetches)
-        advanceTimeBy(12_000L); runCurrent()
-        assertEquals(listOf(0L to bern, 12_000L to bern), fetches)
-
-        // App paused/stopped for 5 minutes: zero live vehicle requests in the background.
-        owner.registry.currentState = Lifecycle.State.CREATED
-        advanceTimeBy(300_000L); runCurrent()
-        assertEquals(2, fetches.size)
-
-        // Returned while stale (>= 12 s elapsed): refreshes immediately.
-        owner.registry.currentState = Lifecycle.State.STARTED
-        runCurrent()
-        assertEquals(3, fetches.size)
-        assertEquals(312_000L to bern, fetches.last())
-
-        // Brief pause (< 12 s): waits out the remainder of the 12 s interval without hammering Kante.
-        owner.registry.currentState = Lifecycle.State.CREATED
-        advanceTimeBy(4_000L); runCurrent()
-        owner.registry.currentState = Lifecycle.State.STARTED
-        runCurrent()
-        assertEquals(3, fetches.size)
-        advanceTimeBy(7_999L); runCurrent()
-        assertEquals(3, fetches.size)
-        advanceTimeBy(1L); runCurrent()
-        assertEquals(4, fetches.size)
-        assertEquals(324_000L to bern, fetches.last())
-
-        // Map pan is debounced (220 ms) and fetches for the new center.
-        centerFlow.value = zurich
-        advanceTimeBy(219L); runCurrent()
-        assertEquals(4, fetches.size)
-        advanceTimeBy(1L); runCurrent()
-        assertEquals(5, fetches.size)
-        assertEquals(zurich, fetches.last().second)
-
-        job.cancel()
-        assertTrue(onboardPollDelayMs(null, 100_000L) == 0L)
-        assertEquals(5_000L, onboardPollDelayMs(93_000L, 100_000L, 12_000L))
-    }
 }

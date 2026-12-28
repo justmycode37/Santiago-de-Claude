@@ -133,19 +133,31 @@ impl LocalFrame {
     }
     #[inline]
     pub fn xy(&self, p: LatLon) -> (f64, f64) {
-        ((p.lon as i64 - self.origin.lon as i64) as f64 * self.kx, (p.lat as i64 - self.origin.lat as i64) as f64 * self.ky)
+        (
+            (p.lon as i64 - self.origin.lon as i64) as f64 * self.kx,
+            (p.lat as i64 - self.origin.lat as i64) as f64 * self.ky,
+        )
     }
     #[inline]
     pub fn xy32(&self, p: LatLon) -> (f32, f32) {
-        ((p.lon as i64 - self.origin.lon as i64) as f32 * self.kx as f32, (p.lat as i64 - self.origin.lat as i64) as f32 * self.ky as f32)
+        (
+            (p.lon as i64 - self.origin.lon as i64) as f32 * self.kx as f32,
+            (p.lat as i64 - self.origin.lat as i64) as f32 * self.ky as f32,
+        )
     }
     #[inline]
     pub fn ll(&self, (x, y): (f64, f64)) -> LatLon {
-        LatLon { lat: (self.origin.lat as i64 + (y / self.ky).round() as i64) as i32, lon: (self.origin.lon as i64 + (x / self.kx).round() as i64) as i32 }
+        LatLon {
+            lat: (self.origin.lat as i64 + (y / self.ky).round() as i64) as i32,
+            lon: (self.origin.lon as i64 + (x / self.kx).round() as i64) as i32,
+        }
     }
     #[inline]
     pub fn ll32(&self, (x, y): (f32, f32)) -> LatLon {
-        LatLon { lat: (self.origin.lat as i64 + (y / self.ky as f32).round() as i64) as i32, lon: (self.origin.lon as i64 + (x / self.kx as f32).round() as i64) as i32 }
+        LatLon {
+            lat: (self.origin.lat as i64 + (y / self.ky as f32).round() as i64) as i32,
+            lon: (self.origin.lon as i64 + (x / self.kx as f32).round() as i64) as i32,
+        }
     }
 }
 
@@ -175,7 +187,15 @@ crate::flat_struct!(LatLon: i32, i32);
 pub mod planar {
     use std::ops::{Add, Div, Mul, Neg, Sub};
 
-    pub trait Real: Copy + PartialOrd + Add<Output = Self> + Sub<Output = Self> + Mul<Output = Self> + Div<Output = Self> + Neg<Output = Self> {
+    pub trait Real:
+        Copy
+        + PartialOrd
+        + Add<Output = Self>
+        + Sub<Output = Self>
+        + Mul<Output = Self>
+        + Div<Output = Self>
+        + Neg<Output = Self>
+    {
         const ZERO: Self;
         const ONE: Self;
         const TINY2: Self;
@@ -191,11 +211,17 @@ pub mod planar {
                 const ONE: $t = 1.0;
                 const TINY2: $t = $tiny2;
                 #[inline]
-                fn sqrt(self) -> $t { <$t>::sqrt(self) }
+                fn sqrt(self) -> $t {
+                    <$t>::sqrt(self)
+                }
                 #[inline]
-                fn abs(self) -> $t { <$t>::abs(self) }
+                fn abs(self) -> $t {
+                    <$t>::abs(self)
+                }
                 #[inline]
-                fn from_f64(v: f64) -> $t { v as $t }
+                fn from_f64(v: f64) -> $t {
+                    v as $t
+                }
             }
         };
     }
@@ -206,7 +232,13 @@ pub mod planar {
 
     #[inline]
     fn clamp01<T: Real>(t: T) -> T {
-        if t < T::ZERO { T::ZERO } else if t > T::ONE { T::ONE } else { t }
+        if t < T::ZERO {
+            T::ZERO
+        } else if t > T::ONE {
+            T::ONE
+        } else {
+            t
+        }
     }
     #[inline]
     pub fn orient<T: Real>(a: Pt<T>, b: Pt<T>, c: Pt<T>) -> T {
@@ -225,7 +257,11 @@ pub mod planar {
     pub fn seg_param<T: Real>(p: Pt<T>, a: Pt<T>, b: Pt<T>) -> T {
         let (dx, dy) = (b.0 - a.0, b.1 - a.1);
         let l2 = dx * dx + dy * dy;
-        if l2 > T::TINY2 { ((p.0 - a.0) * dx + (p.1 - a.1) * dy) / l2 } else { T::ZERO }
+        if l2 > T::TINY2 {
+            ((p.0 - a.0) * dx + (p.1 - a.1) * dy) / l2
+        } else {
+            T::ZERO
+        }
     }
     #[inline]
     pub fn seg_t<T: Real>(p: Pt<T>, a: Pt<T>, b: Pt<T>) -> T {
@@ -389,7 +425,9 @@ pub mod polyline {
                 let b = i64::from(bytes.next()?.wrapping_sub(63));
                 v |= (b & 0x1f) << shift;
                 shift += 5;
-                if b & 0x20 == 0 || shift > 55 { break Some(if v & 1 == 1 { !(v >> 1) } else { v >> 1 }); }
+                if b & 0x20 == 0 || shift > 55 {
+                    break Some(if v & 1 == 1 { !(v >> 1) } else { v >> 1 });
+                }
             }
         };
         let (mut out, mut lat, mut lon) = (Vec::new(), 0i64, 0i64);
@@ -435,9 +473,13 @@ pub mod grid {
             assert!(size > 0.0 && size.is_finite(), "cell size must be positive and finite");
             CellGrid { size, cells: FxHashMap::default() }
         }
-        pub fn size(&self) -> f64 { self.size }
+        pub fn size(&self) -> f64 {
+            self.size
+        }
         #[inline]
-        pub fn cell_of(&self, x: f64, y: f64) -> (i32, i32) { cell_of(self.size, x, y) }
+        pub fn cell_of(&self, x: f64, y: f64) -> (i32, i32) {
+            cell_of(self.size, x, y)
+        }
         pub fn box_cell_count(&self, x0: f64, y0: f64, x1: f64, y1: f64) -> i64 {
             box_cell_count(self.size, x0, y0, x1, y1)
         }
@@ -473,13 +515,20 @@ pub mod grid {
         pub fn cells(&self) -> impl Iterator<Item = ((i32, i32), &[T])> {
             self.cells.iter().map(|(c, v)| (*c, v.as_slice()))
         }
-        pub fn sort_cells(&mut self) where T: Ord {
+        pub fn sort_cells(&mut self)
+        where
+            T: Ord,
+        {
             self.cells.values_mut().for_each(|v| v.sort_unstable());
         }
-        pub fn freeze(self) -> FrozenGrid<T> where T: Flat {
+        pub fn freeze(self) -> FrozenGrid<T>
+        where
+            T: Flat,
+        {
             let mut cells: Vec<_> = self.cells.into_iter().collect();
             cells.sort_unstable_by_key(|c| c.0);
-            let (mut keys, mut off, mut items) = (Vec::with_capacity(cells.len()), Vec::with_capacity(cells.len() + 1), Vec::new());
+            let (mut keys, mut off, mut items) =
+                (Vec::with_capacity(cells.len()), Vec::with_capacity(cells.len() + 1), Vec::new());
             off.push(0);
             for (k, v) in cells {
                 keys.push([k.0, k.1]);
@@ -500,9 +549,13 @@ pub mod grid {
     }
 
     impl<T: Flat> FrozenGrid<T> {
-        pub fn size(&self) -> f64 { self.size }
+        pub fn size(&self) -> f64 {
+            self.size
+        }
         #[inline]
-        pub fn cell_of(&self, x: f64, y: f64) -> (i32, i32) { cell_of(self.size, x, y) }
+        pub fn cell_of(&self, x: f64, y: f64) -> (i32, i32) {
+            cell_of(self.size, x, y)
+        }
         #[inline]
         pub fn cell(&self, c: (i32, i32)) -> &[T] {
             match self.keys.binary_search(&[c.0, c.1]) {
@@ -563,15 +616,22 @@ mod tests {
         let sq = [f.ll((0.0, 0.0)), f.ll((10.0, 0.0)), f.ll((10.0, 10.0)), f.ll((0.0, 10.0))];
         let hole = [f.ll((4.0, 4.0)), f.ll((6.0, 4.0)), f.ll((6.0, 6.0)), f.ll((4.0, 6.0))];
         assert!(in_ring_deg(f.ll((2.0, 5.0)), &sq) && !in_ring_deg(f.ll((12.0, 5.0)), &sq));
-        assert!(!in_rings_deg(f.ll((5.0, 5.0)), &[&sq[..], &hole[..]]) && in_rings_deg(f.ll((2.0, 5.0)), &[&sq[..], &hole[..]]));
+        assert!(
+            !in_rings_deg(f.ll((5.0, 5.0)), &[&sq[..], &hole[..]])
+                && in_rings_deg(f.ll((2.0, 5.0)), &[&sq[..], &hole[..]])
+        );
     }
 
     #[test]
     fn bbox_around_saturates_near_poles() {
-        for (lat, lon, r) in [(90.0, 180.0, 1000.0), (-90.0, -180.0, 1000.0), (89.9999, 179.0, 50_000.0), (46.8, 8.2, 1e12)] {
+        for (lat, lon, r) in
+            [(90.0, 180.0, 1000.0), (-90.0, -180.0, 1000.0), (89.9999, 179.0, 50_000.0), (46.8, 8.2, 1e12)]
+        {
             let c = LatLon::from_deg(lat, lon);
             let b = BBox::around(c, r);
-            assert!(b.min.lat <= c.lat && c.lat <= b.max.lat && b.min.lon <= c.lon && c.lon <= b.max.lon && b.contains(&c));
+            assert!(
+                b.min.lat <= c.lat && c.lat <= b.max.lat && b.min.lon <= c.lon && c.lon <= b.max.lon && b.contains(&c)
+            );
         }
     }
 
@@ -604,7 +664,16 @@ mod tests {
     #[test]
     fn polyline_along() {
         use polyline::*;
-        for way in [vec![], vec![(0, 0)], vec![(473_769_000, 85_417_000), (473_768_999, -85_417_001), (-900_000_000, 1_800_000_000), (900_000_000, -1_800_000_000)]] {
+        for way in [
+            vec![],
+            vec![(0, 0)],
+            vec![
+                (473_769_000, 85_417_000),
+                (473_768_999, -85_417_001),
+                (-900_000_000, 1_800_000_000),
+                (900_000_000, -1_800_000_000),
+            ],
+        ] {
             assert_eq!(decode(&encode(way.iter().copied())), way);
         }
         assert_eq!(decode("_"), vec![]);

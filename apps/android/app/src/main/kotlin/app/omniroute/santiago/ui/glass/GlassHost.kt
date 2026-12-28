@@ -19,35 +19,48 @@ private val entryIds = AtomicLong()
 internal fun LayoutCoordinates.boxInRoot(): Rect = findRootCoordinates().localBoundingBoxOf(this, clipBounds = false)
 
 /**
- * One glass surface as Compose laid it out: unclipped bounds in root pixels of the window it is composed in
- * ([root] is that window's compose view, so a surface in a popup never claims glass of the main window's map).
- * Main thread only. [live] is written by the map that draws the surface, and read by the UI.
+ * One glass surface as Compose laid it out: unclipped bounds in root pixels of the window it is composed in ([root] is
+ * that window's compose view, so a surface in a popup never claims glass of the main window's map). Main thread only.
+ * [live] is written by the map that draws the surface, and read by the UI.
  */
 internal class GlassEntry(val root: Any) {
     val id: Long = entryIds.incrementAndGet()
     var kind: GlassKind = GlassKind.CARD
         private set
+
     var radius = 0f
         private set
+
     var density = 1f
         private set
+
     var press = 0f
         private set
-    /** Where the press is, as shares (0..1) of the surface from its left and top. The middle while nothing is pressed. */
+
+    /**
+     * Where the press is, as shares (0..1) of the surface from its left and top. The middle while nothing is pressed.
+     */
     var focusX = 0.5f
         private set
+
     var focusY = 0.5f
         private set
+
     var placed = false
         private set
+
     var left = 0f
         private set
+
     var top = 0f
         private set
+
     var right = 0f
         private set
+
     var bottom = 0f
         private set
+
     /** The node that [place]s the surface, while there is one: it knows of a move before its callback tells. */
     internal var coordinates: LayoutCoordinates? = null
     internal val live = mutableStateOf(false)
@@ -66,10 +79,12 @@ internal class GlassEntry(val root: Any) {
             field = value
             tellGroup()
         }
+
     /** Maps that may show this surface's glass. */
     private var holds = 0
     /** Some map may show this surface's glass. */
-    internal val held: Boolean get() = holds > 0
+    internal val held: Boolean
+        get() = holds > 0
 
     /** What the map says about this surface now; [veiled] counts only while it is live. Writes changes only. */
     internal fun show(on: Boolean, veiled: Boolean = false) {
@@ -113,8 +128,15 @@ internal class GlassEntry(val root: Any) {
         val aimed = p > 0f && kind != GlassKind.CARD
         val fx = if (aimed) unitOrHalf(focusX) else 0.5f
         val fy = if (aimed) unitOrHalf(focusY) else 0.5f
-        if (this.kind == kind && this.radius == radius && this.density == density && this.press == p &&
-            this.focusX == fx && this.focusY == fy) return false
+        if (
+            this.kind == kind &&
+                this.radius == radius &&
+                this.density == density &&
+                this.press == p &&
+                this.focusX == fx &&
+                this.focusY == fy
+        )
+            return false
         this.kind = kind
         this.radius = radius
         this.density = density
@@ -146,8 +168,8 @@ internal class GlassEntry(val root: Any) {
 }
 
 /**
- * Every glass surface of one window, and the one map that draws them now. Inert (a list and nothing else) until a
- * map with liquid glass switched on [attach]es: no map, no snapshots, no repaints. Main thread only.
+ * Every glass surface of one window, and the one map that draws them now. Inert (a list and nothing else) until a map
+ * with liquid glass switched on [attach]es: no map, no snapshots, no repaints. Main thread only.
  */
 @Stable
 internal class GlassRegistry {
@@ -165,7 +187,8 @@ internal class GlassRegistry {
     private val entries = ArrayList<GlassEntry>()
     private var listener: Listener? = null
 
-    val registered: List<GlassEntry> get() = entries
+    val registered: List<GlassEntry>
+        get() = entries
 
     /**
      * Surfaces on their way out whose glass the map goes on drawing where it was ([keep]), under every other one.
@@ -203,9 +226,9 @@ internal class GlassRegistry {
     }
 
     /**
-     * [entry] has another place, size or kind. The map takes all changes of a frame together, and by then this frame
-     * is drawn; so a live surface its glass no longer stands in for is covered here, before that. It turns live again
-     * the usual way.
+     * [entry] has another place, size or kind. The map takes all changes of a frame together, and by then this frame is
+     * drawn; so a live surface its glass no longer stands in for is covered here, before that. It turns live again the
+     * usual way.
      */
     fun changed(entry: GlassEntry) {
         coverOutdated(entry)
@@ -237,8 +260,8 @@ internal class GlassRegistry {
     }
 
     /**
-     * The surfaces whose glass the map drew in a frame that reached the screen; every other one is not live.
-     * [veiled]: the live ones are about to lose it ([GlassEntry.veiling]).
+     * The surfaces whose glass the map drew in a frame that reached the screen; every other one is not live. [veiled]:
+     * the live ones are about to lose it ([GlassEntry.veiling]).
      */
     fun showLive(ids: Set<Long>, veiled: Boolean = false) {
         for (entry in entries) entry.show(entry.placed && entry.id in ids, veiled)

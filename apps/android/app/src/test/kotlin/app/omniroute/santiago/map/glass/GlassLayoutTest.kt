@@ -14,8 +14,15 @@ class GlassLayoutTest {
     private val map = GlassBounds(0f, 60f, 1080f, 2400f)
 
     private fun spec(
-        id: Long, left: Float, top: Float, right: Float, bottom: Float,
-        radius: Float = 24f, press: Float = 0f, density: Float = 2.625f, kind: GlassKind = GlassKind.CARD,
+        id: Long,
+        left: Float,
+        top: Float,
+        right: Float,
+        bottom: Float,
+        radius: Float = 24f,
+        press: Float = 0f,
+        density: Float = 2.625f,
+        kind: GlassKind = GlassKind.CARD,
     ) = GlassSpec(id, kind, GlassBounds(left, top, right, bottom), radius, density, press)
 
     @Test
@@ -33,16 +40,18 @@ class GlassLayoutTest {
 
     @Test
     fun surfacesOffScreenOrOffTheMapStayFrosted() {
-        val placed = layoutGlass(
-            listOf(
-                spec(1, 32f, 2500f, 400f, 2600f), // below the window
-                spec(2, -500f, 300f, -10f, 400f), // left of the window
-                spec(3, 32f, 20f, 400f, 120f), // half over the status area, which the map does not cover
-                spec(4, 32f, 2300f, 400f, 2500f), // partly below the window: what is visible lies over the map
-                spec(5, 0f, 59.5f, 1080f, 200f), // flush with the map's top edge, within rounding
-            ),
-            map, screen,
-        )
+        val placed =
+            layoutGlass(
+                listOf(
+                    spec(1, 32f, 2500f, 400f, 2600f), // below the window
+                    spec(2, -500f, 300f, -10f, 400f), // left of the window
+                    spec(3, 32f, 20f, 400f, 120f), // half over the status area, which the map does not cover
+                    spec(4, 32f, 2300f, 400f, 2500f), // partly below the window: what is visible lies over the map
+                    spec(5, 0f, 59.5f, 1080f, 200f), // flush with the map's top edge, within rounding
+                ),
+                map,
+                screen,
+            )
         assertEquals(listOf(4L, 5L), placed.map { it.id })
     }
 
@@ -60,13 +69,15 @@ class GlassLayoutTest {
 
     @Test
     fun radiusAndPressAreClamped() {
-        val placed = layoutGlass(
-            listOf(
-                spec(1, 0f, 100f, 200f, 160f, radius = 500f, press = 3f),
-                spec(2, 0f, 300f, 200f, 360f, radius = Float.NaN, press = Float.NaN),
-            ),
-            map, screen,
-        )
+        val placed =
+            layoutGlass(
+                listOf(
+                    spec(1, 0f, 100f, 200f, 160f, radius = 500f, press = 3f),
+                    spec(2, 0f, 300f, 200f, 360f, radius = Float.NaN, press = Float.NaN),
+                ),
+                map,
+                screen,
+            )
         assertEquals(30f, placed[0].region.radius, 0f)
         assertEquals(1f, placed[0].region.press, 0f)
         assertEquals(0f, placed[1].region.radius, 0f)
@@ -75,9 +86,25 @@ class GlassLayoutTest {
 
     @Test
     fun theFocusOfAPressFollowsTheSurfaceAndIsMadeSafe() {
-        fun region(x: Float, y: Float) = layoutGlass(
-            listOf(GlassSpec(1, GlassKind.BAR, GlassBounds(0f, 100f, 300f, 160f), 30f, 2f, 0.5f, focusX = x, focusY = y)), map, screen,
-        ).single().region
+        fun region(x: Float, y: Float) =
+            layoutGlass(
+                    listOf(
+                        GlassSpec(
+                            1,
+                            GlassKind.BAR,
+                            GlassBounds(0f, 100f, 300f, 160f),
+                            30f,
+                            2f,
+                            0.5f,
+                            focusX = x,
+                            focusY = y,
+                        ),
+                    ),
+                    map,
+                    screen,
+                )
+                .single()
+                .region
         val aimed = region(0.2f, 0.9f)
         assertEquals(0.2f, aimed.focusX, 0f)
         assertEquals(0.9f, aimed.focusY, 0f)
@@ -126,10 +153,11 @@ class GlassLayoutTest {
     @Test
     fun aSurfaceIsLiveOnlyOnceTheRendererDrewIt() {
         val one = GlassSnapshot.of(1, layoutGlass(listOf(spec(1, 0f, 100f, 200f, 160f)), map, screen))
-        val two = GlassSnapshot.of(
-            2,
-            layoutGlass(listOf(spec(1, 0f, 120f, 200f, 180f), spec(2, 0f, 400f, 200f, 460f)), map, screen),
-        )
+        val two =
+            GlassSnapshot.of(
+                2,
+                layoutGlass(listOf(spec(1, 0f, 120f, 200f, 180f), spec(2, 0f, 400f, 200f, 460f)), map, screen),
+            )
         // Nothing drawn yet, or the renderer is not drawing (context lost, failed, paused).
         assertTrue(liveGlassIds(one, GlassDrawn.NONE, drawing = true).isEmpty())
         assertTrue(liveGlassIds(one, drawnAll(one), drawing = false).isEmpty())
@@ -144,10 +172,11 @@ class GlassLayoutTest {
 
     @Test
     fun onlyTheSurfacesTheFrameCompositedAreLive() {
-        val two = GlassSnapshot.of(
-            1,
-            layoutGlass(listOf(spec(1, 0f, 120f, 200f, 180f), spec(2, 0f, 400f, 200f, 460f)), map, screen),
-        )
+        val two =
+            GlassSnapshot.of(
+                1,
+                layoutGlass(listOf(spec(1, 0f, 120f, 200f, 180f), spec(2, 0f, 400f, 200f, 460f)), map, screen),
+            )
         // The frame read both but drew only the second (the first was off its viewport): the first stays frosted.
         assertEquals(setOf(2L), liveGlassIds(two, GlassDrawn(two, 0b10L, 0), drawing = true))
         // A frame that read the snapshot and drew nothing (no viewport, skipped, blocked) makes nothing live.
@@ -228,21 +257,23 @@ class GlassLayoutTest {
 
     @Test
     fun theLedgerJudgesOneChangedSurfaceAsTheNextSnapshotWould() {
-        val two = GlassSnapshot.of(
-            1,
-            layoutGlass(listOf(spec(1, 0f, 100f, 200f, 200f), spec(2, 0f, 400f, 200f, 500f)), map, screen),
-        )
+        val two =
+            GlassSnapshot.of(
+                1,
+                layoutGlass(listOf(spec(1, 0f, 100f, 200f, 200f), spec(2, 0f, 400f, 200f, 500f)), map, screen),
+            )
         val ledger = GlassDrawLedger()
         assertFalse("nothing drawn", ledger.serves(1, GlassKind.CARD, 200f, 100f))
         ledger.record(two, 0b01L, ledger.epoch)
-        for ((kind, width, height, serves) in listOf(
-            Change(GlassKind.CARD, 200f, 100f, true),
-            Change(GlassKind.CARD, 400f, 200f, true),
-            Change(GlassKind.CARD, 20f, 10f, true),
-            Change(GlassKind.CARD, 401f, 100f, false),
-            Change(GlassKind.CARD, 200f, 201f, false),
-            Change(GlassKind.PILL, 200f, 100f, false),
-        )) {
+        for ((kind, width, height, serves) in
+            listOf(
+                Change(GlassKind.CARD, 200f, 100f, true),
+                Change(GlassKind.CARD, 400f, 200f, true),
+                Change(GlassKind.CARD, 20f, 10f, true),
+                Change(GlassKind.CARD, 401f, 100f, false),
+                Change(GlassKind.CARD, 200f, 201f, false),
+                Change(GlassKind.PILL, 200f, 100f, false),
+            )) {
             val name = "$kind $width x $height"
             assertEquals(name, serves, ledger.serves(1, kind, width, height))
             val next = layoutGlass(listOf(spec(1, 0f, 600f, width, 600f + height, kind = kind)), map, screen)

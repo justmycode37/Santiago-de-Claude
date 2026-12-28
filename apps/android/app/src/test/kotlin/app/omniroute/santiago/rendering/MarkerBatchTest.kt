@@ -1,5 +1,6 @@
 package app.omniroute.santiago.rendering
 
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
@@ -7,22 +8,31 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import kotlin.math.abs
 
 private const val METRES_AROUND = 2 * Math.PI * 6_378_137.0
 
 /**
  * A frame as MapLibre would hand it over, looking straight down on [longitude], [latitude]: one world pixel is one
- * logical pixel. [lift] moves a point up the screen by that many pixels a metre of height, as a tilted camera
- * looking north does.
+ * logical pixel. [lift] moves a point up the screen by that many pixels a metre of height, as a tilted camera looking
+ * north does.
  */
 internal fun markerFrame(
-    zoom: Double, longitude: Double = 0.0, latitude: Double = 0.0, width: Double = 400.0, height: Double = 800.0,
-    pitch: Double = 0.0, lift: Double = 0.0,
+    zoom: Double,
+    longitude: Double = 0.0,
+    latitude: Double = 0.0,
+    width: Double = 400.0,
+    height: Double = 800.0,
+    pitch: Double = 0.0,
+    lift: Double = 0.0,
 ): MapLayerFrame {
     val frame = MapLayerFrame()
     val v = frame.values
-    v[0] = width; v[1] = height; v[2] = latitude; v[3] = longitude; v[4] = zoom; v[6] = Math.toRadians(pitch)
+    v[0] = width
+    v[1] = height
+    v[2] = latitude
+    v[3] = longitude
+    v[4] = zoom
+    v[6] = Math.toRadians(pitch)
     val cx = frame.worldX(longitude)
     val cy = frame.worldY(latitude)
     v[8 + 0] = 2 / width
@@ -45,9 +55,11 @@ class MarkerBatchTest {
 
     /** Logical pixels right of and below the middle of the map. */
     private fun MarkerPen.px(vertex: Int) = (batch.x(vertex) / batch.w(vertex) * camera.width / 2).toFloat()
+
     private fun MarkerPen.py(vertex: Int) = (-batch.y(vertex) / batch.w(vertex) * camera.height / 2).toFloat()
 
-    @Test fun aPointOfTheMapLandsOnThePixelMapLibrePutsItOn() {
+    @Test
+    fun aPointOfTheMapLandsOnThePixelMapLibrePutsItOn() {
         val frame = markerFrame(zoom = 17.0, longitude = 8.54, latitude = 47.378)
         val camera = MarkerCamera()
         camera.set(frame)
@@ -63,13 +75,22 @@ class MarkerBatchTest {
         assertEquals(512.0 * 131072.0 / METRES_AROUND, camera.world, 1e-9)
     }
 
-    @Test fun aFlatShapeIsAFanRoundItsMiddleThatReachesHalfItsLineBeyondTheEdge() {
+    @Test
+    fun aFlatShapeIsAFanRoundItsMiddleThatReachesHalfItsLineBeyondTheEdge() {
         val pen = pen(markerFrame(zoom = 17.0))
         val world = pen.camera.world
         // A square 20 world pixels wide, clockwise as the coaches are.
         val h = (10 / world).toFloat()
         val square = floatArrayOf(-h, -h, -h, h, h, h, h, -h)
-        pen.polygon(square, 0, 4, 0.0, MarkerBatch.rgba(0xff112233.toInt(), 1f), MarkerBatch.rgba(0xff445566.toInt(), 0.5f), linePx = 2f)
+        pen.polygon(
+            square,
+            0,
+            4,
+            0.0,
+            MarkerBatch.rgba(0xff112233.toInt(), 1f),
+            MarkerBatch.rgba(0xff445566.toInt(), 0.5f),
+            linePx = 2f,
+        )
         assertEquals(12, pen.batch.count)
         for (triangle in 0 until 4) {
             val v = triangle * 3
@@ -89,9 +110,18 @@ class MarkerBatchTest {
         assertEquals(0x11 or (0x22 shl 8) or (0x33 shl 16) or (0xff shl 24), pen.batch.color(0))
     }
 
-    @Test fun aSpriteKeepsItsSizeInLogicalPixelsAndHangsByItsAnchor() {
+    @Test
+    fun aSpriteKeepsItsSizeInLogicalPixelsAndHangsByItsAnchor() {
         val pen = pen(markerFrame(zoom = 16.0))
-        val sprite = MarkerSprite().apply { u0 = 0.1f; v0 = 0.2f; u1 = 0.3f; v1 = 0.4f; width = 40f; height = 20f }
+        val sprite =
+            MarkerSprite().apply {
+                u0 = 0.1f
+                v0 = 0.2f
+                u1 = 0.3f
+                v1 = 0.4f
+                width = 40f
+                height = 20f
+            }
         // Anchored at its lower edge and lifted 6 pixels, at 0.8 of its size: as a vehicle's badge.
         pen.sprite(0.0, 0.0, 0.0, sprite, 0.8, 0.5, 1.0, 0.0, -6.0, 0.5f)
         assertEquals(6, pen.batch.count)
@@ -108,9 +138,16 @@ class MarkerBatchTest {
         assertEquals(6, pen.batch.count)
     }
 
-    @Test fun aSpriteOnTheMapTurnsWithItsHeading() {
+    @Test
+    fun aSpriteOnTheMapTurnsWithItsHeading() {
         val pen = pen(markerFrame(zoom = 16.0))
-        val sprite = MarkerSprite().apply { u1 = 1f; v1 = 1f; width = 100f; height = 100f }
+        val sprite =
+            MarkerSprite().apply {
+                u1 = 1f
+                v1 = 1f
+                width = 100f
+                height = 100f
+            }
         pen.groundSprite(0.0, 0.0, sprite, 0.0, 1f)
         // Heading north, the image's upper left corner is north-west of the point.
         assertEquals(-50f, pen.px(0), 1e-2f)
@@ -122,7 +159,8 @@ class MarkerBatchTest {
         assertEquals(-50f, pen.py(0), 1e-2f)
     }
 
-    @Test fun aCircleCarriesItsRadiusAndItsRingInFramebufferPixels() {
+    @Test
+    fun aCircleCarriesItsRadiusAndItsRingInFramebufferPixels() {
         val pen = pen(markerFrame(zoom = 16.0), ratio = 3.0)
         pen.circle(0.0, 0.0, 22.0, 2.5, MarkerBatch.rgba(0xff0a84ff.toInt(), 0.21f), 0)
         assertEquals(6, pen.batch.count)
@@ -134,7 +172,8 @@ class MarkerBatchTest {
         assertEquals(7.5f, Float.fromBits(pen.batch.data[10]), 0f)
     }
 
-    @Test fun aStandingCoachShowsOnlyTheWallsThatFaceTheEye() {
+    @Test
+    fun aStandingCoachShowsOnlyTheWallsThatFaceTheEye() {
         // Tilted, looking north: height moves a point up the screen.
         val pen = pen(markerFrame(zoom = 18.0, pitch = 45.0, lift = 2.0))
         val square = floatArrayOf(-5f, -2f, -5f, 2f, 5f, 2f, 5f, -2f)
@@ -159,11 +198,14 @@ class MarkerBatchTest {
         assertEquals(18, other.batch.count)
     }
 
-    @Test fun picturesChangeHandsWithoutTheReaderSeeingAHalfWrittenOne() {
+    @Test
+    fun picturesChangeHandsWithoutTheReaderSeeingAHalfWrittenOne() {
         class Picture : MarkerPicture {
             var value = 0
             override val atlasGeneration = 0
-            override val empty get() = value == 0
+            override val empty
+                get() = value == 0
+
             override fun paint(pen: MarkerPen, atlas: MarkerAtlas, table: MarkerAtlas.Table?) = Unit
         }
         val pictures = MarkerPictures { Picture() }
@@ -188,11 +230,18 @@ class MarkerBatchTest {
         assertFalse(pictures.latest().empty)
     }
 
-    @Test fun aBatchKnowsWhichPartsOfTheScreenItReaches() {
+    @Test
+    fun aBatchKnowsWhichPartsOfTheScreenItReaches() {
         val pen = pen(markerFrame(zoom = 16.0))
         val batch = pen.batch
         assertFalse(batch.touches(-1f, -1f, 1f, 1f))
-        val sprite = MarkerSprite().apply { u1 = 1f; v1 = 1f; width = 40f; height = 20f }
+        val sprite =
+            MarkerSprite().apply {
+                u1 = 1f
+                v1 = 1f
+                width = 40f
+                height = 20f
+            }
         pen.sprite(0.0, 0.0, 0.0, sprite, 1.0, 0.5, 0.5, 0.0, 0.0, 1f)
         val x = (20 / (pen.camera.width / 2)).toFloat()
         val y = (10 / (pen.camera.height / 2)).toFloat()
@@ -200,9 +249,13 @@ class MarkerBatchTest {
         assertTrue("inside it", batch.touches(-0.1f * x, -0.1f * y, 0.1f * x, 0.1f * y))
         // Beside it on every side, then just into it.
         for ((dx, dy) in listOf(1f to 0f, -1f to 0f, 0f to 1f, 0f to -1f)) {
-            fun box(gap: Float) = batch.touches(
-                (dx * (2f + gap) - 1f) * x, (dy * (2f + gap) - 1f) * y, (dx * (2f + gap) + 1f) * x, (dy * (2f + gap) + 1f) * y,
-            )
+            fun box(gap: Float) =
+                batch.touches(
+                    (dx * (2f + gap) - 1f) * x,
+                    (dy * (2f + gap) - 1f) * y,
+                    (dx * (2f + gap) + 1f) * x,
+                    (dy * (2f + gap) + 1f) * y,
+                )
             assertFalse("$dx $dy", box(0.05f))
             assertTrue("$dx $dy", box(-0.05f))
         }
@@ -216,12 +269,16 @@ class MarkerBatchTest {
         assertTrue(batch.touches(0.9f, 0.9f, 1f, 1f))
     }
 
-    @Test fun theReaderCountsThePicturesItTakesOver() {
-        val pictures = MarkerPictures { object : MarkerPicture {
-            override val atlasGeneration = 0
-            override val empty = false
-            override fun paint(pen: MarkerPen, atlas: MarkerAtlas, table: MarkerAtlas.Table?) = Unit
-        } }
+    @Test
+    fun theReaderCountsThePicturesItTakesOver() {
+        val pictures = MarkerPictures {
+            object : MarkerPicture {
+                override val atlasGeneration = 0
+                override val empty = false
+
+                override fun paint(pen: MarkerPen, atlas: MarkerAtlas, table: MarkerAtlas.Table?) = Unit
+            }
+        }
         pictures.latest()
         assertEquals(0, pictures.taken)
         pictures.publish()
@@ -233,11 +290,14 @@ class MarkerBatchTest {
         assertEquals(2, pictures.taken)
     }
 
-    @Test fun theWriterCanReadWhatItLastPublished() {
+    @Test
+    fun theWriterCanReadWhatItLastPublished() {
         class Picture : MarkerPicture {
             var value = 0
             override val atlasGeneration = 0
-            override val empty get() = value == 0
+            override val empty
+                get() = value == 0
+
             override fun paint(pen: MarkerPen, atlas: MarkerAtlas, table: MarkerAtlas.Table?) = Unit
         }
         val pictures = MarkerPictures { Picture() }

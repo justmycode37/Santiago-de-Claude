@@ -17,15 +17,16 @@ import kotlin.math.roundToInt
 /** CameraX and the file picker share this reader on a single worker. No frame leaves the phone. */
 internal class VisionModels(private val asset: (String) -> ByteArray) : Closeable {
     private val env = OrtEnvironment.getEnvironment().apply { setTelemetry(false) }
-    private val options = OrtSession.SessionOptions().apply {
-        setIntraOpNumThreads(2)
-        setInterOpNumThreads(1)
-        setSessionLogLevel(OrtLoggingLevel.ORT_LOGGING_LEVEL_ERROR)
-        // Variable-sized crops would otherwise grow an arena for each model on the biggest picture.
-        setCPUArenaAllocator(false)
-        setMemoryPatternOptimization(false)
-        addConfigEntry("session.intra_op.allow_spinning", "0")
-    }
+    private val options =
+        OrtSession.SessionOptions().apply {
+            setIntraOpNumThreads(2)
+            setInterOpNumThreads(1)
+            setSessionLogLevel(OrtLoggingLevel.ORT_LOGGING_LEVEL_ERROR)
+            // Variable-sized crops would otherwise grow an arena for each model on the biggest picture.
+            setCPUArenaAllocator(false)
+            setMemoryPatternOptimization(false)
+            addConfigEntry("session.intra_op.allow_spinning", "0")
+        }
 
     private val sessions = mutableMapOf<String, OrtSession>()
     private var input = FloatArray(0)
@@ -106,13 +107,14 @@ internal class VisionModels(private val asset: (String) -> ByteArray) : Closeabl
         val h = (image.height * scale).roundToInt().coerceIn(1, 416)
         val cold = vehicleModel !in sessions
         val start = System.nanoTime()
-        val raw = try {
-            run(vehicleModel, image, ViewBox.Full, Prep.DETECT_VEHICLE, 416, 416, w, h)
-        } catch (e: Exception) {
-            if (vehicleModel == NANO) throw e
-            useNano()
-            return vehicles(image)
-        }
+        val raw =
+            try {
+                run(vehicleModel, image, ViewBox.Full, Prep.DETECT_VEHICLE, 416, 416, w, h)
+            } catch (e: Exception) {
+                if (vehicleModel == NANO) throw e
+                useNano()
+                return vehicles(image)
+            }
         if (!cold && vehicleModel == TINY) {
             detectionTime += System.nanoTime() - start
             detectionCount++
@@ -126,7 +128,8 @@ internal class VisionModels(private val asset: (String) -> ByteArray) : Closeabl
         vehicleModel = NANO
     }
 
-    val detectorName get() = if (vehicleModel == TINY) "tiny" else "nano"
+    val detectorName
+        get() = if (vehicleModel == TINY) "tiny" else "nano"
 
     /** Scan only. The correspondence index uses the centre square resized to 224 px. */
     fun photo(image: Pixels, projection: PhotoProjection): FloatArray {
@@ -150,11 +153,14 @@ internal class VisionModels(private val asset: (String) -> ByteArray) : Closeabl
     }
 
     private companion object {
-        const val DETECT = "hf/PaddlePaddle/PP-OCRv5_mobile_det_onnx/e6f4fa85f00e168c862bc462aebca69eef9b3d3d/inference.onnx"
-        const val READ = "hf/PaddlePaddle/latin_PP-OCRv5_mobile_rec_onnx/89d3a50e2c27e2e7cceeab0e944c25c807d5db4f/inference.onnx"
+        const val DETECT =
+            "hf/PaddlePaddle/PP-OCRv5_mobile_det_onnx/e6f4fa85f00e168c862bc462aebca69eef9b3d3d/inference.onnx"
+        const val READ =
+            "hf/PaddlePaddle/latin_PP-OCRv5_mobile_rec_onnx/89d3a50e2c27e2e7cceeab0e944c25c807d5db4f/inference.onnx"
         const val TINY = "yolox/yolox_tiny_int8.onnx"
         const val NANO = "yolox/yolox_nano.onnx"
-        const val PHOTO = "hf/onnx-community/dinov2-small/8b1f705a3a7f6f062f6bdd21986c1583d3ef105d/onnx/model_quantized.onnx"
+        const val PHOTO =
+            "hf/onnx-community/dinov2-small/8b1f705a3a7f6f062f6bdd21986c1583d3ef105d/onnx/model_quantized.onnx"
     }
 }
 
@@ -210,10 +216,14 @@ internal fun textRegions(prob: FloatArray, width: Int, height: Int): List<ViewBo
         val w = right - left
         val h = bottom - top
         val gap = w * h * .8f / (w + h)
-        boxes += w * h to ViewBox(
-            max(0f, (left - gap) / width), max(0f, (top - gap) / height),
-            min(1f, (right + gap) / width), min(1f, (bottom + gap) / height),
-        )
+        boxes +=
+            w * h to
+                ViewBox(
+                    max(0f, (left - gap) / width),
+                    max(0f, (top - gap) / height),
+                    min(1f, (right + gap) / width),
+                    min(1f, (bottom + gap) / height),
+                )
     }
     return boxes.sortedByDescending { it.first }.map { it.second }
 }
@@ -236,7 +246,8 @@ internal fun readCtc(data: FloatArray): Pair<String, Float> {
             }
             previous = best
         }
-    }.trim()
+    }
+        .trim()
     return text to (if (count == 0) 0f else total / count)
 }
 
@@ -260,10 +271,13 @@ internal fun vehicleBoxes(raw: FloatArray, width: Float, height: Float): List<De
             val cy = (raw[offset + 1] + y) * stride
             val halfW = exp(raw[offset + 2]) * stride * .5f
             val halfH = exp(raw[offset + 3]) * stride * .5f
-            val box = ViewBox(
-                max(0f, (cx - halfW) / width), max(0f, (cy - halfH) / height),
-                min(1f, (cx + halfW) / width), min(1f, (cy + halfH) / height),
-            )
+            val box =
+                ViewBox(
+                    max(0f, (cx - halfW) / width),
+                    max(0f, (cy - halfH) / height),
+                    min(1f, (cx + halfW) / width),
+                    min(1f, (cy + halfH) / height),
+                )
             if (box.width > 0 && box.height > 0) found += Detection(box, score)
         }
     }

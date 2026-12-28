@@ -7,16 +7,19 @@ import org.junit.Test
 /** Offline de/fr/it wording of generic level and entrance names in the station models. */
 class StationLevelNamesTest {
     private fun lv(en: String, lang: String) = translateStationLevelName(en, lang)
+
     private fun en(en: String, lang: String) = translateStationEntranceName(en, lang)
 
-    @Test fun englishOtherLanguagesAndEmptyKeepTheName() {
+    @Test
+    fun englishOtherLanguagesAndEmptyKeepTheName() {
         assertNull(lv("Street level", "en"))
         assertNull(lv("Street level", "es"))
         assertNull(lv("", "fr"))
         assertNull(en("   ", "de"))
     }
 
-    @Test fun bernLevels() {
+    @Test
+    fun bernLevels() {
         assertEquals("Terrasse de l'université", lv("University terrace", "fr"))
         assertEquals("Niveau de la rue", lv("Street level", "fr"))
         assertEquals("Niveau inférieur", lv("Lower level", "fr"))
@@ -28,14 +31,16 @@ class StationLevelNamesTest {
         assertEquals("Terrazza dell'università", lv("University terrace", "it"))
     }
 
-    @Test fun namedStationLevelsRetainOperatorNames() {
+    @Test
+    fun namedStationLevelsRetainOperatorNames() {
         assertEquals("Gare RBS", lv("RBS station", "fr"))
         assertEquals("RBS-Bahnhof", lv("RBS station", "de"))
         assertEquals("Stazione RBS", lv("RBS station", "it"))
         assertEquals("Gare PostAuto", lv("PostAuto station", "fr"))
     }
 
-    @Test fun properNamesAndRawValuesStayAsTheyAre() {
+    @Test
+    fun properNamesAndRawValuesStayAsTheyAre() {
         assertNull(lv("Grosse Schanze", "fr"))
         assertNull(lv("ShopVille", "it"))
         assertNull(lv("Rayon Vert", "de"))
@@ -49,7 +54,8 @@ class StationLevelNamesTest {
         assertNull(lv("Hardbrücke", "fr"))
     }
 
-    @Test fun levelNumbers() {
+    @Test
+    fun levelNumbers() {
         assertEquals("Ebene 1", lv("Level 1", "de"))
         assertEquals("Niveau −1", lv("Level -1", "fr"))
         assertEquals("Livello −2", lv("Level −2", "it"))
@@ -57,7 +63,8 @@ class StationLevelNamesTest {
         assertEquals("Niveau 0", lv("level 0", "fr"))
     }
 
-    @Test fun joinedLevelNamesKeepTheNamesInside() {
+    @Test
+    fun joinedLevelNamesKeepTheNamesInside() {
         assertEquals("Perrons & Bahnhofplatz", lv("Platforms & Bahnhofplatz", "de"))
         assertEquals("Quais & Place de la Gare", lv("Platforms & Place de la Gare", "fr"))
         assertEquals("Marciapiedi, Piazza Stazione & bus", lv("Platforms, Piazza Stazione & Bus", "it"))
@@ -69,7 +76,8 @@ class StationLevelNamesTest {
         assertEquals("Perrons (SBB & MGB) & Bus", lv("Platforms (SBB & MGB) & Bus", "de"))
     }
 
-    @Test fun platformRefsAreKept() {
+    @Test
+    fun platformRefsAreKept() {
         assertEquals("Gleise 1/2", lv("Platforms 1/2", "de"))
         assertEquals("Voies 2–11", lv("Platforms 2–11", "fr"))
         assertEquals("SBB Gleise 1–3", lv("SBB platforms 1–3", "de"))
@@ -78,7 +86,8 @@ class StationLevelNamesTest {
         assertEquals("Gleis 3/4 & Bahnhofplatz", lv("Platform 3/4 & Bahnhofplatz", "de"))
     }
 
-    @Test fun compassPointsOnKnownWords() {
+    @Test
+    fun compassPointsOnKnownWords() {
         assertEquals("Unterführung West", lv("West underpass", "de"))
         assertEquals("Passage souterrain est", lv("East underpass", "fr"))
         assertEquals("Passerella sud", lv("South footbridge", "it"))
@@ -88,7 +97,8 @@ class StationLevelNamesTest {
         assertEquals("Perrons & Zugang Ost", lv("Platforms & East Approach", "de"))
     }
 
-    @Test fun entranceNames() {
+    @Test
+    fun entranceNames() {
         assertEquals("Bahnhofplatz (Bahnhofgebäude)", en("Bahnhofplatz (station building)", "de"))
         assertEquals("Place de la Gare (bâtiment de la gare)", en("Place de la Gare (station building)", "fr"))
         assertEquals("Bahnhofplatz (hall principal)", en("Bahnhofplatz (main hall)", "fr"))
@@ -100,11 +110,15 @@ class StationLevelNamesTest {
         assertEquals("Südseite (Unterführung West)", en("South side (west underpass)", "de"))
         assertEquals("Bahnhofstrasse (Unterführung)", en("Bahnhofstrasse (underpass)", "de"))
         assertEquals("Bushaltestelle (Eglisau, Bahnhof)", en("Bus stop (Eglisau, Bahnhof)", "de"))
-        assertEquals("Bahnhofplatz (bâtiment de la gare & bus A/B)", en("Bahnhofplatz (station building & Bus A/B)", "fr"))
+        assertEquals(
+            "Bahnhofplatz (bâtiment de la gare & bus A/B)",
+            en("Bahnhofplatz (station building & Bus A/B)", "fr"),
+        )
         assertEquals("Bahnhofplatz (Lift & Treppe)", en("Bahnhofplatz (lift & stairs)", "de"))
     }
 
-    @Test fun bernStopEdgesAndSceneSignsKeepProperNounsUntouched() {
+    @Test
+    fun bernStopEdgesAndSceneSignsKeepProperNounsUntouched() {
         assertEquals("Generationenhaus (quai F)", en("Generationenhaus (edge F)", "fr"))
         assertEquals("Generationenhaus (Kante F)", en("Generationenhaus (edge F)", "de"))
         assertEquals("Generationenhaus (corsia F)", en("Generationenhaus (edge F)", "it"))
@@ -122,13 +136,15 @@ class StationLevelNamesTest {
         assertEquals("Dorfmatt (ascenseur ouest & arrêt de bus)", en("Dorfmatt (west elevator & bus stop)", "fr"))
     }
 
-    @Test fun properPrefixIsKeptAroundAGenericBracket() {
+    @Test
+    fun properPrefixIsKeptAroundAGenericBracket() {
         assertEquals("Zipfelweg (Treppe West)", en("Zipfelweg (west stairs)", "de"))
         assertEquals("Bahnhof Süd (Unterführung Ost)", en("Bahnhof Süd (east underpass)", "de"))
         assertEquals("Via Bellinzona (atrio & sottopassaggio)", en("Via Bellinzona (atrium & underpass)", "it"))
     }
 
-    @Test fun nameWithoutAnyKnownWordIsNotTouched() {
+    @Test
+    fun nameWithoutAnyKnownWordIsNotTouched() {
         assertNull(en("Neuengasse", "fr"))
         assertNull(en("Meret Oppenheim-Platz (Postpasserelle)", "it"))
         assertNull(en("Bahnhofstrasse (Rigibahn tower)", "de"))

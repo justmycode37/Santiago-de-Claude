@@ -2,43 +2,64 @@ package app.omniroute.santiago.rendering
 
 import android.opengl.GLES20
 import android.util.Log
-import org.maplibre.android.style.layers.CustomLayer
 import kotlin.math.PI
 import kotlin.math.asinh
 import kotlin.math.pow
 import kotlin.math.tan
+import org.maplibre.android.style.layers.CustomLayer
 
 private const val TAG = "MapLayerBridge"
 private const val EARTH_RADIUS = 6_378_137.0
 private const val METRES_AROUND = 2 * PI * EARTH_RADIUS
 
 /**
- * One frame of the map as MapLibre draws it. Sizes are MapLibre's logical pixels (physical pixels
- * divided by the pixel ratio). [projection] maps world pixels to clip space: x east and y south
- * from the north-west corner of the world at this zoom ([worldX], [worldY]), z in metres up.
+ * One frame of the map as MapLibre draws it. Sizes are MapLibre's logical pixels (physical pixels divided by the pixel
+ * ratio). [projection] maps world pixels to clip space: x east and y south from the north-west corner of the world at
+ * this zoom ([worldX], [worldY]), z in metres up.
  */
 internal class MapLayerFrame {
     internal var values = DoubleArray(SIZE)
-    val width get() = values[0]
-    val height get() = values[1]
-    val latitude get() = values[2]
-    val longitude get() = values[3]
-    val zoom get() = values[4]
+    val width
+        get() = values[0]
+
+    val height
+        get() = values[1]
+
+    val latitude
+        get() = values[2]
+
+    val longitude
+        get() = values[3]
+
+    val zoom
+        get() = values[4]
+
     /** Degrees clockwise from north, as CameraPosition has it. */
-    val bearing get() = values[5]
+    val bearing
+        get() = values[5]
+
     /** Degrees from straight down (MapLibre hands this one over in radians). */
-    val pitch get() = Math.toDegrees(values[6])
+    val pitch
+        get() = Math.toDegrees(values[6])
+
     /** Vertical field of view in radians. */
-    val fieldOfView get() = values[7]
+    val fieldOfView
+        get() = values[7]
+
     /** Column-major, element [index] of 16. */
     fun projection(index: Int) = values[8 + index]
 
     /** World pixels at this zoom (512 px a tile, as MapLibre counts them). */
-    val worldSize get() = 512.0 * 2.0.pow(zoom)
+    val worldSize
+        get() = 512.0 * 2.0.pow(zoom)
+
     fun worldX(longitude: Double) = (longitude + 180.0) / 360.0 * worldSize
+
     fun worldY(latitude: Double) = (0.5 - asinh(tan(Math.toRadians(latitude))) / (2 * PI)) * worldSize
+
     /** World pixels a Web Mercator metre. */
-    val pixelsPerMercatorMetre get() = worldSize / METRES_AROUND
+    val pixelsPerMercatorMetre
+        get() = worldSize / METRES_AROUND
 
     companion object {
         const val SIZE = 40
@@ -46,24 +67,31 @@ internal class MapLayerFrame {
 }
 
 /**
- * Something drawn inside MapLibre's own frame through [MapLayerBridge]. Every call arrives on
- * MapLibre's render thread with its GL context current. MapLibre promises nothing about the GL
- * state on entry. Leave its framebuffer bound and restore whatever [prepare] changes, the program
- * included. What [render] changes MapLibre sets again by itself, and the bridge sees to the program.
+ * Something drawn inside MapLibre's own frame through [MapLayerBridge]. Every call arrives on MapLibre's render thread
+ * with its GL context current. MapLibre promises nothing about the GL state on entry. Leave its framebuffer bound and
+ * restore whatever [prepare] changes, the program included. What [render] changes MapLibre sets again by itself, and
+ * the bridge sees to the program.
  */
 internal interface MapLayerRenderer {
     /** The context is new, at first and after a loss: every earlier GL name is void. */
     fun contextCreated()
+
     /** Before MapLibre draws the frame's layers: the place for passes into framebuffers of one's own. */
     fun prepare(frame: MapLayerFrame) {}
+
     /** The layer's turn in the frame, with MapLibre's framebuffer bound. */
     fun render(frame: MapLayerFrame)
+
     /** The last [render] drew exactly what the one before it drew. */
-    val repeats: Boolean get() = false
+    val repeats: Boolean
+        get() = false
+
     /** Whether the last [render] drew anything within these pixels of the viewport (y up, ends excluded). */
     fun touches(x0: Int, y0: Int, x1: Int, y1: Int): Boolean = true
+
     /** The context went away with everything in it. Delete nothing. */
     fun contextLost()
+
     /** The context is about to go, or the layer left the style: delete what was made. */
     fun contextDestroyed()
 }
@@ -71,21 +99,27 @@ internal interface MapLayerRenderer {
 /** The shader program GL draws with. */
 internal interface GlProgram {
     fun current(): Int
+
     fun use(program: Int)
 }
 
 private class AndroidGlProgram : GlProgram {
     private val id = IntArray(1)
-    override fun current(): Int { GLES20.glGetIntegerv(GLES20.GL_CURRENT_PROGRAM, id, 0); return id[0] }
+
+    override fun current(): Int {
+        GLES20.glGetIntegerv(GLES20.GL_CURRENT_PROGRAM, id, 0)
+        return id[0]
+    }
+
     override fun use(program: Int) = GLES20.glUseProgram(program)
 }
 
 /**
- * Lets Kotlin draw a MapLibre style layer. MapLibre Android only takes custom layers as a native
- * `CustomLayerHost`, so a small native library (src/main/cpp) forwards its callbacks here.
+ * Lets Kotlin draw a MapLibre style layer. MapLibre Android only takes custom layers as a native `CustomLayerHost`, so
+ * a small native library (src/main/cpp) forwards its callbacks here.
  *
- * A style owns its layers and drops them when it is replaced, so ask [layer] for a new one after
- * every style load. Several layers of one bridge share the renderer and its GL objects.
+ * A style owns its layers and drops them when it is replaced, so ask [layer] for a new one after every style load.
+ * Several layers of one bridge share the renderer and its GL objects.
  */
 internal class MapLayerBridge(
     private val renderer: MapLayerRenderer,
@@ -93,7 +127,9 @@ internal class MapLayerBridge(
     /** The renderer threw and draws no more (told once, on the render thread). */
     private val onFailed: () -> Unit = {},
 ) {
-    val repeats get() = renderer.repeats
+    val repeats
+        get() = renderer.repeats
+
     fun touches(x0: Int, y0: Int, x1: Int, y1: Int) = renderer.touches(x0, y0, x1, y1)
 
     /** Asked when the layer's turn in MapLibre's frame has come. False: it is drawn later in the frame ([replay]). */
@@ -155,7 +191,8 @@ internal class MapLayerBridge(
         frame.values = values
         // After a custom layer MapLibre sets all its GL state again, except the program: when its next piece needs the
         // one it used last, it trusts its own record (DrawableGL::draw) and draws with whatever is current. Left with
-        // ours, that piece of the map would be missing, and its texture units would be written into our samplers for good.
+        // ours, that piece of the map would be missing, and its texture units would be written into our samplers for
+        // good.
         val maps = program.current()
         guard { renderer.render(frame) }
         program.use(maps)
@@ -192,28 +229,39 @@ internal class MapLayerBridge(
     }
 
     private external fun nativeCreateHost(): Long
+
     private external fun nativeDestroyHost(host: Long)
 
     companion object {
         /** False when the native library for this device's ABI is not in the APK. */
-        val available: Boolean = try {
-            System.loadLibrary("santiagomaplayer")
-            true
-        } catch (e: UnsatisfiedLinkError) {
-            Log.w(TAG, "Native map layer unavailable", e)
-            false
-        }
+        val available: Boolean =
+            try {
+                System.loadLibrary("santiagomaplayer")
+                true
+            } catch (e: UnsatisfiedLinkError) {
+                Log.w(TAG, "Native map layer unavailable", e)
+                false
+            }
 
         /** glFramebufferTexture2DMultisampleEXT. False when the GPU lacks the extension. */
         @JvmStatic
         external fun nativeFramebufferTexture2DMultisample(
-            target: Int, attachment: Int, textarget: Int, texture: Int, level: Int, samples: Int,
+            target: Int,
+            attachment: Int,
+            textarget: Int,
+            texture: Int,
+            level: Int,
+            samples: Int,
         ): Boolean
 
         /** glRenderbufferStorageMultisampleEXT. False when the GPU lacks the extension. */
         @JvmStatic
         external fun nativeRenderbufferStorageMultisample(
-            target: Int, samples: Int, internalFormat: Int, width: Int, height: Int,
+            target: Int,
+            samples: Int,
+            internalFormat: Int,
+            width: Int,
+            height: Int,
         ): Boolean
     }
 }

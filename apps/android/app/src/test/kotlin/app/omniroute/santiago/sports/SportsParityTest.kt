@@ -15,7 +15,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 
-/** The repository's own data (data/ski/, data/mtb/, as tools/build_ski.py and build_mtb.py write them); null when not there. */
+/**
+ * The repository's own data (data/ski/, data/mtb/, as tools/build_ski.py and build_mtb.py write them); null when not
+ * there.
+ */
 private fun realFile(path: String): File? {
     var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
     while (dir != null) {
@@ -63,7 +66,17 @@ class PisteMapTest {
 
     @Test
     fun pointsInALineHaveNoFit() {
-        val m = PisteMap("https://x/y.png", 100.0, 100.0, listOf(doubleArrayOf(7.0, 46.0, 0.0, 0.0), doubleArrayOf(7.0, 46.0, 0.0, 0.0), doubleArrayOf(7.0, 46.0, 0.0, 0.0)))
+        val m =
+            PisteMap(
+                "https://x/y.png",
+                100.0,
+                100.0,
+                listOf(
+                    doubleArrayOf(7.0, 46.0, 0.0, 0.0),
+                    doubleArrayOf(7.0, 46.0, 0.0, 0.0),
+                    doubleArrayOf(7.0, 46.0, 0.0, 0.0),
+                ),
+            )
         assertTrue(PisteMapMath.pixel(m, LngLat(7.0, 46.0))[0].isNaN())
         assertNull(PisteMapMath.onMap(m, LngLat(7.0, 46.0)))
         assertFalse(PisteMap("https://x", 0.0, 0.0, emptyList()).placed)
@@ -80,7 +93,13 @@ class SkiDownThereTest {
         val down = SkiRouter.options(saas, felskinnTop, village, 25.0, skisDown = true)
         assertTrue(down.isNotEmpty())
         val r = down.last()
-        assertTrue(r.legs.none { it.kind == LegKind.LIFT && it.what in SkiRouter.RIDE_DOWN && it.points.first().lat > it.points.last().lat })
+        assertTrue(
+            r.legs.none {
+                it.kind == LegKind.LIFT &&
+                    it.what in SkiRouter.RIDE_DOWN &&
+                    it.points.first().lat > it.points.last().lat
+            },
+        )
         assertEquals(LegKind.TRACK, r.legs.last { it.kind != LegKind.WALK }.kind)
         // the search back from the end gives the same quickest time as the router from each start
         val prefs = SkiRouter.Prefs(25.0, 5)
@@ -93,7 +112,9 @@ class SkiDownThereTest {
         val st = SkiRouter.stations(saas, village, SkiRouter.Prefs(25.0, 5), 3)
         assertTrue(st.isNotEmpty() && st.size <= 3)
         assertTrue(st.zipWithNext().all { (a, b) -> a.s <= b.s })
-        for (i in st.indices) for (j in i + 1 until st.size) assertTrue(distM(st[i].at, st[j].at) >= SkiRouter.STATION_M)
+        for (i in st.indices) for (j in i + 1 until st.size) assertTrue(
+            distM(st[i].at, st[j].at) >= SkiRouter.STATION_M,
+        )
         assertTrue(SkiRouter.onSlopes(saas, village))
         assertFalse(SkiRouter.onSlopes(saas, LngLat(8.54, 47.37)))
     }
@@ -101,27 +122,64 @@ class SkiDownThereTest {
     @Test
     fun skiDownFindsTheValleyStopOfTheJourneysAndTheWayThere() = runBlocking {
         val info = AreaInfo("saas-fee", "Saas Fee", saas.west, saas.south, saas.east, saas.north)
-        val journeys = listOf(
-            listOf(SportsTrips.Part(walk = true, seconds = 120.0), SportsTrips.Part(false, cable = true, toName = "Saas-Fee, Felskinn", toAt = LngLat(7.92, 46.0998)),
-                SportsTrips.Part(false, cable = true, toName = "Saas-Fee, Talstation", toAt = village), SportsTrips.Part(false, toName = "Visp", toAt = LngLat(7.88, 46.29))),
-        )
+        val journeys =
+            listOf(
+                listOf(
+                    SportsTrips.Part(walk = true, seconds = 120.0),
+                    SportsTrips.Part(false, cable = true, toName = "Saas-Fee, Felskinn", toAt = LngLat(7.92, 46.0998)),
+                    SportsTrips.Part(false, cable = true, toName = "Saas-Fee, Talstation", toAt = village),
+                    SportsTrips.Part(false, toName = "Visp", toAt = LngLat(7.88, 46.29)),
+                ),
+            )
         assertEquals("Saas-Fee, Talstation", SportsTrips.valleyStop(journeys)!!.name)
         val d = SportsTrips.down(Sport.SKI, listOf(info), { saas }, felskinnTop, LngLat(7.88, 46.29), journeys, 25.0)!!
         assertEquals(village, d.valley.at)
         assertTrue(d.s >= d.moving + SportsTrips.SKI_DOWN_BUFFER_S && d.s % 60 == 0.0)
         // to a place in the area itself: no Ski down
         assertNull(SportsTrips.down(Sport.SKI, listOf(info), { saas }, felskinnTop, village, journeys, 25.0))
-        // Ski there from Visp to the top of the Felskinn: tops to plan journeys to, unless the journeys end with a short walk
-        val tops = SportsTrips.there(Sport.SKI, listOf(info), { saas }, LngLat(7.88, 46.29), LngLat(7.9145, 46.0700), 1200.0, 25.0)
+        // Ski there from Visp to the top of the Felskinn: tops to plan journeys to, unless the journeys end with a
+        // short walk
+        val tops =
+            SportsTrips.there(
+                Sport.SKI,
+                listOf(info),
+                { saas },
+                LngLat(7.88, 46.29),
+                LngLat(7.9145, 46.0700),
+                1200.0,
+                25.0,
+            )
         assertTrue(tops.isNotEmpty())
-        assertTrue(SportsTrips.there(Sport.SKI, listOf(info), { saas }, LngLat(7.88, 46.29), LngLat(7.9145, 46.0700), 60.0, 25.0).isEmpty())
+        assertTrue(
+            SportsTrips.there(
+                    Sport.SKI,
+                    listOf(info),
+                    { saas },
+                    LngLat(7.88, 46.29),
+                    LngLat(7.9145, 46.0700),
+                    60.0,
+                    25.0,
+                )
+                .isEmpty(),
+        )
     }
 
     @Test
     fun theQuickestTopWinsOnlyWhenAMinuteBeforeTheDirectJourneys() {
         val info = AreaInfo("a", "A", 7.0, 46.0, 7.1, 46.1)
-        val tops = listOf(SportsTrips.Top(info, LngLat(7.0, 46.0), 300.0, 420.0), SportsTrips.Top(info, LngLat(7.05, 46.05), 100.0, 240.0))
-        val byTop = listOf(listOf(SportsTrips.Arrival(1_000_000, LngLat(7.0, 46.0))), listOf(SportsTrips.Arrival(1_100_000, LngLat(7.05, 46.05)), SportsTrips.Arrival(900_000, LngLat(8.0, 47.0))))
+        val tops =
+            listOf(
+                SportsTrips.Top(info, LngLat(7.0, 46.0), 300.0, 420.0),
+                SportsTrips.Top(info, LngLat(7.05, 46.05), 100.0, 240.0),
+            )
+        val byTop =
+            listOf(
+                listOf(SportsTrips.Arrival(1_000_000, LngLat(7.0, 46.0))),
+                listOf(
+                    SportsTrips.Arrival(1_100_000, LngLat(7.05, 46.05)),
+                    SportsTrips.Arrival(900_000, LngLat(8.0, 47.0)),
+                ),
+            )
         val b = SportsTrips.bestThere(tops, byTop, 2_000_000)!!
         assertEquals(1_100_000 + 240_000L, b.arriveMs)
         assertEquals(1, tops.indexOf(b.top))
@@ -129,21 +187,40 @@ class SkiDownThereTest {
         assertNull(SportsTrips.bestThere(tops, byTop, 1_390_000))
         assertEquals(180_000L, SportsTrips.downAt(null, 0, 179.0))
         assertEquals(240_000L, SportsTrips.downAt(30_000L, 0, 179.0))
-        assertTrue(SportsTrips.skiSeason(java.time.ZonedDateTime.of(2026, 12, 16, 12, 0, 0, 0, java.time.ZoneId.of("Europe/Zurich")).toInstant().toEpochMilli()))
-        assertFalse(SportsTrips.skiSeason(java.time.ZonedDateTime.of(2026, 7, 1, 12, 0, 0, 0, java.time.ZoneId.of("Europe/Zurich")).toInstant().toEpochMilli()))
+        assertTrue(
+            SportsTrips.skiSeason(
+                java.time.ZonedDateTime.of(2026, 12, 16, 12, 0, 0, 0, java.time.ZoneId.of("Europe/Zurich"))
+                    .toInstant()
+                    .toEpochMilli(),
+            ),
+        )
+        assertFalse(
+            SportsTrips.skiSeason(
+                java.time.ZonedDateTime.of(2026, 7, 1, 12, 0, 0, 0, java.time.ZoneId.of("Europe/Zurich"))
+                    .toInstant()
+                    .toEpochMilli(),
+            ),
+        )
     }
 
     @Test
     fun bikeTopsAreLiftsThatCarryBikesForSure() {
-        val a = Area(
-            Sport.BIKE, "B", 6.99, 45.99, 7.02, 46.02,
-            listOf(
-                Lift("G", "gondola", ln(7.0, 46.0, 7.0, 46.01), 0, false, false),
-                Lift("U", "gondola", ln(7.01, 46.0, 7.01, 46.01), 0, false, true),
-                Lift("C", "chair_lift", ln(7.015, 46.0, 7.015, 46.01), 0, false, false),
-            ),
-            emptyList(), emptyList(),
-        )
+        val a =
+            Area(
+                Sport.BIKE,
+                "B",
+                6.99,
+                45.99,
+                7.02,
+                46.02,
+                listOf(
+                    Lift("G", "gondola", ln(7.0, 46.0, 7.0, 46.01), 0, false, false),
+                    Lift("U", "gondola", ln(7.01, 46.0, 7.01, 46.01), 0, false, true),
+                    Lift("C", "chair_lift", ln(7.015, 46.0, 7.015, 46.01), 0, false, false),
+                ),
+                emptyList(),
+                emptyList(),
+            )
         assertEquals(listOf(LngLat(7.0, 46.01)), MtbRouter.stations(a))
     }
 }
@@ -158,7 +235,10 @@ class OverlapTest {
         var found = false
         loop@ for (x in list) for (y in list) {
             if (x.id >= y.id) continue
-            val w = maxOf(x.west, y.west); val e = minOf(x.east, y.east); val s = maxOf(x.south, y.south); val n = minOf(x.north, y.north)
+            val w = maxOf(x.west, y.west)
+            val e = minOf(x.east, y.east)
+            val s = maxOf(x.south, y.south)
+            val n = minOf(x.north, y.north)
             if (w < e && s < n) {
                 val held = areasHolding(list, LngLat((w + e) / 2, (s + n) / 2)).map { it.id }
                 assertTrue(x.id in held && y.id in held)
@@ -173,11 +253,18 @@ class OverlapTest {
     fun aPickedStartIsTriedOnlyInTheAreasHoldingIt() {
         val start = Endpoint("s", LngLat(7.04, 46.04))
         val tried = ArrayList<String>()
-        val p = pickArea(listOf(a, b), emptyList(), start, null) { x, _ -> tried.add(x.id); if (x.id == "b") listOf(1) else emptyList() }!!
+        val p =
+            pickArea(listOf(a, b), emptyList(), start, null) { x, _ ->
+                tried.add(x.id)
+                if (x.id == "b") listOf(1) else emptyList()
+            }!!
         assertEquals(listOf("b"), tried)
         assertEquals("b", p.area.id)
         // you: the areas holding you first, then the others (which find no start: no options)
-        val q = pickArea(listOf(a, b), emptyList(), null, LngLat(6.995, 45.995)) { x, _ -> if (x.id == "a") listOf(1) else emptyList() }!!
+        val q =
+            pickArea(listOf(a, b), emptyList(), null, LngLat(6.995, 45.995)) { x, _ ->
+                if (x.id == "a") listOf(1) else emptyList()
+            }!!
         assertEquals("a", q.area.id)
         assertTrue(q.from!!.you)
         // the area holding the start failed to load: the files are to blame, not the runs
@@ -191,17 +278,30 @@ class OverlapTest {
     @Test
     fun theControllerRoutesInTheOverlappingAreaThatHasTheWay() {
         // area A has only a lift; area B, overlapping it, has the run down from that lift's top to the end
-        val listJson = """[{"id":"a","n":"A","b":[6.99,45.99,7.02,46.02]},{"id":"b","n":"B","b":[7.0,46.0,7.05,46.05]}]"""
-        val aJson = """{"n":"A","b":[6.99,45.99,7.02,46.02],"lifts":[{"n":"Up","k":"chair_lift","c":[[7.0,45.995],[7.0,46.0]]}],"pistes":[],"places":[]}"""
-        val bJson = """{"n":"B","b":[7.0,46.0,7.05,46.05],"lifts":[],"pistes":[{"n":"Long","d":"easy","c":[[7.012,46.012],[7.03,46.03]]}],"places":[]}"""
+        val listJson =
+            """[{"id":"a","n":"A","b":[6.99,45.99,7.02,46.02]},{"id":"b","n":"B","b":[7.0,46.0,7.05,46.05]}]"""
+        val aJson =
+            """{"n":"A","b":[6.99,45.99,7.02,46.02],"lifts":[{"n":"Up","k":"chair_lift","c":[[7.0,45.995],[7.0,46.0]]}],"pistes":[],"places":[]}"""
+        val bJson =
+            """{"n":"B","b":[7.0,46.0,7.05,46.05],"lifts":[],"pistes":[{"n":"Long","d":"easy","c":[[7.012,46.012],[7.03,46.03]]}],"places":[]}"""
         val files = mapOf("ski/areas.json" to listJson, "ski/a.json" to aJson, "ski/b.json" to bJson)
         val repo = SportsRepository(SportsSource { files[it] })
-        val c = SportsController(Sport.SKI, repo, SportsStore(null), CoroutineScope(SupervisorJob() + Dispatchers.Default), null)
+        val c =
+            SportsController(
+                Sport.SKI,
+                repo,
+                SportsStore(null),
+                CoroutineScope(SupervisorJob() + Dispatchers.Default),
+                null,
+            )
         runBlocking {
             withTimeout(5000) { while (c.indexState != Load.READY) delay(5) }
             c.openArea(c.areas[0])
             withTimeout(5000) { while (c.area == null) delay(5) }
-            c.beginRoute(to = Endpoint("End", LngLat(7.03, 46.03), areaId = "a"), from = Endpoint("Top", LngLat(7.012, 46.012), areaId = "a"))
+            c.beginRoute(
+                to = Endpoint("End", LngLat(7.03, 46.03), areaId = "a"),
+                from = Endpoint("Top", LngLat(7.012, 46.012), areaId = "a"),
+            )
             withTimeout(5000) { while (c.computing || c.options.isEmpty()) delay(5) }
         }
         assertEquals("b", c.routedIn!!.id)
@@ -220,7 +320,8 @@ class SpeedTrackingTest {
             var left = s * ms
             var i = 1
             while (i < line.size - 1 && left > distM(line.lon[i - 1], line.lat[i - 1], line.lon[i], line.lat[i])) {
-                left -= distM(line.lon[i - 1], line.lat[i - 1], line.lon[i], line.lat[i]); i++
+                left -= distM(line.lon[i - 1], line.lat[i - 1], line.lon[i], line.lat[i])
+                i++
             }
             val seg = distM(line.lon[i - 1], line.lat[i - 1], line.lon[i], line.lat[i])
             val p = pointAt(line, i, if (seg > 0) minOf(1.0, left / seg) else 0.0)
@@ -239,8 +340,11 @@ class SpeedTrackingTest {
         var t = 1_765_890_000_000L
         var runs = 0
         while (SpeedTrack.tally(h).values.sumOf { it.s } < 700 && runs < 40) {
-            for (f in down(run.line, 30.0, t)) tr.take(saas, f)?.let { h = SpeedTrack.add(h, SportsTrips.swissDay(f.t), it) }
-            t += 3_600_000L; runs++
+            for (f in down(run.line, 30.0, t)) tr.take(saas, f)?.let {
+                h = SpeedTrack.add(h, SportsTrips.swissDay(f.t), it)
+            }
+            t += 3_600_000L
+            runs++
         }
         val sums = SpeedTrack.tally(h)
         val kind = SkiRouter.GRADE_NAMES[run.grade]
@@ -251,16 +355,30 @@ class SpeedTrackingTest {
         // kept and read back as it was; days that are not days and kinds that are not kinds are left out
         val back = SpeedTrack.fromJson(Sport.SKI, SpeedTrack.toJson(h))
         assertEquals(SpeedTrack.tally(h)[kind]!!.s, SpeedTrack.tally(back)[kind]!!.s, 0.1)
-        assertTrue(SpeedTrack.fromJson(Sport.SKI, """{"2026-99-99":{"easy":{"s":5,"m":5,"top":1}},"2026-12-01":{"bogus":{"s":1,"m":1}}}""").isEmpty())
+        assertTrue(
+            SpeedTrack.fromJson(
+                    Sport.SKI,
+                    """{"2026-99-99":{"easy":{"s":5,"m":5,"top":1}},"2026-12-01":{"bogus":{"s":1,"m":1}}}""",
+                )
+                .isEmpty(),
+        )
     }
 
     @Test
     fun aJourneysWayDownOpensInTheSheetAndRidesNoLiftDown() {
         val listJson = """[{"id":"g","n":"G","b":[6.99,45.99,7.04,46.02]}]"""
-        val areaJson = """{"n":"G","b":[6.99,45.99,7.04,46.02],"lifts":[{"n":"Gondel","k":"gondola","c":[[7.0,46.0],[7.0,46.01]]}],
+        val areaJson =
+            """{"n":"G","b":[6.99,45.99,7.04,46.02],"lifts":[{"n":"Gondel","k":"gondola","c":[[7.0,46.0],[7.0,46.01]]}],
             "pistes":[{"n":"Long","d":"easy","c":[[7.0,46.01],[7.03,46.005],[7.0,46.0002]]}],"places":[]}"""
         val files = mapOf("ski/areas.json" to listJson, "ski/g.json" to areaJson)
-        val c = SportsController(Sport.SKI, SportsRepository(SportsSource { files[it] }), SportsStore(null), CoroutineScope(SupervisorJob() + Dispatchers.Default), null)
+        val c =
+            SportsController(
+                Sport.SKI,
+                SportsRepository(SportsSource { files[it] }),
+                SportsStore(null),
+                CoroutineScope(SupervisorJob() + Dispatchers.Default),
+                null,
+            )
         val top = LngLat(7.0, 46.01)
         val base = LngLat(7.0, 46.0)
         runBlocking { withTimeout(5000) { while (c.indexState != Load.READY) delay(5) } }
@@ -278,10 +396,23 @@ class SpeedTrackingTest {
 
     @Test
     fun coarseMockedAndStandingFixesAreLeftOut() {
-        val a = Area(Sport.SKI, "x", 6.99, 45.99, 7.02, 46.02, emptyList(), listOf(Track("R", "", 1, "", false, false, ln(7.0, 46.01, 7.0, 46.0))), emptyList())
+        val a =
+            Area(
+                Sport.SKI,
+                "x",
+                6.99,
+                45.99,
+                7.02,
+                46.02,
+                emptyList(),
+                listOf(Track("R", "", 1, "", false, false, ln(7.0, 46.01, 7.0, 46.0))),
+                emptyList(),
+            )
         val tr = StretchTracker(Sport.SKI)
         assertTrue(down(a.tracks[0].line, 30.0, 0, acc = 60.0).mapNotNull { tr.take(a, it) }.isEmpty())
-        assertTrue(down(a.tracks[0].line, 30.0, 0).map { it.copy(simulated = true) }.mapNotNull { tr.take(a, it) }.isEmpty())
+        assertTrue(
+            down(a.tracks[0].line, 30.0, 0).map { it.copy(simulated = true) }.mapNotNull { tr.take(a, it) }.isEmpty(),
+        )
         val still = (0 until 60).map { SportsFix(1_000_000L + it * 1000, 7.0, 46.005, 5.0, 0.0) }
         assertTrue(still.mapNotNull { tr.take(a, it) }.isEmpty())
     }
@@ -317,14 +448,30 @@ class SpeedTrackingTest {
     fun mineIsOfferedOnlyOnceMeasuredAndIsUsedForTheRoute() = runBlocking {
         val store = SportsStore(null)
         val sp = SportsSpeed(Sport.SKI, SportsRepository(SportsSource { null }), store)
-        val c = SportsController(Sport.SKI, SportsRepository(SportsSource { null }), store, CoroutineScope(SupervisorJob() + Dispatchers.Default), null, sp)
+        val c =
+            SportsController(
+                Sport.SKI,
+                SportsRepository(SportsSource { null }),
+                store,
+                CoroutineScope(SupervisorJob() + Dispatchers.Default),
+                null,
+                sp,
+            )
         assertNull(c.mineKmh)
         // tracking is off until switched on: fixes are not taken
         sp.take(SportsFix(0, 7.0, 46.0, 5.0))
         assertTrue(sp.history.isEmpty())
         store.setHistory(Sport.SKI, """{"2026-12-12":{"easy":{"s":900,"m":9000,"top":50}}}""")
         val sp2 = SportsSpeed(Sport.SKI, SportsRepository(SportsSource { null }), store)
-        val c2 = SportsController(Sport.SKI, SportsRepository(SportsSource { null }), store, CoroutineScope(SupervisorJob() + Dispatchers.Default), null, sp2)
+        val c2 =
+            SportsController(
+                Sport.SKI,
+                SportsRepository(SportsSource { null }),
+                store,
+                CoroutineScope(SupervisorJob() + Dispatchers.Default),
+                null,
+                sp2,
+            )
         assertEquals(36.0, c2.mineKmh!!, 0.01)
         c2.setMine(true)
         assertEquals(36.0, c2.skiSpeedInUse, 0.01)

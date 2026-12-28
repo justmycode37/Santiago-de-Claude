@@ -46,23 +46,38 @@ import org.robolectric.annotation.GraphicsMode
 class FollowMarkerAndroidTest {
     private val origin = coord(46.9560, 7.4480)
 
-    @Before fun resetSprites() {
+    @Before
+    fun resetSprites() {
         FollowMarkerSprites.trim()
     }
 
     private fun journey(live: Boolean): Journey {
-        val walk = Walk.newBuilder()
-            .setFrom(WalkPoint.newBuilder().setName("Bern").setPos(origin))
-            .setTo(WalkPoint.newBuilder().setName("Bern").setPos(coord(46.9565, 7.4480)))
-            .build()
-        val ride = RideLeg.newBuilder()
-            .setTripId("ic81")
-            .setServiceDate("2026-12-17")
-            .setLine(Line.newBuilder().setMode(Mode.MODE_RAIL).setCategory("IC").setName("IC 81").setOperator("SBB"))
-            .setHeadsign("Zürich HB")
-            .setFrom(StopCall.newBuilder().setSeq(1).setLive(live).setQuay(Quay.newBuilder().setStationName("Bern").setPos(origin)))
-            .setTo(StopCall.newBuilder().setSeq(2).setLive(live).setQuay(Quay.newBuilder().setStationName("Zürich HB").setPos(coord(46.9700, 7.4600))))
-            .build()
+        val walk =
+            Walk.newBuilder()
+                .setFrom(WalkPoint.newBuilder().setName("Bern").setPos(origin))
+                .setTo(WalkPoint.newBuilder().setName("Bern").setPos(coord(46.9565, 7.4480)))
+                .build()
+        val ride =
+            RideLeg.newBuilder()
+                .setTripId("ic81")
+                .setServiceDate("2026-12-17")
+                .setLine(
+                    Line.newBuilder().setMode(Mode.MODE_RAIL).setCategory("IC").setName("IC 81").setOperator("SBB"),
+                )
+                .setHeadsign("Zürich HB")
+                .setFrom(
+                    StopCall.newBuilder()
+                        .setSeq(1)
+                        .setLive(live)
+                        .setQuay(Quay.newBuilder().setStationName("Bern").setPos(origin)),
+                )
+                .setTo(
+                    StopCall.newBuilder()
+                        .setSeq(2)
+                        .setLive(live)
+                        .setQuay(Quay.newBuilder().setStationName("Zürich HB").setPos(coord(46.9700, 7.4600))),
+                )
+                .build()
         return Journey.newBuilder()
             .addLegs(Leg.newBuilder().setWalk(walk))
             .addLegs(Leg.newBuilder().setRide(ride))
@@ -74,50 +89,52 @@ class FollowMarkerAndroidTest {
         dark: Boolean = false,
         reducedMotion: Boolean = true,
         onFollowVehicle: ((String) -> Unit)? = null,
-    ): MapFrame = MapFrame(
-        dark = dark,
-        satellite = false,
-        origin = null,
-        destination = null,
-        route = RouteInput(follow?.journey, null, dark, null, SignText()),
-        userLocation = follow?.position,
-        heading = follow?.bearing,
-        vehicles = emptyList(),
-        places = emptyList(),
-        selectedPlace = null,
-        platform = null,
-        camera = null,
-        topInset = 0.dp,
-        bottomInset = 0.dp,
-        trails = emptyList(),
-        vehicleTime = null,
-        rotateGestures = true,
-        buildings = false,
-        hiking = false,
-        stations3d = false,
-        relief = false,
-        accuracy = follow?.accuracyM,
-        error = "",
-        onTap = {},
-        onPlace = {},
-        onVehicle = {},
-        onViewport = { _, _ -> },
-        onGesture = {},
-        onFailure = {},
-        onLongPress = {},
-        onMapReady = {},
-        onCameraChanged = { _, _, _, _ -> },
-        onPlatform = { _, _ -> },
-        onPinMove = null,
-        onStationCredits = {},
-        explorer = null,
-        overlay = null,
-        follow = follow,
-        onFollowVehicle = onFollowVehicle,
-        reducedMotion = reducedMotion,
-    )
+    ): MapFrame =
+        MapFrame(
+            dark = dark,
+            satellite = false,
+            origin = null,
+            destination = null,
+            route = RouteInput(follow?.journey, null, dark, null, SignText()),
+            userLocation = follow?.position,
+            heading = follow?.bearing,
+            vehicles = emptyList(),
+            places = emptyList(),
+            selectedPlace = null,
+            platform = null,
+            camera = null,
+            topInset = 0.dp,
+            bottomInset = 0.dp,
+            trails = emptyList(),
+            vehicleTime = null,
+            rotateGestures = true,
+            buildings = false,
+            hiking = false,
+            stations3d = false,
+            relief = false,
+            accuracy = follow?.accuracyM,
+            error = "",
+            onTap = {},
+            onPlace = {},
+            onVehicle = {},
+            onViewport = { _, _ -> },
+            onGesture = {},
+            onFailure = {},
+            onLongPress = {},
+            onMapReady = {},
+            onCameraChanged = { _, _, _, _ -> },
+            onPlatform = { _, _ -> },
+            onPinMove = null,
+            onStationCredits = {},
+            explorer = null,
+            overlay = null,
+            follow = follow,
+            onFollowVehicle = onFollowVehicle,
+            reducedMotion = reducedMotion,
+        )
 
-    @Test fun routeNowRendersFainterDotWithoutHeadingConeOrHaloUnlikeGpsDot() {
+    @Test
+    fun routeNowRendersFainterDotWithoutHeadingConeOrHaloUnlikeGpsDot() {
         val dp = 2f
         val atlas = MarkerAtlas(512)
         fun place(key: String, sprite: FollowMarkerSprites.Sprite) =
@@ -125,10 +142,16 @@ class FollowMarkerAndroidTest {
         val center: (DoubleArray, DoubleArray) -> Unit = { coords, out -> for (i in coords.indices) out[i] = 160.0 }
 
         // 1. `.route-now` (estimated position, no GPS): 18 dp diameter, 0.55 alpha, NO heading cone, NO 22 dp halo.
-        val estimated = MarkerScene().apply {
-            begin(origin.lon, origin.lat, dark = false, atlasGeneration = atlas.generation)
-            estimated(x(origin.lon), y(origin.lat), FollowMarkerConstants.ESTIMATED_ALPHA, place("route-now", FollowMarkerSprites.routeNow(dp)))
-        }
+        val estimated =
+            MarkerScene().apply {
+                begin(origin.lon, origin.lat, dark = false, atlasGeneration = atlas.generation)
+                estimated(
+                    x(origin.lon),
+                    y(origin.lat),
+                    FollowMarkerConstants.ESTIMATED_ALPHA,
+                    place("route-now", FollowMarkerSprites.routeNow(dp)),
+                )
+            }
         val estBmp = Bitmap.createBitmap(320, 320, Bitmap.Config.ARGB_8888)
         MarkerCanvas().draw(Canvas(estBmp), estimated, atlas, 16.0, 0.0, 0.0, dp, center)
         // Center is fainter blue (~0.55 alpha, not solid 255).
@@ -140,13 +163,19 @@ class FollowMarkerAndroidTest {
         assertEquals("estimated dot must never draw a GPS halo", 0, Color.alpha(estBmp.getPixel(196, 160)))
 
         // 2. Real GPS `.user-dot` with heading north: solid 255 center, visible heading cone north, visible halo.
-        val fix = MarkerScene().apply {
-            begin(origin.lon, origin.lat, dark = false, atlasGeneration = atlas.generation)
-            gps(
-                x(origin.lon), y(origin.lat), 1f, accuracy = 30f, heading = 0f,
-                dot = place("gps-dot", FollowMarkerSprites.gpsDot(dp)), cone = place("gps-cone", FollowMarkerSprites.headingCone(dp)),
-            )
-        }
+        val fix =
+            MarkerScene().apply {
+                begin(origin.lon, origin.lat, dark = false, atlasGeneration = atlas.generation)
+                gps(
+                    x(origin.lon),
+                    y(origin.lat),
+                    1f,
+                    accuracy = 30f,
+                    heading = 0f,
+                    dot = place("gps-dot", FollowMarkerSprites.gpsDot(dp)),
+                    cone = place("gps-cone", FollowMarkerSprites.headingCone(dp)),
+                )
+            }
         val gpsBmp = Bitmap.createBitmap(320, 320, Bitmap.Config.ARGB_8888)
         MarkerCanvas().draw(Canvas(gpsBmp), fix, atlas, 16.0, 0.0, 0.0, dp, center)
         assertEquals(255, Color.alpha(gpsBmp.getPixel(160, 160)))
@@ -154,14 +183,25 @@ class FollowMarkerAndroidTest {
         assertTrue("GPS dot must draw outer halo", Color.alpha(gpsBmp.getPixel(196, 160)) > 20)
         // Turned east with the map turned east too, the cone still points up the screen.
         gpsBmp.eraseColor(0)
-        MarkerCanvas().draw(Canvas(gpsBmp), fix.apply {
-            gps(x(origin.lon), y(origin.lat), 1f, 0f, 90f, gpsSprite, gpsCone)
-        }, atlas, 16.0, 0.0, 90.0, dp, center)
+        MarkerCanvas()
+            .draw(
+                Canvas(gpsBmp),
+                fix.apply {
+                    gps(x(origin.lon), y(origin.lat), 1f, 0f, 90f, gpsSprite, gpsCone)
+                },
+                atlas,
+                16.0,
+                0.0,
+                90.0,
+                dp,
+                center,
+            )
         assertTrue(Color.alpha(gpsBmp.getPixel(160, 100)) > 20)
         assertEquals(0, Color.alpha(gpsBmp.getPixel(160, 262)))
     }
 
-    @Test fun activeRideBadgeDrawsPillInLineColorDimsWhenTimetableOnlyAndSupportsTapAndTalkBack() {
+    @Test
+    fun activeRideBadgeDrawsPillInLineColorDimsWhenTimetableOnlyAndSupportsTapAndTalkBack() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         val view = MapMarkers(context, scope, allowMeshes = false)
@@ -169,15 +209,16 @@ class FollowMarkerAndroidTest {
         var tappedMessage: String? = null
 
         // Timetable-only IC 81 ride without GPS: dimmed pill, clickable honesty toast, TalkBack node exposed.
-        val rideState = FollowState(
-            journey = journey(live = false),
-            legIndex = 1,
-            position = origin,
-            bearing = 10f,
-            gps = false,
-            onBoard = true,
-            vehicle = origin,
-        )
+        val rideState =
+            FollowState(
+                journey = journey(live = false),
+                legIndex = 1,
+                position = origin,
+                bearing = 10f,
+                gps = false,
+                onBoard = true,
+                vehicle = origin,
+            )
         val rideFrame = frameFor(rideState, dark = false, reducedMotion = true) { tappedMessage = it }
         view.bind(rideFrame)
         view.stepFollowMarkersForTest(rideFrame, nowMs = 1_000L) {
@@ -209,13 +250,14 @@ class FollowMarkerAndroidTest {
         assertEquals("Timetable only", tappedMessage)
 
         // Switching to `.route-now` walk hides the accessibility overlay (aria-hidden parity) and emits `est` only.
-        val walkState = FollowState(
-            journey = journey(live = false),
-            legIndex = 0,
-            position = origin,
-            bearing = 10f,
-            gps = false,
-        )
+        val walkState =
+            FollowState(
+                journey = journey(live = false),
+                legIndex = 0,
+                position = origin,
+                bearing = 10f,
+                gps = false,
+            )
         val walkFrame = frameFor(walkState, dark = false, reducedMotion = true) { tappedMessage = it }
         view.bind(walkFrame)
         view.stepFollowMarkersForTest(walkFrame, nowMs = 2_000L) {
@@ -229,7 +271,8 @@ class FollowMarkerAndroidTest {
         assertFalse(view.select(PointF(160f, 160f)))
     }
 
-    @Test fun followSpritesAreRasterizedForTheScreensDensity() {
+    @Test
+    fun followSpritesAreRasterizedForTheScreensDensity() {
         assertTrue(FollowMarkerSprites.gpsDot(2f).bitmap.density >= 320)
         assertTrue(FollowMarkerSprites.headingCone(2f).bitmap.density >= 320)
         assertTrue(FollowMarkerSprites.routeNow(2f).bitmap.density >= 320)

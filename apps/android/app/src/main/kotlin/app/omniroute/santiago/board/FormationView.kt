@@ -87,38 +87,38 @@ internal fun TrainFormationCard(
     val coaches = stopView.coaches ?: stopView.unplacedCoaches
     val hasOccupancy = hasOccupancyData(occupancy)
     val isLoading = formationState is FormationLoadState.Loading
-    val isFailed = formationState is FormationLoadState.Unavailable &&
-        formationState.reason == FormationMissing.FAILED
-    val pending = (formationState as? FormationLoadState.Unavailable)
-        ?.takeIf { it.reason == FormationMissing.PENDING }
+    val isFailed = formationState is FormationLoadState.Unavailable && formationState.reason == FormationMissing.FAILED
+    val pending = (formationState as? FormationLoadState.Unavailable)?.takeIf { it.reason == FormationMissing.PENDING }
     val pendingText = pending?.let { p ->
         p.availableFromMs?.let { "${tr("Coach order published from")} ${formatSwissTimeMs(it)}" }
             ?: tr("Coach order not published yet")
     }
 
     Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = if (compact) 0.dp else 16.dp, vertical = if (compact) 2.dp else 6.dp),
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .padding(horizontal = if (compact) 0.dp else 16.dp, vertical = if (compact) 2.dp else 6.dp),
         shape = RoundedCornerShape(if (compact) 12.dp else 16.dp),
         color = palette.card,
         border = BorderStroke(1.dp, palette.line),
     ) {
         Column(
-            modifier = Modifier
-                .animateContentSize(animationSpec = SantiagoMotion.sizeSpring(reducedMotion))
-                .padding(if (compact) 10.dp else 14.dp),
+            modifier =
+                Modifier.animateContentSize(animationSpec = SantiagoMotion.sizeSpring(reducedMotion))
+                    .padding(if (compact) 10.dp else 14.dp),
             verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp),
         ) {
             // Single-line quiet state when neither formation nor crowding is published for this train.
-            if (!isLoading &&
-                coaches == null &&
-                !hasOccupancy &&
-                !crowdLoading &&
-                !crowdFailed &&
-                stopView.sectors.isEmpty() &&
-                !isFailed &&
-                pending == null
+            if (
+                !isLoading &&
+                    coaches == null &&
+                    !hasOccupancy &&
+                    !crowdLoading &&
+                    !crowdFailed &&
+                    stopView.sectors.isEmpty() &&
+                    !isFailed &&
+                    pending == null
             ) {
                 Text(
                     text = tr("No coach order or crowding forecast is published for this train"),
@@ -136,14 +136,15 @@ internal fun TrainFormationCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    val headingText = when {
-                        stopView.coaches != null -> tr("Platform sector · Coach class")
-                        stopView.unplacedCoaches != null -> tr("Coach order · Sectors unknown")
-                        isLoading -> tr("Loading coach order…")
-                        isFailed -> tr("Coach order couldn’t be loaded")
-                        pendingText != null -> pendingText
-                        else -> tr("No coach order is published for this train")
-                    }
+                    val headingText =
+                        when {
+                            stopView.coaches != null -> tr("Platform sector · Coach class")
+                            stopView.unplacedCoaches != null -> tr("Coach order · Sectors unknown")
+                            isLoading -> tr("Loading coach order…")
+                            isFailed -> tr("Coach order couldn’t be loaded")
+                            pendingText != null -> pendingText
+                            else -> tr("No coach order is published for this train")
+                        }
                     Text(
                         text = headingText,
                         fontSize = if (compact) 12.5.sp else 14.sp,
@@ -152,16 +153,18 @@ internal fun TrainFormationCard(
                         color = if (coaches != null || isFailed) palette.ink else palette.ink2,
                     )
                     if (!selectedStopName.isNullOrBlank() && (coaches != null || stopView.sectors.isNotEmpty())) {
-                        val sectorLine = if (stopView.sectors.isNotEmpty()) {
-                            val rangeText = if (stopView.sectors.size > 2) {
-                                "${stopView.sectors.first()}–${stopView.sectors.last()}"
+                        val sectorLine =
+                            if (stopView.sectors.isNotEmpty()) {
+                                val rangeText =
+                                    if (stopView.sectors.size > 2) {
+                                        "${stopView.sectors.first()}–${stopView.sectors.last()}"
+                                    } else {
+                                        stopView.sectors.joinToString("·")
+                                    }
+                                "$selectedStopName · ${tr("Sectors")} $rangeText"
                             } else {
-                                stopView.sectors.joinToString("·")
+                                selectedStopName
                             }
-                            "$selectedStopName · ${tr("Sectors")} $rangeText"
-                        } else {
-                            selectedStopName
-                        }
                         Text(
                             text = sectorLine,
                             fontSize = 12.sp,
@@ -256,11 +259,12 @@ internal fun TrainFormationCard(
                 BoardExpandVisibility(visible = pickResult.missing != null) {
                     val missing = pickResult.missing
                     if (missing != null) {
-                        val hint = when (missing) {
-                            CoachPickMissing.PORTION -> tr("This train splits on the way")
-                            CoachPickMissing.CLASS -> tr("No matching class coach available")
-                            CoachPickMissing.WHEELCHAIR -> tr("No wheelchair coach in this class")
-                        }
+                        val hint =
+                            when (missing) {
+                                CoachPickMissing.PORTION -> tr("This train splits on the way")
+                                CoachPickMissing.CLASS -> tr("No matching class coach available")
+                                CoachPickMissing.WHEELCHAIR -> tr("No wheelchair coach in this class")
+                            }
                         Text(
                             text = hint,
                             fontSize = 12.sp,
@@ -329,11 +333,12 @@ private fun FormationRetryLink(
 ) {
     val palette = rememberBoardPalette()
     Box(
-        modifier = modifier
-            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 8.dp),
+        modifier =
+            modifier
+                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .clickable(role = Role.Button, onClick = onClick)
+                .padding(horizontal = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -351,26 +356,24 @@ private fun FormationSkeletonRow(compact: Boolean) {
     val palette = rememberBoardPalette()
     val shimmer = rememberBoardShimmerProgress()
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 2.dp),
+        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
         horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         repeat(if (compact) 4 else 5) {
             Box(
-                modifier = Modifier
-                    .width(if (compact) 44.dp else 52.dp)
-                    .height(if (compact) 46.dp else 54.dp)
-                    .boardSkeletonFill(palette, shimmer, cornerRadius = 6.dp),
+                modifier =
+                    Modifier.width(if (compact) 44.dp else 52.dp)
+                        .height(if (compact) 46.dp else 54.dp)
+                        .boardSkeletonFill(palette, shimmer, cornerRadius = 6.dp),
             )
         }
     }
 }
 
 /**
- * Matches `.kj .coach-cell` (`index.html:1355-1359`, `src/app/boarding-strip.ts`) with platform
- * sector above, Swiss yellow 1st-class / red dining top stripe, animated recommendation framing,
- * feature icons, and single-node spoken accessibility description.
+ * Matches `.kj .coach-cell` (`index.html:1355-1359`, `src/app/boarding-strip.ts`) with platform sector above, Swiss
+ * yellow 1st-class / red dining top stripe, animated recommendation framing, feature icons, and single-node spoken
+ * accessibility description.
  */
 @Composable
 private fun CoachCell(
@@ -380,25 +383,28 @@ private fun CoachCell(
     palette: BoardPalette,
     reducedMotion: Boolean,
 ) {
-    val kindWord = when (coach.kind) {
-        CoachKind.COACH -> tr("Coach")
-        CoachKind.LOCO -> tr("Loco")
-        CoachKind.RESTAURANT -> tr("Dining")
-        CoachKind.SLEEPER -> tr("Sleeper")
-        CoachKind.LUGGAGE -> tr("Luggage")
-        CoachKind.OTHER -> tr("Unit")
-    }
-    val clsText = when (coach.travelClass) {
-        12 -> "1/2"
-        1 -> "1"
-        2 -> "2"
-        else -> ""
-    }
-    val mainLabel = if (coach.kind == CoachKind.COACH && clsText.isNotEmpty()) {
-        clsText
-    } else {
-        listOf(kindWord, clsText).filter { it.isNotEmpty() }.joinToString(" ")
-    }
+    val kindWord =
+        when (coach.kind) {
+            CoachKind.COACH -> tr("Coach")
+            CoachKind.LOCO -> tr("Loco")
+            CoachKind.RESTAURANT -> tr("Dining")
+            CoachKind.SLEEPER -> tr("Sleeper")
+            CoachKind.LUGGAGE -> tr("Luggage")
+            CoachKind.OTHER -> tr("Unit")
+        }
+    val clsText =
+        when (coach.travelClass) {
+            12 -> "1/2"
+            1 -> "1"
+            2 -> "2"
+            else -> ""
+        }
+    val mainLabel =
+        if (coach.kind == CoachKind.COACH && clsText.isNotEmpty()) {
+            clsText
+        } else {
+            listOf(kindWord, clsText).filter { it.isNotEmpty() }.joinToString(" ")
+        }
     val sectorText = if (coach.sectors.isNotEmpty()) coach.sectors.joinToString("·") else "—"
 
     val closedWord = tr("Closed")
@@ -423,40 +429,46 @@ private fun CoachCell(
         if (coach.family) add(familyWord)
         if (coach.business) add(businessWord)
         if (!coach.goesTo.isNullOrBlank()) add("$goesOnToWord ${coach.goesTo}")
-    }.joinToString(", ")
+    }
+        .joinToString(", ")
 
-    val topBandColor: Color? = when {
-        coach.kind == CoachKind.RESTAURANT -> palette.diningBand
-        coach.travelClass == 1 || coach.travelClass == 12 -> palette.firstClassBand
-        else -> null
-    }
+    val topBandColor: Color? =
+        when {
+            coach.kind == CoachKind.RESTAURANT -> palette.diningBand
+            coach.travelClass == 1 || coach.travelClass == 12 -> palette.firstClassBand
+            else -> null
+        }
 
-    val targetBorderColor = when {
-        recommended -> if (palette.isDark) palette.accentInk else palette.navy
-        coach.closed -> palette.alert.copy(alpha = 0.55f)
-        else -> palette.ink2.copy(alpha = 0.45f)
-    }
-    val targetBgColor = when {
-        recommended -> palette.okContainer
-        coach.closed -> palette.tonal2.copy(alpha = 0.5f)
-        else -> palette.tonal
-    }
-    val borderColor by animateColorAsState(
-        targetValue = targetBorderColor,
-        animationSpec = SantiagoMotion.easeTween(180, reducedMotion),
-        label = "coachBorder",
-    )
-    val bgColor by animateColorAsState(
-        targetValue = targetBgColor,
-        animationSpec = SantiagoMotion.easeTween(180, reducedMotion),
-        label = "coachBg",
-    )
+    val targetBorderColor =
+        when {
+            recommended -> if (palette.isDark) palette.accentInk else palette.navy
+            coach.closed -> palette.alert.copy(alpha = 0.55f)
+            else -> palette.ink2.copy(alpha = 0.45f)
+        }
+    val targetBgColor =
+        when {
+            recommended -> palette.okContainer
+            coach.closed -> palette.tonal2.copy(alpha = 0.5f)
+            else -> palette.tonal
+        }
+    val borderColor by
+        animateColorAsState(
+            targetValue = targetBorderColor,
+            animationSpec = SantiagoMotion.easeTween(180, reducedMotion),
+            label = "coachBorder",
+        )
+    val bgColor by
+        animateColorAsState(
+            targetValue = targetBgColor,
+            animationSpec = SantiagoMotion.easeTween(180, reducedMotion),
+            label = "coachBg",
+        )
 
     Column(
-        modifier = Modifier
-            .defaultMinSize(minWidth = if (compact) 46.dp else 56.dp)
-            .alpha(if (coach.closed) 0.56f else 1f)
-            .clearAndSetSemantics { contentDescription = a11y },
+        modifier =
+            Modifier.defaultMinSize(minWidth = if (compact) 46.dp else 56.dp)
+                .alpha(if (coach.closed) 0.56f else 1f)
+                .clearAndSetSemantics { contentDescription = a11y },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
@@ -478,17 +490,17 @@ private fun CoachCell(
             border = BorderStroke(if (recommended) 2.dp else 1.dp, borderColor),
         ) {
             Column(
-                modifier = Modifier
-                    .drawBehind {
-                        if (topBandColor != null) {
-                            drawRect(
-                                color = topBandColor,
-                                topLeft = Offset.Zero,
-                                size = Size(size.width, 3.5.dp.toPx()),
-                            )
+                modifier =
+                    Modifier.drawBehind {
+                            if (topBandColor != null) {
+                                drawRect(
+                                    color = topBandColor,
+                                    topLeft = Offset.Zero,
+                                    size = Size(size.width, 3.5.dp.toPx()),
+                                )
+                            }
                         }
-                    }
-                    .padding(start = 7.dp, end = 7.dp, top = 7.dp, bottom = 5.dp),
+                        .padding(start = 7.dp, end = 7.dp, top = 7.dp, bottom = 5.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
@@ -514,33 +526,62 @@ private fun CoachCell(
                     )
                 }
 
-                val hasIcons = coach.wheelchair || coach.bike || coach.family ||
-                    coach.stroller || coach.business ||
-                    coach.kind == CoachKind.RESTAURANT ||
-                    coach.kind == CoachKind.SLEEPER ||
-                    coach.kind == CoachKind.LUGGAGE
+                val hasIcons =
+                    coach.wheelchair ||
+                        coach.bike ||
+                        coach.family ||
+                        coach.stroller ||
+                        coach.business ||
+                        coach.kind == CoachKind.RESTAURANT ||
+                        coach.kind == CoachKind.SLEEPER ||
+                        coach.kind == CoachKind.LUGGAGE
                 if (hasIcons) {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(3.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         if (coach.wheelchair) {
-                            Icon(Icons.Rounded.Accessible, null, tint = palette.accessibleOk, modifier = Modifier.size(13.dp))
+                            Icon(
+                                Icons.Rounded.Accessible,
+                                null,
+                                tint = palette.accessibleOk,
+                                modifier = Modifier.size(13.dp),
+                            )
                         }
                         if (coach.bike) {
-                            Icon(Icons.Rounded.DirectionsBike, null, tint = palette.ink2, modifier = Modifier.size(13.dp))
+                            Icon(
+                                Icons.Rounded.DirectionsBike,
+                                null,
+                                tint = palette.ink2,
+                                modifier = Modifier.size(13.dp),
+                            )
                         }
                         if (coach.family) {
-                            Icon(Icons.Rounded.FamilyRestroom, null, tint = palette.ink2, modifier = Modifier.size(13.dp))
+                            Icon(
+                                Icons.Rounded.FamilyRestroom,
+                                null,
+                                tint = palette.ink2,
+                                modifier = Modifier.size(13.dp),
+                            )
                         }
                         if (coach.stroller) {
-                            Icon(Icons.Rounded.ChildFriendly, null, tint = palette.ink2, modifier = Modifier.size(13.dp))
+                            Icon(
+                                Icons.Rounded.ChildFriendly,
+                                null,
+                                tint = palette.ink2,
+                                modifier = Modifier.size(13.dp),
+                            )
                         }
                         if (coach.business) {
                             Icon(Icons.Rounded.Work, null, tint = palette.ink2, modifier = Modifier.size(13.dp))
                         }
                         if (coach.kind == CoachKind.RESTAURANT) {
-                            Icon(Icons.Rounded.Restaurant, null, tint = palette.diningBand, modifier = Modifier.size(13.dp))
+                            Icon(
+                                Icons.Rounded.Restaurant,
+                                null,
+                                tint = palette.diningBand,
+                                modifier = Modifier.size(13.dp),
+                            )
                         }
                         if (coach.kind == CoachKind.SLEEPER) {
                             Icon(Icons.Rounded.Hotel, null, tint = palette.ink2, modifier = Modifier.size(13.dp))
@@ -555,37 +596,41 @@ private fun CoachCell(
 
         // Caption below coach box: Business / Closed / Open to all / split destination
         when {
-            coach.closed -> Text(
-                text = closedWord,
-                fontSize = 11.sp,
-                lineHeight = 14.sp,
-                fontWeight = FontWeight.Medium,
-                color = palette.alert,
-                maxLines = 1,
-            )
-            coach.declassed -> Text(
-                text = openToAllWord,
-                fontSize = 11.sp,
-                lineHeight = 14.sp,
-                fontWeight = FontWeight.Medium,
-                color = palette.accessibleOk,
-                maxLines = 1,
-            )
-            coach.business -> Text(
-                text = businessWord,
-                fontSize = 11.sp,
-                lineHeight = 14.sp,
-                color = palette.ink2,
-                maxLines = 1,
-            )
-            !coach.goesTo.isNullOrBlank() -> Text(
-                text = coach.goesTo,
-                fontSize = 11.sp,
-                lineHeight = 14.sp,
-                color = palette.ink2,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            coach.closed ->
+                Text(
+                    text = closedWord,
+                    fontSize = 11.sp,
+                    lineHeight = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = palette.alert,
+                    maxLines = 1,
+                )
+            coach.declassed ->
+                Text(
+                    text = openToAllWord,
+                    fontSize = 11.sp,
+                    lineHeight = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = palette.accessibleOk,
+                    maxLines = 1,
+                )
+            coach.business ->
+                Text(
+                    text = businessWord,
+                    fontSize = 11.sp,
+                    lineHeight = 14.sp,
+                    color = palette.ink2,
+                    maxLines = 1,
+                )
+            !coach.goesTo.isNullOrBlank() ->
+                Text(
+                    text = coach.goesTo,
+                    fontSize = 11.sp,
+                    lineHeight = 14.sp,
+                    color = palette.ink2,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
         }
     }
 }

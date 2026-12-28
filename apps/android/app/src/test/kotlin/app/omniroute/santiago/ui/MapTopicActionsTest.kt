@@ -68,24 +68,25 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * Verifies the Map layers popover header actions ("3D terrain" and "Add-ons"): button chrome,
- * unique non-toggle semantics, >= 48dp hit targets, large text + RTL legibility, scroll clearance,
- * keyboard focus/activation, and hold-to-scrub targeting.
+ * Verifies the Map layers popover header actions ("3D terrain" and "Add-ons"): button chrome, unique non-toggle
+ * semantics, >= 48dp hit targets, large text + RTL legibility, scroll clearance, keyboard focus/activation, and
+ * hold-to-scrub targeting.
  */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class MapTopicActionsTest {
-    @get:Rule
-    val ui = createEmptyComposeRule()
+    @get:Rule val ui = createEmptyComposeRule()
 
     private lateinit var host: ActivityController<ComponentActivity>
     private lateinit var model: Planner
     private var mounts by mutableIntStateOf(0)
 
     private object KeyboardMode : InputModeManager {
-        override val inputMode get() = InputMode.Keyboard
+        override val inputMode
+            get() = InputMode.Keyboard
+
         override fun requestInputMode(inputMode: InputMode) = inputMode == InputMode.Keyboard
     }
 
@@ -172,21 +173,23 @@ class MapTopicActionsTest {
                 ui.onAllNodesWithContentDescription("Add-ons").assertCountEquals(1)
                 ui.onAllNodesWithText("3D").assertCountEquals(0)
 
-                val terrain = ui.onNodeWithContentDescription("3D terrain")
-                    .assertIsDisplayed()
-                    .assert(hasClickAction())
-                    .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
-                    .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.ToggleableState))
-                    .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
-                val addons = ui.onNodeWithContentDescription("Add-ons")
-                    .assertIsDisplayed()
-                    .assert(hasClickAction())
-                    .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
-                    .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.ToggleableState))
-                    .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
+                val terrain =
+                    ui.onNodeWithContentDescription("3D terrain")
+                        .assertIsDisplayed()
+                        .assert(hasClickAction())
+                        .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+                        .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.ToggleableState))
+                        .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
+                val addons =
+                    ui.onNodeWithContentDescription("Add-ons")
+                        .assertIsDisplayed()
+                        .assert(hasClickAction())
+                        .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+                        .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.ToggleableState))
+                        .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
 
-                val popover = ui.onNodeWithTag(TOPICS_POPOVER_TAG, useUnmergedTree = true)
-                    .fetchSemanticsNode().boundsInRoot
+                val popover =
+                    ui.onNodeWithTag(TOPICS_POPOVER_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
                 val title = ui.onNodeWithText("Map layers").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
                 val terrainBounds = terrain.fetchSemanticsNode().boundsInRoot
                 val addonsBounds = addons.fetchSemanticsNode().boundsInRoot
@@ -194,7 +197,10 @@ class MapTopicActionsTest {
 
                 // >= 48dp accessible hit targets, non-overlapping header order, clean separation above list rows.
                 assertTrue("glass=$glass dark=$dark terrain width ${terrainBounds.width}", terrainBounds.width >= 47.5f)
-                assertTrue("glass=$glass dark=$dark terrain height ${terrainBounds.height}", terrainBounds.height >= 47.5f)
+                assertTrue(
+                    "glass=$glass dark=$dark terrain height ${terrainBounds.height}",
+                    terrainBounds.height >= 47.5f,
+                )
                 assertTrue("glass=$glass dark=$dark addons width ${addonsBounds.width}", addonsBounds.width >= 47.5f)
                 assertTrue("glass=$glass dark=$dark addons height ${addonsBounds.height}", addonsBounds.height >= 47.5f)
                 assertTrue("title stays clear of terrain", title.right <= terrainBounds.left + 1f)
@@ -203,9 +209,8 @@ class MapTopicActionsTest {
                 assertTrue("header actions stay above rows", terrainBounds.bottom <= firstRow.top + 1f)
 
                 // Both header controls render outlined/translucent button chrome rather than bare text/icon.
-                val bmp = ui.onNodeWithTag(TOPICS_POPOVER_TAG, useUnmergedTree = true)
-                    .captureToImage()
-                    .asAndroidBitmap()
+                val bmp =
+                    ui.onNodeWithTag(TOPICS_POPOVER_TAG, useUnmergedTree = true).captureToImage().asAndroidBitmap()
                 for ((name, bounds) in listOf("terrain" to terrainBounds, "addons" to addonsBounds)) {
                     val cx = (bounds.center.x - popover.left).roundToInt()
                     val localTop = (bounds.top - popover.top).roundToInt()
@@ -246,13 +251,18 @@ class MapTopicActionsTest {
             mountBar(glass = true, dark = false, fontScale = 2.0f, direction = direction)
             openLayers()
 
-            val popover = ui.onNodeWithTag(TOPICS_POPOVER_TAG, useUnmergedTree = true)
-                .fetchSemanticsNode().boundsInRoot
+            val popover = ui.onNodeWithTag(TOPICS_POPOVER_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
             val title = ui.onNodeWithText("Map layers").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-            val terrain = ui.onNodeWithContentDescription("3D terrain").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-            val addons = ui.onNodeWithContentDescription("Add-ons").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            val terrain =
+                ui.onNodeWithContentDescription("3D terrain").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            val addons =
+                ui.onNodeWithContentDescription("Add-ons").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
             val list = ui.onNodeWithTag(TOPICS_LIST_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-            val cue = ui.onNodeWithTag(TOPICS_SCROLL_CUE_TAG, useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            val cue =
+                ui.onNodeWithTag(TOPICS_SCROLL_CUE_TAG, useUnmergedTree = true)
+                    .assertIsDisplayed()
+                    .fetchSemanticsNode()
+                    .boundsInRoot
 
             for ((name, b) in listOf("title" to title, "terrain" to terrain, "addons" to addons)) {
                 assertTrue(
@@ -263,14 +273,26 @@ class MapTopicActionsTest {
             assertTrue("dir=$direction terrain >= 48dp", terrain.width >= 47.5f && terrain.height >= 47.5f)
             assertTrue("dir=$direction addons >= 48dp", addons.width >= 47.5f && addons.height >= 47.5f)
             if (direction == LayoutDirection.Ltr) {
-                assertTrue("LTR order: title < terrain < addons", title.right <= terrain.left + 1f && terrain.right <= addons.left + 1f)
+                assertTrue(
+                    "LTR order: title < terrain < addons",
+                    title.right <= terrain.left + 1f && terrain.right <= addons.left + 1f,
+                )
             } else {
-                assertTrue("RTL order: addons < terrain < title", addons.right <= terrain.left + 1f && terrain.right <= title.left + 1f)
+                assertTrue(
+                    "RTL order: addons < terrain < title",
+                    addons.right <= terrain.left + 1f && terrain.right <= title.left + 1f,
+                )
             }
 
             // Header never crowds the scrollable list or clips the scroll cue out of the popover.
-            assertTrue("list starts below header actions", list.top >= terrain.bottom - 1f && list.top >= addons.bottom - 1f)
-            assertTrue("scroll cue stays inside popover", cue.top >= list.bottom - 1f && cue.bottom <= popover.bottom + 1f)
+            assertTrue(
+                "list starts below header actions",
+                list.top >= terrain.bottom - 1f && list.top >= addons.bottom - 1f,
+            )
+            assertTrue(
+                "scroll cue stays inside popover",
+                cue.top >= list.bottom - 1f && cue.bottom <= popover.bottom + 1f,
+            )
             ui.onNodeWithText("Health & emergency").performScrollTo().assertIsDisplayed()
         }
     }
@@ -307,8 +329,7 @@ class MapTopicActionsTest {
             ui.mainClock.advanceTimeBy(320L)
             repeat(30) { frame() }
 
-            val targetCenter = ui.onNodeWithContentDescription(targetDesc)
-                .fetchSemanticsNode().boundsInRoot.center
+            val targetCenter = ui.onNodeWithContentDescription(targetDesc).fetchSemanticsNode().boundsInRoot.center
             val steps = 14
             val start = finger
             for (i in 1..steps) {

@@ -5,7 +5,8 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class CoordinatesTest {
-    @Test fun swissCoordinatesAndJourneyPolylines() {
+    @Test
+    fun swissCoordinatesAndJourneyPolylines() {
         val bern = coord(46.9488, 7.4391)
         assertEquals(469488000, bern.latE7)
         assertEquals(74391000, bern.lonE7)
@@ -17,26 +18,30 @@ class CoordinatesTest {
         )
     }
 
-    @Test fun hopsUsePrecisionFive() {
+    @Test
+    fun hopsUsePrecisionFive() {
         assertEquals(
             listOf(coord(38.5, -120.2), coord(40.7, -120.95), coord(43.252, -126.453)),
             decodePath("_p~iF~ps|U_ulLnnqC_mqNvxq`@", HOP_PRECISION),
         )
     }
 
-    @Test fun zigZagOfALargeLongitudeDeltaDoesNotOverflow() {
+    @Test
+    fun zigZagOfALargeLongitudeDeltaDoesNotOverflow() {
         val a = coord(-89.9999999, 179.9999999)
         val b = coord(89.9999999, -179.9999999)
         assertEquals(listOf(a, b, a), decodePath("|nsrst@}~gfhjB{~gfhjBz~pmquEz~gfhjB{~pmquE"))
     }
 
-    @Test fun truncatedInvalidAndOutOfBoundsLinesAreOmitted() {
+    @Test
+    fun truncatedInvalidAndOutOfBoundsLinesAreOmitted() {
         for (bad in listOf("", "???", "_wgn~Zo|m{lCfyg@odd", "!!!!", "_______", "_______?", "~~~~~~^?")) {
             assertTrue(bad, decodePath(bad).isEmpty())
         }
     }
 
-    @Test fun stationIdentifiersAreSwissOnly() {
+    @Test
+    fun stationIdentifiersAreSwissOnly() {
         assertEquals("8507000", uicOf("st:Parentch:1:sloid:7000"))
         assertEquals("st:Parentch:1:sloid:7000", stationIdOf("8507000"))
         assertNull(stationIdOf("8500000"))
@@ -45,9 +50,14 @@ class CoordinatesTest {
         assertNull(uicOf("st:Parentfr:1:sloid:7000"))
     }
 
-    @Test fun stationOriginIncludesThePlatformWalkButDestinationStopsAtTheStation() {
-        val bern = Place.newBuilder().setId("st:Parentch:1:sloid:7000")
-            .setName("My private label").setPos(coord(46.9487, 7.4392)).build()
+    @Test
+    fun stationOriginIncludesThePlatformWalkButDestinationStopsAtTheStation() {
+        val bern =
+            Place.newBuilder()
+                .setId("st:Parentch:1:sloid:7000")
+                .setName("My private label")
+                .setPos(coord(46.9487, 7.4392))
+                .build()
         val start = bern.asOriginRef()
         assertEquals(bern.pos, start.pos)
         assertFalse(start.hasId())
@@ -59,7 +69,8 @@ class CoordinatesTest {
         assertFalse(onlyId.hasName())
     }
 
-    @Test fun routingRefPreservesStationsAndNeverSendsLocalNames() {
+    @Test
+    fun routingRefPreservesStationsAndNeverSendsLocalNames() {
         val position = coord(46.9488, 7.4391)
         val place = Place.newBuilder().setId("st:Parentch:1:sloid:7000").setName("Home").setPos(position)
         val station = place.build().asRef()

@@ -33,6 +33,13 @@ import kante.v1.Mode
 import kante.v1.Place
 import kante.v1.Trip
 import kante.v1.Vehicle
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.pow
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -45,13 +52,6 @@ import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.sources.GeoJsonSource
-import kotlin.math.abs
-import kotlin.math.cos
-import kotlin.math.hypot
-import kotlin.math.max
-import kotlin.math.min
-import kotlin.math.pow
-import kotlin.math.roundToInt
 
 private const val PAN_RESELECT_COALESCE_MS = 80L
 /** After the vehicle sprites overflowed their atlas at its largest, wait this long before laying it out again. */
@@ -62,7 +62,9 @@ private const val MIN_VEHICLE_PUBLISH_PX = 0.25
 private const val HIDDEN_STRIP_DP = 72f
 /** The map shows through beside the round corners of a sheet, this far down. */
 private const val SHEET_CORNER_DP = 28f
-/** How far a vehicle's badge reaches beyond its own place, without and with the headsign above it (three lines at most). */
+/**
+ * How far a vehicle's badge reaches beyond its own place, without and with the headsign above it (three lines at most).
+ */
 private const val BADGE_REACH_DP = 48f
 private const val HEADSIGN_REACH_DP = 96f
 /** On a tilted map the far edge of the screen is that much farther away for the same reach. */
@@ -71,9 +73,9 @@ private const val TILTED_REACH = 2.5
 private const val SAVER_STEP_MS = 100L
 
 /**
- * Zero-allocation cache of MapLibre's visible geographic bounds for a stationary camera and viewport.
- * Invalidates automatically whenever target, zoom, bearing, tilt, camera padding, or view size changes,
- * or explicitly on camera move / resize / insets / style / detach events.
+ * Zero-allocation cache of MapLibre's visible geographic bounds for a stationary camera and viewport. Invalidates
+ * automatically whenever target, zoom, bearing, tilt, camera padding, or view size changes, or explicitly on camera
+ * move / resize / insets / style / detach events.
  */
 internal class VisibleBoundsCache {
     private var valid = false
@@ -91,7 +93,8 @@ internal class VisibleBoundsCache {
     private var height = 0
     private var cached: BBox? = null
 
-    internal val hasCached: Boolean get() = valid
+    internal val hasCached: Boolean
+        get() = valid
 
     fun invalidate() {
         valid = false
@@ -109,9 +112,8 @@ internal class VisibleBoundsCache {
         height: Int,
     ): Boolean {
         if (!valid || this.width != width || this.height != height) return false
-        if (this.lat != lat || this.lon != lon || this.zoom != zoom ||
-            this.bearing != bearing || this.tilt != tilt
-        ) return false
+        if (this.lat != lat || this.lon != lon || this.zoom != zoom || this.bearing != bearing || this.tilt != tilt)
+            return false
         val padded = padding != null && padding.size >= 4
         if (hasPadding != padded) return false
         if (!padded) return true
@@ -147,11 +149,20 @@ internal class VisibleBoundsCache {
         box: BBox?,
     ) {
         val padded = padding != null && padding.size >= 4
-        if (box == null || width <= 0 || height <= 0 ||
-            !lat.isFinite() || !lon.isFinite() || !zoom.isFinite() ||
-            !bearing.isFinite() || !tilt.isFinite() ||
-            (padded && (!padding[0].isFinite() || !padding[1].isFinite() ||
-                !padding[2].isFinite() || !padding[3].isFinite()))
+        if (
+            box == null ||
+                width <= 0 ||
+                height <= 0 ||
+                !lat.isFinite() ||
+                !lon.isFinite() ||
+                !zoom.isFinite() ||
+                !bearing.isFinite() ||
+                !tilt.isFinite() ||
+                (padded &&
+                    (!padding[0].isFinite() ||
+                        !padding[1].isFinite() ||
+                        !padding[2].isFinite() ||
+                        !padding[3].isFinite()))
         ) {
             invalidate()
             return
@@ -181,15 +192,14 @@ internal class VisibleBoundsCache {
 }
 
 /**
- * MapLibre-backed controller for live vehicles, Follow markers (`.user-dot`, `.route-now`, `.route-veh`),
- * hike pins and journey origin/destination pins.
+ * MapLibre-backed controller for live vehicles, Follow markers (`.user-dot`, `.route-now`, `.route-veh`), hike pins and
+ * journey origin/destination pins.
  *
- * All map-anchored rendering lives inside MapLibre's own frame, so markers stay locked to the map with zero
- * drift: what stands still is a style layer (`TRIP_PINS`), what moves at animation rate is a [MarkerLayer]
- * (vehicles, Follow markers), which redraws without any style source changing. This View keeps `WILL_NOT_DRAW`
- * set except while the user is dragging an origin or destination pin under their finger, or on a device where
- * the map cannot draw the marker layers and the View draws them instead. It also hosts TalkBack virtual nodes
- * for `.route-veh`.
+ * All map-anchored rendering lives inside MapLibre's own frame, so markers stay locked to the map with zero drift: what
+ * stands still is a style layer (`TRIP_PINS`), what moves at animation rate is a [MarkerLayer] (vehicles, Follow
+ * markers), which redraws without any style source changing. This View keeps `WILL_NOT_DRAW` set except while the user
+ * is dragging an origin or destination pin under their finger, or on a device where the map cannot draw the marker
+ * layers and the View draws them instead. It also hosts TalkBack virtual nodes for `.route-veh`.
  */
 internal class MapMarkers(
     context: Context,
@@ -225,6 +235,7 @@ internal class MapMarkers(
                 if (running) stepAndPushNow(forceVehicles = true, forceFollow = true)
             }
         }
+
     var tunnels: TunnelNetwork? = null
         set(value) {
             if (field === value) return
@@ -232,6 +243,7 @@ internal class MapMarkers(
             vehicleDirty = true
             if (running) stepAndPushNow(forceVehicles = true, forceFollow = false)
         }
+
     var running = false
         set(value) {
             if (field == value) return
@@ -247,6 +259,7 @@ internal class MapMarkers(
         }
 
     private val dp = resources.displayMetrics.density
+
     init {
         VehicleGlyphCache.configure(lowMemory = !allowMeshes)
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -257,18 +270,21 @@ internal class MapMarkers(
     private val paper = Color.rgb(242, 243, 245)
     private val sun = Color.rgb(255, 211, 75)
     private val dragPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val dragPinPath = Path().apply {
-        moveTo(0f, 0f)
-        cubicTo(-3f, -9f, -13f, -14f, -13f, -21f)
-        arcTo(-13f, -34f, 13f, -8f, 180f, 180f, false)
-        cubicTo(13f, -14f, 3f, -9f, 0f, 0f)
-        close()
-    }
+    private val dragPinPath =
+        Path().apply {
+            moveTo(0f, 0f)
+            cubicTo(-3f, -9f, -13f, -14f, -13f, -21f)
+            arcTo(-13f, -34f, 13f, -8f, 180f, 180f, false)
+            cubicTo(13f, -14f, 3f, -9f, 0f, 0f)
+            close()
+        }
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
     private val drag = PointF()
     private val press = PointF()
     private var dragged: Boolean? = null
-    val ownsTouch: Boolean get() = dragged != null
+    val ownsTouch: Boolean
+        get() = dragged != null
+
     private var moving = false
     private var data: MapFrame? = null
     private var style: Style? = null
@@ -276,32 +292,35 @@ internal class MapMarkers(
     private var lastTripPinsJson = EMPTY_FEATURES
     private val vehicleLayer = MarkerLayer(VEHICLE_LAYER, VEHICLE_LAYER_BELOW)
     private val followLayer = MarkerLayer(FOLLOW_LAYER, FOLLOW_LAYER_BELOW, atlasSize = 512)
-    private val vehicleSprites = object : VehicleSprites {
-        override fun badge(key: VehicleBadgeKey): Int {
-            val atlas = vehicleLayer.atlas
-            val existing = atlas.peek(key)
-            if (existing >= 0) return existing
-            return atlas.slot(key) {
-                VehicleGlyphCache.badge(key, dp)?.let { Triple(it.bitmap, it.widthDp, it.heightDp) }
+    private val vehicleSprites =
+        object : VehicleSprites {
+            override fun badge(key: VehicleBadgeKey): Int {
+                val atlas = vehicleLayer.atlas
+                val existing = atlas.peek(key)
+                if (existing >= 0) return existing
+                return atlas.slot(key) {
+                    VehicleGlyphCache.badge(key, dp)?.let { Triple(it.bitmap, it.widthDp, it.heightDp) }
+                }
+            }
+
+            override fun headsign(key: VehicleHeadsignKey): Int {
+                val atlas = vehicleLayer.atlas
+                val existing = atlas.peek(key)
+                if (existing >= 0) return existing
+                return atlas.slot(key) {
+                    VehicleGlyphCache.headsign(key, dp)?.let { Triple(it.bitmap, it.widthDp, it.heightDp) }
+                }
+            }
+
+            override fun sector(key: VehicleSectorKey): Int {
+                val atlas = vehicleLayer.atlas
+                val existing = atlas.peek(key)
+                if (existing >= 0) return existing
+                return atlas.slot(key) {
+                    VehicleGlyphCache.sector(key, dp).let { Triple(it.bitmap, it.widthDp, it.heightDp) }
+                }
             }
         }
-        override fun headsign(key: VehicleHeadsignKey): Int {
-            val atlas = vehicleLayer.atlas
-            val existing = atlas.peek(key)
-            if (existing >= 0) return existing
-            return atlas.slot(key) {
-                VehicleGlyphCache.headsign(key, dp)?.let { Triple(it.bitmap, it.widthDp, it.heightDp) }
-            }
-        }
-        override fun sector(key: VehicleSectorKey): Int {
-            val atlas = vehicleLayer.atlas
-            val existing = atlas.peek(key)
-            if (existing >= 0) return existing
-            return atlas.slot(key) {
-                VehicleGlyphCache.sector(key, dp).let { Triple(it.bitmap, it.widthDp, it.heightDp) }
-            }
-        }
-    }
     /** Shows the moving markers over a still map without drawing it again. */
     var replay: MapReplay? = null
         set(value) {
@@ -310,6 +329,7 @@ internal class MapMarkers(
             followLayer.replay = value
             value?.markers = listOf(vehicleLayer.bridge, followLayer.bridge)
         }
+
     /** The style layers that show pins above the vehicles now, as [MapReplay.pins] tells them apart. */
     val pinsAbove: Int
         get() {
@@ -319,11 +339,14 @@ internal class MapMarkers(
             val lower = if ("\"kind\":\"pin\"" in json || "\"kind\":\"trail\"" in json) MapReplay.LOWER else 0
             return lower or if ("\"kind\":\"cursor\"" in json) MapReplay.UPPER else 0
         }
+
     private var atlasRetryAtMs = Long.MIN_VALUE
     private var followPublished = false
     private val markerCanvas by lazy(LazyThreadSafetyMode.NONE) { MarkerCanvas() }
     /** The map cannot draw a marker layer itself: this View draws its scene. */
-    private val drawsMarkers: Boolean get() = style != null && (!vehicleLayer.inMap || !followLayer.inMap)
+    private val drawsMarkers: Boolean
+        get() = style != null && (!vehicleLayer.inMap || !followLayer.inMap)
+
     private var released = false
     private var buildGeneration = 0L
     private var nextAnswerSeq = 0L
@@ -377,22 +400,39 @@ internal class MapMarkers(
     private var testPointProjector: ((Coord) -> PointF)? = null
 
     internal var viewportCenterOverride: Pair<Double, Double>? = null
-    internal val activeDrawing: VehicleDrawing get() = fleet
-    internal val activeKeysSnapshot: Set<VehicleKey> get() = activeFleetKeys
-    internal val cachedMotionCount: Int get() = motionCache.size
+    internal val activeDrawing: VehicleDrawing
+        get() = fleet
+
+    internal val activeKeysSnapshot: Set<VehicleKey>
+        get() = activeFleetKeys
+
+    internal val cachedMotionCount: Int
+        get() = motionCache.size
+
     /** The scenes last handed to the layers (tests read them; on a device they belong to the render thread). */
-    internal val currentVehicleScene: MarkerScene get() = vehicleLayer.latest()
-    internal val currentFollowScene: MarkerScene get() = followLayer.latest()
-    internal val currentTripPinsGeoJson: String get() = lastTripPinsJson
+    internal val currentVehicleScene: MarkerScene
+        get() = vehicleLayer.latest()
+
+    internal val currentFollowScene: MarkerScene
+        get() = followLayer.latest()
+
+    internal val currentTripPinsGeoJson: String
+        get() = lastTripPinsJson
+
     internal var vehicleStepsForTest: Int = 0
         private set
+
     internal var followStepsForTest: Int = 0
         private set
+
     internal var visibleBoundsComputesForTest: Int = 0
         private set
+
     internal var skippedVehiclePublishesForTest: Int = 0
         private set
-    internal val hasCachedVisibleBoundsForTest: Boolean get() = visibleBoundsCache.hasCached
+
+    internal val hasCachedVisibleBoundsForTest: Boolean
+        get() = visibleBoundsCache.hasCached
 
     private data class PendingAnswer(
         val seq: Long,
@@ -523,8 +563,14 @@ internal class MapMarkers(
     private fun installPinSprites(loaded: Style, dark: Boolean) {
         if (installedPinDark == dark) return
         installedPinDark = dark
-        loaded.addImage(FollowMarkerSprites.PIN_ORIGIN_IMAGE, FollowMarkerSprites.tripPin(start = true, dark = dark, density = dp).bitmap)
-        loaded.addImage(FollowMarkerSprites.PIN_DEST_IMAGE, FollowMarkerSprites.tripPin(start = false, dark = dark, density = dp).bitmap)
+        loaded.addImage(
+            FollowMarkerSprites.PIN_ORIGIN_IMAGE,
+            FollowMarkerSprites.tripPin(start = true, dark = dark, density = dp).bitmap,
+        )
+        loaded.addImage(
+            FollowMarkerSprites.PIN_DEST_IMAGE,
+            FollowMarkerSprites.tripPin(start = false, dark = dark, density = dp).bitmap,
+        )
     }
 
     /** Once the camera settles: reselect the fleet for a far pan and refresh the visible vehicles. */
@@ -636,10 +682,11 @@ internal class MapMarkers(
         if (target != null && target.latitude.isFinite() && target.longitude.isFinite()) {
             return target.latitude to target.longitude
         }
-        val fallback = frame.camera?.target?.takeIf { it.usable() }
-            ?: frame.overlay?.focus?.vehicle?.location
-            ?: frame.userLocation?.takeIf { it.usable() }
-            ?: frame.origin?.pos?.takeIf { it.usable() }
+        val fallback =
+            frame.camera?.target?.takeIf { it.usable() }
+                ?: frame.overlay?.focus?.vehicle?.location
+                ?: frame.userLocation?.takeIf { it.usable() }
+                ?: frame.origin?.pos?.takeIf { it.usable() }
         if (fallback != null) return fallback.lat to fallback.lon
         val first = frame.vehicles.firstOrNull { it.usableOnMap() }
         if (first != null) {
@@ -700,11 +747,12 @@ internal class MapMarkers(
     private fun requestPanReselect() {
         if (released || !scope.isActive) return
         val now = clockMs()
-        val waitMs = if (lastPanBuildAtMs == Long.MIN_VALUE) {
-            0L
-        } else {
-            (lastPanBuildAtMs + PAN_RESELECT_COALESCE_MS - now).coerceAtLeast(0L)
-        }
+        val waitMs =
+            if (lastPanBuildAtMs == Long.MIN_VALUE) {
+                0L
+            } else {
+                (lastPanBuildAtMs + PAN_RESELECT_COALESCE_MS - now).coerceAtLeast(0L)
+            }
         if (load?.isActive == true && waitMs == 0L) {
             lastPanBuildAtMs = now
             pendingReselect = true
@@ -730,8 +778,11 @@ internal class MapMarkers(
         headsignPrewarmJob?.cancel()
         headsignPrewarmJob = null
         prewarmedHeadsignFleet = null
-        val hadFleet = fleet.vehicleCount > 0 || fleetEntries.isNotEmpty() ||
-            activeFleetKeys.isNotEmpty() || continuityState != FleetContinuitySnapshot.OFF
+        val hadFleet =
+            fleet.vehicleCount > 0 ||
+                fleetEntries.isNotEmpty() ||
+                activeFleetKeys.isNotEmpty() ||
+                continuityState != FleetContinuitySnapshot.OFF
         continuityState = FleetContinuitySnapshot.OFF
         fleetLayout.clear()
         motionCache = emptyMap()
@@ -754,11 +805,9 @@ internal class MapMarkers(
     ) {
         cancelPendingPanCallback()
         if (newAnswer && nextScope != FleetScope.Off) {
-            val refTime = pendingMaxEngineTime
-                ?: continuityState.takeIf { it.scope == nextScope }?.lastEngineTime
+            val refTime = pendingMaxEngineTime ?: continuityState.takeIf { it.scope == nextScope }?.lastEngineTime
             val vt = frame.vehicleTime
-            val outOfOrder = refTime != null && refTime != 0 && vt != null && vt != 0 &&
-                vt.toUInt() < refTime.toUInt()
+            val outOfOrder = refTime != null && refTime != 0 && vt != null && vt != 0 && vt.toUInt() < refTime.toUInt()
             if (!outOfOrder) {
                 if (vt != null && vt != 0) pendingMaxEngineTime = vt
                 if (pendingAnswers.size >= FLEET_MISS_GRACE + 1) pendingAnswers.removeFirst()
@@ -770,7 +819,7 @@ internal class MapMarkers(
                         vehicleTime = vt,
                         receivedAt = fleetReceived,
                         enqueuedAtMs = nowMs,
-                    )
+                    ),
                 )
             } else {
                 pendingReselect = true
@@ -821,31 +870,32 @@ internal class MapMarkers(
             val appContext = context.applicationContext
             val density = dp
 
-            val result = withContext(work) {
-                buildFleetOffMain(
-                    baseContinuity = baseContinuity,
-                    answers = answersSnapshot,
-                    nextScope = nextScope,
-                    vehicles = frame.vehicles,
-                    vehicleTime = frame.vehicleTime,
-                    receivedAt = requestFleetReceived,
-                    nowMs = requestNowMs,
-                    centerLat = centerLat,
-                    centerLon = centerLon,
-                    overlayKey = overlay?.key,
-                    overlayFocus = overlay?.focus,
-                    routeTrip = requestRouteTrip,
-                    tripReceivedAt = requestTripReceived,
-                    journeyKeys = requestJourneyKeys,
-                    knownSnapshot = knownSnapshot,
-                    prevCache = prevCache,
-                    dark = requestDark,
-                    nightMap = requestNightMap,
-                    prewarmHeadsigns = prewarmHeadsigns,
-                    density = density,
-                    appContext = appContext,
-                )
-            }
+            val result =
+                withContext(work) {
+                    buildFleetOffMain(
+                        baseContinuity = baseContinuity,
+                        answers = answersSnapshot,
+                        nextScope = nextScope,
+                        vehicles = frame.vehicles,
+                        vehicleTime = frame.vehicleTime,
+                        receivedAt = requestFleetReceived,
+                        nowMs = requestNowMs,
+                        centerLat = centerLat,
+                        centerLon = centerLon,
+                        overlayKey = overlay?.key,
+                        overlayFocus = overlay?.focus,
+                        routeTrip = requestRouteTrip,
+                        tripReceivedAt = requestTripReceived,
+                        journeyKeys = requestJourneyKeys,
+                        knownSnapshot = knownSnapshot,
+                        prevCache = prevCache,
+                        dark = requestDark,
+                        nightMap = requestNightMap,
+                        prewarmHeadsigns = prewarmHeadsigns,
+                        density = density,
+                        appContext = appContext,
+                    )
+                }
 
             if (released || gen != buildGeneration || !scope.isActive) return
 
@@ -906,17 +956,18 @@ internal class MapMarkers(
         headsignPrewarmJob?.cancel()
         prewarmedHeadsignFleet = if (includeHeadsigns) targetFleet else null
         prewarmedHeadsignNightMap = nightMap
-        headsignPrewarmJob = scope.launch(work) {
-            val ctx = currentCoroutineContext()
-            targetFleet.prewarm(
-                density = density,
-                dark = dark,
-                nightMap = nightMap,
-                includeHeadsigns = includeHeadsigns,
-                maxNewHeadsigns = maxHeadsigns,
-                shouldContinue = { ctx.isActive },
-            )
-        }
+        headsignPrewarmJob =
+            scope.launch(work) {
+                val ctx = currentCoroutineContext()
+                targetFleet.prewarm(
+                    density = density,
+                    dark = dark,
+                    nightMap = nightMap,
+                    includeHeadsigns = includeHeadsigns,
+                    maxNewHeadsigns = maxHeadsigns,
+                    shouldContinue = { ctx.isActive },
+                )
+            }
     }
 
     private fun maybePrewarmHeadsignsOffMain(frame: MapFrame, zoom: Double) {
@@ -930,15 +981,16 @@ internal class MapMarkers(
         headsignPrewarmJob?.cancel()
         val density = dp
         val maxHeadsigns = if (allowMeshes) PREWARM_MAX_HEADSIGNS else PREWARM_MAX_HEADSIGNS_LOW_MEM
-        headsignPrewarmJob = scope.launch(work) {
-            val ctx = currentCoroutineContext()
-            targetFleet.prewarmHeadsigns(
-                density = density,
-                nightMap = nightMap,
-                maxNew = maxHeadsigns,
-                shouldContinue = { ctx.isActive },
-            )
-        }
+        headsignPrewarmJob =
+            scope.launch(work) {
+                val ctx = currentCoroutineContext()
+                targetFleet.prewarmHeadsigns(
+                    density = density,
+                    nightMap = nightMap,
+                    maxNew = maxHeadsigns,
+                    shouldContinue = { ctx.isActive },
+                )
+            }
     }
 
     private suspend fun buildFleetOffMain(
@@ -969,22 +1021,23 @@ internal class MapMarkers(
         // Count each answer once. Camera or focus changes reselect from the
         // last snapshot without treating missing vehicles as another miss.
         fun resolve(answer: PendingAnswer?, at: Long) {
-            val step = current.resolve(
-                nextScope = answer?.scope ?: nextScope,
-                vehicles = answer?.vehicles ?: vehicles,
-                vehicleTime = if (answer == null) vehicleTime else answer.vehicleTime,
-                receivedAt = answer?.receivedAt ?: receivedAt,
-                newAnswer = answer != null,
-                nowMs = at,
-                centerLat = centerLat,
-                centerLon = centerLon,
-                overlayKey = overlayKey,
-                overlayFocus = overlayFocus,
-                routeTrip = routeTrip,
-                tripReceivedAt = tripReceivedAt,
-                journeyKeys = journeyKeys,
-                knownSnapshot = knownSnapshot,
-            )
+            val step =
+                current.resolve(
+                    nextScope = answer?.scope ?: nextScope,
+                    vehicles = answer?.vehicles ?: vehicles,
+                    vehicleTime = if (answer == null) vehicleTime else answer.vehicleTime,
+                    receivedAt = answer?.receivedAt ?: receivedAt,
+                    newAnswer = answer != null,
+                    nowMs = at,
+                    centerLat = centerLat,
+                    centerLon = centerLon,
+                    overlayKey = overlayKey,
+                    overlayFocus = overlayFocus,
+                    routeTrip = routeTrip,
+                    tripReceivedAt = tripReceivedAt,
+                    journeyKeys = journeyKeys,
+                    knownSnapshot = knownSnapshot,
+                )
             current = step.first
             members = step.second
         }
@@ -1016,40 +1069,43 @@ internal class MapMarkers(
         for (m in members) {
             val k = if (m.vehicle.tripId.isNotBlank()) m.vehicle.key else null
             val cached = if (k != null) prevCache[k] else null
-            val reuseCached = cached != null &&
-                cached.vehicle == m.vehicle &&
-                cached.engineTime == m.engineTime &&
-                cached.selected == m.selected &&
-                cached.sourceTrip == m.sourceTrip &&
-                cached.receivedAt == m.receivedAt &&
-                cached.details === marks
-            val motion = if (reuseCached) {
-                cached.motion
-            } else {
-                VehicleMotion(
-                    vehicle = m.vehicle,
-                    engineTime = m.engineTime,
-                    selected = m.selected,
-                    sourceTrip = m.sourceTrip,
-                    receivedAt = m.receivedAt,
-                    details = marks,
-                )
-            }
-            motions.add(motion)
-            if (k != null) {
-                nextMap[k] = if (reuseCached) {
-                    cached
+            val reuseCached =
+                cached != null &&
+                    cached.vehicle == m.vehicle &&
+                    cached.engineTime == m.engineTime &&
+                    cached.selected == m.selected &&
+                    cached.sourceTrip == m.sourceTrip &&
+                    cached.receivedAt == m.receivedAt &&
+                    cached.details === marks
+            val motion =
+                if (reuseCached) {
+                    cached.motion
                 } else {
-                    CachedMotion(
+                    VehicleMotion(
                         vehicle = m.vehicle,
                         engineTime = m.engineTime,
                         selected = m.selected,
                         sourceTrip = m.sourceTrip,
                         receivedAt = m.receivedAt,
                         details = marks,
-                        motion = motion,
                     )
                 }
+            motions.add(motion)
+            if (k != null) {
+                nextMap[k] =
+                    if (reuseCached) {
+                        cached
+                    } else {
+                        CachedMotion(
+                            vehicle = m.vehicle,
+                            engineTime = m.engineTime,
+                            selected = m.selected,
+                            sourceTrip = m.sourceTrip,
+                            receivedAt = m.receivedAt,
+                            details = marks,
+                            motion = motion,
+                        )
+                    }
                 entries.add(FleetEntryMeta(k, m.receivedAt, m.sourceTrip))
             }
         }
@@ -1064,16 +1120,17 @@ internal class MapMarkers(
         }
         val ctx = currentCoroutineContext()
         val maxHeadsigns = if (allowMeshes) PREWARM_MAX_HEADSIGNS else PREWARM_MAX_HEADSIGNS_LOW_MEM
-        val drawing = VehicleDrawing(motions, fallbackReceived).also {
-            it.prewarm(
-                density = density,
-                dark = dark,
-                nightMap = nightMap,
-                includeHeadsigns = prewarmHeadsigns,
-                maxNewHeadsigns = maxHeadsigns,
-                shouldContinue = { ctx.isActive },
-            )
-        }
+        val drawing =
+            VehicleDrawing(motions, fallbackReceived).also {
+                it.prewarm(
+                    density = density,
+                    dark = dark,
+                    nightMap = nightMap,
+                    includeHeadsigns = prewarmHeadsigns,
+                    maxNewHeadsigns = maxHeadsigns,
+                    shouldContinue = { ctx.isActive },
+                )
+            }
         return FleetBuildResult(
             nextContinuity = current,
             drawing = drawing,
@@ -1094,14 +1151,15 @@ internal class MapMarkers(
         }
         val nextScope = scopeOf(frame)
         val scopeChanged = old == null || scopeOf(old) != nextScope
-        val vehiclesChanged = old == null ||
-            old.vehicleTime != frame.vehicleTime ||
-            (old.vehicles !== frame.vehicles && old.vehicles != frame.vehicles)
+        val vehiclesChanged =
+            old == null ||
+                old.vehicleTime != frame.vehicleTime ||
+                (old.vehicles !== frame.vehicles && old.vehicles != frame.vehicles)
         val tripChanged = old == null || old.route.trip != frame.route.trip
-        val journeyChanged = old == null || !(
-            (old.overlay == null) == (frame.overlay == null) &&
-                old.route.journey === frame.route.journey
-            ) && journeyKeysOf(old) != journeyKeysOf(frame)
+        val journeyChanged =
+            old == null ||
+                !((old.overlay == null) == (frame.overlay == null) && old.route.journey === frame.route.journey) &&
+                    journeyKeysOf(old) != journeyKeysOf(frame)
         val overlayChanged = old == null || old.overlay != frame.overlay
 
         var fleetClearedNow = false
@@ -1110,8 +1168,7 @@ internal class MapMarkers(
             if (vehiclesChanged || scopeChanged) {
                 // (asked with every answer of the server: no listener for something that may lag by seconds)
                 saver = power?.isPowerSaveMode == true
-                fleetReceived = frame.overlay?.line?.received
-                    ?: vehicleReceipt(frame.vehicleTime, nowMs, engineMs)
+                fleetReceived = frame.overlay?.line?.received ?: vehicleReceipt(frame.vehicleTime, nowMs, engineMs)
             }
             // Returning from the board or station can bind an older cached trip.
             if (tripChanged) {
@@ -1130,16 +1187,18 @@ internal class MapMarkers(
                 }
             }
 
-            if (nextScope == FleetScope.Off && frame.overlay?.focus == null &&
-                (frame.overlay != null || frame.route.trip == null)
+            if (
+                nextScope == FleetScope.Off &&
+                    frame.overlay?.focus == null &&
+                    (frame.overlay != null || frame.route.trip == null)
             ) {
                 fleetClearedNow = clearFleetImmediately(fleetReceived)
             } else {
                 enqueueFleetUpdate(
                     frame = frame,
                     nextScope = nextScope,
-                    newAnswer = vehiclesChanged ||
-                        (scopeChanged && (frame.vehicles.isNotEmpty() || frame.vehicleTime != null)),
+                    newAnswer =
+                        vehiclesChanged || (scopeChanged && (frame.vehicles.isNotEmpty() || frame.vehicleTime != null)),
                     nowMs = nowMs,
                 )
             }
@@ -1149,30 +1208,37 @@ internal class MapMarkers(
         val followChanged = bindFollowMarkers(frame, nowMs)
         val oldPlacesFocus = old != null && placesInFocusOf(old)
         val newPlacesFocus = placesInFocusOf(frame)
-        val pinsChanged = old == null || old.dark != frame.dark || old.hiking != frame.hiking ||
-            old.origin != frame.origin || old.destination != frame.destination || old.hikePins != frame.hikePins
+        val pinsChanged =
+            old == null ||
+                old.dark != frame.dark ||
+                old.hiking != frame.hiking ||
+                old.origin != frame.origin ||
+                old.destination != frame.destination ||
+                old.hikePins != frame.hikePins
 
         if (pinsChanged) {
             style?.let { installPinSprites(it, frame.dark) }
             syncTripPins()
         }
 
-        val vehiclesNeedStep = old == null ||
-            fleetClearedNow ||
-            expiredChanged ||
-            old.dark != frame.dark ||
-            old.theme != frame.theme ||
-            old.reducedMotion != frame.reducedMotion ||
-            old.searchPins != frame.searchPins ||
-            oldPlacesFocus != newPlacesFocus ||
-            wasHidden && !frame.covered && !behindSheet() ||
-            old.sheetHeight > frame.sheetHeight
-        val followNeedsStep = old == null ||
-            followChanged ||
-            old.covered && !frame.covered ||
-            expiredChanged ||
-            old.dark != frame.dark ||
-            old.reducedMotion != frame.reducedMotion
+        val vehiclesNeedStep =
+            old == null ||
+                fleetClearedNow ||
+                expiredChanged ||
+                old.dark != frame.dark ||
+                old.theme != frame.theme ||
+                old.reducedMotion != frame.reducedMotion ||
+                old.searchPins != frame.searchPins ||
+                oldPlacesFocus != newPlacesFocus ||
+                wasHidden && !frame.covered && !behindSheet() ||
+                old.sheetHeight > frame.sheetHeight
+        val followNeedsStep =
+            old == null ||
+                followChanged ||
+                old.covered && !frame.covered ||
+                expiredChanged ||
+                old.dark != frame.dark ||
+                old.reducedMotion != frame.reducedMotion
 
         if (vehiclesNeedStep) vehicleDirty = true
         if (followNeedsStep) followDirty = true
@@ -1205,12 +1271,13 @@ internal class MapMarkers(
         }
     }
 
-    private fun sameHeading(a: Float?, b: Float?): Boolean = when {
-        a == null && b == null -> true
-        a == null || b == null -> false
-        !a.isFinite() && !b.isFinite() -> true
-        else -> a == b
-    }
+    private fun sameHeading(a: Float?, b: Float?): Boolean =
+        when {
+            a == null && b == null -> true
+            a == null || b == null -> false
+            !a.isFinite() && !b.isFinite() -> true
+            else -> a == b
+        }
 
     private fun isVehicleStepDue(nowMs: Long): Boolean {
         if (!running || data?.covered == true) return false
@@ -1229,16 +1296,21 @@ internal class MapMarkers(
     private fun nextCombinedDelay(nowMs: Long, reducedMotion: Boolean, followAnimating: Boolean): Long {
         if (!running || released || data?.covered == true) return -1L
         val hidden = behindSheet()
-        val followDelay = when {
-            !followAnimating || reducedMotion -> -1L
-            hidden -> HIDDEN_STEP_MS
-            else -> MIN_VEHICLE_STEP_MS
-        }
-        val vehicleDelay = when (val dueAt = nextVehicleStepAtMs) {
-            Long.MAX_VALUE -> -1L
-            Long.MIN_VALUE -> MIN_VEHICLE_STEP_MS
-            else -> (if (hidden) max(dueAt, lastVehicleStepAtMs + HIDDEN_STEP_MS) else dueAt).minus(nowMs).coerceAtLeast(1L)
-        }
+        val followDelay =
+            when {
+                !followAnimating || reducedMotion -> -1L
+                hidden -> HIDDEN_STEP_MS
+                else -> MIN_VEHICLE_STEP_MS
+            }
+        val vehicleDelay =
+            when (val dueAt = nextVehicleStepAtMs) {
+                Long.MAX_VALUE -> -1L
+                Long.MIN_VALUE -> MIN_VEHICLE_STEP_MS
+                else ->
+                    (if (hidden) max(dueAt, lastVehicleStepAtMs + HIDDEN_STEP_MS) else dueAt)
+                        .minus(nowMs)
+                        .coerceAtLeast(1L)
+            }
         return when {
             followDelay < 0L -> vehicleDelay
             vehicleDelay < 0L -> followDelay
@@ -1258,7 +1330,9 @@ internal class MapMarkers(
         val bearing = position.bearing
         val tilt = position.tilt
         val padding = position.padding
-        visibleBoundsCache.get(lat, lon, zoom, bearing, tilt, padding, width, height)?.let { return it }
+        visibleBoundsCache.get(lat, lon, zoom, bearing, tilt, padding, width, height)?.let {
+            return it
+        }
         visibleBoundsComputesForTest++
         val box = runCatching { controller.projection.visibleRegion.latLngBounds.asBBox() }.getOrNull()
         visibleBoundsCache.prime(lat, lon, zoom, bearing, tilt, padding, width, height, box)
@@ -1270,14 +1344,22 @@ internal class MapMarkers(
         val foot = height - (sheetDp - SHEET_CORNER_DP) * dp
         if (visible == null || !cameraRests || sheetDp <= 0f || foot >= height || foot <= 0f) return visible
         if (visible === openBoundsOf && sheetDp == openBoundsSheet) return openBounds
-        val box = runCatching {
-            val corners = arrayOf(PointF(0f, 0f), PointF(width.toFloat(), 0f), PointF(0f, foot), PointF(width.toFloat(), foot))
-                .map(controller.projection::fromScreenLocation)
-            BBox.newBuilder()
-                .setSouthWest(coord(corners.minOf { it.latitude }, corners.minOf { it.longitude }))
-                .setNorthEast(coord(corners.maxOf { it.latitude }, corners.maxOf { it.longitude }))
-                .build()
-        }.getOrNull() ?: visible
+        val box =
+            runCatching {
+                val corners =
+                    arrayOf(
+                            PointF(0f, 0f),
+                            PointF(width.toFloat(), 0f),
+                            PointF(0f, foot),
+                            PointF(width.toFloat(), foot),
+                        )
+                        .map(controller.projection::fromScreenLocation)
+                BBox.newBuilder()
+                    .setSouthWest(coord(corners.minOf { it.latitude }, corners.minOf { it.longitude }))
+                    .setNorthEast(coord(corners.maxOf { it.latitude }, corners.maxOf { it.longitude }))
+                    .build()
+            }
+                .getOrNull() ?: visible
         openBoundsOf = visible
         openBoundsSheet = sheetDp
         openBounds = box
@@ -1297,7 +1379,9 @@ internal class MapMarkers(
             visibleBoundsCache.invalidate()
             return null
         }
-        visibleBoundsCache.get(lat, lon, zoom, bearing, tilt, padding, width, height)?.let { return it }
+        visibleBoundsCache.get(lat, lon, zoom, bearing, tilt, padding, width, height)?.let {
+            return it
+        }
         visibleBoundsComputesForTest++
         val box = compute()
         visibleBoundsCache.prime(lat, lon, zoom, bearing, tilt, padding, width, height, box)
@@ -1318,14 +1402,15 @@ internal class MapMarkers(
 
     private fun syncTripPins() {
         val frame = data ?: return
-        val json = buildTripPinsGeoJson(
-            origin = frame.origin,
-            destination = frame.destination,
-            hikePins = frame.hikePins,
-            hiking = frame.hiking,
-            hideOrigin = moving && dragged == true,
-            hideDestination = moving && dragged == false,
-        )
+        val json =
+            buildTripPinsGeoJson(
+                origin = frame.origin,
+                destination = frame.destination,
+                hikePins = frame.hikePins,
+                hiking = frame.hiking,
+                hideOrigin = moving && dragged == true,
+                hideDestination = moving && dragged == false,
+            )
         if (json != lastTripPinsJson) {
             lastTripPinsJson = json
             style?.getSourceAs<GeoJsonSource>(TRIP_PINS)?.setGeoJson(json)
@@ -1381,16 +1466,19 @@ internal class MapMarkers(
             lastTilt = tilt
             lastPxPerMetre = pxPerMetre
 
-            vehicleChanged = stepAndPublishVehicles(
-                frame = frame,
-                visibleBounds = visibleBounds,
-                openBounds = if (controller != null) resolveOpenBounds(controller, visibleBounds, frame.sheetHeight.value) else visibleBounds,
-                zoom = zoom,
-                pxPerMetre = pxPerMetre,
-                nowMs = nowMs,
-                engineNow = engineNow,
-                reducedMotion = reducedMotion,
-            )
+            vehicleChanged =
+                stepAndPublishVehicles(
+                    frame = frame,
+                    visibleBounds = visibleBounds,
+                    openBounds =
+                        if (controller != null) resolveOpenBounds(controller, visibleBounds, frame.sheetHeight.value)
+                        else visibleBounds,
+                    zoom = zoom,
+                    pxPerMetre = pxPerMetre,
+                    nowMs = nowMs,
+                    engineNow = engineNow,
+                    reducedMotion = reducedMotion,
+                )
             if (refreshActiveFleetKeys(nowMs, engineNow)) {
                 bindFollowMarkers(frame, nowMs)
                 followDirty = true
@@ -1399,15 +1487,16 @@ internal class MapMarkers(
         }
 
         var followChanged = false
-        val followAnimating = if (runFollow) {
-            val rendered = sampleAndPublishFollow(frame, nowMs)
-            followDirty = false
-            followChanged = followPublished
-            rendered.animating
-        } else {
-            followPublished = false
-            followMarkers.animating
-        }
+        val followAnimating =
+            if (runFollow) {
+                val rendered = sampleAndPublishFollow(frame, nowMs)
+                followDirty = false
+                followChanged = followPublished
+                rendered.animating
+            } else {
+                followPublished = false
+                followMarkers.animating
+            }
 
         if ((vehicleChanged || followChanged) && drawsMarkers) invalidate()
         val nextDelay = nextCombinedDelay(nowMs, reducedMotion, followAnimating)
@@ -1417,8 +1506,14 @@ internal class MapMarkers(
 
     /** One vehicle motion step into the vehicle layer's next scene, with every sprite it shows placed in the atlas. */
     private fun stepVehicles(
-        frame: MapFrame, visibleBounds: BBox?, openBounds: BBox?, zoom: Double, pxPerMetre: Float, nowMs: Long,
-        engineNow: Double, reducedMotion: Boolean,
+        frame: MapFrame,
+        visibleBounds: BBox?,
+        openBounds: BBox?,
+        zoom: Double,
+        pxPerMetre: Float,
+        nowMs: Long,
+        engineNow: Double,
+        reducedMotion: Boolean,
     ): VehicleStep {
         vehicleStepsForTest++
         val (centerLat, centerLon) = viewportCenter(frame)
@@ -1427,22 +1522,23 @@ internal class MapMarkers(
         while (true) {
             val scene = vehicleLayer.next()
             scene.begin(centerLon, centerLat, frame.dark, atlas.generation)
-            val step = fleet.step(
-                scene = scene,
-                sprites = vehicleSprites,
-                visibleBounds = visibleBounds,
-                zoom = zoom,
-                pxPerMetre = pxPerMetre,
-                density = dp,
-                dark = frame.dark,
-                tunnels = tunnels,
-                nowMs = nowMs,
-                engineNowS = engineNow,
-                reducedMotion = reducedMotion,
-                nightMap = frame.theme == BaseMap.NIGHT,
-                edgeMarginM = edgeMarginM(zoom, pxPerMetre),
-                openBounds = openBounds,
-            )
+            val step =
+                fleet.step(
+                    scene = scene,
+                    sprites = vehicleSprites,
+                    visibleBounds = visibleBounds,
+                    zoom = zoom,
+                    pxPerMetre = pxPerMetre,
+                    density = dp,
+                    dark = frame.dark,
+                    tunnels = tunnels,
+                    nowMs = nowMs,
+                    engineNowS = engineNow,
+                    reducedMotion = reducedMotion,
+                    nightMap = frame.theme == BaseMap.NIGHT,
+                    edgeMarginM = edgeMarginM(zoom, pxPerMetre),
+                    openBounds = openBounds,
+                )
             // A full atlas is emptied (and grows while it may) and the same instant laid out once more. Should
             // even that not hold what is on screen, the sprites without a place wait rather than churn it.
             if (!atlas.overflowed || again || nowMs < atlasRetryAtMs) {
@@ -1475,39 +1571,42 @@ internal class MapMarkers(
         val forcePublish = !hasPublishedVehicles || vehicleDirty || lastPublishedVehicleZoom != zoom
         val vehFrame = stepVehicles(frame, visibleBounds, openBounds, zoom, pxPerMetre, nowMs, engineNow, reducedMotion)
         val shown = vehicleLayer.published()
-        val changed = if (!forcePublish && shown != null) {
-            val pxPerMercatorM = dp * 2.0.pow(zoom) / 78271.51696
-            val minMoveMercatorM = (MIN_VEHICLE_PUBLISH_PX / pxPerMercatorM.coerceAtLeast(1e-6)).toFloat()
-            if (vehicleLayer.next().differsVisibly(shown, minMoveMercatorM)) {
-                vehicleLayer.publish()
+        val changed =
+            if (!forcePublish && shown != null) {
+                val pxPerMercatorM = dp * 2.0.pow(zoom) / 78271.51696
+                val minMoveMercatorM = (MIN_VEHICLE_PUBLISH_PX / pxPerMercatorM.coerceAtLeast(1e-6)).toFloat()
+                if (vehicleLayer.next().differsVisibly(shown, minMoveMercatorM)) {
+                    vehicleLayer.publish()
+                } else {
+                    skippedVehiclePublishesForTest++
+                    false
+                }
             } else {
-                skippedVehiclePublishesForTest++
-                false
+                vehicleLayer.publish()
             }
-        } else {
-            vehicleLayer.publish()
-        }
         hasPublishedVehicles = true
         lastPublishedVehicleZoom = zoom
         vehicleDirty = false
         lastVehicleStepAtMs = nowMs
-        val vehicleDelay = vehicleUpdateDelayMs(
-            running = running,
-            reducedMotion = reducedMotion,
-            hasAnyActiveVehicles = vehFrame.hasAnyActiveVehicles,
-            hasVisibleVehicles = vehFrame.hasVisibleVehicles,
-            hasVisibleMoving = vehFrame.hasVisibleMoving,
-            maxVisibleSpeedMps = vehFrame.maxVisibleSpeedMps,
-            pxPerMetre = pxPerMetre,
-            nextStaticEventMs = vehFrame.nextStaticEventMs,
-            followAnimating = false,
-            nextArrivalMs = vehFrame.nextArrivalMs,
-        )
-        nextVehicleStepAtMs = when {
-            vehicleDelay < 0L -> Long.MAX_VALUE
-            saver -> nowMs + max(vehicleDelay, SAVER_STEP_MS)
-            else -> nowMs + vehicleDelay
-        }
+        val vehicleDelay =
+            vehicleUpdateDelayMs(
+                running = running,
+                reducedMotion = reducedMotion,
+                hasAnyActiveVehicles = vehFrame.hasAnyActiveVehicles,
+                hasVisibleVehicles = vehFrame.hasVisibleVehicles,
+                hasVisibleMoving = vehFrame.hasVisibleMoving,
+                maxVisibleSpeedMps = vehFrame.maxVisibleSpeedMps,
+                pxPerMetre = pxPerMetre,
+                nextStaticEventMs = vehFrame.nextStaticEventMs,
+                followAnimating = false,
+                nextArrivalMs = vehFrame.nextArrivalMs,
+            )
+        nextVehicleStepAtMs =
+            when {
+                vehicleDelay < 0L -> Long.MAX_VALUE
+                saver -> nowMs + max(vehicleDelay, SAVER_STEP_MS)
+                else -> nowMs + vehicleDelay
+            }
         return changed
     }
 
@@ -1531,7 +1630,9 @@ internal class MapMarkers(
             val est = rendered.estimatedCoord
             if (est != null && est.usable() && rendered.estimatedAlpha > 0.01f) {
                 scene.estimated(
-                    scene.x(est.lon), scene.y(est.lat), rendered.estimatedAlpha.coerceIn(0f, 1f),
+                    scene.x(est.lon),
+                    scene.y(est.lat),
+                    rendered.estimatedAlpha.coerceIn(0f, 1f),
                     place("route-now") { FollowMarkerSprites.routeNow(dp) },
                 )
             }
@@ -1542,15 +1643,25 @@ internal class MapMarkers(
                 val sprite = FollowMarkerSprites.routeVehicle(key, dp)
                 contentW = sprite.contentWidthDp * dp
                 contentH = sprite.contentHeightDp * dp
-                scene.ride(scene.x(veh.lon), scene.y(veh.lat), rendered.vehicleAlpha.coerceIn(0f, 1f), place(key) { sprite })
+                scene.ride(
+                    scene.x(veh.lon),
+                    scene.y(veh.lat),
+                    rendered.vehicleAlpha.coerceIn(0f, 1f),
+                    place(key) { sprite },
+                )
             }
             val gps = rendered.gpsCoord
             if (gps != null && gps.usable() && rendered.gpsAlpha > 0.01f) {
                 val acc = rendered.gpsAccuracyM
                 val heading = rendered.gpsHeading
                 scene.gps(
-                    scene.x(gps.lon), scene.y(gps.lat), rendered.gpsAlpha.coerceIn(0f, 1f),
-                    accuracy = if (acc != null && acc.isFinite() && acc in 3f..5_000f) (acc * MarkerScene.stretch(gps.lat)).toFloat() else 0f,
+                    scene.x(gps.lon),
+                    scene.y(gps.lat),
+                    rendered.gpsAlpha.coerceIn(0f, 1f),
+                    accuracy =
+                        if (acc != null && acc.isFinite() && acc in 3f..5_000f)
+                            (acc * MarkerScene.stretch(gps.lat)).toFloat()
+                        else 0f,
                     heading = if (heading != null && heading.isFinite()) heading else Float.NaN,
                     dot = place("gps-dot") { FollowMarkerSprites.gpsDot(dp) },
                     cone = place("gps-cone") { FollowMarkerSprites.headingCone(dp) },
@@ -1595,15 +1706,16 @@ internal class MapMarkers(
         val engineNow = engineClockS()
         val reducedMotion = effectiveReducedMotion(frame)
         lastEffectiveReducedMotion = reducedMotion
-        val vehicleChanged = stepAndPublishVehicles(
-            frame = frame,
-            visibleBounds = visibleBounds,
-            zoom = zoom,
-            pxPerMetre = pxPerMetre,
-            nowMs = nowMs,
-            engineNow = engineNow,
-            reducedMotion = reducedMotion,
-        )
+        val vehicleChanged =
+            stepAndPublishVehicles(
+                frame = frame,
+                visibleBounds = visibleBounds,
+                zoom = zoom,
+                pxPerMetre = pxPerMetre,
+                nowMs = nowMs,
+                engineNow = engineNow,
+                reducedMotion = reducedMotion,
+            )
         if (refreshActiveFleetKeys(nowMs, engineNow)) {
             bindFollowMarkers(frame, nowMs)
         }
@@ -1633,10 +1745,28 @@ internal class MapMarkers(
         val project = bulkProjector ?: return
         val position = controller.cameraPosition
         if (!vehicleLayer.inMap) {
-            markerCanvas.draw(canvas, vehicleLayer.latest(), vehicleLayer.atlas, position.zoom, position.tilt, position.bearing, dp, project)
+            markerCanvas.draw(
+                canvas,
+                vehicleLayer.latest(),
+                vehicleLayer.atlas,
+                position.zoom,
+                position.tilt,
+                position.bearing,
+                dp,
+                project,
+            )
         }
         if (!followLayer.inMap) {
-            markerCanvas.draw(canvas, followLayer.latest(), followLayer.atlas, position.zoom, position.tilt, position.bearing, dp, project)
+            markerCanvas.draw(
+                canvas,
+                followLayer.latest(),
+                followLayer.atlas,
+                position.zoom,
+                position.tilt,
+                position.bearing,
+                dp,
+                project,
+            )
         }
     }
 
@@ -1645,10 +1775,13 @@ internal class MapMarkers(
         val coord = latestFollowVehicleCoord ?: return false
         if (!latestFollowVehicleInteractive || latestFollowVehicleSpec == null) return false
         if (latestFollowVehicleContentW <= 0f || latestFollowVehicleContentH <= 0f) return false
-        val projector = testPointProjector ?: map?.let {
-            ensureProjectors(it)
-            pointProjector
-        } ?: return false
+        val projector =
+            testPointProjector
+                ?: map?.let {
+                    ensureProjectors(it)
+                    pointProjector
+                }
+                ?: return false
         val p = projector(coord)
         if (!p.x.isFinite() || !p.y.isFinite()) return false
         val left = p.x - latestFollowVehicleContentW * 0.5f
@@ -1670,8 +1803,10 @@ internal class MapMarkers(
         val padY = max(0f, (minTouch - scratchFollowBounds.height()) * 0.5f)
         return if (
             at.x in (scratchFollowBounds.left - padX)..(scratchFollowBounds.right + padX) &&
-            at.y in (scratchFollowBounds.top - padY)..(scratchFollowBounds.bottom + padY)
-        ) spec else null
+                at.y in (scratchFollowBounds.top - padY)..(scratchFollowBounds.bottom + padY)
+        )
+            spec
+        else null
     }
 
     private fun syncVehicleAccessibility(spec: FollowVehicleSpec?) {
@@ -1715,11 +1850,12 @@ internal class MapMarkers(
             canvas.drawPath(dragPinPath, dragPaint)
         }
         dragPaint.style = Paint.Style.FILL
-        dragPaint.color = when {
-            start -> main
-            frame.dark -> ink
-            else -> sun
-        }
+        dragPaint.color =
+            when {
+                start -> main
+                frame.dark -> ink
+                else -> sun
+            }
         canvas.drawCircle(0f, -21f, 5f, dragPaint)
         canvas.restoreToCount(save)
     }
@@ -1833,29 +1969,34 @@ internal class MapMarkers(
             }
         }
         val controller = map
-        val projector = testBulkProjector ?: controller?.let {
-            ensureProjectors(it)
-            bulkProjector
-        } ?: return false
+        val projector =
+            testBulkProjector
+                ?: controller?.let {
+                    ensureProjectors(it)
+                    bulkProjector
+                }
+                ?: return false
         val position = controller?.cameraPosition
         val zoom = position?.zoom ?: lastZoom
         val tilt = position?.tilt ?: lastTilt
-        val pxPerMetre = if (position != null) {
-            val lat = position.target?.latitude ?: 47.0
-            (dp * 2.0.pow(zoom) / 78271.51696 / cos(Math.toRadians(lat)).coerceAtLeast(0.1)).toFloat()
-        } else {
-            lastPxPerMetre
-        }
-        val vehicle: Vehicle = fleet.hitAt(
-            point = at,
-            density = dp,
-            pxPerMetre = pxPerMetre,
-            zoom = zoom,
-            tilt = tilt,
-            dark = frame.dark,
-            exact = exact,
-            project = projector,
-        ) ?: return false
+        val pxPerMetre =
+            if (position != null) {
+                val lat = position.target?.latitude ?: 47.0
+                (dp * 2.0.pow(zoom) / 78271.51696 / cos(Math.toRadians(lat)).coerceAtLeast(0.1)).toFloat()
+            } else {
+                lastPxPerMetre
+            }
+        val vehicle: Vehicle =
+            fleet.hitAt(
+                point = at,
+                density = dp,
+                pxPerMetre = pxPerMetre,
+                zoom = zoom,
+                tilt = tilt,
+                dark = frame.dark,
+                exact = exact,
+                project = projector,
+            ) ?: return false
         frame.onVehicle(vehicle)
         return true
     }
@@ -1868,12 +2009,15 @@ internal class MapMarkers(
             val hit = hitFollowVehicle(PointF(event.x, event.y), exact = false) != null
             val targetId = if (hit) VIRTUAL_VEHICLE_ID else AccessibilityNodeProvider.HOST_VIEW_ID
             when (event.action) {
-                MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE -> {
+                MotionEvent.ACTION_HOVER_ENTER,
+                MotionEvent.ACTION_HOVER_MOVE -> {
                     if (targetId != hoveredVirtualId) {
                         val old = hoveredVirtualId
                         hoveredVirtualId = targetId
-                        if (targetId == VIRTUAL_VEHICLE_ID) sendVirtualEvent(VIRTUAL_VEHICLE_ID, AccessibilityEvent.TYPE_VIEW_HOVER_ENTER)
-                        if (old == VIRTUAL_VEHICLE_ID) sendVirtualEvent(VIRTUAL_VEHICLE_ID, AccessibilityEvent.TYPE_VIEW_HOVER_EXIT)
+                        if (targetId == VIRTUAL_VEHICLE_ID)
+                            sendVirtualEvent(VIRTUAL_VEHICLE_ID, AccessibilityEvent.TYPE_VIEW_HOVER_ENTER)
+                        if (old == VIRTUAL_VEHICLE_ID)
+                            sendVirtualEvent(VIRTUAL_VEHICLE_ID, AccessibilityEvent.TYPE_VIEW_HOVER_EXIT)
                     }
                     if (targetId == VIRTUAL_VEHICLE_ID) return true
                 }
@@ -1891,8 +2035,7 @@ internal class MapMarkers(
 
     private fun sendVirtualEvent(virtualViewId: Int, eventType: Int) {
         val p = parent ?: return
-        @Suppress("DEPRECATION")
-        val event = AccessibilityEvent.obtain(eventType)
+        @Suppress("DEPRECATION") val event = AccessibilityEvent.obtain(eventType)
         event.packageName = context.packageName
         event.className = FollowVehicleSpec::class.java.name
         event.setSource(this, virtualViewId)
@@ -1900,15 +2043,16 @@ internal class MapMarkers(
         p.requestSendAccessibilityEvent(this, event)
     }
 
-    /** Exposes only the active-ride `.route-veh` pill to TalkBack; `.user-dot` and `.route-now` stay hidden like web. */
+    /**
+     * Exposes only the active-ride `.route-veh` pill to TalkBack; `.user-dot` and `.route-now` stay hidden like web.
+     */
     private inner class FollowAccessibilityProvider : AccessibilityNodeProvider() {
         override fun createAccessibilityNodeInfo(virtualViewId: Int): AccessibilityNodeInfo? {
             val spec = latestFollowVehicleSpec
             val bounds = RectF()
             val hasVehicle = spec != null && computeFollowVehicleBounds(bounds)
             if (virtualViewId == HOST_VIEW_ID) {
-                @Suppress("DEPRECATION")
-                val host = AccessibilityNodeInfo.obtain(this@MapMarkers)
+                @Suppress("DEPRECATION") val host = AccessibilityNodeInfo.obtain(this@MapMarkers)
                 onInitializeAccessibilityNodeInfo(host)
                 host.isImportantForAccessibility = false
                 if (hasVehicle) host.addChild(this@MapMarkers, VIRTUAL_VEHICLE_ID)
@@ -1919,12 +2063,13 @@ internal class MapMarkers(
             val minTouch = 48f * dp
             val padX = max(0f, (minTouch - bounds.width()) * 0.5f)
             val padY = max(0f, (minTouch - bounds.height()) * 0.5f)
-            val parentRect = Rect(
-                (bounds.left - padX).roundToInt(),
-                (bounds.top - padY).roundToInt(),
-                (bounds.right + padX).roundToInt(),
-                (bounds.bottom + padY).roundToInt(),
-            )
+            val parentRect =
+                Rect(
+                    (bounds.left - padX).roundToInt(),
+                    (bounds.top - padY).roundToInt(),
+                    (bounds.right + padX).roundToInt(),
+                    (bounds.bottom + padY).roundToInt(),
+                )
             getLocationOnScreen(locationOnScreen)
             val screenRect = Rect(parentRect).apply { offset(locationOnScreen[0], locationOnScreen[1]) }
 
@@ -1939,11 +2084,11 @@ internal class MapMarkers(
                 isFocusable = true
                 isEnabled = true
                 isAccessibilityFocused = focusedVirtualId == VIRTUAL_VEHICLE_ID
-                @Suppress("DEPRECATION")
-                setBoundsInParent(parentRect)
+                @Suppress("DEPRECATION") setBoundsInParent(parentRect)
                 setBoundsInScreen(screenRect)
                 addAction(
-                    if (isAccessibilityFocused) AccessibilityNodeInfo.AccessibilityAction.ACTION_CLEAR_ACCESSIBILITY_FOCUS
+                    if (isAccessibilityFocused)
+                        AccessibilityNodeInfo.AccessibilityAction.ACTION_CLEAR_ACCESSIBILITY_FOCUS
                     else AccessibilityNodeInfo.AccessibilityAction.ACTION_ACCESSIBILITY_FOCUS,
                 )
                 if (clickable) {
@@ -2021,7 +2166,8 @@ internal class MapMarkers(
                 }
                 clearDrag()
             }
-            MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> clearDrag()
+            MotionEvent.ACTION_POINTER_DOWN,
+            MotionEvent.ACTION_CANCEL -> clearDrag()
         }
         return true
     }

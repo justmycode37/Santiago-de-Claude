@@ -9,12 +9,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 pub mod base;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod ffi;
 pub mod ground;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod pack;
 mod places;
-#[cfg(not(target_arch = "wasm32"))]
-pub mod ffi;
 use ground::Tile;
 use places::Local;
 
@@ -38,17 +38,33 @@ pub enum Answer {
 }
 
 pub struct Engine {
-    pub app: App, ground: Arc<Ground>, release: u64, trips: u64, lifts: (f32, Vec<f32>), cells: BTreeMap<String, Cell>,
+    pub app: App,
+    ground: Arc<Ground>,
+    release: u64,
+    trips: u64,
+    lifts: (f32, Vec<f32>),
+    cells: BTreeMap<String, Cell>,
     /// `stale`: not all of the squares that the question needs are in the network yet; `ways`: how many it has.
-    tiles: Vec<Loaded>, stale: bool, ways: usize, question: u64, ids: ground::Ids, places: Local,
+    tiles: Vec<Loaded>,
+    stale: bool,
+    ways: usize,
+    question: u64,
+    ids: ground::Ids,
+    places: Local,
     /// The blocks of `shapes` that are loaded, the oldest first.
     shapes: Vec<usize>,
     /// Which forecast the days are of, whether there are learned times, and which.
-    occupancy: Option<u64>, profiles: (Option<u64>, Option<u64>), was: Option<BTreeSet<String>>,
+    occupancy: Option<u64>,
+    profiles: (Option<u64>, Option<u64>),
+    was: Option<BTreeSet<String>>,
 }
 
 /// `asked`: the last question that needed it.
-struct Loaded { cell: Cell, tile: Tile, asked: u64 }
+struct Loaded {
+    cell: Cell,
+    tile: Tile,
+    asked: u64,
+}
 
 impl Engine {
     /// `data`: the file `base`.
@@ -57,21 +73,42 @@ impl Engine {
             let map: base::Map = file::get(r)?;
             Ok((map, base::get_timetable(r)?, base::get_links(r)?, base::get_footpaths(r)?, base::get_shapes(r)?))
         })?;
-        ensure!(links.links.len() == tt.stops.len() && paths.off.len() == tt.stops.len() + 1, "links or footpaths of another timetable");
+        ensure!(
+            links.links.len() == tt.stops.len() && paths.off.len() == tt.stops.len() + 1,
+            "links or footpaths of another timetable"
+        );
         let (tt, ground) = (Arc::new(tt), Arc::new(Ground::new(map.cells.iter().copied())));
         let mut app = App::new(tt.clone(), Router::new(tt), true);
-        (app.links, app.fp_normal, app.walk_bbox, app.walks_abroad) = (Some(links), paths, map.walk_bbox, map.walks_abroad);
+        (app.links, app.fp_normal, app.walk_bbox, app.walks_abroad) =
+            (Some(links), paths, map.walk_bbox, map.walks_abroad);
         if !shapes.is_empty() {
             let blocks = (0..shapes.hop_kind.len().div_ceil(kante_shapes::BLOCK)).map(|_| None).collect();
-            app.shapes = Some(kante_shapes::Shapes { lazy: Some(kante_shapes::Lazy { ground: ground.clone(), blocks }), ..shapes });
+            app.shapes = Some(kante_shapes::Shapes {
+                lazy: Some(kante_shapes::Lazy { ground: ground.clone(), blocks }),
+                ..shapes
+            });
         }
         let places = Local::new(map.near, map.text, ground.clone(), release);
         app.search = Some(Box::new(places.clone()));
         app.ground = Some(ground.clone());
         let cells = map.cells.iter().map(|&c| (kante_core::ground::file_of(c), c)).collect();
         let mut e = Engine {
-            app, ground, release, trips: map.trips, lifts: map.lifts, cells, tiles: Vec::new(), stale: true, ways: 0, question: 0, ids: Default::default(), places, shapes: Vec::new(),
-            occupancy: None, profiles: (None, None), was: None,
+            app,
+            ground,
+            release,
+            trips: map.trips,
+            lifts: map.lifts,
+            cells,
+            tiles: Vec::new(),
+            stale: true,
+            ways: 0,
+            question: 0,
+            ids: Default::default(),
+            places,
+            shapes: Vec::new(),
+            occupancy: None,
+            profiles: (None, None),
+            was: None,
         };
         e.join()?;
         Ok(e)
@@ -80,16 +117,26 @@ impl Engine {
     /// Of the squares that the answers looked at: this question's.
     fn note_used(&mut self) {
         let used = self.ground.take_used();
-        for t in self.tiles.iter_mut().filter(|t| used.contains(&t.cell)) { t.asked = self.question; }
+        for t in self.tiles.iter_mut().filter(|t| used.contains(&t.cell)) {
+            t.asked = self.question;
+        }
     }
 
     fn join(&mut self) -> Result<()> {
-        if !self.stale { return Ok(()); }
+        if !self.stale {
+            return Ok(());
+        }
         self.note_used();
         self.tiles.sort_by_key(|t| std::cmp::Reverse(t.asked));
         let upto = |most: usize| {
             let mut ways = 0;
-            self.tiles.iter().take_while(|t| { ways += t.tile.edges.len(); t.asked == self.question || ways <= most }).count()
+            self.tiles
+                .iter()
+                .take_while(|t| {
+                    ways += t.tile.edges.len();
+                    t.asked == self.question || ways <= most
+                })
+                .count()
         };
         let (joined, kept) = (upto(WAYS_JOINED), upto(WAYS_KEPT));
         self.tiles.truncate(kept);
@@ -103,16 +150,24 @@ impl Engine {
         let tiles: Vec<&Tile> = self.tiles[..joined].iter().map(|t| &t.tile).collect();
         let part = ground::join(&tiles, &self.ground, &self.lifts)?;
         let links = &mut self.app.links.as_mut().context("no links")?.links;
-        for l in links.iter_mut() { l.snap_edge = u32::MAX; }
+        for l in links.iter_mut() {
+            l.snap_edge = u32::MAX;
+        }
         // What was found of the places asked about before still holds.
         let (old, new) = (std::mem::replace(&mut self.ids, part.ids), &self.ids);
         let hours_now = &part.walk.graph().attrs.edge_hours;
         let edge = |e: u32| new.edge_at(old.edge(e)?);
         self.app.reaches.get_mut().move_to(&Moved {
-            edge: &edge, door: &|d| new.door_at(old.door(d)?),
-            hours: &|h| { let e = edge(hours.get(h as usize)?[0])?; hours_now.binary_search_by_key(&e, |x| x[0]).ok().map(|i| hours_now[i][1]) },
+            edge: &edge,
+            door: &|d| new.door_at(old.door(d)?),
+            hours: &|h| {
+                let e = edge(hours.get(h as usize)?[0])?;
+                hours_now.binary_search_by_key(&e, |x| x[0]).ok().map(|i| hours_now[i][1])
+            },
         });
-        for (s, e) in part.stops { links[s as usize].snap_edge = e; }
+        for (s, e) in part.stops {
+            links[s as usize].snap_edge = e;
+        }
         (self.app.walk, self.app.doors) = (Some(part.walk), Some(part.doors));
         self.stale = false;
         note("joined");
@@ -132,11 +187,15 @@ impl Engine {
             ("occupancy", day) => {
                 let (day, mut f) = (day.parse()?, self.app.occupancy.write());
                 let f = Arc::get_mut(&mut f).context("in use")?;
-                if let Some(d) = data { f.add(file::read_one(d, 0)?); }
+                if let Some(d) = data {
+                    f.add(file::read_one(d, 0)?);
+                }
                 f.have.get_or_insert_default().insert(day);
             }
             ("live", "profiles") => {
-                if let Some(d) = data { *self.app.profiles.write() = file::read_one(d, 0)?; }
+                if let Some(d) = data {
+                    *self.app.profiles.write() = file::read_one(d, 0)?;
+                }
                 self.profiles.1 = self.profiles.0;
             }
             (kind, rest) => {
@@ -145,7 +204,11 @@ impl Engine {
                     "ground" => {
                         let cell = *self.cells.get(name).context("no such square")?;
                         if !self.recall(cell) {
-                            self.tiles.push(Loaded { cell, tile: file::read_one::<Tile>(data, self.release)?.unpack()?, asked: self.question });
+                            self.tiles.push(Loaded {
+                                cell,
+                                tile: file::read_one::<Tile>(data, self.release)?.unpack()?,
+                                asked: self.question,
+                            });
                             self.stale = true;
                         }
                     }
@@ -168,18 +231,28 @@ impl Engine {
     }
 
     /// What live data has to be of to go with this timetable.
-    pub fn trips(&self) -> u64 { self.trips }
+    pub fn trips(&self) -> u64 {
+        self.trips
+    }
 
     /// The server's live data, and what its clock says (this device's own may be wrong). Nothing: the timetable alone.
     pub fn live(&mut self, data: Option<&[u8]>, now: Option<i64>) -> Result<()> {
         let o: Overlay = data.map(|d| file::read_one(d, 0)).transpose()?.unwrap_or_default();
         ensure!(data.is_none() || o.trips == self.trips, "live data of another timetable");
-        if let Some(now) = now { kante_answer::moment::set_clock(now); }
+        if let Some(now) = now {
+            kante_answer::moment::set_clock(now);
+        }
         if self.occupancy != o.occupancy.map(|o| o.2) {
             self.occupancy = o.occupancy.map(|o| o.2);
-            *self.app.occupancy.write() = Arc::new(kante_answer::occupancy::Forecast { days: o.occupancy.map(|o| (o.0, o.1)), have: o.occupancy.map(|_| Default::default()), ..Default::default() });
+            *self.app.occupancy.write() = Arc::new(kante_answer::occupancy::Forecast {
+                days: o.occupancy.map(|o| (o.0, o.1)),
+                have: o.occupancy.map(|_| Default::default()),
+                ..Default::default()
+            });
         }
-        if data.is_some() && o.profiles.is_none() { (*self.app.profiles.write(), self.profiles.1) = (Default::default(), None); }
+        if data.is_some() && o.profiles.is_none() {
+            (*self.app.profiles.write(), self.profiles.1) = (Default::default(), None);
+        }
         self.profiles.0 = o.profiles;
         o.apply(&self.app);
         Ok(())
@@ -190,7 +263,9 @@ impl Engine {
         if self.was.is_none() {
             self.places.trim();
             if let Some(lazy) = self.app.shapes.as_mut().and_then(|s| s.lazy.as_mut()) {
-                for b in self.shapes.drain(..self.shapes.len().saturating_sub(SHAPES_KEPT)) { lazy.blocks[b] = None; }
+                for b in self.shapes.drain(..self.shapes.len().saturating_sub(SHAPES_KEPT)) {
+                    lazy.blocks[b] = None;
+                }
             }
             self.note_used();
             self.question += 1;
@@ -201,15 +276,21 @@ impl Engine {
         let answer = loop {
             self.join()?;
             self.ground.take();
-            if self.profiles.0.is_some() && self.profiles.0 != self.profiles.1 { self.ground.want("live/profiles".into()); }
+            if self.profiles.0.is_some() && self.profiles.0 != self.profiles.1 {
+                self.ground.want("live/profiles".into());
+            }
             note("ask");
             let answer = answer(&self.app, method, request)?;
             note("answered");
             let mut wants = self.ground.take();
-            if wants.is_empty() { break answer; }
+            if wants.is_empty() {
+                break answer;
+            }
             // Some may only not be in the network.
             wants.retain(|w| self.cells.get(w).copied().is_none_or(|c| !self.recall(c)));
-            if wants.is_empty() { continue; }
+            if wants.is_empty() {
+                continue;
+            }
             // Every round has to bring something new.
             let had = self.was.get_or_insert_default();
             let more = wants.iter().filter(|w| had.insert(w.to_string())).count();
@@ -220,26 +301,43 @@ impl Engine {
             return Ok(Answer::Wants(wants));
         };
         self.drop_question();
-        Ok(match answer { Ok(m) => Answer::Done(m), Err(s) => Answer::Refused(s) })
+        Ok(match answer {
+            Ok(m) => Answer::Done(m),
+            Err(s) => Answer::Refused(s),
+        })
     }
     fn drop_question(&mut self) {
         self.was = None;
         self.app.router.remember(false);
     }
     /// A question is given up before its answer.
-    pub fn give_up(&mut self) { self.drop_question(); }
+    pub fn give_up(&mut self) {
+        self.drop_question();
+    }
 }
 
 #[cfg(all(target_arch = "wasm32", feature = "mem"))]
-fn note(what: &str) { web_log(&format!("{what}: {:.0} MB, {}", mem::used() / 1e6, kante_core::mem::scratch_line())); }
+fn note(what: &str) {
+    web_log(&format!("{what}: {:.0} MB, {}", mem::used() / 1e6, kante_core::mem::scratch_line()));
+}
 #[cfg(all(target_arch = "wasm32", feature = "mem"))]
-#[wasm_bindgen::prelude::wasm_bindgen] extern "C" { #[wasm_bindgen(js_namespace = console, js_name = log)] fn web_log(s: &str); }
+#[wasm_bindgen::prelude::wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(js_namespace = console, js_name = log)]
+    fn web_log(s: &str);
+}
 #[cfg(not(all(target_arch = "wasm32", feature = "mem")))]
 fn note(_: &str) {}
 
 fn answer(app: &App, method: &str, request: &[u8]) -> Result<Result<Vec<u8>, Status>> {
-    fn to<M: Message + Default + Finite>(request: &[u8]) -> Result<M> { let mut m = M::decode(request)?; m.finite(); Ok(m) }
-    fn bytes<M: Message>(r: Result<M, Status>) -> Result<Result<Vec<u8>, Status>> { Ok(r.map(|m| m.encode_to_vec())) }
+    fn to<M: Message + Default + Finite>(request: &[u8]) -> Result<M> {
+        let mut m = M::decode(request)?;
+        m.finite();
+        Ok(m)
+    }
+    fn bytes<M: Message>(r: Result<M, Status>) -> Result<Result<Vec<u8>, Status>> {
+        Ok(r.map(|m| m.encode_to_vec()))
+    }
     match method {
         "Plan" => bytes(answers::Plan::asked(app, to(request)?).and_then(|p| {
             let trips = p.trips(app)?;
@@ -255,7 +353,9 @@ fn answer(app: &App, method: &str, request: &[u8]) -> Result<Result<Vec<u8>, Sta
         "Search" => {
             let asked: pb::SearchRequest = to(request)?;
             // Places of a kind are only in the server's index.
-            if let (false, Some(ground)) = (asked.tags.is_empty(), &app.ground) { ground.want(kante_search::near::ELSEWHERE.into()); }
+            if let (false, Some(ground)) = (asked.tags.is_empty(), &app.ground) {
+                ground.want(kante_search::near::ELSEWHERE.into());
+            }
             bytes(answers::search(app, asked))
         }
         _ => bail!("{method} is not answered here"),
@@ -269,12 +369,36 @@ mod mem {
     pub static mut PEAK: usize = 0;
     struct Count;
     unsafe impl GlobalAlloc for Count {
-        unsafe fn alloc(&self, l: Layout) -> *mut u8 { unsafe { LIVE += l.size(); if LIVE > PEAK { PEAK = LIVE; } System.alloc(l) } }
-        unsafe fn dealloc(&self, p: *mut u8, l: Layout) { unsafe { LIVE -= l.size(); System.dealloc(p, l) } }
+        unsafe fn alloc(&self, l: Layout) -> *mut u8 {
+            unsafe {
+                LIVE += l.size();
+                if LIVE > PEAK {
+                    PEAK = LIVE;
+                }
+                System.alloc(l)
+            }
+        }
+        unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
+            unsafe {
+                LIVE -= l.size();
+                System.dealloc(p, l)
+            }
+        }
     }
-    #[global_allocator] static A: Count = Count;
-    #[wasm_bindgen::prelude::wasm_bindgen] pub fn used() -> f64 { unsafe { LIVE as f64 } }
-    #[wasm_bindgen::prelude::wasm_bindgen] pub fn peak() -> f64 { unsafe { let p = PEAK; PEAK = LIVE; p as f64 } }
+    #[global_allocator]
+    static A: Count = Count;
+    #[wasm_bindgen::prelude::wasm_bindgen]
+    pub fn used() -> f64 {
+        unsafe { LIVE as f64 }
+    }
+    #[wasm_bindgen::prelude::wasm_bindgen]
+    pub fn peak() -> f64 {
+        unsafe {
+            let p = PEAK;
+            PEAK = LIVE;
+            p as f64
+        }
+    }
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -282,26 +406,47 @@ mod web {
     use super::*;
     use wasm_bindgen::prelude::*;
 
-    fn js(e: anyhow::Error) -> JsError { JsError::new(&format!("{e:#}")) }
+    fn js(e: anyhow::Error) -> JsError {
+        JsError::new(&format!("{e:#}"))
+    }
 
     #[wasm_bindgen]
     pub struct Kante(Engine);
 
     /// One of `done`, `wants` or `code` with `message`.
     #[wasm_bindgen(getter_with_clone)]
-    pub struct Reply { pub done: Option<Vec<u8>>, pub wants: Option<Vec<String>>, pub code: Option<String>, pub message: Option<String> }
+    pub struct Reply {
+        pub done: Option<Vec<u8>>,
+        pub wants: Option<Vec<String>>,
+        pub code: Option<String>,
+        pub message: Option<String>,
+    }
 
     #[wasm_bindgen]
     impl Kante {
         #[wasm_bindgen(constructor)]
-        pub fn new(base: &[u8]) -> Result<Kante, JsError> { Engine::new(base).map(Kante).map_err(js) }
-        pub fn add(&mut self, name: &str, data: Option<Vec<u8>>) -> Result<(), JsError> { self.0.add(name, data.as_deref()).map_err(js) }
-        pub fn format() -> u32 { FORMAT }
-        pub fn trips(&self) -> String { format!("{:016x}", self.0.trips()) }
-        pub fn feed(&self) -> String { self.0.app.tt.feed_version.clone() }
-        pub fn live(&mut self, data: Option<Vec<u8>>, now: Option<f64>) -> Result<(), JsError> { self.0.live(data.as_deref(), now.map(|t| t as i64)).map_err(js) }
+        pub fn new(base: &[u8]) -> Result<Kante, JsError> {
+            Engine::new(base).map(Kante).map_err(js)
+        }
+        pub fn add(&mut self, name: &str, data: Option<Vec<u8>>) -> Result<(), JsError> {
+            self.0.add(name, data.as_deref()).map_err(js)
+        }
+        pub fn format() -> u32 {
+            FORMAT
+        }
+        pub fn trips(&self) -> String {
+            format!("{:016x}", self.0.trips())
+        }
+        pub fn feed(&self) -> String {
+            self.0.app.tt.feed_version.clone()
+        }
+        pub fn live(&mut self, data: Option<Vec<u8>>, now: Option<f64>) -> Result<(), JsError> {
+            self.0.live(data.as_deref(), now.map(|t| t as i64)).map_err(js)
+        }
         #[wasm_bindgen(js_name = giveUp)]
-        pub fn give_up(&mut self) { self.0.give_up(); }
+        pub fn give_up(&mut self) {
+            self.0.give_up();
+        }
         pub fn ask(&mut self, method: &str, request: &[u8]) -> Result<Reply, JsError> {
             let none = Reply { done: None, wants: None, code: None, message: None };
             Ok(match self.0.ask(method, request).map_err(js)? {

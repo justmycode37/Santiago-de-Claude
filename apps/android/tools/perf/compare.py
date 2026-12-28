@@ -3,6 +3,7 @@
 Prints before/after medians with per-repeat [min..max] spread, delta, % change, and says
 "not separated" whenever the per-repeat ranges overlap.
 """
+
 import argparse
 import json
 import os
@@ -83,9 +84,7 @@ def compare_dirs(dir_a: str, dir_b: str, only: Optional[list[str]] = None) -> st
         ma = da["scenarios"][sc].get("summary", {}).get("metrics", {})
         mb = db["scenarios"][sc].get("summary", {}).get("metrics", {})
         lines.append(f"-- {sc}")
-        lines.append(
-            f"  {'metric':22s} | {'before':22s} | {'after':22s} | {'delta':10s} | {'pct':8s} | verdict"
-        )
+        lines.append(f"  {'metric':22s} | {'before':22s} | {'after':22s} | {'delta':10s} | {'pct':8s} | verdict")
         lines.append("  " + "-" * 100)
         for key, direction in KEY_METRICS:
             ea, eb = ma.get(key), mb.get(key)
@@ -94,9 +93,7 @@ def compare_dirs(dir_a: str, dir_b: str, only: Optional[list[str]] = None) -> st
             delta = eb["median"] - ea["median"]
             pct_s = f"{(delta / ea['median'] * 100.0):+.1f}%" if ea["median"] not in (0, None) else "-"
             verdict = _verdict(ea, eb, direction)
-            lines.append(
-                f"  {key:22s} | {_fmt(ea):22s} | {_fmt(eb):22s} | {delta:+10.2f} | {pct_s:>8s} | {verdict}"
-            )
+            lines.append(f"  {key:22s} | {_fmt(ea):22s} | {_fmt(eb):22s} | {delta:+10.2f} | {pct_s:>8s} | {verdict}")
         lines.append("")
     return "\n".join(lines)
 

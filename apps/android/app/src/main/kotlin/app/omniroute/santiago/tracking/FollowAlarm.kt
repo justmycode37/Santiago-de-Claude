@@ -48,19 +48,23 @@ class FollowAlarm : BroadcastReceiver() {
         private var retryAt = 0L
 
         /** Alarms are gone after a reboot (and may be after an update); an exact-alarm grant upgrades inexact ones. */
-        val RECOVER = setOf(
-            Intent.ACTION_BOOT_COMPLETED,
-            Intent.ACTION_MY_PACKAGE_REPLACED,
-            "android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED",
-        )
+        val RECOVER =
+            setOf(
+                Intent.ACTION_BOOT_COMPLETED,
+                Intent.ACTION_MY_PACKAGE_REPLACED,
+                "android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED",
+            )
 
         /** Tests: behave like a receiver in a fresh process. */
-        fun forgetProcess() { current = null; retryAt = 0L }
+        fun forgetProcess() {
+            current = null
+            retryAt = 0L
+        }
 
         /**
          * Re-arms the saved bookings from storage alone: no service, location, network or notification. Only for the
-         * saved, unfinished trip with get-off alerts on. Legacy standby alerts (kept unscheduled by older versions while a
-         * service ran) become fresh bookings. Returns the alarms set.
+         * saved, unfinished trip with get-off alerts on. Legacy standby alerts (kept unscheduled by older versions
+         * while a service ran) become fresh bookings. Returns the alarms set.
          */
         fun recover(app: Context, now: Long = System.currentTimeMillis()): Int {
             val old = book(app)
@@ -75,30 +79,41 @@ class FollowAlarm : BroadcastReceiver() {
         }
 
         /** No service start is needed for a Stop action, including on a cold timetable-only trip. */
-        fun stopIntent(context: Context, key: String): PendingIntent = PendingIntent.getBroadcast(
-            context, FollowNotifications.ONGOING_ID + 1, Intent(context, FollowAlarm::class.java).setAction(STOP + key),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
+        fun stopIntent(context: Context, key: String): PendingIntent =
+            PendingIntent.getBroadcast(
+                context,
+                FollowNotifications.ONGOING_ID + 1,
+                Intent(context, FollowAlarm::class.java).setAction(STOP + key),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
 
         private fun book(app: Context): StopAlarmBook {
-            current?.let { return it }
+            current?.let {
+                return it
+            }
             val store = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             val pending = store.getStringSet("pending", null).orEmpty().mapNotNull(StopBooking::decode)
             return StopAlarmBook(
-                session = store.getString("session", null).orEmpty(),
-                pending = pending.associateBy { it.alert.id },
-                consumed = store.getStringSet("consumed", null).orEmpty().mapNotNull { it.toIntOrNull() }.toSet(),
-                showing = store.getInt("showing", -1).takeIf { it >= TimetableAlerts.STOP_ID },
-                standby = store.getStringSet("standby", null).orEmpty().mapNotNull { StopBooking.decode(it)?.alert }
-                    .sortedBy { it.id },
-            ).also { current = it }
+                    session = store.getString("session", null).orEmpty(),
+                    pending = pending.associateBy { it.alert.id },
+                    consumed = store.getStringSet("consumed", null).orEmpty().mapNotNull { it.toIntOrNull() }.toSet(),
+                    showing = store.getInt("showing", -1).takeIf { it >= TimetableAlerts.STOP_ID },
+                    standby =
+                        store
+                            .getStringSet("standby", null)
+                            .orEmpty()
+                            .mapNotNull { StopBooking.decode(it)?.alert }
+                            .sortedBy { it.id },
+                )
+                .also { current = it }
         }
 
         private fun save(app: Context, next: StopAlarmBook) {
             current = next
             val editor = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear()
             if (next.session.isNotEmpty()) {
-                editor.putString("session", next.session)
+                editor
+                    .putString("session", next.session)
                     .putStringSet("pending", next.pending.values.mapTo(HashSet()) { it.encode() })
                     .putStringSet("consumed", next.consumed.mapTo(HashSet()) { it.toString() })
                     .putInt("showing", next.showing ?: -1)
@@ -151,7 +166,9 @@ class FollowAlarm : BroadcastReceiver() {
 
         private fun operation(app: Context, booking: StopBooking, flags: Int): PendingIntent? =
             PendingIntent.getBroadcast(
-                app, booking.alert.id, Intent(app, FollowAlarm::class.java).setAction(ACTION + booking.token),
+                app,
+                booking.alert.id,
+                Intent(app, FollowAlarm::class.java).setAction(ACTION + booking.token),
                 PendingIntent.FLAG_IMMUTABLE or flags,
             )
 

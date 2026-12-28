@@ -73,8 +73,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.progressBarRangeInfo
-import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
@@ -115,9 +115,22 @@ internal object HikingGlyphs {
     const val Refresh = "M20 12a8 8 0 1 1-2.34-5.66M20 4v4.5h-4.5"
     const val Alert = "M20.5 12a8.5 8.5 0 1 0-17 0a8.5 8.5 0 1 0 17 0M12 8v4.5M12 16h.01"
 
-    val allPaths: List<String> = listOf(
-        Hike, Back, Close, Go, FileImport, FileExport, Swap, Trash, Edit, Flag, ExternalLink, Refresh, Alert,
-    )
+    val allPaths: List<String> =
+        listOf(
+            Hike,
+            Back,
+            Close,
+            Go,
+            FileImport,
+            FileExport,
+            Swap,
+            Trash,
+            Edit,
+            Flag,
+            ExternalLink,
+            Refresh,
+            Alert,
+        )
 }
 
 /** Stroked 24×24 SVG path glyph drawn with rounded caps and joins as on the web sheet. */
@@ -132,9 +145,10 @@ internal fun HikingGlyphIcon(
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val parsed = remember(path) { PathParser().parsePathString(path).toPath() }
     Canvas(
-        modifier = modifier.graphicsLayer {
-            if (mirrorInRtl && rtl) scaleX = -1f
-        },
+        modifier =
+            modifier.graphicsLayer {
+                if (mirrorInRtl && rtl) scaleX = -1f
+            },
     ) {
         val scaleFactor = size.minDimension / 24f
         withTransform({ scale(scaleFactor, scaleFactor, pivot = Offset.Zero) }) {
@@ -147,9 +161,7 @@ internal fun HikingGlyphIcon(
     }
 }
 
-/**
- * Palette tokens mirroring `.kj`, `.kj.psheet`, and `hiking.css` in `index.html` across light and dark themes.
- */
+/** Palette tokens mirroring `.kj`, `.kj.psheet`, and `hiking.css` in `index.html` across light and dark themes. */
 @Immutable
 internal data class HikingPalette(
     val isDark: Boolean,
@@ -248,35 +260,34 @@ internal fun HikingCircleButton(
     val reduced = isReducedMotion
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = rememberPressScale(interaction, 0.92f),
-        animationSpec = SantiagoMotion.springTween(180, reduced),
-        label = "hkCircleBtnScale",
-    )
-    val bg by animateColorAsState(
-        targetValue = if (pressed) palette.tonal2 else palette.tonal,
-        animationSpec = SantiagoMotion.easeTween(120, reduced),
-        label = "hkCircleBtnBg",
-    )
+    val scale by
+        animateFloatAsState(
+            targetValue = rememberPressScale(interaction, 0.92f),
+            animationSpec = SantiagoMotion.springTween(180, reduced),
+            label = "hkCircleBtnScale",
+        )
+    val bg by
+        animateColorAsState(
+            targetValue = if (pressed) palette.tonal2 else palette.tonal,
+            animationSpec = SantiagoMotion.easeTween(120, reduced),
+            label = "hkCircleBtnBg",
+        )
 
     Box(
-        modifier = modifier
-            .defaultMinSize(minWidth = 44.dp, minHeight = 44.dp)
-            .clickable(
-                role = Role.Button,
-                interactionSource = interaction,
-                indication = null,
-                onClick = onClick,
-            )
-            .semantics { contentDescription = contentDescriptionText },
+        modifier =
+            modifier
+                .defaultMinSize(minWidth = 44.dp, minHeight = 44.dp)
+                .clickable(
+                    role = Role.Button,
+                    interactionSource = interaction,
+                    indication = null,
+                    onClick = onClick,
+                )
+                .semantics { contentDescription = contentDescriptionText },
         contentAlignment = Alignment.Center,
     ) {
         Box(
-            modifier = Modifier
-                .size(36.dp)
-                .scale(scale)
-                .clip(CircleShape)
-                .background(bg),
+            modifier = Modifier.size(36.dp).scale(scale).clip(CircleShape).background(bg),
             contentAlignment = Alignment.Center,
         ) {
             HikingGlyphIcon(
@@ -307,47 +318,52 @@ internal fun HikingActionPill(
     val reduced = isReducedMotion
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (enabled) rememberPressScale(interaction, 0.97f) else 1f,
-        animationSpec = SantiagoMotion.springTween(180, reduced),
-        label = "hkActionScale",
-    )
-    val bg by animateColorAsState(
-        targetValue = when {
-            primary && pressed -> palette.primaryPressedBg
-            primary -> palette.primaryBg
-            pressed -> palette.tonal2
-            else -> palette.tonal
-        },
-        animationSpec = SantiagoMotion.easeTween(120, reduced),
-        label = "hkActionBg",
-    )
-    val fg = when {
-        primary -> Color.White
-        destructive -> palette.alarm
-        else -> palette.accentInk
-    }
+    val scale by
+        animateFloatAsState(
+            targetValue = if (enabled) rememberPressScale(interaction, 0.97f) else 1f,
+            animationSpec = SantiagoMotion.springTween(180, reduced),
+            label = "hkActionScale",
+        )
+    val bg by
+        animateColorAsState(
+            targetValue =
+                when {
+                    primary && pressed -> palette.primaryPressedBg
+                    primary -> palette.primaryBg
+                    pressed -> palette.tonal2
+                    else -> palette.tonal
+                },
+            animationSpec = SantiagoMotion.easeTween(120, reduced),
+            label = "hkActionBg",
+        )
+    val fg =
+        when {
+            primary -> Color.White
+            destructive -> palette.alarm
+            else -> palette.accentInk
+        }
 
     Box(
-        modifier = modifier
-            .defaultMinSize(minHeight = 44.dp)
-            .alpha(if (enabled) 1f else 0.5f)
-            .clickable(
-                enabled = enabled,
-                role = Role.Button,
-                interactionSource = interaction,
-                indication = null,
-                onClick = onClick,
-            ),
+        modifier =
+            modifier
+                .defaultMinSize(minHeight = 44.dp)
+                .alpha(if (enabled) 1f else 0.5f)
+                .clickable(
+                    enabled = enabled,
+                    role = Role.Button,
+                    interactionSource = interaction,
+                    indication = null,
+                    onClick = onClick,
+                ),
         contentAlignment = Alignment.CenterStart,
     ) {
         Row(
-            modifier = Modifier
-                .scale(scale)
-                .defaultMinSize(minHeight = 36.dp)
-                .clip(RoundedCornerShape(percent = 50))
-                .background(bg)
-                .padding(horizontal = 14.dp, vertical = 7.dp),
+            modifier =
+                Modifier.scale(scale)
+                    .defaultMinSize(minHeight = 36.dp)
+                    .clip(RoundedCornerShape(percent = 50))
+                    .background(bg)
+                    .padding(horizontal = 14.dp, vertical = 7.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -392,35 +408,33 @@ internal fun HikingSearchField(
     val clearLabel = tr("Clear")
 
     Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .defaultMinSize(minHeight = 44.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(palette.tonal)
-            .padding(start = 14.dp, end = if (query.isNotEmpty()) 4.dp else 14.dp),
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 44.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(palette.tonal)
+                .padding(start = 14.dp, end = if (query.isNotEmpty()) 4.dp else 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         BasicTextField(
             value = query,
             onValueChange = onQueryChange,
             singleLine = true,
-            textStyle = TextStyle(
-                color = palette.ink,
-                fontSize = 16.sp,
-                lineHeight = 21.sp,
-            ),
+            textStyle =
+                TextStyle(
+                    color = palette.ink,
+                    fontSize = 16.sp,
+                    lineHeight = 21.sp,
+                ),
             cursorBrush = SolidColor(palette.primaryBg),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { onSearchSubmit() }),
-            modifier = Modifier
-                .weight(1f)
-                .defaultMinSize(minHeight = 44.dp)
-                .semantics { contentDescription = placeholder },
+            modifier =
+                Modifier.weight(1f).defaultMinSize(minHeight = 44.dp).semantics { contentDescription = placeholder },
             decorationBox = { innerTextField ->
                 Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 10.dp),
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
                     contentAlignment = Alignment.CenterStart,
                 ) {
                     if (query.isEmpty()) {
@@ -439,17 +453,14 @@ internal fun HikingSearchField(
         )
         if (query.isNotEmpty()) {
             Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clickable(role = Role.Button, onClick = { onQueryChange("") })
-                    .semantics { contentDescription = clearLabel },
+                modifier =
+                    Modifier.size(40.dp).clickable(role = Role.Button, onClick = { onQueryChange("") }).semantics {
+                        contentDescription = clearLabel
+                    },
                 contentAlignment = Alignment.Center,
             ) {
                 Box(
-                    modifier = Modifier
-                        .size(20.dp)
-                        .clip(CircleShape)
-                        .background(palette.clearBg),
+                    modifier = Modifier.size(20.dp).clip(CircleShape).background(palette.clearBg),
                     contentAlignment = Alignment.Center,
                 ) {
                     HikingGlyphIcon(
@@ -465,8 +476,8 @@ internal fun HikingSearchField(
 }
 
 /**
- * Swiss hiking signpost route number badge (`.kj .hk-sign`, Swiss hiking signage handbook Tab. 4):
- * Pantone 368 C green (`#4AAC24`), square-cornered, black-weight italic white number, expanding cleanly at 200% text.
+ * Swiss hiking signpost route number badge (`.kj .hk-sign`, Swiss hiking signage handbook Tab. 4): Pantone 368 C green
+ * (`#4AAC24`), square-cornered, black-weight italic white number, expanding cleanly at 200% text.
  */
 @Composable
 internal fun RouteSignBadge(
@@ -477,21 +488,26 @@ internal fun RouteSignBadge(
 ) {
     val palette = rememberHikingPalette()
     val baseSize = if (large) 40.dp else 36.dp
-    val fontSize = when {
-        large && sign.number > 99 -> 17.sp
-        large -> 23.sp
-        sign.number > 99 -> 15.sp
-        else -> 20.sp
-    }
+    val fontSize =
+        when {
+            large && sign.number > 99 -> 17.sp
+            large -> 23.sp
+            sign.number > 99 -> 15.sp
+            else -> 20.sp
+        }
     val desc = routeSignLabel(sign)
     Box(
-        modifier = modifier
-            .defaultMinSize(minWidth = baseSize, minHeight = baseSize)
-            .clip(RectangleShape)
-            .background(palette.signGreen)
-            .padding(horizontal = 4.dp, vertical = 2.dp)
-            // (a badge beside text that already says it is not read twice)
-            .then(if (decorative) Modifier.clearAndSetSemantics {} else Modifier.semantics { contentDescription = desc }),
+        modifier =
+            modifier
+                .defaultMinSize(minWidth = baseSize, minHeight = baseSize)
+                .clip(RectangleShape)
+                .background(palette.signGreen)
+                .padding(horizontal = 4.dp, vertical = 2.dp)
+                // (a badge beside text that already says it is not read twice)
+                .then(
+                    if (decorative) Modifier.clearAndSetSemantics {}
+                    else Modifier.semantics { contentDescription = desc },
+                ),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -518,10 +534,7 @@ internal fun ImportedHikeBadge(
     val size = if (large) 40.dp else 36.dp
     val iconSize = if (large) 22.dp else 20.dp
     Box(
-        modifier = modifier
-            .size(size)
-            .clip(CircleShape)
-            .background(palette.importedBg),
+        modifier = modifier.size(size).clip(CircleShape).background(palette.importedBg),
         contentAlignment = Alignment.Center,
     ) {
         HikingGlyphIcon(
@@ -548,10 +561,10 @@ internal fun HikingSectionHeader(
         fontWeight = FontWeight.SemiBold,
         letterSpacing = 0.24.sp,
         color = palette.ink3,
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 2.dp)
-            .semantics { heading() },
+        modifier =
+            modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 2.dp).semantics {
+                heading()
+            },
     )
 }
 
@@ -571,38 +584,41 @@ internal fun HikeListRow(
     val largeFont = LocalDensity.current.fontScale >= 1.3f
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val rowBg by animateColorAsState(
-        targetValue = if (pressed && !isLoading) palette.tonal else Color.Transparent,
-        animationSpec = SantiagoMotion.easeTween(110, reduced),
-        label = "hkRowBg",
-    )
+    val rowBg by
+        animateColorAsState(
+            targetValue = if (pressed && !isLoading) palette.tonal else Color.Transparent,
+            animationSpec = SantiagoMotion.easeTween(110, reduced),
+            label = "hkRowBg",
+        )
 
     val sign = remember(id) { routeSign(id) }
     val signText = sign?.let { routeSignLabel(it) }
     val temporaryText = if (unsavedBadge) tr("Temporary") else null
     val loadingText = if (isLoading) tr("Loading…") else null
     // One line for a screen reader, once: the sign, the name, the stretch.
-    val spoken = remember(signText, name, subtitle, temporaryText) {
-        spokenLine(signText, name, subtitle, temporaryText)
-    }
+    val spoken =
+        remember(signText, name, subtitle, temporaryText) {
+            spokenLine(signText, name, subtitle, temporaryText)
+        }
 
     Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .defaultMinSize(minHeight = 56.dp)
-            .background(rowBg)
-            .clickable(
-                enabled = !isLoading,
-                role = Role.Button,
-                interactionSource = interaction,
-                indication = null,
-                onClick = onClick,
-            )
-            .padding(horizontal = 16.dp, vertical = 12.dp)
-            .clearAndSetSemantics {
-                contentDescription = spoken
-                if (loadingText != null) stateDescription = loadingText
-            },
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 56.dp)
+                .background(rowBg)
+                .clickable(
+                    enabled = !isLoading,
+                    role = Role.Button,
+                    interactionSource = interaction,
+                    indication = null,
+                    onClick = onClick,
+                )
+                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .clearAndSetSemantics {
+                    contentDescription = spoken
+                    if (loadingText != null) stateDescription = loadingText
+                },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (sign != null) {
@@ -631,10 +647,10 @@ internal fun HikeListRow(
                 )
                 if (unsavedBadge) {
                     Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(palette.tonal)
-                            .padding(horizontal = 6.dp, vertical = 1.dp),
+                        modifier =
+                            Modifier.clip(RoundedCornerShape(4.dp))
+                                .background(palette.tonal)
+                                .padding(horizontal = 6.dp, vertical = 1.dp),
                     ) {
                         Text(
                             text = tr("Temporary"),
@@ -691,16 +707,15 @@ internal fun HikeStatsRow(
         spokenStatLine(label, value, loadingWord, unavailableWord)
     }
 
-    val compactGrid = useCompactStatsGrid(
-        fontScale = LocalDensity.current.fontScale,
-        widthDp = LocalConfiguration.current.screenWidthDp,
-    )
+    val compactGrid =
+        useCompactStatsGrid(
+            fontScale = LocalDensity.current.fontScale,
+            widthDp = LocalConfiguration.current.screenWidthDp,
+        )
 
     if (!compactGrid) {
         Row(
-            modifier = modifier
-                .fillMaxWidth()
-                .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 4.dp),
+            modifier = modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 4.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             HikeStatCell(distValue, distanceLabel, spokenOf(distanceLabel, distValue), Modifier.weight(1f))
@@ -713,9 +728,7 @@ internal fun HikeStatsRow(
         }
     } else {
         Column(
-            modifier = modifier
-                .fillMaxWidth()
-                .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 4.dp),
+            modifier = modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 4.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -745,12 +758,13 @@ private fun HikeStatCell(
     ) {
         Text(
             text = value,
-            style = MaterialTheme.typography.titleSmall.copy(
-                fontSize = 17.sp,
-                lineHeight = 22.sp,
-                fontWeight = FontWeight.Bold,
-                fontFeatureSettings = "tnum",
-            ),
+            style =
+                MaterialTheme.typography.titleSmall.copy(
+                    fontSize = 17.sp,
+                    lineHeight = 22.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFeatureSettings = "tnum",
+                ),
             color = palette.ink,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
@@ -775,48 +789,52 @@ private class CachedProfileGeometry {
 }
 
 /**
- * Web `.kj .hk-profile` elevation profile with `#C55A82` curve and 16% tinted area, side altitude
- * labels (`.hk-hi` / `.hk-lo`) that expand cleanly at 200% text, RTL-mirrored touch/drag scrubbing,
- * memoized `Path` geometry for zero per-frame scrub allocations, and TalkBack slider steps.
+ * Web `.kj .hk-profile` elevation profile with `#C55A82` curve and 16% tinted area, side altitude labels (`.hk-hi` /
+ * `.hk-lo`) that expand cleanly at 200% text, RTL-mirrored touch/drag scrubbing, memoized `Path` geometry for zero
+ * per-frame scrub allocations, and TalkBack slider steps.
  */
 @Composable
 internal fun ElevationProfileChart(
     heights: List<Double>,
     distanceKm: Double,
     modifier: Modifier = Modifier,
-    /** The scrubbed place as a 0..1 fraction of the trail's length, null when the scrub is cleared or the chart leaves. */
+    /**
+     * The scrubbed place as a 0..1 fraction of the trail's length, null when the scrub is cleared or the chart leaves.
+     */
     onScrub: (Double?) -> Unit = {},
 ) {
     val palette = rememberHikingPalette()
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val density = LocalDensity.current
 
-    val range = remember(heights) {
-        var count = 0
-        var minV = Double.POSITIVE_INFINITY
-        var maxV = Double.NEGATIVE_INFINITY
-        for (h in heights) {
-            if (h.isFinite()) {
-                count++
-                if (h < minV) minV = h
-                if (h > maxV) maxV = h
+    val range =
+        remember(heights) {
+            var count = 0
+            var minV = Double.POSITIVE_INFINITY
+            var maxV = Double.NEGATIVE_INFINITY
+            for (h in heights) {
+                if (h.isFinite()) {
+                    count++
+                    if (h < minV) minV = h
+                    if (h > maxV) maxV = h
+                }
             }
-        }
-        if (count >= 2) minV to maxV else null
-    } ?: return
+            if (count >= 2) minV to maxV else null
+        } ?: return
 
     val lo = range.first
     val hi = range.second
     val span = remember(lo, hi) { max(hi - lo, 50.0) }
     val chartHeight = profileChartHeightDp(density.fontScale).dp
     val geometry = remember(heights, lo, span, rtl) { CachedProfileGeometry() }
-    val curveStroke = remember(density) {
-        Stroke(
-            width = with(density) { 2.dp.toPx() },
-            cap = StrokeCap.Round,
-            join = StrokeJoin.Round,
-        )
-    }
+    val curveStroke =
+        remember(density) {
+            Stroke(
+                width = with(density) { 2.dp.toPx() },
+                cap = StrokeCap.Round,
+                join = StrokeJoin.Round,
+            )
+        }
 
     // Unboxed Float state (NaN = not scrubbing) avoids autoboxing on 120 Hz touch drag frames.
     var scrubFraction by remember(heights) { mutableFloatStateOf(Float.NaN) }
@@ -827,11 +845,12 @@ internal fun ElevationProfileChart(
 
     val chartA11y = profileAccessibilitySummary(tr("Height profile"), lo, hi)
     val chartHint = tr("Height profile: drag or swipe up and down to move along the trail")
-    val scrubSpoken = if (activeIdx >= 0 && activeEle.isFinite()) {
-        profileScrubAnnouncement(activeEle, activeKm)
-    } else {
-        null
-    }
+    val scrubSpoken =
+        if (activeIdx >= 0 && activeEle.isFinite()) {
+            profileScrubAnnouncement(activeEle, activeKm)
+        } else {
+            null
+        }
 
     // The map's marker follows the scrub; it goes when the scrub is cleared, the heights change or the chart leaves.
     val currentOnScrub by rememberUpdatedState(onScrub)
@@ -841,37 +860,35 @@ internal fun ElevationProfileChart(
     DisposableEffect(Unit) { onDispose { currentOnScrub(null) } }
 
     Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 2.dp),
+        modifier = modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 2.dp),
         verticalAlignment = Alignment.Top,
     ) {
         // .hk-hi / .hk-lo: intrinsic width so 200% font never clips "2502 m"
         Column(
-            modifier = Modifier
-                .defaultMinSize(minWidth = 34.dp)
-                .height(chartHeight),
+            modifier = Modifier.defaultMinSize(minWidth = 34.dp).height(chartHeight),
             verticalArrangement = Arrangement.SpaceBetween,
             horizontalAlignment = Alignment.End,
         ) {
             Text(
                 text = "${hi.roundToInt()} m",
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 11.sp,
-                    lineHeight = 14.sp,
-                    fontFeatureSettings = "tnum",
-                ),
+                style =
+                    MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 11.sp,
+                        lineHeight = 14.sp,
+                        fontFeatureSettings = "tnum",
+                    ),
                 color = palette.ink3,
                 maxLines = 1,
                 softWrap = false,
             )
             Text(
                 text = "${lo.roundToInt()} m",
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 11.sp,
-                    lineHeight = 14.sp,
-                    fontFeatureSettings = "tnum",
-                ),
+                style =
+                    MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 11.sp,
+                        lineHeight = 14.sp,
+                        fontFeatureSettings = "tnum",
+                    ),
                 color = palette.ink3,
                 maxLines = 1,
                 softWrap = false,
@@ -885,43 +902,46 @@ internal fun ElevationProfileChart(
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Canvas(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(chartHeight)
-                    .semantics {
-                        contentDescription = chartA11y
-                        stateDescription = scrubSpoken ?: chartHint
-                        progressBarRangeInfo = ProgressBarRangeInfo(
-                            current = if (scrubFraction.isFinite()) scrubFraction else 0f,
-                            range = 0f..1f,
-                            steps = 19,
-                        )
-                        setProgress { value ->
-                            scrubFraction = value.coerceIn(0f, 1f)
-                            true
-                        }
-                    }
-                    .pointerInput(heights, rtl) {
-                        detectTapGestures { offset ->
-                            val next = profileFractionForTouch(offset.x, size.width.toFloat(), rtl)
-                            scrubFraction = if (scrubFraction.isFinite() && abs(scrubFraction - next) < 0.04f) {
-                                Float.NaN
-                            } else {
-                                next
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .height(chartHeight)
+                        .semantics {
+                            contentDescription = chartA11y
+                            stateDescription = scrubSpoken ?: chartHint
+                            progressBarRangeInfo =
+                                ProgressBarRangeInfo(
+                                    current = if (scrubFraction.isFinite()) scrubFraction else 0f,
+                                    range = 0f..1f,
+                                    steps = 19,
+                                )
+                            setProgress { value ->
+                                scrubFraction = value.coerceIn(0f, 1f)
+                                true
                             }
                         }
-                    }
-                    .pointerInput(heights, rtl) {
-                        detectHorizontalDragGestures(
-                            onDragStart = { offset ->
-                                scrubFraction = profileFractionForTouch(offset.x, size.width.toFloat(), rtl)
-                            },
-                            onHorizontalDrag = { change, _ ->
-                                change.consume()
-                                scrubFraction = profileFractionForTouch(change.position.x, size.width.toFloat(), rtl)
-                            },
-                        )
-                    },
+                        .pointerInput(heights, rtl) {
+                            detectTapGestures { offset ->
+                                val next = profileFractionForTouch(offset.x, size.width.toFloat(), rtl)
+                                scrubFraction =
+                                    if (scrubFraction.isFinite() && abs(scrubFraction - next) < 0.04f) {
+                                        Float.NaN
+                                    } else {
+                                        next
+                                    }
+                            }
+                        }
+                        .pointerInput(heights, rtl) {
+                            detectHorizontalDragGestures(
+                                onDragStart = { offset ->
+                                    scrubFraction = profileFractionForTouch(offset.x, size.width.toFloat(), rtl)
+                                },
+                                onHorizontalDrag = { change, _ ->
+                                    change.consume()
+                                    scrubFraction =
+                                        profileFractionForTouch(change.position.x, size.width.toFloat(), rtl)
+                                },
+                            )
+                        },
             ) {
                 val w = size.width
                 val h = size.height
@@ -1008,11 +1028,12 @@ internal fun ElevationProfileChart(
             ) {
                 Text(
                     text = "0 km",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 11.sp,
-                        lineHeight = 14.sp,
-                        fontFeatureSettings = "tnum",
-                    ),
+                    style =
+                        MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 11.sp,
+                            lineHeight = 14.sp,
+                            fontFeatureSettings = "tnum",
+                        ),
                     color = palette.ink3,
                     maxLines = 1,
                 )
@@ -1021,11 +1042,12 @@ internal fun ElevationProfileChart(
                 }
                 Text(
                     text = String.format(Locale.US, "%.1f km", distanceKm),
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 11.sp,
-                        lineHeight = 14.sp,
-                        fontFeatureSettings = "tnum",
-                    ),
+                    style =
+                        MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 11.sp,
+                            lineHeight = 14.sp,
+                            fontFeatureSettings = "tnum",
+                        ),
                     color = palette.ink3,
                     maxLines = 1,
                 )
@@ -1041,26 +1063,30 @@ private fun ScrubReadoutBadge(
     palette: HikingPalette,
 ) {
     Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(palette.trailArea)
-            .padding(horizontal = 6.dp, vertical = 2.dp),
+        modifier =
+            Modifier.clip(RoundedCornerShape(6.dp))
+                .background(palette.trailArea)
+                .padding(horizontal = 6.dp, vertical = 2.dp),
     ) {
         Text(
             text = String.format(Locale.US, "%d m · %.1f km", ele.roundToInt(), km),
-            style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = 11.sp,
-                lineHeight = 14.sp,
-                fontWeight = FontWeight.SemiBold,
-                fontFeatureSettings = "tnum",
-            ),
+            style =
+                MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 11.sp,
+                    lineHeight = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    fontFeatureSettings = "tnum",
+                ),
             color = palette.trailText,
             maxLines = 1,
         )
     }
 }
 
-/** Web `hike-ends` map marker style (`apps/web/src/extensions/hiking/index.ts`): hollow rose ring for Start, filled rose disc for End. */
+/**
+ * Web `hike-ends` map marker style (`apps/web/src/extensions/hiking/index.ts`): hollow rose ring for Start, filled rose
+ * disc for End.
+ */
 @Composable
 internal fun TrailEndpointMarker(
     isEnd: Boolean,
@@ -1104,11 +1130,12 @@ internal fun HikingNoticeBanner(
     val closeLabel = tr("Close")
 
     Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp)
-            // announced when it appears: an import or export result is not always on screen where it was asked for
-            .semantics { liveRegion = LiveRegionMode.Polite },
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 4.dp)
+                // announced when it appears: an import or export result is not always on screen where it was asked for
+                .semantics { liveRegion = LiveRegionMode.Polite },
         shape = RoundedCornerShape(12.dp),
         color = bg,
         contentColor = fg,
@@ -1134,10 +1161,10 @@ internal fun HikingNoticeBanner(
                 modifier = Modifier.weight(1f),
             )
             Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clickable(role = Role.Button, onClick = onDismiss)
-                    .semantics { contentDescription = closeLabel },
+                modifier =
+                    Modifier.size(40.dp).clickable(role = Role.Button, onClick = onDismiss).semantics {
+                        contentDescription = closeLabel
+                    },
                 contentAlignment = Alignment.Center,
             ) {
                 HikingGlyphIcon(
@@ -1180,10 +1207,11 @@ internal fun DeleteHikeDialog(
             Button(
                 onClick = onConfirm,
                 shape = RoundedCornerShape(percent = 50),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = palette.alarm,
-                    contentColor = if (palette.isDark) Color(0xFF1A0F14) else Color.White,
-                ),
+                colors =
+                    ButtonDefaults.buttonColors(
+                        containerColor = palette.alarm,
+                        contentColor = if (palette.isDark) Color(0xFF1A0F14) else Color.White,
+                    ),
             ) {
                 Text(text = tr("Delete"), fontWeight = FontWeight.SemiBold)
             }
@@ -1249,10 +1277,11 @@ internal fun RenameHikeDialog(
                 },
                 enabled = name.isNotBlank(),
                 shape = RoundedCornerShape(percent = 50),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = palette.primaryBg,
-                    contentColor = Color.White,
-                ),
+                colors =
+                    ButtonDefaults.buttonColors(
+                        containerColor = palette.primaryBg,
+                        contentColor = Color.White,
+                    ),
             ) {
                 Text(text = tr("Save"), fontWeight = FontWeight.SemiBold)
             }

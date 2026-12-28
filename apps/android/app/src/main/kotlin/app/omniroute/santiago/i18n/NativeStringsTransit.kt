@@ -2,12 +2,13 @@ package app.omniroute.santiago.i18n
 
 /**
  * Offline German (Swiss spelling), French and Italian text for stops, departures, trains, journeys, live trip
- * following, stations (floors, platforms, step-by-step walks) and sign matching.
- * Format and rules: see [NativeStringsCore].
+ * following, stations (floors, platforms, step-by-step walks) and sign matching. Format and rules: see
+ * [NativeStringsCore].
  */
 internal object NativeStringsTransit {
     /** Search, stops, vehicles, departures, journeys and trip following. */
-    const val TRIPS: String = """
+    const val TRIPS: String =
+        """
 # Search and places
 3D stations when tilted || 3D-Bahnhöfe bei geneigter Karte || Gares en 3D lors de l’inclinaison || Stazioni 3D con la mappa inclinata
 Choose on map || Auf der Karte wählen || Choisir sur la carte || Scegli sulla mappa
@@ -179,8 +180,12 @@ near the way there || nahe am Weg dorthin || près du chemin pour y aller || vic
 platform || Gleis || voie || binario
 """
 
-    /** Newer trip, formation and indoor-position strings, plus French gaps in `shared/i18n/fr.json` (German and Italian match the web files). */
-    const val RECENT: String = """
+    /**
+     * Newer trip, formation and indoor-position strings, plus French gaps in `shared/i18n/fr.json` (German and Italian
+     * match the web files).
+     */
+    const val RECENT: String =
+        """
 # Formation, 3D platform, indoor position
 Schematic walls || Schematische Wände || Murs schématiques || Pareti schematiche
 Show details || Details anzeigen || Afficher les détails || Mostra dettagli
@@ -252,7 +257,8 @@ Only the text you typed is sent to swisstopo (geo.admin.ch). Not your location, 
 """
 
     /** Vehicle explorer, coach position on the platform, departure reminders and walk alerts. */
-    const val VEHICLES: String = """
+    const val VEHICLES: String =
+        """
 # Vehicle explorer
 Trip details || Fahrtdetails || Détails du trajet || Dettagli della corsa
 Show line || Linie anzeigen || Afficher la ligne || Mostra la linea

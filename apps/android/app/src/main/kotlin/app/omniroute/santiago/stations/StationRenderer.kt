@@ -38,11 +38,21 @@ internal data class StationFrame(
     /** The walker's heading in plan (radians from east, counter-clockwise). */
     val walkerHeading: Float = 0f,
 ) {
-    override fun equals(other: Any?): Boolean = other is StationFrame && camera == other.camera && stretch == other.stretch &&
-        focusLo == other.focusLo && focusHi == other.focusHi && buildings == other.buildings && walker.contentEq(other.walker) &&
-        background == other.background && fogNear == other.fogNear && fogFar == other.fogFar &&
-        (xray?.contentEquals(other.xray) ?: (other.xray == null)) && xrayRadius == other.xrayRadius &&
-        here.contentEq(other.here) && walkerHeading == other.walkerHeading
+    override fun equals(other: Any?): Boolean =
+        other is StationFrame &&
+            camera == other.camera &&
+            stretch == other.stretch &&
+            focusLo == other.focusLo &&
+            focusHi == other.focusHi &&
+            buildings == other.buildings &&
+            walker.contentEq(other.walker) &&
+            background == other.background &&
+            fogNear == other.fogNear &&
+            fogFar == other.fogFar &&
+            (xray?.contentEquals(other.xray) ?: (other.xray == null)) &&
+            xrayRadius == other.xrayRadius &&
+            here.contentEq(other.here) &&
+            walkerHeading == other.walkerHeading
 
     override fun hashCode(): Int {
         var h = camera.hashCode()
@@ -96,37 +106,70 @@ internal data class StationAtmosphere(
  * top with a faint x-ray where the building hides it, and the walker. At eye height ([StationCamera.firstPerson]) it
  * draws first person's dress instead of the low walls and blocks seen from above; the shader gives its floors tiles,
  * its walls panels, its ceilings light strips and its shops their fronts with distance-adaptive anti-aliasing. Meshes
- * arrive from any thread through the volatile fields; GPU buffers are (re)made on the GL thread, also after the
- * context was lost.
+ * arrive from any thread through the volatile fields; GPU buffers are (re)made on the GL thread, also after the context
+ * was lost.
  */
 internal class StationRenderer : GLSurfaceView.Renderer {
-    @Volatile var scene: StationScene? = null
-        set(v) { field = v; sceneVersion.incrementAndGet() }
-    @Volatile var route: MeshData? = null
-        set(v) { field = v; routeVersion.incrementAndGet() }
-    @Volatile var walker: MeshData? = null
-        set(v) { field = v; walkerVersion.incrementAndGet() }
-    @Volatile var here: MeshData? = null
-        set(v) { field = v; hereVersion.incrementAndGet() }
+    @Volatile
+    var scene: StationScene? = null
+        set(v) {
+            field = v
+            sceneVersion.incrementAndGet()
+        }
+
+    @Volatile
+    var route: MeshData? = null
+        set(v) {
+            field = v
+            routeVersion.incrementAndGet()
+        }
+
+    @Volatile
+    var walker: MeshData? = null
+        set(v) {
+            field = v
+            walkerVersion.incrementAndGet()
+        }
+
+    @Volatile
+    var here: MeshData? = null
+        set(v) {
+            field = v
+            hereVersion.incrementAndGet()
+        }
+
     /** The train at its platform (StationTrain), drawn opaque with the floors; null: none. */
-    @Volatile var train: MeshData? = null
-        set(v) { field = v; trainVersion.incrementAndGet() }
+    @Volatile
+    var train: MeshData? = null
+        set(v) {
+            field = v
+            trainVersion.incrementAndGet()
+        }
+
     @Volatile var frame: StationFrame = StationFrame(StationCamera())
     /** Called on the GL thread with the drawing size. */
     @Volatile var onSize: ((Int, Int) -> Unit)? = null
-    /** Called on the GL thread when the device cannot compile or link the view's shaders (the view then stays empty). */
+    /**
+     * Called on the GL thread when the device cannot compile or link the view's shaders (the view then stays empty).
+     */
     @Volatile var onError: ((String) -> Unit)? = null
     /** Called on the GL thread after each frame drawn (first frame: the loading card can go). */
     @Volatile var onDrawn: (() -> Unit)? = null
 
-    /** Target MSAA sample count requested by [StationGlSetup.configure] (used for ES 3.0 FBO fallback when window MSAA is 0×). */
+    /**
+     * Target MSAA sample count requested by [StationGlSetup.configure] (used for ES 3.0 FBO fallback when window MSAA
+     * is 0×).
+     */
     @Volatile var targetMsaaSamples: Int = StationGlSetup.DEFAULT_MSAA_SAMPLES
 
-    /** Low-memory hint requested by [StationGlSetup.configure]; skips offscreen MSAA FBO fallback on low-RAM devices. */
+    /**
+     * Low-memory hint requested by [StationGlSetup.configure]; skips offscreen MSAA FBO fallback on low-RAM devices.
+     */
     @Volatile var lowMemory: Boolean = false
 
     /** Effective hardware MSAA sample count (window surface samples, or ES 3.0 multisampled FBO samples). */
-    @Volatile var activeMsaaSamples: Int = 0
+    @Volatile
+    var activeMsaaSamples: Int = 0
         private set
 
     private val sceneVersion = AtomicInteger(0)
@@ -136,17 +179,46 @@ internal class StationRenderer : GLSurfaceView.Renderer {
     private val trainVersion = AtomicInteger(0)
 
     private var program = 0
-    private var aPos = -1; private var aNor = -1; private var aCol = -1; private var aLv = -1; private var aMat = -1; private var aAux = -1
-    private var uMVP = -1; private var uStretch = -1; private var uOffset = -1; private var uFocus = -1; private var uPass = -1; private var uAlpha = -1
-    private var uEye = -1; private var uFog = -1; private var uFogColor = -1; private var uXray = -1; private var uXrayR = -1; private var uRot = -1
-    private var uHemi = -1; private var uSun = -1; private var uStyle = -1; private var uLineFade = -1
+    private var aPos = -1
+    private var aNor = -1
+    private var aCol = -1
+    private var aLv = -1
+    private var aMat = -1
+    private var aAux = -1
+    private var uMVP = -1
+    private var uStretch = -1
+    private var uOffset = -1
+    private var uFocus = -1
+    private var uPass = -1
+    private var uAlpha = -1
+    private var uEye = -1
+    private var uFog = -1
+    private var uFogColor = -1
+    private var uXray = -1
+    private var uXrayR = -1
+    private var uRot = -1
+    private var uHemi = -1
+    private var uSun = -1
+    private var uStyle = -1
+    private var uLineFade = -1
 
     private class Buf(var id: Int = 0, var count: Int = 0, var version: Int = -1)
-    private val mainBuf = Buf(); private val overBuf = Buf(); private val povBuf = Buf(); private val linesBuf = Buf(); private val shellBuf = Buf()
-    private val fillBuf = Buf(); private val routeBuf = Buf(); private val walkerBuf = Buf(); private val hereBuf = Buf(); private val trainBuf = Buf()
-    private val bufs = listOf(mainBuf, overBuf, povBuf, linesBuf, shellBuf, fillBuf, routeBuf, walkerBuf, hereBuf, trainBuf)
+
+    private val mainBuf = Buf()
+    private val overBuf = Buf()
+    private val povBuf = Buf()
+    private val linesBuf = Buf()
+    private val shellBuf = Buf()
+    private val fillBuf = Buf()
+    private val routeBuf = Buf()
+    private val walkerBuf = Buf()
+    private val hereBuf = Buf()
+    private val trainBuf = Buf()
+    private val bufs =
+        listOf(mainBuf, overBuf, povBuf, linesBuf, shellBuf, fillBuf, routeBuf, walkerBuf, hereBuf, trainBuf)
     private var fills: List<Fill> = emptyList()
-    private var width = 1; private var height = 1
+    private var width = 1
+    private var height = 1
     private val msaa = MsaaFramebuffer(needStencil = true)
     /** One direct buffer for the uploads, grown as needed (a station is uploaded in several pieces at once). */
     private var staging: java.nio.FloatBuffer? = null
@@ -154,31 +226,48 @@ internal class StationRenderer : GLSurfaceView.Renderer {
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         msaa.onSurfaceCreated()
         activeMsaaSamples = msaa.activeSamples
-        program = try {
-            link(VERTEX, FRAGMENT)
-        } catch (e: RuntimeException) {
-            onError?.invoke(e.message ?: "shader")
-            0
-        }
+        program =
+            try {
+                link(VERTEX, FRAGMENT)
+            } catch (e: RuntimeException) {
+                onError?.invoke(e.message ?: "shader")
+                0
+            }
         if (program == 0) return
-        aPos = GLES20.glGetAttribLocation(program, "aPos"); aNor = GLES20.glGetAttribLocation(program, "aNor")
-        aCol = GLES20.glGetAttribLocation(program, "aCol"); aLv = GLES20.glGetAttribLocation(program, "aLv")
-        aMat = GLES20.glGetAttribLocation(program, "aMat"); aAux = GLES20.glGetAttribLocation(program, "aAux")
-        uMVP = GLES20.glGetUniformLocation(program, "uMVP"); uStretch = GLES20.glGetUniformLocation(program, "uStretch")
-        uOffset = GLES20.glGetUniformLocation(program, "uOffset"); uFocus = GLES20.glGetUniformLocation(program, "uFocus")
-        uPass = GLES20.glGetUniformLocation(program, "uPass"); uAlpha = GLES20.glGetUniformLocation(program, "uAlpha")
-        uEye = GLES20.glGetUniformLocation(program, "uEye"); uFog = GLES20.glGetUniformLocation(program, "uFog")
-        uFogColor = GLES20.glGetUniformLocation(program, "uFogColor"); uXray = GLES20.glGetUniformLocation(program, "uXray")
-        uXrayR = GLES20.glGetUniformLocation(program, "uXrayR"); uRot = GLES20.glGetUniformLocation(program, "uRot")
-        uHemi = GLES20.glGetUniformLocation(program, "uHemi"); uSun = GLES20.glGetUniformLocation(program, "uSun")
-        uStyle = GLES20.glGetUniformLocation(program, "uStyle"); uLineFade = GLES20.glGetUniformLocation(program, "uLineFade")
+        aPos = GLES20.glGetAttribLocation(program, "aPos")
+        aNor = GLES20.glGetAttribLocation(program, "aNor")
+        aCol = GLES20.glGetAttribLocation(program, "aCol")
+        aLv = GLES20.glGetAttribLocation(program, "aLv")
+        aMat = GLES20.glGetAttribLocation(program, "aMat")
+        aAux = GLES20.glGetAttribLocation(program, "aAux")
+        uMVP = GLES20.glGetUniformLocation(program, "uMVP")
+        uStretch = GLES20.glGetUniformLocation(program, "uStretch")
+        uOffset = GLES20.glGetUniformLocation(program, "uOffset")
+        uFocus = GLES20.glGetUniformLocation(program, "uFocus")
+        uPass = GLES20.glGetUniformLocation(program, "uPass")
+        uAlpha = GLES20.glGetUniformLocation(program, "uAlpha")
+        uEye = GLES20.glGetUniformLocation(program, "uEye")
+        uFog = GLES20.glGetUniformLocation(program, "uFog")
+        uFogColor = GLES20.glGetUniformLocation(program, "uFogColor")
+        uXray = GLES20.glGetUniformLocation(program, "uXray")
+        uXrayR = GLES20.glGetUniformLocation(program, "uXrayR")
+        uRot = GLES20.glGetUniformLocation(program, "uRot")
+        uHemi = GLES20.glGetUniformLocation(program, "uHemi")
+        uSun = GLES20.glGetUniformLocation(program, "uSun")
+        uStyle = GLES20.glGetUniformLocation(program, "uStyle")
+        uLineFade = GLES20.glGetUniformLocation(program, "uLineFade")
         GLES20.glEnable(GLES20.GL_DITHER)
         // a new context: every buffer has to be made again
-        for (b in bufs) { b.id = 0; b.version = -1; b.count = 0 }
+        for (b in bufs) {
+            b.id = 0
+            b.version = -1
+            b.count = 0
+        }
     }
 
     override fun onSurfaceChanged(gl: GL10?, w: Int, h: Int) {
-        width = maxOf(1, w); height = maxOf(1, h)
+        width = maxOf(1, w)
+        height = maxOf(1, h)
         msaa.onSurfaceChanged(width, height)
         GLES20.glViewport(0, 0, width, height)
         onSize?.invoke(width, height)
@@ -188,7 +277,9 @@ internal class StationRenderer : GLSurfaceView.Renderer {
         val f = frame
         val pov = f.camera.firstPerson
         val e = f.camera.eye()
-        val eyeX = e[0].toFloat(); val eyeY = e[1].toFloat(); val eyeZ = e[2].toFloat()
+        val eyeX = e[0].toFloat()
+        val eyeY = e[1].toFloat()
+        val eyeZ = e[2].toFloat()
         val bg = f.background
         val baseR = ((bg shr 16) and 0xFF) / 255f
         val baseG = ((bg shr 8) and 0xFF) / 255f
@@ -205,101 +296,110 @@ internal class StationRenderer : GLSurfaceView.Renderer {
             GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT or GLES20.GL_STENCIL_BUFFER_BIT)
             return
         }
-        val useFbo = msaa.beginFrame(
-            width = width,
-            height = height,
-            targetSamples = targetMsaaSamples,
-            lowMemory = lowMemory,
-        )
+        val useFbo =
+            msaa.beginFrame(
+                width = width,
+                height = height,
+                targetSamples = targetMsaaSamples,
+                lowMemory = lowMemory,
+            )
         activeMsaaSamples = msaa.activeSamples
         var drew = false
         try {
-        GLES20.glViewport(0, 0, width, height)
-        GLES20.glClearColor(atmo.bgR, atmo.bgG, atmo.bgB, 1f)
-        GLES20.glClearStencil(0)
-        GLES20.glStencilMask(0xFF)
-        GLES20.glDepthMask(true)
-        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT or GLES20.GL_STENCIL_BUFFER_BIT)
-        upload()
-        // First person stands inside the full enclosure (wells, atria and stairs connect floors): floor cutaway is off there.
-        val focusLo = if (pov) -10000f else f.focusLo
-        val focusHi = if (pov) 10000f else f.focusHi
-        GLES20.glUseProgram(program)
-        GLES20.glDisable(GLES20.GL_CULL_FACE)
-        val mvp = f.camera.viewProjection(width.toFloat(), height.toFloat())
-        GLES20.glUniformMatrix4fv(uMVP, 1, false, mvp, 0)
-        GLES20.glUniform1f(uStretch, f.stretch)
-        GLES20.glUniform3f(uOffset, 0f, 0f, 0f)
-        GLES20.glUniform2f(uFocus, focusLo, focusHi)
-        GLES20.glUniform1f(uAlpha, 1f)
-        GLES20.glUniform1f(uRot, 0f)
-        GLES20.glUniform3f(uEye, eyeX, eyeY, eyeZ)
-        GLES20.glUniform2f(uFog, atmo.fogNear, atmo.fogFar)
-        GLES20.glUniform4f(uFogColor, atmo.bgR, atmo.bgG, atmo.bgB, atmo.fogMax)
-        // calibrated lighting: overhead preserved; POV transitions smoothly from crisp outdoor daylight to directional underground hall lighting
-        val light = lightingFor(pov = pov, dark = dark, msaaSamples = activeMsaaSamples, underground = atmo.underground)
-        GLES20.glUniform4f(uHemi, light.hemiR, light.hemiG, light.hemiB, light.hemiIntensity)
-        GLES20.glUniform1f(uSun, light.sunIntensity)
-        GLES20.glUniform4f(uStyle, light.lightOverhead, light.fillIntensity, light.lineSoften, light.glassFresnel)
-        GLES20.glUniform2f(uLineFade, 0f, 0f)
-        val xr = f.xray
-        val cutaway = !pov && xr != null && xr.size >= 3 && f.xrayRadius > 0f
-        if (cutaway) {
-            GLES20.glUniform3f(uXray, xr[0], xr[1], xr[2])
-            GLES20.glUniform1f(uXrayR, f.xrayRadius)
-        } else {
-            GLES20.glUniform1f(uXrayR, 0f)
-        }
-        val layer = if (pov) povBuf else overBuf
-
-        // 1. opaque
-        GLES20.glEnable(GLES20.GL_DEPTH_TEST)
-        GLES20.glDepthFunc(GLES20.GL_LEQUAL)
-        GLES20.glDisable(GLES20.GL_BLEND)
-        drawFills(f, translucent = false, pov = pov, focusLo = focusLo, focusHi = focusHi, eyeY = eyeY)
-        GLES20.glUniform1f(uPass, 0f)
-        draw(mainBuf)
-        draw(layer)
-        if (!pov) drawLines()
-        drawTrain(cutaway, f.xrayRadius)
-        // 2. the way and the walker
-        GLES20.glUniform1f(uPass, 2f)
-        draw(routeBuf)
-        f.walker?.takeIf { it.size >= 3 }?.let { w ->
-            GLES20.glUniform3f(uOffset, w[0].toFloat(), w[2].toFloat(), (-w[1]).toFloat())
-            GLES20.glUniform1f(uRot, f.walkerHeading)
-            draw(walkerBuf)
-            GLES20.glUniform1f(uRot, 0f)
+            GLES20.glViewport(0, 0, width, height)
+            GLES20.glClearColor(atmo.bgR, atmo.bgG, atmo.bgB, 1f)
+            GLES20.glClearStencil(0)
+            GLES20.glStencilMask(0xFF)
+            GLES20.glDepthMask(true)
+            GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT or GLES20.GL_STENCIL_BUFFER_BIT)
+            upload()
+            // First person stands inside the full enclosure (wells, atria and stairs connect floors): floor cutaway is
+            // off there.
+            val focusLo = if (pov) -10000f else f.focusLo
+            val focusHi = if (pov) 10000f else f.focusHi
+            GLES20.glUseProgram(program)
+            GLES20.glDisable(GLES20.GL_CULL_FACE)
+            val mvp = f.camera.viewProjection(width.toFloat(), height.toFloat())
+            GLES20.glUniformMatrix4fv(uMVP, 1, false, mvp, 0)
+            GLES20.glUniform1f(uStretch, f.stretch)
             GLES20.glUniform3f(uOffset, 0f, 0f, 0f)
-        }
-        f.here?.takeIf { it.size >= 3 }?.let { w ->
-            GLES20.glUniform3f(uOffset, w[0].toFloat(), w[2].toFloat(), (-w[1]).toFloat())
-            draw(hereBuf)
-            GLES20.glUniform3f(uOffset, 0f, 0f, 0f)
-        }
-        // 3. translucent: glass, railings, faint floors and trains below focus, outlines, surrounding buildings
-        GLES20.glEnable(GLES20.GL_BLEND)
-        GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
-        GLES20.glDepthMask(false)
-        drawFills(f, translucent = true, pov = pov, focusLo = focusLo, focusHi = focusHi, eyeY = eyeY)
-        GLES20.glUniform1f(uPass, 1f)
-        draw(mainBuf)
-        draw(layer)
-        if (!pov) drawLines()
-        drawTrain(cutaway, f.xrayRadius)
-        if (f.buildings) draw(shellBuf)
-        // 4. from above: the way's core where the building hides it, faintly (single-sided, without dark casing or arrowheads)
-        if (!pov) {
-            GLES20.glDepthFunc(GLES20.GL_GREATER)
-            GLES20.glUniform1f(uPass, 5f)
-            GLES20.glUniform1f(uAlpha, 0.38f)
-            draw(routeBuf)
+            GLES20.glUniform2f(uFocus, focusLo, focusHi)
             GLES20.glUniform1f(uAlpha, 1f)
+            GLES20.glUniform1f(uRot, 0f)
+            GLES20.glUniform3f(uEye, eyeX, eyeY, eyeZ)
+            GLES20.glUniform2f(uFog, atmo.fogNear, atmo.fogFar)
+            GLES20.glUniform4f(uFogColor, atmo.bgR, atmo.bgG, atmo.bgB, atmo.fogMax)
+            // calibrated lighting: overhead preserved; POV transitions smoothly from crisp outdoor daylight to
+            // directional underground hall lighting
+            val light =
+                lightingFor(pov = pov, dark = dark, msaaSamples = activeMsaaSamples, underground = atmo.underground)
+            GLES20.glUniform4f(uHemi, light.hemiR, light.hemiG, light.hemiB, light.hemiIntensity)
+            GLES20.glUniform1f(uSun, light.sunIntensity)
+            GLES20.glUniform4f(uStyle, light.lightOverhead, light.fillIntensity, light.lineSoften, light.glassFresnel)
+            GLES20.glUniform2f(uLineFade, 0f, 0f)
+            val xr = f.xray
+            val cutaway = !pov && xr != null && xr.size >= 3 && f.xrayRadius > 0f
+            if (cutaway) {
+                GLES20.glUniform3f(uXray, xr[0], xr[1], xr[2])
+                GLES20.glUniform1f(uXrayR, f.xrayRadius)
+            } else {
+                GLES20.glUniform1f(uXrayR, 0f)
+            }
+            val layer = if (pov) povBuf else overBuf
+
+            // 1. opaque
+            GLES20.glEnable(GLES20.GL_DEPTH_TEST)
             GLES20.glDepthFunc(GLES20.GL_LEQUAL)
-        }
-        GLES20.glDepthMask(true)
-        GLES20.glDisable(GLES20.GL_BLEND)
-        drew = true
+            GLES20.glDisable(GLES20.GL_BLEND)
+            drawFills(f, translucent = false, pov = pov, focusLo = focusLo, focusHi = focusHi, eyeY = eyeY)
+            GLES20.glUniform1f(uPass, 0f)
+            draw(mainBuf)
+            draw(layer)
+            if (!pov) drawLines()
+            drawTrain(cutaway, f.xrayRadius)
+            // 2. the way and the walker
+            GLES20.glUniform1f(uPass, 2f)
+            draw(routeBuf)
+            f.walker
+                ?.takeIf { it.size >= 3 }
+                ?.let { w ->
+                    GLES20.glUniform3f(uOffset, w[0].toFloat(), w[2].toFloat(), (-w[1]).toFloat())
+                    GLES20.glUniform1f(uRot, f.walkerHeading)
+                    draw(walkerBuf)
+                    GLES20.glUniform1f(uRot, 0f)
+                    GLES20.glUniform3f(uOffset, 0f, 0f, 0f)
+                }
+            f.here
+                ?.takeIf { it.size >= 3 }
+                ?.let { w ->
+                    GLES20.glUniform3f(uOffset, w[0].toFloat(), w[2].toFloat(), (-w[1]).toFloat())
+                    draw(hereBuf)
+                    GLES20.glUniform3f(uOffset, 0f, 0f, 0f)
+                }
+            // 3. translucent: glass, railings, faint floors and trains below focus, outlines, surrounding buildings
+            GLES20.glEnable(GLES20.GL_BLEND)
+            GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+            GLES20.glDepthMask(false)
+            drawFills(f, translucent = true, pov = pov, focusLo = focusLo, focusHi = focusHi, eyeY = eyeY)
+            GLES20.glUniform1f(uPass, 1f)
+            draw(mainBuf)
+            draw(layer)
+            if (!pov) drawLines()
+            drawTrain(cutaway, f.xrayRadius)
+            if (f.buildings) draw(shellBuf)
+            // 4. from above: the way's core where the building hides it, faintly (single-sided, without dark casing or
+            // arrowheads)
+            if (!pov) {
+                GLES20.glDepthFunc(GLES20.GL_GREATER)
+                GLES20.glUniform1f(uPass, 5f)
+                GLES20.glUniform1f(uAlpha, 0.38f)
+                draw(routeBuf)
+                GLES20.glUniform1f(uAlpha, 1f)
+                GLES20.glDepthFunc(GLES20.GL_LEQUAL)
+            }
+            GLES20.glDepthMask(true)
+            GLES20.glDisable(GLES20.GL_BLEND)
+            drew = true
         } finally {
             if (useFbo) {
                 if (drew) msaa.resolveAndUnbind() else msaa.unbindOnly()
@@ -312,14 +412,15 @@ internal class StationRenderer : GLSurfaceView.Renderer {
         val sv = sceneVersion.get()
         val s = scene
         if (s != null && mainBuf.version != sv) {
-            val sceneBufs = listOf(
-                Triple(mainBuf, s.main.data, s.main.vertexCount),
-                Triple(overBuf, s.over.data, s.over.vertexCount),
-                Triple(povBuf, s.pov.data, s.pov.vertexCount),
-                Triple(linesBuf, s.lines.data, s.lines.vertexCount),
-                Triple(shellBuf, s.shell.data, s.shell.vertexCount),
-                Triple(fillBuf, s.fillData, s.fillData.size / MeshData.STRIDE),
-            )
+            val sceneBufs =
+                listOf(
+                    Triple(mainBuf, s.main.data, s.main.vertexCount),
+                    Triple(overBuf, s.over.data, s.over.vertexCount),
+                    Triple(povBuf, s.pov.data, s.pov.vertexCount),
+                    Triple(linesBuf, s.lines.data, s.lines.vertexCount),
+                    Triple(shellBuf, s.shell.data, s.shell.vertexCount),
+                    Triple(fillBuf, s.fillData, s.fillData.size / MeshData.STRIDE),
+                )
             var allOk = true
             for ((b, data, count) in sceneBufs) if (!put(b, data, count)) allOk = false
             fills = s.fills
@@ -340,7 +441,12 @@ internal class StationRenderer : GLSurfaceView.Renderer {
     private inline fun sync(b: Buf, version: Int, mesh: () -> MeshData?) {
         if (b.version == version) return
         val m = mesh()
-        val ok = if (m != null) put(b, m.data, m.vertexCount) else { clearBuf(b); true }
+        val ok =
+            if (m != null) put(b, m.data, m.vertexCount)
+            else {
+                clearBuf(b)
+                true
+            }
         if (ok) b.version = version
     }
 
@@ -388,8 +494,14 @@ internal class StationRenderer : GLSurfaceView.Renderer {
     fun release() {
         msaa.release()
         activeMsaaSamples = msaa.activeSamples
-        for (b in bufs) { clearBuf(b); b.version = -1 }
-        if (program != 0) { GLES20.glDeleteProgram(program); program = 0 }
+        for (b in bufs) {
+            clearBuf(b)
+            b.version = -1
+        }
+        if (program != 0) {
+            GLES20.glDeleteProgram(program)
+            program = 0
+        }
         staging = null
         fills = emptyList()
     }
@@ -398,12 +510,30 @@ internal class StationRenderer : GLSurfaceView.Renderer {
         if (b.id == 0 || b.count == 0) return false
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, b.id)
         val stride = MeshData.STRIDE * 4
-        if (aPos >= 0) { GLES20.glEnableVertexAttribArray(aPos); GLES20.glVertexAttribPointer(aPos, 3, GLES20.GL_FLOAT, false, stride, 0) }
-        if (aNor >= 0) { GLES20.glEnableVertexAttribArray(aNor); GLES20.glVertexAttribPointer(aNor, 3, GLES20.GL_FLOAT, false, stride, 12) }
-        if (aCol >= 0) { GLES20.glEnableVertexAttribArray(aCol); GLES20.glVertexAttribPointer(aCol, 4, GLES20.GL_FLOAT, false, stride, 24) }
-        if (aLv >= 0) { GLES20.glEnableVertexAttribArray(aLv); GLES20.glVertexAttribPointer(aLv, 2, GLES20.GL_FLOAT, false, stride, 40) }
-        if (aMat >= 0) { GLES20.glEnableVertexAttribArray(aMat); GLES20.glVertexAttribPointer(aMat, 1, GLES20.GL_FLOAT, false, stride, 48) }
-        if (aAux >= 0) { GLES20.glEnableVertexAttribArray(aAux); GLES20.glVertexAttribPointer(aAux, 1, GLES20.GL_FLOAT, false, stride, 52) }
+        if (aPos >= 0) {
+            GLES20.glEnableVertexAttribArray(aPos)
+            GLES20.glVertexAttribPointer(aPos, 3, GLES20.GL_FLOAT, false, stride, 0)
+        }
+        if (aNor >= 0) {
+            GLES20.glEnableVertexAttribArray(aNor)
+            GLES20.glVertexAttribPointer(aNor, 3, GLES20.GL_FLOAT, false, stride, 12)
+        }
+        if (aCol >= 0) {
+            GLES20.glEnableVertexAttribArray(aCol)
+            GLES20.glVertexAttribPointer(aCol, 4, GLES20.GL_FLOAT, false, stride, 24)
+        }
+        if (aLv >= 0) {
+            GLES20.glEnableVertexAttribArray(aLv)
+            GLES20.glVertexAttribPointer(aLv, 2, GLES20.GL_FLOAT, false, stride, 40)
+        }
+        if (aMat >= 0) {
+            GLES20.glEnableVertexAttribArray(aMat)
+            GLES20.glVertexAttribPointer(aMat, 1, GLES20.GL_FLOAT, false, stride, 48)
+        }
+        if (aAux >= 0) {
+            GLES20.glEnableVertexAttribArray(aAux)
+            GLES20.glVertexAttribPointer(aAux, 1, GLES20.GL_FLOAT, false, stride, 52)
+        }
         return true
     }
 
@@ -430,10 +560,18 @@ internal class StationRenderer : GLSurfaceView.Renderer {
 
     /**
      * The stencil fills of this view whose floor is in focus (opaque) or below it (faint); those above are lifted away.
-     * Bit 0 of the stencil marks the polygon (even-odd), bit 1 its openings; the cover paints where only bit 0 is set and
-     * clears both as it goes (with a fast stencil scrub whenever x-ray or ceiling culling can discard cover fragments).
+     * Bit 0 of the stencil marks the polygon (even-odd), bit 1 its openings; the cover paints where only bit 0 is set
+     * and clears both as it goes (with a fast stencil scrub whenever x-ray or ceiling culling can discard cover
+     * fragments).
      */
-    private fun drawFills(f: StationFrame, translucent: Boolean, pov: Boolean, focusLo: Float, focusHi: Float, eyeY: Float) {
+    private fun drawFills(
+        f: StationFrame,
+        translucent: Boolean,
+        pov: Boolean,
+        focusLo: Float,
+        focusHi: Float,
+        eyeY: Float,
+    ) {
         if (fills.isEmpty() || !bind(fillBuf)) return
         GLES20.glEnable(GLES20.GL_STENCIL_TEST)
         val skip = if (pov) Fill.OVERHEAD else Fill.FIRST_PERSON
@@ -468,7 +606,10 @@ internal class StationRenderer : GLSurfaceView.Renderer {
             GLES20.glEnable(GLES20.GL_DEPTH_TEST)
             GLES20.glStencilFunc(GLES20.GL_EQUAL, 0x01, 0x03)
             GLES20.glStencilOp(GLES20.GL_ZERO, GLES20.GL_ZERO, GLES20.GL_ZERO)
-            if (fl.pushedBack) { GLES20.glEnable(GLES20.GL_POLYGON_OFFSET_FILL); GLES20.glPolygonOffset(1.5f, 2f) }
+            if (fl.pushedBack) {
+                GLES20.glEnable(GLES20.GL_POLYGON_OFFSET_FILL)
+                GLES20.glPolygonOffset(1.5f, 2f)
+            }
             GLES20.glDrawArrays(GLES20.GL_TRIANGLES, fl.coverFirst, 6)
             if (fl.pushedBack) GLES20.glDisable(GLES20.GL_POLYGON_OFFSET_FILL)
             if ((hasXray && fl.y * f.stretch > xr[1] + 1.5f) || fl.mat == StationMat.CEIL) {
@@ -495,7 +636,11 @@ internal class StationRenderer : GLSurfaceView.Renderer {
         GLES20.glCompileShader(s)
         val ok = IntArray(1)
         GLES20.glGetShaderiv(s, GLES20.GL_COMPILE_STATUS, ok, 0)
-        if (ok[0] == 0) { val log = GLES20.glGetShaderInfoLog(s); GLES20.glDeleteShader(s); throw IllegalStateException("shader: $log") }
+        if (ok[0] == 0) {
+            val log = GLES20.glGetShaderInfoLog(s)
+            GLES20.glDeleteShader(s)
+            throw IllegalStateException("shader: $log")
+        }
         return s
     }
 
@@ -522,8 +667,14 @@ internal class StationRenderer : GLSurfaceView.Renderer {
             if (p != 0) GLES20.glDeleteProgram(p)
             throw e
         } finally {
-            if (vsId != 0) { GLES20.glDetachShader(p, vsId); GLES20.glDeleteShader(vsId) }
-            if (fsId != 0) { GLES20.glDetachShader(p, fsId); GLES20.glDeleteShader(fsId) }
+            if (vsId != 0) {
+                GLES20.glDetachShader(p, vsId)
+                GLES20.glDeleteShader(vsId)
+            }
+            if (fsId != 0) {
+                GLES20.glDetachShader(p, fsId)
+                GLES20.glDeleteShader(fsId)
+            }
         }
     }
 
@@ -532,12 +683,12 @@ internal class StationRenderer : GLSurfaceView.Renderer {
         internal const val LINE_FADE_FAR = 420f
 
         /**
-         * Pure sky/tunnel backdrop and distance-fog profile for [f] at [eyeY].
-         * Outside first person, preserves [StationFrame.background] and zero fog; in first person, keeps outdoor platforms
-         * (`z >= -1.4 m`) free of near-field pale fog under a clean daylight sky tint, transitioning smoothly below ground
-         * (`z <= -4.2 m`) to dark tunnel recession. Looking upward along an ascending ramp/stair from the first underground
-         * level (`z >= -7.2 m`) relieves the dark void sky & tunnel fog into cool portal daylight while horizontal
-         * underpass views and deep underground levels remain fully enclosed.
+         * Pure sky/tunnel backdrop and distance-fog profile for [f] at [eyeY]. Outside first person, preserves
+         * [StationFrame.background] and zero fog; in first person, keeps outdoor platforms (`z >= -1.4 m`) free of
+         * near-field pale fog under a clean daylight sky tint, transitioning smoothly below ground (`z <= -4.2 m`) to
+         * dark tunnel recession. Looking upward along an ascending ramp/stair from the first underground level (`z >=
+         * -7.2 m`) relieves the dark void sky & tunnel fog into cool portal daylight while horizontal underpass views
+         * and deep underground levels remain fully enclosed.
          */
         internal fun atmosphereFor(f: StationFrame, eyeY: Float = f.camera.eye()[1].toFloat()): StationAtmosphere {
             val bg = f.background
@@ -575,47 +726,74 @@ internal class StationRenderer : GLSurfaceView.Renderer {
             return StationAtmosphere(br, bgG, bb, fogNear, fogFar, fogMax, u)
         }
 
-        /** Pure lighting & line-softening profile for the active view mode, MSAA sample count, and underground depth [underground] (`0..1`). */
+        /**
+         * Pure lighting & line-softening profile for the active view mode, MSAA sample count, and underground depth
+         * [underground] (`0..1`).
+         */
         @JvmOverloads
-        internal fun lightingFor(pov: Boolean, dark: Boolean, msaaSamples: Int, underground: Float = 0f): StationLighting {
+        internal fun lightingFor(
+            pov: Boolean,
+            dark: Boolean,
+            msaaSamples: Int,
+            underground: Float = 0f,
+        ): StationLighting {
             val lineSoften = if (msaaSamples >= 2) 1.0f else 0.84f
             val u = underground.coerceIn(0f, 1f)
             fun mix(a: Float, b: Float) = a + (b - a) * u
             return when {
-                !pov && !dark -> StationLighting(
-                    hemiR = 0.19f, hemiG = 0.225f, hemiB = 0.285f, hemiIntensity = 1.58f, sunIntensity = 1.48f,
-                    lightOverhead = 1.0f, fillIntensity = 0.26f, lineSoften = lineSoften, glassFresnel = 0.30f,
-                )
-                !pov -> StationLighting(
-                    hemiR = 0.254f, hemiG = 0.274f, hemiB = 0.319f, hemiIntensity = 2.2f, sunIntensity = 1.4f,
-                    lightOverhead = 0.0f, fillIntensity = 0.14f, lineSoften = lineSoften, glassFresnel = 0.18f,
-                )
-                dark -> StationLighting(
-                    hemiR = mix(0.165f, 0.150f),
-                    hemiG = mix(0.180f, 0.140f),
-                    hemiB = mix(0.215f, 0.122f),
-                    hemiIntensity = mix(2.05f, 2.18f),
-                    sunIntensity = mix(0.96f, 0.78f),
-                    lightOverhead = mix(0.15f, 0.0f),
-                    fillIntensity = mix(0.20f, 0.18f),
-                    lineSoften = 1.0f,
-                    glassFresnel = mix(0.24f, 0.20f),
-                )
-                else -> StationLighting(
-                    hemiR = mix(0.43f, 0.45f),
-                    hemiG = mix(0.42f, 0.43f),
-                    hemiB = mix(0.39f, 0.39f),
-                    hemiIntensity = mix(1.66f, 1.90f),
-                    sunIntensity = mix(1.26f, 0.86f),
-                    lightOverhead = mix(0.85f, 0.20f),
-                    fillIntensity = mix(0.28f, 0.24f),
-                    lineSoften = 1.0f,
-                    glassFresnel = mix(0.32f, 0.24f),
-                )
+                !pov && !dark ->
+                    StationLighting(
+                        hemiR = 0.19f,
+                        hemiG = 0.225f,
+                        hemiB = 0.285f,
+                        hemiIntensity = 1.58f,
+                        sunIntensity = 1.48f,
+                        lightOverhead = 1.0f,
+                        fillIntensity = 0.26f,
+                        lineSoften = lineSoften,
+                        glassFresnel = 0.30f,
+                    )
+                !pov ->
+                    StationLighting(
+                        hemiR = 0.254f,
+                        hemiG = 0.274f,
+                        hemiB = 0.319f,
+                        hemiIntensity = 2.2f,
+                        sunIntensity = 1.4f,
+                        lightOverhead = 0.0f,
+                        fillIntensity = 0.14f,
+                        lineSoften = lineSoften,
+                        glassFresnel = 0.18f,
+                    )
+                dark ->
+                    StationLighting(
+                        hemiR = mix(0.165f, 0.150f),
+                        hemiG = mix(0.180f, 0.140f),
+                        hemiB = mix(0.215f, 0.122f),
+                        hemiIntensity = mix(2.05f, 2.18f),
+                        sunIntensity = mix(0.96f, 0.78f),
+                        lightOverhead = mix(0.15f, 0.0f),
+                        fillIntensity = mix(0.20f, 0.18f),
+                        lineSoften = 1.0f,
+                        glassFresnel = mix(0.24f, 0.20f),
+                    )
+                else ->
+                    StationLighting(
+                        hemiR = mix(0.43f, 0.45f),
+                        hemiG = mix(0.42f, 0.43f),
+                        hemiB = mix(0.39f, 0.39f),
+                        hemiIntensity = mix(1.66f, 1.90f),
+                        sunIntensity = mix(1.26f, 0.86f),
+                        lightOverhead = mix(0.85f, 0.20f),
+                        fillIntensity = mix(0.28f, 0.24f),
+                        lineSoften = 1.0f,
+                        glassFresnel = mix(0.32f, 0.24f),
+                    )
             }
         }
 
-        internal const val VERTEX = """
+        internal const val VERTEX =
+            """
 uniform mat4 uMVP;
 uniform float uStretch;
 uniform vec3 uOffset;
@@ -651,15 +829,17 @@ void main() {
 }
 """
         /**
-         * Lambert under a hemisphere light (sky white, [uHemi] its ground colour in linear light and its intensity) and a
-         * sun from the south-west ([uSun]), as three.js computes it: diffuse + emissive composed in linear light, encoded
-         * back to sRGB. Lit from the side it is seen from. The materials ([StationMat]) dress first person's surfaces from
-         * their world position, so no textures are needed.
+         * Lambert under a hemisphere light (sky white, [uHemi] its ground colour in linear light and its intensity) and
+         * a sun from the south-west ([uSun]), as three.js computes it: diffuse + emissive composed in linear light,
+         * encoded back to sRGB. Lit from the side it is seen from. The materials ([StationMat]) dress first person's
+         * surfaces from their world position, so no textures are needed.
          *
-         * `uPass`: 0 = opaque geometry, 1 = translucent geometry, 2 = visible route/markers, 3 = stencil-only fill mark/scrub,
-         * 4 = stencil fill cover (with x-ray hole), 5 = occluded route x-ray core (front faces of core/caps only).
+         * `uPass`: 0 = opaque geometry, 1 = translucent geometry, 2 = visible route/markers, 3 = stencil-only fill
+         * mark/scrub, 4 = stencil fill cover (with x-ray hole), 5 = occluded route x-ray core (front faces of core/caps
+         * only).
          */
-        internal const val FRAGMENT = """
+        internal const val FRAGMENT =
+            """
 #ifdef GL_FRAGMENT_PRECISION_HIGH
 precision highp float;
 #else

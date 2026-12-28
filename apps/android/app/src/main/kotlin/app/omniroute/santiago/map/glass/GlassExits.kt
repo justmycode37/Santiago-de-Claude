@@ -51,11 +51,12 @@ internal class GlassExits(private val postFrame: () -> Unit) {
     }
 
     private fun take(id: Long, version: Long, registered: List<GlassEntry>) {
-        val surface = held.firstOrNull { it.entry.id == id }
-            ?: Held(registered.firstOrNull { it.id == id } ?: return).also {
-                held += it
-                it.entry.hold()
-            }
+        val surface =
+            held.firstOrNull { it.entry.id == id }
+                ?: Held(registered.firstOrNull { it.id == id } ?: return).also {
+                    held += it
+                    it.entry.hold()
+                }
         surface.version = version
         // Back before its glass was let go.
         surface.gone = false

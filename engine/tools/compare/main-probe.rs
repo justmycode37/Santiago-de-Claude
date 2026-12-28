@@ -13,9 +13,20 @@ fn main() {
             Some(Snap { dist_m: x[2].as_f64()? as f32, ..r.snap_at(x[0].as_u64()? as u32, x[1].as_f64()? as f32) })
         };
         let (o, wc) = (&v["options"], v["options"]["wheelchair"].as_bool().unwrap_or(false));
-        let stairs = match o["stairs"].as_str() { Some("never") => StairsPref::Never, Some("avoid") => StairsPref::Avoid, _ => StairsPref::Ok };
+        let stairs = match o["stairs"].as_str() {
+            Some("never") => StairsPref::Never,
+            Some("avoid") => StairsPref::Avoid,
+            _ => StairsPref::Ok,
+        };
         let esc = o["escalators"].as_bool().unwrap_or(true) && !wc;
-        let prof = WalkProfile { speed_mps: 1.3, stairs, escalators: esc, lifts: true, wheelchair: wc, ..WalkProfile::normal(1.3) };
+        let prof = WalkProfile {
+            speed_mps: 1.3,
+            stairs,
+            escalators: esc,
+            lifts: true,
+            wheelchair: wc,
+            ..WalkProfile::normal(1.3)
+        };
         let max = v["limit"].as_f64().unwrap_or(20.0) as f32 * 60.0;
         let res = snap(&v["b_start"]).zip(snap(&v["b_target"])).and_then(|(s, t)| {
             r.one_to_many(&s, &[t], &prof, max)[0]

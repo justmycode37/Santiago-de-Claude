@@ -32,12 +32,13 @@ class SearchShellContactTest {
     private val right = Offset(0.8f, 0.5f)
 
     private fun contactTest(block: TestScope.(ShellContact) -> Unit) = runTest {
-        val clock = object : MonotonicFrameClock {
-            override suspend fun <R> withFrameNanos(onFrame: (Long) -> R): R {
-                delay(16L)
-                return onFrame(testScheduler.currentTime * 1_000_000L)
+        val clock =
+            object : MonotonicFrameClock {
+                override suspend fun <R> withFrameNanos(onFrame: (Long) -> R): R {
+                    delay(16L)
+                    return onFrame(testScheduler.currentTime * 1_000_000L)
+                }
             }
-        }
         val scope = CoroutineScope(StandardTestDispatcher(testScheduler) + clock)
         try {
             block(ShellContact(scope).apply { enable(true) })

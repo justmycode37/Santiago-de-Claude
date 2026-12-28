@@ -96,61 +96,73 @@ internal fun LanguageScreen(model: Planner, modifier: Modifier = Modifier) {
     val reduced = isReducedMotion
     val hPad = settingsHorizontalPadding()
 
-    val catalog by produceState(DEFAULT_LANGUAGES, engine) {
-        value = withContext(Dispatchers.IO) { engine.languageCatalog() }
-    }
+    val catalog by
+        produceState(DEFAULT_LANGUAGES, engine) {
+            value = withContext(Dispatchers.IO) { engine.languageCatalog() }
+        }
 
     val configuration = LocalConfiguration.current
-    val deviceTags = remember(configuration) {
-        val locales = configuration.locales
-        (0 until locales.size()).map { locales[it].toLanguageTag() }
-    }
+    val deviceTags =
+        remember(configuration) {
+            val locales = configuration.locales
+            (0 until locales.size()).map { locales[it].toLanguageTag() }
+        }
 
-    val activeCode = remember(rawSelected, catalog) {
-        resolveLanguageCode(rawSelected, catalog.keys) ?: rawSelected
-    }
-    val allEntries = remember(catalog, activeCode) {
-        buildLanguageEntries(catalog, activeCode)
-    }
+    val activeCode =
+        remember(rawSelected, catalog) {
+            resolveLanguageCode(rawSelected, catalog.keys) ?: rawSelected
+        }
+    val allEntries =
+        remember(catalog, activeCode) {
+            buildLanguageEntries(catalog, activeCode)
+        }
     val byCode = remember(allEntries) { allEntries.associateBy { it.code } }
 
-    val activeEntry = byCode[activeCode] ?: remember(activeCode, catalog) {
-        val localized = languageDisplayName(activeCode, activeCode, catalog)
-        val self = languageSelfName(activeCode, catalog)
-        LanguageEntry(
-            code = activeCode,
-            englishName = catalog[activeCode] ?: activeCode,
-            localizedName = localized,
-            selfName = self,
-            bundled = isBundledLanguage(activeCode),
-            rtl = isRtlLanguage(activeCode),
-            searchKey = foldLanguageSearch("$activeCode $localized $self"),
-        )
-    }
+    val activeEntry =
+        byCode[activeCode]
+            ?: remember(activeCode, catalog) {
+                val localized = languageDisplayName(activeCode, activeCode, catalog)
+                val self = languageSelfName(activeCode, catalog)
+                LanguageEntry(
+                    code = activeCode,
+                    englishName = catalog[activeCode] ?: activeCode,
+                    localizedName = localized,
+                    selfName = self,
+                    bundled = isBundledLanguage(activeCode),
+                    rtl = isRtlLanguage(activeCode),
+                    searchKey = foldLanguageSearch("$activeCode $localized $self"),
+                )
+            }
 
     var query by rememberSaveable { mutableStateOf("") }
     var pendingNonBundled by remember { mutableStateOf<LanguageEntry?>(null) }
 
     val foldedQuery = remember(query) { foldLanguageSearch(query.trim()) }
-    val suggestedCodes = remember(catalog, activeCode, deviceTags) {
-        suggestedLanguageCodes(catalog, activeCode, deviceTags)
-    }
+    val suggestedCodes =
+        remember(catalog, activeCode, deviceTags) {
+            suggestedLanguageCodes(catalog, activeCode, deviceTags)
+        }
 
-    val bundledOrdered = remember(allEntries, suggestedCodes, foldedQuery) {
-        val baseOrder = (suggestedCodes.filter { it in BUNDLED_LANGUAGES } + BUNDLED_LANGUAGES).distinct()
-            .mapNotNull { byCode[it] }
-        if (foldedQuery.isEmpty()) baseOrder else baseOrder.filter { it.searchKey.contains(foldedQuery) }
-    }
+    val bundledOrdered =
+        remember(allEntries, suggestedCodes, foldedQuery) {
+            val baseOrder =
+                (suggestedCodes.filter { it in BUNDLED_LANGUAGES } + BUNDLED_LANGUAGES).distinct().mapNotNull {
+                    byCode[it]
+                }
+            if (foldedQuery.isEmpty()) baseOrder else baseOrder.filter { it.searchKey.contains(foldedQuery) }
+        }
 
-    val suggestedNonBundled = remember(byCode, suggestedCodes, foldedQuery) {
-        if (foldedQuery.isNotEmpty()) emptyList()
-        else suggestedCodes.filter { it !in BUNDLED_LANGUAGES }.mapNotNull { byCode[it] }
-    }
+    val suggestedNonBundled =
+        remember(byCode, suggestedCodes, foldedQuery) {
+            if (foldedQuery.isNotEmpty()) emptyList()
+            else suggestedCodes.filter { it !in BUNDLED_LANGUAGES }.mapNotNull { byCode[it] }
+        }
 
-    val nonBundledMatches = remember(allEntries, foldedQuery) {
-        val pool = allEntries.filter { !it.bundled }
-        if (foldedQuery.isEmpty()) pool else pool.filter { it.searchKey.contains(foldedQuery) }
-    }
+    val nonBundledMatches =
+        remember(allEntries, foldedQuery) {
+            val pool = allEntries.filter { !it.bundled }
+            if (foldedQuery.isEmpty()) pool else pool.filter { it.searchKey.contains(foldedQuery) }
+        }
 
     fun applyLanguageChoice(code: String) {
         model.settings.chooseLanguage(code)
@@ -167,15 +179,11 @@ internal fun LanguageScreen(model: Planner, modifier: Modifier = Modifier) {
     }
 
     Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(colors.settingsBg),
+        modifier = modifier.fillMaxSize().background(colors.settingsBg),
         contentAlignment = Alignment.TopCenter,
     ) {
         Column(
-            modifier = Modifier
-                .widthIn(max = 632.dp)
-                .fillMaxSize(),
+            modifier = Modifier.widthIn(max = 632.dp).fillMaxSize(),
         ) {
             SantiagoPageHeader(
                 title = tr("Language"),
@@ -186,9 +194,7 @@ internal fun LanguageScreen(model: Planner, modifier: Modifier = Modifier) {
                 value = query,
                 onValueChange = { query = it.take(80) },
                 singleLine = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = hPad, vertical = 6.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = hPad, vertical = 6.dp),
                 placeholder = {
                     Text(
                         tr("Search languages"),
@@ -206,15 +212,16 @@ internal fun LanguageScreen(model: Planner, modifier: Modifier = Modifier) {
                     }
                 },
                 shape = RoundedCornerShape(12.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = colors.settingsFill,
-                    unfocusedContainerColor = colors.settingsFill,
-                    focusedBorderColor = colors.userBlue,
-                    unfocusedBorderColor = Color.Transparent,
-                    focusedTextColor = colors.barText,
-                    unfocusedTextColor = colors.barText,
-                    cursorColor = colors.userBlue,
-                ),
+                colors =
+                    OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = colors.settingsFill,
+                        unfocusedContainerColor = colors.settingsFill,
+                        focusedBorderColor = colors.userBlue,
+                        unfocusedBorderColor = Color.Transparent,
+                        focusedTextColor = colors.barText,
+                        unfocusedTextColor = colors.barText,
+                        cursorColor = colors.userBlue,
+                    ),
             )
 
             LazyColumn(
@@ -235,8 +242,12 @@ internal fun LanguageScreen(model: Planner, modifier: Modifier = Modifier) {
                     item(key = "offline-notice") {
                         AnimatedVisibility(
                             visible = snapshot.failed && !activeEntry.bundled && snapshot.optIn,
-                            enter = if (reduced) fadeIn(tween(150)) else expandVertically(SantiagoMotion.sizeSpring(false)) + fadeIn(tween(160)),
-                            exit = if (reduced) fadeOut(tween(120)) else shrinkVertically(SantiagoMotion.sizeSpring(false)) + fadeOut(tween(120)),
+                            enter =
+                                if (reduced) fadeIn(tween(150))
+                                else expandVertically(SantiagoMotion.sizeSpring(false)) + fadeIn(tween(160)),
+                            exit =
+                                if (reduced) fadeOut(tween(120))
+                                else shrinkVertically(SantiagoMotion.sizeSpring(false)) + fadeOut(tween(120)),
                         ) {
                             Notice(MACHINE_TRANSLATION_UNREACHABLE)
                         }
@@ -300,12 +311,14 @@ internal fun LanguageScreen(model: Planner, modifier: Modifier = Modifier) {
                         items = nonBundledMatches,
                         key = { _, entry -> "lang-${entry.code}" },
                     ) { index, entry ->
-                        val shape = when {
-                            nonBundledMatches.size == 1 -> RoundedCornerShape(20.dp)
-                            index == 0 -> RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
-                            index == nonBundledMatches.lastIndex -> RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp)
-                            else -> RoundedCornerShape(0.dp)
-                        }
+                        val shape =
+                            when {
+                                nonBundledMatches.size == 1 -> RoundedCornerShape(20.dp)
+                                index == 0 -> RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+                                index == nonBundledMatches.lastIndex ->
+                                    RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp)
+                                else -> RoundedCornerShape(0.dp)
+                            }
                         Surface(
                             modifier = Modifier.fillMaxWidth().padding(horizontal = hPad),
                             shape = shape,
@@ -333,11 +346,12 @@ internal fun LanguageScreen(model: Planner, modifier: Modifier = Modifier) {
     }
 
     pendingNonBundled?.let { target ->
-        val languageTitle = if (foldLanguageSearch(target.selfName) != foldLanguageSearch(target.localizedName)) {
-            "${target.localizedName} (${target.selfName})"
-        } else {
-            target.selfName
-        }
+        val languageTitle =
+            if (foldLanguageSearch(target.selfName) != foldLanguageSearch(target.localizedName)) {
+                "${target.localizedName} (${target.selfName})"
+            } else {
+                target.selfName
+            }
         AlertDialog(
             onDismissRequest = { pendingNonBundled = null },
             icon = { Icon(Icons.Rounded.Translate, null, tint = colors.accentInk) },
@@ -383,16 +397,18 @@ private fun ActiveLanguageCard(
     onEnableMachineTranslation: () -> Unit,
 ) {
     val colors = santiagoColors
-    val primaryTitle = if (foldLanguageSearch(entry.selfName) != foldLanguageSearch(entry.localizedName)) {
-        "${entry.selfName} · ${entry.localizedName}"
-    } else {
-        entry.selfName
-    }
-    val statusDetail = when {
-        entry.bundled -> tr("Included in the app · works offline")
-        optedIn -> tr("Static UI labels via Google Translate · cached on this device")
-        else -> tr("Google Translate is off · showing English")
-    }
+    val primaryTitle =
+        if (foldLanguageSearch(entry.selfName) != foldLanguageSearch(entry.localizedName)) {
+            "${entry.selfName} · ${entry.localizedName}"
+        } else {
+            entry.selfName
+        }
+    val statusDetail =
+        when {
+            entry.bundled -> tr("Included in the app · works offline")
+            optedIn -> tr("Static UI labels via Google Translate · cached on this device")
+            else -> tr("Google Translate is off · showing English")
+        }
     Group {
         SettingsEntry(
             title = primaryTitle,
@@ -404,10 +420,11 @@ private fun ActiveLanguageCard(
                 FilledTonalButton(
                     onClick = onEnableMachineTranslation,
                     shape = RoundedCornerShape(18.dp),
-                    colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = colors.settingsFill,
-                        contentColor = colors.accentInk,
-                    ),
+                    colors =
+                        ButtonDefaults.filledTonalButtonColors(
+                            containerColor = colors.settingsFill,
+                            contentColor = colors.accentInk,
+                        ),
                 ) {
                     Text(tr("Use Google Translate"), fontWeight = FontWeight.SemiBold)
                 }
@@ -470,29 +487,31 @@ private fun LanguageRowContent(
     val colors = santiagoColors
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val bg by animateColorAsState(
-        targetValue = if (pressed) colors.settingsFill else Color.Transparent,
-        animationSpec = SantiagoMotion.easeTween(120, isReducedMotion),
-        label = "langRowBg",
-    )
-    val subtitle = when {
-        foldLanguageSearch(entry.selfName) != foldLanguageSearch(entry.localizedName) -> entry.selfName
-        foldLanguageSearch(entry.englishName) != foldLanguageSearch(entry.localizedName) -> entry.englishName
-        else -> ""
-    }
+    val bg by
+        animateColorAsState(
+            targetValue = if (pressed) colors.settingsFill else Color.Transparent,
+            animationSpec = SantiagoMotion.easeTween(120, isReducedMotion),
+            label = "langRowBg",
+        )
+    val subtitle =
+        when {
+            foldLanguageSearch(entry.selfName) != foldLanguageSearch(entry.localizedName) -> entry.selfName
+            foldLanguageSearch(entry.englishName) != foldLanguageSearch(entry.localizedName) -> entry.englishName
+            else -> ""
+        }
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(bg)
-            .clickable(
-                role = Role.RadioButton,
-                interactionSource = interaction,
-                indication = null,
-                onClick = onClick,
-            )
-            .semantics { this.selected = selected }
-            .heightIn(min = 54.dp)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+        modifier =
+            Modifier.fillMaxWidth()
+                .background(bg)
+                .clickable(
+                    role = Role.RadioButton,
+                    interactionSource = interaction,
+                    indication = null,
+                    onClick = onClick,
+                )
+                .semantics { this.selected = selected }
+                .heightIn(min = 54.dp)
+                .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {

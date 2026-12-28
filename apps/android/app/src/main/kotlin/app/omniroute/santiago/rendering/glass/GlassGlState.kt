@@ -9,13 +9,13 @@ import android.opengl.GLES30
  * Verified against MapLibre Android OpenGL 13.8.0 (`libmaplibre.so`): `RenderCustomLayer::render` calls
  * `gl::Context::setDirtyState()` right after `CustomLayerHost::render()`, which marks every cached GL state dirty
  * (active texture unit, scissor test, texture units 0..7, program, VAO/VBO/IBO/attribs, pixel store, stencil, depth,
- * blend, color mask, clears, line width, cull face) EXCEPT `bindFramebuffer` and `viewport`. MapLibre does not use
- * GL sampler objects (`glBindSampler` is absent) and only binds `GL_FRAMEBUFFER` (both draw and read together).
+ * blend, color mask, clears, line width, cull face) EXCEPT `bindFramebuffer` and `viewport`. MapLibre does not use GL
+ * sampler objects (`glBindSampler` is absent) and only binds `GL_FRAMEBUFFER` (both draw and read together).
  *
  * Therefore [save] issues zero `glGet*` queries — it only remembers the framebuffer and viewport already read this
- * frame — and [restore] puts back `GL_FRAMEBUFFER` (both draw and read), `glViewport`, and resets samplers on units
- * 0 and 1 back to 0. Outside MapLibre (e.g. from a cached map replay), the caller saves and restores its own state
- * around the pass, while [GlassRenderer] sets every state it depends on before drawing.
+ * frame — and [restore] puts back `GL_FRAMEBUFFER` (both draw and read), `glViewport`, and resets samplers on units 0
+ * and 1 back to 0. Outside MapLibre (e.g. from a cached map replay), the caller saves and restores its own state around
+ * the pass, while [GlassRenderer] sets every state it depends on before drawing.
  */
 internal class GlassGlState {
     private var drawFramebuffer = 0

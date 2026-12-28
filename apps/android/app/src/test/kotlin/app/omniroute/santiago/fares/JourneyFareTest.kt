@@ -36,24 +36,27 @@ class JourneyFareTest {
         return b.build()
     }
 
-    private fun journey(fromStation: String = "st:Parentch:1:sloid:7000"): Journey = Journey.newBuilder()
-        .setId("ic8")
-        .setDep(dep)
-        .setArr(arr)
-        .addLegs(
-            Leg.newBuilder().setRide(
-                RideLeg.newBuilder()
-                    .setTripId("ic8")
-                    .setLine(Line.newBuilder().setCategory("IC").setName("IC8").setMode(Mode.MODE_RAIL))
-                    .setFrom(call(fromStation, "Bern", aimedDep = dep))
-                    .setTo(call("st:Parentch:1:sloid:3000", "Zürich HB", aimedArr = arr)),
-            ),
-        )
-        .build()
+    private fun journey(fromStation: String = "st:Parentch:1:sloid:7000"): Journey =
+        Journey.newBuilder()
+            .setId("ic8")
+            .setDep(dep)
+            .setArr(arr)
+            .addLegs(
+                Leg.newBuilder()
+                    .setRide(
+                        RideLeg.newBuilder()
+                            .setTripId("ic8")
+                            .setLine(Line.newBuilder().setCategory("IC").setName("IC8").setMode(Mode.MODE_RAIL))
+                            .setFrom(call(fromStation, "Bern", aimedDep = dep))
+                            .setTo(call("st:Parentch:1:sloid:3000", "Zürich HB", aimedArr = arr)),
+                    ),
+            )
+            .build()
 
     private fun extracted(): ExtractedJourneyTrip = extractJourneyTrip(journey())!!
 
     private val quote = TicketFare(fare = 56.0, halfFare = 28.0)
+
     private fun input(text: String, edited: Boolean = false) = FareInput(text, edited)
 
     // ---- eligibility and what the rows say ----
@@ -143,7 +146,10 @@ class JourneyFareTest {
     fun nothingIsSavedWhileTripHistoryIsOff() {
         val backing = InMemoryFareStore()
         val store = FareHistoryStore(backing)
-        assertEquals(ConfirmOutcome.UNAVAILABLE, confirmJourneyFare(store, extracted(), historyEnabled = false, fares = quote))
+        assertEquals(
+            ConfirmOutcome.UNAVAILABLE,
+            confirmJourneyFare(store, extracted(), historyEnabled = false, fares = quote),
+        )
         assertTrue(store.list().isEmpty())
         assertNull(backing.snapshot()[TRIPS_STORAGE_KEY])
     }
@@ -172,9 +178,15 @@ class JourneyFareTest {
         val backing = InMemoryFareStore()
         val trip = extracted()
         // a record as the web app saved it: no sections, the same id
-        val web = JSONObject()
-            .put("id", trip.id).put("from", trip.from).put("to", trip.to).put("date", trip.date)
-            .put("departure", trip.departureIso).put("fare", 56.0).put("halfFare", 28.0)
+        val web =
+            JSONObject()
+                .put("id", trip.id)
+                .put("from", trip.from)
+                .put("to", trip.to)
+                .put("date", trip.date)
+                .put("departure", trip.departureIso)
+                .put("fare", 56.0)
+                .put("halfFare", 28.0)
         backing.putString(TRIPS_STORAGE_KEY, JSONArray().put(web).toString())
         val store = FareHistoryStore(backing)
 
@@ -193,7 +205,10 @@ class JourneyFareTest {
     @Test
     fun aQuoteIsAskedForOnceAndKeptAlsoWhenThereIsNoPrice() = runBlocking {
         var calls = 0
-        val cache = FareQuoteCache { calls++; null }
+        val cache = FareQuoteCache {
+            calls++
+            null
+        }
         assertNull(cache.cached(sections))
         assertNull(cache.quote(sections))
         assertNull(cache.quote(sections))
@@ -207,7 +222,11 @@ class JourneyFareTest {
     fun concurrentShowingsShareOneRequest() = runBlocking {
         var calls = 0
         val gate = CompletableDeferred<Unit>()
-        val cache = FareQuoteCache { calls++; gate.await(); quote }
+        val cache = FareQuoteCache {
+            calls++
+            gate.await()
+            quote
+        }
         val first = async { cache.quote(sections) }
         val second = async { cache.quote(sections) }
         yield()
@@ -220,7 +239,10 @@ class JourneyFareTest {
     @Test
     fun aCancelledLookupIsNotKeptAndAWaiterAsksAgain() = runBlocking {
         var calls = 0
-        val cache = FareQuoteCache { calls++; if (calls == 1) awaitCancellation() else quote }
+        val cache = FareQuoteCache {
+            calls++
+            if (calls == 1) awaitCancellation() else quote
+        }
         val owner = launch { cache.quote(sections) }
         yield()
         val waiter = async { cache.quote(sections) }

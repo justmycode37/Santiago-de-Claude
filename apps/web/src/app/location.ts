@@ -7,34 +7,94 @@ import { destMarker, startMarker } from './search.ts';
 import { scheduleProgress } from './live-line.ts';
 import { WALK_PACE } from '../walk-pace.ts';
 import type { Fix } from '../gps-filter.ts';
-import { angDiff, askSensor, compassNow, courseOf, onCompass, sensorNeedsAsking, setCompassPlace, type Course, type CourseNeed } from '../compass.ts';
+import {
+  angDiff,
+  askSensor,
+  compassNow,
+  courseOf,
+  onCompass,
+  sensorNeedsAsking,
+  setCompassPlace,
+  type Course,
+  type CourseNeed,
+} from '../compass.ts';
 import { flagKey } from '../store.ts';
 import { metresPerPixel, offset } from '../geo.ts';
 import { mk } from '../dom.ts';
 import {
-  blockedText, fixAge, fixComing, fixTime, geoS, gpsOn, hereLately, hereNow, inSwitzerland, isOutside,
-  onFix, onPosition, onPositionError, onceHere, recentFixList, recoverWatch, registerGeoMapHooks, resetGeoCore,
-  sayBlocked, startGeoCore, takenFix, userAccuracy, userLngLat, viewChosen, viewChosenYet, whenLocated,
+  blockedText,
+  fixAge,
+  fixComing,
+  fixTime,
+  geoS,
+  gpsOn,
+  hereLately,
+  hereNow,
+  inSwitzerland,
+  isOutside,
+  onFix,
+  onPosition,
+  onPositionError,
+  onceHere,
+  recentFixList,
+  recoverWatch,
+  registerGeoMapHooks,
+  resetGeoCore,
+  sayBlocked,
+  startGeoCore,
+  takenFix,
+  userAccuracy,
+  userLngLat,
+  viewChosen,
+  viewChosenYet,
+  whenLocated,
 } from './geo-core.ts';
 
 if (import.meta.url.includes('?')) resetGeoCore();
 
 export {
-  blockedText, fixAge, fixComing, fixTime, gpsOn, hereLately, hereNow, inSwitzerland, isOutside,
-  onFix, onPosition, onPositionError, onceHere, recentFixList, recoverWatch,
-  sayBlocked, takenFix, userAccuracy, userLngLat, viewChosen, viewChosenYet, whenLocated,
+  blockedText,
+  fixAge,
+  fixComing,
+  fixTime,
+  gpsOn,
+  hereLately,
+  hereNow,
+  inSwitzerland,
+  isOutside,
+  onFix,
+  onPosition,
+  onPositionError,
+  onceHere,
+  recentFixList,
+  recoverWatch,
+  sayBlocked,
+  takenFix,
+  userAccuracy,
+  userLngLat,
+  viewChosen,
+  viewChosenYet,
+  whenLocated,
 };
 
-const accEl = mk('div', 'user-accuracy'), dotEl = mk('div', 'user-dot'), beam = mk('div', 'user-beam');
+const accEl = mk('div', 'user-accuracy'),
+  dotEl = mk('div', 'user-dot'),
+  beam = mk('div', 'user-beam');
 dotEl.setAttribute('aria-hidden', 'true');
 const accMarker = new maplibregl.Marker({ element: accEl });
 export const userMarker = new maplibregl.Marker({ element: dotEl });
 
-const COURSE_FRESH = 20000, DENIED = flagKey('compassDenied');
-const COURSE: CourseNeed = { withinMs: 30000, maxAcc: 30, minM: 8, courseMinV: 1 }, WALK_COURSE = { spread: 45, ageMs: 10000 };
+const COURSE_FRESH = 20000,
+  DENIED = flagKey('compassDenied');
+const COURSE: CourseNeed = { withinMs: 30000, maxAcc: 30, minM: 8, courseMinV: 1 },
+  WALK_COURSE = { spread: 45, ageMs: 10000 };
 const S = {
-  course: null as Course | null, anchor: null as Fix | null, where: null as (() => LngLat | null) | null,
-  frame: 0, staleTimer: undefined as ReturnType<typeof setTimeout> | undefined, asking: null as Promise<boolean> | null,
+  course: null as Course | null,
+  anchor: null as Fix | null,
+  where: null as (() => LngLat | null) | null,
+  frame: 0,
+  staleTimer: undefined as ReturnType<typeof setTimeout> | undefined,
+  asking: null as Promise<boolean> | null,
 };
 
 const finite = (x: number | null | undefined): x is number => x != null && Number.isFinite(x);
@@ -42,21 +102,30 @@ const freshCourse = (): Course | null => (S.course && Date.now() - S.course.at <
 const compassHeading = () => ((c) => (c && c.spread <= 45 ? { deg: c.deg, spread: c.spread } : null))(compassNow());
 
 export function headingFor(onRide: boolean): { deg: number; spread: number } | null {
-  const k = freshCourse(), c = compassHeading();
+  const k = freshCourse(),
+    c = compassHeading();
   if (onRide || !c || !k) return onRide ? k : c || k;
-  const d = angDiff(k.deg, c.deg), wc = 1 / (c.spread * c.spread), wk = 1 / (k.spread * k.spread);
-  return Math.abs(d) > 60 ? c : { deg: (c.deg + (d * wk) / (wc + wk) + 360) % 360, spread: Math.min(c.spread, k.spread) };
+  const d = angDiff(k.deg, c.deg),
+    wc = 1 / (c.spread * c.spread),
+    wk = 1 / (k.spread * k.spread);
+  return Math.abs(d) > 60
+    ? c
+    : { deg: (c.deg + (d * wk) / (wc + wk) + 360) % 360, spread: Math.min(c.spread, k.spread) };
 }
 
 function screenAngle(deg: number) {
-  const flat = deg - map.getBearing(), at = S.where?.();
+  const flat = deg - map.getBearing(),
+    at = S.where?.();
   if (!at || map.getPitch() < 1) return flat;
-  const r = (deg * Math.PI) / 180, a = map.project(at), b = map.project(offset(at, 20 * Math.sin(r), 20 * Math.cos(r)));
+  const r = (deg * Math.PI) / 180,
+    a = map.project(at),
+    b = map.project(offset(at, 20 * Math.sin(r), 20 * Math.cos(r)));
   return Math.hypot(b.x - a.x, b.y - a.y) < 1 ? flat : (Math.atan2(b.x - a.x, a.y - b.y) * 180) / Math.PI;
 }
 
 function drawBeam() {
-  const c = compassHeading(), src = c || freshCourse();
+  const c = compassHeading(),
+    src = c || freshCourse();
   S.frame = 0;
   beam.classList.toggle('on', !!src);
   clearTimeout(S.staleTimer);
@@ -66,15 +135,24 @@ function drawBeam() {
   beam.style.setProperty('--a', Math.min(1, 0.45 + 15 / src.spread).toFixed(2));
   if (!c) S.staleTimer = setTimeout(drawBeam, 1000);
 }
-const redrawBeam = () => { if (!S.frame) S.frame = requestAnimationFrame(drawBeam); };
+const redrawBeam = () => {
+  if (!S.frame) S.frame = requestAnimationFrame(drawBeam);
+};
 
 export const walkCourse = (fixAt: number): number | null =>
-  (S.course && fixAt - S.course.at <= WALK_COURSE.ageMs && S.course.at <= fixAt + 1000 && S.course.spread <= WALK_COURSE.spread ? S.course.deg : null);
+  S.course &&
+  fixAt - S.course.at <= WALK_COURSE.ageMs &&
+  S.course.at <= fixAt + 1000 &&
+  S.course.spread <= WALK_COURSE.spread
+    ? S.course.deg
+    : null;
 
 function noteFix(fix: Fix, _recent: readonly Fix[], taken: boolean) {
   setCompassPlace(fix.ll[0]);
   if (!taken || (S.course && fix.t < S.course.at)) return;
-  const before = S.course, good = fix.acc <= COURSE.maxAcc ? fix : null, slow = finite(fix.speed) && fix.speed < 0.5;
+  const before = S.course,
+    good = fix.acc <= COURSE.maxAcc ? fix : null,
+    slow = finite(fix.speed) && fix.speed < 0.5;
   const k = slow ? null : courseOf(S.anchor ? [S.anchor, fix] : [fix], COURSE);
   if (slow || k) Object.assign(S, { course: k, anchor: good });
   else if (good && (!S.anchor || fix.t - S.anchor.t > COURSE.withinMs || fix.t <= S.anchor.t)) S.anchor = good;
@@ -84,10 +162,16 @@ function noteFix(fix: Fix, _recent: readonly Fix[], taken: boolean) {
 export function askForCompass(explicit: boolean): Promise<boolean> {
   if (!sensorNeedsAsking('orientation')) return Promise.resolve(!!window.DeviceOrientationEvent);
   if (compassNow()) return Promise.resolve(true);
-  const off = () => (explicit && showToast('Compass access is off, so the map cannot show which way you face.', 6000), false);
+  const off = () => (
+    explicit && showToast('Compass access is off, so the map cannot show which way you face.', 6000), false
+  );
   if (S.asking) return explicit ? S.asking.then((ok) => ok || off()) : S.asking;
   if (DENIED.get() && !explicit) return Promise.resolve(false);
-  return (S.asking = askSensor('orientation').then((s) => (DENIED.set(s !== 'granted'), s === 'granted' || off()), off).finally(() => { S.asking = null; }));
+  return (S.asking = askSensor('orientation')
+    .then((s) => (DENIED.set(s !== 'granted'), s === 'granted' || off()), off)
+    .finally(() => {
+      S.asking = null;
+    }));
 }
 
 export function startHeading(dot: HTMLElement, at: () => LngLat | null) {
@@ -99,14 +183,26 @@ export function startHeading(dot: HTMLElement, at: () => LngLat | null) {
   onCompass((e, read) => (!e || read) && redrawBeam());
   if (!sensorNeedsAsking('orientation')) return;
   askSensor('orientation').catch(() => {});
-  document.addEventListener('click', (e) => ((t, onDot) => (onDot || !t.closest?.('input, textarea, select, [contenteditable]')) && (onDot || dot.isConnected)
-    && void askForCompass(onDot))(e.target as Element, !!(e.target as Element).closest?.('.user-dot')), true);
+  document.addEventListener(
+    'click',
+    (e) =>
+      ((t, onDot) =>
+        (onDot || !t.closest?.('input, textarea, select, [contenteditable]')) &&
+        (onDot || dot.isConnected) &&
+        void askForCompass(onDot))(e.target as Element, !!(e.target as Element).closest?.('.user-dot')),
+    true,
+  );
 }
 
 function updateAccuracy() {
   if (!geoS.raw) return;
   const d = Math.min((2 * geoS.raw.acc) / metresPerPixel(geoS.raw.ll[1], map.getZoom()), 4000);
-  Object.assign(accEl.style, { transition: map.isZooming() ? 'none' : '', width: `${d}px`, height: `${d}px`, display: d < 40 ? 'none' : '' });
+  Object.assign(accEl.style, {
+    transition: map.isZooming() ? 'none' : '',
+    width: `${d}px`,
+    height: `${d}px`,
+    display: d < 40 ? 'none' : '',
+  });
 }
 
 registerGeoMapHooks({
@@ -116,7 +212,7 @@ registerGeoMapHooks({
   },
   onTaken(ll, alreadyCentered) {
     userMarker.setLngLat(ll);
-    if (!userMarker._map) (accMarker.addTo(map), userMarker.addTo(map));
+    if (!userMarker._map) accMarker.addTo(map), userMarker.addTo(map);
     updateAccuracy();
     if (!alreadyCentered && !destMarker._map && !startMarker._map) {
       map.jumpTo({ center: ll, zoom: 15 });
@@ -133,8 +229,13 @@ export function start() {
   startHeading(dotEl, () => (userMarker._map ? (userMarker.getLngLat().toArray() as LngLat) : null));
   startGeoCore();
   WALK_PACE.attach({
-    map, onFix,
+    map,
+    onFix,
     position: (pos) => (Object.assign(geoS, { simulating: true, centeredOnUser: true }), onPosition(pos)),
-    restore: () => ((geoS.simulating = false), geoS.lastRealPos && (Object.assign(geoS, { lastFixAt: 0, newestAt: 0, raw: null, taken: null }), onPosition(geoS.lastRealPos))),
+    restore: () => (
+      (geoS.simulating = false),
+      geoS.lastRealPos &&
+        (Object.assign(geoS, { lastFixAt: 0, newestAt: 0, raw: null, taken: null }), onPosition(geoS.lastRealPos))
+    ),
   });
 }

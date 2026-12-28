@@ -42,16 +42,14 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * Android 8.0 (API 26) Robolectric compatibility test exercising the real [Santiago]
- * Search/Planner transition (`SearchShell` `rememberGraphicsLayer` record/replay/forget)
- * with opt-in Liquid Glass and motion enabled.
+ * Android 8.0 (API 26) Robolectric compatibility test exercising the real [Santiago] Search/Planner transition
+ * (`SearchShell` `rememberGraphicsLayer` record/replay/forget) with opt-in Liquid Glass and motion enabled.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [26], qualifiers = "w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class SearchGlassApi26Test {
-    @get:Rule
-    val ui = createEmptyComposeRule()
+    @get:Rule val ui = createEmptyComposeRule()
 
     private lateinit var host: ActivityController<ComponentActivity>
     private lateinit var model: Planner
@@ -124,7 +122,8 @@ class SearchGlassApi26Test {
         repeat(3) { frame() }
     }
 
-    private val plannerTriggerMatcher get() = hasText("Search places") and hasClickAction()
+    private val plannerTriggerMatcher
+        get() = hasText("Search places") and hasClickAction()
 
     private fun assertHomeRest() {
         assertNull(model.panel)

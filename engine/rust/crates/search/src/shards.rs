@@ -89,18 +89,10 @@ impl Catalog {
 
 #[cfg(not(target_arch = "wasm32"))]
 impl SearchIndex {
-    pub fn shards(
-        &self,
-        tt: &Timetable,
-        mut write: impl FnMut(u32, &Shard) -> Result<()>,
-    ) -> Result<Catalog> {
+    pub fn shards(&self, tt: &Timetable, mut write: impl FnMut(u32, &Shard) -> Result<()>) -> Result<Catalog> {
         ensure!(
             tt.stations.len() == self.st_ids.len()
-                && tt
-                    .stations
-                    .iter()
-                    .zip(&self.st_ids)
-                    .all(|(a, b)| a.gtfs_id == *b),
+                && tt.stations.iter().zip(&self.st_ids).all(|(a, b)| a.gtfs_id == *b),
             "station IDs differ"
         );
         let mut counts = FxHashMap::<String, usize>::default();
@@ -108,11 +100,7 @@ impl SearchIndex {
             *counts.entry(prefix(self.vocab.str(i), 3)).or_default() +=
                 self.npost_off[i + 1] as usize - self.npost_off[i] as usize;
         }
-        let split: BTreeSet<_> = counts
-            .into_iter()
-            .filter(|(_, n)| *n > 1500)
-            .map(|(k, _)| k)
-            .collect();
+        let split: BTreeSet<_> = counts.into_iter().filter(|(_, n)| *n > 1500).map(|(k, _)| k).collect();
         let mut groups = BTreeMap::<String, Vec<u32>>::new();
         for d in 0..self.doc_count() {
             for &e in self.words_of(d) {
@@ -124,11 +112,7 @@ impl SearchIndex {
                 let keyword = cls == CLS_ALT && e & MINOR != 0;
                 // For short typeahead keep the most prominent candidates. A
                 // completed word and all longer prefixes get the full list.
-                let len = if split.contains(&prefix(word, 3)) {
-                    5
-                } else {
-                    3
-                };
+                let len = if split.contains(&prefix(word, 3)) { 5 } else { 3 };
                 if !keyword {
                     for n in 1..len {
                         let short: String = word.chars().take(n).collect();
@@ -141,11 +125,7 @@ impl SearchIndex {
                         }
                     }
                 }
-                let key = if keyword {
-                    format!("#{}", prefix(word, KEYWORD_MIN_PREFIX))
-                } else {
-                    prefix(word, len)
-                };
+                let key = if keyword { format!("#{}", prefix(word, KEYWORD_MIN_PREFIX)) } else { prefix(word, len) };
                 let ids = groups.entry(key).or_default();
                 if cls == CLS_NAME && e & MINOR != 0 && ids.len() >= 80 {
                     continue;
@@ -184,8 +164,7 @@ impl SearchIndex {
     }
 
     fn shard(&self, key: u32, ids: &BTreeSet<u32>) -> Shard {
-        let (mut words, mut numbers, mut locations) =
-            (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
+        let (mut words, mut numbers, mut locations) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
         let docs = ids
             .iter()
             .map(|&rank| {
@@ -207,11 +186,7 @@ impl SearchIndex {
                     KIND_POI => Target::Poi(
                         self.poi_code[ext],
                         self.more.prom.get(ext).copied().unwrap_or(0),
-                        self.more
-                            .tag
-                            .get(ext)
-                            .map(|&i| self.tag_name(i).to_owned())
-                            .unwrap_or_default(),
+                        self.more.tag.get(ext).map(|&i| self.tag_name(i).to_owned()).unwrap_or_default(),
                         self.poi_info_at(ext).map(|i| i.encode()).unwrap_or_default(),
                     ),
                     _ => {
@@ -222,12 +197,7 @@ impl SearchIndex {
                                 let p = self.house_pos_on(i, pos);
                                 locations.insert(self.h_loc[i]);
                                 numbers.insert(self.h_hn[i]);
-                                (
-                                    self.h_hn[i],
-                                    self.h_loc[i],
-                                    p.lat - pos.lat,
-                                    p.lon - pos.lon,
-                                )
+                                (self.h_hn[i], self.h_loc[i], p.lat - pos.lat, p.lon - pos.lon)
                             })
                             .collect();
                         Target::Street(ext as u32, start, houses)
@@ -250,24 +220,12 @@ impl SearchIndex {
             feed: self.feed_version.clone(),
             key,
             docs,
-            words: words
-                .into_iter()
-                .map(|i| (i, self.vocab.str(i as usize).into()))
-                .collect(),
+            words: words.into_iter().map(|i| (i, self.vocab.str(i as usize).into())).collect(),
             numbers: numbers
                 .into_iter()
-                .map(|i| {
-                    (
-                        i,
-                        self.hn_raw.str(i as usize).into(),
-                        self.hn_key.str(i as usize).into(),
-                    )
-                })
+                .map(|i| (i, self.hn_raw.str(i as usize).into(), self.hn_key.str(i as usize).into()))
                 .collect(),
-            locations: locations
-                .into_iter()
-                .map(|i| (i, self.locs.str(i as usize).into()))
-                .collect(),
+            locations: locations.into_iter().map(|i| (i, self.locs.str(i as usize).into())).collect(),
         }
     }
 }
@@ -283,14 +241,10 @@ impl Catalog {
     /// Merge overlapping prefix groups before scoring. Searching each in
     /// isolation would mix strong matches with relaxed matches from other groups.
     pub fn assemble(&self, parts: Vec<(u32, Shard)>) -> Result<LocalIndex> {
-        let (mut vocab, mut numbers, mut locs) =
-            (BTreeMap::new(), BTreeMap::new(), BTreeMap::new());
+        let (mut vocab, mut numbers, mut locs) = (BTreeMap::new(), BTreeMap::new(), BTreeMap::new());
         let mut docs = Vec::new();
         for (key, part) in parts {
-            ensure!(
-                part.key == key && part.feed == self.feed,
-                "wrong search file or timetable"
-            );
+            ensure!(part.key == key && part.feed == self.feed, "wrong search file or timetable");
             vocab.extend(part.words);
             numbers.extend(part.numbers.into_iter().map(|(n, raw, k)| (n, (raw, k))));
             locs.extend(part.locations);
@@ -298,10 +252,7 @@ impl Catalog {
         }
         docs.sort_unstable_by_key(|d| d.rank);
         docs.dedup_by_key(|d| d.rank);
-        let mut ix = SearchIndex {
-            cats: self.categories.clone(),
-            ..Default::default()
-        };
+        let mut ix = SearchIndex { cats: self.categories.clone(), ..Default::default() };
         let mut words = FxHashMap::default();
         for (id, word) in vocab {
             words.insert(id, ix.vocab.len() as u32);
@@ -337,12 +288,10 @@ impl Catalog {
                 Target::Poi(code, prom, tag, info) => {
                     ix.poi_code.push(code);
                     ix.more.prom.push(prom);
-                    ix.more
-                        .tag
-                        .push(*tags.entry(tag.clone()).or_insert_with(|| {
-                            ix.more.tag_names.push(tag);
-                            ix.more.tag_names.len() as u16 - 1
-                        }));
+                    ix.more.tag.push(*tags.entry(tag.clone()).or_insert_with(|| {
+                        ix.more.tag_names.push(tag);
+                        ix.more.tag_names.len() as u16 - 1
+                    }));
                     ix.poi_info_id.push(infos.intern(&info, &mut ix.poi_logos));
                     (KIND_POI, ix.poi_code.len() as u32 - 1)
                 }
@@ -350,22 +299,15 @@ impl Catalog {
                     streets.push(street);
                     ix.street_doc.push(d);
                     for (i, (hn, loc, lat, lon)) in entries.into_iter().enumerate() {
-                        if lat > i16::MIN as i32
-                            && i16::try_from(lat).is_ok()
-                            && i16::try_from(lon).is_ok()
-                        {
+                        if lat > i16::MIN as i32 && i16::try_from(lat).is_ok() && i16::try_from(lon).is_ok() {
                             ix.h_dpos.push([lat as i16, lon as i16]);
                         } else {
                             ix.h_ov_idx.push(ix.h_hn.len() as u32);
-                            ix.h_ov_pos.push(LatLon {
-                                lat: doc.pos.lat + lat,
-                                lon: doc.pos.lon + lon,
-                            });
+                            ix.h_ov_pos.push(LatLon { lat: doc.pos.lat + lat, lon: doc.pos.lon + lon });
                             ix.h_dpos.push([HOUSE_POS_OUTLIER, 0]);
                         }
                         ix.h_hn.push(*hns.get(&hn).context("unknown house number")?);
-                        ix.h_loc
-                            .push(*locations.get(&loc).context("unknown house locality")?);
+                        ix.h_loc.push(*locations.get(&loc).context("unknown house locality")?);
                         houses.push(start + i as u32);
                     }
                     ix.house_off.push(ix.h_hn.len() as u32);
@@ -387,37 +329,19 @@ impl Catalog {
         }
         ix.poi_info = infos.infos;
         build::index_words(&mut ix, fwd, offsets, &name_counts);
-        Ok(LocalIndex {
-            index: ix,
-            stations,
-            streets,
-            houses,
-        })
+        Ok(LocalIndex { index: ix, stations, streets, houses })
     }
 }
 
 impl LocalIndex {
-    pub fn search(
-        &self,
-        query: &str,
-        near: Option<LatLon>,
-        within: Option<BBox>,
-        limit: usize,
-    ) -> Vec<Hit> {
+    pub fn search(&self, query: &str, near: Option<LatLon>, within: Option<BBox>, limit: usize) -> Vec<Hit> {
         let mut hits = self.index.search_within(query, near, within, limit.min(30));
         for h in &mut hits {
             if let Some(s) = h.station {
                 h.station = Some(self.stations[s as usize]);
             }
-            if let Some(n) =
-                h.id.strip_prefix("addr:")
-                    .and_then(|v| v.parse::<usize>().ok())
-            {
-                let id = if n & 1 == 0 {
-                    self.houses[n / 2] * 2
-                } else {
-                    self.streets[n / 2] * 2 + 1
-                };
+            if let Some(n) = h.id.strip_prefix("addr:").and_then(|v| v.parse::<usize>().ok()) {
+                let id = if n & 1 == 0 { self.houses[n / 2] * 2 } else { self.streets[n / 2] * 2 + 1 };
                 h.id = format!("addr:{id}");
             }
         }
@@ -443,9 +367,8 @@ mod tests {
         let query = "Langgasse 7a Bern";
         let keys = catalog.keys(query);
         assert!(!keys.is_empty());
-        let ids = (0..ix.doc_count() as u32)
-            .filter(|&d| ix.doc_name(d as usize) == "Langgasse")
-            .collect::<BTreeSet<_>>();
+        let ids =
+            (0..ix.doc_count() as u32).filter(|&d| ix.doc_name(d as usize) == "Langgasse").collect::<BTreeSet<_>>();
         assert_eq!(ids.len(), 1);
         let part = |key| ix.shard(key, &ids);
         assert!(catalog.assemble(vec![(1, part(0))]).is_err());
@@ -456,10 +379,7 @@ mod tests {
             let hit = &local.search(q, None, None, 1)[0];
             assert_eq!((&hit.id, hit.pos), (&expected.id, expected.pos));
         }
-        assert!(catalog
-            .assemble(vec![])?
-            .search("unknown", None, None, 10)
-            .is_empty());
+        assert!(catalog.assemble(vec![])?.search("unknown", None, None, 10).is_empty());
         Ok(())
     }
 }

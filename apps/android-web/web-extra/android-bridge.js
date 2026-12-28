@@ -5,7 +5,9 @@
 // (the engine in the browser is for the website: assets.mjs leaves its program out)
 window.APP_CONFIG = { appUrl: 'https://justmycode37.github.io/Santiago-de-Claude/', kanteInBrowser: false };
 (function () {
-  var plugin = function () { return window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.AppBridge; };
+  var plugin = function () {
+    return window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.AppBridge;
+  };
   var nav = navigator;
 
   if (!nav.share) {
@@ -15,7 +17,9 @@ window.APP_CONFIG = { appUrl: 'https://justmycode37.github.io/Santiago-de-Claude
       data = data || {};
       return p.share({ title: data.title || '', text: data.text || '', url: data.url || '' }).then(function () {});
     };
-    nav.canShare = function (data) { return !(data && data.files && data.files.length); };
+    nav.canShare = function (data) {
+      return !(data && data.files && data.files.length);
+    };
   }
 
   // Modern Android System WebView exposes navigator.wakeLock on https://localhost but AwPermissionManager denies
@@ -23,7 +27,10 @@ window.APP_CONFIG = { appUrl: 'https://justmycode37.github.io/Santiago-de-Claude
   try {
     (function () {
       var held = [];
-      var set = function () { var p = plugin(); if (p) p.keepAwake({ on: held.length > 0 }).catch(function () {}); };
+      var set = function () {
+        var p = plugin();
+        if (p) p.keepAwake({ on: held.length > 0 }).catch(function () {});
+      };
       var sentinel = function () {
         var t = new EventTarget();
         t.type = 'screen';
@@ -32,7 +39,9 @@ window.APP_CONFIG = { appUrl: 'https://justmycode37.github.io/Santiago-de-Claude
         t.release = function () {
           if (t.released) return Promise.resolve();
           t.released = true;
-          held = held.filter(function (x) { return x !== t; });
+          held = held.filter(function (x) {
+            return x !== t;
+          });
           set();
           var e = new Event('release');
           if (typeof t.onrelease === 'function') t.onrelease(e);
@@ -46,7 +55,8 @@ window.APP_CONFIG = { appUrl: 'https://justmycode37.github.io/Santiago-de-Claude
         value: {
           request: function (type) {
             if (type && type !== 'screen') return Promise.reject(new TypeError('Only "screen"'));
-            if (document.visibilityState !== 'visible') return Promise.reject(new DOMException('The page is hidden', 'NotAllowedError'));
+            if (document.visibilityState !== 'visible')
+              return Promise.reject(new DOMException('The page is hidden', 'NotAllowedError'));
             var t = sentinel();
             held.push(t);
             set();
@@ -56,10 +66,13 @@ window.APP_CONFIG = { appUrl: 'https://justmycode37.github.io/Santiago-de-Claude
       });
       // as in Chrome: a hidden page lets go of its locks (the app takes it again when it comes back)
       document.addEventListener('visibilitychange', function () {
-        if (document.visibilityState !== 'visible') held.slice().forEach(function (t) { t.release(); });
+        if (document.visibilityState !== 'visible')
+          held.slice().forEach(function (t) {
+            t.release();
+          });
       });
     })();
-  } catch (e) { }
+  } catch (e) {}
 
   // The bars in the page's theme-color (apps/web/src/theme.ts changes it with dark mode and over sheets)
   var last = '';
@@ -69,14 +82,25 @@ window.APP_CONFIG = { appUrl: 'https://justmycode37.github.io/Santiago-de-Claude
     var p = plugin();
     if (!c || c === last || !p) return;
     last = c;
-    p.bars({ color: c }).catch(function () { last = ''; });
+    p.bars({ color: c }).catch(function () {
+      last = '';
+    });
   };
   var watch = function () {
     paint();
-    new MutationObserver(paint).observe(document.head, { subtree: true, childList: true, attributes: true, attributeFilter: ['content'] });
+    new MutationObserver(paint).observe(document.head, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ['content'],
+    });
   };
   // (once the page's head has run: its theme script puts the dark colour in theme-color before the first paint,
   // where the head's first theme-color is the light one; until then the bars and window keep the app's own colours)
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', watch); else watch();
-  window.addEventListener('pageshow', function () { last = ''; paint(); });
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', watch);
+  else watch();
+  window.addEventListener('pageshow', function () {
+    last = '';
+    paint();
+  });
 })();

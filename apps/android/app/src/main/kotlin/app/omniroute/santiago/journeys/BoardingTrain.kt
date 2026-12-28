@@ -22,7 +22,8 @@ import kante.v1.Quay
  * Where the journey sheet's coach orders come from, with the traveller's class and wheelchair need for the coach it
  * recommends. Supplied by the app ([rememberBoardingFormationSource]); without one no strip is shown.
  */
-class BoardingFormationSource internal constructor(
+class BoardingFormationSource
+internal constructor(
     internal val data: BoardDataSource,
     internal val public: PublicTrainSource?,
     internal val travelClass: Int = 2,
@@ -35,12 +36,13 @@ fun boardingFormationSource(
     publicData: Boolean = true,
     travelClass: Int = 2,
     wheelchair: Boolean = false,
-): BoardingFormationSource = BoardingFormationSource(
-    data = KanteBoardDataSource(client),
-    public = if (publicData) OpendataTrainSource() else null,
-    travelClass = if (travelClass == 1) 1 else 2,
-    wheelchair = wheelchair,
-)
+): BoardingFormationSource =
+    BoardingFormationSource(
+        data = KanteBoardDataSource(client),
+        public = if (publicData) OpendataTrainSource() else null,
+        travelClass = if (travelClass == 1) 1 else 2,
+        wheelchair = wheelchair,
+    )
 
 /** The train boarded at the start of a ride, as the strip asks for it (web: `trainAtRide(st, 'board')`). */
 internal data class BoardingTrain(
@@ -82,11 +84,12 @@ internal fun Part.Ride.boardingTrain(): BoardingTrain? {
     val call = leg.from
     val q = call.quay
     val uic = quayUic(q)
-    val aimed = when {
-        call.hasAimedDep() -> call.aimedDep
-        call.hasDep() -> call.dep
-        else -> null
-    }
+    val aimed =
+        when {
+            call.hasAimedDep() -> call.aimedDep
+            call.hasDep() -> call.dep
+            else -> null
+        }
     val delay = if (call.live && call.hasDep() && call.hasAimedDep()) call.dep - call.aimedDep else null
     val end = leg.to.takeIf { it.hasQuay() }?.quay
     return BoardingTrain(
@@ -113,8 +116,8 @@ internal data class BoardingRetry(val delayMs: Long, val backoff: Boolean)
 
 /**
  * The web strip's automatic re-asks beyond the loader's own (it retries failures 2, 6, 15, 40 s): a coach order not
- * published yet is asked again just after it is due when that is within three hours, or on the retry schedule when
- * it is due (or its time is not known). null: nothing more by itself ("Try again" is left).
+ * published yet is asked again just after it is due when that is within three hours, or on the retry schedule when it
+ * is due (or its time is not known). null: nothing more by itself ("Try again" is left).
  */
 internal fun boardingRetry(state: FormationLoadState, attempt: Int, nowMs: Long): BoardingRetry? {
     val u = state as? FormationLoadState.Unavailable ?: return null

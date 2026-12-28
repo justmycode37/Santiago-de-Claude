@@ -99,25 +99,33 @@ data class MapCamera(
 )
 
 /**
- * Hoist above full-screen panels. A drag uses the current map projection without
- * retaining a view or its activity. Only the camera snapshot survives recreation.
+ * Hoist above full-screen panels. A drag uses the current map projection without retaining a view or its activity. Only
+ * the camera snapshot survives recreation.
  */
 @Stable
 class SantiagoMapState internal constructor(internal val snapshot: Bundle) {
     private var surface = java.lang.ref.WeakReference<MapSurface>(null)
-    internal fun attach(view: MapSurface) { surface = java.lang.ref.WeakReference(view) }
+
+    internal fun attach(view: MapSurface) {
+        surface = java.lang.ref.WeakReference(view)
+    }
+
     internal fun detach(view: MapSurface) {
         if (surface.get() === view) {
             surface.clear()
             stationCredits = emptyList()
         }
     }
+
     internal fun tunnelSnapshot(): TunnelNetwork? = surface.get()?.railTunnels
+
     internal fun unproject(point: androidx.compose.ui.geometry.Offset): Coord? =
         surface.get()?.unproject(point.x, point.y)
+
     internal fun panBy(delta: androidx.compose.ui.geometry.Offset) {
         surface.get()?.panBy(delta.x, delta.y)
     }
+
     // A tap preview belongs to this view, not to the saved route or the layer filter.
     internal val popup = MapPopup()
     // Active 3D station mesh credits reported by MapSurface, shared with relocated attribution.
@@ -130,10 +138,14 @@ class SantiagoMapState internal constructor(internal val snapshot: Bundle) {
 internal class MapPopup {
     var pin by mutableStateOf<Place?>(null)
         private set
+
     var pressed by mutableStateOf<Coord?>(null)
         private set
+
     var anchor by mutableStateOf<IntOffset?>(null)
-    val point: Coord? get() = pressed ?: pin?.pos
+    val point: Coord?
+        get() = pressed ?: pin?.pos
+
     fun show(place: Place) {
         pressed = null
         // Repeated taps on an open pin keep its card and scroll position.
@@ -141,11 +153,13 @@ internal class MapPopup {
         pin = place
         anchor = null
     }
+
     fun press(point: Coord) {
         pin = null
         pressed = point
         anchor = null
     }
+
     fun dismiss() {
         pin = null
         pressed = null
@@ -153,19 +167,19 @@ internal class MapPopup {
     }
 }
 
-private val cameraSaver = Saver<SantiagoMapState, Bundle>(
-    save = { it.snapshot },
-    restore = { SantiagoMapState(it) },
-)
+private val cameraSaver =
+    Saver<SantiagoMapState, Bundle>(
+        save = { it.snapshot },
+        restore = { SantiagoMapState(it) },
+    )
 
 @Composable
-fun rememberSantiagoMapState(): SantiagoMapState =
-    rememberSaveable(saver = cameraSaver) { SantiagoMapState(Bundle()) }
+fun rememberSantiagoMapState(): SantiagoMapState = rememberSaveable(saver = cameraSaver) { SantiagoMapState(Bundle()) }
 
 /**
- * Native swisstopo map. The caller owns observation and permissions, including the vehicle
- * stream for the box returned by onViewport. Insets are the space covered by the planner and
- * sheet; pins and route fits target the remaining area. onPinMove receives true for the start.
+ * Native swisstopo map. The caller owns observation and permissions, including the vehicle stream for the box returned
+ * by onViewport. Insets are the space covered by the planner and sheet; pins and route fits target the remaining area.
+ * onPinMove receives true for the start.
  */
 @Composable
 fun SantiagoMap(
@@ -225,41 +239,88 @@ fun SantiagoMap(
     val description = tr("Map. Drag with two fingers to move. Pinch to zoom.")
     val labels = SignText(tr("Platform"), tr("Bay"), tr("Pier"), tr("Stop"))
     val reducedMotion = LocalReducedMotion.current
-    val followText = FollowMarkerText(
-        train = tr("Train"),
-        tram = tr("Tram"),
-        bus = tr("Bus"),
-        boat = tr("Boat"),
-        cableCar = tr("Cable car"),
-        vehicle = tr("Vehicle"),
-        timetableOnly = tr("Timetable only"),
-        livePaused = tr("Live updates paused"),
-        estimatedPosition = tr("Estimated position"),
-    )
-    val platform = if (platformStationId.isNullOrBlank() || selectedPlatform.isNullOrBlank()) null
+    val followText =
+        FollowMarkerText(
+            train = tr("Train"),
+            tram = tr("Tram"),
+            bus = tr("Bus"),
+            boat = tr("Boat"),
+            cableCar = tr("Cable car"),
+            vehicle = tr("Vehicle"),
+            timetableOnly = tr("Timetable only"),
+            livePaused = tr("Live updates paused"),
+            estimatedPosition = tr("Estimated position"),
+        )
+    val platform =
+        if (platformStationId.isNullOrBlank() || selectedPlatform.isNullOrBlank()) null
         else PlatformSelection(platformStationId, selectedPlatform.trim())
     val overlay = explorer?.overlay
     // Liquid glass costs nothing while off: no device listeners, no link, no GL layer.
     // While wanted, stay on Compose frost and defer capability/MapGlass binding until the window
     // has focus (or is genuinely visible in multi-window) and a UI frame passes.
     val glass = rememberMapGlass(LocalGlassRegistry.current, LocalView.current, lifecycle)
-    val currentHeading = if (headingProvider != null) {
-        Snapshot.withoutReadObservation { headingProvider() }
-    } else {
-        heading
-    }
-    val frame = MapFrame(
-        dark, satellite, origin, destination, RouteInput(journey, trip, dark, activeLeg, labels),
-        userLocation, currentHeading, overlay?.line?.vehicles ?: vehicles, places, selectedPlace, platform, camera, topInset,
-        bottomInset, trails, overlay?.line?.time ?: vehicleTime,
-        rotateGestures, buildings, hiking, stations3d, relief, accuracy, tr("Could not load the map. Check your connection."),
-        onTap, onPlace, onVehicle, onViewport, onGesture, onFailure, onLongPress, onMapReady,
-        onCameraChanged, onPlatform, onPinMove, { credits -> if (state.stationCredits != credits) state.stationCredits = credits }, explorer, overlay, hikePins,
-        state.popup, foreground, communityPins, app.omniroute.santiago.ui.currentTranslationSnapshot().language,
-        onBaseStop, follow, onFollowVehicle, reducedMotion, followText, searchPins, showAttribution,
-        if (showAttribution) state.creditSize else IntSize.Zero,
-        glass = glass, covered = covered, sheetHeight = sheetHeight,
-    )
+    val currentHeading =
+        if (headingProvider != null) {
+            Snapshot.withoutReadObservation { headingProvider() }
+        } else {
+            heading
+        }
+    val frame =
+        MapFrame(
+            dark,
+            satellite,
+            origin,
+            destination,
+            RouteInput(journey, trip, dark, activeLeg, labels),
+            userLocation,
+            currentHeading,
+            overlay?.line?.vehicles ?: vehicles,
+            places,
+            selectedPlace,
+            platform,
+            camera,
+            topInset,
+            bottomInset,
+            trails,
+            overlay?.line?.time ?: vehicleTime,
+            rotateGestures,
+            buildings,
+            hiking,
+            stations3d,
+            relief,
+            accuracy,
+            tr("Could not load the map. Check your connection."),
+            onTap,
+            onPlace,
+            onVehicle,
+            onViewport,
+            onGesture,
+            onFailure,
+            onLongPress,
+            onMapReady,
+            onCameraChanged,
+            onPlatform,
+            onPinMove,
+            { credits -> if (state.stationCredits != credits) state.stationCredits = credits },
+            explorer,
+            overlay,
+            hikePins,
+            state.popup,
+            foreground,
+            communityPins,
+            app.omniroute.santiago.ui.currentTranslationSnapshot().language,
+            onBaseStop,
+            follow,
+            onFollowVehicle,
+            reducedMotion,
+            followText,
+            searchPins,
+            showAttribution,
+            if (showAttribution) state.creditSize else IntSize.Zero,
+            glass = glass,
+            covered = covered,
+            sheetHeight = sheetHeight,
+        )
     Box(modifier) {
         key(state) {
             val surfaceRef = remember(state) { MapSurfaceRef() }
@@ -300,9 +361,10 @@ fun SantiagoMap(
         if (showAttribution && renderAttribution) {
             val systemBottom = WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding()
             MapAttribution(
-                modifier = Modifier.align(Alignment.BottomStart)
-                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Start))
-                    .padding(start = 10.dp, bottom = maxOf(systemBottom, bottomInset)),
+                modifier =
+                    Modifier.align(Alignment.BottomStart)
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Start))
+                        .padding(start = 10.dp, bottom = maxOf(systemBottom, bottomInset)),
                 dark = dark || satellite,
                 hiking = hiking,
                 relief = relief && !satellite,
@@ -320,8 +382,7 @@ internal fun mapAttributionLabel(hiking: Boolean): String =
 // embedding invisible BiDi control characters or flipping outer alignment and dialog chrome.
 private val AttributionTextStyle = TextStyle(textDirection = TextDirection.Ltr)
 
-@Composable
-private fun attributionTextStyle(): TextStyle = LocalTextStyle.current.merge(AttributionTextStyle)
+@Composable private fun attributionTextStyle(): TextStyle = LocalTextStyle.current.merge(AttributionTextStyle)
 
 @Composable
 internal fun MapAttribution(
@@ -346,45 +407,53 @@ internal fun MapAttribution(
             fontSize = 10.sp,
             lineHeight = 14.sp,
             style = attributionTextStyle(),
-            modifier = Modifier.onSizeChanged(onCreditSize).padding(labelPadding).background(
-                if (dark) Color(0xcc14161a) else Color(0xd9ffffff),
-                RoundedCornerShape(8.dp),
-            ).padding(horizontal = 6.dp, vertical = 1.dp),
+            modifier =
+                Modifier.onSizeChanged(onCreditSize)
+                    .padding(labelPadding)
+                    .background(
+                        if (dark) Color(0xcc14161a) else Color(0xd9ffffff),
+                        RoundedCornerShape(8.dp),
+                    )
+                    .padding(horizontal = 6.dp, vertical = 1.dp),
         )
     }
-    if (show) AlertDialog(
-        onDismissRequest = { show = false },
-        title = { Text(tr("Map")) },
-        text = {
-            androidx.compose.foundation.layout.Column(Modifier.verticalScroll(rememberScrollState())) {
-                for ((name, link) in listOf(
-                    "© swisstopo" to "https://www.swisstopo.admin.ch/",
-                    "© OpenStreetMap contributors" to "https://www.openstreetmap.org/copyright",
-                    "opentransportdata.swiss" to "https://opentransportdata.swiss/",
-                    "MapLibre Native" to "https://maplibre.org/",
-                )) {
-                    TextButton(onClick = { runCatching { links.openUri(link) } }) {
-                        Text(name, style = attributionTextStyle())
+    if (show)
+        AlertDialog(
+            onDismissRequest = { show = false },
+            title = { Text(tr("Map")) },
+            text = {
+                androidx.compose.foundation.layout.Column(Modifier.verticalScroll(rememberScrollState())) {
+                    for ((name, link) in
+                        listOf(
+                            "© swisstopo" to "https://www.swisstopo.admin.ch/",
+                            "© OpenStreetMap contributors" to "https://www.openstreetmap.org/copyright",
+                            "opentransportdata.swiss" to "https://opentransportdata.swiss/",
+                            "MapLibre Native" to "https://maplibre.org/",
+                        )) {
+                        TextButton(onClick = { runCatching { links.openUri(link) } }) {
+                            Text(name, style = attributionTextStyle())
+                        }
+                    }
+                    if (hiking)
+                        TextButton(onClick = { runCatching { links.openUri(HIKING_URL) } }) {
+                            Text("$HIKING_CREDIT · Wanderland", style = attributionTextStyle())
+                        }
+                    if (relief)
+                        TextButton(onClick = { runCatching { links.openUri(RELIEF_CREDITS_URL) } }) {
+                            Text(RELIEF_CREDIT, style = attributionTextStyle())
+                        }
+                    for (source in stationCredits) {
+                        Text(
+                            source,
+                            Modifier.padding(horizontal = 12.dp, vertical = 3.dp),
+                            fontSize = 13.sp,
+                            style = attributionTextStyle(),
+                        )
                     }
                 }
-                if (hiking) TextButton(onClick = { runCatching { links.openUri(HIKING_URL) } }) {
-                    Text("$HIKING_CREDIT · Wanderland", style = attributionTextStyle())
-                }
-                if (relief) TextButton(onClick = { runCatching { links.openUri(RELIEF_CREDITS_URL) } }) {
-                    Text(RELIEF_CREDIT, style = attributionTextStyle())
-                }
-                for (source in stationCredits) {
-                    Text(
-                        source,
-                        Modifier.padding(horizontal = 12.dp, vertical = 3.dp),
-                        fontSize = 13.sp,
-                        style = attributionTextStyle(),
-                    )
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = { show = false }) { Text(tr("Close")) } },
-    )
+            },
+            confirmButton = { TextButton(onClick = { show = false }) { Text(tr("Close")) } },
+        )
 }
 
 @Stable
@@ -444,9 +513,9 @@ private fun MapGlassLook(glass: MapGlass) {
 }
 
 /**
- * One-shot startup latch deferring live GL glass until our window has focus (or is genuinely
- * visible in multi-window) and a UI frame passes. Compose only while glass is wanted; once
- * admitted, the gating child leaves composition so later focus or style changes cause no churn.
+ * One-shot startup latch deferring live GL glass until our window has focus (or is genuinely visible in multi-window)
+ * and a UI frame passes. Compose only while glass is wanted; once admitted, the gating child leaves composition so
+ * later focus or style changes cause no churn.
  */
 @Composable
 internal fun rememberLiveGlassReady(
@@ -487,9 +556,10 @@ private fun LiveGlassAdmissionGate(
         )
     }
 
-    var multiWindowVisible by remember(view, lifecycle, activity) {
-        mutableStateOf(checkMultiWindowVisible())
-    }
+    var multiWindowVisible by
+        remember(view, lifecycle, activity) {
+            mutableStateOf(checkMultiWindowVisible())
+        }
 
     DisposableEffect(view, lifecycle, activity) {
         reportedMultiWindow.value = null
@@ -498,19 +568,22 @@ private fun LiveGlassAdmissionGate(
             if (multiWindowVisible != next) multiWindowVisible = next
         }
         val lifecycleObserver = LifecycleEventObserver { _, _ -> refresh() }
-        val attachListener = object : View.OnAttachStateChangeListener {
-            override fun onViewAttachedToWindow(v: View) = refresh()
-            override fun onViewDetachedFromWindow(v: View) = refresh()
-        }
+        val attachListener =
+            object : View.OnAttachStateChangeListener {
+                override fun onViewAttachedToWindow(v: View) = refresh()
+
+                override fun onViewDetachedFromWindow(v: View) = refresh()
+            }
         val preDrawListener = ViewTreeObserver.OnPreDrawListener {
             refresh()
             true
         }
         val registeredVto = view.viewTreeObserver
-        val multiWindowListener = Consumer<MultiWindowModeChangedInfo> { info ->
-            reportedMultiWindow.value = info.isInMultiWindowMode
-            refresh()
-        }
+        val multiWindowListener =
+            Consumer<MultiWindowModeChangedInfo> { info ->
+                reportedMultiWindow.value = info.isInMultiWindowMode
+                refresh()
+            }
 
         lifecycle.addObserver(lifecycleObserver)
         view.addOnAttachStateChangeListener(attachListener)
@@ -616,14 +689,17 @@ internal class MapFrame(
     val creditSize: IntSize = IntSize.Zero,
     /** The window's glass surfaces, while liquid glass is on and the device allows it. */
     val glass: MapGlass? = null,
-    /** An opaque page stands over the whole map, which only keeps its surface to be back at once: nothing moves on it. */
+    /**
+     * An opaque page stands over the whole map, which only keeps its surface to be back at once: nothing moves on it.
+     */
     val covered: Boolean = false,
     /** How much of the map's lower part a sheet stands over, as good as opaque: what moves under it is not seen. */
     val sheetHeight: Dp = 0.dp,
 ) {
-    val theme = when {
-        satellite -> BaseMap.AERIAL
-        dark -> BaseMap.NIGHT
-        else -> BaseMap.DAY
-    }
+    val theme =
+        when {
+            satellite -> BaseMap.AERIAL
+            dark -> BaseMap.NIGHT
+            else -> BaseMap.DAY
+        }
 }

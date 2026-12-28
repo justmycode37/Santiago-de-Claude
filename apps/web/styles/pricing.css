@@ -15,9 +15,15 @@
   font: inherit;
 }
 
-.fare-dialog::backdrop { background: rgba(0, 0, 0, .5); }
+.fare-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.5);
+}
 
-.fare-shell { display: flex; flex-direction: column; max-height: inherit; }
+.fare-shell {
+  display: flex;
+  flex-direction: column;
+  max-height: inherit;
+}
 
 .fare-header {
   display: flex;
@@ -28,7 +34,11 @@
   border-bottom: 1px solid var(--hair);
 }
 
-.fare-header h2 { margin: 0; font-size: 20px; letter-spacing: -.02em; }
+.fare-header h2 {
+  margin: 0;
+  font-size: 20px;
+  letter-spacing: -0.02em;
+}
 
 .fare-body {
   display: grid;
@@ -40,10 +50,22 @@
   line-height: 1.45;
 }
 
-.fare-dialog h3, .fare-dialog p { margin: 0; }
-.fare-dialog a { color: var(--accent-ink); font-weight: 600; text-underline-offset: .15em; }
+.fare-dialog h3,
+.fare-dialog p {
+  margin: 0;
+}
+.fare-dialog a {
+  color: var(--accent-ink);
+  font-weight: 600;
+  text-underline-offset: 0.15em;
+}
 
-.fare-results, .fare-form, .fare-trips { display: grid; gap: 10px; }
+.fare-results,
+.fare-form,
+.fare-trips {
+  display: grid;
+  gap: 10px;
+}
 
 .fare-card {
   display: grid;
@@ -56,14 +78,40 @@
   background: color-mix(in srgb, var(--accent-ink) 9%, var(--sheet-bg));
 }
 
-.fare-card h3 { font-size: 19px; line-height: 1.25; overflow-wrap: anywhere; }
-.fare-card a { margin-top: 4px; }
-.fare-eyebrow { color: var(--accent-ink); font-weight: 650; }
-.fare-price { font-size: 19px; font-weight: 700; font-variant-numeric: tabular-nums; }
-.fare-note { color: var(--bar-text); font-size: 13px; }
-.fare-status { position: sticky; bottom: 0; background: var(--sheet-bg); font-weight: 600; }
+.fare-card h3 {
+  font-size: 19px;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.fare-card a {
+  margin-top: 4px;
+}
+.fare-eyebrow {
+  color: var(--accent-ink);
+  font-weight: 650;
+}
+.fare-price {
+  font-size: 19px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.fare-note {
+  color: var(--bar-text);
+  font-size: 13px;
+}
+.fare-status {
+  position: sticky;
+  bottom: 0;
+  background: var(--sheet-bg);
+  font-weight: 600;
+}
 
-.fare-status:empty { position: absolute; width: 1px; height: 1px; overflow: hidden; }
+.fare-status:empty {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
 
 .fare-dialog details {
   border: 1px solid var(--hair);
@@ -80,8 +128,14 @@
   border-radius: 13px;
 }
 
-.fare-dialog details > :not(summary) { margin: 0; padding: 8px 12px 12px; }
-.fare-alternatives { display: grid; list-style: none; }
+.fare-dialog details > :not(summary) {
+  margin: 0;
+  padding: 8px 12px 12px;
+}
+.fare-alternatives {
+  display: grid;
+  list-style: none;
+}
 
 .fare-alternatives li {
   display: grid;
@@ -93,7 +147,9 @@
   border-top: 1px solid var(--hair);
 }
 
-.fare-alternatives li:last-child { padding-bottom: 0; }
+.fare-alternatives li:last-child {
+  padding-bottom: 0;
+}
 
 .fare-offer {
   display: flex;
@@ -104,7 +160,10 @@
   flex-wrap: wrap;
 }
 
-.fare-offer span { font-weight: 650; font-variant-numeric: tabular-nums; }
+.fare-offer span {
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
 
 .fare-trip {
   padding: 12px;
@@ -113,8 +172,12 @@
   background: var(--row-bg);
 }
 
-.fare-trip strong { overflow-wrap: anywhere; }
-.fare-trip .fare-note { margin-top: -7px; }
+.fare-trip strong {
+  overflow-wrap: anywhere;
+}
+.fare-trip .fare-note {
+  margin-top: -7px;
+}
 
 .fare-fields {
   display: grid;
@@ -122,16 +185,51 @@
   gap: 8px;
 }
 
-.fare-fields label { display: grid; align-content: start; gap: 4px; font-size: 13px; font-weight: 600; }
-.fare-check { display: flex; gap: 10px; align-items: center; min-height: 44px; } /* the whole line is the tap target */
-.fare-profile-hint { display: grid; gap: 6px; }
-.fare-current-rate { margin-inline-start: 6px; font-size: 13px; color: var(--accent-ink); }
-.fare-rate-setting { display: grid; gap: 4px; padding-bottom: 10px; border-bottom: 1px solid var(--hair); }
-.fare-rate-setting label { font-weight: 650; }
-.fare-form > label:has(select) { display: grid; gap: 4px; }
-.fare-check input { flex: none; width: 20px; height: 20px; accent-color: var(--user-blue); margin: 0; }
+.fare-fields label {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.fare-check {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  min-height: 44px;
+} /* the whole line is the tap target */
+.fare-profile-hint {
+  display: grid;
+  gap: 6px;
+}
+.fare-current-rate {
+  margin-inline-start: 6px;
+  font-size: 13px;
+  color: var(--accent-ink);
+}
+.fare-rate-setting {
+  display: grid;
+  gap: 4px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--hair);
+}
+.fare-rate-setting label {
+  font-weight: 650;
+}
+.fare-form > label:has(select) {
+  display: grid;
+  gap: 4px;
+}
+.fare-check input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  accent-color: var(--user-blue);
+  margin: 0;
+}
 
-.fare-dialog input[type="number"], .fare-dialog select {
+.fare-dialog input[type="number"],
+.fare-dialog select {
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
@@ -158,7 +256,9 @@
   cursor: pointer;
 }
 
-.fare-dialog button[type="submit"] { color: var(--accent-ink); }
+.fare-dialog button[type="submit"] {
+  color: var(--accent-ink);
+}
 
 .fare-dialog .fare-close {
   display: grid;
@@ -172,12 +272,26 @@
   line-height: 1;
 }
 
-.fare-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-.fare-actions p { flex-basis: 100%; }
+.fare-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.fare-actions p {
+  flex-basis: 100%;
+}
 /* what removes (a trip, all of them) at the far end of its row, away from Save fares / Cancel */
-.fare-actions > button + button:last-child { margin-inline-start: auto; }
-.fare-dialog [hidden] { display: none; }
-.fare-dialog :focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
+.fare-actions > button + button:last-child {
+  margin-inline-start: auto;
+}
+.fare-dialog [hidden] {
+  display: none;
+}
+.fare-dialog :focus-visible {
+  outline: 2px solid var(--accent-ink);
+  outline-offset: 2px;
+}
 
 @media (max-width: 540px) {
   .fare-dialog {
@@ -186,5 +300,7 @@
     border-radius: 22px 22px 0 0;
   }
 
-  .fare-body { padding-bottom: max(20px, env(safe-area-inset-bottom)); }
+  .fare-body {
+    padding-bottom: max(20px, env(safe-area-inset-bottom));
+  }
 }

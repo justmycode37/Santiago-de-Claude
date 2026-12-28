@@ -2,18 +2,15 @@ package app.omniroute.santiago.ui
 
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.width
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.dp
 import androidx.compose.animation.core.SnapSpec
 import androidx.compose.animation.core.TweenSpec
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
@@ -35,10 +32,13 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import app.omniroute.santiago.Panel
 import app.omniroute.santiago.Planner
 import app.omniroute.santiago.Santiago
@@ -70,19 +70,19 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 class SantiagoStyleAndSettingsTest {
-    @get:Rule
-    val ui = createEmptyComposeRule()
+    @get:Rule val ui = createEmptyComposeRule()
 
     private lateinit var host: ActivityController<ComponentActivity>
     private lateinit var model: Planner
 
-    private val bern: Place = Place.newBuilder()
-        .setName("Bern")
-        .setId("st:Parentch:1:sloid:7000")
-        .setPos(coord(46.9487, 7.4392))
-        .setKind(PlaceKind.PLACE_KIND_STATION)
-        .addModes(Mode.MODE_RAIL)
-        .build()
+    private val bern: Place =
+        Place.newBuilder()
+            .setName("Bern")
+            .setId("st:Parentch:1:sloid:7000")
+            .setPos(coord(46.9487, 7.4392))
+            .setKind(PlaceKind.PLACE_KIND_STATION)
+            .addModes(Mode.MODE_RAIL)
+            .build()
 
     @Before
     fun setup() {
@@ -113,8 +113,9 @@ class SantiagoStyleAndSettingsTest {
     @Test
     fun largeTextShowsFullSettingNamesValuesAndGestureInstructions() {
         val title = "Bottom map bar (experimental)"
-        val detail = "Drag across the bar to preview Satellite, Maps or Settings. Tap the pin to see layers, " +
-            "or hold it and slide up to choose one."
+        val detail =
+            "Drag across the bar to preview Satellite, Maps or Settings. Tap the pin to see layers, " +
+                "or hold it and slide up to choose one."
         val language = "Français (Suisse)"
         host.get().setContent {
             CompositionLocalProvider(LocalDensity provides Density(1f, fontScale = 1.6f)) {
@@ -136,7 +137,10 @@ class SantiagoStyleAndSettingsTest {
             assertEquals(value, value.length, layout.getLineEnd(layout.lineCount - 1, visibleEnd = true))
             repeat(layout.lineCount) { line ->
                 assertFalse(value, layout.isLineEllipsized(line))
-                assertTrue("$value at $bounds (line $line)", layout.getLineRight(line) - layout.getLineLeft(line) <= bounds.width + 1)
+                assertTrue(
+                    "$value at $bounds (line $line)",
+                    layout.getLineRight(line) - layout.getLineLeft(line) <= bounds.width + 1,
+                )
                 assertTrue(value, layout.getLineBottom(line) <= bounds.height + 1)
             }
         }
@@ -159,16 +163,49 @@ class SantiagoStyleAndSettingsTest {
         assertTrue(SantiagoMotion.springTween<Float>(300, reducedMotion = true) is SnapSpec)
         assertTrue(SantiagoMotion.sizeSpring(reducedMotion = true) is SnapSpec)
 
-        val allWebPaths = listOf(
-            WebIcons.Language, WebIcons.Addons, WebIcons.HalfFare, WebIcons.Newcomer, WebIcons.History,
-            WebIcons.Home, WebIcons.Work, WebIcons.Star, WebIcons.Stairs, WebIcons.Hills, WebIcons.Clock,
-            WebIcons.Walk, WebIcons.Vibrate, WebIcons.LockNotice, WebIcons.AutoSpeed, WebIcons.Lock,
-            WebIcons.Train, WebIcons.Tram, WebIcons.Bus, WebIcons.Boat, WebIcons.Cableway, WebIcons.Moon,
-            WebIcons.LiveVehicles, WebIcons.Stations3d, WebIcons.Buildings3d, WebIcons.TwoFingerTurn,
-            WebIcons.AlternativeBar, WebIcons.MapPin, WebIcons.TripTicket, WebIcons.Eye, WebIcons.EventsCalendar,
-            WebIcons.AdaptiveSport, WebIcons.Food, WebIcons.Women, WebIcons.Terrain, WebIcons.Play,
-            WebIcons.Info, WebIcons.Add, WebIcons.Bookmark, WebIcons.LessOutside,
-        ) + addonNames.keys.map(WebIcons::forAddon)
+        val allWebPaths =
+            listOf(
+                WebIcons.Language,
+                WebIcons.Addons,
+                WebIcons.HalfFare,
+                WebIcons.Newcomer,
+                WebIcons.History,
+                WebIcons.Home,
+                WebIcons.Work,
+                WebIcons.Star,
+                WebIcons.Stairs,
+                WebIcons.Hills,
+                WebIcons.Clock,
+                WebIcons.Walk,
+                WebIcons.Vibrate,
+                WebIcons.LockNotice,
+                WebIcons.AutoSpeed,
+                WebIcons.Lock,
+                WebIcons.Train,
+                WebIcons.Tram,
+                WebIcons.Bus,
+                WebIcons.Boat,
+                WebIcons.Cableway,
+                WebIcons.Moon,
+                WebIcons.LiveVehicles,
+                WebIcons.Stations3d,
+                WebIcons.Buildings3d,
+                WebIcons.TwoFingerTurn,
+                WebIcons.AlternativeBar,
+                WebIcons.MapPin,
+                WebIcons.TripTicket,
+                WebIcons.Eye,
+                WebIcons.EventsCalendar,
+                WebIcons.AdaptiveSport,
+                WebIcons.Food,
+                WebIcons.Women,
+                WebIcons.Terrain,
+                WebIcons.Play,
+                WebIcons.Info,
+                WebIcons.Add,
+                WebIcons.Bookmark,
+                WebIcons.LessOutside,
+            ) + addonNames.keys.map(WebIcons::forAddon)
         for (path in allWebPaths) {
             assertFalse(PathParser().parsePathString(path).toNodes().isEmpty())
         }
@@ -310,9 +347,10 @@ class SantiagoStyleAndSettingsTest {
             model.push(Panel.Language)
         }
         ui.onNode(hasSetTextAction()).performTextInput("German")
-        val germanRow = ui.onNode(
-            SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton) and hasText("German"),
-        )
+        val germanRow =
+            ui.onNode(
+                SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton) and hasText("German"),
+            )
         germanRow.performClick()
         ui.runOnIdle {
             assertEquals("de", model.settings.language)
