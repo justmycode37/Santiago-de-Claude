@@ -57,20 +57,19 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * The bar and the map's buttons making way for Search in the real app, over a map that keeps their glass for as long
- * as the test says. The map itself is not there: its place is one plain colour, so whatever is drawn on it shows.
+ * The bar and the map's buttons making way for Search in the real app, over a map that keeps their glass for as long as
+ * the test says. The map itself is not there: its place is one plain colour, so whatever is drawn on it shows.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class GlassExitTest {
-    @get:Rule
-    val ui = createEmptyComposeRule()
+    @get:Rule val ui = createEmptyComposeRule()
 
     private lateinit var host: ActivityController<ComponentActivity>
     private lateinit var model: Planner
     private lateinit var glass: GlassRegistry
-    private val map = GlassRegistry.Listener { }
+    private val map = GlassRegistry.Listener {}
     private var held = emptyList<GlassEntry>()
 
     @Before
@@ -137,8 +136,8 @@ class GlassExitTest {
 
     /**
      * The planner's plate is the map's glass, everything else frosted: how it is after a way back from Search that the
-     * map drew no new glass for. The plate never leaves. Its shadow, which reaches down to Locate, is then the map's
-     * as well, and this map draws none. So it takes this look, not an all frosted one, to compare such an end with.
+     * map drew no new glass for. The plate never leaves. Its shadow, which reaches down to Locate, is then the map's as
+     * well, and this map draws none. So it takes this look, not an all frosted one, to compare such an end with.
      */
     private fun shotWithOnlyThePlateLive(): Bitmap {
         val plate = glass.registered.single { it.kind == GlassKind.PILL && it.right - it.left > 200f }
@@ -216,7 +215,11 @@ class GlassExitTest {
     private fun assertNothingToTouch(what: String) {
         ui.onAllNodesWithTag(BAR_SURFACE_TAG, useUnmergedTree = true).assertCountEquals(0)
         for (name in listOf("Show my location", "More", "Satellite", "Settings")) {
-            assertEquals("$what: $name", 0, ui.onAllNodesWithContentDescription(name, useUnmergedTree = true).fetchSemanticsNodes().size)
+            assertEquals(
+                "$what: $name",
+                0,
+                ui.onAllNodesWithContentDescription(name, useUnmergedTree = true).fetchSemanticsNodes().size,
+            )
         }
     }
 
@@ -233,7 +236,10 @@ class GlassExitTest {
         search()
         frame()
         assertNothingToTouch(what)
-        assertTrue("$what: the glass goes at once", glass.registered.none { it.kind == GlassKind.BAR } && buttons().isEmpty())
+        assertTrue(
+            "$what: the glass goes at once",
+            glass.registered.none { it.kind == GlassKind.BAR } && buttons().isEmpty(),
+        )
         val leaving = differing(live.part(bar), shot().part(bar))
         assertTrue("$what: ${leaving * 100} % of the bar changed as Search opened", leaving < 0.01f)
 
@@ -250,14 +256,11 @@ class GlassExitTest {
         assertEquals("$what: and then the map is bare", 0f, shot().drawn(bar), 0f)
     }
 
-    @Test
-    fun theBarWaitsForItsGlassByDay() = theBarWaitsForItsGlass("day")
+    @Test fun theBarWaitsForItsGlassByDay() = theBarWaitsForItsGlass("day")
 
-    @Test
-    fun theBarWaitsForItsGlassAtNight() = theBarWaitsForItsGlass("night", dark = true)
+    @Test fun theBarWaitsForItsGlassAtNight() = theBarWaitsForItsGlass("night", dark = true)
 
-    @Test
-    fun theBarWaitsInItsPlaceRightToLeft() = theBarWaitsForItsGlass("right to left", rtl = true)
+    @Test fun theBarWaitsInItsPlaceRightToLeft() = theBarWaitsForItsGlass("right to left", rtl = true)
 
     @Test
     fun theButtonsStandStillInTheFrameThatOpensSearch() {
@@ -362,7 +365,9 @@ class GlassExitTest {
             var claimed = -1
             for (i in 0 until 60) {
                 frame()
-                val there = ui.onAllNodesWithContentDescription("Show my location", useUnmergedTree = true).fetchSemanticsNodes()
+                val there =
+                    ui.onAllNodesWithContentDescription("Show my location", useUnmergedTree = true)
+                        .fetchSemanticsNodes()
                 if (seen < 0 && there.isNotEmpty()) seen = i
                 if (claimed < 0 && buttons().isNotEmpty()) claimed = i
             }
@@ -444,7 +449,9 @@ class GlassExitTest {
 
     private fun bar(): GlassEntry = glass.registered.single { it.kind == GlassKind.BAR }
 
-    /** The pictures of the UI's frames from the one that opens Search, for as long as [fast] shows the glass of [bar]. */
+    /**
+     * The pictures of the UI's frames from the one that opens Search, for as long as [fast] shows the glass of [bar].
+     */
     private fun framesOnGlass(fast: FastMap, bar: GlassEntry, others: List<GlassEntry>): List<Bitmap> {
         val pictures = ArrayList<Bitmap>()
         for (i in 0 until 30) {
@@ -469,7 +476,10 @@ class GlassExitTest {
         search()
         val pictures = framesOnGlass(fast, bar, locate)
         // The rise, and two frames for it to reach the screen.
-        assertTrue("$what: icons on a bare map after ${pictures.size} frames", pictures.size * 16 >= VEIL_RISE_MS + 2 * 16)
+        assertTrue(
+            "$what: icons on a bare map after ${pictures.size} frames",
+            pictures.size * 16 >= VEIL_RISE_MS + 2 * 16,
+        )
         assertTrue("$what: kept for ${pictures.size} frames", pictures.size * 16 <= VEIL_RISE_MS + 5 * 16)
         assertTrue("$what: no step", differing(live.part(place), pictures.first().part(place)) < 0.01f)
         // The last two frames over the glass already had the whole body.
@@ -482,11 +492,9 @@ class GlassExitTest {
         assertEquals("$what: and then the map is bare", 0f, shot().drawn(place), 0f)
     }
 
-    @Test
-    fun aFastMapWaitsForTheBodyByDay() = aFastMapWaitsForTheBody("day", dark = false)
+    @Test fun aFastMapWaitsForTheBodyByDay() = aFastMapWaitsForTheBody("day", dark = false)
 
-    @Test
-    fun aFastMapWaitsForTheBodyAtNight() = aFastMapWaitsForTheBody("night", dark = true)
+    @Test fun aFastMapWaitsForTheBodyAtNight() = aFastMapWaitsForTheBody("night", dark = true)
 
     @Test
     fun withoutMotionAFastMapWaitsForTheBodyToo() {
@@ -541,10 +549,11 @@ class GlassExitTest {
                         if (scene.value) {
                             val exit = rememberGlassExit()
                             exit.follow(shown, handOver = handOver.value)
-                            if (shown) GlassExitScope(exit) {
-                                val registration = rememberGlassRegistration(GlassKind.BAR, 20.dp)
-                                Box(Modifier.size(200.dp, 48.dp).glassExitPicture(exit).then(registration.modifier))
-                            }
+                            if (shown)
+                                GlassExitScope(exit) {
+                                    val registration = rememberGlassRegistration(GlassKind.BAR, 20.dp)
+                                    Box(Modifier.size(200.dp, 48.dp).glassExitPicture(exit).then(registration.modifier))
+                                }
                         }
                     }
                 }

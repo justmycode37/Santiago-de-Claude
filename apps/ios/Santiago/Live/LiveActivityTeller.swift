@@ -17,7 +17,10 @@ final class TripActivity {
     }
     /// It says that it is old: the app was ended, and cannot follow anything again before it is opened.
     static func markOrphans() async {
-        for a in Activity<TripActivityAttributes>.activities { await a.update(ActivityContent(state: a.content.state, staleDate: .now)) }
+        for a in Activity<TripActivityAttributes>.activities { await a.update(ActivityContent(
+            state: a.content.state,
+            staleDate: .now
+        )) }
     }
 
     /// The followed journey as it is now. `isVisible`: only then may iOS be asked for a new one.
@@ -32,7 +35,13 @@ final class TripActivity {
         if activity?.activityState == .ended { pace.reset() }
         guard pace.isDue(state, now: clock) else { return }
         // (before the trip nobody tells it anything: it is as old as it should be)
-        let content = ActivityContent(state: state, staleDate: Date(timeIntervalSinceNow: max(ActivityPace.staleS, f.trip.start - now - TripFollower.T.liveS + ActivityPace.staleS)))
+        let content = ActivityContent(
+            state: state,
+            staleDate: Date(timeIntervalSinceNow: max(
+                ActivityPace.staleS,
+                f.trip.start - now - TripFollower.T.liveS + ActivityPace.staleS
+            ))
+        )
         if let activity, activity.activityState != .ended {
             Task { await activity.update(content) }
             pace.told(state, now: clock)
@@ -52,17 +61,25 @@ final class TripActivity {
         }
     }
     /// Away from the main thread: iOS may take seconds to refuse one.
-    @concurrent private nonisolated static func request(_ a: TripActivityAttributes, _ content: ActivityContent<TripNow>) async -> Activity<TripActivityAttributes>? {
+    @concurrent private nonisolated static func request(
+        _ a: TripActivityAttributes,
+        _ content: ActivityContent<TripNow>
+    ) async -> Activity<TripActivityAttributes>? {
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return nil }
         return try? Activity.request(attributes: a, content: content)
     }
     /// The app has come to the front: after a refusal a new one may be asked for at once. (For another journey `end` sees to that.)
-    func mayAskAgain() { asks.reset() }
+    func mayAskAgain() {
+        asks.reset()
+    }
 
     /// "Next": the step after the one shown; after the last, the present one again.
     func lookAhead(from step: Int, in f: TripFollower) {
         let i = (ahead.map { $0.until > .now ? $0.step : step } ?? step) + 1
-        ahead = f.trip.steps.indices[min(i, f.trip.steps.count)...].first { TripNow(ahead: $0, of: f) != nil }.map { ($0, .now + .seconds(Self.aheadS)) }
+        ahead = f.trip.steps.indices[min(i, f.trip.steps.count)...].first { TripNow(ahead: $0, of: f) != nil }.map { (
+            $0,
+            .now + .seconds(Self.aheadS)
+        ) }
         if ahead == nil { pace.reset() }
     }
 
@@ -71,7 +88,10 @@ final class TripActivity {
         asks.end()
         guard let activity else { return }
         let left = tripEnd + 600 - now, last = pace.shown.map { ActivityContent(state: $0, staleDate: nil) }
-        Task { await activity.end(last, dismissalPolicy: hasArrived && left > 0 ? .after(Date(timeIntervalSinceNow: left)) : .immediate) }
+        Task { await activity.end(
+            last,
+            dismissalPolicy: hasArrived && left > 0 ? .after(Date(timeIntervalSinceNow: left)) : .immediate
+        ) }
         (self.activity, pace, ahead) = (nil, ActivityPace(), nil)
     }
 }
@@ -79,8 +99,18 @@ final class TripActivity {
 extension TripNowWords {
     /// In the app's language.
     static func own(destination: String) -> TripNowWords {
-        TripNowWords(destination: destination, next: String(localized: "Next"), end: String(localized: "End"), stale: String(localized: "Not updated for a while"), arrival: String(localized: "Arrival"),
-                     isRightToLeft: AppText.language.isRightToLeft, then: String(localized: "Then"), minutes: String(localized: "min"), leaveAt: String(localized: "Leave at"), leaveIn: String(localized: "Leave in"),
-                     otherWay: String(localized: "Find another way"))
+        TripNowWords(
+            destination: destination,
+            next: String(localized: "Next"),
+            end: String(localized: "End"),
+            stale: String(localized: "Not updated for a while"),
+            arrival: String(localized: "Arrival"),
+            isRightToLeft: AppText.language.isRightToLeft,
+            then: String(localized: "Then"),
+            minutes: String(localized: "min"),
+            leaveAt: String(localized: "Leave at"),
+            leaveIn: String(localized: "Leave in"),
+            otherWay: String(localized: "Find another way")
+        )
     }
 }

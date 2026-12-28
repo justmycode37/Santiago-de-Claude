@@ -57,11 +57,11 @@ import app.omniroute.santiago.storage.WebStorage
 import app.omniroute.santiago.ui.glass.GlassHost
 import app.omniroute.santiago.ui.glass.GlassRegistry
 import app.omniroute.santiago.ui.glass.LocalGlassRegistry
-import kotlinx.coroutines.runBlocking
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -83,8 +83,7 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class MapSheetGlassAndUxTest {
-    @get:Rule
-    val ui = createEmptyComposeRule()
+    @get:Rule val ui = createEmptyComposeRule()
 
     private lateinit var host: ActivityController<ComponentActivity>
 
@@ -155,13 +154,14 @@ class MapSheetGlassAndUxTest {
                 CompositionLocalProvider(LocalReducedMotion provides true) {
                     Box(Modifier.size(412.dp, 800.dp)) {
                         MapSheet(
-                            target = SheetTarget(
-                                panel = Panel.Details,
-                                fraction = fraction,
-                                stops = stops,
-                                side = 0.dp,
-                                bottom = 80.dp,
-                            ),
+                            target =
+                                SheetTarget(
+                                    panel = Panel.Details,
+                                    fraction = fraction,
+                                    stops = stops,
+                                    side = 0.dp,
+                                    bottom = 80.dp,
+                                ),
                             onAdjust = { fraction = it },
                         ) { _, modifier ->
                             Box(modifier.testTag("sheet-body"))
@@ -236,13 +236,14 @@ class MapSheetGlassAndUxTest {
                 CompositionLocalProvider(LocalReducedMotion provides reduced) {
                     Box(Modifier.size(412.dp, rootHeight.dp)) {
                         MapSheet(
-                            target = SheetTarget(
-                                panel = Panel.Results,
-                                fraction = fraction,
-                                stops = stops,
-                                side = 0.dp,
-                                bottom = bottomReserve.dp,
-                            ),
+                            target =
+                                SheetTarget(
+                                    panel = Panel.Results,
+                                    fraction = fraction,
+                                    stops = stops,
+                                    side = 0.dp,
+                                    bottom = bottomReserve.dp,
+                                ),
                             onAdjust = { fraction = it },
                         ) { _, modifier ->
                             Box(modifier.testTag("sheet-body"))
@@ -260,8 +261,8 @@ class MapSheetGlassAndUxTest {
             Snapshot.sendApplyNotifications()
             ui.mainClock.advanceTimeBy(64L)
 
-            val beforeRecomputeTop = ui.onNodeWithTag(SHEET_SURFACE_TAG, useUnmergedTree = true)
-                .fetchSemanticsNode().boundsInRoot.top
+            val beforeRecomputeTop =
+                ui.onNodeWithTag(SHEET_SURFACE_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.top
             // Still mid-flight between full top (12) and mid top (360)
             assertTrue("Expected sheet in-flight, got top=$beforeRecomputeTop", beforeRecomputeTop in 25f..320f)
 
@@ -270,8 +271,8 @@ class MapSheetGlassAndUxTest {
             Snapshot.sendApplyNotifications()
             ui.mainClock.advanceTimeBy(16L)
 
-            val afterRecomputeTop = ui.onNodeWithTag(SHEET_SURFACE_TAG, useUnmergedTree = true)
-                .fetchSemanticsNode().boundsInRoot.top
+            val afterRecomputeTop =
+                ui.onNodeWithTag(SHEET_SURFACE_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.top
             // Must NOT teleport straight to final top (720 - 330 = 390) in one 16ms frame
             assertTrue(
                 "Mid-flight stops update snapped from $beforeRecomputeTop to $afterRecomputeTop",
@@ -282,8 +283,8 @@ class MapSheetGlassAndUxTest {
             reduced = true
             Snapshot.sendApplyNotifications()
             ui.mainClock.advanceTimeBy(16L)
-            val snappedTop = ui.onNodeWithTag(SHEET_SURFACE_TAG, useUnmergedTree = true)
-                .fetchSemanticsNode().boundsInRoot.top
+            val snappedTop =
+                ui.onNodeWithTag(SHEET_SURFACE_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.top
             assertEquals(available - 330f, snappedTop, 1f)
         } finally {
             ui.mainClock.autoAdvance = true
@@ -317,13 +318,14 @@ class MapSheetGlassAndUxTest {
                         ) {
                             Box(Modifier.size(412.dp, rootHeight.dp).background(backdrop).testTag("glass-root")) {
                                 MapSheet(
-                                    target = SheetTarget(
-                                        panel = Panel.FollowRide,
-                                        fraction = fraction,
-                                        stops = stops,
-                                        side = 0.dp,
-                                        bottom = bottomReserve.dp,
-                                    ),
+                                    target =
+                                        SheetTarget(
+                                            panel = Panel.FollowRide,
+                                            fraction = fraction,
+                                            stops = stops,
+                                            side = 0.dp,
+                                            bottom = bottomReserve.dp,
+                                        ),
                                     onAdjust = { fraction = it },
                                 ) { _, modifier ->
                                     primaryInk = santiagoColors.barText
@@ -371,7 +373,8 @@ class MapSheetGlassAndUxTest {
             // Docked bottom corners must also carry the frosted sheet fill, not raw Black/White backdrop
             assertTrue(
                 "$themeName: bottom safe-area corner must be covered by frosted sheet, not raw backdrop",
-                if (dark) AndroidColor.red(bottomCornerOverWhite) < 90 else AndroidColor.red(bottomCornerOverBlack) > 190,
+                if (dark) AndroidColor.red(bottomCornerOverWhite) < 90
+                else AndroidColor.red(bottomCornerOverBlack) > 190,
             )
 
             // Verify WCAG readability for existing primary & secondary ink across both worst-case backdrops
@@ -421,10 +424,11 @@ class MapSheetGlassAndUxTest {
         val rootHeight = 760f
         val navInset = 48f
         val stops = SheetPositions(available = rootHeight - navInset, peek = 116f, middle = 0.5f, inset = 12f)
-        val pinDrag = PinDragController().apply {
-            updateDensity(1f)
-            updateMapBounds(Rect(0f, 0f, 840f, rootHeight))
-        }
+        val pinDrag =
+            PinDragController().apply {
+                updateDensity(1f)
+                updateMapBounds(Rect(0f, 0f, 840f, rootHeight))
+            }
         var open by mutableStateOf(true)
 
         host.get().setContent {
@@ -435,17 +439,18 @@ class MapSheetGlassAndUxTest {
                 ) {
                     Box(Modifier.size(840.dp, rootHeight.dp)) {
                         MapSheet(
-                            target = if (open) {
-                                SheetTarget(
-                                    panel = Panel.FollowRide,
-                                    fraction = 0.5f,
-                                    stops = stops,
-                                    side = 420.dp,
-                                    bottom = navInset.dp,
-                                )
-                            } else {
-                                null
-                            },
+                            target =
+                                if (open) {
+                                    SheetTarget(
+                                        panel = Panel.FollowRide,
+                                        fraction = 0.5f,
+                                        stops = stops,
+                                        side = 420.dp,
+                                        bottom = navInset.dp,
+                                    )
+                                } else {
+                                    null
+                                },
                             onAdjust = {},
                             pinDrag = pinDrag,
                         ) { _, modifier ->
@@ -457,7 +462,8 @@ class MapSheetGlassAndUxTest {
         }
         ui.waitForIdle()
 
-        val surfaceBounds = ui.onNodeWithTag(SHEET_SURFACE_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val surfaceBounds =
+            ui.onNodeWithTag(SHEET_SURFACE_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         val bodyBounds = ui.onNodeWithTag("wide-body", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         assertEquals(420f, surfaceBounds.width, 1f)
         assertEquals(rootHeight, surfaceBounds.bottom, 1f)
@@ -494,16 +500,17 @@ class MapSheetGlassAndUxTest {
 
         host.get().setContent {
             val scope = rememberCoroutineScope()
-            drag = remember(scope) {
-                SheetDrag(
-                    stops = stops,
-                    density = 1f,
-                    scope = scope,
-                    reduced = false,
-                    initialFraction = 0.5f,
-                    commit = { committed.add(it) },
-                )
-            }
+            drag =
+                remember(scope) {
+                    SheetDrag(
+                        stops = stops,
+                        density = 1f,
+                        scope = scope,
+                        reduced = false,
+                        initialFraction = 0.5f,
+                        commit = { committed.add(it) },
+                    )
+                }
         }
         ui.waitForIdle()
 
@@ -553,16 +560,17 @@ class MapSheetGlassAndUxTest {
 
         host.get().setContent {
             val scope = rememberCoroutineScope()
-            drag = remember(scope) {
-                SheetDrag(
-                    stops = stops,
-                    density = 1f,
-                    scope = scope,
-                    reduced = false,
-                    initialFraction = 0.5f,
-                    commit = { committed.add(it) },
-                )
-            }
+            drag =
+                remember(scope) {
+                    SheetDrag(
+                        stops = stops,
+                        density = 1f,
+                        scope = scope,
+                        reduced = false,
+                        initialFraction = 0.5f,
+                        commit = { committed.add(it) },
+                    )
+                }
         }
         ui.waitForIdle()
 
@@ -605,7 +613,10 @@ class MapSheetGlassAndUxTest {
             drag.finish(0f)
             ui.mainClock.advanceTimeBy(48L)
             val overFullMidRebound = drag.height
-            assertTrue("Expected over-full rebound in flight, got $overFullMidRebound", overFullMidRebound in 709f..719.8f)
+            assertTrue(
+                "Expected over-full rebound in flight, got $overFullMidRebound",
+                overFullMidRebound in 709f..719.8f,
+            )
             drag.beginTouchDrag()
             drag.drag(-2f)
             assertTrue(
@@ -646,16 +657,17 @@ class MapSheetGlassAndUxTest {
 
         host.get().setContent {
             val scope = rememberCoroutineScope()
-            drag = remember(scope) {
-                SheetDrag(
-                    stops = stops,
-                    density = 1f,
-                    scope = scope,
-                    reduced = false,
-                    initialFraction = 0.5f,
-                    commit = { committed.add(it) },
-                )
-            }
+            drag =
+                remember(scope) {
+                    SheetDrag(
+                        stops = stops,
+                        density = 1f,
+                        scope = scope,
+                        reduced = false,
+                        initialFraction = 0.5f,
+                        commit = { committed.add(it) },
+                    )
+                }
         }
         ui.waitForIdle()
 
@@ -711,13 +723,14 @@ class MapSheetGlassAndUxTest {
                 CompositionLocalProvider(LocalReducedMotion provides false) {
                     Box(Modifier.size(412.dp, 800.dp)) {
                         MapSheet(
-                            target = SheetTarget(
-                                panel = Panel.Results,
-                                fraction = fraction,
-                                stops = stops,
-                                side = 0.dp,
-                                bottom = 80.dp,
-                            ),
+                            target =
+                                SheetTarget(
+                                    panel = Panel.Results,
+                                    fraction = fraction,
+                                    stops = stops,
+                                    side = 0.dp,
+                                    bottom = 80.dp,
+                                ),
                             onAdjust = { fraction = it },
                         ) { _, modifier ->
                             val listState = rememberLazyListState()
@@ -765,13 +778,14 @@ class MapSheetGlassAndUxTest {
                 ) {
                     Box(Modifier.size(412.dp, 800.dp)) {
                         MapSheet(
-                            target = SheetTarget(
-                                panel = Panel.Details,
-                                fraction = fraction,
-                                stops = stops,
-                                side = 0.dp,
-                                bottom = 80.dp,
-                            ),
+                            target =
+                                SheetTarget(
+                                    panel = Panel.Details,
+                                    fraction = fraction,
+                                    stops = stops,
+                                    side = 0.dp,
+                                    bottom = 80.dp,
+                                ),
                             onAdjust = { fraction = it },
                         ) { _, modifier ->
                             SideEffect { bodyCompositions++ }
@@ -787,7 +801,8 @@ class MapSheetGlassAndUxTest {
         ui.mainClock.autoAdvance = false
         try {
             val handle = ui.onNodeWithTag(SHEET_HANDLE_TAG, useUnmergedTree = true)
-            val restTop = ui.onNodeWithTag(SHEET_SURFACE_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.top
+            val restTop =
+                ui.onNodeWithTag(SHEET_SURFACE_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.top
             handle.performTouchInput {
                 down(center)
                 moveBy(Offset(0f, -30f), delayMillis = 80L)
@@ -796,8 +811,12 @@ class MapSheetGlassAndUxTest {
                 Snapshot.sendApplyNotifications()
                 ui.mainClock.advanceTimeBy(16L)
             }
-            val draggedTop = ui.onNodeWithTag(SHEET_SURFACE_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.top
-            assertTrue("Expected drag to move sheet upward: rest=$restTop dragged=$draggedTop", draggedTop < restTop - 2f)
+            val draggedTop =
+                ui.onNodeWithTag(SHEET_SURFACE_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.top
+            assertTrue(
+                "Expected drag to move sheet upward: rest=$restTop dragged=$draggedTop",
+                draggedTop < restTop - 2f,
+            )
             handle.performTouchInput {
                 advanceEventTime(100L)
                 up()
@@ -814,16 +833,52 @@ class MapSheetGlassAndUxTest {
         // Portrait height drag changes at constant width must reuse cached glass paths & brushes
         val cache = SheetGlassCache()
         val dark = sheetGlassPaletteFor(isDark = true)
-        cache.ensure(dark, wide = false, isRtl = false, dockBottom = true, topCornerPx = 84f, density = 3f, w = 1080f, h = 350f)
+        cache.ensure(
+            dark,
+            wide = false,
+            isRtl = false,
+            dockBottom = true,
+            topCornerPx = 84f,
+            density = 3f,
+            w = 1080f,
+            h = 350f,
+        )
         assertEquals(1, cache.rebuildCount)
         for (h in 360..2000 step 40) {
-            cache.ensure(dark, wide = false, isRtl = false, dockBottom = true, topCornerPx = 84f, density = 3f, w = 1080f, h = h.toFloat())
+            cache.ensure(
+                dark,
+                wide = false,
+                isRtl = false,
+                dockBottom = true,
+                topCornerPx = 84f,
+                density = 3f,
+                w = 1080f,
+                h = h.toFloat(),
+            )
         }
         assertEquals("Portrait drag height changes must not rebuild glass cache", 1, cache.rebuildCount)
-        cache.ensure(dark, wide = false, isRtl = false, dockBottom = true, topCornerPx = 84f, density = 3f, w = 1200f, h = 800f)
+        cache.ensure(
+            dark,
+            wide = false,
+            isRtl = false,
+            dockBottom = true,
+            topCornerPx = 84f,
+            density = 3f,
+            w = 1200f,
+            h = 800f,
+        )
         assertEquals(2, cache.rebuildCount)
         val light = sheetGlassPaletteFor(isDark = false)
-        cache.ensure(light, wide = false, isRtl = false, dockBottom = true, topCornerPx = 84f, density = 3f, w = 1200f, h = 800f)
+        cache.ensure(
+            light,
+            wide = false,
+            isRtl = false,
+            dockBottom = true,
+            topCornerPx = 84f,
+            density = 3f,
+            w = 1200f,
+            h = 800f,
+        )
         assertEquals(3, cache.rebuildCount)
     }
 
@@ -831,10 +886,11 @@ class MapSheetGlassAndUxTest {
     fun togglingLiquidGlassAndHighContrastRetainsSheetInputAndScrollState() {
         val activity = host.get()
         activity.getSharedPreferences("santiago.shared", Context.MODE_PRIVATE).edit().clear().commit()
-        val settings = Settings(WebStorage(activity)).apply {
-            load()
-            setLiquidGlass(false)
-        }
+        val settings =
+            Settings(WebStorage(activity)).apply {
+                load()
+                setLiquidGlass(false)
+            }
         val stops = SheetPositions(available = 720f, peek = 116f, middle = 0.5f, inset = 12f)
         var policy by mutableStateOf(LiquidGlassPolicy(highContrastActive = false))
         var fraction by mutableFloatStateOf(0.5f)
@@ -849,13 +905,14 @@ class MapSheetGlassAndUxTest {
                     CompositionLocalProvider(LocalReducedMotion provides true) {
                         Box(Modifier.size(412.dp, 800.dp)) {
                             MapSheet(
-                                target = SheetTarget(
-                                    panel = Panel.Details,
-                                    fraction = fraction,
-                                    stops = stops,
-                                    side = 0.dp,
-                                    bottom = 80.dp,
-                                ),
+                                target =
+                                    SheetTarget(
+                                        panel = Panel.Details,
+                                        fraction = fraction,
+                                        stops = stops,
+                                        side = 0.dp,
+                                        bottom = 80.dp,
+                                    ),
                                 onAdjust = { fraction = it },
                             ) { _, modifier ->
                                 var query by remember { mutableStateOf("") }
@@ -950,13 +1007,14 @@ class MapSheetGlassAndUxTest {
                                 Box(Modifier.weight(1f).fillMaxHeight().background(Color.Black))
                             }
                             MapSheet(
-                                target = SheetTarget(
-                                    panel = Panel.Results,
-                                    fraction = fraction,
-                                    stops = stops,
-                                    side = 0.dp,
-                                    bottom = bottomReserve.dp,
-                                ),
+                                target =
+                                    SheetTarget(
+                                        panel = Panel.Results,
+                                        fraction = fraction,
+                                        stops = stops,
+                                        side = 0.dp,
+                                        bottom = bottomReserve.dp,
+                                    ),
                                 onAdjust = { fraction = it },
                             ) { _, modifier ->
                                 Box(modifier.background(santiagoColors.sheetBg).testTag("header-bleed-body"))
@@ -968,22 +1026,22 @@ class MapSheetGlassAndUxTest {
             ui.waitForIdle()
 
             fun assertHeaderOpaqueAndBodyTight(label: String) {
-                val rootTop = ui.onNodeWithTag("header-bleed-root")
-                    .fetchSemanticsNode().boundsInRoot.top
-                val surfaceTop = (
-                    ui.onNodeWithTag(SHEET_SURFACE_TAG, useUnmergedTree = true)
-                        .fetchSemanticsNode().boundsInRoot.top - rootTop
-                    ).toInt()
+                val rootTop = ui.onNodeWithTag("header-bleed-root").fetchSemanticsNode().boundsInRoot.top
+                val surfaceTop =
+                    (ui.onNodeWithTag(SHEET_SURFACE_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.top -
+                            rootTop)
+                        .toInt()
                 val bitmap = ui.onNodeWithTag("header-bleed-root").captureToImage().asAndroidBitmap()
                 for (offsetDp in listOf(16, 56, 100)) {
                     val y = surfaceTop + offsetDp
                     val overWhite = bitmap.getPixel(whiteSampleX, y)
                     val overBlack = bitmap.getPixel(blackSampleX, y)
-                    val maxDelta = maxOf(
-                        abs(AndroidColor.red(overWhite) - AndroidColor.red(overBlack)),
-                        abs(AndroidColor.green(overWhite) - AndroidColor.green(overBlack)),
-                        abs(AndroidColor.blue(overWhite) - AndroidColor.blue(overBlack)),
-                    )
+                    val maxDelta =
+                        maxOf(
+                            abs(AndroidColor.red(overWhite) - AndroidColor.red(overBlack)),
+                            abs(AndroidColor.green(overWhite) - AndroidColor.green(overBlack)),
+                            abs(AndroidColor.blue(overWhite) - AndroidColor.blue(overBlack)),
+                        )
                     assertTrue(
                         "$themeName $label y+$offsetDp leaked backdrop across header (maxDelta=$maxDelta)",
                         maxDelta <= 1,
@@ -998,10 +1056,11 @@ class MapSheetGlassAndUxTest {
                     )
                 }
                 val bodyY = surfaceTop + 180
-                val bodyDelta = abs(
-                    AndroidColor.red(bitmap.getPixel(whiteSampleX, bodyY)) -
-                        AndroidColor.red(bitmap.getPixel(blackSampleX, bodyY)),
-                )
+                val bodyDelta =
+                    abs(
+                        AndroidColor.red(bitmap.getPixel(whiteSampleX, bodyY)) -
+                            AndroidColor.red(bitmap.getPixel(blackSampleX, bodyY)),
+                    )
                 assertTrue(
                     "$themeName $label lower frosted body should stay subtly translucent without harsh bleed (delta=$bodyDelta)",
                     bodyDelta in 4..10,
@@ -1020,8 +1079,8 @@ class MapSheetGlassAndUxTest {
                 moveBy(Offset(0f, -240f), delayMillis = 160L)
             }
             ui.waitForIdle()
-            val draggedTop = ui.onNodeWithTag(SHEET_SURFACE_TAG, useUnmergedTree = true)
-                .fetchSemanticsNode().boundsInRoot.top
+            val draggedTop =
+                ui.onNodeWithTag(SHEET_SURFACE_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.top
             assertTrue("$themeName expected sheet dragged near top, got top=$draggedTop", draggedTop < 200f)
             assertHeaderOpaqueAndBodyTight("active-drag")
             handle.performTouchInput { up() }
@@ -1039,13 +1098,14 @@ class MapSheetGlassAndUxTest {
                 CompositionLocalProvider(LocalReducedMotion provides true) {
                     Box(Modifier.size(412.dp, 223.dp)) {
                         MapSheet(
-                            target = SheetTarget(
-                                panel = Panel.Details,
-                                fraction = fraction,
-                                stops = compactInteractive,
-                                side = 0.dp,
-                                bottom = 48.dp,
-                            ),
+                            target =
+                                SheetTarget(
+                                    panel = Panel.Details,
+                                    fraction = fraction,
+                                    stops = compactInteractive,
+                                    side = 0.dp,
+                                    bottom = 48.dp,
+                                ),
                             onAdjust = { fraction = it },
                         ) { _, modifier ->
                             Box(modifier.testTag("compact-interactive-body"))

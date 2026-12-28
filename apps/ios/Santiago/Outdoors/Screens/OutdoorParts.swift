@@ -25,8 +25,19 @@ struct OutdoorCard<Head: View, Content: View>: View {
 }
 
 extension OutdoorCard where Head == SheetHeader<EmptyView> {
-    init(title: Text, subtitle: Text? = nil, main: OutdoorMain? = nil, onClose: @escaping () -> Void, @ViewBuilder content: @escaping () -> Content) {
-        self.init(main: main, onClose: onClose, head: { SheetHeader(title, subtitle: subtitle, onClose: onClose) }, content: content)
+    init(
+        title: Text,
+        subtitle: Text? = nil,
+        main: OutdoorMain? = nil,
+        onClose: @escaping () -> Void,
+        @ViewBuilder content: @escaping () -> Content
+    ) {
+        self.init(
+            main: main,
+            onClose: onClose,
+            head: { SheetHeader(title, subtitle: subtitle, onClose: onClose) },
+            content: content
+        )
     }
 }
 
@@ -35,7 +46,9 @@ struct OutdoorMain {
     var title: LocalizedStringKey
     var run: () -> Void
 
-    init(_ title: LocalizedStringKey, run: @escaping () -> Void) { (self.title, self.run) = (title, run) }
+    init(_ title: LocalizedStringKey, run: @escaping () -> Void) {
+        (self.title, self.run) = (title, run)
+    }
 }
 
 /// The filled capsule at the foot of a card.
@@ -68,11 +81,20 @@ struct OutdoorFacts: View {
 
     var body: some View {
         // (the figures of a row stay level where one of its labels takes two lines, in the largest text)
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: max(width, Self.least(for: facts.map(\.value), at: size))), spacing: 12, alignment: .bottomLeading)], alignment: .leading, spacing: 12) {
+        LazyVGrid(
+            columns: [GridItem(
+                .adaptive(minimum: max(width, Self.least(for: facts.map(\.value), at: size))),
+                spacing: 12,
+                alignment: .bottomLeading
+            )],
+            alignment: .leading,
+            spacing: 12
+        ) {
             ForEach(facts) { f in
                 VStack(alignment: .leading, spacing: 1) {
                     Text(f.label).font(.caption).foregroundStyle(.secondary)
-                        .lineLimit(size.isAccessibilitySize ? nil : 1).minimumScaleFactor(size.isAccessibilitySize ? 1 : 0.75)
+                        .lineLimit(size.isAccessibilitySize ? nil : 1)
+                        .minimumScaleFactor(size.isAccessibilitySize ? 1 : 0.75)
                     Text(verbatim: f.value).font(.headline).monospacedDigit()
                         .lineLimit(1).minimumScaleFactor(Self.smallest)
                         .redacted(reason: f.isLoading ? .placeholder : [])
@@ -88,9 +110,13 @@ struct OutdoorFacts: View {
     static let smallest = 0.8, planned = 0.85
     /// So wide a column has to be for the longest of them to be read in full: "1 Std. 57 Min." in large text needs more than its share of a row.
     static func least(for values: [String], at size: DynamicTypeSize) -> CGFloat {
-        let headline = UIFont.preferredFont(forTextStyle: .headline, compatibleWith: UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(size)))
+        let headline = UIFont.preferredFont(
+            forTextStyle: .headline,
+            compatibleWith: UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(size))
+        )
         let font = UIFont.monospacedDigitSystemFont(ofSize: headline.pointSize, weight: .semibold)
-        return ((values.map { ($0 as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0) * planned).rounded(.up) + 1
+        return ((values.map { ($0 as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0) * planned)
+            .rounded(.up) + 1
     }
 }
 
@@ -129,7 +155,9 @@ struct OutdoorRow<Trailing: View>: View {
 struct RoundButtonLabel: View {
     let symbol: String
 
-    init(_ symbol: String) { self.symbol = symbol }
+    init(_ symbol: String) {
+        self.symbol = symbol
+    }
 
     var body: some View {
         Image(systemName: symbol)
@@ -160,7 +188,10 @@ struct ShowAllButton: View {
 struct OutdoorAttribution: View {
     let text: String
 
-    var body: some View { PartsText(text).font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading) }
+    var body: some View { PartsText(text).font(.caption2).foregroundStyle(.secondary).frame(
+        maxWidth: .infinity,
+        alignment: .leading
+    ) }
 }
 
 /// An area's file on its way, or not to be had.
@@ -176,7 +207,11 @@ struct SportAreaLoader<Content: View>: View {
         } else {
             VStack {
                 if hasFailed {
-                    SheetNote("Could not load this area", detail: Text(verbatim: store.sport.areaNotLoaded), symbol: "wifi.exclamationmark") {
+                    SheetNote(
+                        "Could not load this area",
+                        detail: Text(verbatim: store.sport.areaNotLoaded),
+                        symbol: "wifi.exclamationmark"
+                    ) {
                         Button("Try again") { hasFailed = false }.buttonStyle(.feltBordered)
                     }
                 } else {

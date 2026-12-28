@@ -68,8 +68,7 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class MapSheetLayoutTest {
-    @get:Rule
-    val ui = createEmptyComposeRule()
+    @get:Rule val ui = createEmptyComposeRule()
 
     private lateinit var host: ActivityController<ComponentActivity>
 
@@ -103,18 +102,17 @@ class MapSheetLayoutTest {
                 sheetBgArgb = santiagoColors.sheetBg.toArgb()
                 CompositionLocalProvider(LocalReducedMotion provides true) {
                     Box(Modifier.size(412.dp, rootHeight.dp).background(backdrop).testTag("sheet-root")) {
-                        val target = SheetTarget(
-                            panel = Panel.Details,
-                            fraction = fraction,
-                            stops = stops,
-                            side = 0.dp,
-                            bottom = bottomReserve.dp,
-                        )
+                        val target =
+                            SheetTarget(
+                                panel = Panel.Details,
+                                fraction = fraction,
+                                stops = stops,
+                                side = 0.dp,
+                                bottom = bottomReserve.dp,
+                            )
                         MapSheet(target, onAdjust = {}) { _, modifier ->
                             Box(
-                                modifier
-                                    .testTag("sheet-content")
-                                    .onSizeChanged { measuredContentHeight = it.height },
+                                modifier.testTag("sheet-content").onSizeChanged { measuredContentHeight = it.height },
                             )
                         }
                     }
@@ -122,7 +120,13 @@ class MapSheetLayoutTest {
             }
         }
 
-        fun verifyState(label: String, expectedHeight: Float, handleDesc: String, clearAboveY: Int, allowShadowAbove: Boolean = false) {
+        fun verifyState(
+            label: String,
+            expectedHeight: Float,
+            handleDesc: String,
+            clearAboveY: Int,
+            allowShadowAbove: Boolean = false,
+        ) {
             ui.waitForIdle()
 
             val expectedTop = available - expectedHeight
@@ -130,8 +134,8 @@ class MapSheetLayoutTest {
             val expectedContentHeight = expectedHeight - 26f
 
             val handleBounds = ui.onNodeWithContentDescription(handleDesc).fetchSemanticsNode().boundsInRoot
-            val contentBounds = ui.onNodeWithTag("sheet-content", useUnmergedTree = true)
-                .fetchSemanticsNode().boundsInRoot
+            val contentBounds =
+                ui.onNodeWithTag("sheet-content", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
 
             assertEquals("$label handle top", expectedTop, handleBounds.top, 1f)
             assertEquals("$label content top", expectedContentTop, contentBounds.top, 1f)
@@ -156,8 +160,16 @@ class MapSheetLayoutTest {
                 assertColorClose("$label above sheet ($clearAboveY)", backdrop.toArgb(), abovePixel)
             }
             assertColorClose("$label inside sheet ($insideSheetY)", sheetBgArgb, bitmap.getPixel(x, insideSheetY))
-            assertColorClose("$label reserved bottom bar mid ($reserveMidY)", sheetBgArgb, bitmap.getPixel(x, reserveMidY))
-            assertColorClose("$label reserved bottom bar edge ($reserveBottomY)", sheetBgArgb, bitmap.getPixel(x, reserveBottomY))
+            assertColorClose(
+                "$label reserved bottom bar mid ($reserveMidY)",
+                sheetBgArgb,
+                bitmap.getPixel(x, reserveMidY),
+            )
+            assertColorClose(
+                "$label reserved bottom bar edge ($reserveBottomY)",
+                sheetBgArgb,
+                bitmap.getPixel(x, reserveBottomY),
+            )
         }
 
         verifyState(
@@ -193,13 +205,14 @@ class MapSheetLayoutTest {
                 darkSheetBg = santiagoColors.sheetBg.toArgb()
                 CompositionLocalProvider(LocalReducedMotion provides true) {
                     Box(Modifier.size(412.dp, rootHeight.dp).background(backdrop).testTag("sheet-root")) {
-                        val target = SheetTarget(
-                            panel = Panel.FollowRide,
-                            fraction = fraction,
-                            stops = stops,
-                            side = 0.dp,
-                            bottom = bottomReserve.dp,
-                        )
+                        val target =
+                            SheetTarget(
+                                panel = Panel.FollowRide,
+                                fraction = fraction,
+                                stops = stops,
+                                side = 0.dp,
+                                bottom = bottomReserve.dp,
+                            )
                         MapSheet(target, onAdjust = { fraction = it }) { _, modifier ->
                             Box(modifier.testTag("sheet-content"))
                         }
@@ -210,10 +223,10 @@ class MapSheetLayoutTest {
         ui.waitForIdle()
 
         fun assertAnchoredToBottom(label: String) {
-            val contentBounds = ui.onNodeWithTag("sheet-content", useUnmergedTree = true)
-                .fetchSemanticsNode().boundsInRoot
-            val surfaceBounds = ui.onNodeWithTag(SHEET_SURFACE_TAG, useUnmergedTree = true)
-                .fetchSemanticsNode().boundsInRoot
+            val contentBounds =
+                ui.onNodeWithTag("sheet-content", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            val surfaceBounds =
+                ui.onNodeWithTag(SHEET_SURFACE_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
             assertEquals("$label content bottom stays above bottom reserve", available, contentBounds.bottom, 1f)
             assertEquals("$label sheet surface reaches viewport bottom", rootHeight, surfaceBounds.bottom, 1f)
 
@@ -260,35 +273,49 @@ class MapSheetLayoutTest {
             model.settings.update(model.settings.prefs.copy(alternativeSettings = true))
 
             val nowS = (System.currentTimeMillis() / 1_000L).toInt()
-            val walk = Walk.newBuilder()
-                .setKind(WalkKind.WALK_KIND_ACCESS)
-                .setDep(nowS)
-                .setArr(nowS + 180)
-                .setDurationS(180)
-                .setDistanceM(61)
-                .setFrom(WalkPoint.newBuilder().setName("Your location").setPos(coord(47.404, 8.579)))
-                .setTo(WalkPoint.newBuilder().setName("Zürich, Schwamendingerplatz").setPos(coord(47.405, 8.580)))
-                .addSteps(
-                    WalkStep.newBuilder()
-                        .setKind(WalkStepKind.WALK_STEP_KIND_WALK)
-                        .setText("Turn sharp left and walk 9 m along the platform"),
-                )
-                .build()
-            val ride = RideLeg.newBuilder()
-                .setLine(Line.newBuilder().setName("7").setCategory("T").setMode(Mode.MODE_TRAM))
-                .setHeadsign("Wollishofen")
-                .setFrom(StopCall.newBuilder().setDep(nowS + 300).setQuay(Quay.newBuilder().setStationName("Zürich, Schwamendingerplatz")))
-                .setTo(StopCall.newBuilder().setArr(nowS + 900).setQuay(Quay.newBuilder().setStationName("Zürich HB")))
-                .build()
-            val journey = Journey.newBuilder()
-                .setId("follow-gap-test-$themeLabel")
-                .setDep(nowS)
-                .setArr(nowS + 900)
-                .addLegs(Leg.newBuilder().setWalk(walk))
-                .addLegs(Leg.newBuilder().setRide(ride))
-                .build()
+            val walk =
+                Walk.newBuilder()
+                    .setKind(WalkKind.WALK_KIND_ACCESS)
+                    .setDep(nowS)
+                    .setArr(nowS + 180)
+                    .setDurationS(180)
+                    .setDistanceM(61)
+                    .setFrom(WalkPoint.newBuilder().setName("Your location").setPos(coord(47.404, 8.579)))
+                    .setTo(WalkPoint.newBuilder().setName("Zürich, Schwamendingerplatz").setPos(coord(47.405, 8.580)))
+                    .addSteps(
+                        WalkStep.newBuilder()
+                            .setKind(WalkStepKind.WALK_STEP_KIND_WALK)
+                            .setText("Turn sharp left and walk 9 m along the platform"),
+                    )
+                    .build()
+            val ride =
+                RideLeg.newBuilder()
+                    .setLine(Line.newBuilder().setName("7").setCategory("T").setMode(Mode.MODE_TRAM))
+                    .setHeadsign("Wollishofen")
+                    .setFrom(
+                        StopCall.newBuilder()
+                            .setDep(nowS + 300)
+                            .setQuay(Quay.newBuilder().setStationName("Zürich, Schwamendingerplatz")),
+                    )
+                    .setTo(
+                        StopCall.newBuilder().setArr(nowS + 900).setQuay(Quay.newBuilder().setStationName("Zürich HB")),
+                    )
+                    .build()
+            val journey =
+                Journey.newBuilder()
+                    .setId("follow-gap-test-$themeLabel")
+                    .setDep(nowS)
+                    .setArr(nowS + 900)
+                    .addLegs(Leg.newBuilder().setWalk(walk))
+                    .addLegs(Leg.newBuilder().setRide(ride))
+                    .build()
 
-            Follow.preferences(tripNotice = false, alightBuzz = false, autoSpeed = false, context = activity.application)
+            Follow.preferences(
+                tripNotice = false,
+                alightBuzz = false,
+                autoSpeed = false,
+                context = activity.application,
+            )
             Follow.start(activity.application, journey, "Your location", "Zürich HB")
             model.push(Panel.FollowRide)
             model.sheetFraction = 0.5f
@@ -300,7 +327,8 @@ class MapSheetLayoutTest {
                 CompositionLocalProvider(LocalInspectionMode provides true) {
                     SantiagoTheme("en", dark) {
                         sheetBgArgb = santiagoColors.sheetBg.toArgb()
-                        expectedBarBgArgb = mapBarSurfaceStyle(chromePalette(), overSheet = true).containerColor.toArgb()
+                        expectedBarBgArgb =
+                            mapBarSurfaceStyle(chromePalette(), overSheet = true).containerColor.toArgb()
                         CompositionLocalProvider(LocalReducedMotion provides true) {
                             Santiago(model, dark)
                         }
@@ -310,9 +338,10 @@ class MapSheetLayoutTest {
             ui.waitForIdle()
 
             // Simulate a 48dp bottom navigation bar inset (mdpi: 1dp = 1px)
-            val insets = WindowInsetsCompat.Builder()
-                .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, 48))
-                .build()
+            val insets =
+                WindowInsetsCompat.Builder()
+                    .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, 48))
+                    .build()
             ViewCompat.dispatchApplyWindowInsets(activity.window.decorView, insets)
             ui.waitForIdle()
 
@@ -324,7 +353,8 @@ class MapSheetLayoutTest {
             val arBounds = ui.onNodeWithContentDescription("AR camera").fetchSemanticsNode().boundsInRoot
             val detailsBounds = ui.onNodeWithText("Details").fetchSemanticsNode().boundsInRoot
             val barBounds = ui.onNodeWithTag(BAR_SURFACE_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-            val sheetBounds = ui.onNodeWithTag(SHEET_SURFACE_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            val sheetBounds =
+                ui.onNodeWithTag(SHEET_SURFACE_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
 
             assertTrue(
                 "$themeLabel: Stop (${stopBounds.bottom}) must clear bar top (${barBounds.top})",
@@ -354,7 +384,11 @@ class MapSheetLayoutTest {
 
             assertColorClose("$themeLabel gap below Stop/AR/Details", sheetBgArgb, bitmap.getPixel(sideX, gapY))
             assertColorClose("$themeLabel left of floating bar", sheetBgArgb, bitmap.getPixel(sideX, barMidY))
-            assertColorClose("$themeLabel right of floating bar", sheetBgArgb, bitmap.getPixel(bitmap.width - sideX, barMidY))
+            assertColorClose(
+                "$themeLabel right of floating bar",
+                sheetBgArgb,
+                bitmap.getPixel(bitmap.width - sideX, barMidY),
+            )
             assertColorClose("$themeLabel below floating bar margin", sheetBgArgb, bitmap.getPixel(sideX, belowBarY))
             assertColorClose("$themeLabel bottom safe area", sheetBgArgb, bitmap.getPixel(bitmap.width / 2, safeAreaY))
             if (!dark) {
@@ -389,13 +423,14 @@ class MapSheetLayoutTest {
             SantiagoTheme("en", true) {
                 CompositionLocalProvider(LocalReducedMotion provides true) {
                     Box(Modifier.size(840.dp, rootHeight.dp).testTag("wide-root")) {
-                        val target = SheetTarget(
-                            panel = Panel.FollowRide,
-                            fraction = 0.5f,
-                            stops = stops,
-                            side = 420.dp,
-                            bottom = 0.dp,
-                        )
+                        val target =
+                            SheetTarget(
+                                panel = Panel.FollowRide,
+                                fraction = 0.5f,
+                                stops = stops,
+                                side = 420.dp,
+                                bottom = 0.dp,
+                            )
                         MapSheet(target, onAdjust = {}) { _, modifier ->
                             Box(modifier.testTag("wide-content"))
                         }
@@ -405,7 +440,8 @@ class MapSheetLayoutTest {
         }
         ui.waitForIdle()
 
-        val surfaceBounds = ui.onNodeWithTag(SHEET_SURFACE_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val surfaceBounds =
+            ui.onNodeWithTag(SHEET_SURFACE_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         val contentBounds = ui.onNodeWithTag("wide-content", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         assertEquals(420f, surfaceBounds.width, 1f)
         assertEquals(rootHeight, contentBounds.bottom, 1f)
@@ -426,10 +462,24 @@ class MapSheetLayoutTest {
             ui.waitForIdle()
             val mapStyle = overMap!!
             val sheetStyle = overSheet!!
-            assertNotEquals("overSheet bar must differ from sheetBg (dark=$dark)", palette.sheetBg, sheetStyle.containerColor)
-            assertNotEquals("overSheet cursor must differ from bar container (dark=$dark)", sheetStyle.containerColor, sheetStyle.cursorColor)
-            assertTrue("overSheet border must be crisper than default (dark=$dark)", sheetStyle.borderWidth > mapStyle.borderWidth)
-            assertTrue("overSheet shadow must be stronger than default (dark=$dark)", sheetStyle.shadowElevation > mapStyle.shadowElevation)
+            assertNotEquals(
+                "overSheet bar must differ from sheetBg (dark=$dark)",
+                palette.sheetBg,
+                sheetStyle.containerColor,
+            )
+            assertNotEquals(
+                "overSheet cursor must differ from bar container (dark=$dark)",
+                sheetStyle.containerColor,
+                sheetStyle.cursorColor,
+            )
+            assertTrue(
+                "overSheet border must be crisper than default (dark=$dark)",
+                sheetStyle.borderWidth > mapStyle.borderWidth,
+            )
+            assertTrue(
+                "overSheet shadow must be stronger than default (dark=$dark)",
+                sheetStyle.shadowElevation > mapStyle.shadowElevation,
+            )
             assertTrue(
                 "overSheet container must contrast with sheetBg (dark=$dark)",
                 colorDelta(sheetStyle.containerColor.toArgb(), palette.sheetBg.toArgb()) >= 12,

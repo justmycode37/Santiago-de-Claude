@@ -94,8 +94,7 @@ import org.robolectric.shadows.ShadowNetwork
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class SearchResultsHandoffTest {
-    @get:Rule
-    val ui = createEmptyComposeRule()
+    @get:Rule val ui = createEmptyComposeRule()
 
     private class Look(val name: String, val glass: Boolean, val light: Boolean)
 
@@ -152,11 +151,12 @@ class SearchResultsHandoffTest {
         /** Eight stations each, so the bundled stops are not added. The first three of `Oe` also fit `Oer`. */
         val OER = listOf("Oerlikon Nord", "Oerlikon Ost", "Oerlikon Park")
         val OE = OER + listOf("Oensingen", "Oetwil", "Oekingen", "Oeschgen", "Oeschseite")
-        val ANSWERS = mapOf(
-            "Oe" to OE,
-            "Oer" to OER + listOf("Oerlikon Markt", "Oerlikon Halle", "Oerlingen", "Oermatt", "Oerischwand"),
-            "Xqzzvq" to listOf("Xqzzvq Dorf", "Xqzzvq Post"),
-        )
+        val ANSWERS =
+            mapOf(
+                "Oe" to OE,
+                "Oer" to OER + listOf("Oerlikon Markt", "Oerlikon Halle", "Oerlingen", "Oermatt", "Oerischwand"),
+                "Xqzzvq" to listOf("Xqzzvq Dorf", "Xqzzvq Post"),
+            )
         const val NOWHERE = "Vqxxzj"
         const val DOWN = "Oerl"
         const val FRAME_MS = 16L
@@ -173,26 +173,49 @@ class SearchResultsHandoffTest {
 
     private fun gate(query: String) = gates.getOrPut(query) { Gate() }
 
-    private fun gatedClient() = KanteClient(http = OkHttpClient.Builder().addInterceptor { chain ->
-        val request = chain.request()
-        val raw = Buffer()
-        request.body!!.writeTo(raw)
-        raw.skip(5)
-        val query = SearchRequest.parseFrom(raw.readByteArray()).q
-        gate(query).asked.countDown()
-        if (!gate(query).answer.await(60, TimeUnit.SECONDS)) throw IOException("Never answered")
-        if (query == DOWN) throw IOException("No network")
-        val body = SearchResponse.newBuilder().addAllResults(ANSWERS[query].orEmpty().mapIndexed { n, name ->
-            Place.newBuilder().setName(name).setId("st:$name")
-                .setKind(PlaceKind.PLACE_KIND_STATION).setPos(coord(47.4 + n * .01, 8.5)).build()
-        }).build()
-        val frame = Buffer()
-        fun emit(flag: Int, data: ByteArray) { frame.writeByte(flag).writeInt(data.size).write(data) }
-        emit(0, body.toByteArray())
-        emit(128, "grpc-status: 0\r\n".toByteArray())
-        Response.Builder().request(request).protocol(Protocol.HTTP_2).code(200).message("OK")
-            .header("Content-Type", "application/grpc-web+proto").body(frame.readByteArray().toResponseBody()).build()
-    }.build())
+    private fun gatedClient() =
+        KanteClient(
+            http =
+                OkHttpClient.Builder()
+                    .addInterceptor { chain ->
+                        val request = chain.request()
+                        val raw = Buffer()
+                        request.body!!.writeTo(raw)
+                        raw.skip(5)
+                        val query = SearchRequest.parseFrom(raw.readByteArray()).q
+                        gate(query).asked.countDown()
+                        if (!gate(query).answer.await(60, TimeUnit.SECONDS)) throw IOException("Never answered")
+                        if (query == DOWN) throw IOException("No network")
+                        val body =
+                            SearchResponse.newBuilder()
+                                .addAllResults(
+                                    ANSWERS[query].orEmpty().mapIndexed { n, name ->
+                                        Place.newBuilder()
+                                            .setName(name)
+                                            .setId("st:$name")
+                                            .setKind(PlaceKind.PLACE_KIND_STATION)
+                                            .setPos(coord(47.4 + n * .01, 8.5))
+                                            .build()
+                                    },
+                                )
+                                .build()
+                        val frame = Buffer()
+                        fun emit(flag: Int, data: ByteArray) {
+                            frame.writeByte(flag).writeInt(data.size).write(data)
+                        }
+                        emit(0, body.toByteArray())
+                        emit(128, "grpc-status: 0\r\n".toByteArray())
+                        Response.Builder()
+                            .request(request)
+                            .protocol(Protocol.HTTP_2)
+                            .code(200)
+                            .message("OK")
+                            .header("Content-Type", "application/grpc-web+proto")
+                            .body(frame.readByteArray().toResponseBody())
+                            .build()
+                    }
+                    .build(),
+        )
 
     @Before
     fun setup() {
@@ -264,10 +287,11 @@ class SearchResultsHandoffTest {
         ui.onAllNodes(isRoot()).fetchSemanticsNodes()
     }
 
-    private fun frames(ms: Long, each: () -> Unit = {}) = repeat((ms / FRAME_MS).toInt()) {
-        frame()
-        each()
-    }
+    private fun frames(ms: Long, each: () -> Unit = {}) =
+        repeat((ms / FRAME_MS).toInt()) {
+            frame()
+            each()
+        }
 
     private fun drop() {
         running?.job?.cancel()
@@ -310,18 +334,22 @@ class SearchResultsHandoffTest {
         } while (skeletons() > 0)
     }
 
-    private fun skeletonNodes() = ui.onAllNodes(
-        hasContentDescription("Searching…") and hasAnyAncestor(hasTestTag(SEARCH_RESULTS_SURFACE_TAG)),
-        useUnmergedTree = true,
-    ).fetchSemanticsNodes()
+    private fun skeletonNodes() =
+        ui.onAllNodes(
+                hasContentDescription("Searching…") and hasAnyAncestor(hasTestTag(SEARCH_RESULTS_SURFACE_TAG)),
+                useUnmergedTree = true,
+            )
+            .fetchSemanticsNodes()
 
     private fun skeletons() = skeletonNodes().size
+
     private fun skeleton(): Rect = skeletonNodes().single().boundsInRoot
 
     private fun card(): Rect =
         ui.onNodeWithTag(SEARCH_RESULTS_SURFACE_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
 
-    private val height: Float get() = card().height
+    private val height: Float
+        get() = card().height
 
     private fun header(): Rect =
         ui.onNodeWithTag(SEARCH_HEADER_SURFACE_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
@@ -350,11 +378,16 @@ class SearchResultsHandoffTest {
         val w = at.right.roundToInt().coerceIn(left + 1, width) - left
         val h = at.bottom.roundToInt().coerceIn(top + 1, height) - top
         val pixels = IntArray(w * h).also { getPixels(it, 0, w, left, top, w, h) }
-        return IntArray(pixels.size) { ((pixels[it] shr 16 and 0xFF) + (pixels[it] shr 8 and 0xFF) + (pixels[it] and 0xFF)) / 3 }
+        return IntArray(pixels.size) {
+            ((pixels[it] shr 16 and 0xFF) + (pixels[it] shr 8 and 0xFF) + (pixels[it] and 0xFF)) / 3
+        }
     }
 
-    /** From the darkest to the brightest pixel at [text]'s place: letters have a lot of that, an empty card has none. */
-    private fun ink(text: String, picture: Bitmap = shot()): Int = picture.greys(place(text)).let { it.max() - it.min() }
+    /**
+     * From the darkest to the brightest pixel at [text]'s place: letters have a lot of that, an empty card has none.
+     */
+    private fun ink(text: String, picture: Bitmap = shot()): Int =
+        picture.greys(place(text)).let { it.max() - it.min() }
 
     /** Laid out in the part of the card that is open: what the card's edge cuts off has a smaller place, or none. */
     private fun inside(text: String): Boolean =
@@ -385,7 +418,10 @@ class SearchResultsHandoffTest {
                 val now = settled.greys(place(row))
                 assertEquals("${look.name}: $row changed its size", pixels.size, now.size)
                 val off = pixels.indices.count { abs(pixels[it] - now[it]) > 6 }
-                assertTrue("${look.name}: $row was not all there at once, $off of ${now.size} pixels", off <= now.size / 50)
+                assertTrue(
+                    "${look.name}: $row was not all there at once, $off of ${now.size} pixels",
+                    off <= now.size / 50,
+                )
             }
         }
     }
@@ -394,9 +430,14 @@ class SearchResultsHandoffTest {
     fun aSavedPlaceThatFitsIsReadableInTheFrameOfTheFirstLetter() {
         val name = "Oerlikon Nord"
         model.library.savePlace(
-            Place.newBuilder().setId("st:$name").setName(name).setKind(PlaceKind.PLACE_KIND_STATION)
-                .setPos(coord(47.4, 8.5)).build(),
-            "work", name,
+            Place.newBuilder()
+                .setId("st:$name")
+                .setName(name)
+                .setKind(PlaceKind.PLACE_KIND_STATION)
+                .setPos(coord(47.4, 8.5))
+                .build(),
+            "work",
+            name,
         )
         open()
         // Twice: what was there before the text was cleared does not count.
@@ -429,7 +470,10 @@ class SearchResultsHandoffTest {
                 assertEquals("${look.name}: height in frame $frames", home, height, 0.5f)
                 assertEquals("${look.name}: the header in frame $frames", bar, header())
             }
-            assertTrue("${look.name}: typed results stand on no glass", glass.registered.none { it.kind == GlassKind.CARD })
+            assertTrue(
+                "${look.name}: typed results stand on no glass",
+                glass.registered.none { it.kind == GlassKind.CARD },
+            )
 
             answerAndSwap(look.name)
             var last = home
@@ -553,7 +597,11 @@ class SearchResultsHandoffTest {
         ui.runOnUiThread { model.back() }
         frames(100)
         ui.runOnUiThread { drop() }
-        assertEquals("Closed", 0, ui.onAllNodes(hasTestTag(SEARCH_RESULTS_SURFACE_TAG), true).fetchSemanticsNodes().size)
+        assertEquals(
+            "Closed",
+            0,
+            ui.onAllNodes(hasTestTag(SEARCH_RESULTS_SURFACE_TAG), true).fetchSemanticsNodes().size,
+        )
         ui.runOnUiThread { model.search(false) }
         frames(700)
         assertEquals("Opened again", home, height, 0.5f)
@@ -574,9 +622,14 @@ class SearchResultsHandoffTest {
         val before = network.networkCallbacks.toSet()
         val name = "Oerlikon Nord"
         model.library.savePlace(
-            Place.newBuilder().setId("st:$name").setName(name).setKind(PlaceKind.PLACE_KIND_STATION)
-                .setPos(coord(47.4, 8.5)).build(),
-            "work", name,
+            Place.newBuilder()
+                .setId("st:$name")
+                .setName(name)
+                .setKind(PlaceKind.PLACE_KIND_STATION)
+                .setPos(coord(47.4, 8.5))
+                .build(),
+            "work",
+            name,
         )
         open()
         ui.runOnUiThread { keyboard = 620 }
@@ -585,14 +638,17 @@ class SearchResultsHandoffTest {
         assertTrue("One's own place is there at once", shown(name) > 0)
         answer()
         frames(600)
-        val notice = ui.onNodeWithText("Search is unavailable. Showing only stops and map places saved on this device.")
-            .fetchSemanticsNode()
+        val notice =
+            ui.onNodeWithText("Search is unavailable. Showing only stops and map places saved on this device.")
+                .fetchSemanticsNode()
         assertTrue("${notice.boundsInRoot} in ${card()}", notice.boundsInRoot.top >= card().top)
         assertEquals("cut off", notice.size.height.toFloat(), notice.boundsInRoot.height, 0.5f)
 
         val attempt = model.searchAttempt
         val again = model.searchAgain
-        ui.runOnUiThread { (network.networkCallbacks - before).forEach { it.onAvailable(ShadowNetwork.newInstance(7)) } }
+        ui.runOnUiThread {
+            (network.networkCallbacks - before).forEach { it.onAvailable(ShadowNetwork.newInstance(7)) }
+        }
         frames(100)
         assertEquals("Asked again", again + 1, model.searchAgain)
         assertEquals("The list goes back to its top", attempt, model.searchAttempt)

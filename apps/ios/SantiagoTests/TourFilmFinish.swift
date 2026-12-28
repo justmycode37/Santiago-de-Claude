@@ -36,7 +36,9 @@ import simd
         var glass = simd_float4x4()
     }
 
-    private let device: any MTLDevice, light: any MTLComputePipelineState, small: any MTLComputePipelineState, glow: any MTLComputePipelineState, near: any MTLComputePipelineState, mirrored: any MTLComputePipelineState
+    private let device: any MTLDevice, light: any MTLComputePipelineState, small: any MTLComputePipelineState,
+                glow: any MTLComputePipelineState, near: any MTLComputePipelineState,
+                mirrored: any MTLComputePipelineState
     private var full: (any MTLTexture)?, first: (any MTLTexture)?, warm: (any MTLTexture)?
 
     init?(_ device: any MTLDevice) {
@@ -52,34 +54,82 @@ import simd
     }
 
     /// - Parameter out: smaller by a whole number
-    func draw(_ main: WorldPicture, sun: WorldPicture?, lamps: [Lamp], shade: Float, lamplight: Float, lens: Lens = Lens(), water: Double? = nil, mirror: Float = 0, beam: Float = 0, isPlatform: Bool = false, isBank: Bool = false, pale: Float = 0, time: Double = 0, cut: FilmCut? = nil, aside: Double = 0, into out: any MTLTexture, down: Int) async {
-        guard let drawn = main.renderer.drawing, let f = main.renderer.frame, let c = main.queue.makeCommandBuffer() else { return }
+    func draw(
+        _ main: WorldPicture,
+        sun: WorldPicture?,
+        lamps: [Lamp],
+        shade: Float,
+        lamplight: Float,
+        lens: Lens = Lens(),
+        water: Double? = nil,
+        mirror: Float = 0,
+        beam: Float = 0,
+        isPlatform: Bool = false,
+        isBank: Bool = false,
+        pale: Float = 0,
+        time: Double = 0,
+        cut: FilmCut? = nil,
+        aside: Double = 0,
+        into out: any MTLTexture,
+        down: Int
+    ) async {
+        guard let drawn = main.renderer.drawing, let f = main.renderer.frame,
+              let c = main.queue.makeCommandBuffer() else { return }
         // (a station that is cut open is so for the sun, too)
         let opened = cut?.open(main, c), sunny = sun.flatMap { cut?.open($0, c)?.away ?? $0.renderer.drawing?.away }
-        let look = main.renderer.context.look, picture = opened?.picture ?? main.picture, away = opened?.away ?? drawn.away
+        let look = main.renderer.context.look, picture = opened?.picture ?? main.picture,
+            away = opened?.away ?? drawn.away
         if full?.width != picture.width || full?.height != picture.height {
-            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: picture.width, height: picture.height, mipmapped: false)
+            let d = MTLTextureDescriptor.texture2DDescriptor(
+                pixelFormat: .rgba16Float,
+                width: picture.width,
+                height: picture.height,
+                mipmapped: false
+            )
             (d.usage, d.storageMode) = ([.shaderRead, .shaderWrite], .private)
             full = device.makeTexture(descriptor: d)
             first = device.makeTexture(descriptor: d)
             // (what glows, a quarter as large, and each of its levels half of the one before)
-            let w = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: picture.width / 4, height: picture.height / 4, mipmapped: true)
+            let w = MTLTextureDescriptor.texture2DDescriptor(
+                pixelFormat: .rgba16Float,
+                width: picture.width / 4,
+                height: picture.height / 4,
+                mipmapped: true
+            )
             (w.usage, w.storageMode) = ([.shaderRead, .shaderWrite], .private)
             warm = device.makeTexture(descriptor: w)
         }
         guard let full, let first, let warm else { return }
-        let soft = WorldSoftness(clip: f.clip, part: SIMD2(1, 1), size: SIMD2(Float(picture.width), Float(picture.height)), focal: Float(f.focal * f.scale), blend: 1, taps: 0)
+        let soft = WorldSoftness(
+            clip: f.clip,
+            part: SIMD2(1, 1),
+            size: SIMD2(Float(picture.width), Float(picture.height)),
+            focal: Float(f.focal * f.scale),
+            blend: 1,
+            taps: 0
+        )
         var v = Values()
         (v.from, v.right, v.down, v.clip) = (soft.from, soft.right, soft.down, f.clip)
         v.toSun = SIMD4(look.sun, 0)
         v.more = SIMD4(1, look.isDark ? 1 : 0, lamplight, Float(f.focal * f.scale))
-        func rgb(_ hex: UInt32) -> SIMD4<Float> { SIMD4(WorldLook.rgb(hex), 1) }
+        func rgb(_ hex: UInt32) -> SIMD4<Float> {
+            SIMD4(WorldLook.rgb(hex), 1)
+        }
         (v.low, v.high) = look.isDark ? (rgb(0x4A525A), rgb(0x171A1F)) : (rgb(0xF1F4F6), rgb(0xBFD4E1))
         if let sun, let s = sun.renderer.frame, sun.renderer.drawing != nil {
             // From the one eye's metres to the other's: both count from places of their own.
             let k = f.anchor.metre / s.anchor.metre
-            let at = SIMD2(f.anchor.x - s.anchor.x, s.anchor.y - f.anchor.y) / s.anchor.metre + SIMD2(f.eye.x, f.eye.y) * k - SIMD2(s.eye.x, s.eye.y)
-            let move = simd_float4x4(SIMD4(Float(k), 0, 0, 0), SIMD4(0, Float(k), 0, 0), SIMD4(0, 0, 1, 0), SIMD4(Float(at.x), Float(at.y), Float(f.eye.z + f.shift - s.eye.z - s.shift), 1))
+            let at = SIMD2(f.anchor.x - s.anchor.x, s.anchor.y - f.anchor.y) / s.anchor
+                .metre + SIMD2(f.eye.x, f.eye.y) * k - SIMD2(
+                    s.eye.x,
+                    s.eye.y
+                )
+            let move = simd_float4x4(
+                SIMD4(Float(k), 0, 0, 0),
+                SIMD4(0, Float(k), 0, 0),
+                SIMD4(0, 0, 1, 0),
+                SIMD4(Float(at.x), Float(at.y), Float(f.eye.z + f.shift - s.eye.z - s.shift), 1)
+            )
             v.sun = s.clip * move
             v.toSun.w = shade
             v.more.x = Float(simd_length(s.eye) / (s.focal * s.scale))
@@ -90,9 +140,18 @@ import simd
         for (i, l) in lamps.prefix(4).enumerated() {
             let k = i % 2 * 2
             v.glass[i] = SIMD4(l.glass, 0)
-            if i < 2 { (v.lamps[k], v.lamps[k + 1]) = (SIMD4(l.at, l.cab), SIMD4(l.toward, 0)) } else { (v.others[k], v.others[k + 1]) = (SIMD4(l.at, l.cab), SIMD4(l.toward, 0)) }
+            if i < 2 { (v.lamps[k], v.lamps[k + 1]) = (SIMD4(l.at, l.cab), SIMD4(l.toward, 0)) } else { (
+                v.others[k],
+                v.others[k + 1]
+            ) = (SIMD4(l.at, l.cab), SIMD4(l.toward, 0)) }
         }
-        let signs = cut?.signs(time, f, pixels: SIMD2(Double(picture.width), Double(picture.height)), aside: aside, down: Double(down)) ?? []
+        let signs = cut?.signs(
+            time,
+            f,
+            pixels: SIMD2(Double(picture.width), Double(picture.height)),
+            aside: aside,
+            down: Double(down)
+        ) ?? []
         func run(_ p: any MTLComputePipelineState, _ size: any MTLTexture, _ textures: [(any MTLTexture)?]) {
             guard let e = c.makeComputeCommandEncoder() else { return }
             e.setComputePipelineState(p)
@@ -102,8 +161,15 @@ import simd
             e.setBytes(&down, length: 4, index: 1)
             var count = Int32(signs.count)
             e.setBytes(&count, length: 4, index: 2)
-            if let b = device.makeBuffer(bytes: signs.isEmpty ? [FilmCut.Sign(at: .zero, more: .zero)] : signs, length: max(1, signs.count) * MemoryLayout<FilmCut.Sign>.stride, options: .storageModeShared) { e.setBuffer(b, offset: 0, index: 3) }
-            e.dispatchThreads(MTLSize(width: size.width, height: size.height, depth: 1), threadsPerThreadgroup: MTLSize(width: 16, height: 16, depth: 1))
+            if let b = device.makeBuffer(
+                bytes: signs.isEmpty ? [FilmCut.Sign(at: .zero, more: .zero)] : signs,
+                length: max(1, signs.count) * MemoryLayout<FilmCut.Sign>.stride,
+                options: .storageModeShared
+            ) { e.setBuffer(b, offset: 0, index: 3) }
+            e.dispatchThreads(
+                MTLSize(width: size.width, height: size.height, depth: 1),
+                threadsPerThreadgroup: MTLSize(width: 16, height: 16, depth: 1)
+            )
             e.endEncoding()
         }
         // (each reads what the one before has written: the last one writes `full`)

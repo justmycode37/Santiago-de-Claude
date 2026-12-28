@@ -22,7 +22,12 @@ nonisolated struct StationChoices: Sendable {
         var spoken: String
         /// Its places; the way goes to the nearest one.
         var places: [Place]
-        func endpoint(from p: XY) -> Endpoint { places.min { hypot($0.at.x - p.x, $0.at.y - p.y) < hypot($1.at.x - p.x, $1.at.y - p.y) }!.endpoint }
+        func endpoint(from p: XY) -> Endpoint {
+            places.min { hypot($0.at.x - p.x, $0.at.y - p.y) < hypot(
+                $1.at.x - p.x,
+                $1.at.y - p.y
+            ) }!.endpoint
+        }
     }
     struct Place: Hashable, Sendable { var at: XY; var endpoint: Endpoint }
     struct Group: Identifiable, Hashable, Sendable {
@@ -45,8 +50,12 @@ nonisolated struct StationChoices: Sendable {
 
     init(_ m: Station3D.Model, day: String?) {
         let day = day ?? StationRouter.today()
-        func open(_ c: Station3D.Closure?) -> Bool { !(c?.active(on: day) ?? false) }
-        func byText(_ a: String, _ b: String) -> Bool { a.localizedStandardCompare(b) == .orderedAscending }
+        func open(_ c: Station3D.Closure?) -> Bool {
+            !(c?.active(on: day) ?? false)
+        }
+        func byText(_ a: String, _ b: String) -> Bool {
+            a.localizedStandardCompare(b) == .orderedAscending
+        }
         func unique<T>(_ items: [T], _ key: (T) -> String) -> [T] {
             // (the last of a name counts, where the first one stood)
             var at: [String: Int] = [:], out: [T] = []
@@ -54,14 +63,35 @@ nonisolated struct StationChoices: Sendable {
             return out
         }
         let exits = unique(m.entrances.filter { !$0.name.isEmpty && open($0.closed) }) { $0.name }
-        let platforms = unique(m.stops.filter { $0.mode == "train" && !$0.ref.isEmpty && open($0.closed) }) { $0.ref }.sorted { byText($0.ref, $1.ref) }
-        starts = exits.map { Start(id: "e:\($0.name)", name: $0.name, endpoint: .entrance($0.name), at: $0.xy, said: $0.name) }
+        let platforms = unique(m.stops.filter { $0.mode == "train" && !$0.ref.isEmpty && open($0.closed) }) { $0.ref }
+            .sorted { byText(
+                $0.ref,
+                $1.ref
+            ) }
+        starts = exits.map { Start(
+            id: "e:\($0.name)",
+            name: $0.name,
+            endpoint: .entrance($0.name),
+            at: $0.xy,
+            said: $0.name
+        ) }
             + platforms.map { s in
-                Start(id: Self.id(s), name: String(localized: "Platform \(s.ref)"), endpoint: .stop(.init(uic: s.uic, ref: s.ref)), at: s.xy, said: String(localized: "platform \(s.ref)"))
+                Start(
+                    id: Self.id(s),
+                    name: String(localized: "Platform \(s.ref)"),
+                    endpoint: .stop(.init(uic: s.uic, ref: s.ref)),
+                    at: s.xy,
+                    said: String(localized: "platform \(s.ref)")
+                )
             }
         groups.append(Group(kind: .platforms, goals: platforms.map { s in
-            Goal(id: Self.id(s), title: s.ref, said: String(localized: "platform \(s.ref)"), spoken: String(localized: "Platform \(s.ref)"),
-                 places: [Place(at: s.xy, endpoint: .stop(.init(uic: s.uic, ref: s.ref)))])
+            Goal(
+                id: Self.id(s),
+                title: s.ref,
+                said: String(localized: "platform \(s.ref)"),
+                spoken: String(localized: "Platform \(s.ref)"),
+                places: [Place(at: s.xy, endpoint: .stop(.init(uic: s.uic, ref: s.ref)))]
+            )
         }))
 
         var poles: [String: [Station3D.Stop]] = [:], order: [String] = []
@@ -70,11 +100,23 @@ nonisolated struct StationChoices: Sendable {
             if poles[k] == nil { order.append(k) }
             poles[k, default: []].append(s)
         }
-        let words = order.map { (key: $0, stop: poles[$0]![0], word: Self.word(poles[$0]![0])) }.sorted { byText($0.word, $1.word) || (!byText($1.word, $0.word) && byText($0.stop.name, $1.stop.name)) }
+        let words = order.map { (key: $0, stop: poles[$0]![0], word: Self.word(poles[$0]![0])) }.sorted { byText(
+            $0.word,
+            $1.word
+        ) || (!byText($1.word, $0.word) && byText($0.stop.name, $1.stop.name)) }
         groups.append(Group(kind: .stops, goals: words.map { w in
-            let short = w.stop.name.replacingOccurrences(of: #"^[^,]+,\s*"#, with: "", options: .regularExpression), alone = words.filter { $0.word == w.word }.count == 1 && !w.stop.ref.isEmpty
-            return Goal(id: "s:\(w.key)", title: alone || short.isEmpty ? w.word : "\(w.word) · \(short)", said: Self.stopNoun(w.stop.mode), spoken: "\(w.word), \(w.stop.name)",
-                        places: poles[w.key]!.map { s in Place(at: s.at ?? s.xy, endpoint: s.at.map { .position($0, level: s.level) } ?? .stop(.init(uic: s.uic, ref: s.ref))) })
+            let short = w.stop.name.replacingOccurrences(of: #"^[^,]+,\s*"#, with: "", options: .regularExpression),
+                alone = words.filter { $0.word == w.word }.count == 1 && !w.stop.ref.isEmpty
+            return Goal(
+                id: "s:\(w.key)",
+                title: alone || short.isEmpty ? w.word : "\(w.word) · \(short)",
+                said: Self.stopNoun(w.stop.mode),
+                spoken: "\(w.word), \(w.stop.name)",
+                places: poles[w.key]!.map { s in Place(
+                    at: s.at ?? s.xy,
+                    endpoint: s.at.map { .position($0, level: s.level) } ?? .stop(.init(uic: s.uic, ref: s.ref))
+                ) }
+            )
         }))
 
         var kinds: [String] = []
@@ -82,10 +124,19 @@ nonisolated struct StationChoices: Sendable {
         groups.append(Group(kind: .facilities, goals: kinds.compactMap { k in
             guard let (name, said) = Self.facility(k) else { return nil }
             return Goal(id: "i:\(k)", title: name, said: said, spoken: String(localized: "The nearest: \(name)"),
-                        places: m.pois.filter { $0.kind == k }.map { Place(at: $0.xy, endpoint: .position($0.xy, level: $0.level)) })
+                        places: m.pois.filter { $0.kind == k }.map { Place(
+                            at: $0.xy,
+                            endpoint: .position($0.xy, level: $0.level)
+                        ) })
         }))
         groups.append(Group(kind: .exits, goals: exits.map { e in
-            Goal(id: "e:\(e.name)", title: e.name, said: e.name, spoken: String(localized: "Way out: \(e.name)"), places: [Place(at: e.xy, endpoint: .entrance(e.name))])
+            Goal(
+                id: "e:\(e.name)",
+                title: e.name,
+                said: e.name,
+                spoken: String(localized: "Way out: \(e.name)"),
+                places: [Place(at: e.xy, endpoint: .entrance(e.name))]
+            )
         }))
     }
 
@@ -98,10 +149,18 @@ nonisolated struct StationChoices: Sendable {
     static func you(_ u: StationFollower.State) -> Start? {
         guard u.visible, u.away == nil, let xy = u.xy else { return nil }
         let level = u.level ?? u.levelProbs.max { ($0.value, $1.key) < ($1.value, $0.key) }?.key
-        return Start(id: "you", name: String(localized: "Where you are"), endpoint: .position(xy, level: level), at: xy, said: String(localized: "where you are"))
+        return Start(
+            id: "you",
+            name: String(localized: "Where you are"),
+            endpoint: .position(xy, level: level),
+            at: xy,
+            said: String(localized: "where you are")
+        )
     }
 
-    private static func id(_ s: Station3D.Stop) -> String { "p:\(s.uic):\(s.ref)" }
+    private static func id(_ s: Station3D.Stop) -> String {
+        "p:\(s.uic):\(s.ref)"
+    }
     /// "Tram A".
     private static func word(_ s: Station3D.Stop) -> String {
         let w = switch s.mode {

@@ -39,14 +39,14 @@ import app.omniroute.santiago.stations.StationCatalog
 import app.omniroute.santiago.stations.StationRouter
 import app.omniroute.santiago.stations.StationScript
 import app.omniroute.santiago.ui.tr
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlin.math.roundToInt
 
 /**
- * The indoor position of the station that is open, for `StationScreen`: an [IndoorSession] with its lock, what the
- * view may draw ([shown], main thread), and the last sign read. Lives as long as the screen shows this station;
- * nothing of it is saved.
+ * The indoor position of the station that is open, for `StationScreen`: an [IndoorSession] with its lock, what the view
+ * may draw ([shown], main thread), and the last sign read. Lives as long as the screen shows this station; nothing of
+ * it is saved.
  */
 class IndoorStation internal constructor(val session: IndoorSession) {
     internal val lock = Any()
@@ -55,9 +55,11 @@ class IndoorStation internal constructor(val session: IndoorSession) {
     /** What the view may draw (null: nothing yet, or not here). */
     var shown by mutableStateOf<IndoorSession.Shown?>(null)
         private set
+
     /** Something has placed the filter and GPS does not say you are elsewhere: the motion sensors are worth running. */
     var placed by mutableStateOf(false)
         private set
+
     /** The last sign read, and whether it counted. */
     var lastSign by mutableStateOf<IndoorSession.SignResult?>(null)
         private set
@@ -67,12 +69,18 @@ class IndoorStation internal constructor(val session: IndoorSession) {
     /** Called from any thread after the session changed: publishes to the main thread. */
     internal fun refresh() {
         val (s, p) = synchronized(lock) { Pair(session.shown(), session.filter.initialised && !session.away) }
-        main.post { shown = s; placed = p }
+        main.post {
+            shown = s
+            placed = p
+        }
     }
 
     /** The phone's fix (as the app knows it), taken at [takenMs] on [SystemClock.elapsedRealtime]; null: now. */
     fun gps(latitude: Double, longitude: Double, accuracy: Double?, takenMs: Long? = null) {
-        synchronized(lock) { val n = now(); session.gps(latitude, longitude, accuracy, n, (takenMs ?: n).coerceAtMost(n)) }
+        synchronized(lock) {
+            val n = now()
+            session.gps(latitude, longitude, accuracy, n, (takenMs ?: n).coerceAtMost(n))
+        }
         refresh()
     }
 
@@ -116,10 +124,18 @@ class IndoorStation internal constructor(val session: IndoorSession) {
 
         /** The model script's `props` (sector signs): `Station3D.Model` does not keep them. Empty when unreadable. */
         internal fun props(context: Context, key: String): List<IndoorModel.Prop> {
-            synchronized(propsCache) { propsCache[key] }?.let { return it }
+            synchronized(propsCache) { propsCache[key] }
+                ?.let {
+                    return it
+                }
             var res = emptyList<IndoorModel.Prop>()
             for (dir in StationCatalog.assetDirs) {
-                val text = try { context.assets.open("$dir/$key.js").use { it.readBytes().toString(Charsets.UTF_8) } } catch (_: java.io.IOException) { continue }
+                val text =
+                    try {
+                        context.assets.open("$dir/$key.js").use { it.readBytes().toString(Charsets.UTF_8) }
+                    } catch (_: java.io.IOException) {
+                        continue
+                    }
                 res = runCatching { IndoorModel.propsOf(StationScript.parse(text)) }.getOrDefault(emptyList())
                 break
             }
@@ -133,20 +149,24 @@ class IndoorStation internal constructor(val session: IndoorSession) {
 }
 
 /**
- * The indoor position for a loaded station ([model] and its asset [key]; [day] for closures, null: today). The
- * motion sensors run only while this is in the composition, the app is in the foreground, and something has placed
- * you here; they stop on pause and when the screen goes.
+ * The indoor position for a loaded station ([model] and its asset [key]; [day] for closures, null: today). The motion
+ * sensors run only while this is in the composition, the app is in the foreground, and something has placed you here;
+ * they stop on pause and when the screen goes.
  */
 @Composable
 fun rememberIndoorStation(model: Station3D.Model?, key: String?, day: String?): IndoorStation? {
     val context = LocalContext.current.applicationContext
     var station by remember(model, key) { mutableStateOf<IndoorStation?>(null) }
     LaunchedEffect(model, key) {
-        if (model == null || key == null) { station = null; return@LaunchedEffect }
-        station = withContext(Dispatchers.Default) {
-            val props = IndoorStation.props(context, key)
-            IndoorStation(IndoorSession(IndoorModel.of(model, day ?: StationRouter.today(), props)))
+        if (model == null || key == null) {
+            station = null
+            return@LaunchedEffect
         }
+        station =
+            withContext(Dispatchers.Default) {
+                val props = IndoorStation.props(context, key)
+                IndoorStation(IndoorSession(IndoorModel.of(model, day ?: StationRouter.today(), props)))
+            }
     }
     val s = station
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -163,45 +183,71 @@ fun rememberIndoorStation(model: Station3D.Model?, key: String?, day: String?): 
                     pausedAt = null
                     sensors.start()
                 }
-                Lifecycle.Event.ON_PAUSE -> { sensors.stop(); pausedAt = SystemClock.elapsedRealtime() }
+                Lifecycle.Event.ON_PAUSE -> {
+                    sensors.stop()
+                    pausedAt = SystemClock.elapsedRealtime()
+                }
                 else -> {}
             }
         }
         lifecycle.addObserver(obs)
-        onDispose { lifecycle.removeObserver(obs); sensors.stop() }
+        onDispose {
+            lifecycle.removeObserver(obs)
+            sensors.stop()
+        }
     }
     return s
 }
 
 /** The fixed phrases of [SignMatch.describe], translated once per composition. */
-private val SIGN_PHRASES = listOf(
-    "On platform", "On one of the platforms", "sector", "Sign to platforms", "Sign to platform", "near the way there",
-    "Sign to exit", "Exit", "Passage", "Departure board", "platform", "Shop or service", "places",
-    "Nothing on this sign matches this station.",
-)
+private val SIGN_PHRASES =
+    listOf(
+        "On platform",
+        "On one of the platforms",
+        "sector",
+        "Sign to platforms",
+        "Sign to platform",
+        "near the way there",
+        "Sign to exit",
+        "Exit",
+        "Passage",
+        "Departure board",
+        "platform",
+        "Shop or service",
+        "places",
+        "Nothing on this sign matches this station.",
+    )
 
 /**
  * A line under the view: where the indoor position puts you (the floor only when it is sure; otherwise the two
  * likeliest floors), what the last sign said, and a button to read a sign when the caller offers a camera.
  */
 @Composable
-fun IndoorStatus(station: IndoorStation?, levelName: (Double) -> String, onScanSign: (() -> Unit)?, modifier: Modifier = Modifier) {
+fun IndoorStatus(
+    station: IndoorStation?,
+    levelName: (Double) -> String,
+    onScanSign: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
     val scheme = MaterialTheme.colorScheme
     val words = SIGN_PHRASES.associateWith { tr(it) }
     val shown = station?.shown
     val sign = station?.lastSign
-    val pos = when {
-        shown == null -> null
-        shown.levelSure && shown.level != null ->
-            tr("Indoor position") + ": " + levelName(shown.level) + " · ±" + shown.accuracy.roundToInt() + " m"
-        else -> {
-            val top = shown.levelProbs.take(2).joinToString(" " + tr("or") + " ") { (id, p) -> levelName(id) + " (" + (p * 100).roundToInt() + " %)" }
-            tr("Floor unsure") + (if (top.isNotEmpty()) ": $top" else "")
+    val pos =
+        when {
+            shown == null -> null
+            shown.levelSure && shown.level != null ->
+                tr("Indoor position") + ": " + levelName(shown.level) + " · ±" + shown.accuracy.roundToInt() + " m"
+            else -> {
+                val top =
+                    shown.levelProbs.take(2).joinToString(" " + tr("or") + " ") { (id, p) ->
+                        levelName(id) + " (" + (p * 100).roundToInt() + " %)"
+                    }
+                tr("Floor unsure") + (if (top.isNotEmpty()) ": $top" else "")
+            }
         }
-    }
     val signLine = sign?.let {
-        if (it.repeated) tr("This sign was already counted.")
-        else SignMatch.explain(it.match) { w -> words[w] ?: w }
+        if (it.repeated) tr("This sign was already counted.") else SignMatch.explain(it.match) { w -> words[w] ?: w }
     }
     if (pos == null && signLine == null && onScanSign == null) return
     Row(modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {

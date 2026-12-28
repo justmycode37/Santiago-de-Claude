@@ -25,13 +25,20 @@ actor AnswerCache<Value: Sendable> {
     private var uses = 0
     private let limit: Int
     private let now: @Sendable () -> Date
-    init(limit: Int = 64, now: @escaping @Sendable () -> Date = { Date() }) { self.limit = max(1, limit); self.now = now }
+    init(limit: Int = 64, now: @escaping @Sendable () -> Date = { Date() }) {
+        self.limit = max(1, limit); self.now = now
+    }
 
     /// How many answers there are, with those waited for.
     var count: Int { items.count }
 
     /// `keep`: how many seconds the answer holds (0: not at all, infinity: as long as the app runs).
-    func value(_ id: String, fresh: Bool = false, keep: @escaping @Sendable (Value) -> TimeInterval, make: @escaping @Sendable () async -> Value) async -> Value {
+    func value(
+        _ id: String,
+        fresh: Bool = false,
+        keep: @escaping @Sendable (Value) -> TimeInterval,
+        make: @escaping @Sendable () async -> Value
+    ) async -> Value {
         uses += 1
         if !fresh, let hit = items[id], hit.until.map({ $0 > now() }) ?? true {
             items[id]?.used = uses
@@ -45,7 +52,8 @@ actor AnswerCache<Value: Sendable> {
             // (it counts as used now, not when it was asked for: it may have taken long)
             uses += 1
             items[id]?.used = uses
-            if s <= 0 { items[id] = nil } else { items[id]?.until = s.isFinite ? now().addingTimeInterval(s) : .distantFuture }
+            if s <= 0 { items[id] = nil }
+            else { items[id]?.until = s.isFinite ? now().addingTimeInterval(s) : .distantFuture }
             tidy()
         }
         return v
@@ -56,18 +64,22 @@ actor AnswerCache<Value: Sendable> {
         items = items.filter { $0.value.until.map { $0 > t } ?? true }
         let answered = items.filter { $0.value.until != nil }
         guard answered.count > limit else { return }
-        for old in answered.sorted(by: { $0.value.used < $1.value.used }).prefix(answered.count - limit) { items[old.key] = nil }
+        for old in answered.sorted(by: { $0.value.used < $1.value.used })
+            .prefix(answered.count - limit) { items[old.key] = nil }
     }
 
     /// Lets go of every answer; what is waited for stays.
-    func letGo() { items = items.filter { $0.value.until == nil } }
+    func letGo() {
+        items = items.filter { $0.value.until == nil }
+    }
 }
 
 /// What is known of a train at a platform.
 nonisolated struct TrainShown: Sendable {
     /// Why there are no coaches: the engine has no key for the service; no formation of this train; it could not be
     /// asked; the railway is not in the service; the coaches have no sectors here; it is published later.
-    enum Missing: String, Sendable { case nokey, noFormation = "none", failed, operatorUnknown = "operator", unplaced, pending }
+    enum Missing: String,
+        Sendable { case nokey, noFormation = "none", failed, operatorUnknown = "operator", unplaced, pending }
     var train: StationTrain
     var coaches: [TrainCoach]?
     /// The coaches in order, where the formation has no sectors at this stop.
@@ -102,7 +114,8 @@ nonisolated final class TrainFormationStore: Sendable {
     private let crowds: AnswerCache<Result<TrainCrowd?, CancellationError>>
 
     init(engine: any TrainEngine = KanteClient.shared, now: @escaping @Sendable () -> Date = { Date() },
-         get: @escaping @Sendable (URL) async throws -> (Data, Int) = TrainFormationStore.fetch) {
+         get: @escaping @Sendable (URL) async throws -> (Data, Int) = TrainFormationStore.fetch)
+    {
         self.engine = engine; self.get = get; self.now = now
         engineFormations = .init(now: now); tripFormations = .init(now: now); crowds = .init(now: now)
     }
@@ -123,7 +136,10 @@ nonisolated final class TrainFormationStore: Sendable {
     /// Bytes of an answer of transport.opendata.ch, far above a board of 40 trains with all their stops.
     static let maxBytes = 16 << 20
     static let fetch: @Sendable (URL) async throws -> (Data, Int) = { url in
-        let (data, response) = try await session.data(for: URLRequest(url: url, timeoutInterval: session.configuration.timeoutIntervalForRequest), upTo: maxBytes)
+        let (data, response) = try await session.data(
+            for: URLRequest(url: url, timeoutInterval: session.configuration.timeoutIntervalForRequest),
+            upTo: maxBytes
+        )
         return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
     }
 
@@ -136,7 +152,10 @@ nonisolated final class TrainFormationStore: Sendable {
         return c.url
     }
 
-    @Sendable private static func keep(_ g: Got) -> TimeInterval { g.missing == .failed ? 0 : g.missing == .pending ? 5 : 180 }
+    @Sendable private static func keep(_ g: Got) -> TimeInterval {
+        g.missing == .failed ? 0 : g
+            .missing == .pending ? 5 : 180
+    }
 
     /// "2026-12-11T16:08:00+0100" (or "+01:00", "Z").
     static func parse(_ iso: String?) -> Date? {
@@ -163,7 +182,7 @@ nonisolated final class TrainFormationStore: Sendable {
         do { return Got(formation: try await engine.formation(evu: evu, day: day, train: number)) }
         catch let e as KanteError {
             switch e.code {
-            case KanteError.failedPrecondition, 12: return Got(missing: .nokey)   // 12: UNIMPLEMENTED
+            case KanteError.failedPrecondition, 12: return Got(missing: .nokey) // 12: UNIMPLEMENTED
             case KanteError.notFound: return Got(missing: .noFormation)
             default: return Got(missing: e.reason == .off ? .nokey : .failed)
             }
@@ -171,7 +190,8 @@ nonisolated final class TrainFormationStore: Sendable {
     }
 
     private func fromTrip(_ trip: String, _ day: String) async -> Got {
-        guard let url = Self.url("formation", [("id", trip), ("date", day)]), let (data, status) = try? await get(url) else { return Got(missing: .failed) }
+        guard let url = Self.url("formation", [("id", trip), ("date", day)]),
+              let (data, status) = try? await get(url) else { return Got(missing: .failed) }
         guard status == 200, let a = try? JSONDecoder().decode(TrainFormation.TripAnswer.self, from: data) else {
             return Got(missing: status == 404 ? .noFormation : .failed)
         }
@@ -187,19 +207,33 @@ nonisolated final class TrainFormationStore: Sendable {
 
     /// The formation of a train: the engine's when it has this stop, else by trip.
     func formation(of t: StationTrain, fresh: Bool = false) async -> Got {
-        let evu = TrainFormation.evu(of: t.operatorName), number = Int(t.number).map(String.init) ?? t.number, day = t.tripDay ?? t.day
+        let evu = TrainFormation.evu(of: t.operatorName), number = Int(t.number).map(String.init) ?? t.number,
+            day = t.tripDay ?? t.day
         let trip = t.trip.flatMap { $0.isEmpty ? nil : $0 }
         var got = Got(missing: .operatorUnknown)
         if let evu, !number.isEmpty, number != "0" {
-            got = await engineFormations.value("\(evu)|\(day)|\(number)", fresh: fresh, keep: Self.keep) { [self] in await fromEngine(evu, day, number) }
+            got = await engineFormations
+                .value("\(evu)|\(day)|\(number)", fresh: fresh, keep: Self.keep) { [self] in await fromEngine(
+                    evu,
+                    day,
+                    number
+                ) }
         } else if trip == nil { return got }
-        guard let trip, !(got.formation?.vehicles.contains { $0.stops.contains { $0.uic == t.uic } } ?? false) else { return got }
-        let alt = await tripFormations.value("\(trip)|\(day)", fresh: fresh, keep: Self.keep) { [self] in await fromTrip(trip, day) }
+        guard let trip,
+              !(got.formation?.vehicles.contains { $0.stops.contains { $0.uic == t.uic } } ?? false) else { return got }
+        let alt = await tripFormations
+            .value("\(trip)|\(day)", fresh: fresh, keep: Self.keep) { [self] in await fromTrip(
+                trip,
+                day
+            ) }
         if alt.trip != nil { return alt }
         if got.formation != nil { return got }
         let missing: TrainShown.Missing
         switch alt.missing {
-        case .pending: return Got(missing: .pending, availableFrom: Self.publishedFrom(alt.availableFrom, departure: t.departure))
+        case .pending: return Got(
+                missing: .pending,
+                availableFrom: Self.publishedFrom(alt.availableFrom, departure: t.departure)
+            )
         case .noFormation: missing = alt.unknownTrip && got.missing == .failed ? .failed : .noFormation
         case .failed: missing = [.noFormation, .failed, .nokey].contains(got.missing) ? .failed : got.missing ?? .failed
         default: missing = got.missing == .failed || got.missing == .noFormation ? got.missing! : .operatorUnknown
@@ -208,16 +242,27 @@ nonisolated final class TrainFormationStore: Sendable {
     }
 
     /// The coaches a formation has at the end of the ride the train is shown at.
-    static func coaches(_ f: Got, at t: StationTrain) -> (coaches: [TrainCoach]?, unplaced: [TrainCoach]?, missing: TrainShown.Missing?) {
+    static func coaches(_ f: Got,
+                        at t: StationTrain) -> (
+        coaches: [TrainCoach]?,
+        unplaced: [TrainCoach]?,
+        missing: TrainShown.Missing?
+    ) {
         let toUic = t.role == .board && !t.alight.uic.isEmpty ? t.alight.uic : nil
         guard var list = f.trip != nil ? TrainFormation.coaches(trip: f.trip, at: t.uic, toUic: toUic)
-            : TrainFormation.coaches(f.formation, at: t.uic, toUic: toUic, arriving: t.role == .alight) else {
+            : TrainFormation.coaches(f.formation, at: t.uic, toUic: toUic, arriving: t.role == .alight)
+        else {
             return (nil, nil, f.formation != nil || f.trip != nil ? .noFormation : f.missing ?? .noFormation)
         }
         // a formation may end where the train divides: that it gets there does not say which part goes on
         if t.role == .board, let section = t.section {
             let goal = TrainSplit.destinationKey(section)
-            for i in list.indices { list[i].reaches = list[i].reaches != false && list[i].goesTo.map { TrainSplit.destinationKey($0) == goal } ?? false }
+            for i in list
+                .indices
+            {
+                list[i].reaches = list[i].reaches != false && list[i].goesTo
+                    .map { TrainSplit.destinationKey($0) == goal } ?? false
+            }
         }
         return list.contains { !$0.sectors.isEmpty } ? (list, nil, nil) : (nil, list, .unplaced)
     }
@@ -251,8 +296,13 @@ nonisolated final class TrainFormationStore: Sendable {
         return f.string(from: d)
     }
 
-    private static func level(_ s: LooseString?) -> Int? { s.flatMap { Int($0.value) }.flatMap { (1...3).contains($0) ? $0 : nil } }
-    private static func digits(_ s: String?) -> String { String((s ?? "").prefix { $0.isASCII && $0.isNumber }) }
+    private static func level(_ s: LooseString?) -> Int? {
+        s.flatMap { Int($0.value) }
+            .flatMap { (1 ... 3).contains($0) ? $0 : nil }
+    }
+    private static func digits(_ s: String?) -> String {
+        String((s ?? "").prefix { $0.isASCII && $0.isNumber })
+    }
 
     /// The forecast for a train from the station board where it leaves; throws when the board could not be read.
     private func crowd(of t: StationTrain) async throws -> TrainCrowd? {
@@ -260,28 +310,48 @@ nonisolated final class TrainFormationStore: Sendable {
         if let o = t.occupancy { return o }
         let sameLine = t.role == .board || t.through
         let at = Date(timeIntervalSince1970: dep - 60)
-        guard let url = Self.url("stationboard", [("id", t.board.uic), ("datetime", Self.swissDateTime(at)), ("limit", "40"), ("transportations[]", "train")])
+        guard let url = Self.url(
+            "stationboard",
+            [("id", t.board.uic), ("datetime", Self.swissDateTime(at)), ("limit", "40"), ("transportations[]", "train")]
+        )
         else { return nil }
         let (data, status) = try await get(url)
-        guard status == 200, let board = try? JSONDecoder().decode(Board.self, from: data) else { throw CancellationError() }
+        guard status == 200,
+              let board = try? JSONDecoder().decode(Board.self, from: data) else { throw CancellationError() }
         let number = sameLine ? Int(t.number) ?? 0 : 0, platform = Self.digits(t.board.ref)
-        func near(_ e: Board.Entry, _ s: Double) -> Bool { Self.parse(e.stop?.departure).map { abs($0.timeIntervalSince1970 - dep) < s } ?? false }
+        func near(_ e: Board.Entry,
+                  _ s: Double) -> Bool
+        {
+            Self.parse(e.stop?.departure)
+                .map { abs($0.timeIntervalSince1970 - dep) < s } ?? false
+        }
         var hit = number > 0 ? board.stationboard.first { Int($0.name ?? "") == number && near($0, 180) } : nil
         let line = t.line.filter { !$0.isWhitespace } // ("IC 8" is "IC8" on the board)
         if number <= 0 && sameLine && !line.isEmpty {
             hit = board.stationboard.first {
-                near($0, 60) && "\($0.category ?? "")\($0.number ?? "")" == line && !Self.digits($0.stop?.platform).isEmpty && Self.digits($0.stop?.platform) == platform
+                near($0, 60) && "\($0.category ?? "")\($0.number ?? "")" == line && !Self.digits($0.stop?.platform)
+                    .isEmpty && Self.digits($0.stop?.platform) == platform
             }
         }
         guard let hit else { return nil }
-        let c = TrainCrowd(first: Self.level(hit.stop?.prognosis?.capacity1st ?? hit.capacity1st), second: Self.level(hit.stop?.prognosis?.capacity2nd ?? hit.capacity2nd), fromBoard: true)
+        let c = TrainCrowd(
+            first: Self.level(hit.stop?.prognosis?.capacity1st ?? hit.capacity1st),
+            second: Self.level(hit.stop?.prognosis?.capacity2nd ?? hit.capacity2nd),
+            fromBoard: true
+        )
         return c.first == nil && c.second == nil ? nil : c
     }
 
     // MARK: - Without a ride to show (the coaches under a departure or a journey's step)
 
     private static func train(_ number: String, at uic: String = "") -> StationTrain {
-        var t = StationTrain(id: "", mode: .train, role: .board, board: .init(uic: uic, ref: ""), alight: .init(uic: "", ref: ""))
+        var t = StationTrain(
+            id: "",
+            mode: .train,
+            role: .board,
+            board: .init(uic: uic, ref: ""),
+            alight: .init(uic: "", ref: "")
+        )
         t.number = number
         return t
     }
@@ -293,7 +363,9 @@ nonisolated final class TrainFormationStore: Sendable {
     }
     /// How full a train will be from `uic` on: the one with this number, else (it is not always known) the one of this line that
     /// leaves the platform in that minute. Throws where the station board could not be read.
-    func crowd(uic: String, number: String, line: String, platform: String, departure: Date) async throws -> TrainCrowd? {
+    func crowd(uic: String, number: String, line: String, platform: String,
+               departure: Date) async throws -> TrainCrowd?
+    {
         var t = Self.train(number, at: uic)
         (t.line, t.board.ref, t.departure) = (line, platform, departure.timeIntervalSince1970)
         return try await crowd(of: t)
@@ -310,8 +382,14 @@ nonisolated final class TrainFormationStore: Sendable {
         let f = await gotten, at = Self.coaches(f, at: t)
         let own = Set((at.coaches ?? []).flatMap(\.sectors)).sorted()
         let due = at.missing == .pending && !(f.availableFrom.map { $0 > now().addingTimeInterval(60) } ?? false)
-        var out = TrainShown(train: t, coaches: at.coaches, unplaced: at.unplaced, sectors: own.isEmpty ? TrainFormation.sectorList(t.sectors) : own,
-                             missing: at.missing, availableFrom: f.availableFrom)
+        var out = TrainShown(
+            train: t,
+            coaches: at.coaches,
+            unplaced: at.unplaced,
+            sectors: own.isEmpty ? TrainFormation.sectorList(t.sectors) : own,
+            missing: at.missing,
+            availableFrom: f.availableFrom
+        )
         out.retry = at.coaches == nil && at.unplaced == nil && (at.missing == .failed || due)
         switch crowd {
         case .success(let c): out.crowd = c

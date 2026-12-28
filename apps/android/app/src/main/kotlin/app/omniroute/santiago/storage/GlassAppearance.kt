@@ -11,8 +11,8 @@ internal enum class GlassTone(val stored: String) {
 }
 
 /**
- * The user's Liquid Glass tuning. Sliders run from 0 to 1 with 0.5 as the designed look.
- * [calm] asks for reduced motion while the glass is effectively on. Kept apart from the opt-in itself.
+ * The user's Liquid Glass tuning. Sliders run from 0 to 1 with 0.5 as the designed look. [calm] asks for reduced motion
+ * while the glass is effectively on. Kept apart from the opt-in itself.
  */
 @Immutable
 internal data class GlassAppearance(
@@ -26,13 +26,14 @@ internal data class GlassAppearance(
     fun sanitized(): GlassAppearance = copy(frost = slider(frost), tint = slider(tint), depth = slider(depth))
 
     /** Stored names are fixed strings: renaming a property or enum entry must not lose saved tuning. */
-    fun encode(): String = JSONObject()
-        .put("frost", frost.toDouble())
-        .put("tint", tint.toDouble())
-        .put("depth", depth.toDouble())
-        .put("tone", tone.stored)
-        .put("calm", calm)
-        .toString()
+    fun encode(): String =
+        JSONObject()
+            .put("frost", frost.toDouble())
+            .put("tint", tint.toDouble())
+            .put("depth", depth.toDouble())
+            .put("tone", tone.stored)
+            .put("calm", calm)
+            .toString()
 
     companion object {
         /** Never fails: every missing or malformed field falls back to its default on its own. */
@@ -42,12 +43,13 @@ internal data class GlassAppearance(
             fun number(name: String, fallback: Float) = (json.opt(name) as? Number)?.toFloat() ?: fallback
             val tone = json.opt("tone")
             return GlassAppearance(
-                frost = number("frost", defaults.frost),
-                tint = number("tint", defaults.tint),
-                depth = number("depth", defaults.depth),
-                tone = GlassTone.entries.firstOrNull { it.stored == tone } ?: defaults.tone,
-                calm = json.opt("calm") as? Boolean ?: defaults.calm,
-            ).sanitized()
+                    frost = number("frost", defaults.frost),
+                    tint = number("tint", defaults.tint),
+                    depth = number("depth", defaults.depth),
+                    tone = GlassTone.entries.firstOrNull { it.stored == tone } ?: defaults.tone,
+                    calm = json.opt("calm") as? Boolean ?: defaults.calm,
+                )
+                .sanitized()
         }
 
         private fun slider(value: Float) = if (value.isFinite()) value.coerceIn(0f, 1f) else 0.5f

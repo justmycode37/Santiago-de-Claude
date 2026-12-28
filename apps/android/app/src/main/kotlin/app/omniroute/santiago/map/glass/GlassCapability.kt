@@ -29,7 +29,8 @@ internal data class GlassConditions(
     val thermalStatus: Int = 0,
     val highContrast: Boolean = false,
 ) {
-    val allowed get() = glassAllowed(powerSave, thermalStatus, highContrast)
+    val allowed
+        get() = glassAllowed(powerSave, thermalStatus, highContrast)
 }
 
 internal fun glassAllowed(powerSave: Boolean, thermalStatus: Int, highContrast: Boolean) =
@@ -37,7 +38,8 @@ internal fun glassAllowed(powerSave: Boolean, thermalStatus: Int, highContrast: 
 
 internal fun readGlassConditions(context: Context): GlassConditions {
     val power = context.getSystemService(PowerManager::class.java)
-    val thermal = if (Build.VERSION.SDK_INT >= 29) runCatching { power?.currentThermalStatus ?: 0 }.getOrDefault(0) else 0
+    val thermal =
+        if (Build.VERSION.SDK_INT >= 29) runCatching { power?.currentThermalStatus ?: 0 }.getOrDefault(0) else 0
     // The same contrast rule as the preference (LiquidGlassPolicy), read again here: a contrast change while the
     // app runs reaches the map at once, before the policy reads it on the next resume.
     return GlassConditions(power?.isPowerSaveMode == true, thermal, readSystemHighContrast(context))
@@ -54,26 +56,33 @@ internal fun rememberGlassAllowed(): Boolean {
     var conditions by remember(context) { mutableStateOf(readGlassConditions(context)) }
     DisposableEffect(context, lifecycle) {
         val refresh = { conditions = readGlassConditions(context) }
-        val receiver = object : BroadcastReceiver() {
-            override fun onReceive(context: Context?, intent: Intent?) = refresh()
-        }
+        val receiver =
+            object : BroadcastReceiver() {
+                override fun onReceive(context: Context?, intent: Intent?) = refresh()
+            }
         ContextCompat.registerReceiver(
-            context, receiver, IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED),
+            context,
+            receiver,
+            IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED),
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )
         val main = ContextCompat.getMainExecutor(context)
         val power = context.getSystemService(PowerManager::class.java)
-        val thermal = if (Build.VERSION.SDK_INT >= 29 && power != null) {
-            PowerManager.OnThermalStatusChangedListener { refresh() }.also {
-                runCatching { power.addThermalStatusListener(main, it) }
-            }
-        } else null
+        val thermal =
+            if (Build.VERSION.SDK_INT >= 29 && power != null) {
+                PowerManager.OnThermalStatusChangedListener { refresh() }
+                    .also {
+                        runCatching { power.addThermalStatusListener(main, it) }
+                    }
+            } else null
         val uiMode = if (Build.VERSION.SDK_INT >= 34) context.getSystemService(UiModeManager::class.java) else null
-        val contrast = if (Build.VERSION.SDK_INT >= 34 && uiMode != null) {
-            UiModeManager.ContrastChangeListener { refresh() }.also {
-                runCatching { uiMode.addContrastChangeListener(main, it) }
-            }
-        } else null
+        val contrast =
+            if (Build.VERSION.SDK_INT >= 34 && uiMode != null) {
+                UiModeManager.ContrastChangeListener { refresh() }
+                    .also {
+                        runCatching { uiMode.addContrastChangeListener(main, it) }
+                    }
+            } else null
         val resumed = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) refresh() }
         lifecycle.addObserver(resumed)
         onDispose {

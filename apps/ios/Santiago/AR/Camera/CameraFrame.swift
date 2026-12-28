@@ -18,7 +18,10 @@ nonisolated struct CameraFrame: @unchecked Sendable {
 
     init(picture: CIImage, at: Double, pose: CameraPose, field: (h: Double, v: Double), up: ScreenEdge = .top) {
         // (the readers count from the picture's corner)
-        self.picture = picture.extent.origin == .zero ? picture : picture.transformed(by: .init(translationX: -picture.extent.minX, y: -picture.extent.minY))
+        self.picture = picture.extent.origin == .zero ? picture : picture.transformed(by: .init(
+            translationX: -picture.extent.minX,
+            y: -picture.extent.minY
+        ))
         self.at = at; self.pose = pose; self.field = field; self.up = up
     }
 }
@@ -27,8 +30,12 @@ nonisolated struct CameraFrame: @unchecked Sendable {
 nonisolated final class FrameGate: Sendable {
     private let busy = Mutex(false)
     /// True: go on, and `leave` when done.
-    func enter() -> Bool { busy.withLock { b in defer { b = true }; return !b } }
-    func leave() { busy.withLock { $0 = false } }
+    func enter() -> Bool {
+        busy.withLock { b in defer { b = true }; return !b }
+    }
+    func leave() {
+        busy.withLock { $0 = false }
+    }
 }
 
 /// What the camera is doing, for the line at the top.
@@ -41,5 +48,7 @@ enum CameraState: Equatable {
     case failed
 
     /// Whether the camera, ARKit and the compass run at all: not behind a photo, and only while the app is in front.
-    nonisolated static func runs(behindPhoto: Bool, _ phase: ScenePhase) -> Bool { !behindPhoto && phase == .active }
+    nonisolated static func runs(behindPhoto: Bool, _ phase: ScenePhase) -> Bool {
+        !behindPhoto && phase == .active
+    }
 }

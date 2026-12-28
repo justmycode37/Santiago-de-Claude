@@ -27,18 +27,27 @@ final class LanguageStore {
     @ObservationIgnored private let sleep: (Duration) async throws -> Void
 
     /// Asked again after this long when an answer did not come: 20 s, then twice as long each time, up to an hour.
-    static func pause(after failures: Int) -> Duration { .seconds(min(3600, 20 * pow(2, Double(max(1, failures) - 1)))) }
+    static func pause(after failures: Int) -> Duration {
+        .seconds(min(3600, 20 * pow(2, Double(max(1, failures) - 1))))
+    }
     static let emptyTries = 5
 
     /// - Parameter isReachable: the phone is online and the app in sight; without that nothing is asked again until `woke()`
-    init(files: LanguageFiles = .standard, strings: [AppString]? = nil, send: (@Sendable (URLRequest) async throws -> (Data, URLResponse))? = nil,
-         isReachable: (() -> Bool)? = nil, sleep: @escaping (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) {
+    init(
+        files: LanguageFiles = .standard,
+        strings: [AppString]? = nil,
+        send: (@Sendable (URLRequest) async throws -> (Data, URLResponse))? = nil,
+        isReachable: (() -> Bool)? = nil,
+        sleep: @escaping (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+    ) {
         self.files = files
         shelf = LanguageShelf(files: files)
         self.sleep = sleep
         let watch = isReachable == nil ? ConnectionWatch() : nil
         connection = watch
-        self.isReachable = isReachable ?? { watch?.isOnline != false && UIApplication.shared.applicationState != .background }
+        self
+            .isReachable = isReachable ??
+            { watch?.isOnline != false && UIApplication.shared.applicationState != .background }
         given = strings
         if let send { self.send = send } else {
             let config = URLSessionConfiguration.ephemeral
@@ -64,7 +73,9 @@ final class LanguageStore {
     }
 
     /// The app is in sight again, or the phone online: what did not come is asked for at once.
-    func woke() { if let missing, !restsAfterEmpty, isReachable() { ask(missing) } }
+    func woke() {
+        if let missing, !restsAfterEmpty, isReachable() { ask(missing) }
+    }
 
     private func ask(_ language: AppLanguage) {
         work?.cancel()
@@ -98,8 +109,11 @@ final class LanguageStore {
         guard !Task.isCancelled else { return .all }
         var empty = Set<String>()
         // (a second round for the few whose answer lost a number; not for the empty ones, which Google sends when it is asked much)
-        for _ in 0..<2 {
-            let missing = TranslationText.missing(strings, texts: texts).filter { !empty.contains($0) && empties[$0, default: 0] < Self.emptyTries }
+        for _ in 0 ..< 2 {
+            let missing = TranslationText.missing(strings, texts: texts).filter { !empty.contains($0) && empties[
+                $0,
+                default: 0
+            ] < Self.emptyTries }
             guard !missing.isEmpty else { break }
             state = .loading(0)
             var queue = TranslationText.batches(missing)[...], done = 0, failed = false, shown = ContinuousClock.now
@@ -113,7 +127,7 @@ final class LanguageStore {
                         return Dictionary(zip(batch, answers)) { a, _ in a }
                     }
                 }
-                for _ in 0..<3 { next() }
+                for _ in 0 ..< 3 { next() }
                 for await answers in group {
                     guard !Task.isCancelled else { group.cancelAll(); return }
                     guard let answers else { failed = true; group.cancelAll(); break }
@@ -139,7 +153,11 @@ final class LanguageStore {
         state = .ready
         // (nobody chooses another language between the look at `isCancelled` and this: both are on the main actor)
         let others = files.setAsideOthers(than: language)
-        if !others.isEmpty { Task.detached(priority: .utility) { for url in others { try? FileManager.default.removeItem(at: url) } } }
+        if !others
+            .isEmpty
+        {
+            Task.detached(priority: .utility) { for url in others { try? FileManager.default.removeItem(at: url) } }
+        }
         return empty.contains { empties[$0, default: 0] < Self.emptyTries } ? .someEmpty : .all
     }
 
@@ -174,7 +192,11 @@ final class LanguageStore {
     /// Tells the system too, for what it draws in the app itself (the map's labels, its share sheet and calendar): from the
     /// next start on. When the language was changed for this app in the iPhone's Settings, that is the choice (`AppLanguage.sync`).
     /// - Parameter domain: the app's own defaults, without the iPhone's list behind them
-    static func syncSystem(_ settings: SettingsStore, defaults: UserDefaults = .standard, domain: String = Bundle.main.bundleIdentifier ?? "") {
+    static func syncSystem(
+        _ settings: SettingsStore,
+        defaults: UserDefaults = .standard,
+        domain: String = Bundle.main.bundleIdentifier ?? ""
+    ) {
         let now = (defaults.persistentDomain(forName: domain)?[system] as? [String])?.first
         switch AppLanguage.sync(chosen: settings.settings.language, system: now, known: defaults.string(forKey: ours)) {
         case .nothing: break
@@ -192,7 +214,9 @@ final class LanguageStore {
 /// being written, it is read after that.
 private actor LanguageShelf {
     private let files: LanguageFiles
-    init(files: LanguageFiles) { self.files = files }
+    init(files: LanguageFiles) {
+        self.files = files
+    }
 
     /// What is kept of the language, all texts there are, the strings files, and whether they hold what is kept.
     func kept(_ language: AppLanguage, _ given: [AppString]?) -> ([String: String], [AppString], Bundle, Bool) {

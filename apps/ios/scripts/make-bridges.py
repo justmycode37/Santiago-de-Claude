@@ -13,6 +13,7 @@ The file: `bridge_file.py`; `BridgeFile` in the app reads it. Checked by `prove-
 
 Usage: python apps/ios/scripts/make-bridges.py --cache folder       (numpy, scipy, DracoPy; the first time 160 MB of tiles and, of 800 MB of lines, another 150 MB are put into the folder)
 """
+
 import argparse, collections, functools, glob, inspect, json, math, pathlib, struct, sys, time, urllib.parse, zlib
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 
@@ -20,11 +21,28 @@ ROOT = pathlib.Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "tools"))
 import numpy as np
 import tool_lib
+
 tool_lib.http_get = functools.partial(tool_lib.http_get, ua="MapClient/1.0")
 import bridge_build, bridge_ends, bridge_file, bridge_gaps, bridge_sources, bridge_walls, bridge_widths, swiss_lines
 from bridge_file import deltas, varints
 from swiss_land import crossed, degrees, heading, land, metres, strip, surface, things
-from build_bridges import BASE, KEEP, TileFetch, deck_line, features, kind, local_proj, match_structure, nearest_on, simplify, structure, tile_leaves, top_surface, trim, width
+from build_bridges import (
+    BASE,
+    KEEP,
+    TileFetch,
+    deck_line,
+    features,
+    kind,
+    local_proj,
+    match_structure,
+    nearest_on,
+    simplify,
+    structure,
+    tile_leaves,
+    top_surface,
+    trim,
+    width,
+)
 
 OUT = ROOT / "apps/ios/Santiago/Resources/Data/Map/bridges.bin"
 BOX = (5.9, 45.8, 10.5, 47.9)
@@ -45,15 +63,27 @@ ASIDE = 1.0
 # Metres of room a road or a railway below has at least, or it is taken for one that meets this one.
 ROOM = 4.5
 # Ends that stay as they are though nothing in the data says so, by the piece's first eight digits and its end (0, 1): looked at one by one, with one word why.
-BY_EYE = {("67F56A09", 0): "motorway", ("B7E8B95D", 0): "ramp", ("BDC97270", 0): "bend", ("CC3E829B", 1): "house", ("BEF355FC", 0): "roundabout", ("DFCAEC1E", 1): "bend"}
+BY_EYE = {
+    ("67F56A09", 0): "motorway",
+    ("B7E8B95D", 0): "ramp",
+    ("BDC97270", 0): "bend",
+    ("CC3E829B", 1): "house",
+    ("BEF355FC", 0): "roundabout",
+    ("DFCAEC1E", 1): "bend",
+}
 # Ways without a marked bridge that are a part of a landmark: its model has them.
 IN_A_MODEL = dict.fromkeys((0xC1A208F5, 0x2A2E1D0B, 0x15E98ED1, 0x6445EA93, 0xD3EF0EF5), "Stadelhofen's promenade")
 # The bridges a landmark's model stands for keep the very line that model was laid on (`landmarks/kit/bridge.py` read it from the app's file of 25 December 2026), else its trains would run some decimetres over or beside its deck.
 # (So do six measured for a model in the laser scan's points: the gangway of the old bridge at Reichenau, the hanging bridges at Randa and at the Trift glacier, and the Polybahn, three pieces.)
 # (Not the walks of Grandfey and of the SBB's viaduct over the Sitter: the models have them as high as the laser scan.) Whoever makes a model anew on the lines of today takes its pieces out of the table.
-MODELLED = {int(i, 16): np.array(l) for i, l in json.loads((ROOT / "apps/ios/scripts/bridge-marks.json").read_text()).items()}
+MODELLED = {
+    int(i, 16): np.array(l) for i, l in json.loads((ROOT / "apps/ios/scripts/bridge-marks.json").read_text()).items()
+}
 # What became of each hanging end the land comes up to: piece, end, its place in the survey (LV95), metres it is led on (0: left), and its kind or the word why not. `prove-bridges.py` reads it.
-ENDS, KIND_NAMES = ROOT / "apps/ios/scripts/bridge-ends.json", ["rail", "narrow", "motorway", "road", "lane", "path", "stairs", "tram"]
+ENDS, KIND_NAMES = (
+    ROOT / "apps/ios/scripts/bridge-ends.json",
+    ["rail", "narrow", "motorway", "road", "lane", "path", "stairs", "tram"],
+)
 # The ways that hang over the land without a deck, and the word why: what they are, id, place (LV95), metres long and high at the most. `prove-bridges.py --gaps` reads it.
 GAPS = ROOT / "apps/ios/scripts/bridge-gaps.json"
 # What is published of how some three hundred of them are built (`make-known-bridges.py`).
@@ -70,7 +100,15 @@ def what(a):
     if a["KUNSTBAUTE"] == 450:
         return STAIRS
     t = a["OBJEKTART"]
-    return MOTORWAY if t in (0, 1, 2, 21) else ROAD if t in (3, 4, 8, 9, 10, 12, 20, 23) else PATH if t in (15, 16, 17, 18, 19, 22) else LANE
+    return (
+        MOTORWAY
+        if t in (0, 1, 2, 21)
+        else ROAD
+        if t in (3, 4, 8, 9, 10, 12, 20, 23)
+        else PATH
+        if t in (15, 16, 17, 18, 19, 22)
+        else LANE
+    )
 
 
 def read(url, cache):
@@ -78,7 +116,18 @@ def read(url, cache):
     for x in features(TileFetch(cache, BASE)(url)):
         a = x["attrs"]
         if a.get("KUNSTBAUTE") in KEEP and kind(a) != "other":
-            out.append((a["UUID"], int(a["OBJECTID"]), what(a), width(a), a.get("SHAPE_Length"), a.get("NAME"), x["lonlath"], x["faces"]))
+            out.append(
+                (
+                    a["UUID"],
+                    int(a["OBJECTID"]),
+                    what(a),
+                    width(a),
+                    a.get("SHAPE_Length"),
+                    a.get("NAME"),
+                    x["lonlath"],
+                    x["faces"],
+                )
+            )
     return out
 
 
@@ -108,10 +157,14 @@ def strands(lonlath, faces, wide, run_on):
     """The lines of such a mesh: from each square end straight on between the edges, `wide` apart, to where it ends."""
     lon0, lat0 = lonlath[:, :2].mean(axis=0)
     kx, ky = local_proj(lon0, lat0)
-    P, top = top_surface(np.stack([(lonlath[:, 0] - lon0) * kx, (lonlath[:, 1] - lat0) * ky, lonlath[:, 2]], axis=1), faces)
+    P, top = top_surface(
+        np.stack([(lonlath[:, 0] - lon0) * kx, (lonlath[:, 1] - lat0) * ky, lonlath[:, 2]], axis=1), faces
+    )
     if len(top) == 0:
         return []
-    u, n = np.unique(np.sort(np.concatenate([top[:, [0, 1]], top[:, [1, 2]], top[:, [2, 0]]]), axis=1), axis=0, return_counts=True)
+    u, n = np.unique(
+        np.sort(np.concatenate([top[:, [0, 1]], top[:, [1, 2]], top[:, [2, 0]]]), axis=1), axis=0, return_counts=True
+    )
     rim, T, half = u[n == 1], P[top], wide / 2
     A, B = P[rim[:, 0], :2], P[rim[:, 1], :2]
     cross = lambda a, b: a[..., 0] * b[..., 1] - a[..., 1] * b[..., 0]
@@ -122,7 +175,11 @@ def strands(lonlath, faces, wide, run_on):
         whole = cross(b - a, c - a)
         v, w = cross(q - a, c - a) / whole, cross(b - a, q - a) / whole
         k = int(np.argmin(np.maximum(np.maximum(-v, -w), v + w - 1)))
-        return None if max(-v[k], -w[k], v[k] + w[k] - 1) > 0.02 else float(T[k, 0, 2] * (1 - v[k] - w[k]) + T[k, 1, 2] * v[k] + T[k, 2, 2] * w[k])
+        return (
+            None
+            if max(-v[k], -w[k], v[k] + w[k] - 1) > 0.02
+            else float(T[k, 0, 2] * (1 - v[k] - w[k]) + T[k, 1, 2] * v[k] + T[k, 2, 2] * w[k])
+        )
 
     def room(q, d):
         """Metres to the edge in this direction."""
@@ -134,7 +191,8 @@ def strands(lonlath, faces, wide, run_on):
 
     beside = collections.defaultdict(list)
     for a, b in rim:
-        beside[a].append(b); beside[b].append(a)
+        beside[a].append(b)
+        beside[b].append(a)
     lines = []
     for a, b in rim:
         e = P[b, :2] - P[a, :2]
@@ -157,7 +215,11 @@ def strands(lonlath, faces, wide, run_on):
                 break
             left = np.array([-d[1], d[0]])
             x, y = room(q, left), room(q, -left)
-            by = (x - y) / 2 if abs(x + y - wide) < 0.15 * wide else min((v for v in (x - half, half - y) if abs(v) < 0.4), key=abs, default=0)
+            by = (
+                (x - y) / 2
+                if abs(x + y - wide) < 0.15 * wide
+                else min((v for v in (x - half, half - y) if abs(v) < 0.4), key=abs, default=0)
+            )
             q = q + left * max(-0.3, min(0.3, by))
             d = d * 0.7 + (q - p) / math.hypot(*(q - p)) * 0.3
             d, p = d / math.hypot(*d), q
@@ -165,7 +227,17 @@ def strands(lonlath, faces, wide, run_on):
         if len(line) > 2:
             # (where another line joins, the edges jump a little: a track does not)
             line, k = np.array(line), min(8, len(line) // 3)
-            smooth = np.stack([np.convolve(np.pad(line[:, c], k, mode="reflect", reflect_type="odd"), np.ones(2 * k + 1) / (2 * k + 1), "valid") for c in range(3)], axis=1)
+            smooth = np.stack(
+                [
+                    np.convolve(
+                        np.pad(line[:, c], k, mode="reflect", reflect_type="odd"),
+                        np.ones(2 * k + 1) / (2 * k + 1),
+                        "valid",
+                    )
+                    for c in range(3)
+                ],
+                axis=1,
+            )
             lines.append(np.concatenate([line[:1], smooth[1:-1], line[-1:]]))
     # Each once: of one that joins another only what is its own, and some metres more.
     lines.sort(key=lambda l: -len(l))
@@ -174,15 +246,22 @@ def strands(lonlath, faces, wide, run_on):
         own = np.array([all(math.hypot(*(nearest_on(p, k)[:2] - p[:2])) > 0.25 * wide for k in kept) for p in l])
         if own.sum() > max(3, 0.05 * len(l)):
             at = np.flatnonzero(own)
-            kept.append(l[max(0, at[0] - 6):at[-1] + 7])
-    return [np.stack([lon0 + l[:, 0] / kx, lat0 + l[:, 1] / ky, l[:, 2]], axis=1) for l in (simplify(trim(l, run_on)) for l in kept) if len(l) > 1]
+            kept.append(l[max(0, at[0] - 6) : at[-1] + 7])
+    return [
+        np.stack([lon0 + l[:, 0] / kx, lat0 + l[:, 1] / ky, l[:, 2]], axis=1)
+        for l in (simplify(trim(l, run_on)) for l in kept)
+        if len(l) > 1
+    ]
 
 
 def pieces(cache):
     """Every piece once: number, UUID, kind, width, name, line (longitude, latitude, height)."""
     by = [inspect.getsource(w) for w in (sys.modules["build_bridges"], read, strands, is_tangled, _pieces)]
     some = bridge_sources.kept(pathlib.Path(cache) / "pieces.pickle", (BOX, by), lambda: _pieces(cache))
-    return [(n, u, TRAM if k == NARROW and w < 1.6 else k, w, name, l if k in (PATH, STAIRS) else unhooked(l, w)) for n, u, k, w, name, l in some]
+    return [
+        (n, u, TRAM if k == NARROW and w < 1.6 else k, w, name, l if k in (PATH, STAIRS) else unhooked(l, w))
+        for n, u, k, w, name, l in some
+    ]
 
 
 def _pieces(cache):
@@ -199,9 +278,16 @@ def _pieces(cache):
     for uuid, fs in parts.items():
         _, number, k, wide, length, name, _, _ = fs[0]
         at = np.cumsum([0] + [len(f[6]) for f in fs])
-        mesh, run_on = (np.concatenate([f[6] for f in fs]), np.concatenate([f[7] + o for f, o in zip(fs, at)])), (wide or 0) / 2 if k in (RAIL, NARROW, TRAM) else 0
+        mesh, run_on = (
+            (np.concatenate([f[6] for f in fs]), np.concatenate([f[7] + o for f, o in zip(fs, at)])),
+            (wide or 0) / 2 if k in (RAIL, NARROW, TRAM) else 0,
+        )
         line, _ = deck_line(*mesh, length, wide, run_on)
-        several = strands(*mesh, wide, run_on) if wide and (line is None or k not in (PATH, STAIRS) and is_tangled(line)) else []
+        several = (
+            strands(*mesh, wide, run_on)
+            if wide and (line is None or k not in (PATH, STAIRS) and is_tangled(line))
+            else []
+        )
         tangled, lost = tangled + bool(several), lost + (line is None and not several)
         for l in several or ([] if line is None else [line]):
             out.append((number, uuid, k, wide or 2.5, name, l))
@@ -220,7 +306,8 @@ def flat_all(lines):
 def lonlat(lines):
     """And back."""
     lines = list(lines)
-    if not lines: return []
+    if not lines:
+        return []
     p = np.concatenate(lines)
     return np.split(np.column_stack([*degrees(p[:, 0], p[:, 1]), p[:, 2]]), np.cumsum([len(l) for l in lines])[:-1])
 
@@ -239,32 +326,66 @@ def with_lines(found, rail, road):
     for p, m in zip(found, middle):
         l, i = lines.get(int(p[1].strip("{")[:8], 16), (None, 0))
         # (the same eight digits may be another thing somewhere else. But a long bridge the survey has in parts since then keeps the number for one of them, far from the middle of the whole: the mesh's line of all of it would lie on the other parts a second time.)
-        if l is not None and len(l[i]) > 1 and (np.hypot(*(l[i][:, :2].mean(0) - m)) < 500 or nearest(l[i], p[5]) < 500):
-            if p[1] in done: continue
+        if (
+            l is not None
+            and len(l[i]) > 1
+            and (np.hypot(*(l[i][:, :2].mean(0) - m)) < 500 or nearest(l[i], p[5]) < 500)
+        ):
+            if p[1] in done:
+                continue
             done.add(p[1])
             own[len(out)] = l[i]
         out.append(p)
-    for n, q in zip(own, lonlat(own.values())): out[n] = (*out[n][:5], q)
+    for n, q in zip(own, lonlat(own.values())):
+        out[n] = (*out[n][:5], q)
     there = {int(p[1].strip("{")[:8], 16) for p in found}
     lacking = bridge_gaps.marked(rail, road, there)
-    new = [(NEW + n, f"{{{i:08X}", k, w, None, q) for n, ((i, k, w, _), q) in enumerate(zip(lacking, lonlat(l[3] for l in lacking)))]
-    print(f"{len(own)} of {len(out)} have the survey's own line; {len(new)} the tiles lack: " + ", ".join(f"{n} {KIND_NAMES[k]}" for k, n in sorted(collections.Counter(p[2] for p in new).items())))
+    new = [
+        (NEW + n, f"{{{i:08X}", k, w, None, q)
+        for n, ((i, k, w, _), q) in enumerate(zip(lacking, lonlat(l[3] for l in lacking)))
+    ]
+    print(
+        f"{len(own)} of {len(out)} have the survey's own line; {len(new)} the tiles lack: "
+        + ", ".join(f"{n} {KIND_NAMES[k]}" for k, n in sorted(collections.Counter(p[2] for p in new).items()))
+    )
     return [(*p[:5], MODELLED.get(int(p[1].strip("{")[:8], 16), p[5])) for p in out + new]
 
 
 def of_osm(all_, known, cache):
     """`known`, and how those are built the web's `data/bridges/` do not have, as OpenStreetMap says (`bridge:structure`)."""
     ways = []
-    for e in bridge_sources.kept(pathlib.Path(cache) / "osm.pickle", OSM, lambda: bridge_sources.ask(bridge_sources.OVERPASS, urllib.parse.urlencode({"data": OSM}).encode())["elements"]):
+    for e in bridge_sources.kept(
+        pathlib.Path(cache) / "osm.pickle",
+        OSM,
+        lambda: bridge_sources.ask(bridge_sources.OVERPASS, urllib.parse.urlencode({"data": OSM}).encode())["elements"],
+    ):
         if (s := structure(e["tags"].get("bridge:structure"))) and len(e.get("geometry", [])) > 1:
             g = np.array([(p["lon"], p["lat"]) for p in e["geometry"] if p])
-            ways.append({"s": s, "kind": "area" if e["tags"].get("man_made") == "bridge" else "rail" if "railway" in e["tags"] else "road", "pts": g, "low": g.min(0) - 0.0002, "high": g.max(0) + 0.0002})
+            ways.append(
+                {
+                    "s": s,
+                    "kind": "area"
+                    if e["tags"].get("man_made") == "bridge"
+                    else "rail"
+                    if "railway" in e["tags"]
+                    else "road",
+                    "pts": g,
+                    "low": g.min(0) - 0.0002,
+                    "high": g.max(0) + 0.0002,
+                }
+            )
     known, n = dict(known), 0
     for p in all_:
-        if p[0] < NEW: continue
+        if p[0] < NEW:
+            continue
         low, high = p[5][:, :2].min(0), p[5][:, :2].max(0)
-        s = match_structure(p[5], "rail" if p[2] in (RAIL, NARROW, TRAM) else "road", [w for w in ways if (w["low"] < high).all() and (w["high"] > low).all()])
-        if s: known[-p[0] if p[2] in (RAIL, NARROW, TRAM) else p[0]], n = STRUCTURES.index(s), n + 1
+        s = match_structure(
+            p[5],
+            "rail" if p[2] in (RAIL, NARROW, TRAM) else "road",
+            [w for w in ways if (w["low"] < high).all() and (w["high"] > low).all()],
+        )
+        if s:
+            known[-p[0] if p[2] in (RAIL, NARROW, TRAM) else p[0]], n = STRUCTURES.index(s), n + 1
     print(f"OpenStreetMap has the structure of {n} of the new ones")
     return known
 
@@ -290,7 +411,13 @@ STONE = """SELECT DISTINCT ?bridge ?place ?length WHERE { ?bridge wdt:P17 wd:Q39
 
 def of_stone(all_, known, cache):
     """`known`, and the bridges of stone: Wikidata's place (CC0) is on one of the pieces, and one as long as it says."""
-    stone = bridge_sources.kept(pathlib.Path(cache) / "stone.pickle", STONE, lambda: bridge_sources.ask("https://query.wikidata.org/sparql?format=json&query=" + urllib.parse.quote(STONE))["results"]["bindings"])
+    stone = bridge_sources.kept(
+        pathlib.Path(cache) / "stone.pickle",
+        STONE,
+        lambda: bridge_sources.ask("https://query.wikidata.org/sparql?format=json&query=" + urllib.parse.quote(STONE))[
+            "results"
+        ]["bindings"],
+    )
     known, n = dict(known), 0
     wide = [p for p in all_ if p[2] not in (PATH, STAIRS)]
     lines = [np.column_stack(metres(p[5][:, 0], p[5][:, 1])) for p in wide]
@@ -315,12 +442,16 @@ def of_stone(all_, known, cache):
 
 
 class Find:
-    def __init__(self, n): self.up = list(range(n))
+    def __init__(self, n):
+        self.up = list(range(n))
+
     def __call__(self, i):
         while self.up[i] != i:
             self.up[i] = i = self.up[self.up[i]]
         return i
-    def join(self, a, b): self.up[self(a)] = self(b)
+
+    def join(self, a, b):
+        self.up[self(a)] = self(b)
 
 
 def along(line):
@@ -341,20 +472,22 @@ def over(points, body):
     a, b = body[:-1], body[1:]
     v, u = b[:, :2] - a[:, :2], points[:, None, :2] - a[None, :, :2]
     long = np.maximum(np.hypot(*v.T), 1e-9)
-    t = (u * v).sum(2) / long ** 2
+    t = (u * v).sum(2) / long**2
     k = np.clip(t, 0, 1)
     j = np.argmin(np.hypot(*np.moveaxis(u - k[:, :, None] * v, 2, 0)), axis=1)
     i = np.arange(len(points))
     at, side = k[i, j], (v[j, 0] * u[i, j, 1] - v[j, 1] * u[i, j, 0]) / long[j]  # (to the left)
     here = a[j] + (b[j] - a[j]) * at[:, None]
     beyond = np.abs(t[i, j] - at) * long[j]
-    return np.where((beyond < 0.5) & (side < here[:, 3] + 0.3) & (-side < here[:, 4] + 0.3), points[:, 2] - here[:, 2], np.nan)
+    return np.where(
+        (beyond < 0.5) & (side < here[:, 3] + 0.3) & (-side < here[:, 4] + 0.3), points[:, 2] - here[:, 2], np.nan
+    )
 
 
 def on_middle(points, line):
     """How far along a body's middle the place beside each point is: metres from its start."""
     a, v = line[:-1, :2], np.diff(line[:, :2], axis=0)
-    t = np.clip(((points[:, None, :2] - a) * v).sum(2) / np.maximum((v ** 2).sum(1), 1e-9), 0, 1)
+    t = np.clip(((points[:, None, :2] - a) * v).sum(2) / np.maximum((v**2).sum(1), 1e-9), 0, 1)
     j = np.hypot(*np.moveaxis(points[:, None, :2] - a - v * t[:, :, None], 2, 0)).argmin(1)
     return along(line)[j] + t[np.arange(len(points)), j] * np.hypot(*v[j].T)
 
@@ -364,12 +497,17 @@ def reaching(points, line, half):
     - Parameters: points: along its middle; line: the body's stations; half: from its middle to its edge
     - Returns: the station before each point, how far it is on to the next one (0 to 1; not a number beside no part of the body), whether it is to the left, and how far its outer edge is from the body's middle"""
     a, v = line[:-1, :2], np.diff(line[:, :2], axis=0)
-    long = np.maximum((v ** 2).sum(1), 1e-9)
+    long = np.maximum((v**2).sum(1), 1e-9)
     t = ((points[:, None, :2] - a) * v).sum(2) / long
     u = points[:, None, :2] - a - v * np.clip(t, 0, 1)[:, :, None]
     i, j = np.arange(len(points)), np.hypot(u[:, :, 0], u[:, :, 1]).argmin(1)
     side = (v[j, 0] * u[i, j, 1] - v[j, 1] * u[i, j, 0]) / np.sqrt(long[j])
-    return j, np.where(np.abs(t[i, j] - np.clip(t[i, j], 0, 1)) * np.sqrt(long[j]) < 0.05, np.clip(t[i, j], 0, 1), np.nan), side > 0, np.abs(side) + half
+    return (
+        j,
+        np.where(np.abs(t[i, j] - np.clip(t[i, j], 0, 1)) * np.sqrt(long[j]) < 0.05, np.clip(t[i, j], 0, 1), np.nan),
+        side > 0,
+        np.abs(side) + half,
+    )
 
 
 def off_slab(points, line, half, room):
@@ -381,17 +519,22 @@ def off_slab(points, line, half, room):
     out = np.isfinite(on) & (outer > edge + 0.05)
     away = out & ((outer - 2 * half > edge + room) | (high < LOW) | (high > HIGHEST)) & (outer > edge + 0.3)
     k = np.flatnonzero(out & ~away)
-    return int(away.sum()), [(s, c, w) for q in k for s, c, w in ((j[q], col[q], outer[q]), (j[q] + 1, col[q], outer[q]))]
+    return int(away.sum()), [
+        (s, c, w) for q in k for s, c, w in ((j[q], col[q], outer[q]), (j[q] + 1, col[q], outer[q]))
+    ]
 
 
 def bodies(kinds, widths, lines, dams=()):
     """- Parameter dams: those that are no bridge but a bank: they lie on one with each other only
     - Returns: for each piece its body (or -1: its own), and the bodies: middle line (x, y, height, left, right), pieces."""
     from scipy.spatial import cKDTree
+
     P, D, of = [], [], []
     for i, l in enumerate(lines):
         p, d, _ = stations(l)
-        P.append(p); D.append(d); of.append(np.full(len(p), i))
+        P.append(p)
+        D.append(d)
+        of.append(np.full(len(p), i))
     P, D, of = np.concatenate(P), np.concatenate(D), np.concatenate(of)
     tree = cKDTree(P[:, :2])
     half = np.array([w / 2 + MARGIN[k] for k, w in zip(kinds, widths)])
@@ -404,7 +547,13 @@ def bodies(kinds, widths, lines, dams=()):
     gap = lambda i, j: np.where(dam[i] & dam[j], GAP_ON_DAM, GAP)
     d = P[b, :2] - P[a, :2]
     ahead, off = np.abs((d * D[a]).sum(1)), D[a][:, 0] * d[:, 1] - D[a][:, 1] * d[:, 0]
-    ok = (np.abs(P[a, 2] - P[b, 2]) <= HIGH) & (np.abs((D[a] * D[b]).sum(1)) >= TURN) & (ahead <= STEP * 0.75) & (np.abs(off) <= half[of[a]] + half[of[b]] + gap(of[a], of[b])) & (dam[of[a]] == dam[of[b]])
+    ok = (
+        (np.abs(P[a, 2] - P[b, 2]) <= HIGH)
+        & (np.abs((D[a] * D[b]).sum(1)) >= TURN)
+        & (ahead <= STEP * 0.75)
+        & (np.abs(off) <= half[of[a]] + half[of[b]] + gap(of[a], of[b]))
+        & (dam[of[a]] == dam[of[b]])
+    )
     a, b, off = a[ok], b[ok], off[ok]
     # Which run side by side for long enough.
     count = np.bincount(of, minlength=len(lines))
@@ -439,7 +588,9 @@ def bodies(kinds, widths, lines, dams=()):
             while True:
                 line, there = [], set(mine)
                 for x in range(first[spine], first[spine + 1]):
-                    spans = [(-half[spine], half[spine], P[x, 2])] + [(o - half[j], o + half[j], P[y, 2]) for j, o, y in beside.get(x, ()) if j in there]
+                    spans = [(-half[spine], half[spine], P[x, 2])] + [
+                        (o - half[j], o + half[j], P[y, 2]) for j, o, y in beside.get(x, ()) if j in there
+                    ]
                     room = gap(spine, spine)
                     lo, hi, z = *spans[0][:2], P[x, 2]
                     for s, e, h in sorted(spans, key=lambda v: min(abs(v[0]), abs(v[1]))):
@@ -452,7 +603,11 @@ def bodies(kinds, widths, lines, dams=()):
                     v = line[:, c]
                     line[:, c] = np.maximum(v, np.convolve(np.pad(v, 1, mode="edge"), np.ones(3) / 3, "valid"))
                 # What it would hide or leave in the air somewhere has a slab of its own, and it is made again without: the worst one first.
-                worst = [(max(LOW - np.nanmin(d), np.nanmax(d) - HIGHEST) if np.isfinite(d).any() else 0, j) for j in mine for d in [over(dense(j), line)]]
+                worst = [
+                    (max(LOW - np.nanmin(d), np.nanmax(d) - HIGHEST) if np.isfinite(d).any() else 0, j)
+                    for j in mine
+                    for d in [over(dense(j), line)]
+                ]
                 bad = max(worst)
                 if bad[0] <= 0 or len(mine) == 1:
                     # Nor does it carry one that leaves it: a carriageway that goes its own way from there, a ramp that climbs beside it.
@@ -464,10 +619,16 @@ def bodies(kinds, widths, lines, dams=()):
                         continue
                     # (and what is a little beside it gets it under itself, to its outer edge: a parapet would stand on the lane)
                     for _, more in leave:
-                        for s, c, w in more: line[s, c] = max(line[s, c], w)
+                        for s, c, w in more:
+                            line[s, c] = max(line[s, c], w)
                     break
                 if bad[1] == spine:  # (too high over one of the others: the lowest one goes)
-                    lowest = min((P[y, 2] - P[x, 2], j) for x in range(first[spine], first[spine + 1]) for j, _, y in beside.get(x, ()) if j in there and j != spine)
+                    lowest = min(
+                        (P[y, 2] - P[x, 2], j)
+                        for x in range(first[spine], first[spine + 1])
+                        for j, _, y in beside.get(x, ())
+                        if j in there and j != spine
+                    )
                     bad = lowest
                 mine.remove(bad[1])
                 apart += 1
@@ -491,7 +652,14 @@ def bodies(kinds, widths, lines, dams=()):
         for q, x in enumerate(range(first[spine], first[spine + 1])):
             near = beside.get(x, ())
             for j, o, _ in near:
-                if body[j] in (-1, n) or len(on[j]) > 5 or not on[j] & there or not any(body[k] == body[j] for i in [spine] + [i for i, _, _ in near if i in there] for k in on[i]):
+                if (
+                    body[j] in (-1, n)
+                    or len(on[j]) > 5
+                    or not on[j] & there
+                    or not any(
+                        body[k] == body[j] for i in [spine] + [i for i, _, _ in near if i in there] for k in on[i]
+                    )
+                ):
                     continue
                 side, edge = (3, o - half[j]) if o > 0 else (4, -o - half[j])
                 if 0.15 < edge - line[q, side] <= gap(spine, j):
@@ -509,6 +677,7 @@ def bodies(kinds, widths, lines, dams=()):
 def joins(kinds, widths, lines):
     """For each piece: 1 when another one goes on at its first end, 2 at its last, 3 at both. The others end on the land."""
     from scipy.spatial import cKDTree
+
     def looked(l):
         """Its places, and at both ends the way on and how it climbs."""
         ways = []
@@ -517,6 +686,7 @@ def joins(kinds, widths, lines):
             # (a funicular's goes on as steep as it is; how far off is measured across it)
             ways.append([*(d / max(1e-9, math.hypot(*d))), heading(q)[5]])
         return stations(l, 2.0)[0], ways
+
     each = [bridge_gaps.once("joins", looked, l) for l in lines]
     P, of = np.concatenate([p for p, _ in each]), np.repeat(np.arange(len(lines)), [len(p) for p, _ in each])
     half = np.array([w / 2 + MARGIN[k] for k, w in zip(kinds, widths)])
@@ -527,10 +697,15 @@ def joins(kinds, widths, lines):
     n, near = n[other], near[other]
     d, up, way = P[near, :2] - ends[n, :2], P[near, 2] - ends[n, 2], out[n]
     ahead, side = d[:, 0] * way[:, 0] + d[:, 1] * way[:, 1], np.abs(d[:, 0] * way[:, 1] - d[:, 1] * way[:, 0])
-    on = (ahead > 1) & (side < half[of[near]] + 0.3) & ((np.abs(up) < 1.2) | (np.abs(up - way[:, 2] * ahead) < 1.2 * np.hypot(1, way[:, 2])))
+    on = (
+        (ahead > 1)
+        & (side < half[of[near]] + 0.3)
+        & ((np.abs(up) < 1.2) | (np.abs(up - way[:, 2] * ahead) < 1.2 * np.hypot(1, way[:, 2])))
+    )
     np.bitwise_or.at(found, n[on] // 2, 1 << (n[on] % 2))
     free = [(i, e) for i in range(len(lines)) for e in (0, 1) if not found[i] >> e & 1]
-    for (i, e), there in zip(free, bridge_gaps.on_another(widths, lines, free)): found[i] |= int(there) << e
+    for (i, e), there in zip(free, bridge_gaps.on_another(widths, lines, free)):
+        found[i] |= int(there) << e
     return found.tolist()
 
 
@@ -547,6 +722,7 @@ def led_on(ids, kinds, widths, lines, joined, survey, cache):
     crosses their height; those of roads and rails already when they hang so little that the app would bring them down. When in doubt an end stays as it is: a short gap is better than a deck through a house. So do those the land does not come up to, and those with a word in `bridge-ends.json`.
     - Returns: by piece and end (0, 1), the metres, and the rows of `bridge-ends.json`"""
     from scipy.spatial import cKDTree
+
     ends = []
     for i, l in enumerate(lines):
         for e in (0, 1):
@@ -565,86 +741,133 @@ def led_on(ids, kinds, widths, lines, joined, survey, cache):
     t = np.arange(REACH + 1)
     under = surface((hang[:, None, 2:4] + hang[:, None, 5:7] * t[None, :, None]).reshape(-1, 2)).reshape(len(hang), -1)
     high = under - hang[:, 4:5] - hang[:, 7:8] * t
+
     # The metre at which each is led to the land, 0: none. Where it is all but level with them; or where it is 0.6 m lower, if that is not much further on.
     def first(low):
         c = high >= low
         c[:, 0] = False
         return np.where(c.any(1), c.argmax(1), 99)
+
     last, level = first(-0.6), first(-0.1)
     last = np.where(rides & (level <= np.maximum(SOON, last + 3)) & (level <= REACH), level, last)
-    last[(last == 99) | (over <= HANGS) & ((last > SOON) | (high[np.arange(len(hang)), np.minimum(last, REACH)] < 0.5 - over))] = 0
+    last[
+        (last == 99)
+        | (over <= HANGS) & ((last > SOON) | (high[np.arange(len(hang)), np.minimum(last, REACH)] < 0.5 - over))
+    ] = 0
     P, of = [], []
     for i, l in enumerate(lines):
         p, _, _ = stations(l, 1.0)
-        P.append(p); of.append(np.full(len(p), i))
+        P.append(p)
+        of.append(np.full(len(p), i))
     P, of = np.concatenate(P), np.concatenate(of)
     tree, wide = cKDTree(P[:, :2]), np.array(widths)
 
     # (what the maps have at a place stays the same from one time to the next)
     known = pathlib.Path(cache) / "things.json"
     asked = json.loads(known.read_text()) if known.exists() else {}
+
     def there(ring):
         k = " ".join(f"{v:.1f}" for v in np.ravel(ring))
-        if k not in asked: asked[k] = things(ring)
+        if k not in asked:
+            asked[k] = things(ring)
         return asked[k]
 
     def why_not(h, u, by):
         i, e = int(h[0]), int(h[1])
-        if (ids[i][:8], e) in BY_EYE: return BY_EYE[ids[i][:8], e]
-        if kinds[i] == STAIRS: return "stairs"
-        if abs(h[7]) > 0.2: return "steep"
-        if kinds[i] == PATH and by > 5: return "long path"
+        if (ids[i][:8], e) in BY_EYE:
+            return BY_EYE[ids[i][:8], e]
+        if kinds[i] == STAIRS:
+            return "stairs"
+        if abs(h[7]) > 0.2:
+            return "steep"
+        if kinds[i] == PATH and by > 5:
+            return "long path"
         # (two that end at one switch are led on both: the one is no other bridge in the other's way)
-        twins = {int(o[0]) for o in ends[np.hypot(*(ends[:, 2:4] - h[2:4]).T) < 1] if o[0] != i and o[5:7] @ h[5:7] > 0.9 and abs(o[4] - h[4]) < 0.5}
+        twins = {
+            int(o[0])
+            for o in ends[np.hypot(*(ends[:, 2:4] - h[2:4]).T) < 1]
+            if o[0] != i and o[5:7] @ h[5:7] > 0.9 and abs(o[4] - h[4]) < 0.5
+        }
         for a in np.arange(1, by + 1):
             q = h[2:4] + h[5:7] * a
             near = np.array([k for k in tree.query_ball_point(q, 8.0) if of[k] != i and of[k] not in twins], int)
-            if len(near) and ((np.hypot(*(P[near, :2] - q).T) < wide[of[near]] / 2 + 0.3) & (np.abs(P[near, 2] - h[4] - h[7] * a) < 1.5)).any(): return "bridge"
+            if (
+                len(near)
+                and (
+                    (np.hypot(*(P[near, :2] - q).T) < wide[of[near]] / 2 + 0.3)
+                    & (np.abs(P[near, 2] - h[4] - h[7] * a) < 1.5)
+                ).any()
+            ):
+                return "bridge"
         # (and 30 cm to both sides of the new part)
         a, by = h[2:4] - h[5:7] * 0.3, by + 0.6
         ring = strip(a, h[5:7], by, widths[i])
         # (what runs across at the deck's own height is the road along the bank)
         for what, at in crossed(ring, a, a + h[5:7] * by, there(ring)):
-            if what == "house" or what != "water" and -ROOM < np.interp(at - 0.3, t, u) < -2.5: return what
+            if what == "house" or what != "water" and -ROOM < np.interp(at - 0.3, t, u) < -2.5:
+                return what
 
     up = np.flatnonzero(last)
     last = last[up]
     # (between two metres the land is not straight either: it is looked at every 5 cm, and the end is just before it, for at a cliff the 3 cm the file rounds by are half a metre of height)
     a = last[:, None] - 1 + np.arange(21) / 20
-    fine = surface((hang[up, None, 2:4] + hang[up, None, 5:7] * a[:, :, None]).reshape(-1, 2)).reshape(a.shape) - hang[up, 4:5] - hang[up, 7:8] * a
-    found = [(hang[n], high[n], a[j, max(0, (fine[j] > 0).argmax() - 2)] if (fine[j] > 0).any() else a[j, -1]) for j, n in enumerate(up)]
+    fine = (
+        surface((hang[up, None, 2:4] + hang[up, None, 5:7] * a[:, :, None]).reshape(-1, 2)).reshape(a.shape)
+        - hang[up, 4:5]
+        - hang[up, 7:8] * a
+    )
+    found = [
+        (hang[n], high[n], a[j, max(0, (fine[j] > 0).argmax() - 2)] if (fine[j] > 0).any() else a[j, -1])
+        for j, n in enumerate(up)
+    ]
     with ThreadPoolExecutor(8) as p:
         words = list(p.map(lambda f: why_not(*f), found))
     known.write_text(json.dumps(asked))
     # Straight on is not where its way goes: it turns, or joins another road. That one gets what is missing along its own line (`bridge_gaps.onward`), or a ramp.
     new = np.array([[*(h[2:4] + h[5:7] * by), h[4] + h[7] * by] for h, _, by in found])
-    beside = bridge_ends.off_its_way(new, np.isin([kinds[int(h[0])] for h, *_ in found], (RAIL, NARROW, TRAM)), *survey[:2])
-    words = [w or ("bend" if o > ASIDE and by > 2 and kinds[int(h[0])] not in (PATH, STAIRS) else None) for w, o, (h, _, by) in zip(words, beside, found)]
+    beside = bridge_ends.off_its_way(
+        new, np.isin([kinds[int(h[0])] for h, *_ in found], (RAIL, NARROW, TRAM)), *survey[:2]
+    )
+    words = [
+        w or ("bend" if o > ASIDE and by > 2 and kinds[int(h[0])] not in (PATH, STAIRS) else None)
+        for w, o, (h, _, by) in zip(words, beside, found)
+    ]
     grows = collections.defaultdict(list)
     for (h, _, by), w in zip(found, words):
-        if not w: grows[int(h[0])].append((by, int(h[1])))
+        if not w:
+            grows[int(h[0])].append((by, int(h[1])))
     out, rows = {}, []
     for (h, _, by), w in zip(found, words):
         i, e = int(h[0]), int(h[1])
         # (one that would more than double: only its shorter end, if that alone is not too long either)
-        if not w and sum(g[0] for g in grows[i]) > h[8] and (by > h[8] or (by, e) != min(grows[i])): w = "short"
+        if not w and sum(g[0] for g in grows[i]) > h[8] and (by > h[8] or (by, e) != min(grows[i])):
+            w = "short"
         by = max(0.1, round(by, 2))
-        if not w: out[i, e] = by
-        rows.append(((i, e), [ids[i][:8], e, round(h[2], 1), round(h[3], 1), 0 if w else by, w or KIND_NAMES[kinds[i]]]))
-    print(f"{(over > HANGS).sum()} hang more than {HANGS} m over it, {(over <= HANGS).sum()} of roads and rails more than {DIVES}; to {len(found)} it comes up within {REACH} or {SOON} m; {len(out)} are led on, by {np.median(list(out.values())):.1f} m and at most {max(out.values()):.1f}; left: "
-          + ", ".join(f"{n} {w}" for w, n in collections.Counter(r[5] for _, r in rows if not r[4]).most_common()))
-    for (i, e), by in out.items(): lines[i] = on(lines[i], e, by)
+        if not w:
+            out[i, e] = by
+        rows.append(
+            ((i, e), [ids[i][:8], e, round(h[2], 1), round(h[3], 1), 0 if w else by, w or KIND_NAMES[kinds[i]]])
+        )
+    print(
+        f"{(over > HANGS).sum()} hang more than {HANGS} m over it, {(over <= HANGS).sum()} of roads and rails more than {DIVES}; to {len(found)} it comes up within {REACH} or {SOON} m; {len(out)} are led on, by {np.median(list(out.values())):.1f} m and at most {max(out.values()):.1f}; left: "
+        + ", ".join(f"{n} {w}" for w, n in collections.Counter(r[5] for _, r in rows if not r[4]).most_common())
+    )
+    for (i, e), by in out.items():
+        lines[i] = on(lines[i], e, by)
     return out, rows
 
 
 def settle(kinds, widths, lines, room=1.2):
     """Rails in a road are as high as the road: measured for themselves they are some decimetres over or under it."""
     from scipy.spatial import cKDTree
+
     P, D, of = [], [], []
     for i, l in enumerate(lines):
         if MOTORWAY <= kinds[i] <= LANE:
             p, d, at = stations(l, 2.0)
-            P.append(p); D.append(np.column_stack([d, np.gradient(p[:, 2], at) if len(at) > 1 else np.zeros(len(p))])); of.append(np.full(len(p), i))
+            P.append(p)
+            D.append(np.column_stack([d, np.gradient(p[:, 2], at) if len(at) > 1 else np.zeros(len(p))]))
+            of.append(np.full(len(p), i))
     P, D, of = np.concatenate(P), np.concatenate(D), np.concatenate(of)
     tree, half, n = cKDTree(P[:, :2]), np.array(widths) / 2, 0
     for i, l in enumerate(lines):
@@ -655,7 +878,12 @@ def settle(kinds, widths, lines, room=1.2):
             for q in tree.query_ball_point(l[j, :2], 9.0):
                 d = l[j, :2] - P[q, :2]
                 side, ahead = abs(d[0] * D[q, 1] - d[1] * D[q, 0]), d @ D[q, :2]
-                if side < half[of[q]] + 0.5 and abs(ahead) < 2.5 and abs(P[q, 2] - l[j, 2]) < room and (best is None or abs(ahead) < best[0]):
+                if (
+                    side < half[of[q]] + 0.5
+                    and abs(ahead) < 2.5
+                    and abs(P[q, 2] - l[j, 2]) < room
+                    and (best is None or abs(ahead) < best[0])
+                ):
                     best = abs(ahead), P[q, 2] + ahead * D[q, 2]
             if best:
                 l[j, 2], n = best[1] + 0.05, n + 1
@@ -669,8 +897,8 @@ def thin(line, tol):
         i, j = stack.pop()
         if j < i + 2:
             continue
-        t = ((s[i + 1:j] - s[i]) / max(1e-9, s[j] - s[i]))[:, None]
-        e = (np.abs(line[i + 1:j] - (line[i] + (line[j] - line[i]) * t)) / tol).max(1)
+        t = ((s[i + 1 : j] - s[i]) / max(1e-9, s[j] - s[i]))[:, None]
+        e = (np.abs(line[i + 1 : j] - (line[i] + (line[j] - line[i]) * t)) / tol).max(1)
         k = int(np.argmax(e))
         if e[k] > 1:
             keep.add(i + 1 + k)
@@ -681,11 +909,25 @@ def thin(line, tol):
 def write(all_, body, joined, bods, struct_of, opens=(), climbs=(), margins=(), painted=(), builds={}):
     """The file (`bridge_file.py` says what is in it). - Parameters: margins, painted: of each piece, `bridge_file.held`; builds: what holds them, by ("body" | "piece", number)"""
     on = {body[i] for i in climbs if body[i] >= 0}
-    cols = [varints([len(p[5]) for p in all_]), bytes(p[2] | j << 4 | (p[0] >= 2 * NEW) << 6 | (i in opens) << 7 for i, (p, j) in enumerate(zip(all_, joined))), bytes(struct_of.get(-p[0] if p[2] in (RAIL, NARROW, TRAM) else p[0], 0) | (i in climbs) << 7 for i, p in enumerate(all_)),
-            varints([round(p[3] * 100) for p in all_]), b"".join(struct.pack("<I", int(p[1].strip("{")[:8], 16)) for p in all_), varints([b + 1 for b in body])]
-    cols += [deltas([np.rint(p[5][:, i] * f).astype(np.int64) for p in all_]) for i, f in ((0, 4e6), (1, 4e6), (2, 100))]
+    cols = [
+        varints([len(p[5]) for p in all_]),
+        bytes(p[2] | j << 4 | (p[0] >= 2 * NEW) << 6 | (i in opens) << 7 for i, (p, j) in enumerate(zip(all_, joined))),
+        bytes(
+            struct_of.get(-p[0] if p[2] in (RAIL, NARROW, TRAM) else p[0], 0) | (i in climbs) << 7
+            for i, p in enumerate(all_)
+        ),
+        varints([round(p[3] * 100) for p in all_]),
+        b"".join(struct.pack("<I", int(p[1].strip("{")[:8], 16)) for p in all_),
+        varints([b + 1 for b in body]),
+    ]
+    cols += [
+        deltas([np.rint(p[5][:, i] * f).astype(np.int64) for p in all_]) for i, f in ((0, 4e6), (1, 4e6), (2, 100))
+    ]
     cols += [varints([len(b[0]) for b in bods]), bytes(b[1] | (n in on) << 7 for n, b in enumerate(bods))]
-    cols += [deltas([np.rint(b[0][:, i] * f).astype(np.int64) for b in bods]) for i, f in ((0, 4e6), (1, 4e6), (2, 100), (3, 100), (4, 100))]
+    cols += [
+        deltas([np.rint(b[0][:, i] * f).astype(np.int64) for b in bods])
+        for i, f in ((0, 4e6), (1, 4e6), (2, 100), (3, 100), (4, 100))
+    ]
     return bridge_file.pack(len(all_), len(bods), cols + bridge_file.held(margins, painted, builds))
 
 
@@ -694,23 +936,46 @@ def held(all_, body, joined, bods, struct_of, carriers, survey, cache):
     of = lambda p: struct_of.get(-p[0] if p[2] in (RAIL, NARROW, TRAM) else p[0], 0)
     structure = [STRUCTURES[(bods[i][1] & 15) if what == "body" else of(all_[i])] for what, i in carriers.keys]
     on = collections.defaultdict(collections.Counter)
-    for p, b in zip(all_, body): on[b][p[2]] += 1
+    for p, b in zip(all_, body):
+        on[b][p[2]] += 1
     kinds = [on[i].most_common(1)[0][0] if what == "body" else all_[i][2] for what, i in carriers.keys]
-    found, named, whole = bridge_build.builds(carriers, kinds, structure, survey, bridge_sources.pillars(cache), bridge_sources.osm(cache)["supports"], json.loads(KNOWN.read_text()), pathlib.Path(cache) / "carriers-land.npz")
+    found, named, whole = bridge_build.builds(
+        carriers,
+        kinds,
+        structure,
+        survey,
+        bridge_sources.pillars(cache),
+        bridge_sources.osm(cache)["supports"],
+        json.loads(KNOWN.read_text()),
+        pathlib.Path(cache) / "carriers-land.npz",
+    )
     for n, s in named.items():
         what, i = carriers.keys[n]
-        if what == "body": bods[i] = bods[i][0], bods[i][1] & ~15 | STRUCTURES.index(s)
-        else: struct_of[-all_[i][0] if all_[i][2] in (RAIL, NARROW, TRAM) else all_[i][0]] = STRUCTURES.index(s)
-    return as_one(all_, body, joined, bods, carriers, whole, [named.get(n) or s for n, s in enumerate(structure)], {carriers.keys[n]: b for n, b in found.items()})
+        if what == "body":
+            bods[i] = bods[i][0], bods[i][1] & ~15 | STRUCTURES.index(s)
+        else:
+            struct_of[-all_[i][0] if all_[i][2] in (RAIL, NARROW, TRAM) else all_[i][0]] = STRUCTURES.index(s)
+    return as_one(
+        all_,
+        body,
+        joined,
+        bods,
+        carriers,
+        whole,
+        [named.get(n) or s for n, s in enumerate(structure)],
+        {carriers.keys[n]: b for n, b in found.items()},
+    )
 
 
 def seam(a, b):
     """Two parts of a deck (longitude, latitude, height, left, right) that meet in one point, which has the wider one's width: the other one has its own again half a metre on, and not only at its far end.
     - Returns: both, with that point"""
     wide = np.maximum(a[-1, 3:], b[0, 3:])
+
     def own(line):
         long = float(np.hypot(*np.diff(np.column_stack(metres(line[:2, 0], line[:2, 1])), axis=0)[0]))
         return [line[0] + (line[1] - line[0]) * 0.5 / long] if (wide - line[0, 3:]).max() > 0.05 and long > 1 else []
+
     return np.array([*a[:-1], *own(a[::-1]), [*a[-1, :3], *wide]]), np.array([[*b[0, :3], *wide], *own(b), *b[1:]])
 
 
@@ -723,18 +988,45 @@ def as_one(all_, body, joined, bods, carriers, whole, words, builds):
         for m, back in parts:
             what, i = carriers.keys[m]
             u = carriers.first[m]
-            if what == "body": line, bit, on = bods[i][0], bods[i][1] >> 4 & 3, [j for j, b in enumerate(body) if b == i]
-            else: line, bit, on = np.column_stack([all_[i][5], np.full(len(all_[i][5]), carriers.left[u]), np.full(len(all_[i][5]), carriers.right[u])]), joined[i], [i]
-            if back: line, bit = line[::-1][:, [0, 1, 2, 4, 3]], bit >> 1 | (bit & 1) << 1
+            if what == "body":
+                line, bit, on = bods[i][0], bods[i][1] >> 4 & 3, [j for j, b in enumerate(body) if b == i]
+            else:
+                line, bit, on = (
+                    np.column_stack(
+                        [
+                            all_[i][5],
+                            np.full(len(all_[i][5]), carriers.left[u]),
+                            np.full(len(all_[i][5]), carriers.right[u]),
+                        ]
+                    ),
+                    joined[i],
+                    [i],
+                )
+            if back:
+                line, bit = line[::-1][:, [0, 1, 2, 4, 3]], bit >> 1 | (bit & 1) << 1
             # (they meet in one point)
-            again.append(int(bool(lines) and bridge_gaps.run(np.column_stack(metres(*np.array([lines[-1][-1], line[0]])[:, :2].T)))[-1] <= 0.3))
-            if again[-1]: lines[-1], line = seam(lines[-1], line)
+            again.append(
+                int(
+                    bool(lines)
+                    and bridge_gaps.run(np.column_stack(metres(*np.array([lines[-1][-1], line[0]])[:, :2].T)))[-1]
+                    <= 0.3
+                )
+            )
+            if again[-1]:
+                lines[-1], line = seam(lines[-1], line)
             lines.append(line)
             bits.append(bit)
-            for j in on: body[j] = len(bods)
+            for j in on:
+                body[j] = len(bods)
         build = builds.pop(carriers.keys[parts[0][0]], None)
-        if build: builds["body", len(bods)] = build
-        bods.append((np.concatenate([l[n:] for l, n in zip(lines, again)]), STRUCTURES.index(word) | (bits[0] & 1 | bits[-1] & 2) << 4))
+        if build:
+            builds["body", len(bods)] = build
+        bods.append(
+            (
+                np.concatenate([l[n:] for l, n in zip(lines, again)]),
+                STRUCTURES.index(word) | (bits[0] & 1 | bits[-1] & 2) << 4,
+            )
+        )
     used = sorted({b for b in body if b >= 0})
     to = {b: n for n, b in enumerate(used)}
     body[:], bods[:] = [to.get(b, -1) for b in body], [bods[b] for b in used]
@@ -746,49 +1038,129 @@ def without_deck(ids, kinds, widths, lines, survey, cache):
     rail, road, water = survey
     decks, out, left, dams = bridge_gaps.Decks(kinds, lines, ids), [], [], set()
     trains, cars = (bridge_gaps.Seen(bridge_sources.osm(cache)["ways"], rails) for rails in (True, False))
-    for name, l, places, rides, kind, seen in (("rail", rail, bridge_gaps.rail_places(rail, cache), True, bridge_gaps.rail_kind, trains), ("road", road, bridge_gaps.road_places(road, rail, water, cache, cars), False, bridge_gaps.road_kind, cars)):
-        new, no, some = bridge_gaps.cut(l, places, decks, rides, kind, pathlib.Path(cache) / f"{swiss_lines.EDITION}-{name}-cuts.npz", seen)
+    for name, l, places, rides, kind, seen in (
+        ("rail", rail, bridge_gaps.rail_places(rail, cache), True, bridge_gaps.rail_kind, trains),
+        ("road", road, bridge_gaps.road_places(road, rail, water, cache, cars), False, bridge_gaps.road_kind, cars),
+    ):
+        new, no, some = bridge_gaps.cut(
+            l, places, decks, rides, kind, pathlib.Path(cache) / f"{swiss_lines.EDITION}-{name}-cuts.npz", seen
+        )
         out += new
         dams |= some
         for (i, a, b), w in no.items():
             j = a + int(np.nanargmax(places.over[a:b]))
-            left.append([name, f"{l.t['id'][i]:08X}", round(places.p[j, 0], 1), round(places.p[j, 1], 1), round(places.s[b - 1] - places.s[a], 1), round(float(places.over[j]), 1), w])
-        print(f"{name}: {len(new)} parts of ways hang over the land without a bridge and get one ({sum(bridge_gaps.run(n[3])[-1] for n in new) / 1000:.1f} km); left: " + (", ".join(f"{n} {w}" for w, n in collections.Counter(no.values()).most_common()) or "none"))
+            left.append(
+                [
+                    name,
+                    f"{l.t['id'][i]:08X}",
+                    round(places.p[j, 0], 1),
+                    round(places.p[j, 1], 1),
+                    round(places.s[b - 1] - places.s[a], 1),
+                    round(float(places.over[j]), 1),
+                    w,
+                ]
+            )
+        print(
+            f"{name}: {len(new)} parts of ways hang over the land without a bridge and get one ({sum(bridge_gaps.run(n[3])[-1] for n in new) / 1000:.1f} km); left: "
+            + (", ".join(f"{n} {w}" for w, n in collections.Counter(no.values()).most_common()) or "none")
+        )
     # (where a bridge was led on straight and its road turns, the road's own line is a little beside it)
-    twice = {n - len(lines) for n, _, _ in bridge_gaps.doubles([*kinds, *(n[1] for n in out)], [*widths, *(n[2] for n in out)], [*lines, *(n[3] for n in out)], [n >= len(lines) for n in range(len(lines) + len(out))])}
+    twice = {
+        n - len(lines)
+        for n, _, _ in bridge_gaps.doubles(
+            [*kinds, *(n[1] for n in out)],
+            [*widths, *(n[2] for n in out)],
+            [*lines, *(n[3] for n in out)],
+            [n >= len(lines) for n in range(len(lines) + len(out))],
+        )
+    }
     out = [o for n, o in enumerate(out) if n not in twice]
     print(f"{len(twice)} of them would lie on another deck and are left out")
     over = {}
     while True:
-        joined = joins([*kinds, *(n[1] for n in out)], [*widths, *(n[2] for n in out)], [*lines, *(n[3] for n in out)])[len(lines):]
+        joined = joins([*kinds, *(n[1] for n in out)], [*widths, *(n[2] for n in out)], [*lines, *(n[3] for n in out)])[
+            len(lines) :
+        ]
         ends = [(n, e) for n, j in enumerate(joined) for e in (0, 1) if not j >> e & 1]
         p = np.array([out[n][3][-e] for n, e in ends])
         ask = [k for k, q in enumerate(p) if tuple(q) not in over]
-        for k, o in zip(ask, p[ask, 2] - surface(p[ask, :2]) if ask else ()): over[tuple(p[k])] = o
+        for k, o in zip(ask, p[ask, 2] - surface(p[ask, :2]) if ask else ()):
+            over[tuple(p[k])] = o
         beside = bridge_gaps.Beside([*lines, *(n[3] for n in out)], [*widths, *(n[2] for n in out)])
-        air = {n for (n, _), q in zip(ends, p) if over[tuple(q)] > bridge_gaps.ends_at_most(out[n][1]) and not beside(len(lines) + n, q)}
-        if not air: break
+        air = {
+            n
+            for (n, _), q in zip(ends, p)
+            if over[tuple(q)] > bridge_gaps.ends_at_most(out[n][1]) and not beside(len(lines) + n, q)
+        }
+        if not air:
+            break
         for n in air:
             i, k, _, q = out[n]
             (x, y, _), long = q[len(q) // 2], bridge_gaps.run(q)[-1]
-            left.append(["rail" if k in (RAIL, NARROW, TRAM) else "road", f"{i:08X}", round(x, 1), round(y, 1), round(long, 1), round(float(max(over[tuple(v)] for v in (q[0], q[-1]) if tuple(v) in over)), 1), "in the air"])
+            left.append(
+                [
+                    "rail" if k in (RAIL, NARROW, TRAM) else "road",
+                    f"{i:08X}",
+                    round(x, 1),
+                    round(y, 1),
+                    round(long, 1),
+                    round(float(max(over[tuple(v)] for v in (q[0], q[-1]) if tuple(v) in over)), 1),
+                    "in the air",
+                ]
+            )
         out = [o for n, o in enumerate(out) if n not in air]
     print(f"{len(out)} of them, {sum(w[-1] == 'in the air' for w in left)} left out because an end would be in the air")
     every, flat = [*ids, *(n[0] for n in out)], [*lines, *(n[3] for n in out)]
-    more = bridge_gaps.climbing(rail, every, flat, joins([*kinds, *(n[1] for n in out)], [*widths, *(n[2] for n in out)], flat))
+    more = bridge_gaps.climbing(
+        rail, every, flat, joins([*kinds, *(n[1] for n in out)], [*widths, *(n[2] for n in out)], flat)
+    )
     out += bridge_gaps.single([m[2] for m in more])
-    print(f"{len(more)} ends of funiculars go on along the track to the land, by {np.median([bridge_gaps.run(m[2][3])[-1] - bridge_gaps.ONTO for m in more]):.1f} m")
-    named = lambda: ([*ids, *(n[0] for n in out)], [*kinds, *(n[1] for n in out)], [*widths, *(n[2] for n in out)], [*lines, *(n[3] for n in out)])
+    print(
+        f"{len(more)} ends of funiculars go on along the track to the land, by {np.median([bridge_gaps.run(m[2][3])[-1] - bridge_gaps.ONTO for m in more]):.1f} m"
+    )
+    named = lambda: (
+        [*ids, *(n[0] for n in out)],
+        [*kinds, *(n[1] for n in out)],
+        [*widths, *(n[2] for n in out)],
+        [*lines, *(n[3] for n in out)],
+    )
     links = []
-    while more := bridge_gaps.linked(road, *(now := named()[1:]), joins(*now)): out, links = out + more, links + more
+    while more := bridge_gaps.linked(road, *(now := named()[1:]), joins(*now)):
+        out, links = out + more, links + more
     more, no = bridge_gaps.onward(rail, road, *(now := named()), joins(*now[1:]), {(int(i, 16), e) for i, e in BY_EYE})
     out += (more := bridge_gaps.single(more))
-    print(f"{len(links)} roads that ended in the air beside another one on a bridge are joined to it along the survey's link")
-    print(f"{len(more)} ends in the air go on along their way to the land, by {np.median([bridge_gaps.run(m[3])[-1] for m in more]):.1f} m; left: " + ", ".join(f"{n} {w}" for w, n in collections.Counter(m[5] for m in no).most_common()))
-    left += [["rail" if k in (RAIL, NARROW, TRAM) else "road", f"{i:08X}", round(float(q[0]), 1), round(float(q[1]), 1), long, round(over, 1), w] for i, k, q, long, over, w in no]
+    print(
+        f"{len(links)} roads that ended in the air beside another one on a bridge are joined to it along the survey's link"
+    )
+    print(
+        f"{len(more)} ends in the air go on along their way to the land, by {np.median([bridge_gaps.run(m[3])[-1] for m in more]):.1f} m; left: "
+        + ", ".join(f"{n} {w}" for w, n in collections.Counter(m[5] for m in no).most_common())
+    )
+    left += [
+        [
+            "rail" if k in (RAIL, NARROW, TRAM) else "road",
+            f"{i:08X}",
+            round(float(q[0]), 1),
+            round(float(q[1]), 1),
+            long,
+            round(over, 1),
+            w,
+        ]
+        for i, k, q, long, over, w in no
+    ]
     # (and what a landmark has in its own model)
     for i, k, _, q in out:
-        if i in IN_A_MODEL: left.append(["road", f"{i:08X}", *(round(float(v), 1) for v in q[len(q) // 2, :2]), round(float(bridge_gaps.run(q)[-1]), 1), 0, IN_A_MODEL[i]])
+        if i in IN_A_MODEL:
+            left.append(
+                [
+                    "road",
+                    f"{i:08X}",
+                    *(round(float(v), 1) for v in q[len(q) // 2, :2]),
+                    round(float(bridge_gaps.run(q)[-1]), 1),
+                    0,
+                    IN_A_MODEL[i],
+                ]
+            )
     out = [n for n in out if n[0] not in IN_A_MODEL]
     GAPS.write_text("[\n" + ",\n".join(json.dumps(r) for r in sorted(left)) + "\n]\n")
     print(f"{len(dams)} tracks lie on a dam between two bridges")
@@ -801,24 +1173,37 @@ def behind(all_, flat, kinds, widths, joined, struct_of, survey, cache):
     joined = fixed([p[1].strip("{") for p in all_], joined)
     away = bridge_ends.trimmed(kinds, flat, joined)
     cut = sorted({i for i, _ in away})
-    for i, q in zip(cut, lonlat(flat[i] for i in cut)): all_[i] = (*all_[i][:5], q)
-    print(f"{len(away)} ends lay under the land and are taken back to it, by {np.median(list(away.values()) or [0]):.1f} m")
-    found, words = bridge_ends.ramps(*survey, [int(p[1].strip("{")[:8], 16) for p in all_], kinds, widths, flat, joined, cache)
+    for i, q in zip(cut, lonlat(flat[i] for i in cut)):
+        all_[i] = (*all_[i][:5], q)
+    print(
+        f"{len(away)} ends lay under the land and are taken back to it, by {np.median(list(away.values()) or [0]):.1f} m"
+    )
+    found, words = bridge_ends.ramps(
+        *survey, [int(p[1].strip("{")[:8], 16) for p in all_], kinds, widths, flat, joined, cache
+    )
     found = [f for f in found if f[0] not in IN_A_MODEL]
     # (one that has lost what it led to, for that lies on another deck, would end in the air)
     while True:
-        there = joins([*kinds, *(f[1] for f in found)], [*widths, *(f[2] for f in found)], [*flat, *(f[3] for f in found)])[len(flat):]
+        there = joins(
+            [*kinds, *(f[1] for f in found)], [*widths, *(f[2] for f in found)], [*flat, *(f[3] for f in found)]
+        )[len(flat) :]
         ends = [(n, f[3][-e]) for n, (f, j) in enumerate(zip(found, there)) for e in (0, 1) if not j >> e & 1]
         p = np.array([q for _, q in ends]).reshape(-1, 3)
         air = {n for (n, _), o in zip(ends, p[:, 2] - surface(p[:, :2])) if o > bridge_gaps.FALLS}
-        if not air: break
+        if not air:
+            break
         words["ends in the air"] += len(air)
         found = [f for n, f in enumerate(found) if n not in air]
     for n, ((i, k, w, q, how), there) in enumerate(zip(found, lonlat(f[3] for f in found))):
         all_.append((3 * NEW + n, f"{{{i:08X}", k, w, None, there))
-        flat.append(q); kinds.append(k); widths.append(w)
+        flat.append(q)
+        kinds.append(k)
+        widths.append(w)
         struct_of[-(3 * NEW + n) if k in (RAIL, NARROW, TRAM) else 3 * NEW + n] = STRUCTURES.index(how)
-    print(f"{len(found)} ramps lead from a bridge to the land ({sum(bridge_gaps.run(f[3])[-1] for f in found) / 1000:.1f} km), {sum(f[4] == 'dam' for f in found)} of them between walls, for a slope would lie on a road, a track or a house; the ends: " + ", ".join(f"{n} {w}" for w, n in words.most_common()))
+    print(
+        f"{len(found)} ramps lead from a bridge to the land ({sum(bridge_gaps.run(f[3])[-1] for f in found) / 1000:.1f} km), {sum(f[4] == 'dam' for f in found)} of them between walls, for a slope would lie on a road, a track or a house; the ends: "
+        + ", ".join(f"{n} {w}" for w, n in words.most_common())
+    )
     return {3 * NEW + n for n in range(len(found))}, away
 
 
@@ -852,15 +1237,19 @@ def wide_as(all_, flat, body, bods, banks, cache):
     given = [(("body", n), line[:, :3], line[:, 3], line[:, 4]) for n, (line, _) in enumerate(bods)]
     given += [(("piece", i), flat[i], *(p[3] / 2 + MARGIN[p[2]],) * 2) for i, p in enumerate(all_) if body[i] < 0]
     c, margins, all_ = bridge_build.Carriers(given), [[MARGIN[p[2]]] * 2 for p in all_], list(all_)
-    L, R, source = bridge_widths.widened(c, [bridge_sources.outlines(cache), [r for _, r in bridge_sources.osm(cache)["areas"]]])
+    L, R, source = bridge_widths.widened(
+        c, [bridge_sources.outlines(cache), [r for _, r in bridge_sources.osm(cache)["areas"]]]
+    )
     more, narrow = 0, 0
     for n, (what, i) in enumerate(c.keys):
         u, v = c.first[n], c.first[n + 1]
-        if source[n] < 0 or i in banks and what == "piece" or what == "body" and bods[i][1][0] in banks: continue
+        if source[n] < 0 or i in banks and what == "piece" or what == "body" and bods[i][1][0] in banks:
+            continue
         if what == "body":
             r = bridge_gaps.run(bods[i][0])
             # (what runs on it stays on it)
-            for col, new in ((3, L), (4, R)): bods[i][0][:, col] = np.maximum(bods[i][0][:, col], np.interp(r, c.s[u:v], new[u:v]))
+            for col, new in ((3, L), (4, R)):
+                bods[i][0][:, col] = np.maximum(bods[i][0][:, col], np.interp(r, c.s[u:v], new[u:v]))
             c.left[u:v], c.right[u:v] = np.maximum(c.left[u:v], L[u:v]), np.maximum(c.right[u:v], R[u:v])
             continue
         p, l, r = all_[i], L[u:v], R[u:v]
@@ -870,16 +1259,27 @@ def wide_as(all_, flat, body, bods, banks, cache):
             narrow += w < p[3]
             all_[i] = (*p[:3], w, *p[4:])
         if len(l) > 20 and np.ptp(np.percentile(l + r, [5, 95])) > 1.5:
-            s = np.unique(np.concatenate([np.linspace(0, c.s[v - 1], int(c.s[v - 1] / STEP) + 2), bridge_gaps.run(flat[i])]))
-            line = np.column_stack([bridge_gaps.at(flat[i], s), np.maximum(np.interp(s, c.s[u:v], l), w / 2 + least), np.maximum(np.interp(s, c.s[u:v], r), w / 2 + least)])
+            s = np.unique(
+                np.concatenate([np.linspace(0, c.s[v - 1], int(c.s[v - 1] / STEP) + 2), bridge_gaps.run(flat[i])])
+            )
+            line = np.column_stack(
+                [
+                    bridge_gaps.at(flat[i], s),
+                    np.maximum(np.interp(s, c.s[u:v], l), w / 2 + least),
+                    np.maximum(np.interp(s, c.s[u:v], r), w / 2 + least),
+                ]
+            )
             body[i], more = len(bods), more + 1
             c.keys[n] = "body", len(bods)
             bods.append((line, [i]))
         else:
             margins[i] = [max(least, float(np.median(x)) - w / 2) for x in (l, r)]
-            l = np.full(v - u, margins[i][0] + w / 2); r = np.full(v - u, margins[i][1] + w / 2)
+            l = np.full(v - u, margins[i][0] + w / 2)
+            r = np.full(v - u, margins[i][1] + w / 2)
         c.left[u:v], c.right[u:v] = l, r
-    print(f"{(source == 0).sum()} of {len(source)} are as wide as the cadastral survey's outline, {(source == 1).sum()} as OpenStreetMap's; {more} get wider or narrower on the way, {narrow} are narrower than the class of their way")
+    print(
+        f"{(source == 0).sum()} of {len(source)} are as wide as the cadastral survey's outline, {(source == 1).sum()} as OpenStreetMap's; {more} get wider or narrower on the way, {narrow} are narrower than the class of their way"
+    )
     return all_, margins, c
 
 
@@ -893,7 +1293,8 @@ def indoors(all_, flat, bods, margins, c, survey, cache):
     found, less, narrow, inside = bridge_walls.houses(cache, survey), 0, 0, set()
     for n in one:
         (what, i), u, v = c.keys[n], c.first[n], c.first[n + 1]
-        if (r := bridge_walls.room(c.lines[n][:, :3], found)) is None: continue
+        if (r := bridge_walls.room(c.lines[n][:, :3], found)) is None:
+            continue
         s, left, right = r[0], r[1] - bridge_walls.AIR, r[2] - bridge_walls.AIR
         was, alone = (c.left[u:v].copy(), c.right[u:v].copy()), what == "piece" or len(bods[i][1]) == 1
         # (a way alone goes on as wide as the narrowest place lets it, but for a corner or two)
@@ -910,13 +1311,19 @@ def indoors(all_, flat, bods, margins, c, survey, cache):
             at = bridge_gaps.run(line)
             inside.add(i)
             for col, new in ((3, left), (4, right)):
-                line[:, col] = np.minimum(line[:, col], np.maximum([new[np.abs(s - a) <= STEP].min(initial=np.inf) for a in at], w / 2))
+                line[:, col] = np.minimum(
+                    line[:, col], np.maximum([new[np.abs(s - a) <= STEP].min(initial=np.inf) for a in at], w / 2)
+                )
             c.left[u:v], c.right[u:v] = (np.interp(c.s[u:v], at, line[:, col]) for col in (3, 4))
         else:
-            margins[i] = [math.floor(10 * max(0.0, min(x, m + p[3] / 2) - w / 2)) / 10 for x, m in zip((l, r), margins[i])]
+            margins[i] = [
+                math.floor(10 * max(0.0, min(x, m + p[3] / 2) - w / 2)) / 10 for x, m in zip((l, r), margins[i])
+            ]
             c.left[u:v], c.right[u:v] = margins[i][0] + w / 2, margins[i][1] + w / 2
         less += (c.left[u:v] < was[0] - 0.05).any() or (c.right[u:v] < was[1] - 0.05).any()
-    print(f"{len(its)} covered bridges, {len(found)} houses of theirs: {less} decks are narrower than they were, up to the walls, {narrow} ways with them")
+    print(
+        f"{len(its)} covered bridges, {len(found)} houses of theirs: {less} decks are narrower than they were, up to the walls, {narrow} ways with them"
+    )
     return all_, inside
 
 
@@ -935,10 +1342,14 @@ def make(all_, struct_of, survey, cache):
     joined = joins(kinds, widths, flat)
     # (this asks for every end's surroundings: the answer is kept for the next time, as long as the pieces and `led_on` are the same)
     ids, kept = [p[1].strip("{") for p in all_], pathlib.Path(cache) / "ends.json"
-    of = zlib.crc32(repr((ids, kinds, widths, joined, BY_EYE, inspect.getsource(led_on))).encode() + np.concatenate(flat).round(2).tobytes())
+    of = zlib.crc32(
+        repr((ids, kinds, widths, joined, BY_EYE, inspect.getsource(led_on))).encode()
+        + np.concatenate(flat).round(2).tobytes()
+    )
     if kept.exists() and (was := json.loads(kept.read_text()))["of"] == of:
         grown, rows = {(i, e): by for i, e, by in was["grown"]}, [(tuple(w), r) for w, r in was["rows"]]
-        for (i, e), by in grown.items(): flat[i] = on(flat[i], e, by)
+        for (i, e), by in grown.items():
+            flat[i] = on(flat[i], e, by)
     else:
         grown, rows = led_on(ids, kinds, widths, flat, fixed(ids, joined), survey, cache)
         kept.write_text(json.dumps({"of": of, "grown": [(i, e, by) for (i, e), by in grown.items()], "rows": rows}))
@@ -966,6 +1377,7 @@ def make(all_, struct_of, survey, cache):
     all_ = sorted(all_, key=lambda p: (tile(p[5]), p[2] > 1, p[0]))
     flat, kinds, widths = [flat[id(p)] for p in all_], [p[2] for p in all_], [p[3] for p in all_]
     joined = joins(kinds, widths, flat)
+
     def close(joined):
         """Where a deck stops a little before the next one it is led up to it."""
         shut = bridge_gaps.open_gaps(kinds, flat, joined)
@@ -973,19 +1385,37 @@ def make(all_, struct_of, survey, cache):
             flat[i] = np.concatenate([flat[i], [q]] if e else [[q], flat[i]])
             p, new = all_[i], [[*degrees(q[0], q[1]), q[2]]]
             all_[i] = (*p[:5], np.concatenate([p[5], new] if e else [new, p[5]]))
-            if id(p) in own: own[id(all_[i])] = own.pop(id(p))
+            if id(p) in own:
+                own[id(all_[i])] = own.pop(id(p))
         print(f"{len(shut)} open joints between two decks are closed")
+
     close(joined)
+
     # (a link is no deck of its own but the end of the road that comes along it)
     def bend(n, e, to):
         keep, new = bridge_gaps.led_round(flat[n], e, to)
         way, lonlat = lambda l: l if e else l[::-1], np.column_stack([*degrees(new[:, 0], new[:, 1]), new[:, 2]])
         flat[n], q = way(np.concatenate([way(flat[n])[:keep], new])), all_[n]
         all_[n] = (*q[:5], way(np.concatenate([way(q[5])[:keep], lonlat])))
-        if id(q) in own: own[id(all_[n])] = own.pop(id(q))
-    tips, gone = {(tuple(l[-e].round(3)), w): (n, e) for n, (l, w, k) in enumerate(zip(flat, widths, kinds)) for e in (0, 1) if k in (MOTORWAY, ROAD, LANE) and not (all_[n][0] >= 2 * NEW and int(all_[n][1].strip("{"), 16) in links)}, set()
+        if id(q) in own:
+            own[id(all_[n])] = own.pop(id(q))
+
+    tips, gone = (
+        {
+            (tuple(l[-e].round(3)), w): (n, e)
+            for n, (l, w, k) in enumerate(zip(flat, widths, kinds))
+            for e in (0, 1)
+            if k in (MOTORWAY, ROAD, LANE) and not (all_[n][0] >= 2 * NEW and int(all_[n][1].strip("{"), 16) in links)
+        },
+        set(),
+    )
     for i, p in enumerate(all_):
-        if p[0] < 2 * NEW or int(p[1].strip("{"), 16) not in links or (it := tips.get((tuple(flat[i][0].round(3)), widths[i]))) is None: continue
+        if (
+            p[0] < 2 * NEW
+            or int(p[1].strip("{"), 16) not in links
+            or (it := tips.get((tuple(flat[i][0].round(3)), widths[i]))) is None
+        ):
+            continue
         bend(*it, flat[i][-1])
         gone.add(i)
     stay = [i for i in range(len(all_)) if i not in gone]
@@ -994,7 +1424,12 @@ def make(all_, struct_of, survey, cache):
     # (where one of them lay another road may now end in the air, and has a link of its own)
     while more < 20 and (late := bridge_gaps.linked(survey[1], kinds, widths, flat, joined)):
         for i, k, w, q in late:
-            n, e = next((n, e) for n, l in enumerate(flat) for e in (0, 1) if kinds[n] == k and widths[n] == w and np.array_equal(l[-e], q[0]))
+            n, e = next(
+                (n, e)
+                for n, l in enumerate(flat)
+                for e in (0, 1)
+                if kinds[n] == k and widths[n] == w and np.array_equal(l[-e], q[0])
+            )
             bend(n, e, q[-1])
         joined, more = joins(kinds, widths, flat), more + len(late)
     print(f"{len(gone)} links, and {more} that were asked for then, are the end of their road, in one bend")
@@ -1011,11 +1446,18 @@ def make(all_, struct_of, survey, cache):
     joined = joins(kinds, widths, flat)
     # (an end at which a new part goes on is none any more)
     met = {(own[id(p)], e) for p, j in zip(all_, joined) if id(p) in own for e in (0, 1) if j >> e & 1}
-    ENDS.write_text("[\n" + ",\n".join(json.dumps(r) for r in sorted(r for (i, e), r in rows if (i, e) not in met)) + "\n]\n")
+    ENDS.write_text(
+        "[\n" + ",\n".join(json.dumps(r) for r in sorted(r for (i, e), r in rows if (i, e) not in met)) + "\n]\n"
+    )
     steep = {int(v) for v in survey[0].t["id"][survey[0].kinds["STANDSEILB"] == "Wahr"]}
     # (a funicular goes on along its own viaduct: at Orselina the aerial picture has it at the stop, too)
-    dams = [i for i, p in enumerate(all_) if 2 * NEW <= p[0] < 3 * NEW and p[2] in (RAIL, NARROW, TRAM) and int(p[1].strip("{"), 16) in dams - steep]
-    for i in dams: struct_of[-all_[i][0]] = STRUCTURES.index("dam")
+    dams = [
+        i
+        for i, p in enumerate(all_)
+        if 2 * NEW <= p[0] < 3 * NEW and p[2] in (RAIL, NARROW, TRAM) and int(p[1].strip("{"), 16) in dams - steep
+    ]
+    for i in dams:
+        struct_of[-all_[i][0]] = STRUCTURES.index("dam")
     banks = {i for i, p in enumerate(all_) if p[0] in banks} | set(dams)
     body, bods = bodies(kinds, widths, flat, banks)
     all_, margins, carriers = wide_as(all_, flat, body, bods, banks, cache)
@@ -1028,8 +1470,17 @@ def make(all_, struct_of, survey, cache):
         keep = thin(line, np.array([0.1, 0.1, 0.05, *([0.05 if n in inside else 0.25] * 2)]))
         at = own[keep] * s[-1] / max(own[-1], 1e-9)
         lonlat = np.stack([np.interp(at, s, all_[spine][5][:, i]) for i in (0, 1)], axis=1)
-        votes = collections.Counter(filter(None, (struct_of.get(-all_[j][0] if all_[j][2] in (RAIL, NARROW, TRAM) else all_[j][0]) for j in mine)))
-        out.append((np.concatenate([lonlat, line[keep][:, 2:]], axis=1), (votes.most_common(1)[0][0] if votes else 0) | joined[spine] << 4))
+        votes = collections.Counter(
+            filter(
+                None, (struct_of.get(-all_[j][0] if all_[j][2] in (RAIL, NARROW, TRAM) else all_[j][0]) for j in mine)
+            )
+        )
+        out.append(
+            (
+                np.concatenate([lonlat, line[keep][:, 2:]], axis=1),
+                (votes.most_common(1)[0][0] if votes else 0) | joined[spine] << 4,
+            )
+        )
     cuts = [i for i, p in enumerate(all_) if 2 * NEW <= p[0] < 3 * NEW]
     opens = {cuts[i] for i in np.flatnonzero(bridge_gaps.open_below(*survey[:2], [flat[i] for i in cuts]))}
     print(f"below {len(opens)} of them a way goes through on the land")
@@ -1054,4 +1505,6 @@ if __name__ == "__main__":
     builds = held(all_, body, joined, bods, built, carriers, survey, a.cache)
     data = write(all_, body, joined, bods, built, opens, climbs, margins, bridge_gaps.painted(all_, survey[1]), builds)
     OUT.write_bytes(data)
-    print(f"{len(all_)} pieces, {sum(b >= 0 for b in body)} of them on {len(bods)} bodies, {len(data) / 1e6:.2f} MB, {time.time() - t:.0f} s: {OUT}")
+    print(
+        f"{len(all_)} pieces, {sum(b >= 0 for b in body)} of them on {len(bods)} bodies, {len(data) / 1e6:.2f} MB, {time.time() - t:.0f} s: {OUT}"
+    )

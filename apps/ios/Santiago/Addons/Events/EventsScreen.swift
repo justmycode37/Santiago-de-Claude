@@ -30,13 +30,20 @@ struct EventsScreen: View {
             }
             if !addons.isEnabled(.events) {
                 Section {
-                    let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
+                    let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(
+                        alignment: .leading,
+                        spacing: 8
+                    )) : AnyLayout(HStackLayout(spacing: 12))
                     layout {
-                        Text("Community events is off").foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+                        Text("Community events is off").foregroundStyle(.secondary).frame(
+                            maxWidth: .infinity,
+                            alignment: .leading
+                        )
                         Button { Haptics.play(.success); withAnimation(.snappy) { addons.install(.events) } } label: {
-                            Text("Turn on").foregroundStyle(Palette.accentInk).frame(minHeight: 44).contentShape(Rectangle())
+                            Text("Turn on").foregroundStyle(Palette.accentInk).frame(minHeight: 44)
+                                .contentShape(Rectangle())
                         }
-                            .buttonStyle(.words)
+                        .buttonStyle(.words)
                     }
                 }
                 .listRowBackground(Color.clear)
@@ -45,8 +52,11 @@ struct EventsScreen: View {
             if !list.isEmpty {
                 Section {
                     ForEach(list) { item in
-                        NavigationLink(value: SheetRoute.event(item.event.id)) { EventRow(item: item).padding(.vertical, 4) }
-                            .listRowSeparatorTint(Palette.line)
+                        NavigationLink(value: SheetRoute.event(item.event.id)) { EventRow(item: item).padding(
+                            .vertical,
+                            4
+                        ) }
+                        .listRowSeparatorTint(Palette.line)
                     }
                 } header: { Text("\(list.count) events") }
                     .listRowBackground(Color.clear)
@@ -59,7 +69,11 @@ struct EventsScreen: View {
         .overlay {
             if ready, list.isEmpty {
                 if query.isEmpty {
-                    ContentUnavailableView("No events", systemImage: "calendar", description: Text("No events match. Turn off a filter to see more."))
+                    ContentUnavailableView(
+                        "No events",
+                        systemImage: "calendar",
+                        description: Text("No events match. Turn off a filter to see more.")
+                    )
                 } else {
                     ContentUnavailableView.search(text: query)
                 }
@@ -82,7 +96,14 @@ struct EventsScreen: View {
             }
         }
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: Text("Search events"))
-        .task(id: Question(query: query, date: date, order: order, tags: store.settings.eventTags, newcomer: store.settings.newcomer, words: [AppText.language.code, AppText.bundle.bundlePath])) { await fill() }
+        .task(id: Question(
+            query: query,
+            date: date,
+            order: order,
+            tags: store.settings.eventTags,
+            newcomer: store.settings.newcomer,
+            words: [AppText.language.code, AppText.bundle.bundlePath]
+        )) { await fill() }
     }
 
     struct Item: Identifiable, Sendable {
@@ -104,10 +125,21 @@ struct EventsScreen: View {
         nonisolated func worded(withDistance: Bool = true) -> Item {
             var item = self
             item.when = event.whenLine
-            let venue = event.areaOnly == true ? String(localized: "Town area") : event.venue.components(separatedBy: ", ").first ?? event.venue
-            let distance: String? = !withDistance ? nil : km < 0.995 ? JourneyTimeline.distance(km * 1000) : Measurement(value: km, unit: UnitLength.kilometers).formatted(
-                .measurement(width: .abbreviated, usage: .asProvided, numberFormatStyle: .number.precision(.fractionLength(km < 10 ? 1 : 0)).locale(AppText.locale)))
-            item.place = [distance, venue, venue.localizedStandardContains(event.city) ? nil : event.city].compactMap(\.self).joined(separator: " · ")
+            let venue = event.areaOnly == true ? String(localized: "Town area") : event.venue
+                .components(separatedBy: ", ").first ?? event.venue
+            let distance: String? = !withDistance ? nil : km < 0.995 ? JourneyTimeline
+                .distance(km * 1000) : Measurement(
+                    value: km,
+                    unit: UnitLength.kilometers
+                ).formatted(
+                    .measurement(
+                        width: .abbreviated,
+                        usage: .asProvided,
+                        numberFormatStyle: .number.precision(.fractionLength(km < 10 ? 1 : 0)).locale(AppText.locale)
+                    )
+                )
+            item.place = [distance, venue, venue.localizedStandardContains(event.city) ? nil : event.city]
+                .compactMap(\.self).joined(separator: " · ")
             return item
         }
     }
@@ -137,16 +169,26 @@ struct EventsScreen: View {
         withAnimation(first ? nil : .snappy) { list = result }
         ready = true
         // the search's language courses: the map goes to the nearest where it shows none
-        if first, topic != nil, let near = result.min(by: { $0.km < $1.km }), near.km > 2 { app.map.show(near.event.place.coordinate, zoom: 14) }
+        if first, topic != nil, let near = result.min(by: { $0.km < $1.km }), near.km > 2 { app.map.show(
+            near.event.place.coordinate,
+            zoom: 14
+        ) }
     }
 
-    nonisolated static func arrange(_ events: [CommunityEvent], query: String, range: (from: Date, to: Date)?, order: Order,
-                                    here: CLLocationCoordinate2D, now: Date) -> [Item] {
+    nonisolated static func arrange(
+        _ events: [CommunityEvent],
+        query: String,
+        range: (from: Date, to: Date)?,
+        order: Order,
+        here: CLLocationCoordinate2D,
+        now: Date
+    ) -> [Item] {
         let from = CLLocation(latitude: here.latitude, longitude: here.longitude)
         let words = query.split(separator: " ").map(String.init)
         var list = events.filter { e in
             if let range, !EventDates.isOn(e, from: range.from, to: range.to) { return false }
-            return words.allSatisfy { w in [e.title, e.city, e.venue, e.about].contains { $0.localizedStandardContains(w) } }
+            return words
+                .allSatisfy { w in [e.title, e.city, e.venue, e.about].contains { $0.localizedStandardContains(w) } }
         }.map { Item($0, km: from.distance(from: CLLocation(latitude: $0.lat, longitude: $0.lon)) / 1000, now: now) }
         switch order {
         case .nearest: list.sort { ($0.km, $0.day) < ($1.km, $1.day) }
@@ -205,7 +247,10 @@ nonisolated extension CommunityEvent {
     /// When it is, in the app's language; word joiners keep a line from breaking inside "11:30–12:30".
     var whenLine: String {
         let words = EventDates.text(when, locale: AppText.locale)
-        return (start == nil ? EventPhrases.rhythm(words, locale: AppText.locale) : words).replacing("–", with: "\u{2060}–\u{2060}")
+        return (start == nil ? EventPhrases.rhythm(words, locale: AppText.locale) : words).replacing(
+            "–",
+            with: "\u{2060}–\u{2060}"
+        )
     }
 }
 
@@ -221,14 +266,22 @@ struct EventRow: View {
         HStack(spacing: 12) {
             SearchIconView(icon: SearchIcon(symbol: event.cat.symbol))
             VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: event.title).font(.body.weight(.semibold)).lineLimit(typeSize.isAccessibilitySize ? 4 : 2)
+                Text(verbatim: event.title).font(.body.weight(.semibold))
+                    .lineLimit(typeSize.isAccessibilitySize ? 4 : 2)
                 when.font(.subheadline).lineLimit(typeSize.isAccessibilitySize ? 3 : 2)
-                PartsText(item.place).font(.footnote).foregroundStyle(.secondary).lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
+                PartsText(item.place).font(.footnote).foregroundStyle(.secondary)
+                    .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
             }
             if event.imageURL != nil, !typeSize.isAccessibilitySize {
                 Spacer(minLength: 0)
-                EventPicture(event: event, points: 100).frame(width: 60, height: 60).clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .overlay { RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Palette.line, lineWidth: 0.5) } // (a logo on white)
+                EventPicture(event: event, points: 100).frame(width: 60, height: 60).clipShape(RoundedRectangle(
+                    cornerRadius: 12,
+                    style: .continuous
+                ))
+                .overlay { RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(
+                    Palette.line,
+                    lineWidth: 0.5
+                ) } // (a logo on white)
             }
         }
         .padding(.vertical, 2)
@@ -236,6 +289,11 @@ struct EventRow: View {
     }
 
     private var when: PartsText {
-        PartsText(item.when, last: item.more > 0 ? Text(verbatim: String(localized: "+\(item.more) dates").replacing(" ", with: "\u{A0}")).foregroundStyle(.secondary) : nil)
+        PartsText(
+            item.when,
+            last: item
+                .more > 0 ? Text(verbatim: String(localized: "+\(item.more) dates").replacing(" ", with: "\u{A0}"))
+                .foregroundStyle(.secondary) : nil
+        )
     }
 }

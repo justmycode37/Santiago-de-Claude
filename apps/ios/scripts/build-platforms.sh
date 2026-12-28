@@ -4,5 +4,5 @@
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
 mkdir -p apps/ios/Santiago/Resources/Data/Stops
-node apps/web/scripts/build.mts --pack-platforms > apps/ios/Santiago/Resources/Data/Stops/platforms.bin
+node apps/web/scripts/build.mts --pack-platforms >apps/ios/Santiago/Resources/Data/Stops/platforms.bin
 ls -l apps/ios/Santiago/Resources/Data/Stops/platforms.bin

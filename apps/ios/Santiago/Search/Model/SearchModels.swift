@@ -92,8 +92,18 @@ nonisolated struct SearchResult: Identifiable, Hashable, Sendable {
     var coordinate: CLLocationCoordinate2D { position.coordinate }
 
     /// (`ownName`: goes before `title`)
-    init(id: String? = nil, title: String = "", ownName: OwnName? = nil, subtitle: String = "", kind: SearchKind, origin: SearchOrigin, position: LatLon,
-         distance: Double? = nil, kanteID: String? = nil, osmID: String? = nil) {
+    init(
+        id: String? = nil,
+        title: String = "",
+        ownName: OwnName? = nil,
+        subtitle: String = "",
+        kind: SearchKind,
+        origin: SearchOrigin,
+        position: LatLon,
+        distance: Double? = nil,
+        kanteID: String? = nil,
+        osmID: String? = nil
+    ) {
         given = ownName?.english ?? title
         self.ownName = ownName
         self.subtitle = subtitle
@@ -110,7 +120,13 @@ nonisolated struct SearchResult: Identifiable, Hashable, Sendable {
     /// pins go on the map. The engine's places are those with a "poi:" id that are not towns, mountains, lakes or postcodes.
     var isPlace: Bool {
         origin == .place
-            || (origin == .kante && (kanteID?.hasPrefix("poi:") ?? false) && ![.city, .mountain, .water, .nature, .postcode].contains(kind))
+            || (origin == .kante && (kanteID?.hasPrefix("poi:") ?? false) && ![
+                .city,
+                .mountain,
+                .water,
+                .nature,
+                .postcode
+            ].contains(kind))
     }
 }
 

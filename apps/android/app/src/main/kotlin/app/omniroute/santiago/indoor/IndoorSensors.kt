@@ -12,13 +12,13 @@ import kotlin.math.abs
 
 /**
  * The phone's motion sensors feeding an [IndoorSession] (the Android side of `INDOORLOC.Sensors`): steps from the
- * accelerometer, the heading from the gyroscope pulled to the rotation-vector compass (true north via the
- * declination at the station), and the barometer where the phone has one. None of these sensors needs a
- * permission; the step-detector sensor (which would need activity recognition) is not used. Nothing is recorded.
+ * accelerometer, the heading from the gyroscope pulled to the rotation-vector compass (true north via the declination
+ * at the station), and the barometer where the phone has one. None of these sensors needs a permission; the
+ * step-detector sensor (which would need activity recognition) is not used. Nothing is recorded.
  *
- * Call [start] when the station view is visible and the session has been placed, [stop] when it is not: the
- * listeners are registered only in between. Events are handled on a background thread; every call into the
- * session holds [lock], and [onUpdate] is called on that thread after each change.
+ * Call [start] when the station view is visible and the session has been placed, [stop] when it is not: the listeners
+ * are registered only in between. Events are handled on a background thread; every call into the session holds [lock],
+ * and [onUpdate] is called on that thread after each change.
  */
 class IndoorSensors(
     context: Context,
@@ -41,7 +41,8 @@ class IndoorSensors(
     private val pressure = PressureSmoother()
     private val declination: Double = run {
         val (lat, lng) = session.model.toLatLng(0.0, 0.0)
-        // the station's own position; the field barely changes with altitude, so sea level is used, not a guess of yours
+        // the station's own position; the field barely changes with altitude, so sea level is used, not a guess of
+        // yours
         GeomagneticField(lat.toFloat(), lng.toFloat(), 0f, System.currentTimeMillis()).declination.toDouble()
     }
     private var up = doubleArrayOf(0.0, 0.0, 1.0)
@@ -50,7 +51,8 @@ class IndoorSensors(
     private var thread: HandlerThread? = null
     private val rot = FloatArray(9)
     private val ori = FloatArray(3)
-    @Volatile var running = false
+    @Volatile
+    var running = false
         private set
 
     fun start() {
@@ -63,14 +65,17 @@ class IndoorSensors(
         rotation?.let { sm.registerListener(this, it, SensorManager.SENSOR_DELAY_UI, h) }
         baro?.let { sm.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL, h) }
         // time alone moves you on escalators and in lifts: a tick every second while running
-        h.postDelayed(object : Runnable {
-            override fun run() {
-                if (!running) return
-                synchronized(lock) { session.tick(android.os.SystemClock.elapsedRealtime()) }
-                onUpdate()
-                h.postDelayed(this, 1000)
-            }
-        }, 1000)
+        h.postDelayed(
+            object : Runnable {
+                override fun run() {
+                    if (!running) return
+                    synchronized(lock) { session.tick(android.os.SystemClock.elapsedRealtime()) }
+                    onUpdate()
+                    h.postDelayed(this, 1000)
+                }
+            },
+            1000,
+        )
         running = true
     }
 
@@ -93,9 +98,17 @@ class IndoorSensors(
         val t = ev.timestamp / 1e9
         when (ev.sensor.type) {
             Sensor.TYPE_ACCELEROMETER -> {
-                val ax = ev.values[0].toDouble(); val ay = ev.values[1].toDouble(); val az = ev.values[2].toDouble()
+                val ax = ev.values[0].toDouble()
+                val ay = ev.values[1].toDouble()
+                val az = ev.values[2].toDouble()
                 val g = kotlin.math.sqrt(ax * ax + ay * ay + az * az)
-                if (g > 0) up = doubleArrayOf(up[0] + 0.05 * (ax / g - up[0]), up[1] + 0.05 * (ay / g - up[1]), up[2] + 0.05 * (az / g - up[2]))
+                if (g > 0)
+                    up =
+                        doubleArrayOf(
+                            up[0] + 0.05 * (ax / g - up[0]),
+                            up[1] + 0.05 * (ay / g - up[1]),
+                            up[2] + 0.05 * (az / g - up[2]),
+                        )
                 val s = steps.sample(ax, ay, az, t) ?: return
                 val h = if (handHeld) heading.heading else null
                 synchronized(lock) { session.step(tMs, s.length, h, h?.let { maxOf(20.0, heading.sigma) }) }
@@ -114,7 +127,8 @@ class IndoorSensors(
             Sensor.TYPE_ROTATION_VECTOR -> {
                 SensorManager.getRotationMatrixFromVector(rot, ev.values)
                 SensorManager.getOrientation(rot, ori)
-                // phone roughly flat or tilted towards you = in hand; upright and swinging = pocket (as the web's |beta| < 80°)
+                // phone roughly flat or tilted towards you = in hand; upright and swinging = pocket (as the web's
+                // |beta| < 80°)
                 handHeld = abs(Math.toDegrees(ori[1].toDouble())) < 80
                 val az = (Math.toDegrees(ori[0].toDouble()) + declination + 360) % 360
                 val acc = if (ev.values.size > 4 && ev.values[4] > 0) Math.toDegrees(ev.values[4].toDouble()) else null

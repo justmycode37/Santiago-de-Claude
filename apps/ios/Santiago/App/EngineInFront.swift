@@ -23,7 +23,11 @@ struct EngineInFront: ViewModifier {
                 .task {
                     for await _ in sides.aloneBegan {
                         saysAlone = true
-                        AccessibilityNotification.Announcement(String(localized: "No connection to the server: times by the timetable, without delays")).post()
+                        AccessibilityNotification
+                            .Announcement(
+                                String(localized: "No connection to the server: times by the timetable, without delays")
+                            )
+                            .post()
                         try? await Task.sleep(for: .seconds(7))
                         saysAlone = false
                     }
@@ -38,7 +42,9 @@ struct EngineInFront: ViewModifier {
                     }
                 }
                 .task(id: scene == .background) { await turn(engine, inFront: scene != .background) }
-                .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
+                .onReceive(NotificationCenter.default
+                    .publisher(for: UIApplication.didReceiveMemoryWarningNotification))
+                { _ in
                     Task {
                         await engine.memoryIsShort()
                         mark(false)
@@ -46,9 +52,17 @@ struct EngineInFront: ViewModifier {
                 }
                 .task { app.location.listen("engine", isNear) }
                 .task(id: search.session.results.first?.id) {
-                    guard let r = search.session.results.first, (try? await Task.sleep(for: .milliseconds(600))) != nil else { return }
+                    guard let r = search.session.results.first,
+                          (try? await Task.sleep(for: .milliseconds(600))) != nil else { return }
                     app.kante.prepare(.with {
-                        $0.to = .with { $0.pos = Kante_V1_Coord(r.position.coordinate); if let id = r.kanteID, id.hasPrefix("st:") { $0.id = id } }
+                        $0
+                            .to = .with { $0.pos = Kante_V1_Coord(r.position.coordinate); if let id = r.kanteID,
+                                                                                             id
+                                                                                                 .hasPrefix("st:")
+                                {
+                                    $0.id = id
+                                }
+                            }
                         $0.options = app.settings.settings.planOptions
                     })
                 }
@@ -76,7 +90,10 @@ struct EngineInFront: ViewModifier {
     private func turn(_ engine: LocalEngine, inFront: Bool) async {
         if ends == nil {
             var e = EngineEnds.read(.standard)
-            e.started(at: Date().timeIntervalSince1970, build: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "")
+            e.started(
+                at: Date().timeIntervalSince1970,
+                build: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
+            )
             e.write(.standard)
             ends = e
         }
@@ -87,7 +104,8 @@ struct EngineInFront: ViewModifier {
     }
 
     private func isNear(_ here: CLLocation) {
-        guard here.speed < Self.onFootMps, last.map({ here.distance(from: $0) > Self.movedM }) ?? true, app.kante.sides?.local.isReady == true else { return }
+        guard here.speed < Self.onFootMps, last.map({ here.distance(from: $0) > Self.movedM }) ?? true,
+              app.kante.sides?.local.isReady == true else { return }
         last = here
         app.kante.prepare(.with {
             $0.from = .with { $0.pos = Kante_V1_Coord(here.coordinate) }

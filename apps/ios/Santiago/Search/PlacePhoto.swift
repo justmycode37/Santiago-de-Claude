@@ -21,9 +21,13 @@ nonisolated enum PlaceImages {
         return URLSession(configuration: c)
     }()
 
-    private static func key(_ url: URL, _ pixels: Int) -> NSString { "\(pixels) \(url.absoluteString)" as NSString }
+    private static func key(_ url: URL, _ pixels: Int) -> NSString {
+        "\(pixels) \(url.absoluteString)" as NSString
+    }
 
-    static func cached(_ url: URL, pixels: Int) -> UIImage? { cache.object(forKey: key(url, pixels)) }
+    static func cached(_ url: URL, pixels: Int) -> UIImage? {
+        cache.object(forKey: key(url, pixels))
+    }
 
     static func forget() {
         cache.removeAllObjects()
@@ -35,7 +39,10 @@ nonisolated enum PlaceImages {
         if let kept = cached(url, pixels: pixels) { return kept }
         if refused.has(url) { return nil }
         guard url.scheme == "https", let data = try? await session.data(of: url, upTo: maxBytes), !Task.isCancelled,
-              let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
+              let source = CGImageSourceCreateWithData(
+                  data as CFData,
+                  [kCGImageSourceShouldCache: false] as CFDictionary
+              ),
               let size = PictureSize.stated(source) else { return nil }
         guard PictureSize.isSane(width: size.width, height: size.height) else {
             refused.add(url)
@@ -93,7 +100,8 @@ struct PlaceThumbnail: View {
             image.resizable().aspectRatio(contentMode: isLogo ? .fit : .fill)
                 .padding(isLogo ? 6 : 0)
                 .frame(width: size, height: size)
-                .background(isLogo ? AnyShapeStyle(Color.white) : AnyShapeStyle(.fill.tertiary)) // (logos are drawn for white)
+                .background(isLogo ? AnyShapeStyle(Color.white) :
+                    AnyShapeStyle(.fill.tertiary)) // (logos are drawn for white)
                 .clipShape(shape)
                 .overlay { shape.strokeBorder(.separator, lineWidth: 0.5) }
         } placeholder: { failed in

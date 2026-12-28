@@ -18,9 +18,18 @@ final class KanteClientTests: XCTestCase {
         private static let lock = NSLock()
         /// By the engine's host: each test has its own, so that a call one of them leaves behind is not counted by the next.
         nonisolated(unsafe) private static var states: [String: State] = [:]
-        static func state(_ host: String) -> State { lock.withLock { states[host] ?? State() } }
-        static func change(_ host: String, _ change: (inout State) -> Void) { lock.withLock { change(&states[host, default: State()]) } }
-        private func note(_ change: (inout State) -> Void) { Self.change(host, change) }
+        static func state(_ host: String) -> State {
+            lock.withLock { states[host] ?? State() }
+        }
+        static func change(_ host: String, _ change: (inout State) -> Void) {
+            lock.withLock { change(&states[
+                host,
+                default: State()
+            ]) }
+        }
+        private func note(_ change: (inout State) -> Void) {
+            Self.change(host, change)
+        }
         private var host: String { request.url!.host()! }
 
         private let own = NSLock()
@@ -28,8 +37,12 @@ final class KanteClientTests: XCTestCase {
         private var isOver: Bool { get { own.withLock { _isOver } } set { own.withLock { _isOver = newValue } } }
         private var method: String { request.url!.lastPathComponent }
 
-        override class func canInit(with request: URLRequest) -> Bool { true }
-        override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+        override class func canInit(with request: URLRequest) -> Bool {
+            true
+        }
+        override class func canonicalRequest(for request: URLRequest) -> URLRequest {
+            request
+        }
         override func stopLoading() {
             if !isOver { note { $0.cancelled.append(method) } }
             isOver = true
@@ -42,14 +55,29 @@ final class KanteClientTests: XCTestCase {
                 client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
                 return
             }
-            client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "application/grpc-web+proto"])!, cacheStoragePolicy: .notAllowed)
-            func frame(_ flag: UInt8, _ d: Data) -> Data { Data([flag]) + withUnsafeBytes(of: UInt32(d.count).bigEndian) { Data($0) } + d }
+            client?.urlProtocol(
+                self,
+                didReceive: HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil,
+                                            headerFields: ["Content-Type": "application/grpc-web+proto"])!,
+                cacheStoragePolicy: .notAllowed
+            )
+            func frame(_ flag: UInt8,
+                       _ d: Data) -> Data
+            {
+                Data([flag]) + withUnsafeBytes(of: UInt32(d.count).bigEndian) { Data($0) } + d
+            }
             if method == "StreamVehicles" { return send { [update = frame(0, Data())] _ in update } }
             guard let pieces = state.pieces else { return send { _ in Data([0]) } }
-            let meta = Kante_V1_Meta.with { $0.features = [state.feature] }, plan = Kante_V1_PlanResponse.with { $0.later = "p" }
-            let whole = frame(0, (method == "GetMeta" ? try? meta.serializedData() : try? plan.serializedData()) ?? Data()) + frame(0x80, Data("grpc-status: 0\r\n".utf8))
+            let meta = Kante_V1_Meta.with { $0.features = [state.feature] },
+                plan = Kante_V1_PlanResponse.with { $0.later = "p" }
+            let whole = frame(
+                0,
+                (method == "GetMeta" ? try? meta.serializedData() : try? plan.serializedData()) ?? Data()
+            ) + frame(0x80, Data("grpc-status: 0\r\n".utf8))
             let size = whole.count / pieces + 1
-            send { n in n * size < whole.count ? whole.subdata(in: n * size..<min(whole.count, (n + 1) * size)) : nil }
+            send { n in
+                n * size < whole.count ? whole.subdata(in: n * size ..< min(whole.count, (n + 1) * size)) : nil
+            }
         }
         /// A piece every 40 ms until there is none, or nobody waits for it any more.
         private func send(_ n: Int = 0, _ piece: @escaping @Sendable (Int) -> Data?) {
@@ -78,7 +106,12 @@ final class KanteClientTests: XCTestCase {
     private func client(limit: Double = 20) -> KanteClient {
         let c = URLSessionConfiguration.ephemeral
         c.protocolClasses = [Wire.self]
-        return KanteClient(baseURL: URL(string: "https://\(host)")!, session: URLSession(configuration: c), limit: { _ in limit }, clock: { [clock] in clock.t })
+        return KanteClient(
+            baseURL: URL(string: "https://\(host)")!,
+            session: URLSession(configuration: c),
+            limit: { _ in limit },
+            clock: { [clock] in clock.t }
+        )
     }
 
     // MARK: How long it waits
@@ -105,7 +138,10 @@ final class KanteClientTests: XCTestCase {
     func testTheLimitIsGenerous() {
         XCTAssertEqual([15, 8, 4, 2.5].map { KanteClient.limit(pause: $0) }, [45, 24, 12, 10])
         // a plan through several vias is as long again in the making
-        XCTAssertEqual([0, 1, 2, 3].map { n in KanteClient.planPause(.with { $0.via = Array(repeating: .init(), count: n) }) }, [15, 15, 30, 30])
+        XCTAssertEqual(
+            [0, 1, 2, 3].map { n in KanteClient.planPause(.with { $0.via = Array(repeating: .init(), count: n) }) },
+            [15, 15, 30, 30]
+        )
     }
 
     /// The vehicles come for as long as the map is looked at.
@@ -143,7 +179,7 @@ final class KanteClientTests: XCTestCase {
         await c.ready()
         clock.t += KanteClient.metaS
         Wire.change(host) { $0.isOff = true }
-        for _ in 0..<2 {
+        for _ in 0 ..< 2 {
             let old = await c.ready()
             XCTAssertEqual(old?.features, ["via"])
         }

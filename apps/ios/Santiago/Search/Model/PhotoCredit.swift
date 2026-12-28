@@ -7,8 +7,11 @@ nonisolated struct PhotoCredit: Equatable, Sendable {
     let page: URL
 
     init?(photo: String) {
-        guard let url = URL(string: photo), url.scheme?.lowercased() == "https", let host = url.host()?.lowercased(), !host.isEmpty else { return nil }
-        if let file = Self.commonsFile(host: host, path: url.path(percentEncoded: true)), let page = URL(string: "https://commons.wikimedia.org/wiki/File:" + file) {
+        guard let url = URL(string: photo), url.scheme?.lowercased() == "https", let host = url.host()?.lowercased(),
+              !host.isEmpty else { return nil }
+        if let file = Self.commonsFile(host: host, path: url.path(percentEncoded: true)),
+           let page = URL(string: "https://commons.wikimedia.org/wiki/File:" + file)
+        {
             (name, self.page) = ("Wikimedia Commons", page)
         } else {
             (name, page) = (host.hasPrefix("www.") ? String(host.dropFirst(4)) : host, url)

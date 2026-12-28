@@ -62,7 +62,9 @@ nonisolated struct WorldDiary: Codable, Equatable, Sendable {
     }
 
     /// Whether the app went while 3D was on the screen. A mark of another build says nothing: an update ends the app, too.
-    func fell(build now: String) -> Bool { isOpen && build == now }
+    func fell(build now: String) -> Bool {
+        isOpen && build == now
+    }
 
     /// Asked once at each start: takes the mark away, and notes whether the app fell.
     mutating func start(build now: String) -> Start {
@@ -83,14 +85,22 @@ nonisolated struct WorldDiary: Codable, Equatable, Sendable {
 
     /// One line to copy.
     func line(phone: String, system: String) -> String {
-        func n(_ v: Double, _ digits: Int) -> String { v.formatted(.number.precision(.fractionLength(digits)).grouping(.never).locale(Locale(identifier: "en_US_POSIX"))) }
+        func n(_ v: Double,
+               _ digits: Int) -> String
+        {
+            v
+                .formatted(.number.precision(.fractionLength(digits)).grouping(.never)
+                    .locale(Locale(identifier: "en_US_POSIX")))
+        }
         let heats = ["cool", "fair", "hot", "critical"]
         return [
             "Santiago \(build)", phone, "iOS \(system)", began.formatted(.iso8601),
             "3D \(n(seen, 0)) s" + (hasFallen ? ", ended unexpectedly" : ""),
             "\(n(lateShare * 100, 1)) % of \(frames) frames late", "longest \(n(longest * 1000, 0)) ms",
             "memory \(memory / 1_048_576) MB",
-            came.map { "came in after \(n($0, 1)) s" } ?? "never came in", loaded.map { "loaded in \(n($0, 1)) s" } ?? "never fully loaded", "\(fetched) from the network, \(kept) from the disk",
+            came.map { "came in after \(n($0, 1)) s" } ?? "never came in",
+            loaded.map { "loaded in \(n($0, 1)) s" } ?? "never fully loaded",
+            "\(fetched) from the network, \(kept) from the disk",
             "detail -\(step)", "draws \(room)", "lost \(lost)", "warnings \(warnings)", heats[min(max(heat, 0), 3)],
         ].joined(separator: " · ")
     }

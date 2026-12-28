@@ -8,16 +8,28 @@ nonisolated struct MapOutline: Sendable {
     /// The edge of an area, then its holes.
     var rings: [[CLLocationCoordinate2D]] = []
 
-    private static func square(_ c: CLLocationCoordinate2D) -> (x: Double, y: Double) { ((c.longitude + 180) / 360, MapFit.mercatorY(c.latitude)) }
+    private static func square(_ c: CLLocationCoordinate2D) -> (x: Double, y: Double) {
+        (
+            (c.longitude + 180) / 360,
+            MapFit.mercatorY(c.latitude)
+        )
+    }
 
     /// The part of a line between two shares of its length on the map (0…1).
     static func part(of line: [CLLocationCoordinate2D], _ share: ClosedRange<Double>) -> [CLLocationCoordinate2D] {
         guard line.count > 1, share.lowerBound > 0 || share.upperBound < 1 else { return line }
-        let p = line.map(square), pieces = zip(p, p.dropFirst()).map { hypot($1.x - $0.x, $1.y - $0.y) }, all = pieces.reduce(0, +)
+        let p = line.map(square), pieces = zip(p, p.dropFirst()).map { hypot($1.x - $0.x, $1.y - $0.y) },
+            all = pieces.reduce(
+                0,
+                +
+            )
         let from = share.lowerBound * all, to = share.upperBound * all
         guard all > 0, to > from else { return [] }
         func at(_ k: Int, _ t: Double) -> CLLocationCoordinate2D {
-            CLLocationCoordinate2D(latitude: MapFit.latitude(mercatorY: p[k].y + (p[k + 1].y - p[k].y) * t), longitude: (p[k].x + (p[k + 1].x - p[k].x) * t) * 360 - 180)
+            CLLocationCoordinate2D(
+                latitude: MapFit.latitude(mercatorY: p[k].y + (p[k + 1].y - p[k].y) * t),
+                longitude: (p[k].x + (p[k + 1].x - p[k].x) * t) * 360 - 180
+            )
         }
         var out: [CLLocationCoordinate2D] = [], done = 0.0
         for (k, l) in pieces.enumerated() where l > 0 {
@@ -32,9 +44,12 @@ nonisolated struct MapOutline: Sendable {
     /// A circle on the ground, `radius` in metres.
     static func circle(_ c: CLLocationCoordinate2D, radius: Double) -> [CLLocationCoordinate2D] {
         let m = square(c), r = radius / (MapZoom.equatorM * cos(c.latitude * .pi / 180))
-        return (0...72).map { k in
+        return (0 ... 72).map { k in
             let a = Double(k % 72) / 36 * .pi
-            return CLLocationCoordinate2D(latitude: MapFit.latitude(mercatorY: m.y + r * sin(a)), longitude: (m.x + r * cos(a)) * 360 - 180)
+            return CLLocationCoordinate2D(
+                latitude: MapFit.latitude(mercatorY: m.y + r * sin(a)),
+                longitude: (m.x + r * cos(a)) * 360 - 180
+            )
         }
     }
 

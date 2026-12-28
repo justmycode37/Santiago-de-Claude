@@ -17,7 +17,8 @@ class BridgeLayerTest {
     private val cam = TerrainCamera(0.0, 0.0, 790.0, 15.75, 55.0, 0.0)
     private val bern = WorldFrame(46.9507, 7.4513)
 
-    @Test fun flatAndFarViewsUseNoBridgeTiles() {
+    @Test
+    fun flatAndFarViewsUseNoBridgeTiles() {
         assertNull(BridgeWindow.forView(cam.copy(zoom = 13.49), 13, 0, false))
         assertNull(BridgeWindow.forView(cam.copy(pitchDeg = 3.0), 13, 0, false))
         val normal = BridgeWindow.forView(cam, 13, 0, false)!!
@@ -26,10 +27,34 @@ class BridgeLayerTest {
         assertNotEquals(normal, BridgeWindow.forView(cam, 13, 1, false))
     }
 
-    @Test fun decksAndCablesKeepMeasuredHeightsAndUseSeparateBuffers() {
-        val mesh = BridgeMesh(1, floatArrayOf(
-            1f, 2f, 770f, 0f, 0f, 1f, 2f, 4f, 771f, 0f, 0f, 1f, 3f, 3f, 771f, 0f, 0f, 1f),
-            floatArrayOf(2f, 4f, 773f, 3f, 3f, 778f), false)
+    @Test
+    fun decksAndCablesKeepMeasuredHeightsAndUseSeparateBuffers() {
+        val mesh =
+            BridgeMesh(
+                1,
+                floatArrayOf(
+                    1f,
+                    2f,
+                    770f,
+                    0f,
+                    0f,
+                    1f,
+                    2f,
+                    4f,
+                    771f,
+                    0f,
+                    0f,
+                    1f,
+                    3f,
+                    3f,
+                    771f,
+                    0f,
+                    0f,
+                    1f,
+                ),
+                floatArrayOf(2f, 4f, 773f, 3f, 3f, 778f),
+                false,
+            )
         val (faces, lines) = bridgeSolids(listOf(mesh, mesh), 18)
         assertEquals(18, faces.version)
         assertFalse(faces.lines)
@@ -42,7 +67,8 @@ class BridgeLayerTest {
         assertTrue(bridgeSolids(emptyList(), 19).isEmpty())
     }
 
-    @Test fun transfersUseABoundedScratchBufferAndDiscardOldVersions() {
+    @Test
+    fun transfersUseABoundedScratchBufferAndDiscardOldVersions() {
         val upload = SolidUpload("Bern", 24, 11, 215_165)
         assertTrue(upload.matches("Bern", 24, 215_165))
         assertFalse(upload.matches("Bern", 25, 215_165))
@@ -56,13 +82,18 @@ class BridgeLayerTest {
         assertEquals(215_165, upload.sent)
     }
 
-    @Test fun distantPanCancelsLoadingAndPublishesNoStaleBridge() = runBlocking {
+    @Test
+    fun distantPanCancelsLoadingAndPublishesNoStaleBridge() = runBlocking {
         val started = CompletableDeferred<Unit>()
         val cancelled = CompletableDeferred<Unit>()
         val frames = AtomicInteger()
         val files = BridgeFiles { _, _ ->
             started.complete(Unit)
-            try { awaitCancellation() } finally { cancelled.complete(Unit) }
+            try {
+                awaitCancellation()
+            } finally {
+                cancelled.complete(Unit)
+            }
         }
         val layer = BridgeLayer(this, BridgeSource(files), bern, { _, _, _ -> null }, { frames.incrementAndGet() })
         assertTrue(layer.want(cam, 13, 1, false).isEmpty())
@@ -72,9 +103,12 @@ class BridgeLayerTest {
         assertEquals(0, frames.get())
     }
 
-    @Test fun realBernDecksAreRebuiltOnceWhenElevationChanges() = runBlocking {
-        val dir = generateSequence(File(".").absoluteFile) { it.parentFile }
-            .map { File(it, "data/bridges") }.first { it.resolve("index.json").exists() }
+    @Test
+    fun realBernDecksAreRebuiltOnceWhenElevationChanges() = runBlocking {
+        val dir =
+            generateSequence(File(".").absoluteFile) { it.parentFile }
+                .map { File(it, "data/bridges") }
+                .first { it.resolve("index.json").exists() }
         val reads = AtomicInteger()
         val files = BridgeFiles { name, bound ->
             reads.incrementAndGet()

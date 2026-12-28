@@ -1,5 +1,6 @@
 package app.omniroute.santiago.map
 
+import java.io.IOException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
@@ -16,7 +17,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.IOException
 
 class MapStyleNetworkTest {
     /** Simulate OkHttp callbacks and cache policy without a server or a real map. */
@@ -26,24 +26,40 @@ class MapStyleNetworkTest {
     ) : Call {
         var cancelled = false
         var started = false
+
         override fun request() = input
-        override fun cancel() { cancelled = true }
+
+        override fun cancel() {
+            cancelled = true
+        }
+
         override fun isCanceled() = cancelled
+
         override fun isExecuted() = started
+
         override fun timeout() = Timeout.NONE
+
         override fun clone(): Call = FakeCall(input, answer)
+
         override fun execute(): Response = error("Style downloads must be cancellable")
+
         override fun enqueue(responseCallback: Callback) {
             started = true
             answer(this, responseCallback)
         }
 
-        fun response(code: Int, body: String) = Response.Builder()
-            .request(input).protocol(Protocol.HTTP_1_1).message("Test")
-            .code(code).body(body.toResponseBody()).build()
+        fun response(code: Int, body: String) =
+            Response.Builder()
+                .request(input)
+                .protocol(Protocol.HTTP_1_1)
+                .message("Test")
+                .code(code)
+                .body(body.toResponseBody())
+                .build()
     }
 
-    @Test fun anOfflineMapTriesTheStaleCopyAndForcedRetriesBypassBadCacheEntries() = runBlocking {
+    @Test
+    fun anOfflineMapTriesTheStaleCopyAndForcedRetriesBypassBadCacheEntries() = runBlocking {
         val requests = mutableListOf<Request>()
         val factory = Call.Factory { request ->
             requests.add(request)
@@ -62,7 +78,8 @@ class MapStyleNetworkTest {
         assertEquals(BaseMap.DAY.url, requests.first().url.toString())
     }
 
-    @Test fun largeResponsesAndHttpErrorsAreRejectedBeforeParsing() {
+    @Test
+    fun largeResponsesAndHttpErrorsAreRejectedBeforeParsing() {
         for (code in listOf(200, 503)) {
             val factory = Call.Factory { request ->
                 FakeCall(request) { call, callback ->
@@ -76,7 +93,8 @@ class MapStyleNetworkTest {
         }
     }
 
-    @Test fun leavingTheMapCancelsOutstandingWorkWithoutASecondRequest() = runBlocking {
+    @Test
+    fun leavingTheMapCancelsOutstandingWorkWithoutASecondRequest() = runBlocking {
         val calls = mutableListOf<FakeCall>()
         val factory = Call.Factory { request -> FakeCall(request) { _, _ -> }.also { calls.add(it) } }
         val pending = launch(start = CoroutineStart.UNDISPATCHED) { MapStyles.fetch(factory, BaseMap.AERIAL, false) }
@@ -85,7 +103,8 @@ class MapStyleNetworkTest {
         assertTrue(calls.single().cancelled)
     }
 
-    @Test fun aSuccessfulRetryClearsErrorsAfterTheFirstMapWasReady() {
+    @Test
+    fun aSuccessfulRetryClearsErrorsAfterTheFirstMapWasReady() {
         val recovery = StyleRecovery()
         assertTrue(recovery.loaded())
         assertFalse(recovery.loaded())

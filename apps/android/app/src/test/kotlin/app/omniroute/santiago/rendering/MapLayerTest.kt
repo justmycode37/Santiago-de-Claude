@@ -6,11 +6,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MapLayerTest {
-    @Test fun theFramesTiltIsGivenInDegrees() {
+    @Test
+    fun theFramesTiltIsGivenInDegrees() {
         val frame = MapLayerFrame()
-        frame.values[0] = 412.0; frame.values[1] = 915.0
-        frame.values[2] = 47.4115; frame.values[3] = 8.5442
-        frame.values[4] = 16.0; frame.values[5] = 33.0
+        frame.values[0] = 412.0
+        frame.values[1] = 915.0
+        frame.values[2] = 47.4115
+        frame.values[3] = 8.5442
+        frame.values[4] = 16.0
+        frame.values[5] = 33.0
         // MapLibre hands the bearing over in degrees and the tilt in radians.
         frame.values[6] = Math.PI / 4
         frame.values[7] = 0.6435
@@ -23,7 +27,8 @@ class MapLayerTest {
         assertEquals(915.0, frame.height, 0.0)
     }
 
-    @Test fun worldPixelsRunEastAndSouthFromTheNorthWestCorner() {
+    @Test
+    fun worldPixelsRunEastAndSouthFromTheNorthWestCorner() {
         val frame = MapLayerFrame()
         frame.values[4] = 3.0
         assertEquals(4096.0, frame.worldSize, 0.0)
@@ -37,12 +42,14 @@ class MapLayerTest {
         assertEquals(4096.0 / (2 * Math.PI * 6_378_137.0), frame.pixelsPerMercatorMetre, 1e-15)
     }
 
-    @Test fun aGpuThatResolvesItselfGetsFourSamplesWhateverTheSize() {
+    @Test
+    fun aGpuThatResolvesItselfGetsFourSamplesWhateverTheSize() {
         assertEquals(4, MapLayerTargetPolicy.samples(1440, 3120, maxSamples = 8, implicit = true, lowMemory = false))
         assertEquals(2, MapLayerTargetPolicy.samples(1440, 3120, maxSamples = 2, implicit = true, lowMemory = false))
     }
 
-    @Test fun explicitSampleBuffersHaveToFitTheirMemory() {
+    @Test
+    fun explicitSampleBuffersHaveToFitTheirMemory() {
         // 1080 x 2400 at four samples: 83 MB of colour, depth and stencil.
         assertEquals(4, MapLayerTargetPolicy.samples(1080, 2400, maxSamples = 4, implicit = false, lowMemory = false))
         // 1440 x 3120 would take 144 MB: two samples (72 MB) instead.
@@ -51,19 +58,27 @@ class MapLayerTest {
         assertEquals(0, MapLayerTargetPolicy.samples(2960, 2560, maxSamples = 4, implicit = false, lowMemory = false))
     }
 
-    @Test fun noSamplesOnAPhoneLowOnMemoryOrWithoutMultisampling() {
+    @Test
+    fun noSamplesOnAPhoneLowOnMemoryOrWithoutMultisampling() {
         assertEquals(0, MapLayerTargetPolicy.samples(1080, 2400, maxSamples = 4, implicit = true, lowMemory = true))
         assertEquals(0, MapLayerTargetPolicy.samples(1080, 2400, maxSamples = 1, implicit = false, lowMemory = false))
         assertEquals(0, MapLayerTargetPolicy.samples(0, 2400, maxSamples = 4, implicit = false, lowMemory = false))
     }
 
-    @Test fun aCleanGlErrorQueueDrainsInOneRead() {
+    @Test
+    fun aCleanGlErrorQueueDrainsInOneRead() {
         var reads = 0
-        assertTrue(MapLayerTargetPolicy.drainErrors { reads++; 0 })
+        assertTrue(
+            MapLayerTargetPolicy.drainErrors {
+                reads++
+                0
+            },
+        )
         assertEquals(1, reads)
     }
 
-    @Test fun transientGlErrorsDrainUntilCleanWithinTheBound() {
+    @Test
+    fun transientGlErrorsDrainUntilCleanWithinTheBound() {
         val queued = intArrayOf(0x0500, 0x0502, 0x0505, 0)
         var reads = 0
         assertTrue(MapLayerTargetPolicy.drainErrors { queued[reads++] })
@@ -80,11 +95,17 @@ class MapLayerTest {
         assertEquals(MapLayerTargetPolicy.MAX_ERROR_DRAIN, boundaryReads)
     }
 
-    @Test fun aStickyOrUnboundedGlErrorStopsAtTheDrainBound() {
+    @Test
+    fun aStickyOrUnboundedGlErrorStopsAtTheDrainBound() {
         assertEquals(16, MapLayerTargetPolicy.MAX_ERROR_DRAIN)
 
         var stickyReads = 0
-        assertFalse(MapLayerTargetPolicy.drainErrors { stickyReads++; 0x0507 })
+        assertFalse(
+            MapLayerTargetPolicy.drainErrors {
+                stickyReads++
+                0x0507
+            },
+        )
         assertEquals(MapLayerTargetPolicy.MAX_ERROR_DRAIN, stickyReads)
 
         // A clean status only available past the bound is not reached.
@@ -98,7 +119,12 @@ class MapLayerTest {
         assertEquals(MapLayerTargetPolicy.MAX_ERROR_DRAIN, overflowReads)
 
         var zeroBoundReads = 0
-        assertFalse(MapLayerTargetPolicy.drainErrors(maxReads = 0) { zeroBoundReads++; 0 })
+        assertFalse(
+            MapLayerTargetPolicy.drainErrors(maxReads = 0) {
+                zeroBoundReads++
+                0
+            },
+        )
         assertEquals(0, zeroBoundReads)
     }
 }

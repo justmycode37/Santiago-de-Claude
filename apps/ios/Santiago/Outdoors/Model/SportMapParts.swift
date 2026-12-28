@@ -5,7 +5,9 @@ import Foundation
 nonisolated struct SportInk: Hashable, Sendable {
     var light: UInt32
     var dark: UInt32
-    init(_ light: UInt32, dark: UInt32? = nil) { self.light = light; self.dark = dark ?? light }
+    init(_ light: UInt32, dark: UInt32? = nil) {
+        self.light = light; self.dark = dark ?? light
+    }
 
     /// Lifts: grey, as black is a run.
     static let lift = SportInk(0x767676, dark: 0x8E8E8E)
@@ -38,7 +40,9 @@ nonisolated extension Sport {
     }
 
     /// The hardest trails are dashed: colour alone does not tell them from S3 and S1.
-    func isDashed(_ grade: Int?) -> Bool { self == .mtb && (grade ?? 0) >= 4 }
+    func isDashed(_ grade: Int?) -> Bool {
+        self == .mtb && (grade ?? 0) >= 4
+    }
 
     /// SF Symbol of a place of the area.
     func placeSymbol(_ kind: String) -> String {
@@ -69,7 +73,9 @@ nonisolated enum SportMapLook: Sendable {
     case underWay
 
     /// `isOpen`: the card of one of its areas, lifts or places is open.
-    init(hasWay: Bool, hasJourney: Bool, isOpen: Bool) { self = hasWay ? .underWay : hasJourney && !isOpen ? .underJourney : .full }
+    init(hasWay: Bool, hasJourney: Bool, isOpen: Bool) {
+        self = hasWay ? .underWay : hasJourney && !isOpen ? .underJourney : .full
+    }
 
     /// Runs, trails and lifts.
     var lines: Double { self == .full ? 1 : self == .underJourney ? 0.35 : 0.25 }
@@ -85,7 +91,8 @@ nonisolated extension SportWay {
     /// a grade or a name that says so ("Flowtrail Weissenstein", a cycleway); runs have no kind.
     var isRoad: Bool {
         guard grade == nil, !["", "path", "bridleway"].contains(kind) else { return false }
-        return !["trail", "flow", "downhill", "pumptrack", "bikepark"].contains { label.localizedCaseInsensitiveContains($0) }
+        return !["trail", "flow", "downhill", "pumptrack", "bikepark"]
+            .contains { label.localizedCaseInsensitiveContains($0) }
     }
 }
 
@@ -120,9 +127,16 @@ nonisolated struct SportMapParts: Sendable {
         let graded: [Int: [SportWay]] = Dictionary(grouping: trails) { $0.grade ?? -1 }
         ways = graded.keys.sorted().map { (g: Int) -> Lines in
             let w = graded[g] ?? []
-            return Lines(grade: g < 0 ? nil : g, lines: w.map { $0.path.map(\.coordinate) }, keys: w.map { $0.path.hashValue })
+            return Lines(
+                grade: g < 0 ? nil : g,
+                lines: w.map { $0.path.map(\.coordinate) },
+                keys: w.map { $0.path.hashValue }
+            )
         }
-        let named: [(String, [SportPoint])] = trails.map { ($0.label, $0.path) } + area.lifts.map { ($0.name ?? "", $0.path) }
+        let named: [(String, [SportPoint])] = trails.map { ($0.label, $0.path) } + area.lifts.map { (
+            $0.name ?? "",
+            $0.path
+        ) }
         let all = named.filter { !$0.0.isEmpty && $0.1.count > 1 }
             .map { Name(text: $0.0, at: SportGeo.middle($0.1), metres: SportGeo.lengthM($0.1)) }
             .sorted { ($1.metres, $0.text) < ($0.metres, $1.text) }
@@ -139,7 +153,11 @@ nonisolated struct SportMapParts: Sendable {
             for (n, w) in area.ways.enumerated() {
                 let own = w.keys.indices.filter { !drawn.contains(w.keys[$0]) }
                 // (most areas share nothing: their lines stay the same ones, and the map need not compare them)
-                if own.count < w.keys.count { out.ways[n] = Lines(grade: w.grade, lines: own.map { w.lines[$0] }, keys: own.map { w.keys[$0] }) }
+                if own.count < w.keys.count { out.ways[n] = Lines(
+                    grade: w.grade,
+                    lines: own.map { w.lines[$0] },
+                    keys: own.map { w.keys[$0] }
+                ) }
             }
             // (after all of the area's: within one nothing is left out)
             for w in out.ways { drawn.formUnion(w.keys) }
@@ -165,7 +183,7 @@ nonisolated extension SportGeo {
     static func middle(_ c: [SportPoint]) -> SportPoint {
         guard c.count > 1 else { return c[0] }
         var left = lengthM(c) / 2
-        for i in 1..<c.count {
+        for i in 1 ..< c.count {
             let d = distM(c[i - 1], c[i])
             if d >= left, d > 0 { return point(c, i, left / d) }
             left -= d
@@ -175,7 +193,9 @@ nonisolated extension SportGeo {
 }
 
 nonisolated extension SportBox {
-    init(_ b: GeoBox) { self.init(b.west, b.south, b.east, b.north) }
+    init(_ b: GeoBox) {
+        self.init(b.west, b.south, b.east, b.north)
+    }
     var center: SportPoint { SportPoint((west + east) / 2, (south + north) / 2) }
     var geoBox: GeoBox { GeoBox(west: west, south: south, east: east, north: north) }
 }
@@ -219,7 +239,14 @@ nonisolated struct SportAreaFigures: Hashable, Sendable {
             }
         }
         // (beside the others, not on its own)
-        if rows.count > 1, rows[rows.count - 1].grade == nil { rows[rows.count - 1].name = sport == .ski ? String(localized: "Other runs") : String(localized: "Other trails") }
+        if rows.count > 1,
+           rows[rows.count - 1]
+               .grade ==
+               nil
+        {
+            rows[rows.count - 1]
+                .name = sport == .ski ? String(localized: "Other runs") : String(localized: "Other trails")
+        }
         self.rows = rows
         km = rows.reduce(0) { $0 + $1.km }
     }
@@ -227,7 +254,10 @@ nonisolated struct SportAreaFigures: Hashable, Sendable {
 
 nonisolated extension SportText {
     /// "Under 1 km", "12 km".
-    static func kilometres(_ km: Double) -> String { km < 1 ? String(localized: "Under 1 km") : "\(Int(km.rounded())) km" }
+    static func kilometres(_ km: Double) -> String {
+        km < 1 ? String(localized: "Under 1 km") :
+            "\(Int(km.rounded())) km"
+    }
 }
 
 /// The lifts of an area as its card lists them: by name, a lift in pieces once.
@@ -242,11 +272,16 @@ nonisolated struct SportLiftRow: Hashable, Sendable, Identifiable {
     static func rows(_ area: SportArea, _ sport: Sport) -> [SportLiftRow] {
         area.lifts.enumerated().compactMap { i, l in
             l.goesOn && l.name != nil && area.lifts[..<i].contains { $0.name == l.name } ? nil
-                : SportLiftRow(index: i, name: l.name ?? sport.liftName(l.kind), kind: l.name == nil ? nil : sport.liftName(l.kind))
+                : SportLiftRow(
+                    index: i,
+                    name: l.name ?? sport.liftName(l.kind),
+                    kind: l.name == nil ? nil : sport.liftName(l.kind)
+                )
         }
         // (those without a name last)
         .sorted { a, b in
-            (a.kind == nil) != (b.kind == nil) ? a.kind != nil : a.name.localizedStandardCompare(b.name) == .orderedAscending
+            (a.kind == nil) != (b.kind == nil) ? a.kind != nil : a.name
+                .localizedStandardCompare(b.name) == .orderedAscending
         }
     }
 }

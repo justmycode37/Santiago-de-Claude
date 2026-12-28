@@ -1,0 +1,29 @@
+# Is all code in the form its formatter gives it? (tools/format.mts; `npm run format` puts it right)
+name: Format
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: format-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  format:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      # The formatters' programs, each at the version and with the hash that tools/format.mts names
+      - uses: actions/cache@v6
+        with:
+          path: node_modules/.cache/format
+          key: format-${{ hashFiles('tools/format.mts') }}
+      - run: node tools/format.mts --check

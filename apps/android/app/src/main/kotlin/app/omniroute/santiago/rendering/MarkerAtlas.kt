@@ -3,11 +3,11 @@ package app.omniroute.santiago.rendering
 import android.graphics.Bitmap
 
 /**
- * The sprites of one marker layer in a single texture. The main thread gives every sprite a place ([slot]) and
- * queues its pixels; MapLibre's render thread uploads them ([drain]) before it draws a scene that uses them.
+ * The sprites of one marker layer in a single texture. The main thread gives every sprite a place ([slot]) and queues
+ * its pixels; MapLibre's render thread uploads them ([drain]) before it draws a scene that uses them.
  *
- * When the texture is full it is emptied and laid out anew, larger while it may grow. That starts a new
- * [generation]: places of the one before are void, and a scene only draws sprites of its own generation.
+ * When the texture is full it is emptied and laid out anew, larger while it may grow. That starts a new [generation]:
+ * places of the one before are void, and a scene only draws sprites of its own generation.
  */
 internal class MarkerAtlas(initialSize: Int = 1024, private val maxSize: Int = 2048) {
     /** The places of one generation: u0, v0, u1, v1 and the size in logical pixels of every slot. */
@@ -19,7 +19,10 @@ internal class MarkerAtlas(initialSize: Int = 1024, private val maxSize: Int = 2
     @Volatile
     var table = Table(0, initialSize, FloatArray(RECT * 64))
         private set
-    val generation get() = table.generation
+
+    val generation
+        get() = table.generation
+
     /** A sprite found no room since the last [reset]: the caller empties the atlas and places its sprites again. */
     var overflowed = false
         private set
@@ -40,11 +43,13 @@ internal class MarkerAtlas(initialSize: Int = 1024, private val maxSize: Int = 2
     fun peek(key: Any): Int = slots[key] ?: -1
 
     /**
-     * The place of the sprite [key], laid out on first use from [make] (its bitmap and its size in logical
-     * pixels; null when there is none). -1 when it has no place: no bitmap, or no room left.
+     * The place of the sprite [key], laid out on first use from [make] (its bitmap and its size in logical pixels; null
+     * when there is none). -1 when it has no place: no bitmap, or no room left.
      */
     fun slot(key: Any, make: () -> Triple<Bitmap, Float, Float>?): Int {
-        slots[key]?.let { return it }
+        slots[key]?.let {
+            return it
+        }
         val (bitmap, width, height) = make() ?: return -1
         val current = table
         val w = bitmap.width
@@ -120,8 +125,12 @@ internal class MarkerAtlas(initialSize: Int = 1024, private val maxSize: Int = 2
         val i = slot * RECT
         if (slot < 0 || i + RECT > table.rects.size) return false
         val r = table.rects
-        out.u0 = r[i]; out.v0 = r[i + 1]; out.u1 = r[i + 2]; out.v1 = r[i + 3]
-        out.width = r[i + 4]; out.height = r[i + 5]
+        out.u0 = r[i]
+        out.v0 = r[i + 1]
+        out.u1 = r[i + 2]
+        out.v1 = r[i + 3]
+        out.width = r[i + 4]
+        out.height = r[i + 5]
         return out.width > 0f
     }
 

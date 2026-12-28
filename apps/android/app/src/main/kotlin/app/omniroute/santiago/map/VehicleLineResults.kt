@@ -39,13 +39,13 @@ import app.omniroute.santiago.journeys.lineLabel
 import app.omniroute.santiago.kante.KanteClient
 import app.omniroute.santiago.search.distanceLabel
 import app.omniroute.santiago.ui.tr
+import java.io.IOException
 import kante.v1.BBox
 import kante.v1.Coord
 import kante.v1.Line
 import kante.v1.Vehicle
 import kante.v1.VehiclesRequest
 import kotlinx.coroutines.delay
-import java.io.IOException
 
 /** The line portion of destination search. Ordinary place queries never start a vehicle request. */
 @Composable
@@ -58,9 +58,10 @@ fun VehicleLineResults(
     modifier: Modifier = Modifier,
     userLocation: Coord? = null,
 ) {
-    val lookup = remember(client) {
-        VehicleLineLookup { box -> client.vehicles(VehiclesRequest.newBuilder().setBbox(box).build()) }
-    }
+    val lookup =
+        remember(client) {
+            VehicleLineLookup { box -> client.vehicles(VehiclesRequest.newBuilder().setBbox(box).build()) }
+        }
     val parsed = remember(query) { vehicleLineQuery(query) } ?: return
     val from = userLocation?.takeIf { it.usable() && bounds?.contains(it) == true } ?: center
     if (!from.usable() || LocalInspectionMode.current) return
@@ -84,33 +85,60 @@ fun VehicleLineResults(
     if (result == null && !failed) return
     Column(modifier.fillMaxWidth().testTag("vehicle-lines")) {
         if (result == null || result.rows.isEmpty()) {
-            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 10.dp, top = 5.dp, bottom = 5.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Text(tr(if (failed) "Live vehicles are unavailable" else "No matching lines nearby"),
-                    Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodySmall)
+            Row(
+                Modifier.fillMaxWidth().padding(start = 16.dp, end = 10.dp, top = 5.dp, bottom = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    tr(if (failed) "Live vehicles are unavailable" else "No matching lines nearby"),
+                    Modifier.weight(1f),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                )
                 if (failed) TextButton({ attempt++ }) { Text(tr("Retry")) }
             }
         } else {
             for ((index, row) in result.rows.withIndex()) key(row.line.explorerKey) {
-                Row(Modifier.fillMaxWidth().testTag("vehicle-line-$index").clickable(role = Role.Button,
-                    onClickLabel = tr("Show line")) {
-                    onExplore(row.line, row.vehicles, result.box, result.engineTime)
-                }.heightIn(min = 58.dp).padding(horizontal = 16.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    Modifier.fillMaxWidth()
+                        .testTag("vehicle-line-$index")
+                        .clickable(
+                            role = Role.Button,
+                            onClickLabel = tr("Show line"),
+                        ) {
+                            onExplore(row.line, row.vehicles, result.box, result.engineTime)
+                        }
+                        .heightIn(min = 58.dp)
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     LineBadge(row.line, row.headsigns.firstOrNull().orEmpty(), Modifier.widthIn(max = 83.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(row.headsigns.joinToString(" ↔ ").ifBlank { lineLabel(row.line) },
-                            style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            row.headsigns.joinToString(" ↔ ").ifBlank { lineLabel(row.line) },
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                         val many = tr("{1} on the way nearby").replace("{1}", row.vehicles.size.toString())
-                        Text(listOf(row.line.operator, many, distanceLabel(row.metres)).filter { it.isNotBlank() }
-                            .joinToString(" · "), style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
-                            overflow = TextOverflow.Ellipsis)
+                        Text(
+                            listOf(row.line.operator, many, distanceLabel(row.metres))
+                                .filter { it.isNotBlank() }
+                                .joinToString(" · "),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
-                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, Modifier.size(20.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Icon(
+                        Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        null,
+                        Modifier.size(20.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
         }

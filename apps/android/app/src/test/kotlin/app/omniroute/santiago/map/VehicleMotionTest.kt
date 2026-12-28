@@ -22,16 +22,31 @@ class VehicleMotionTest {
     private val start = coord(46.0, 7.0)
     private val station = coord(46.01, 7.0)
     private val north = HopWay.newBuilder().setPath("_kwwG_evi@o}@?").build()
-    private val east = Onward.newBuilder().setDep(115).setArr(125).setTo(coord(46.01, 7.02))
-        .setWay(HopWay.newBuilder().setPath("oiywG_evi@?_|B")).build()
+    private val east =
+        Onward.newBuilder()
+            .setDep(115)
+            .setArr(125)
+            .setTo(coord(46.01, 7.02))
+            .setWay(HopWay.newBuilder().setPath("oiywG_evi@?_|B"))
+            .build()
 
-    private fun train() = Vehicle.newBuilder().setLine(Line.newBuilder().setMode(Mode.MODE_RAIL)
-        .setCategory("IC").setName("IC61")).setFrom(start).setTo(station).setDep(100).setArr(110)
-        .setWay(north).setFrac(0.5f).setOnward(east)
+    private fun train() =
+        Vehicle.newBuilder()
+            .setLine(
+                Line.newBuilder().setMode(Mode.MODE_RAIL).setCategory("IC").setName("IC61"),
+            )
+            .setFrom(start)
+            .setTo(station)
+            .setDep(100)
+            .setArr(110)
+            .setWay(north)
+            .setFrac(0.5f)
+            .setOnward(east)
 
     private fun VehicleMotion.sampleAt(seconds: Double) = DoubleArray(len).also { sample(seconds, it, 0) }
 
-    @Test fun samplesTripAndFleetAtTheSameInstantEvenWithDifferentNetworkDelays() {
+    @Test
+    fun samplesTripAndFleetAtTheSameInstantEvenWithDifferentNetworkDelays() {
         val fleet = VehicleMotion(train().build(), 105)
         val trip = VehicleMotion(train().setFrac(0.3f).build(), 103, selected = true)
         val first = fleet.sampleAt(fleet.elapsedAt(106.25, 200L))
@@ -42,7 +57,8 @@ class VehicleMotionTest {
         assertEquals(7.01, fleet.sampleAt(fleet.elapsedAt(120.0, 400L))[1], 1e-7)
     }
 
-    @Test fun understandsUnsignedUnixTimeAndFallsBackToElapsedRealtimeForMissingTimestamps() {
+    @Test
+    fun understandsUnsignedUnixTimeAndFallsBackToElapsedRealtimeForMissingTimestamps() {
         val future = VehicleMotion(train().build(), 2_300_000_000L.toInt())
         assertEquals(0.25, future.elapsedAt(2_300_000_000.25, 100L), 0.0)
         for (stamp in listOf(null, 0)) {
@@ -53,7 +69,8 @@ class VehicleMotionTest {
         assertEquals(0.125, future.elapsedAt(Double.NaN, 125L), 0.0)
     }
 
-    @Test fun skipsFrameRateRedrawDuringDwellAndAfterTheLastKnownHop() {
+    @Test
+    fun skipsFrameRateRedrawDuringDwellAndAfterTheLastKnownHop() {
         val motion = VehicleMotion(train().build(), 105)
         val out = DoubleArray(motion.len)
         assertTrue(motion.sample(0.0, out, 0))
@@ -63,7 +80,8 @@ class VehicleMotionTest {
         assertFalse(motion.sample(20.0, out, 0))
     }
 
-    @Test fun convertsTimeToDistanceThroughAccelerationCruiseAndBraking() {
+    @Test
+    fun convertsTimeToDistanceThroughAccelerationCruiseAndBraking() {
         val motion = Motion.newBuilder().setLenM(80f).setAccel(5f).setBrake(5f).setCruise(10f).build()
         assertEquals(0.0, wayShare(motion, 10.0, -1.0), 0.0)
         assertEquals(0.03125, wayShare(motion, 10.0, 0.1), 1e-9)
@@ -74,9 +92,15 @@ class VehicleMotionTest {
         assertEquals(0.0, wayShare(motion, 10.0, Double.NaN), 0.0)
     }
 
-    @Test fun surveyedTramMarkAnchorsTheCabAndIsScopedToItsLine() {
-        val details = PlatformDetails.read(JSONObject("""{"tramMarks":{"700000,4601000":{
-            "9":[700000,4601001],"10":[700000,4601100]}}}"""))
+    @Test
+    fun surveyedTramMarkAnchorsTheCabAndIsScopedToItsLine() {
+        val details =
+            PlatformDetails.read(
+                JSONObject(
+                    """{"tramMarks":{"700000,4601000":{
+            "9":[700000,4601001],"10":[700000,4601100]}}}""",
+                ),
+            )
         val tram = Line.newBuilder().setMode(Mode.MODE_TRAM).setName("9").build()
         assertEquals(coord(46.01001, 7.0), details.cabMark(tram, station))
         assertNull(details.cabMark(tram.toBuilder().setName("10").build(), station))
@@ -90,9 +114,15 @@ class VehicleMotionTest {
         assertEquals(arrived[2], departed[2], 1e-7)
     }
 
-    @Test fun onlyFocusedRailShowsTheExactQuaysSignsWithinNinetyMetres() {
-        val details = PlatformDetails.read(JSONObject("""{"sectors":{"700000,4601000":
-            ["8507000","3",[["A",700001,4601000],["B",700100,4601000],["?",1,1]]]}}"""))
+    @Test
+    fun onlyFocusedRailShowsTheExactQuaysSignsWithinNinetyMetres() {
+        val details =
+            PlatformDetails.read(
+                JSONObject(
+                    """{"sectors":{"700000,4601000":
+            ["8507000","3",[["A",700001,4601000],["B",700100,4601000],["?",1,1]]]}}""",
+                ),
+            )
         val selected = VehicleMotion(train().build(), 105, true, details = details)
         val guide = requireNotNull(selected.approachAt(0.0))
         assertEquals(listOf("A", "B"), guide.labels.map { it.name })
@@ -102,7 +132,8 @@ class VehicleMotionTest {
         assertNull(VehicleMotion(train().build(), 105, details = details).approachAt(0.0))
     }
 
-    @Test fun railCarriagesCanSpanTwoHopsWhileWaitingAtAPlatform() {
+    @Test
+    fun railCarriagesCanSpanTwoHopsWhileWaitingAtAPlatform() {
         val train = VehicleMotion(train().build(), 105)
         assertEquals(46.005, train.sampleAt(0.0)[0], 1e-7)
         val dwell = train.sampleAt(8.0)
@@ -114,7 +145,8 @@ class VehicleMotionTest {
         assertEquals(7.02, train.sampleAt(100.0)[1], 1e-7)
     }
 
-    @Test fun clippedWayIsRescaledAndDoesNotJumpToAnUnconnectedHop() {
+    @Test
+    fun clippedWayIsRescaledAndDoesNotJumpToAnUnconnectedHop() {
         val portion = north.toBuilder().setSpan(Span.newBuilder().setStart(0.25f).setEnd(0.75f))
         val train = VehicleMotion(train().setWay(portion).build(), 105)
         assertEquals(46.005, train.sampleAt(0.0)[0], 1e-7)
@@ -124,9 +156,9 @@ class VehicleMotionTest {
         for (i in 1 until end.size step 2) assertEquals(7.0, end[i], 1e-7)
     }
 
-    @Test fun stationaryPositionUsesReportedTrackPointAndDoesNotInventADirection() {
-        val stopped = train().setFrom(station).setPoint(coord(46.0101, 7.0001))
-            .clearWay().clearOnward().build()
+    @Test
+    fun stationaryPositionUsesReportedTrackPointAndDoesNotInventADirection() {
+        val stopped = train().setFrom(station).setPoint(coord(46.0101, 7.0001)).clearWay().clearOnward().build()
         val motion = VehicleMotion(stopped, 110)
         assertFalse(motion.hasDirection)
         assertEquals(46.0101, motion.sampleAt(9.0)[0], 1e-7)
@@ -135,7 +167,8 @@ class VehicleMotionTest {
         assertEquals(7.01, leaving.sampleAt(10.0)[1], 1e-7)
     }
 
-    @Test fun cancelledEndedAndUnlocatedTripsAreNotRendered() {
+    @Test
+    fun cancelledEndedAndUnlocatedTripsAreNotRendered() {
         val position = Position.newBuilder().setState(PositionState.POSITION_STATE_AT)
         val trip = Trip.newBuilder().setTripId("trip").setPosition(position)
         assertNull(trip.build().mapVehicle())

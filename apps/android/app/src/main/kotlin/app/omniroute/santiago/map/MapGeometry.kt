@@ -19,9 +19,9 @@ import kante.v1.StopCall
 import kante.v1.Trip
 import kante.v1.Walk
 import kante.v1.WalkStepKind
-import org.json.JSONObject
 import kotlin.math.max
 import kotlin.math.min
+import org.json.JSONObject
 
 /** A GPX track, a ski route or another path in travel order; colors are six-digit CSS hex. */
 data class MapTrail(val points: List<Coord>, val color: String, val dashed: Boolean = false)
@@ -48,14 +48,22 @@ internal fun Coord.usable() = lat in -85.0..85.0 && lon in -180.0..180.0 && (lat
 internal class Bounds {
     var west = Double.POSITIVE_INFINITY
         private set
+
     var south = Double.POSITIVE_INFINITY
         private set
+
     var east = Double.NEGATIVE_INFINITY
         private set
+
     var north = Double.NEGATIVE_INFINITY
         private set
-    val empty get() = west > east
-    val center get() = coord((north + south) / 2, (east + west) / 2)
+
+    val empty
+        get() = west > east
+
+    val center
+        get() = coord((north + south) / 2, (east + west) / 2)
+
     fun add(point: Coord) {
         if (!point.usable()) return
         west = min(west, point.lon)
@@ -73,6 +81,7 @@ internal class Bounds {
 }
 
 internal const val EMPTY_FEATURES = """{"type":"FeatureCollection","features":[]}"""
+
 internal data class Shapes(
     val json: String = EMPTY_FEATURES,
     val bounds: Bounds = Bounds(),
@@ -81,8 +90,10 @@ internal data class Shapes(
     val targets: PlaceTargets? = null,
 )
 
-/** Indices in rendered GeoJSON refer to the list from which that particular tile was built.
- * MapLibre can keep it on screen while a newer query is still being processed. */
+/**
+ * Indices in rendered GeoJSON refer to the list from which that particular tile was built. MapLibre can keep it on
+ * screen while a newer query is still being processed.
+ */
 internal class PlaceTargets(private val pins: List<Place>, private val selected: Place?) {
     fun resolve(index: Int, id: String?, name: String?): Place? {
         if (name == null || id == null) return null
@@ -92,8 +103,8 @@ internal class PlaceTargets(private val pins: List<Place>, private val selected:
 }
 
 /**
- * Native GeoJsonSource accepts the serialised collection directly. Stream large ride paths
- * on a worker instead of allocating a JSON array and two boxed Doubles per coordinate.
+ * Native GeoJsonSource accepts the serialised collection directly. Stream large ride paths on a worker instead of
+ * allocating a JSON array and two boxed Doubles per coordinate.
  */
 private class Features {
     private val output = StringBuilder("""{"type":"FeatureCollection","features":[""")
@@ -109,7 +120,8 @@ private class Features {
             if (index > 0) output.append(',')
             output.append(JSONObject.quote(key)).append(':')
             when (value) {
-                is Number, is Boolean -> output.append(value)
+                is Number,
+                is Boolean -> output.append(value)
                 else -> output.append(JSONObject.quote(value.toString()))
             }
         }
@@ -158,17 +170,21 @@ internal fun routeShapes(input: RouteInput): Shapes {
     val trip = input.trip
     if (trip != null) {
         features.ride(trip.line, trip.headsign, trip.path, trip.geometry, trip.callsList, input, 1.0)
-    } else input.journey?.legsList?.forEachIndexed { index, leg ->
-        val opacity = when {
-            input.activeLeg == null || input.activeLeg == index -> 1.0
-            index < input.activeLeg -> 0.35
-            else -> 0.5
+    } else
+        input.journey?.legsList?.forEachIndexed { index, leg ->
+            val opacity =
+                when {
+                    input.activeLeg == null || input.activeLeg == index -> 1.0
+                    index < input.activeLeg -> 0.35
+                    else -> 0.5
+                }
+            if (leg.hasRide())
+                with(leg.ride) {
+                    val calls = listOf(from) + intermediateList + to
+                    features.ride(line, headsign, path, geometry, calls, input, opacity)
+                }
+            else if (leg.hasWalk()) features.walk(leg.walk, opacity, input.profiles)
         }
-        if (leg.hasRide()) with(leg.ride) {
-            val calls = listOf(from) + intermediateList + to
-            features.ride(line, headsign, path, geometry, calls, input, opacity)
-        } else if (leg.hasWalk()) features.walk(leg.walk, opacity, input.profiles)
-    }
     return features.finish()
 }
 
@@ -190,23 +206,35 @@ private fun Features.ride(
     val parts = if (coords != null && service.mode.onRails()) input.tunnels?.ride(coords).orEmpty() else emptyList()
     if (parts.isEmpty()) {
         line(coords ?: stops.map { it.quay.pos }, "kind" to "ride", "color" to color, "opacity" to opacity)
-    } else for (part in parts) {
-        val kind = if (part.underground) "ride-tunnel" else "ride"
-        line(part.points, "kind" to kind, "color" to color, "opacity" to opacity)
-        if (part.portalAtEnd) point(part.points.last(), "kind" to "portal", "opacity" to opacity)
-    }
+    } else
+        for (part in parts) {
+            val kind = if (part.underground) "ride-tunnel" else "ride"
+            line(part.points, "kind" to kind, "color" to color, "opacity" to opacity)
+            if (part.portalAtEnd) point(part.points.last(), "kind" to "portal", "opacity" to opacity)
+        }
     stops.forEachIndexed { index, stop ->
         val q = stop.quay
-        point(q.pos, "kind" to "stop", "color" to color, "end" to (index == 0 || index == stops.lastIndex),
-            "opacity" to opacity, "stationId" to q.stationId, "name" to q.stationName, "ref" to q.label,
-            "lat" to q.pos.latE7, "lng" to q.pos.lonE7)
+        point(
+            q.pos,
+            "kind" to "stop",
+            "color" to color,
+            "end" to (index == 0 || index == stops.lastIndex),
+            "opacity" to opacity,
+            "stationId" to q.stationId,
+            "name" to q.stationName,
+            "ref" to q.label,
+            "lat" to q.pos.latE7,
+            "lng" to q.pos.lonE7,
+        )
         if (index == 0 && q.label.isNotBlank()) {
-            val noun = when (q.noun) {
-                QuayNoun.QUAY_NOUN_TRACK -> input.labels.platform
-                QuayNoun.QUAY_NOUN_EDGE, QuayNoun.QUAY_NOUN_BAY -> input.labels.bay
-                QuayNoun.QUAY_NOUN_PIER -> input.labels.pier
-                else -> input.labels.stop
-            }
+            val noun =
+                when (q.noun) {
+                    QuayNoun.QUAY_NOUN_TRACK -> input.labels.platform
+                    QuayNoun.QUAY_NOUN_EDGE,
+                    QuayNoun.QUAY_NOUN_BAY -> input.labels.bay
+                    QuayNoun.QUAY_NOUN_PIER -> input.labels.pier
+                    else -> input.labels.stop
+                }
             point(q.pos, "kind" to "sign", "opacity" to opacity, "label" to "$noun ${q.label}")
         }
     }
@@ -243,8 +271,11 @@ private fun Features.walk(walk: Walk, opacity: Double, profiles: List<StationPro
         val b = min(end, shelter.to)
         for (i in a until b) cover[i] = shelter.kind
     }
-    val lifts = walk.stepsList.filter { it.kind == WalkStepKind.WALK_STEP_KIND_LIFT }
-        .mapNotNull { path.getOrNull(it.from) }.toSet()
+    val lifts =
+        walk.stepsList
+            .filter { it.kind == WalkStepKind.WALK_STEP_KIND_LIFT }
+            .mapNotNull { path.getOrNull(it.from) }
+            .toSet()
     fun underground(i: Int) = i < walk.levelsCount && walk.getLevels(i).level < 0
     var begin = start
     var below = false
@@ -267,7 +298,8 @@ private fun Features.walk(walk: Walk, opacity: Double, profiles: List<StationPro
     }
     emit(end)
     for (step in walk.stepsList) {
-        if (!step.hasToLevel() || !step.toLevel.isFinite() || step.toLevel == step.level || step.from !in path.indices) continue
+        if (!step.hasToLevel() || !step.toLevel.isFinite() || step.toLevel == step.level || step.from !in path.indices)
+            continue
         val arrow = if (step.toLevel > step.level) "↑" else "↓"
         val level = step.toLevel.toString().removeSuffix(".0")
         point(path[step.from], "kind" to "level", "opacity" to opacity, "label" to "$arrow $level")
@@ -283,9 +315,12 @@ internal fun roadPortalShapes(portals: List<Coord>): String {
 internal fun placeShapes(places: List<Place>, selected: Place? = null, language: String = "en"): Shapes {
     val features = Features()
     val icons = mutableMapOf<String, Place>()
-    val chosen = if (selected == null) -1 else places.indexOfFirst {
-        if (selected.id.isBlank()) it.name == selected.name && it.pos == selected.pos else it.id == selected.id
-    }
+    val chosen =
+        if (selected == null) -1
+        else
+            places.indexOfFirst {
+                if (selected.id.isBlank()) it.name == selected.name && it.pos == selected.pos else it.id == selected.id
+            }
     fun emit(index: Int, place: Place, active: Boolean) {
         if (!place.pos.usable()) return
         val label = pinLabel(app.omniroute.santiago.places.localizedPlaceTitle(place, language), active)
@@ -296,17 +331,34 @@ internal fun placeShapes(places: List<Place>, selected: Place? = null, language:
             val key = "pin-${pin.fill.toString(16)}-${pin.ink.toString(16)}-${pin.glyph.hashCode()}"
             icons.putIfAbsent(key, place)
             val color = "#" + (pin.fill and 0xffffffL).toString(16).padStart(6, '0')
-            features.point(place.pos, "index" to index, "id" to place.id, "name" to place.name,
-                "color" to color, "icon" to key, "label" to label, "selected" to active)
+            features.point(
+                place.pos,
+                "index" to index,
+                "id" to place.id,
+                "name" to place.name,
+                "color" to color,
+                "icon" to key,
+                "label" to label,
+                "selected" to active,
+            )
             return
         }
-        val color = when (place.kind) {
-            PlaceKind.PLACE_KIND_STATION -> "#175b91"
-            PlaceKind.PLACE_KIND_POI -> "#9e4a30"
-            else -> "#364558"
-        }
-        features.point(place.pos, "index" to index, "id" to place.id, "rank" to (index + 1).coerceAtLeast(1).toString(),
-            "name" to place.name, "label" to label, "color" to color, "selected" to active)
+        val color =
+            when (place.kind) {
+                PlaceKind.PLACE_KIND_STATION -> "#175b91"
+                PlaceKind.PLACE_KIND_POI -> "#9e4a30"
+                else -> "#364558"
+            }
+        features.point(
+            place.pos,
+            "index" to index,
+            "id" to place.id,
+            "rank" to (index + 1).coerceAtLeast(1).toString(),
+            "name" to place.name,
+            "label" to label,
+            "color" to color,
+            "selected" to active,
+        )
     }
     for ((index, place) in places.withIndex()) if (index != chosen) emit(index, place, false)
     // The community sheet can refresh before its selected venue returns in the new viewport.
@@ -328,8 +380,10 @@ internal fun trailShapes(trails: List<MapTrail>): Shapes {
 
 internal data class PlatformSelection(val stationId: String, val ref: String)
 
-/** Only an edge of the selected station may light up. Platform 1 at a neighbouring bus stop
- * must not inherit a train board's selection, even if it is a few metres closer to the tap. */
+/**
+ * Only an edge of the selected station may light up. Platform 1 at a neighbouring bus stop must not inherit a train
+ * board's selection, even if it is a few metres closer to the tap.
+ */
 internal fun platformHighlight(data: Platforms, selected: PlatformSelection): Shapes {
     val features = Features()
     val label = selected.ref.trim()
@@ -338,9 +392,15 @@ internal fun platformHighlight(data: Platforms, selected: PlatformSelection): Sh
         val ref = data.ref(edge)
         if (!ref.trim().equals(label, ignoreCase = true)) continue
         val place = data.at(edge) ?: continue
-        features.point(place.pos, "ref" to ref, "radius" to (4 + ref.length * 5).coerceIn(13, 25),
-            "stationId" to place.id, "name" to place.name,
-            "lat" to place.pos.latE7, "lng" to place.pos.lonE7)
+        features.point(
+            place.pos,
+            "ref" to ref,
+            "radius" to (4 + ref.length * 5).coerceIn(13, 25),
+            "stationId" to place.id,
+            "name" to place.name,
+            "lat" to place.pos.latE7,
+            "lng" to place.pos.lonE7,
+        )
     }
     return features.finish()
 }

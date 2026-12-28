@@ -2,10 +2,15 @@ package app.omniroute.santiago.hiking
 
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
-import kante.v1.BBox
-import kotlinx.coroutines.Dispatchers
 import app.omniroute.santiago.network.SharedHttp
 import app.omniroute.santiago.network.boundedText
+import java.io.IOException
+import java.net.URLEncoder
+import java.util.Locale
+import java.util.concurrent.TimeUnit
+import kante.v1.BBox
+import kotlin.math.abs
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.CookieJar
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -16,11 +21,6 @@ import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.IOException
-import java.net.URLEncoder
-import java.util.Locale
-import java.util.concurrent.TimeUnit
-import kotlin.math.abs
 
 /** Remote data source for Switzerland's signed hiking trails and terrain elevation profiles. */
 interface HikingRepository {
@@ -64,16 +64,18 @@ class SwisstopoHikingApi(
 ) : HikingRepository {
 
     private val base = baseUrl.trimEnd('/').toHttpUrl()
-    private val client = (http ?: SharedHttp.client).newBuilder()
-        .followRedirects(false)
-        .followSslRedirects(false)
-        .cookieJar(CookieJar.NO_COOKIES)
-        .cache(null)
-        .connectTimeout(8, TimeUnit.SECONDS)
-        .writeTimeout(8, TimeUnit.SECONDS)
-        .readTimeout(12, TimeUnit.SECONDS)
-        .callTimeout(15, TimeUnit.SECONDS)
-        .build()
+    private val client =
+        (http ?: SharedHttp.client)
+            .newBuilder()
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .cookieJar(CookieJar.NO_COOKIES)
+            .cache(null)
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .writeTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(12, TimeUnit.SECONDS)
+            .callTimeout(15, TimeUnit.SECONDS)
+            .build()
 
     override suspend fun routesInView(
         bounds: BBox,
@@ -93,19 +95,21 @@ class SwisstopoHikingApi(
         val w = widthPx.coerceIn(100, 4096)
         val h = heightPx.coerceIn(100, 4096)
 
-        val url = base.newBuilder()
-            .addPathSegments("api/MapServer/identify")
-            .addQueryParameter("geometry", box)
-            .addQueryParameter("geometryType", "esriGeometryEnvelope")
-            .addQueryParameter("layers", "all:$ROUTES_LAYER")
-            .addQueryParameter("mapExtent", box)
-            .addQueryParameter("imageDisplay", "$w,$h,96")
-            .addQueryParameter("tolerance", "0")
-            .addQueryParameter("sr", "4326")
-            .addQueryParameter("returnGeometry", "false")
-            .addQueryParameter("limit", "50")
-            .addQueryParameter("lang", sanitizeLang(lang))
-            .build()
+        val url =
+            base
+                .newBuilder()
+                .addPathSegments("api/MapServer/identify")
+                .addQueryParameter("geometry", box)
+                .addQueryParameter("geometryType", "esriGeometryEnvelope")
+                .addQueryParameter("layers", "all:$ROUTES_LAYER")
+                .addQueryParameter("mapExtent", box)
+                .addQueryParameter("imageDisplay", "$w,$h,96")
+                .addQueryParameter("tolerance", "0")
+                .addQueryParameter("sr", "4326")
+                .addQueryParameter("returnGeometry", "false")
+                .addQueryParameter("limit", "50")
+                .addQueryParameter("lang", sanitizeLang(lang))
+                .build()
 
         val raw = executeGet(url.toString(), MAX_LIST_RESPONSE_BYTES)
         return withContext(Dispatchers.Default) { parseIdentifyResponse(raw) }
@@ -118,15 +122,17 @@ class SwisstopoHikingApi(
         val trimmed = query.trim().take(120)
         if (trimmed.isEmpty()) return emptyList()
 
-        val url = base.newBuilder()
-            .addPathSegments("api/SearchServer")
-            .addQueryParameter("type", "featuresearch")
-            .addQueryParameter("features", ROUTES_LAYER)
-            .addQueryParameter("searchText", trimmed)
-            .addQueryParameter("sr", "4326")
-            .addQueryParameter("limit", "30")
-            .addQueryParameter("lang", sanitizeLang(lang))
-            .build()
+        val url =
+            base
+                .newBuilder()
+                .addPathSegments("api/SearchServer")
+                .addQueryParameter("type", "featuresearch")
+                .addQueryParameter("features", ROUTES_LAYER)
+                .addQueryParameter("searchText", trimmed)
+                .addQueryParameter("sr", "4326")
+                .addQueryParameter("limit", "30")
+                .addQueryParameter("lang", sanitizeLang(lang))
+                .build()
 
         val raw = executeGet(url.toString(), MAX_LIST_RESPONSE_BYTES)
         return withContext(Dispatchers.Default) { parseSearchResponse(raw) }
@@ -141,13 +147,15 @@ class SwisstopoHikingApi(
             throw IllegalArgumentException("Invalid swisstopo route feature id: $featureId")
         }
 
-        val url = base.newBuilder()
-            .addPathSegments("api/MapServer/$ROUTES_LAYER")
-            .addPathSegment(cleanId)
-            .addQueryParameter("geometryFormat", "geojson")
-            .addQueryParameter("sr", "4326")
-            .addQueryParameter("lang", sanitizeLang(lang))
-            .build()
+        val url =
+            base
+                .newBuilder()
+                .addPathSegments("api/MapServer/$ROUTES_LAYER")
+                .addPathSegment(cleanId)
+                .addQueryParameter("geometryFormat", "geojson")
+                .addQueryParameter("sr", "4326")
+                .addQueryParameter("lang", sanitizeLang(lang))
+                .build()
 
         val raw = executeGet(url.toString(), MAX_FEATURE_RESPONSE_BYTES)
         return withContext(Dispatchers.Default) { parseRouteFeatureResponse(cleanId, raw) }
@@ -158,30 +166,30 @@ class SwisstopoHikingApi(
     ): List<Double> {
         if (points.size < 2) return emptyList()
         val body = withContext(Dispatchers.Default) { buildProfileRequestBody(points) }
-        val url = base.newBuilder()
-            .addPathSegment("profile.json")
-            .build()
+        val url = base.newBuilder().addPathSegment("profile.json").build()
         val raw = executePost(url.toString(), body, MAX_PROFILE_RESPONSE_BYTES)
         return withContext(Dispatchers.Default) { parseProfileResponse(raw) }
     }
 
     private suspend fun executeGet(url: String, maxBytes: Long): String {
-        val request = Request.Builder()
-            .url(url)
-            .header("Accept", "application/json")
-            .header("User-Agent", USER_AGENT)
-            .get()
-            .build()
+        val request =
+            Request.Builder()
+                .url(url)
+                .header("Accept", "application/json")
+                .header("User-Agent", USER_AGENT)
+                .get()
+                .build()
         return client.boundedText(request, maxBytes)
     }
 
     private suspend fun executePost(url: String, body: RequestBody, maxBytes: Long): String {
-        val request = Request.Builder()
-            .url(url)
-            .header("Accept", "application/json")
-            .header("User-Agent", USER_AGENT)
-            .post(body)
-            .build()
+        val request =
+            Request.Builder()
+                .url(url)
+                .header("Accept", "application/json")
+                .header("User-Agent", USER_AGENT)
+                .post(body)
+                .build()
         return client.boundedText(request, maxBytes)
     }
 
@@ -200,8 +208,8 @@ private val ALLOWED_LANGS = setOf("de", "fr", "it", "rm", "en")
 private val FEATURE_ID_RE = Regex("""^[A-Za-z0-9._-]{1,64}$""")
 
 /**
- * Plain `application/x-www-form-urlencoded` MediaType with NO charset parameter:
- * swisstopo's `profile.json` returns HTTP 415 if `; charset=utf-8` is appended.
+ * Plain `application/x-www-form-urlencoded` MediaType with NO charset parameter: swisstopo's `profile.json` returns
+ * HTTP 415 if `; charset=utf-8` is appended.
  */
 internal val PLAIN_FORM_MEDIA_TYPE = "application/x-www-form-urlencoded".toMediaType()
 
@@ -212,8 +220,7 @@ internal fun sanitizeLang(lang: String): String {
 
 internal fun isValidFeatureId(featureId: String): Boolean = FEATURE_ID_RE.matches(featureId)
 
-private fun JSONObject.optCleanString(key: String): String =
-    if (isNull(key)) "" else optString(key, "")
+private fun JSONObject.optCleanString(key: String): String = if (isNull(key)) "" else optString(key, "")
 
 /** Build the URL-encoded body string for swisstopo `profile.json` (LV95, at most 300 points). */
 internal fun buildProfileFormEncodedString(points: List<HikePoint>): String {
@@ -229,9 +236,8 @@ internal fun buildProfileFormEncodedString(points: List<HikePoint>): String {
 }
 
 /**
- * Construct an OkHttp [RequestBody] whose `Content-Type` is strictly
- * `application/x-www-form-urlencoded` (using `ByteArray.toRequestBody`, which unlike
- * `String.toRequestBody` does not append `; charset=utf-8`).
+ * Construct an OkHttp [RequestBody] whose `Content-Type` is strictly `application/x-www-form-urlencoded` (using
+ * `ByteArray.toRequestBody`, which unlike `String.toRequestBody` does not append `; charset=utf-8`).
  */
 internal fun buildProfileRequestBody(points: List<HikePoint>): RequestBody {
     val encoded = buildProfileFormEncodedString(points)
@@ -249,9 +255,7 @@ internal fun parseIdentifyResponse(raw: String): List<RouteRow> {
         val fid = item.optCleanString("featureId").ifBlank { item.optCleanString("id") }.trim()
         if (!isValidFeatureId(fid)) continue
         val attrs = item.optJSONObject("attributes") ?: continue
-        val label = attrs.optCleanString("label")
-            .ifBlank { attrs.optCleanString("chmobil_title") }
-            .trim()
+        val label = attrs.optCleanString("label").ifBlank { attrs.optCleanString("chmobil_title") }.trim()
         if (label.isEmpty()) continue
         val row = routeRowOf(fid, label)
         if (seen.add(row.id)) out.add(row)
@@ -268,9 +272,7 @@ internal fun parseSearchResponse(raw: String): List<RouteRow> {
     for (i in 0 until limit) {
         val item = results.optJSONObject(i) ?: continue
         val attrs = item.optJSONObject("attrs") ?: continue
-        val fid = attrs.optCleanString("featureId")
-            .ifBlank { attrs.optCleanString("feature_id") }
-            .trim()
+        val fid = attrs.optCleanString("featureId").ifBlank { attrs.optCleanString("feature_id") }.trim()
         if (!isValidFeatureId(fid)) continue
         val label = attrs.optCleanString("label").trim()
         if (label.isEmpty()) continue
@@ -282,17 +284,13 @@ internal fun parseSearchResponse(raw: String): List<RouteRow> {
 
 internal fun parseRouteFeatureResponse(featureId: String, raw: String): Hike {
     val root = JSONObject(raw)
-    val feature = root.optJSONObject("feature")
-        ?: throw IOException("Missing feature in swisstopo response")
+    val feature = root.optJSONObject("feature") ?: throw IOException("Missing feature in swisstopo response")
     val props = feature.optJSONObject("properties") ?: JSONObject()
-    val label = props.optCleanString("label")
-        .ifBlank { props.optCleanString("chmobil_title") }
-        .ifBlank { "Route $featureId" }
-    val geom = feature.optJSONObject("geometry")
-        ?: throw IOException("Route without geometry: $featureId")
+    val label =
+        props.optCleanString("label").ifBlank { props.optCleanString("chmobil_title") }.ifBlank { "Route $featureId" }
+    val geom = feature.optJSONObject("geometry") ?: throw IOException("Route without geometry: $featureId")
     val type = geom.optCleanString("type")
-    val coords = geom.optJSONArray("coordinates")
-        ?: throw IOException("Route without coordinates: $featureId")
+    val coords = geom.optJSONArray("coordinates") ?: throw IOException("Route without coordinates: $featureId")
 
     var remainingBudget = SwisstopoHikingApi.MAX_ROUTE_POINTS
     fun parseLine(arr: JSONArray): List<HikePoint> {
@@ -305,31 +303,33 @@ internal fun parseRouteFeatureResponse(featureId: String, raw: String): Hike {
             val lat = pt.optDouble(1, Double.NaN)
             if (!lon.isFinite() || !lat.isFinite() || abs(lon) > 180.0 || abs(lat) > 90.0) continue
             if (lat == 0.0 && lon == 0.0) continue
-            val ele = if (pt.length() >= 3) {
-                pt.optDouble(2, Double.NaN).takeIf { it.isFinite() }
-            } else {
-                null
-            }
+            val ele =
+                if (pt.length() >= 3) {
+                    pt.optDouble(2, Double.NaN).takeIf { it.isFinite() }
+                } else {
+                    null
+                }
             line.add(HikePoint(lon = lon, lat = lat, ele = ele))
         }
         remainingBudget -= line.size
         return line
     }
 
-    val parts: List<List<HikePoint>> = when (type) {
-        "LineString" -> listOf(parseLine(coords))
-        "MultiLineString" -> {
-            val list = ArrayList<List<HikePoint>>(coords.length())
-            for (i in 0 until coords.length()) {
-                if (remainingBudget <= 0) break
-                val partArr = coords.optJSONArray(i) ?: continue
-                val parsed = parseLine(partArr)
-                if (parsed.isNotEmpty()) list.add(parsed)
+    val parts: List<List<HikePoint>> =
+        when (type) {
+            "LineString" -> listOf(parseLine(coords))
+            "MultiLineString" -> {
+                val list = ArrayList<List<HikePoint>>(coords.length())
+                for (i in 0 until coords.length()) {
+                    if (remainingBudget <= 0) break
+                    val partArr = coords.optJSONArray(i) ?: continue
+                    val parsed = parseLine(partArr)
+                    if (parsed.isNotEmpty()) list.add(parsed)
+                }
+                list
             }
-            list
+            else -> throw IOException("Unsupported route geometry type: $type")
         }
-        else -> throw IOException("Unsupported route geometry type: $type")
-    }
 
     val points = joinParts(parts)
     if (points.size < 2) {
@@ -346,14 +346,15 @@ internal fun parseProfileResponse(raw: String): List<Double> {
     for (i in 0 until limit) {
         val item = arr.optJSONObject(i)
         val alts = item?.optJSONObject("alts")
-        val h = if (alts != null) {
-            alts.optDouble("COMB", Double.NaN).takeIf { it.isFinite() }
-                ?: alts.optDouble("DTM2", Double.NaN).takeIf { it.isFinite() }
-                ?: alts.optDouble("DTM25", Double.NaN).takeIf { it.isFinite() }
-                ?: Double.NaN
-        } else {
-            Double.NaN
-        }
+        val h =
+            if (alts != null) {
+                alts.optDouble("COMB", Double.NaN).takeIf { it.isFinite() }
+                    ?: alts.optDouble("DTM2", Double.NaN).takeIf { it.isFinite() }
+                    ?: alts.optDouble("DTM25", Double.NaN).takeIf { it.isFinite() }
+                    ?: Double.NaN
+            } else {
+                Double.NaN
+            }
         out.add(h)
     }
     return out

@@ -6,9 +6,24 @@ final class FaresTests: XCTestCase {
     /// 2026-12-08 (before the 2026-12-13 tariff change), a Tuesday, noon Swiss time
     private var now: Date { EventDates.iso("2026-12-08T12:00:00+01:00")! }
 
-    private func trip(_ day: String, from: String = "Bern", to: String = "Zürich HB", fare: Double? = 56, half: Double? = 28, hour: Int = 7) -> FareTrip {
+    private func trip(
+        _ day: String,
+        from: String = "Bern",
+        to: String = "Zürich HB",
+        fare: Double? = 56,
+        half: Double? = 28,
+        hour: Int = 7
+    ) -> FareTrip {
         let departure = "\(day)T\(String(format: "%02d", hour)):32:00+01:00"
-        return FareTrip(id: "\(from)|\(to)|\(departure)", from: from, to: to, date: day, departure: departure, fare: fare, halfFare: half)
+        return FareTrip(
+            id: "\(from)|\(to)|\(departure)",
+            from: from,
+            to: to,
+            date: day,
+            departure: departure,
+            fare: fare,
+            halfFare: half
+        )
     }
 
     private func tickets(_ o: FareOffer) -> (card: Int?, saver: Bool, estimated: Bool)? {
@@ -17,7 +32,7 @@ final class FaresTests: XCTestCase {
     }
 
     private func commute(days: Int) -> [FareTrip] {
-        (1...days).flatMap { i -> [FareTrip] in
+        (1 ... days).flatMap { i -> [FareTrip] in
             let day = String(format: "2026-11-%02d", 30 - i)
             return [trip(day, hour: 7), trip(day, from: "Zürich HB", to: "Bern", hour: 17)]
         }
@@ -30,7 +45,10 @@ final class FaresTests: XCTestCase {
     }
 
     func testPointToPointTicketsForOneDay() {
-        let r = FareRecommender.recommend(from: [trip("2026-12-07"), trip("2026-12-07", from: "Zürich HB", to: "Bern", hour: 17)], now: now)
+        let r = FareRecommender.recommend(
+            from: [trip("2026-12-07"), trip("2026-12-07", from: "Zürich HB", to: "Bern", hour: 17)],
+            now: now
+        )
         XCTAssertEqual(r.ranked.count, 1)
         XCTAssertEqual(r.ranked[0].kind, .tickets)
         XCTAssertEqual(r.ranked[0].cost, 112)
@@ -66,7 +84,7 @@ final class FaresTests: XCTestCase {
         profile.covered = true
         profile.hasHalfFare = true
         let december = EventDates.iso("2026-12-20T12:00:00+01:00")!
-        let trips = (1...20).flatMap { i -> [FareTrip] in
+        let trips = (1 ... 20).flatMap { i -> [FareTrip] in
             let day = String(format: "2026-12-%02d", i)
             return [trip(day, hour: 7), trip(day, from: "Zürich HB", to: "Bern", hour: 17)]
         }.filter { ($0.departureDate ?? .distantFuture) <= december }
@@ -92,7 +110,8 @@ final class FaresTests: XCTestCase {
         var profile = FareProfile()
         profile.age = 64
         profile.covered = true
-        XCTAssertNil(FareRecommender.recommend(from: commute(days: 5), profile: profile, now: now).ranked.first { $0.kind == .annualGA })
+        XCTAssertNil(FareRecommender.recommend(from: commute(days: 5), profile: profile, now: now).ranked
+            .first { $0.kind == .annualGA })
         profile.seniorEligibility = true
         let r = FareRecommender.recommend(from: commute(days: 5), profile: profile, now: now)
         XCTAssertEqual(r.ranked.first { $0.kind == .annualGA }?.cost, 3040)
@@ -103,7 +122,11 @@ final class FaresTests: XCTestCase {
         var profile = FareProfile()
         profile.covered = true
         profile.saver = .init(full: 40, half: nil)
-        let r = FareRecommender.recommend(from: [trip("2026-12-07"), trip("2026-12-07", from: "Zürich HB", to: "Bern", hour: 17)], profile: profile, now: now)
+        let r = FareRecommender.recommend(
+            from: [trip("2026-12-07"), trip("2026-12-07", from: "Zürich HB", to: "Bern", hour: 17)],
+            profile: profile,
+            now: now
+        )
         XCTAssertEqual(r.ranked[0].cost, 40)
         XCTAssertEqual(r.ranked[0].label, "Saver Day Pass")
         XCTAssertEqual(tickets(r.ranked[0])?.saver, true)
@@ -126,7 +149,11 @@ final class FaresTests: XCTestCase {
     }
 
     func testADayWithAnUnpricedTripIsMissing() {
-        let r = FareRecommender.recommend(from: [trip("2026-12-07"), trip("2026-12-07", from: "A", to: "B", fare: nil, half: nil), trip("2026-12-06")], now: now)
+        let r = FareRecommender.recommend(
+            from: [trip("2026-12-07"), trip("2026-12-07", from: "A", to: "B", fare: nil, half: nil),
+                   trip("2026-12-06")],
+            now: now
+        )
         XCTAssertEqual(r.dayCount, 1)
         XCTAssertEqual(r.missingCount, 1)
     }
@@ -201,7 +228,13 @@ final class FaresTests: XCTestCase {
     func testARemovedTripComesBackWhereItWas() throws {
         let s = store()
         for (day, to) in [(1, "Basel SBB"), (2, "Luzern"), (3, "Thun")] {
-            s.confirm(from: "Bern", to: to, departure: EventDates.iso("2026-12-0\(day)T07:32:00+01:00")!, fare: 40, halfFare: 20)
+            s.confirm(
+                from: "Bern",
+                to: to,
+                departure: EventDates.iso("2026-12-0\(day)T07:32:00+01:00")!,
+                fare: 40,
+                halfFare: 20
+            )
         }
         let before = s.trips
         let gone = try XCTUnwrap(s.remove(id: before[1].id))
@@ -215,7 +248,13 @@ final class FaresTests: XCTestCase {
 
     func testWhatWasClearedStaysCleared() throws {
         let s = store()
-        for to in ["Basel SBB", "Luzern"] { s.confirm(from: "Bern", to: to, departure: EventDates.iso("2026-12-01T07:32:00+01:00")!, fare: 40, halfFare: 20) }
+        for to in ["Basel SBB", "Luzern"] { s.confirm(
+            from: "Bern",
+            to: to,
+            departure: EventDates.iso("2026-12-01T07:32:00+01:00")!,
+            fare: 40,
+            halfFare: 20
+        ) }
         let gone = try XCTUnwrap(s.remove(id: s.trips[0].id))
         s.clear()
         s.restore(gone)
@@ -224,7 +263,13 @@ final class FaresTests: XCTestCase {
 
     func testNothingComesBackWhileNoTripsAreKept() throws {
         let s = store()
-        s.confirm(from: "Bern", to: "Thun", departure: EventDates.iso("2026-12-01T07:32:00+01:00")!, fare: 40, halfFare: 20)
+        s.confirm(
+            from: "Bern",
+            to: "Thun",
+            departure: EventDates.iso("2026-12-01T07:32:00+01:00")!,
+            fare: 40,
+            halfFare: 20
+        )
         let gone = try XCTUnwrap(s.remove(id: s.trips[0].id))
         s.keeping = { false }
         s.restore(gone)
@@ -232,8 +277,10 @@ final class FaresTests: XCTestCase {
     }
 
     func testOneTripThatCannotBeReadLeavesTheOthers() {
-        let name = "santiago.tests.\(UUID().uuidString)", d = UserDefaults(suiteName: name)!, aside = Stored.damaged(FareStore.tripsKey)
-        let old = Data(#"[{"id":"a","from":"Bern","to":"Thun","date":"2026-12-01","fare":10},{"id":7},{"id":"b","from":"Thun","to":"Bern","date":"2026-12-02"}]"#.utf8)
+        let name = "santiago.tests.\(UUID().uuidString)", d = UserDefaults(suiteName: name)!,
+            aside = Stored.damaged(FareStore.tripsKey)
+        let old = Data(#"[{"id":"a","from":"Bern","to":"Thun","date":"2026-12-01","fare":10},{"id":7},{"id":"b","from":"Thun","to":"Bern","date":"2026-12-02"}]"#
+            .utf8)
         d.set(old, forKey: FareStore.tripsKey)
         let s = FareStore(defaults: d)
         s.keeping = { true }
@@ -254,7 +301,8 @@ final class FaresTests: XCTestCase {
     }
 
     func testOneValueOfTheProfileThatCannotBeReadLeavesTheOthers() {
-        let name = "santiago.tests.\(UUID().uuidString)", d = UserDefaults(suiteName: name)!, aside = Stored.damaged(FareStore.profileKey)
+        let name = "santiago.tests.\(UUID().uuidString)", d = UserDefaults(suiteName: name)!,
+            aside = Stored.damaged(FareStore.profileKey)
         let old = Data(#"{"age":"old","months":3,"hasHalfFare":true,"saver":{"full":800}}"#.utf8)
         d.set(old, forKey: FareStore.profileKey)
         let p = FareStore(defaults: d).profile
@@ -290,9 +338,27 @@ final class FaresTests: XCTestCase {
 
     func testRouteFareIsTheLatestTripOnTheRoute() {
         let s = store()
-        s.confirm(from: "Bern", to: "Zürich HB", departure: EventDates.iso("2026-12-01T07:32:00+01:00")!, fare: 50, halfFare: 25)
-        s.confirm(from: "bern ", to: "ZÜRICH HB", departure: EventDates.iso("2026-12-05T07:32:00+01:00")!, fare: 56, halfFare: 28)
-        s.confirm(from: "Bern", to: "Basel SBB", departure: EventDates.iso("2026-12-06T07:32:00+01:00")!, fare: 40, halfFare: 20)
+        s.confirm(
+            from: "Bern",
+            to: "Zürich HB",
+            departure: EventDates.iso("2026-12-01T07:32:00+01:00")!,
+            fare: 50,
+            halfFare: 25
+        )
+        s.confirm(
+            from: "bern ",
+            to: "ZÜRICH HB",
+            departure: EventDates.iso("2026-12-05T07:32:00+01:00")!,
+            fare: 56,
+            halfFare: 28
+        )
+        s.confirm(
+            from: "Bern",
+            to: "Basel SBB",
+            departure: EventDates.iso("2026-12-06T07:32:00+01:00")!,
+            fare: 40,
+            halfFare: 20
+        )
         let found = s.routeFare(from: "Bern", to: "Zürich HB", now: now)
         XCTAssertEqual(found?.0.fare, 56)
         XCTAssertEqual(found?.date, "2026-12-05")
@@ -325,9 +391,18 @@ final class FaresTests: XCTestCase {
     }
 
     func testSpendingByDay() {
-        let trips = [trip("2026-12-07"), trip("2026-12-07", from: "Zürich HB", to: "Bern", half: nil, hour: 17), trip("2026-12-04", fare: nil, half: 28),
-                     trip("2026-12-08", hour: 18), trip("2026-10-01")]
-        let full = FareRecommender.spending(trips, halfFare: false, now: now), half = FareRecommender.spending(trips, halfFare: true, now: now)
+        let trips = [
+            trip("2026-12-07"),
+            trip("2026-12-07", from: "Zürich HB", to: "Bern", half: nil, hour: 17),
+            trip("2026-12-04", fare: nil, half: 28),
+            trip("2026-12-08", hour: 18),
+            trip("2026-10-01")
+        ]
+        let full = FareRecommender.spending(trips, halfFare: false, now: now), half = FareRecommender.spending(
+            trips,
+            halfFare: true,
+            now: now
+        )
         XCTAssertEqual(full.count, 30)
         XCTAssertEqual(SwissDate.key(full[0].day), "2026-11-09")
         XCTAssertEqual(full.last?.trips, 0) // (tonight's has not left)

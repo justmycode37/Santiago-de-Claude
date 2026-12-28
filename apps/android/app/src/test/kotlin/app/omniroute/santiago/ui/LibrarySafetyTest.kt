@@ -50,12 +50,13 @@ class LibrarySafetyTest {
     private lateinit var host: ActivityController<ComponentActivity>
 
     private fun recent(id: String, name: String, time: Long, score: Double): Recent {
-        val place = Place.newBuilder()
-            .setId("st:$id")
-            .setName(name)
-            .setKind(PlaceKind.PLACE_KIND_STATION)
-            .setPos(coord(46.9488, 7.4391))
-            .build()
+        val place =
+            Place.newBuilder()
+                .setId("st:$id")
+                .setName(name)
+                .setKind(PlaceKind.PLACE_KIND_STATION)
+                .setPos(coord(46.9488, 7.4391))
+                .build()
         return Recent(id, place, null, null, "", time, score)
     }
 
@@ -92,8 +93,8 @@ class LibrarySafetyTest {
     }
 
     private fun assertNoNestedClickables() {
-        val clickables = ui.onAllNodes(hasClickAction(), useUnmergedTree = false)
-            .fetchSemanticsNodes(atLeastOneRootRequired = true)
+        val clickables =
+            ui.onAllNodes(hasClickAction(), useUnmergedTree = false).fetchSemanticsNodes(atLeastOneRootRequired = true)
         val ids = clickables.map { it.id }.toSet()
         for (node in clickables) {
             var parent = node.parent
@@ -109,7 +110,8 @@ class LibrarySafetyTest {
 
     @Test
     fun historyUndoTimeoutKeepsRemainingTimeAndClampsClockJumps() {
-        val removed = RemovedRecent(recent("a1", "Bern", time = 1L, score = 1.0), index = 0, removedAt = 10_000L, epoch = 0)
+        val removed =
+            RemovedRecent(recent("a1", "Bern", time = 1L, score = 1.0), index = 0, removedAt = 10_000L, epoch = 0)
         assertEquals(HISTORY_UNDO_TIMEOUT_MS, historyUndoRemainingMs(removed, now = 10_000L))
         // Rotation or a screen change two seconds later keeps the same offer with three seconds left.
         assertEquals(3_000L, historyUndoRemainingMs(removed, now = 12_000L))
@@ -202,11 +204,12 @@ class LibrarySafetyTest {
 
     @Test
     fun tripEntryKeepsRemoveActionOutsidePrimaryClickable() {
-        val share = SharedJourney.newBuilder()
-            .setFrom(ShareEnd.newBuilder().setTitle("Bern").setPos(coord(46.9488, 7.4391)))
-            .setTo(ShareEnd.newBuilder().setTitle("Zürich HB").setPos(coord(47.3779, 8.5402)))
-            .setAt(1_765_886_400)
-            .build()
+        val share =
+            SharedJourney.newBuilder()
+                .setFrom(ShareEnd.newBuilder().setTitle("Bern").setPos(coord(46.9488, 7.4391)))
+                .setTo(ShareEnd.newBuilder().setTitle("Zürich HB").setPos(coord(47.3779, 8.5402)))
+                .setAt(1_765_886_400)
+                .build()
         val trip = SavedTrip("t1", share, dep = 1_765_886_400, arr = 1_765_889_760, time = 1_000L)
         var opened = 0
         var removed = 0

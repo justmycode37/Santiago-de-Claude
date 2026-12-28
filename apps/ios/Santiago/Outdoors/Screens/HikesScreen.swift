@@ -20,9 +20,15 @@ struct HikesScreen: View {
                     SheetHeading("Your hikes").padding(.top, -12).plainRow()
                     ForEach(store.yours) { h in
                         row(h.row, line: h.line)
-                            .swipeActions { Button("Delete", systemImage: "trash", role: .destructive) { deleting = h }.tint(Palette.alertGround) }
+                            .swipeActions {
+                                Button("Delete", systemImage: "trash", role: .destructive) { deleting = h }
+                                    .tint(Palette.alertGround)
+                            }
                             .contextMenu {
-                                ShareLink(item: GpxDocument(hike: h), preview: SharePreview(h.name)) { Label("Export as GPX", systemImage: "square.and.arrow.up") }
+                                ShareLink(item: GpxDocument(hike: h), preview: SharePreview(h.name)) { Label(
+                                    "Export as GPX",
+                                    systemImage: "square.and.arrow.up"
+                                ) }
                                 Button("Delete", systemImage: "trash", role: .destructive) { deleting = h }
                             }
                     }
@@ -36,7 +42,8 @@ struct HikesScreen: View {
                 .plainRow()
                 ForEach(store.found) { row($0, line: $0.stretch) }
                 if store.isLooking, store.found.isEmpty {
-                    HStack(spacing: 10) { ProgressView(); Text("Loading…").foregroundStyle(.secondary) }.frame(minHeight: 44).plainRow()
+                    HStack(spacing: 10) { ProgressView(); Text("Loading…").foregroundStyle(.secondary) }
+                        .frame(minHeight: 44).plainRow()
                 } else if let note = store.emptyNote {
                     VStack(alignment: .leading, spacing: 8) {
                         Text(verbatim: note).foregroundStyle(.secondary)
@@ -68,10 +75,17 @@ struct HikesScreen: View {
         .cardEdges() // (and no bar at the foot: with an `EmptyView` in one the list gets no taps)
         .cardHead {
             VStack(spacing: 0) {
-                SheetHeader(Text("Hikes"), subtitle: typeSize.isAccessibilitySize ? nil : Text("Signed routes in Switzerland and your own"), onClose: { app.close(.hikes) }) {
+                SheetHeader(
+                    Text("Hikes"),
+                    subtitle: typeSize.isAccessibilitySize ? nil : Text("Signed routes in Switzerland and your own"),
+                    onClose: { app.close(.hikes) }
+                ) {
                     RoundButton("square.and.arrow.down", label: "Import a GPX file") { picksFile = true }
                 }
-                SheetSearchField("Search hiking routes", text: $store.query, isTyping: $isTyping).padding(.horizontal, 20).padding(.bottom, 8)
+                SheetSearchField("Search hiking routes", text: $store.query, isTyping: $isTyping).padding(
+                    .horizontal,
+                    20
+                ).padding(.bottom, 8)
             }
         }
         .ownHeader()
@@ -126,7 +140,8 @@ struct HikeSign: View {
 private extension View {
     /// A row that is no route: in line with the others, without a line under it.
     func plainRow() -> some View {
-        listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20)).listRowSeparator(.hidden).listRowBackground(Color.clear)
+        listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20)).listRowSeparator(.hidden)
+            .listRowBackground(Color.clear)
     }
 }
 
@@ -141,7 +156,8 @@ nonisolated struct GpxDocument: Transferable {
     static var transferRepresentation: some TransferRepresentation {
         FileRepresentation(exportedContentType: .gpx) { doc in
             let file = GpxFile(doc.hike), files = FileManager.default, tmp = files.temporaryDirectory
-            for old in (try? files.contentsOfDirectory(at: tmp, includingPropertiesForKeys: nil)) ?? [] where old.lastPathComponent.hasPrefix("gpx-") { try? files.removeItem(at: old) }
+            for old in (try? files.contentsOfDirectory(at: tmp, includingPropertiesForKeys: nil)) ?? []
+                where old.lastPathComponent.hasPrefix("gpx-") { try? files.removeItem(at: old) }
             let folder = tmp.appending(path: "gpx-\(UUID().uuidString)")
             try files.createDirectory(at: folder, withIntermediateDirectories: true)
             let url = folder.appending(path: file.name)
@@ -154,8 +170,12 @@ nonisolated struct GpxDocument: Transferable {
 extension View {
     /// "Delete “X” from this device?"
     func deletesHike(_ hike: Binding<Hike?>, from store: HikeStore, then done: @escaping () -> Void = {}) -> some View {
-        confirmationDialog(Text("Delete “\(hike.wrappedValue?.name ?? "")” from this device?"), isPresented: Binding { hike.wrappedValue != nil } set: { if !$0 { hike.wrappedValue = nil } },
-                           titleVisibility: .visible, presenting: hike.wrappedValue) { h in
+        confirmationDialog(
+            Text("Delete “\(hike.wrappedValue?.name ?? "")” from this device?"),
+            isPresented: Binding { hike.wrappedValue != nil } set: { if !$0 { hike.wrappedValue = nil } },
+            titleVisibility: .visible,
+            presenting: hike.wrappedValue
+        ) { h in
             Button("Delete", role: .destructive) {
                 if store.delete(h) { done() }
             }

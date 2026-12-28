@@ -4,6 +4,7 @@ import android.view.MotionEvent
 import androidx.test.core.app.ApplicationProvider
 import app.omniroute.santiago.kante.coord
 import kante.v1.Place
+import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -18,20 +19,27 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import kotlin.coroutines.CoroutineContext
 
 class PinPlacementTest {
     private val none = FloatArray(8)
 
     private fun place(
-        vararg points: Float, zoom: Double = 15.0, width: Int = 1000, height: Int = 1000,
-        labelW: FloatArray = none, labelH: FloatArray = none, tilt: Double = 0.0, selectedFirst: Boolean = false,
-    ) = PinPlacement().also {
-        val px = DoubleArray(points.size) { i -> points[i].toDouble() }
-        it.place(points.size / 2, px, labelW, labelH, zoom, tilt, height / 2f, width, height, 1f, selectedFirst)
-    }
+        vararg points: Float,
+        zoom: Double = 15.0,
+        width: Int = 1000,
+        height: Int = 1000,
+        labelW: FloatArray = none,
+        labelH: FloatArray = none,
+        tilt: Double = 0.0,
+        selectedFirst: Boolean = false,
+    ) =
+        PinPlacement().also {
+            val px = DoubleArray(points.size) { i -> points[i].toDouble() }
+            it.place(points.size / 2, px, labelW, labelH, zoom, tilt, height / 2f, width, height, 1f, selectedFirst)
+        }
 
-    @Test fun curvesMatchTheCommunityPinLayer() {
+    @Test
+    fun curvesMatchTheCommunityPinLayer() {
         assertEquals(0.65f, PinMetrics.iconScale(10.0), 1e-6f)
         assertEquals(0.65f, PinMetrics.iconScale(12.5), 1e-6f)
         assertEquals(0.8125f, PinMetrics.iconScale(17.0), 1e-6f)
@@ -45,14 +53,16 @@ class PinPlacementTest {
         assertTrue(PinMetrics.perspective(100f, 500f, 1000, 60.0) < 1f)
     }
 
-    @Test fun lowerSortKeyWinsACollisionAndKeepsTheSpotAfterwards() {
+    @Test
+    fun lowerSortKeyWinsACollisionAndKeepsTheSpotAfterwards() {
         val p = place(500f, 500f, 510f, 505f, 800f, 500f)
         assertTrue(p.visible[0])
         assertFalse(p.placed[1])
         assertTrue(p.visible[2])
     }
 
-    @Test fun paddingShrinksWithZoomSoNeighboursAppearAsYouZoomIn() {
+    @Test
+    fun paddingShrinksWithZoomSoNeighboursAppearAsYouZoomIn() {
         // z13: (32·0.65/2 + 16)·2 ≈ 52.8 px between centres; z18.5: (13 + 3)·2 = 32 px.
         assertFalse(place(500f, 500f, 545f, 500f, zoom = 13.0).placed[1])
         assertTrue(place(500f, 500f, 554f, 500f, zoom = 13.0).placed[1])
@@ -60,7 +70,8 @@ class PinPlacementTest {
         assertFalse(place(500f, 500f, 530f, 500f, zoom = 18.5).placed[1])
     }
 
-    @Test fun labelsShowFromZoom18AndDropBeforeTheirIcon() {
+    @Test
+    fun labelsShowFromZoom18AndDropBeforeTheirIcon() {
         val w = floatArrayOf(80f, 80f)
         val h = floatArrayOf(14f, 14f)
         assertFalse(place(500f, 500f, zoom = 17.9, labelW = w, labelH = h).labeled[0])
@@ -75,7 +86,8 @@ class PinPlacementTest {
         assertFalse(q.labeled[1])
     }
 
-    @Test fun edgePinsAreDrawnHitAndStillPushNeighboursFromJustOffScreen() {
+    @Test
+    fun edgePinsAreDrawnHitAndStillPushNeighboursFromJustOffScreen() {
         val p = place(-5f, 500f, -20f, 800f, 20f, 800f, -400f, 200f, 20f, 200f, zoom = 15.0)
         assertTrue(p.visible[0])
         assertEquals(0, p.hit(2f, 500f, 0f))
@@ -89,7 +101,8 @@ class PinPlacementTest {
         assertTrue(p.visible[4])
     }
 
-    @Test fun hitIsTheRoundIconNearestCentreOnTopAndHonoursPadding() {
+    @Test
+    fun hitIsTheRoundIconNearestCentreOnTopAndHonoursPadding() {
         val p = place(500f, 500f, 600f, 500f, zoom = 17.0) // radius 13 px
         assertEquals(0, p.hit(512f, 500f, 0f))
         assertEquals(-1, p.hit(509.5f, 509.5f, 0f)) // inside the square, outside the circle
@@ -100,7 +113,8 @@ class PinPlacementTest {
         assertEquals(-1, p.hit(550f, 600f, 10f))
     }
 
-    @Test fun aTieUnderTheFingerGoesToThePinOnTopWhichIsTheSelectedOne() {
+    @Test
+    fun aTieUnderTheFingerGoesToThePinOnTopWhichIsTheSelectedOne() {
         // z18.5: icons 13 px in radius, 32 px boxes, so pins 60 px apart both show.
         assertEquals(1, place(470f, 500f, 530f, 500f, zoom = 18.5).hit(500f, 500f, 20f))
         val p = place(470f, 500f, 530f, 500f, zoom = 18.5, selectedFirst = true)
@@ -110,13 +124,15 @@ class PinPlacementTest {
         assertFalse(place(500f, 500f, 520f, 500f, zoom = 18.5, selectedFirst = true).placed[1])
     }
 
-    @Test fun hitCoversTheShownLabel() {
+    @Test
+    fun hitCoversTheShownLabel() {
         val p = place(500f, 500f, zoom = 18.5, labelW = floatArrayOf(90f), labelH = floatArrayOf(28f))
         assertEquals(0, p.hit(540f, 530f, 0f)) // under the icon, in the label
         assertEquals(-1, p.hit(550f, 530f, 0f))
     }
 
-    @Test fun tiltGrowsNearPinsAndHidesPinsPastTheHorizon() {
+    @Test
+    fun tiltGrowsNearPinsAndHidesPinsPastTheHorizon() {
         val p = place(500f, 950f, 500f, 50f, zoom = 17.0, tilt = 60.0)
         assertTrue(p.scale[0] > 1f && p.scale[1] < 1f)
         assertTrue(p.hit(500f + 13f * p.scale[0] - 0.5f, 950f, 0f) == 0)
@@ -129,18 +145,27 @@ class PinPlacementTest {
 class PlaceMarkersViewTest {
     private class Queue : CoroutineDispatcher() {
         val tasks = ArrayDeque<Runnable>()
-        override fun dispatch(context: CoroutineContext, block: Runnable) { tasks.add(block) }
-        fun drain() { while (tasks.isNotEmpty()) tasks.removeFirst().run() }
+
+        override fun dispatch(context: CoroutineContext, block: Runnable) {
+            tasks.add(block)
+        }
+
+        fun drain() {
+            while (tasks.isNotEmpty()) tasks.removeFirst().run()
+        }
     }
 
     private val queue = Queue()
-    private val view = PlaceMarkers(ApplicationProvider.getApplicationContext(), CoroutineScope(Dispatchers.Unconfined), queue).apply {
-        setViewportSize(1000, 1000)
-    }
-    private val dp = ApplicationProvider.getApplicationContext<android.content.Context>().resources.displayMetrics.density
+    private val view =
+        PlaceMarkers(ApplicationProvider.getApplicationContext(), CoroutineScope(Dispatchers.Unconfined), queue).apply {
+            setViewportSize(1000, 1000)
+        }
+    private val dp =
+        ApplicationProvider.getApplicationContext<android.content.Context>().resources.displayMetrics.density
 
     // 1e-4° → 10 px, around 46.95 / 7.44, north up.
     private fun at(x: Float, y: Float) = coord(46.95 - y / 1e5, 7.44 + x / 1e5)
+
     private val flat: (DoubleArray, DoubleArray) -> Unit = { c, out ->
         for (i in 0 until c.size / 2) {
             out[i * 2] = (c[i * 2 + 1] - 7.44) * 1e5
@@ -157,12 +182,17 @@ class PlaceMarkersViewTest {
         view.onCamera(zoom, 0.0, 500f, flat)
     }
 
-    @Test fun pressHighlightsOnContactAndClearsForTapPanPinchCancelAndListChange() {
+    @Test
+    fun pressHighlightsOnContactAndClearsForTapPanPinchCancelAndListChange() {
         val pin = event("a", 200f, 200f)
         load(listOf(pin))
         fun send(action: Int, x: Float = 200f) {
             val event = MotionEvent.obtain(0, 1, action, x, 200f, 0)
-            try { view.onTouchFeedback(event) } finally { event.recycle() }
+            try {
+                view.onTouchFeedback(event)
+            } finally {
+                event.recycle()
+            }
         }
         for (action in listOf(MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN)) {
             send(MotionEvent.ACTION_DOWN)
@@ -183,7 +213,8 @@ class PlaceMarkersViewTest {
         assertNull(view.pressedPlace)
     }
 
-    @Test fun hitReturnsTheActualPlaceAndIgnoresOtherPlaces() {
+    @Test
+    fun hitReturnsTheActualPlaceAndIgnoresOtherPlaces() {
         val a = event("a", 200f, 200f)
         val b = event("b", 600f, 600f)
         val station = Place.newBuilder().setId("8507000").setName("Bern").setPos(at(400f, 400f)).build()
@@ -195,7 +226,8 @@ class PlaceMarkersViewTest {
         assertNull(view.hit(200f, 200f + 40 * dp))
     }
 
-    @Test fun overlappingPinsKeepTheFirstByIndexAndTheSelectedHasItsOwnIndex() {
+    @Test
+    fun overlappingPinsKeepTheFirstByIndexAndTheSelectedHasItsOwnIndex() {
         val first = event("1", 500f, 500f)
         val second = event("2", 500f + 4 * dp, 500f)
         load(listOf(first, second))
@@ -207,7 +239,8 @@ class PlaceMarkersViewTest {
         assertSame(chosen, view.hit(500f, 500f))
     }
 
-    @Test fun aListedSelectionIsAlwaysShownAndHidesTheEarlierPinItCovers() {
+    @Test
+    fun aListedSelectionIsAlwaysShownAndHidesTheEarlierPinItCovers() {
         val first = event("1", 500f, 500f)
         val second = event("2", 500f + 4 * dp, 500f)
         load(listOf(first, second), selected = second)
@@ -216,15 +249,20 @@ class PlaceMarkersViewTest {
         assertSame(second, view.hit(500f + 4 * dp, 500f))
     }
 
-    @Test fun cullsOutsideTheViewportAndReplacesOnCameraMove() {
+    @Test
+    fun cullsOutsideTheViewportAndReplacesOnCameraMove() {
         load(listOf(event("in", 500f, 500f), event("out", 3000f, 500f)))
         assertEquals(1, view.visibleCount)
-        view.onCamera(17.0, 0.0, 500f) { c, out -> flat(c, out); for (i in 0 until out.size / 2) out[i * 2] -= 2500.0 }
+        view.onCamera(17.0, 0.0, 500f) { c, out ->
+            flat(c, out)
+            for (i in 0 until out.size / 2) out[i * 2] -= 2500.0
+        }
         assertEquals(1, view.visibleCount)
         assertEquals("ev:out", view.hit(500f, 500f)?.id)
     }
 
-    @Test fun keepsThePreviousPinsUntilTheNewSetIsReady() {
+    @Test
+    fun keepsThePreviousPinsUntilTheNewSetIsReady() {
         val old = event("old", 500f, 500f)
         load(listOf(old))
         view.setPlaces(listOf(event("new", 700f, 700f)))
@@ -234,16 +272,24 @@ class PlaceMarkersViewTest {
         assertEquals("ev:new", view.hit(700f, 700f)?.id)
     }
 
-    @Test fun selectsAtTheRenderedCentreAndDoesNotLeakIntoSearch() {
+    @Test
+    fun selectsAtTheRenderedCentreAndDoesNotLeakIntoSearch() {
         val old = event("old", 500f, 500f)
         load(listOf(old))
         var clicks = 0
-        assertTrue(view.select(506f, 501f, 10f, show = { place, x, y ->
-            assertSame(old, place)
-            assertEquals(500f, x, 0.2f)
-            assertEquals(500f, y, 0.2f)
-            clicks++
-        }))
+        assertTrue(
+            view.select(
+                506f,
+                501f,
+                10f,
+                show = { place, x, y ->
+                    assertSame(old, place)
+                    assertEquals(500f, x, 0.2f)
+                    assertEquals(500f, y, 0.2f)
+                    clicks++
+                },
+            ),
+        )
         assertEquals(1, clicks)
         view.setPlaces(listOf(event("new", 600f, 600f)))
         view.setPlaces(emptyList())
@@ -253,7 +299,8 @@ class PlaceMarkersViewTest {
         assertEquals(0, view.visibleCount)
     }
 
-    @Test fun emitsGeoJsonInBothThemesWithRtlLabelsAndReleases() {
+    @Test
+    fun emitsGeoJsonInBothThemesWithRtlLabelsAndReleases() {
         val rtl = event("1", 300f, 300f, "מטבח קהילתי ליד התחנה")
         val cafe = event("2", 700f, 700f, "Language café", "language")
         load(listOf(rtl, cafe), selected = cafe, zoom = 18.5)

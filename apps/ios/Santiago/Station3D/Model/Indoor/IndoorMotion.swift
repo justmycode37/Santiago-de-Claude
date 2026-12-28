@@ -57,7 +57,13 @@ nonisolated struct IndoorMotion {
 
     /// One reading of the motion sensors: gravity and your own acceleration in g, rotation in rad/s, all in the phone's
     /// axes. Gives a step when one has just ended.
-    mutating func motion(t: Double, dt: Double, gravity g: SIMD3<Double>, acceleration a: SIMD3<Double>, rotation r: SIMD3<Double>) -> Step? {
+    mutating func motion(
+        t: Double,
+        dt: Double,
+        gravity g: SIMD3<Double>,
+        acceleration a: SIMD3<Double>,
+        rotation r: SIMD3<Double>
+    ) -> Step? {
         let n = max(1e-6, (g * g).sum().squareRoot()), down = g / n
         // (0°: flat, the screen up; 90°: upright. Past 80° it hangs in a hand or a pocket)
         handHeld = abs(atan2(-g.y, -g.z) * 180 / .pi) < 80

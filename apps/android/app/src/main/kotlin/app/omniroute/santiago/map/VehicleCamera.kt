@@ -5,12 +5,12 @@ import android.graphics.PointF
 import android.os.SystemClock
 import android.view.MotionEvent
 import kante.v1.Coord
+import kotlin.math.hypot
+import kotlin.math.max
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.maps.MapLibreMap
-import kotlin.math.hypot
-import kotlin.math.max
 
 /** A one-finger pan takes control. Pinching or changing pitch only suspends the camera. */
 internal class FollowGestures {
@@ -23,7 +23,9 @@ internal class FollowGestures {
         multi = false
     }
 
-    fun multiple() { multi = true }
+    fun multiple() {
+        multi = true
+    }
 
     fun up(now: Long) {
         touching = false
@@ -46,9 +48,9 @@ internal class FollowGestures {
 }
 
 /**
- * Follow a selected vehicle inside the free part of the map. The position is sampled directly
- * from the renderer a little ahead of time, so the camera takes the same turns and stops.
- * Only the first move changes zoom. Subsequent 520 ms linear moves overlap at 300 ms intervals.
+ * Follow a selected vehicle inside the free part of the map. The position is sampled directly from the renderer a
+ * little ahead of time, so the camera takes the same turns and stops. Only the first move changes zoom. Subsequent 520
+ * ms linear moves overlap at 300 ms intervals.
  */
 internal class VehicleCamera(private val density: Float) {
     private val gestures = FollowGestures()
@@ -59,8 +61,11 @@ internal class VehicleCamera(private val density: Float) {
     private var still = emptyList<Coord>()
     private var previousInsets: DoubleArray? = null
     private var nextAt = 0L
-    val active: Boolean get() = session >= 0
-    val holdMs: Long get() = gestures.waitMs(SystemClock.elapsedRealtime())
+    val active: Boolean
+        get() = session >= 0
+
+    val holdMs: Long
+        get() = gestures.waitMs(SystemClock.elapsedRealtime())
 
     fun touch(event: MotionEvent) {
         when (event.actionMasked) {
@@ -69,7 +74,8 @@ internal class VehicleCamera(private val density: Float) {
                 gestures.multiple()
                 placedLine = true
             }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+            MotionEvent.ACTION_UP,
+            MotionEvent.ACTION_CANCEL -> {
                 gestures.up(SystemClock.elapsedRealtime())
                 nextAt = 0L
             }
@@ -121,7 +127,11 @@ internal class VehicleCamera(private val density: Float) {
 
     /** Return the next poll delay, or null when the next change will come from a new answer. */
     fun step(
-        map: MapLibreMap, frame: MapFrame, markers: MapMarkers, width: Int, height: Int,
+        map: MapLibreMap,
+        frame: MapFrame,
+        markers: MapMarkers,
+        width: Int,
+        height: Int,
     ): Long? {
         val state = frame.explorer ?: return null
         val overlay = frame.overlay ?: return null
@@ -149,9 +159,12 @@ internal class VehicleCamera(private val density: Float) {
                 val dy = screen.y - (height + padding[1] - padding[3]) / 2f
                 if (hypot(dx, dy) < density * 0.75f) return 300L
             }
-            request = CameraPosition.Builder(current).target(target)
-                .zoom(if (first) max(16.0, current.zoom) else current.zoom)
-                .padding(DoubleArray(4) { padding[it].toDouble() }).build()
+            request =
+                CameraPosition.Builder(current)
+                    .target(target)
+                    .zoom(if (first) max(16.0, current.zoom) else current.zoom)
+                    .padding(DoubleArray(4) { padding[it].toDouble() })
+                    .build()
             duration = if (first) 900 else 520
             following = overlay.key
             still = emptyList()
@@ -180,15 +193,19 @@ internal class VehicleCamera(private val density: Float) {
             first = true
             following = null
             val maxZoom = if (line) 15.5 else 16.0
-            val fit = if (bounds.east - bounds.west + bounds.north - bounds.south > 0.00005) {
-                val box = LatLngBounds.from(bounds.north, bounds.east, bounds.south, bounds.west)
-                map.getCameraForLatLngBounds(box, padding, current.bearing, current.tilt)
-            } else null
-            request = CameraPosition.Builder(fit ?: current).apply {
-                if (fit == null) target(bounds.center.latLng())
-                zoom((fit?.zoom ?: maxZoom).coerceIn(6.0, maxZoom))
-                padding(DoubleArray(4) { padding[it].toDouble() })
-            }.build()
+            val fit =
+                if (bounds.east - bounds.west + bounds.north - bounds.south > 0.00005) {
+                    val box = LatLngBounds.from(bounds.north, bounds.east, bounds.south, bounds.west)
+                    map.getCameraForLatLngBounds(box, padding, current.bearing, current.tilt)
+                } else null
+            request =
+                CameraPosition.Builder(fit ?: current)
+                    .apply {
+                        if (fit == null) target(bounds.center.latLng())
+                        zoom((fit?.zoom ?: maxZoom).coerceIn(6.0, maxZoom))
+                        padding(DoubleArray(4) { padding[it].toDouble() })
+                    }
+                    .build()
             duration = 800
         }
 

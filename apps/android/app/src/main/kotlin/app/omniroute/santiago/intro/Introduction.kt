@@ -74,9 +74,9 @@ import app.omniroute.santiago.ui.rememberPressScale
 import app.omniroute.santiago.ui.rememberSystemReducedMotion
 import app.omniroute.santiago.ui.santiagoColors
 import app.omniroute.santiago.ui.tr
-import kotlinx.coroutines.delay
 import java.util.Locale
 import java.util.WeakHashMap
+import kotlinx.coroutines.delay
 
 /**
  * Where the introduction is, kept with the app's model so that it survives a trip to Language (which covers it for a
@@ -143,9 +143,10 @@ internal class IntroSession {
 
 private val sessions = WeakHashMap<Planner, IntroSession>()
 
-internal fun introSession(model: Planner): IntroSession = synchronized(sessions) {
-    sessions.getOrPut(model) { IntroSession() }
-}
+internal fun introSession(model: Planner): IntroSession =
+    synchronized(sessions) {
+        sessions.getOrPut(model) { IntroSession() }
+    }
 
 /** Settings › "Show the introduction again": from the welcome page, as on a first visit. */
 internal fun Planner.replayIntroduction() {
@@ -154,10 +155,12 @@ internal fun Planner.replayIntroduction() {
 }
 
 /** Reduced motion via `ui/SantiagoStyle` (`LocalReducedMotion`) plus Android's system animator scale fallback. */
-@Composable
-internal fun rememberReducedMotion(): Boolean = isReducedMotion || rememberSystemReducedMotion()
+@Composable internal fun rememberReducedMotion(): Boolean = isReducedMotion || rememberSystemReducedMotion()
 
-/** The screen's shape (`onboarding.css:237-251`): a phone held sideways puts the answers side by side and shrinks the art. */
+/**
+ * The screen's shape (`onboarding.css:237-251`): a phone held sideways puts the answers side by side and shrinks the
+ * art.
+ */
 internal data class IntroShape(val short: Boolean, val sideways: Boolean)
 
 internal fun introShape(width: Dp, height: Dp) = IntroShape(height < 520.dp, height < 520.dp && width >= 600.dp)
@@ -180,22 +183,25 @@ internal fun introLayout(width: Dp, height: Dp, fontScale: Float = 1f): IntroLay
     val tablet = width >= 600.dp && !shape.sideways
     val largeType = fontScale >= 1.45f || width < 340.dp
     val hPad = if (width < 360.dp) 12.dp else 16.dp
-    val topPad = when {
-        shape.short -> 14.dp
-        compactHeight -> 16.dp
-        else -> 28.dp
-    }
-    val leadBottom = when {
-        shape.sideways -> 10.dp
-        shape.short -> 14.dp
-        compactHeight -> 18.dp
-        else -> 22.dp
-    }
-    val artMaxHeight = if (shape.sideways) {
-        (height * 0.30f).coerceIn(96.dp, 156.dp)
-    } else {
-        (height * 0.40f).coerceIn(140.dp, 350.dp)
-    }
+    val topPad =
+        when {
+            shape.short -> 14.dp
+            compactHeight -> 16.dp
+            else -> 28.dp
+        }
+    val leadBottom =
+        when {
+            shape.sideways -> 10.dp
+            shape.short -> 14.dp
+            compactHeight -> 18.dp
+            else -> 22.dp
+        }
+    val artMaxHeight =
+        if (shape.sideways) {
+            (height * 0.30f).coerceIn(96.dp, 156.dp)
+        } else {
+            (height * 0.40f).coerceIn(140.dp, 350.dp)
+        }
     return IntroLayout(
         shape = shape,
         compactHeight = compactHeight,
@@ -209,10 +215,10 @@ internal fun introLayout(width: Dp, height: Dp, fontScale: Float = 1f): IntroLay
 }
 
 /**
- * The introduction for a first visit (`docs/onboarding.md`, `apps/web/src/onboarding.ts`, `onboarding.css`):
- * welcome, the demo, walking speed, access needs, then the map.
- * The back gesture goes one page back (and during the demo leads on, as its button does); on the welcome page it is
- * the app's own Back, which closes the introduction like "Open the map" does: [Planner.back] marks it done.
+ * The introduction for a first visit (`docs/onboarding.md`, `apps/web/src/onboarding.ts`, `onboarding.css`): welcome,
+ * the demo, walking speed, access needs, then the map. The back gesture goes one page back (and during the demo leads
+ * on, as its button does); on the welcome page it is the app's own Back, which closes the introduction like "Open the
+ * map" does: [Planner.back] marks it done.
  */
 @Composable
 internal fun Introduction(model: Planner, modifier: Modifier = Modifier) {
@@ -227,7 +233,8 @@ internal fun Introduction(model: Planner, modifier: Modifier = Modifier) {
                 if (step.page == IntroPage.Demo) session.startDemo()
                 session.page = step.page
             }
-            IntroStep.Finish, IntroStep.Leave -> {
+            IntroStep.Finish,
+            IntroStep.Leave -> {
                 session.reset()
                 model.back()
             }
@@ -259,26 +266,31 @@ internal fun Introduction(model: Planner, modifier: Modifier = Modifier) {
                 } else {
                     val dir = IntroFlow.transitionDirection(initialState, targetState)
                     val touchesDemo = initialState == IntroPage.Demo || targetState == IntroPage.Demo
-                    val transform = when {
-                        touchesDemo && targetState == IntroPage.Demo ->
-                            (fadeIn(tween(320, easing = SantiagoMotion.EaseEasing)) +
-                                scaleIn(tween(420, easing = SantiagoMotion.SpringEasing), initialScale = 0.97f)) togetherWith
-                                fadeOut(tween(200))
-                        touchesDemo ->
-                            (fadeIn(tween(320, easing = SantiagoMotion.EaseEasing)) +
-                                slideInVertically(tween(420, easing = SantiagoMotion.SpringEasing)) { it / 22 }) togetherWith
-                                fadeOut(tween(200))
-                        dir >= 0 ->
-                            (slideInHorizontally(tween(380, easing = SantiagoMotion.SpringEasing)) { it / 5 } +
-                                fadeIn(tween(260, easing = SantiagoMotion.EaseEasing))) togetherWith
-                                (slideOutHorizontally(tween(340, easing = SantiagoMotion.SpringEasing)) { -it / 7 } +
-                                    fadeOut(tween(180)))
-                        else ->
-                            (slideInHorizontally(tween(380, easing = SantiagoMotion.SpringEasing)) { -it / 5 } +
-                                fadeIn(tween(260, easing = SantiagoMotion.EaseEasing))) togetherWith
-                                (slideOutHorizontally(tween(340, easing = SantiagoMotion.SpringEasing)) { it / 5 } +
-                                    fadeOut(tween(180)))
-                    }
+                    val transform =
+                        when {
+                            touchesDemo && targetState == IntroPage.Demo ->
+                                (fadeIn(tween(320, easing = SantiagoMotion.EaseEasing)) +
+                                    scaleIn(
+                                        tween(420, easing = SantiagoMotion.SpringEasing),
+                                        initialScale = 0.97f,
+                                    )) togetherWith fadeOut(tween(200))
+                            touchesDemo ->
+                                (fadeIn(tween(320, easing = SantiagoMotion.EaseEasing)) +
+                                    slideInVertically(tween(420, easing = SantiagoMotion.SpringEasing)) {
+                                        it / 22
+                                    }) togetherWith fadeOut(tween(200))
+                            dir >= 0 ->
+                                (slideInHorizontally(tween(380, easing = SantiagoMotion.SpringEasing)) { it / 5 } +
+                                    fadeIn(tween(260, easing = SantiagoMotion.EaseEasing))) togetherWith
+                                    (slideOutHorizontally(tween(340, easing = SantiagoMotion.SpringEasing)) {
+                                        -it / 7
+                                    } + fadeOut(tween(180)))
+                            else ->
+                                (slideInHorizontally(tween(380, easing = SantiagoMotion.SpringEasing)) { -it / 5 } +
+                                    fadeIn(tween(260, easing = SantiagoMotion.EaseEasing))) togetherWith
+                                    (slideOutHorizontally(tween(340, easing = SantiagoMotion.SpringEasing)) { it / 5 } +
+                                        fadeOut(tween(180)))
+                        }
                     transform.using(SizeTransform(clip = false)).apply {
                         targetContentZIndex = 1f
                     }
@@ -339,15 +351,15 @@ internal fun IntroFrame(
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             val viewportHeight = maxHeight
             Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(scrollState)
-                    .heightIn(min = if (centerVertically) viewportHeight else 0.dp)
-                    .padding(horizontal = hPad)
-                    .padding(
-                        top = if (centerVertically && !shape.short) 12.dp else topPad,
-                        bottom = if (centerVertically) 12.dp else 20.dp,
-                    ),
+                modifier =
+                    Modifier.fillMaxSize()
+                        .verticalScroll(scrollState)
+                        .heightIn(min = if (centerVertically) viewportHeight else 0.dp)
+                        .padding(horizontal = hPad)
+                        .padding(
+                            top = if (centerVertically && !shape.short) 12.dp else topPad,
+                            bottom = if (centerVertically) 12.dp else 20.dp,
+                        ),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = if (centerVertically) Arrangement.Center else Arrangement.Top,
             ) {
@@ -356,8 +368,7 @@ internal fun IntroFrame(
             // Bottom scroll fade (`onboarding.css:47-56`): fades into the buttons while more content remains below
             val fadePx = with(density) { 36.dp.toPx() }.coerceAtLeast(1f)
             Box(
-                Modifier
-                    .align(Alignment.BottomCenter)
+                Modifier.align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .height(32.dp)
                     .graphicsLayer {
@@ -380,10 +391,10 @@ internal fun IntroActions(
     onQuiet: () -> Unit,
     horizontalPadding: Dp = 16.dp,
 ) {
-    val box = Modifier
-        .fillMaxWidth()
-        .padding(horizontal = horizontalPadding)
-        .padding(top = 10.dp, bottom = if (shape.sideways) 10.dp else 18.dp)
+    val box =
+        Modifier.fillMaxWidth()
+            .padding(horizontal = horizontalPadding)
+            .padding(top = 10.dp, bottom = if (shape.sideways) 10.dp else 18.dp)
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         if (shape.sideways) {
             Row(
@@ -411,29 +422,32 @@ internal fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier
     val reduced = isReducedMotion
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = rememberPressScale(interaction, 0.985f),
-        animationSpec = SantiagoMotion.springTween(180, reduced),
-        label = "primaryBtnScale",
-    )
-    val bg by animateColorAsState(
-        targetValue = if (pressed) lerpColor(colors.userBlue, Color.Black, 0.18f) else colors.userBlue,
-        animationSpec = SantiagoMotion.easeTween(120, reduced),
-        label = "primaryBtnBg",
-    )
+    val scale by
+        animateFloatAsState(
+            targetValue = rememberPressScale(interaction, 0.985f),
+            animationSpec = SantiagoMotion.springTween(180, reduced),
+            label = "primaryBtnScale",
+        )
+    val bg by
+        animateColorAsState(
+            targetValue = if (pressed) lerpColor(colors.userBlue, Color.Black, 0.18f) else colors.userBlue,
+            animationSpec = SantiagoMotion.easeTween(120, reduced),
+            label = "primaryBtnBg",
+        )
     Box(
-        modifier = modifier
-            .heightIn(min = 52.dp)
-            .scale(scale)
-            .clip(RoundedCornerShape(14.dp))
-            .background(bg)
-            .clickable(
-                role = Role.Button,
-                interactionSource = interaction,
-                indication = null,
-                onClick = onClick,
-            )
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+        modifier =
+            modifier
+                .heightIn(min = 52.dp)
+                .scale(scale)
+                .clip(RoundedCornerShape(14.dp))
+                .background(bg)
+                .clickable(
+                    role = Role.Button,
+                    interactionSource = interaction,
+                    indication = null,
+                    onClick = onClick,
+                )
+                .padding(horizontal = 16.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -449,30 +463,34 @@ internal fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier
     }
 }
 
-/** Web `.ob-btn.quiet` (`onboarding.css:98-99`): transparent background, `--accent-ink`, weight 400, 48dp min height. */
+/**
+ * Web `.ob-btn.quiet` (`onboarding.css:98-99`): transparent background, `--accent-ink`, weight 400, 48dp min height.
+ */
 @Composable
 internal fun QuietButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val colors = santiagoColors
     val reduced = isReducedMotion
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val alpha by animateFloatAsState(
-        targetValue = if (pressed) 0.55f else 1f,
-        animationSpec = SantiagoMotion.easeTween(120, reduced),
-        label = "quietBtnAlpha",
-    )
+    val alpha by
+        animateFloatAsState(
+            targetValue = if (pressed) 0.55f else 1f,
+            animationSpec = SantiagoMotion.easeTween(120, reduced),
+            label = "quietBtnAlpha",
+        )
     Box(
-        modifier = modifier
-            .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .clickable(
-                role = Role.Button,
-                interactionSource = interaction,
-                indication = null,
-                onClick = onClick,
-            )
-            .padding(horizontal = 16.dp, vertical = 10.dp)
-            .alpha(alpha),
+        modifier =
+            modifier
+                .heightIn(min = 48.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .clickable(
+                    role = Role.Button,
+                    interactionSource = interaction,
+                    indication = null,
+                    onClick = onClick,
+                )
+                .padding(horizontal = 16.dp, vertical = 10.dp)
+                .alpha(alpha),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -495,24 +513,26 @@ internal fun SoftButton(text: String, onClick: () -> Unit, modifier: Modifier = 
     val reduced = isReducedMotion
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val alpha by animateFloatAsState(
-        targetValue = if (pressed) 0.7f else 1f,
-        animationSpec = SantiagoMotion.easeTween(120, reduced),
-        label = "softBtnAlpha",
-    )
+    val alpha by
+        animateFloatAsState(
+            targetValue = if (pressed) 0.7f else 1f,
+            animationSpec = SantiagoMotion.easeTween(120, reduced),
+            label = "softBtnAlpha",
+        )
     Box(
-        modifier = modifier
-            .heightIn(min = 52.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(colors.settingsFill)
-            .clickable(
-                role = Role.Button,
-                interactionSource = interaction,
-                indication = null,
-                onClick = onClick,
-            )
-            .padding(horizontal = 16.dp, vertical = 12.dp)
-            .alpha(alpha),
+        modifier =
+            modifier
+                .heightIn(min = 52.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(colors.settingsFill)
+                .clickable(
+                    role = Role.Button,
+                    interactionSource = interaction,
+                    indication = null,
+                    onClick = onClick,
+                )
+                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .alpha(alpha),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -535,17 +555,14 @@ internal fun IntroHeading(text: String, shape: IntroShape, modifier: Modifier = 
     val focus = remember { FocusRequester() }
     Text(
         text = text,
-        modifier = modifier
-            .padding(horizontal = 16.dp)
-            .semantics { heading() }
-            .focusRequester(focus)
-            .focusable(),
+        modifier = modifier.padding(horizontal = 16.dp).semantics { heading() }.focusRequester(focus).focusable(),
         color = colors.barText,
-        style = MaterialTheme.typography.headlineMedium.copy(
-            fontSize = if (shape.sideways) 24.sp else 30.sp,
-            lineHeight = if (shape.sideways) 28.sp else 34.5.sp,
-            letterSpacing = 0.3.sp,
-        ),
+        style =
+            MaterialTheme.typography.headlineMedium.copy(
+                fontSize = if (shape.sideways) 24.sp else 30.sp,
+                lineHeight = if (shape.sideways) 28.sp else 34.5.sp,
+                letterSpacing = 0.3.sp,
+            ),
         fontWeight = FontWeight.Bold,
     )
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
@@ -556,10 +573,11 @@ internal fun Dim(text: String, modifier: Modifier = Modifier, size: Int = 13) {
     Text(
         text = text,
         modifier = modifier,
-        style = MaterialTheme.typography.bodyMedium.copy(
-            fontSize = size.sp,
-            lineHeight = (size * 1.38f).sp,
-        ),
+        style =
+            MaterialTheme.typography.bodyMedium.copy(
+                fontSize = size.sp,
+                lineHeight = (size * 1.38f).sp,
+            ),
         color = santiagoColors.obDim(),
     )
 }
@@ -621,10 +639,10 @@ private fun WelcomePage(model: Planner, layout: IntroLayout, reduced: Boolean, g
         layout = layout,
         top = {
             Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = layout.horizontalPadding)
-                    .padding(top = if (layout.shape.short) 4.dp else 8.dp),
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .padding(horizontal = layout.horizontalPadding)
+                        .padding(top = if (layout.shape.short) 4.dp else 8.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Row(
@@ -640,22 +658,23 @@ private fun WelcomePage(model: Planner, layout: IntroLayout, reduced: Boolean, g
             }
         },
     ) {
-        val artModifier = if (layout.shape.sideways) {
-            Modifier.height(layout.artMaxHeight)
-        } else {
-            Modifier.fillMaxWidth().heightIn(max = layout.artMaxHeight)
-        }
+        val artModifier =
+            if (layout.shape.sideways) {
+                Modifier.height(layout.artMaxHeight)
+            } else {
+                Modifier.fillMaxWidth().heightIn(max = layout.artMaxHeight)
+            }
         WelcomeArt(
-            modifier = Modifier
-                .align(Alignment.CenterHorizontally)
-                .introSectionRise(0, reduced)
-                .then(artModifier),
+            modifier = Modifier.align(Alignment.CenterHorizontally).introSectionRise(0, reduced).then(artModifier),
         )
         Spacer(Modifier.height(if (layout.shape.short) 14.dp else 28.dp))
         Column(Modifier.introSectionRise(1, reduced)) {
             IntroHeading(tr("Want to see what the app can do for you?"), layout.shape)
             Lead(
-                text = tr("Walk to the tram, ride one stop and walk to Bern main station, guided by the app. About half a minute."),
+                text =
+                    tr(
+                        "Walk to the tram, ride one stop and walk to Bern main station, guided by the app. About half a minute.",
+                    ),
                 leadBottom = if (layout.shape.short) 6.dp else 8.dp,
             )
         }
@@ -667,30 +686,32 @@ private fun LanguageChooserPill(languageCode: String, reduced: Boolean, onClick:
     val colors = santiagoColors
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = rememberPressScale(interaction, 0.96f),
-        animationSpec = SantiagoMotion.springTween(180, reduced),
-        label = "langPillScale",
-    )
-    val bg by animateColorAsState(
-        targetValue = if (pressed) colors.settingsFill else colors.settingsCard,
-        animationSpec = SantiagoMotion.easeTween(120, reduced),
-        label = "langPillBg",
-    )
+    val scale by
+        animateFloatAsState(
+            targetValue = rememberPressScale(interaction, 0.96f),
+            animationSpec = SantiagoMotion.springTween(180, reduced),
+            label = "langPillScale",
+        )
+    val bg by
+        animateColorAsState(
+            targetValue = if (pressed) colors.settingsFill else colors.settingsCard,
+            animationSpec = SantiagoMotion.easeTween(120, reduced),
+            label = "langPillBg",
+        )
     Row(
-        modifier = Modifier
-            .heightIn(min = 44.dp)
-            .scale(scale)
-            .clip(RoundedCornerShape(22.dp))
-            .border(0.5.dp, colors.hair, RoundedCornerShape(22.dp))
-            .background(bg)
-            .clickable(
-                role = Role.Button,
-                interactionSource = interaction,
-                indication = null,
-                onClick = onClick,
-            )
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+        modifier =
+            Modifier.heightIn(min = 44.dp)
+                .scale(scale)
+                .clip(RoundedCornerShape(22.dp))
+                .border(0.5.dp, colors.hair, RoundedCornerShape(22.dp))
+                .background(bg)
+                .clickable(
+                    role = Role.Button,
+                    interactionSource = interaction,
+                    indication = null,
+                    onClick = onClick,
+                )
+                .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(7.dp),
     ) {
@@ -778,26 +799,27 @@ private fun SpeedChoiceRow(
     val colors = santiagoColors
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val bg by animateColorAsState(
-        targetValue = if (pressed) colors.settingsFill else Color.Transparent,
-        animationSpec = SantiagoMotion.easeTween(120, reduced),
-        label = "speedRowBg",
-    )
+    val bg by
+        animateColorAsState(
+            targetValue = if (pressed) colors.settingsFill else Color.Transparent,
+            animationSpec = SantiagoMotion.easeTween(120, reduced),
+            label = "speedRowBg",
+        )
     val kmhText = IntroChoices.formatKmh(speed.kmh)
 
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(bg)
-            .selectable(
-                selected = selected,
-                interactionSource = interaction,
-                indication = null,
-                role = Role.RadioButton,
-                onClick = onSelect,
-            )
-            .heightIn(min = 60.dp)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+        modifier =
+            Modifier.fillMaxWidth()
+                .background(bg)
+                .selectable(
+                    selected = selected,
+                    interactionSource = interaction,
+                    indication = null,
+                    role = Role.RadioButton,
+                    onClick = onSelect,
+                )
+                .heightIn(min = 60.dp)
+                .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -815,11 +837,12 @@ private fun SpeedChoiceRow(
                 Text(
                     text = kmhText,
                     modifier = Modifier.padding(top = 3.dp),
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        fontSize = 15.sp,
-                        lineHeight = 19.sp,
-                        fontFeatureSettings = "tnum",
-                    ),
+                    style =
+                        MaterialTheme.typography.bodyMedium.copy(
+                            fontSize = 15.sp,
+                            lineHeight = 19.sp,
+                            fontFeatureSettings = "tnum",
+                        ),
                     color = colors.obDim(),
                 )
             }
@@ -827,11 +850,12 @@ private fun SpeedChoiceRow(
         if (!largeType) {
             Text(
                 text = kmhText,
-                style = MaterialTheme.typography.bodyMedium.copy(
-                    fontSize = 15.sp,
-                    lineHeight = 19.sp,
-                    fontFeatureSettings = "tnum",
-                ),
+                style =
+                    MaterialTheme.typography.bodyMedium.copy(
+                        fontSize = 15.sp,
+                        lineHeight = 19.sp,
+                        fontFeatureSettings = "tnum",
+                    ),
                 color = colors.obDim(),
                 maxLines = 1,
                 softWrap = false,
@@ -892,9 +916,9 @@ private fun AccessPage(model: Planner, layout: IntroLayout, reduced: Boolean, go
 }
 
 /**
- * Web `.set-row` switch row (`index.html:2103-2145`, `onboarding.css:124-127`):
- * the whole row toggles the iOS-style [SantiagoSwitch], and a need included in a stricter one shows on while dimming
- * the whole row to 0.5 opacity (without double-dimming the switch inside it).
+ * Web `.set-row` switch row (`index.html:2103-2145`, `onboarding.css:124-127`): the whole row toggles the iOS-style
+ * [SantiagoSwitch], and a need included in a stricter one shows on while dimming the whole row to 0.5 opacity (without
+ * double-dimming the switch inside it).
  */
 @Composable
 private fun IntroSwitchRow(
@@ -909,31 +933,33 @@ private fun IntroSwitchRow(
     val colors = santiagoColors
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val bg by animateColorAsState(
-        targetValue = if (pressed && enabled) colors.settingsFill else Color.Transparent,
-        animationSpec = SantiagoMotion.easeTween(120, reduced),
-        label = "introSwitchRowBg",
-    )
-    val rowAlpha by animateFloatAsState(
-        targetValue = if (enabled) 1f else 0.5f,
-        animationSpec = if (reduced) snap() else tween(200, easing = SantiagoMotion.EaseEasing),
-        label = "introSwitchRowAlpha",
-    )
+    val bg by
+        animateColorAsState(
+            targetValue = if (pressed && enabled) colors.settingsFill else Color.Transparent,
+            animationSpec = SantiagoMotion.easeTween(120, reduced),
+            label = "introSwitchRowBg",
+        )
+    val rowAlpha by
+        animateFloatAsState(
+            targetValue = if (enabled) 1f else 0.5f,
+            animationSpec = if (reduced) snap() else tween(200, easing = SantiagoMotion.EaseEasing),
+            label = "introSwitchRowAlpha",
+        )
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(bg)
-            .toggleable(
-                value = checked,
-                enabled = enabled,
-                role = Role.Switch,
-                interactionSource = interaction,
-                indication = null,
-                onValueChange = onChange,
-            )
-            .alpha(rowAlpha)
-            .heightIn(min = 60.dp)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+        modifier =
+            Modifier.fillMaxWidth()
+                .background(bg)
+                .toggleable(
+                    value = checked,
+                    enabled = enabled,
+                    role = Role.Switch,
+                    interactionSource = interaction,
+                    indication = null,
+                    onValueChange = onChange,
+                )
+                .alpha(rowAlpha)
+                .heightIn(min = 60.dp)
+                .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {

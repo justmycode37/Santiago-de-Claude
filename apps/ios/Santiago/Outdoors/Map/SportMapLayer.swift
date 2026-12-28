@@ -42,9 +42,15 @@ final class SportMapLayer: MapLayer {
         surface.observe { [weak self] in self?.read() }
     }
 
-    func detach() { surface = nil }
-    func cameraSettled(_ viewport: MapViewport) { drawMarkers() }
-    func themeChanged(_ theme: MapTheme) { drawLines(); drawMarkers() }
+    func detach() {
+        surface = nil
+    }
+    func cameraSettled(_ viewport: MapViewport) {
+        drawMarkers()
+    }
+    func themeChanged(_ theme: MapTheme) {
+        drawLines(); drawMarkers()
+    }
 
     private func read() {
         var now = Shown()
@@ -52,12 +58,26 @@ final class SportMapLayer: MapLayer {
             now.areas = store.inView
             now.list = store.areas
             if case .outdoor(let route) = app.mapPath.last { now.open = route }
-            now.look = SportMapLook(hasWay: store.isWayOnMap(app) && store.way?.route != nil, hasJourney: app.map.showsJourney, isOpen: now.open?.card == sport)
+            now.look = SportMapLook(
+                hasWay: store.isWayOnMap(app) && store.way?.route != nil,
+                hasJourney: app.map.showsJourney,
+                isOpen: now.open?.card == sport
+            )
             now.openArea = now.open?.area(of: sport)
             // (the open area is there however far out the map must go to show it whole, with all its trails: it comes first)
-            if case .area(sport, let id) = now.open, let a = store.loaded[id] { now.areas = [a] + now.areas.filter { $0 !== a } }
+            if case .area(sport, let id) = now.open,
+               let a = store.loaded[id] { now.areas = [a] + now.areas.filter { $0 !== a } }
             if let lifts = (ski ?? store).lifts {
-                for a in now.areas { now.closed[a.id] = ski.map { lifts.closed(in: a, asOf: $0.loaded.values) } ?? Set(a.lifts.indices.filter { lifts.isClosed(a.id, $0) }) }
+                for a in now
+                    .areas
+                {
+                    now.closed[a.id] = ski
+                        .map { lifts.closed(in: a, asOf: $0.loaded.values) } ??
+                        Set(a.lifts.indices.filter { lifts.isClosed(
+                            a.id,
+                            $0
+                        ) })
+                }
             }
         }
         let ids = Set(now.areas.map(ObjectIdentifier.init))
@@ -85,27 +105,60 @@ final class SportMapLayer: MapLayer {
         for (a, p) in zip(shown.areas, shown.parts) {
             let from = ZoomSpan(from: shown.open == .area(sport, a.id) ? Self.openFrom : Self.from)
             if shown.openArea == a.id, !p.roads.isEmpty {
-                out.append(MapShape(id: "\(a.id)|roads", geometry: .lines(p.roads), stroke: .init(sport.ink(nil), night: night),
-                                    width: .init([(10, 0.5), (15, 1)]), alpha: 0.5 * dim, band: .lines, zooms: from, order: -2))
+                out.append(MapShape(
+                    id: "\(a.id)|roads",
+                    geometry: .lines(p.roads),
+                    stroke: .init(sport.ink(nil), night: night),
+                    width: .init([(10, 0.5), (15, 1)]),
+                    alpha: 0.5 * dim,
+                    band: .lines,
+                    zooms: from,
+                    order: -2
+                ))
             }
             for w in p.ways {
                 // (trails without a rating are paths: thinner)
                 let faint = sport == .mtb && w.grade == nil
-                out.append(MapShape(id: "\(a.id)|way\(w.grade ?? -1)", geometry: .lines(w.lines), stroke: .init(sport.ink(w.grade), night: night),
-                                    width: faint ? .init([(10, 0.6), (15, 2)]) : .init([(10, 1.2), (15, 4)]), alpha: (faint ? 0.8 : 1) * dim,
-                                    dash: sport.isDashed(w.grade) ? [2, 1.2] : nil, cap: sport.isDashed(w.grade) ? .butt : .round,
-                                    band: .lines, zooms: from, order: Double(w.grade ?? -1)))
+                out.append(MapShape(
+                    id: "\(a.id)|way\(w.grade ?? -1)",
+                    geometry: .lines(w.lines),
+                    stroke: .init(sport.ink(w.grade), night: night),
+                    width: faint ? .init([(10, 0.6), (15, 2)]) : .init([(10, 1.2), (15, 4)]),
+                    alpha: (faint ? 0.8 : 1) * dim,
+                    dash: sport.isDashed(w.grade) ? [2, 1.2] : nil,
+                    cap: sport.isDashed(w.grade) ? .butt : .round,
+                    band: .lines,
+                    zooms: from,
+                    order: Double(w.grade ?? -1)
+                ))
             }
             let closed = shown.closed[a.id] ?? []
             for isClosed in [false, true] {
-                let lines = a.lifts.indices.filter { closed.contains($0) == isClosed }.map { a.lifts[$0].path.map(\.coordinate) }
+                let lines = a.lifts.indices.filter { closed.contains($0) == isClosed }
+                    .map { a.lifts[$0].path.map(\.coordinate) }
                 guard !lines.isEmpty else { continue }
-                out.append(MapShape(id: "\(a.id)|lifts\(isClosed ? "-closed" : "")", geometry: .lines(lines), stroke: .init(.lift, night: night),
-                                    width: .init([(10, 0.8), (15, 2)]), alpha: (isClosed ? 0.3 : 1) * dim, band: .lines, on: .rope, isClosed: isClosed, zooms: from, order: 20))
+                out.append(MapShape(
+                    id: "\(a.id)|lifts\(isClosed ? "-closed" : "")",
+                    geometry: .lines(lines),
+                    stroke: .init(.lift, night: night),
+                    width: .init([(10, 0.8), (15, 2)]),
+                    alpha: (isClosed ? 0.3 : 1) * dim,
+                    band: .lines,
+                    on: .rope,
+                    isClosed: isClosed,
+                    zooms: from,
+                    order: 20
+                ))
             }
             if case .lift(sport, a.id, let i) = shown.open, a.lifts.indices.contains(i) {
-                out.append(MapShape(id: "\(a.id)|open", geometry: .line(a.lifts[i].path.map(\.coordinate)), stroke: UIColor(Palette.accent),
-                                    width: .init([(10, 2.5), (15, 4)]), band: .lines, order: 21))
+                out.append(MapShape(
+                    id: "\(a.id)|open",
+                    geometry: .line(a.lifts[i].path.map(\.coordinate)),
+                    stroke: UIColor(Palette.accent),
+                    width: .init([(10, 2.5), (15, 4)]),
+                    band: .lines,
+                    order: 21
+                ))
             }
         }
         surface.setShapes(out)
@@ -121,7 +174,11 @@ final class SportMapLayer: MapLayer {
         if z >= 8.4, z < 12.5 {
             for (n, a) in areaSigns(z).enumerated() where box.contains(a.box.center) {
                 let isOpen = shown.open == .area(sport, a.id)
-                var m = MapMarker(id: "area|\(a.id)", coordinate: a.box.center.coordinate, icon: .sport(sport.symbol, isOpen: isOpen, size: 28))
+                var m = MapMarker(
+                    id: "area|\(a.id)",
+                    coordinate: a.box.center.coordinate,
+                    icon: .sport(sport.symbol, isOpen: isOpen, size: 28)
+                )
                 m.name = shown.look.hasNames || isOpen ? a.shortName : nil
                 m.spoken = a.shortName
                 m.nameStyle = MapNameStyle(maxWidth: 110, lines: 2, sides: [.below, .above, .right, .left])
@@ -155,9 +212,19 @@ final class SportMapLayer: MapLayer {
             }
             guard named, shown.look.hasNames else { continue }
             for n in parts.names where box.contains(n.at) {
-                var m = MapMarker(id: "name|\(a.id)|\(n.text)|\(n.at.lon),\(n.at.lat)", coordinate: n.at.coordinate, icon: .nothing)
+                var m = MapMarker(
+                    id: "name|\(a.id)|\(n.text)|\(n.at.lon),\(n.at.lat)",
+                    coordinate: n.at.coordinate,
+                    icon: .nothing
+                )
                 m.name = n.text
-                m.nameStyle = MapNameStyle(size: 11, weight: .medium, ink: SportInk.name.light, darkInk: SportInk.name.dark, sides: [.above, .below, .right, .left])
+                m.nameStyle = MapNameStyle(
+                    size: 11,
+                    weight: .medium,
+                    ink: SportInk.name.light,
+                    darkInk: SportInk.name.dark,
+                    sides: [.above, .below, .right, .left]
+                )
                 m.importance = 1000 - n.metres / 100
                 m.band = .lines
                 m.zooms = .init(from: Self.names)
@@ -181,13 +248,19 @@ final class SportMapLayer: MapLayer {
     /// The lifts near the finger: they are drawn together, so the map cannot tell them apart.
     func hits(at point: CGPoint) -> [MapHit<String>] {
         guard let surface, store.isOn, surface.camera.zoom >= Self.from else { return [] }
-        let at = SportPoint(surface.coordinate(at: point)), reach = MapTapPicker.reach * 2 * surface.camera.metresPerPoint / SportGeo.mPerDeg
+        let at = SportPoint(surface.coordinate(at: point)),
+            reach = MapTapPicker.reach * 2 * surface.camera.metresPerPoint / SportGeo.mPerDeg
         return shown.areas.flatMap { a -> [MapHit<String>] in
             guard a.box.contains(at, margin: reach) else { return [] }
             return a.lifts.enumerated().compactMap { i, l in
                 guard SportGeo.beside(l.path, at).d < reach * SportGeo.mPerDeg * 2 else { return nil }
                 let d = MapTapPicker.distance(point, toLine: l.path.map { surface.point(for: $0.coordinate) }) - 4
-                return d <= MapTapPicker.reach ? MapHit(rank: .line, distance: max(0, d), target: "lift|\(a.id)|\(i)", centre: d + 4) : nil
+                return d <= MapTapPicker.reach ? MapHit(
+                    rank: .line,
+                    distance: max(0, d),
+                    target: "lift|\(a.id)|\(i)",
+                    centre: d + 4
+                ) : nil
             }
         }
     }
@@ -222,8 +295,12 @@ final class SportWayLayer: MapLayer {
         surface.observe { [weak self] in self?.draw() }
     }
 
-    func detach() { surface = nil }
-    func themeChanged(_ theme: MapTheme) { draw() }
+    func detach() {
+        surface = nil
+    }
+    func themeChanged(_ theme: MapTheme) {
+        draw()
+    }
 
     private func draw() {
         guard let surface else { return }
@@ -234,26 +311,55 @@ final class SportWayLayer: MapLayer {
         if !store.isShown { fitted = nil }
         if let way, own, way.route != nil, fitted != way.fit {
             fitted = way.fit
-            app.map.fit(way.options.flatMap { $0.legs.flatMap { $0.path.map(\.coordinate) } }, maxZoom: 16, padding: Outdoors.mapPadding)
+            app.map.fit(
+                way.options.flatMap { $0.legs.flatMap { $0.path.map(\.coordinate) } },
+                maxZoom: 16,
+                padding: Outdoors.mapPadding
+            )
         }
     }
 
     private func shapes(_ way: SportStore.Way, night: Bool) -> [MapShape] {
         var out: [MapShape] = []
         for (n, r) in way.options.enumerated() where n != way.chosen {
-            out.append(MapShape(id: "option|\(n)", geometry: .lines(r.legs.map { $0.path.map(\.coordinate) }), stroke: .init(SportInk(0x9A9AA0, dark: 0x8E8E93), night: night),
-                                width: .init([(10, 4), (15, 8)]), alpha: 0.8, band: .journey, order: 10, rank: .line))
+            out.append(MapShape(
+                id: "option|\(n)",
+                geometry: .lines(r.legs.map { $0.path.map(\.coordinate) }),
+                stroke: .init(SportInk(0x9A9AA0, dark: 0x8E8E93), night: night),
+                width: .init([(10, 4), (15, 8)]),
+                alpha: 0.8,
+                band: .journey,
+                order: 10,
+                rank: .line
+            ))
         }
         guard let r = way.route else { return out }
-        out.append(MapShape(id: "halo", geometry: .lines(r.legs.map { $0.path.map(\.coordinate) }), stroke: .init(SportInk(0xFFFFFF, dark: 0x0B0D10), night: night),
-                            width: .init([(10, 5.5), (15, 10)]), band: .journey, order: 11))
-        let looks = Dictionary(grouping: r.legs) { l in l.kind == .walk ? "walk" : l.kind == .lift ? "lift" : "way\(l.grade ?? -1)" }
+        out.append(MapShape(
+            id: "halo",
+            geometry: .lines(r.legs.map { $0.path.map(\.coordinate) }),
+            stroke: .init(SportInk(0xFFFFFF, dark: 0x0B0D10), night: night),
+            width: .init([(10, 5.5), (15, 10)]),
+            band: .journey,
+            order: 11
+        ))
+        let looks = Dictionary(grouping: r.legs) { l in
+            l.kind == .walk ? "walk" : l.kind == .lift ? "lift" : "way\(l.grade ?? -1)"
+        }
         for (look, legs) in looks.sorted(by: { $0.key < $1.key }) {
             // (the three greys: a lift is a whole line, a walk dots, a run or trail without a grade dashes)
-            let first = legs[0], walk = first.kind == .walk, dashed = first.kind == .way && (first.grade == nil || sport.isDashed(first.grade))
+            let first = legs[0], walk = first.kind == .walk,
+                dashed = first.kind == .way && (first.grade == nil || sport.isDashed(first.grade))
             let ink = first.kind == .lift ? SportInk.lift : walk ? .walk : sport.ink(first.grade)
-            out.append(MapShape(id: "leg|\(look)", geometry: .lines(legs.map { $0.path.map(\.coordinate) }), stroke: .init(ink, night: night),
-                                width: .init([(10, 2.5), (15, 5)]), dash: walk ? [0.01, 1.75] : dashed ? [2, 1.2] : nil, cap: dashed ? .butt : .round, band: .journey, order: 12))
+            out.append(MapShape(
+                id: "leg|\(look)",
+                geometry: .lines(legs.map { $0.path.map(\.coordinate) }),
+                stroke: .init(ink, night: night),
+                width: .init([(10, 2.5), (15, 5)]),
+                dash: walk ? [0.01, 1.75] : dashed ? [2, 1.2] : nil,
+                cap: dashed ? .butt : .round,
+                band: .journey,
+                order: 12
+            ))
         }
         return out
     }
@@ -263,7 +369,13 @@ final class SportWayLayer: MapLayer {
         func start(_ name: String?, _ p: SportPoint) {
             var m = MapMarker(id: "start", coordinate: p.coordinate, icon: .start)
             m.name = name
-            m.nameStyle = MapNameStyle(size: 12, weight: .bold, maxWidth: 140, lines: 2, sides: [.below, .right, .left, .above])
+            m.nameStyle = MapNameStyle(
+                size: 12,
+                weight: .bold,
+                maxWidth: 140,
+                lines: 2,
+                sides: [.below, .right, .left, .above]
+            )
             m.importance = -900
             m.band = .pins
             m.order = 0.2
@@ -275,7 +387,13 @@ final class SportWayLayer: MapLayer {
             if way.trip != .start {
                 var m = MapMarker(id: "end", coordinate: way.to.point.coordinate, icon: .pin(symbol: sport.symbol))
                 m.name = way.to.title
-                m.nameStyle = MapNameStyle(size: 13, weight: .bold, maxWidth: 140, lines: 2, sides: [.below, .right, .left])
+                m.nameStyle = MapNameStyle(
+                    size: 13,
+                    weight: .bold,
+                    maxWidth: 140,
+                    lines: 2,
+                    sides: [.below, .right, .left]
+                )
                 m.importance = -1000
                 m.band = .pins
                 m.order = 0.5
@@ -295,7 +413,9 @@ final class SportWayLayer: MapLayer {
 
 extension UIColor {
     /// On the map: light ink on the dark map and on satellite pictures.
-    convenience init(_ ink: SportInk, night: Bool) { self.init(hex: night ? ink.dark : ink.light) }
+    convenience init(_ ink: SportInk, night: Bool) {
+        self.init(hex: night ? ink.dark : ink.light)
+    }
 }
 
 extension MapIcon {

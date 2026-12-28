@@ -7,14 +7,16 @@ import kotlin.math.roundToLong
 internal data class Stretch(val s: Double, val m: Double)
 
 /**
- * Measures how fast you walk from the location fixes: the port of makeTracker() in apps/web/src/walk-pace.ts. Fixes (the phone's
- * own, not filtered) become walked stretches handed to `commit`. A reading spans at least READ_S, so the scatter of single
- * fixes evens out; the phone's own speed counts when it gives one, else distance over time. Faster than walking (a vehicle,
- * running) drops the stretch and nothing counts until you stand still; slower is standing. A stretch counts from MIN_S and
- * MIN_M, when it led somewhere (start to end at least half its length: a drifting fix wanders on the spot). Pure.
+ * Measures how fast you walk from the location fixes: the port of makeTracker() in apps/web/src/walk-pace.ts. Fixes
+ * (the phone's own, not filtered) become walked stretches handed to `commit`. A reading spans at least READ_S, so the
+ * scatter of single fixes evens out; the phone's own speed counts when it gives one, else distance over time. Faster
+ * than walking (a vehicle, running) drops the stretch and nothing counts until you stand still; slower is standing. A
+ * stretch counts from MIN_S and MIN_M, when it led somewhere (start to end at least half its length: a drifting fix
+ * wanders on the spot). Pure.
  */
 internal class PaceMeter(private val commit: (Stretch) -> Unit) {
     private class Reading(val t: Long, val ll: LL, val speeds: MutableList<Float> = ArrayList())
+
     private class Bout(var s: Double, var m: Double, val a: LL, var b: LL)
 
     private var from: Reading? = null
@@ -24,11 +26,16 @@ internal class PaceMeter(private val commit: (Stretch) -> Unit) {
     private fun end() {
         val w = bout
         bout = null
-        if (w != null && w.s >= MIN_S && w.m >= MIN_M && Geo.distM(w.a, w.b) >= STRAIGHT * w.m) commit(Stretch(w.s, w.m))
+        if (w != null && w.s >= MIN_S && w.m >= MIN_M && Geo.distM(w.a, w.b) >= STRAIGHT * w.m)
+            commit(Stretch(w.s, w.m))
     }
 
     fun fix(f: Fix) {
-        if (!(f.acc <= MAX_ACC)) { end(); from = null; return }
+        if (!(f.acc <= MAX_ACC)) {
+            end()
+            from = null
+            return
+        }
         val r = from
         if (r == null || f.t < r.t || f.t - r.t > GAP_S * 1000) {
             end()
@@ -43,8 +50,16 @@ internal class PaceMeter(private val commit: (Stretch) -> Unit) {
         val v = if (r.speeds.size >= 3) r.speeds.average() else Geo.distM(r.ll, f.ll) / dt
         val a = r.ll
         from = Reading(f.t, f.ll)
-        if (v > WALK_MAX) { bout = null; riding = true; return } // also drops the stretch so far: a tram that crawled, then sped up
-        if (v < WALK_MIN) { end(); riding = false; return }
+        if (v > WALK_MAX) {
+            bout = null
+            riding = true
+            return
+        } // also drops the stretch so far: a tram that crawled, then sped up
+        if (v < WALK_MIN) {
+            end()
+            riding = false
+            return
+        }
         if (riding) return // a vehicle slowing down or crawling
         val b = bout ?: Bout(0.0, 0.0, a, f.ll).also { bout = it }
         b.s += dt
@@ -54,10 +69,18 @@ internal class PaceMeter(private val commit: (Stretch) -> Unit) {
     }
 
     /** The fixes end here (the app goes to the background, the trip ends). */
-    fun stop() { end(); from = null; riding = false }
+    fun stop() {
+        end()
+        from = null
+        riding = false
+    }
 
     /** Throw away the stretch under way. */
-    fun drop() { from = null; bout = null; riding = false }
+    fun drop() {
+        from = null
+        bout = null
+        riding = false
+    }
 
     companion object {
         const val READ_S = 12
@@ -84,14 +107,20 @@ internal class PaceBook(walks: List<Walked> = emptyList()) {
         private set
 
     fun add(st: Stretch, day: Long) {
-        walks = (walks + Walked(day, st.s.roundToLong().toInt(), st.m.roundToLong().toInt()))
-            .filter { it.day > day - KEEP_DAYS }.takeLast(KEEP)
+        walks =
+            (walks + Walked(day, st.s.roundToLong().toInt(), st.m.roundToLong().toInt()))
+                .filter { it.day > day - KEEP_DAYS }
+                .takeLast(KEEP)
     }
 
-    fun clear() { walks = emptyList() }
+    fun clear() {
+        walks = emptyList()
+    }
 
-    /** Your usual pace in km/h: the middle one of the stretches, each counted by how long it was. null: too little
-     *  walking yet (at least NEED_WALKS stretches and NEED_S of walking). */
+    /**
+     * Your usual pace in km/h: the middle one of the stretches, each counted by how long it was. null: too little
+     * walking yet (at least NEED_WALKS stretches and NEED_S of walking).
+     */
     fun usualKmh(): Double? {
         val total = walks.sumOf { it.s }
         if (total <= 0 || walks.size < NEED_WALKS || total < NEED_S) return null
@@ -113,16 +142,17 @@ internal class PaceBook(walks: List<Walked> = emptyList()) {
         const val NEED_S = 480
 
         /** What encode() wrote; whatever is unreadable is left out. */
-        fun decode(text: String?): PaceBook = PaceBook(
-            text.orEmpty().split(';').mapNotNull { part ->
-                val x = part.split(':')
-                if (x.size != 3) return@mapNotNull null
-                val d = x[0].toLongOrNull() ?: return@mapNotNull null
-                val s = x[1].toIntOrNull() ?: return@mapNotNull null
-                val m = x[2].toIntOrNull() ?: return@mapNotNull null
-                if (s > 0 && m > 0) Walked(d, s, m) else null
-            },
-        )
+        fun decode(text: String?): PaceBook =
+            PaceBook(
+                text.orEmpty().split(';').mapNotNull { part ->
+                    val x = part.split(':')
+                    if (x.size != 3) return@mapNotNull null
+                    val d = x[0].toLongOrNull() ?: return@mapNotNull null
+                    val s = x[1].toIntOrNull() ?: return@mapNotNull null
+                    val m = x[2].toIntOrNull() ?: return@mapNotNull null
+                    if (s > 0 && m > 0) Walked(d, s, m) else null
+                },
+            )
     }
 }
 
@@ -131,8 +161,7 @@ internal object PaceStops {
     /** km past the halfway point between two stops before the speed moves on (no flipping near a boundary). */
     const val MARGIN = 0.15
 
-    fun indexOf(kmh: Double, stops: List<Double>): Int =
-        stops.indices.minByOrNull { abs(stops[it] - kmh) } ?: 0
+    fun indexOf(kmh: Double, stops: List<Double>): Int = stops.indices.minByOrNull { abs(stops[it] - kmh) } ?: 0
 
     /** The stop a usual pace belongs to, seen from the stop in use `cur` (index). */
     fun stopFor(kmh: Double, cur: Int, stops: List<Double>): Int {

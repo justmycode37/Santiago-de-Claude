@@ -85,9 +85,9 @@ nonisolated enum LineColors {
     /// The table bundled with the app; empty when it cannot be read.
     static let bundled: Table = {
         guard let url = Bundle.main.url(forResource: "journey-line-colors", withExtension: "json")
-                ?? Bundle.main.url(forResource: "journey-line-colors", withExtension: "json", subdirectory: "Data/Journey"),
-              let data = try? Data(contentsOf: url),
-              let table = try? JSONDecoder().decode(Table.self, from: data) else { return [:] }
+            ?? Bundle.main.url(forResource: "journey-line-colors", withExtension: "json", subdirectory: "Data/Journey"),
+            let data = try? Data(contentsOf: url),
+            let table = try? JSONDecoder().decode(Table.self, from: data) else { return [:] }
         return table
     }()
 
@@ -119,7 +119,23 @@ nonisolated enum LineColors {
         return colorOf(operator: line.operator, refs: refs, to: line.to, table: table)
     }
 
-    private static let longDistance: Set<String> = ["IC", "ICE", "ICN", "EC", "IR", "RJ", "RJX", "TGV", "NJ", "EN", "PE", "GEX", "BEX", "VAE", "EXT"]
+    private static let longDistance: Set<String> = [
+        "IC",
+        "ICE",
+        "ICN",
+        "EC",
+        "IR",
+        "RJ",
+        "RJX",
+        "TGV",
+        "NJ",
+        "EN",
+        "PE",
+        "GEX",
+        "BEX",
+        "VAE",
+        "EXT"
+    ]
 
     /// The colour of a line of `operator` (as the timetable names it) that goes by one of `refs` (the first the table
     /// has counts: "S7" before "7").
@@ -141,7 +157,8 @@ nonisolated enum LineColors {
     /// Zürich's trams run under three operators' names, with today's colours in the "INFO+" table: a tram of the
     /// operator that runs the line now (12: Glattal, the others: Zürich) has that one, and the other way round.
     private static func zurichTram(operator op: String, ref: String, table: Table) -> String? {
-        guard op == vbz || op == vbzInfo || op == vbg, let m = refOf(ref).wholeMatch(of: #/(?:T(?:RAM)?|M)(\d+)/#) else { return nil }
+        guard op == vbz || op == vbzInfo || op == vbg,
+              let m = refOf(ref).wholeMatch(of: #/(?:T(?:RAM)?|M)(\d+)/#) else { return nil }
         let n = refOf(String(m.1)), current = n == "12" ? vbg : vbz
         if n == "6", op != vbg { return "D89D3E" }
         return op == current ? table[vbzInfo]?[n] : op == vbzInfo ? table[current]?[n] : nil
@@ -172,8 +189,16 @@ nonisolated enum LineColors {
     /// For lines without a colour of their own: the accent's blue, dark enough for white words.
     static let plain = LineColor(bg: 0x176B87, fg: white, line: 0x176B87, darkLine: 0x65B5CE)
 
-    private static func hex(_ s: String) -> UInt32? { s.count == 6 ? UInt32(s, radix: 16) : nil }
-    private static func channels(_ c: UInt32) -> [Double] { [Double((c >> 16) & 255), Double((c >> 8) & 255), Double(c & 255)] }
+    private static func hex(_ s: String) -> UInt32? {
+        s.count == 6 ? UInt32(s, radix: 16) : nil
+    }
+    private static func channels(_ c: UInt32) -> [Double] {
+        [
+            Double((c >> 16) & 255),
+            Double((c >> 8) & 255),
+            Double(c & 255)
+        ]
+    }
 
     static func luminance(_ c: UInt32) -> Double {
         let l = channels(c).map { v -> Double in
@@ -192,7 +217,7 @@ nonisolated enum LineColors {
     /// `a` with a share `t` of `b` mixed in.
     static func mix(_ a: UInt32, _ b: UInt32, _ t: Double) -> UInt32 {
         let ca = channels(a), cb = channels(b)
-        let m = (0..<3).map { UInt32(max(0, min(255, (ca[$0] + (cb[$0] - ca[$0]) * t).rounded()))) }
+        let m = (0 ..< 3).map { UInt32(max(0, min(255, (ca[$0] + (cb[$0] - ca[$0]) * t).rounded()))) }
         return m[0] << 16 | m[1] << 8 | m[2]
     }
 
@@ -202,7 +227,14 @@ nonisolated enum LineColors {
     }
 
     /// `colour` as it can be drawn on `ground`: itself where it stands out, else moved towards `to`.
-    private static func onGround(_ colour: UInt32, fg: UInt32, ground: UInt32, to: UInt32, enough: Double, target: Double) -> UInt32 {
+    private static func onGround(
+        _ colour: UInt32,
+        fg: UInt32,
+        ground: UInt32,
+        to: UInt32,
+        enough: Double,
+        target: Double
+    ) -> UInt32 {
         if contrast(colour, ground) >= enough { return colour }
         if isGrey(colour) { return contrast(fg, ground) >= 3 ? fg : to }
         var t = 0.1
@@ -225,13 +257,21 @@ nonisolated enum LineColors {
             line: onGround(bg, fg: fg, ground: white, to: ink, enough: 1.25, target: 1.45),
             darkLine: onGround(bg, fg: fg, ground: night, to: 0xF2F3F5, enough: 2, target: 2.6),
             edge: contrast(bg, white) < 1.25 ? mix(bg, fg, 0.45) : nil,
-            darkEdge: contrast(bg, night) < 1.6 ? mix(bg, fg, 0.45) : nil)
+            darkEdge: contrast(bg, night) < 1.6 ? mix(bg, fg, 0.45) : nil
+        )
     }
 
     /// The line round a badge that is not filled, on the map's signs (`Palette.card`): the colour the line is drawn in; with Increase Contrast one that stands out from them 3 : 1.
     static func outline(_ c: LineColor, dark: Bool, strong: Bool) -> UInt32 {
         let colour = dark ? c.darkLine : c.line
-        return strong ? onGround(colour, fg: c.fg, ground: dark ? card : white, to: dark ? 0xF2F3F5 : ink, enough: 3, target: 3) : colour
+        return strong ? onGround(
+            colour,
+            fg: c.fg,
+            ground: dark ? card : white,
+            to: dark ? 0xF2F3F5 : ink,
+            enough: 3,
+            target: 3
+        ) : colour
     }
 
     /// The line round a filled badge: where its colour is the page's, and with Increase Contrast wherever it stands out from the cards less than 3 : 1.
@@ -254,7 +294,30 @@ nonisolated enum LineColors {
     /// The mode a timetable category stands for; any other category is a bus.
     static func categoryMode(_ category: String?) -> LineMode {
         let c = (category ?? "").uppercased()
-        if ["IC", "ICE", "ICN", "IR", "IRE", "EC", "EN", "EXT", "NJ", "RE", "R", "RB", "S", "SN", "PE", "TGV", "RJ", "RJX", "GEX", "BEX", "VAE", "TER"].contains(c) { return .train }
+        if [
+            "IC",
+            "ICE",
+            "ICN",
+            "IR",
+            "IRE",
+            "EC",
+            "EN",
+            "EXT",
+            "NJ",
+            "RE",
+            "R",
+            "RB",
+            "S",
+            "SN",
+            "PE",
+            "TGV",
+            "RJ",
+            "RJX",
+            "GEX",
+            "BEX",
+            "VAE",
+            "TER"
+        ].contains(c) { return .train }
         if ["T", "TRAM", "M"].contains(c) { return .tram }
         if ["BAT", "FAE", "BAV"].contains(c) { return .boat }
         if ["FUN", "PB", "GB", "SL", "LB", "ASC"].contains(c) { return .cable }

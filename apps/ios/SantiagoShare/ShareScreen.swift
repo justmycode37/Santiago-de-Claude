@@ -3,7 +3,9 @@ import SwiftUI
 /// What the share sheet knows and does.
 @Observable
 final class ShareModel {
-    enum Phase: Equatable { case reading, place(title: String, detail: String?, isSearch: Bool), nothing, abroad, waiting(title: String), unavailable }
+    enum Phase: Equatable { case reading, place(title: String, detail: String?, isSearch: Bool), nothing, abroad,
+                                 waiting(title: String), unavailable
+    }
     private(set) var phase = Phase.reading
     let words: ShareWords
     let isRightToLeft: Bool
@@ -20,7 +22,9 @@ final class ShareModel {
     }
 
     /// Nothing came in time; should it still come, it is shown.
-    func giveUp() { if phase == .reading { phase = .nothing } }
+    func giveUp() {
+        if phase == .reading { phase = .nothing }
+    }
 
     func found(_ s: SharedPlace.Shared) {
         shared = s
@@ -38,8 +42,15 @@ final class ShareModel {
         guard case .place(let title, _, _) = phase else { return }
         guard store.isShared else { phase = .unavailable; return }
         // (no more of it than is read)
-        func short(_ s: String?) -> String? { s.map { String($0.prefix(SharedPlace.maxField)) } }
-        store.wait(SharedWaiting(title: short(shared.title), text: short(shared.text), url: short(shared.url), at: .now))
+        func short(_ s: String?) -> String? {
+            s.map { String($0.prefix(SharedPlace.maxField)) }
+        }
+        store.wait(SharedWaiting(
+            title: short(shared.title),
+            text: short(shared.text),
+            url: short(shared.url),
+            at: .now
+        ))
         phase = .waiting(title: title)
     }
 }
@@ -53,10 +64,15 @@ struct ShareScreen: View {
         VStack(alignment: .leading, spacing: 20) {
             HStack {
                 Spacer()
-                Button(action: model.done) { Image(systemName: "xmark").font(.system(size: 15, weight: .semibold)).frame(width: 30, height: 30) }
-                    .buttonStyle(.glass)
-                    .buttonBorderShape(.circle)
-                    .accessibilityLabel(Text(verbatim: w.cancel))
+                Button(action: model.done) {
+                    Image(systemName: "xmark").font(.system(size: 15, weight: .semibold)).frame(
+                        width: 30,
+                        height: 30
+                    )
+                }
+                .buttonStyle(.glass)
+                .buttonBorderShape(.circle)
+                .accessibilityLabel(Text(verbatim: w.cancel))
             }
             // (large text does not fit the small sheet)
             ScrollView {
@@ -73,7 +89,11 @@ struct ShareScreen: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .scrollBounceBehavior(.basedOnSize)
-            if case .place = model.phase { main(w.trip) { withAnimation(.smooth) { model.plan() } } } else if model.phase != .reading { main(w.done, action: model.done) }
+            if case .place = model.phase { main(w.trip) { withAnimation(.smooth) { model.plan() } } }
+            else if model.phase != .reading { main(
+                w.done,
+                action: model.done
+            ) }
         }
         .padding(20)
         .tint(Palette.accent)
@@ -81,11 +101,19 @@ struct ShareScreen: View {
         .sensoryFeedback(.success, trigger: model.phase) { _, now in if case .waiting = now { true } else { false } }
     }
 
-    private func place(_ title: String, _ detail: String?, _ hint: String?) -> some View { note("mappin", title, detail, hint) }
+    private func place(_ title: String, _ detail: String?, _ hint: String?) -> some View {
+        note(
+            "mappin",
+            title,
+            detail,
+            hint
+        )
+    }
 
     private func note(_ symbol: String, _ title: String, _ detail: String?, _ hint: String? = nil) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Image(systemName: symbol).font(.title.weight(.regular)).foregroundStyle(Palette.accentInk).accessibilityHidden(true)
+            Image(systemName: symbol).font(.title.weight(.regular)).foregroundStyle(Palette.accentInk)
+                .accessibilityHidden(true)
             Text(verbatim: title).font(.title2.bold()).lineLimit(4)
             if let detail { Text(verbatim: detail).foregroundStyle(.secondary) }
             if let hint { Text(verbatim: hint).font(.subheadline).foregroundStyle(.secondary) }
@@ -94,9 +122,12 @@ struct ShareScreen: View {
     }
 
     private func main(_ title: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) { Text(verbatim: title).font(.headline).foregroundStyle(Palette.onAccent).frame(maxWidth: .infinity, minHeight: 34) }
-            .buttonStyle(.glassProminent)
-            .buttonBorderShape(.capsule)
-            .controlSize(.large)
+        Button(action: action) { Text(verbatim: title).font(.headline).foregroundStyle(Palette.onAccent).frame(
+            maxWidth: .infinity,
+            minHeight: 34
+        ) }
+        .buttonStyle(.glassProminent)
+        .buttonBorderShape(.capsule)
+        .controlSize(.large)
     }
 }

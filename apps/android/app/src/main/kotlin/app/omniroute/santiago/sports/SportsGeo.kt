@@ -33,6 +33,7 @@ internal class DoubleList(capacity: Int = 16) {
     }
 
     operator fun get(i: Int) = data[i]
+
     operator fun set(i: Int, v: Double) {
         data[i] = v
     }
@@ -51,6 +52,7 @@ internal class IntList(capacity: Int = 8) {
     }
 
     operator fun get(i: Int) = data[i]
+
     operator fun set(i: Int, v: Int) {
         data[i] = v
     }
@@ -58,11 +60,20 @@ internal class IntList(capacity: Int = 8) {
 
 /** A polyline as parallel arrays; `z` is the terrain height of each vertex where the data has it (bike trails). */
 class Line(val lon: DoubleArray, val lat: DoubleArray, val z: DoubleArray? = null) {
-    val size get() = lon.size
-    val firstLon get() = lon[0]
-    val firstLat get() = lat[0]
-    val lastLon get() = lon[lon.size - 1]
-    val lastLat get() = lat[lat.size - 1]
+    val size
+        get() = lon.size
+
+    val firstLon
+        get() = lon[0]
+
+    val firstLat
+        get() = lat[0]
+
+    val lastLon
+        get() = lon[lon.size - 1]
+
+    val lastLat
+        get() = lat[lat.size - 1]
 
     fun lengthM(): Double {
         var m = 0.0
@@ -98,19 +109,26 @@ internal fun beside(line: Line, lon: Double, lat: Double): Beside {
         val t = if (len > 0) max(0.0, min(1.0, -(ax * dx + ay * dy) / (len * len))) else 0.0
         val e = hypot(ax + t * dx, ay + t * dy)
         if (e < d) {
-            d = e; along = run + t * len; at = i; share = t
+            d = e
+            along = run + t * len
+            at = i
+            share = t
         }
         run += len
     }
     return Beside(d, along, at, share)
 }
 
-internal fun pointAt(line: Line, i: Int, t: Double) = LngLat(
-    line.lon[i - 1] + (line.lon[i] - line.lon[i - 1]) * t,
-    line.lat[i - 1] + (line.lat[i] - line.lat[i - 1]) * t,
-)
+internal fun pointAt(line: Line, i: Int, t: Double) =
+    LngLat(
+        line.lon[i - 1] + (line.lon[i] - line.lon[i - 1]) * t,
+        line.lat[i - 1] + (line.lat[i] - line.lat[i - 1]) * t,
+    )
 
-/** A grid of cells about `cellM` wide over a set of vertices, to find the ones within a radius without scanning them all. */
+/**
+ * A grid of cells about `cellM` wide over a set of vertices, to find the ones within a radius without scanning them
+ * all.
+ */
 internal class VertexGrid(private val cellM: Double, private val xs: DoubleList, private val ys: DoubleList) {
     private val cell = cellM / M_PER_DEG
     private val cells = HashMap<Long, IntList>()

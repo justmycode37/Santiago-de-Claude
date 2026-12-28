@@ -49,15 +49,14 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * The Settings page on its way over the map. The map is black and white bands, the hardest thing to hide, and the
- * page one plain colour, so whatever shows through the page tells the two bands apart. One pixel is one dp.
+ * The Settings page on its way over the map. The map is black and white bands, the hardest thing to hide, and the page
+ * one plain colour, so whatever shows through the page tells the two bands apart. One pixel is one dp.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class SettingsPageOpacityTest {
-    @get:Rule
-    val ui = createEmptyComposeRule()
+    @get:Rule val ui = createEmptyComposeRule()
 
     private lateinit var host: ActivityController<ComponentActivity>
     private lateinit var scope: CoroutineScope
@@ -94,13 +93,15 @@ class SettingsPageOpacityTest {
                             },
                     )
                     Box(
-                        Modifier.fillMaxSize().settingsPeekSurface(
-                            peek = peek,
-                            alternative = alternative,
-                            settingsCommittedOpen = committed,
-                            isCurrentTarget = true,
-                            reducedMotion = reduced,
-                        ).background(Color(PAGE)),
+                        Modifier.fillMaxSize()
+                            .settingsPeekSurface(
+                                peek = peek,
+                                alternative = alternative,
+                                settingsCommittedOpen = committed,
+                                isCurrentTarget = true,
+                                reducedMotion = reduced,
+                            )
+                            .background(Color(PAGE)),
                     ) {
                         Box(
                             Modifier.fillMaxSize()
@@ -143,11 +144,12 @@ class SettingsPageOpacityTest {
 
     private fun assertColor(expected: Int, shot: Bitmap, x: Int, y: Int, what: String) {
         val actual = shot.getPixel(x, y)
-        val off = maxOf(
-            abs(AndroidColor.red(expected) - AndroidColor.red(actual)),
-            abs(AndroidColor.green(expected) - AndroidColor.green(actual)),
-            abs(AndroidColor.blue(expected) - AndroidColor.blue(actual)),
-        )
+        val off =
+            maxOf(
+                abs(AndroidColor.red(expected) - AndroidColor.red(actual)),
+                abs(AndroidColor.green(expected) - AndroidColor.green(actual)),
+                abs(AndroidColor.blue(expected) - AndroidColor.blue(actual)),
+            )
         assertTrue(
             "$what at ($x, $y): expected ${Integer.toHexString(expected)}, was ${Integer.toHexString(actual)}",
             off <= 2,
@@ -245,7 +247,8 @@ class SettingsPageOpacityTest {
             val x = if (rtl) 8 else WIDTH - 9
             for ((y, band) in BANDS) {
                 fun mix(channel: (Int) -> Int) = (channel(PAGE) * alpha + channel(band) * (1f - alpha)).toInt()
-                val expected = AndroidColor.rgb(mix(AndroidColor::red), mix(AndroidColor::green), mix(AndroidColor::blue))
+                val expected =
+                    AndroidColor.rgb(mix(AndroidColor::red), mix(AndroidColor::green), mix(AndroidColor::blue))
                 assertColor(expected, early, x, y, "plain rtl=$rtl fading in")
             }
             drag(0.5f)
@@ -316,8 +319,9 @@ class SettingsPageOpacityTest {
         val PAGE = AndroidColor.rgb(0x20, 0x60, 0xA0)
 
         /** The middle of a white and a black band near the top, in the middle and further down. */
-        val BANDS = listOf(110, 450, 690).flatMap { y ->
-            listOf(y, y + BAND).map { it to if (it / BAND % 2 == 0) AndroidColor.WHITE else AndroidColor.BLACK }
-        }
+        val BANDS =
+            listOf(110, 450, 690).flatMap { y ->
+                listOf(y, y + BAND).map { it to if (it / BAND % 2 == 0) AndroidColor.WHITE else AndroidColor.BLACK }
+            }
     }
 }

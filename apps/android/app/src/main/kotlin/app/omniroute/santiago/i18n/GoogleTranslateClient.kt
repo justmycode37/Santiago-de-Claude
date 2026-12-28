@@ -1,24 +1,24 @@
 package app.omniroute.santiago.i18n
 
+import app.omniroute.santiago.network.SharedHttp
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.FormBody
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import app.omniroute.santiago.network.SharedHttp
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import org.json.JSONArray
-import java.io.IOException
-import java.util.concurrent.TimeUnit
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
 
 /**
- * Limited, opt-in OkHttp client for Google Translate (`apps/web/src/translate.ts` `ENDPOINT`), restricted strictly
- * to static bundled UI keys from the allowlist and non-bundled target languages from `languages.json`.
+ * Limited, opt-in OkHttp client for Google Translate (`apps/web/src/translate.ts` `ENDPOINT`), restricted strictly to
+ * static bundled UI keys from the allowlist and non-bundled target languages from `languages.json`.
  */
 class GoogleTranslateClient(
     httpClient: OkHttpClient? = null,
@@ -26,25 +26,26 @@ class GoogleTranslateClient(
 ) {
     // Build OkHttp lazily so bundled languages never initialize TLS/socket pools on the main thread.
     private val httpClient: OkHttpClient by lazy { httpClient ?: defaultOkHttpClient() }
+
     companion object {
         const val MAX_BATCH_ITEMS = 100
         const val MAX_BATCH_CHARS = 4500
         private const val MAX_RESPONSE_CHARS = 512 * 1024
-        val DEFAULT_ENDPOINT: HttpUrl =
-            "https://translate.googleapis.com/translate_a/t?client=gtx&sl=en".toHttpUrl()
+        val DEFAULT_ENDPOINT: HttpUrl = "https://translate.googleapis.com/translate_a/t?client=gtx&sl=en".toHttpUrl()
 
-        fun defaultOkHttpClient(): OkHttpClient = SharedHttp.newBuilder()
-            .connectTimeout(8, TimeUnit.SECONDS)
-            .readTimeout(10, TimeUnit.SECONDS)
-            .writeTimeout(10, TimeUnit.SECONDS)
-            .callTimeout(15, TimeUnit.SECONDS)
-            .followRedirects(false)
-            .followSslRedirects(false)
-            .build()
+        fun defaultOkHttpClient(): OkHttpClient =
+            SharedHttp.newBuilder()
+                .connectTimeout(8, TimeUnit.SECONDS)
+                .readTimeout(10, TimeUnit.SECONDS)
+                .writeTimeout(10, TimeUnit.SECONDS)
+                .callTimeout(15, TimeUnit.SECONDS)
+                .followRedirects(false)
+                .followSslRedirects(false)
+                .build()
 
         /**
-         * Splits allowlisted keys into bounded batches (`<= 100` items and `<= 4500` characters per request),
-         * matching `flush()` in `apps/web/src/translate.ts`.
+         * Splits allowlisted keys into bounded batches (`<= 100` items and `<= 4500` characters per request), matching
+         * `flush()` in `apps/web/src/translate.ts`.
          */
         fun partitionBatches(
             keys: Iterable<String>,
@@ -105,31 +106,32 @@ class GoogleTranslateClient(
         }
         if (safeBatch.isEmpty()) return emptyMap()
 
-        val url = baseUrl.newBuilder()
-            .setQueryParameter("client", "gtx")
-            .setQueryParameter("sl", "en")
-            .setQueryParameter("tl", language)
-            .build()
+        val url =
+            baseUrl
+                .newBuilder()
+                .setQueryParameter("client", "gtx")
+                .setQueryParameter("sl", "en")
+                .setQueryParameter("tl", language)
+                .build()
 
-        val form = FormBody.Builder(Charsets.UTF_8).apply {
-            for (item in safeBatch) add("q", item)
-        }.build()
+        val form =
+            FormBody.Builder(Charsets.UTF_8)
+                .apply {
+                    for (item in safeBatch) add("q", item)
+                }
+                .build()
 
-        val request = Request.Builder()
-            .url(url)
-            .post(form)
-            .header("Accept", "application/json")
-            .build()
+        val request = Request.Builder().url(url).post(form).header("Accept", "application/json").build()
 
         val responseText = executeCancellable(request)
         return parseBatchResponse(language, safeBatch, responseText)
     }
 
-    private suspend fun executeCancellable(request: Request): String =
-        suspendCancellableCoroutine { continuation ->
-            val call = httpClient.newCall(request)
-            continuation.invokeOnCancellation { call.cancel() }
-            call.enqueue(object : Callback {
+    private suspend fun executeCancellable(request: Request): String = suspendCancellableCoroutine { continuation ->
+        val call = httpClient.newCall(request)
+        continuation.invokeOnCancellation { call.cancel() }
+        call.enqueue(
+            object : Callback {
                 override fun onFailure(call: Call, e: IOException) {
                     if (continuation.isActive) continuation.resumeWithException(e)
                 }
@@ -147,49 +149,53 @@ class GoogleTranslateClient(
                             return
                         }
                         try {
-                            val text = body.charStream().use { reader ->
-                                val buf = CharArray(8192)
-                                val sb = StringBuilder()
-                                while (true) {
-                                    val read = reader.read(buf)
-                                    if (read < 0) break
-                                    if (sb.length + read > MAX_RESPONSE_CHARS) {
-                                        throw IOException("Response too large")
+                            val text =
+                                body.charStream().use { reader ->
+                                    val buf = CharArray(8192)
+                                    val sb = StringBuilder()
+                                    while (true) {
+                                        val read = reader.read(buf)
+                                        if (read < 0) break
+                                        if (sb.length + read > MAX_RESPONSE_CHARS) {
+                                            throw IOException("Response too large")
+                                        }
+                                        sb.append(buf, 0, read)
                                     }
-                                    sb.append(buf, 0, read)
+                                    sb.toString()
                                 }
-                                sb.toString()
-                            }
                             if (continuation.isActive) continuation.resume(text)
                         } catch (e: IOException) {
                             if (continuation.isActive) continuation.resumeWithException(e)
                         }
                     }
                 }
-            })
-        }
+            },
+        )
+    }
 
     internal fun parseBatchResponse(
         language: String,
         sentBatch: List<String>,
         responseJson: String,
     ): Map<String, String> {
-        val array = try {
-            JSONArray(responseJson)
-        } catch (e: Exception) {
-            throw IOException("Malformed translation JSON", e)
-        }
+        val array =
+            try {
+                JSONArray(responseJson)
+            } catch (e: Exception) {
+                throw IOException("Malformed translation JSON", e)
+            }
         if (array.length() != sentBatch.size) {
             throw IOException("Unexpected translation batch length: ${array.length()} != ${sentBatch.size}")
         }
         val out = LinkedHashMap<String, String>(sentBatch.size)
         for (i in sentBatch.indices) {
             val item = array.opt(i)
-            val raw = when (item) {
-                is JSONArray -> if (item.length() > 0 && item.opt(0) is String) item.getString(0) else null
-                is String -> item
-                else -> null
-            } ?: continue
+            val raw =
+                when (item) {
+                    is JSONArray -> if (item.length() > 0 && item.opt(0) is String) item.getString(0) else null
+                    is String -> item
+                    else -> null
+                } ?: continue
             val cleaned = TranslateRules.cleanMachineTranslation(language, raw)
             if (cleaned.isNotEmpty()) {
                 out[sentBatch[i]] = cleaned

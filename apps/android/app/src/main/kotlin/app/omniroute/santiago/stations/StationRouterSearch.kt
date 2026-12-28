@@ -20,8 +20,8 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * The search of the station router: Dijkstra over directed edges (arcs 2e: a → b, 2e + 1: b → a) plus virtual arcs
- * out of the start S and into the end T for points on edges.
+ * The search of the station router: Dijkstra over directed edges (arcs 2e: a → b, 2e + 1: b → a) plus virtual arcs out
+ * of the start S and into the end T for points on edges.
  */
 internal class RouterSettings(p: StationRouter.Prefs) {
     val wheel = p.wheelchair
@@ -32,17 +32,22 @@ internal class RouterSettings(p: StationRouter.Prefs) {
     /** Walking speed in m/s, and its ratio to the default speed. */
     val v = kmh / 3.6
     val scale = kmh / Time.WALK_KMH
-    val active: Int = (if (stepFree) V_STAIRS else 0) or (if (noEsc) V_ESC else 0) or (if (wheel) V_WCF or V_STEEP else 0)
+    val active: Int =
+        (if (stepFree) V_STAIRS else 0) or (if (noEsc) V_ESC else 0) or (if (wheel) V_WCF or V_STEEP else 0)
     val day: String = Station3D.Closure.validDay(p.day) ?: StationRouter.today()
 }
 
 /** Seconds and steering cost of a whole edge in one direction. */
 internal fun edgeCost(P: Prepared, e: Int, fwd: Boolean, S: RouterSettings): Pair<Double, Double> {
-    val k = P.kind[e]; val L = P.L[e]; val dz = if (fwd) P.dz[e] else -P.dz[e]; val h = abs(dz)
+    val k = P.kind[e]
+    val L = P.L[e]
+    val dz = if (fwd) P.dz[e] else -P.dz[e]
+    val h = abs(dz)
     var time = 0.0
     var extra = 0.0
     when (k) {
-        WALK, RAMP -> {
+        WALK,
+        RAMP -> {
             var g = P.incl[e]
             g = if (g.isFinite()) (if (fwd) g else -g) else 0.0
             var f = exp(-3.5 * abs(g + 0.05)) / exp(-3.5 * 0.05)
@@ -69,41 +74,61 @@ internal fun edgeCost(P: Prepared, e: Int, fwd: Boolean, S: RouterSettings): Pai
 internal fun changesLevel(P: Prepared, e: Int) = abs(P.dz[e]) > 0.5 || P.kind[e] == LIFT
 
 /** One search. */
-internal class Query(val P: Prepared, val S: RouterSettings, val closed: BooleanArray?, val src: List<End>, val dst: List<End>) {
+internal class Query(
+    val P: Prepared,
+    val S: RouterSettings,
+    val closed: BooleanArray?,
+    val src: List<End>,
+    val dst: List<End>,
+) {
     val B = 2 * P.E
     val SN = P.N
     val TN = P.N + 1
-    val vF = ArrayList<Int>(); val vT = ArrayList<Int>(); val vE = ArrayList<Int>()
-    val vS0 = ArrayList<Double>(); val vS1 = ArrayList<Double>(); val vCs = ArrayList<Int>(); val vCd = ArrayList<Int>()
-    val extraOut = HashMap<Int, MutableList<Int>>(); val extraIn = HashMap<Int, MutableList<Int>>()
-    val sOut = ArrayList<Int>(); val tIn = ArrayList<Int>()
+    val vF = ArrayList<Int>()
+    val vT = ArrayList<Int>()
+    val vE = ArrayList<Int>()
+    val vS0 = ArrayList<Double>()
+    val vS1 = ArrayList<Double>()
+    val vCs = ArrayList<Int>()
+    val vCd = ArrayList<Int>()
+    val extraOut = HashMap<Int, MutableList<Int>>()
+    val extraIn = HashMap<Int, MutableList<Int>>()
+    val sOut = ArrayList<Int>()
+    val tIn = ArrayList<Int>()
     val nA: Int
-    private val bCost = DoubleArray(B); private val bTime = DoubleArray(B)
+    private val bCost = DoubleArray(B)
+    private val bTime = DoubleArray(B)
     var through = false
     var wantedPoint: XYL? = null
     var wanted: End? = null
 
     init {
         for (e in 0 until P.E) if (P.ok[e]) {
-            val f = edgeCost(P, e, true, S); val r = edgeCost(P, e, false, S)
-            bTime[2 * e] = f.first; bCost[2 * e] = f.first + f.second
-            bTime[2 * e + 1] = r.first; bCost[2 * e + 1] = r.first + r.second
+            val f = edgeCost(P, e, true, S)
+            val r = edgeCost(P, e, false, S)
+            bTime[2 * e] = f.first
+            bCost[2 * e] = f.first + f.second
+            bTime[2 * e + 1] = r.first
+            bCost[2 * e + 1] = r.first + r.second
         }
         src.forEachIndexed { ci, c ->
-            if (c.node != null) addV(SN, c.node, -1, 0.0, 0.0, ci, -1) else {
+            if (c.node != null) addV(SN, c.node, -1, 0.0, 0.0, ci, -1)
+            else {
                 addV(SN, P.EB[c.edge], c.edge, c.s, 1.0, ci, -1)
                 if (!P.oneway[c.edge]) addV(SN, P.EA[c.edge], c.edge, c.s, 0.0, ci, -1)
             }
         }
         dst.forEachIndexed { ci, c ->
-            if (c.node != null) addV(c.node, TN, -1, 0.0, 0.0, -1, ci) else {
+            if (c.node != null) addV(c.node, TN, -1, 0.0, 0.0, -1, ci)
+            else {
                 addV(P.EA[c.edge], TN, c.edge, 0.0, c.s, -1, ci)
                 if (!P.oneway[c.edge]) addV(P.EB[c.edge], TN, c.edge, 1.0, c.s, -1, ci)
             }
         }
         src.forEachIndexed { ai, a ->
             dst.forEachIndexed { bi, b ->
-                if (a.node == null && b.node == null && a.edge == b.edge && (b.s >= a.s || !P.oneway[a.edge])) addV(SN, TN, a.edge, a.s, b.s, ai, bi)
+                if (a.node == null && b.node == null && a.edge == b.edge && (b.s >= a.s || !P.oneway[a.edge]))
+                    addV(SN, TN, a.edge, a.s, b.s, ai, bi)
             }
         }
         nA = B + vF.size
@@ -112,36 +137,69 @@ internal class Query(val P: Prepared, val S: RouterSettings, val closed: Boolean
     private fun addV(from: Int, to: Int, e: Int, s0: Double, s1: Double, cs: Int, cd: Int) {
         if (e >= 0 && (closed?.get(e) == true)) return
         val id = B + vF.size
-        vF.add(from); vT.add(to); vE.add(e); vS0.add(s0); vS1.add(s1); vCs.add(cs); vCd.add(cd)
+        vF.add(from)
+        vT.add(to)
+        vE.add(e)
+        vS0.add(s0)
+        vS1.add(s1)
+        vCs.add(cs)
+        vCd.add(cd)
         if (from == SN) sOut.add(id) else extraOut.getOrPut(from) { mutableListOf() }.add(id)
         if (to == TN) tIn.add(id) else extraIn.getOrPut(to) { mutableListOf() }.add(id)
     }
 
     fun edge(id: Int) = if (id < B) id shr 1 else vE[id - B]
+
     fun fwd(id: Int) = if (id < B) (id and 1) == 0 else vS1[id - B] >= vS0[id - B]
+
     fun frac(id: Int) = if (id < B) 1.0 else abs(vS1[id - B] - vS0[id - B])
+
     fun to(id: Int) = if (id < B) (if ((id and 1) != 0) P.EA[id shr 1] else P.EB[id shr 1]) else vT[id - B]
+
     fun from(id: Int) = if (id < B) (if ((id and 1) != 0) P.EB[id shr 1] else P.EA[id shr 1]) else vF[id - B]
-    fun kind(id: Int): Int { val e = edge(id); return if (e < 0) NONE else P.kind[e] }
-    fun usable(id: Int): Boolean { val e = edge(id); return !(e >= 0 && closed?.get(e) == true) }
+
+    fun kind(id: Int): Int {
+        val e = edge(id)
+        return if (e < 0) NONE else P.kind[e]
+    }
+
+    fun usable(id: Int): Boolean {
+        val e = edge(id)
+        return !(e >= 0 && closed?.get(e) == true)
+    }
+
     fun cost(id: Int): Double {
         if (id < B) return bCost[id]
         val e = vE[id - B]
         return if (e < 0) 0.0 else frac(id) * bCost[2 * e + if (fwd(id)) 0 else 1]
     }
+
     fun time(id: Int): Double {
         if (id < B) return bTime[id]
         val e = vE[id - B]
         return if (e < 0) 0.0 else frac(id) * bTime[2 * e + if (fwd(id)) 0 else 1]
     }
+
     private fun head(id: Int): Double {
         val e = edge(id)
         if (e < 0 || P.L[e] * frac(id) < 0.3) return Double.NaN
         return if (fwd(id)) P.hd[e] else P.hd[e] + Math.PI
     }
-    fun mask(id: Int): Int { val e = edge(id); return if (e < 0) 0 else P.vmask[e] }
-    private fun tmask(id: Int): Int { val e = edge(id); return if (e < 0) 0 else P.tmask[e] }
-    private fun runKind(id: Int): Int { val k = kind(id); return if (k == WALK && (tmask(id) and V_STAIRS) != 0) STAIRS else k }
+
+    fun mask(id: Int): Int {
+        val e = edge(id)
+        return if (e < 0) 0 else P.vmask[e]
+    }
+
+    private fun tmask(id: Int): Int {
+        val e = edge(id)
+        return if (e < 0) 0 else P.tmask[e]
+    }
+
+    private fun runKind(id: Int): Int {
+        val k = kind(id)
+        return if (k == WALK && (tmask(id) and V_STAIRS) != 0) STAIRS else k
+    }
 
     /** The cost (or with [real], only the real seconds) of going on from arc i (-1: the start) into arc o. */
     fun trans(i: Int, o: Int, real: Boolean = false): Double {
@@ -168,7 +226,8 @@ internal class Query(val P: Prepared, val S: RouterSettings, val closed: Boolean
             if (nm and V_STEEP != 0) c += Time.V_STEEP_COST
         }
         if (i >= 0 && ki != LIFT && ko != LIFT) {
-            val h1 = head(i); val h2 = head(o)
+            val h1 = head(i)
+            val h2 = head(o)
             if (!h1.isNaN() && !h2.isNaN()) {
                 val a = abs(StationRouter.angleDiff(h1, h2)) * 180 / Math.PI
                 if (a > Time.TURN_FROM) c += Time.TURN_MAX * (a - Time.TURN_FROM) / (180 - Time.TURN_FROM)
@@ -179,48 +238,77 @@ internal class Query(val P: Prepared, val S: RouterSettings, val closed: Boolean
         return c + t
     }
 
-    fun uturn(a: Int, b: Int): Boolean { val ea = edge(a); val eb = edge(b); return eb >= 0 && eb == ea && fwd(b) != fwd(a) }
+    fun uturn(a: Int, b: Int): Boolean {
+        val ea = edge(a)
+        val eb = edge(b)
+        return eb >= 0 && eb == ea && fwd(b) != fwd(a)
+    }
 
     inline fun forOuts(v: Int, f: (Int) -> Unit) {
-        if (v < P.N) { val l = P.outs[v]; for (k in 0 until l.size) f(l[k]) }
+        if (v < P.N) {
+            val l = P.outs[v]
+            for (k in 0 until l.size) f(l[k])
+        }
         extraOut[v]?.forEach(f)
     }
+
     inline fun forIns(v: Int, f: (Int) -> Unit) {
-        if (v < P.N) { val l = P.ins[v]; for (k in 0 until l.size) f(l[k]) }
+        if (v < P.N) {
+            val l = P.ins[v]
+            for (k in 0 until l.size) f(l[k])
+        }
         extraIn[v]?.forEach(f)
     }
 }
 
 /** A min-heap of ids by cost. */
 internal class MinHeap {
-    private var k = DoubleArray(64); private var v = IntArray(64); private var n = 0
-    val isEmpty get() = n == 0
+    private var k = DoubleArray(64)
+    private var v = IntArray(64)
+    private var n = 0
+    val isEmpty
+        get() = n == 0
+
     fun push(key: Double, value: Int) {
-        if (n == k.size) { k = k.copyOf(n * 2); v = v.copyOf(n * 2) }
+        if (n == k.size) {
+            k = k.copyOf(n * 2)
+            v = v.copyOf(n * 2)
+        }
         var i = n++
         while (i > 0) {
             val p = (i - 1) shr 1
             if (k[p] <= key) break
-            k[i] = k[p]; v[i] = v[p]; i = p
+            k[i] = k[p]
+            v[i] = v[p]
+            i = p
         }
-        k[i] = key; v[i] = value
+        k[i] = key
+        v[i] = value
     }
-    var topKey = 0.0; private set
+
+    var topKey = 0.0
+        private set
+
     /** Pops the smallest; its key is in [topKey]. */
     fun pop(): Int {
-        val top = v[0]; topKey = k[0]
+        val top = v[0]
+        topKey = k[0]
         n--
         if (n > 0) {
-            val lk = k[n]; val lv = v[n]
+            val lk = k[n]
+            val lv = v[n]
             var i = 0
             while (true) {
                 var c = 2 * i + 1
                 if (c >= n) break
                 if (c + 1 < n && k[c + 1] < k[c]) c++
                 if (k[c] >= lk) break
-                k[i] = k[c]; v[i] = v[c]; i = c
+                k[i] = k[c]
+                v[i] = v[c]
+                i = c
             }
-            k[i] = lk; v[i] = lv
+            k[i] = lk
+            v[i] = lv
         }
         return top
     }
@@ -235,25 +323,39 @@ internal fun forward(Q: Query): Found? {
     val heap = MinHeap()
     for (a in Q.sOut) {
         val d = Q.trans(-1, a) + Q.cost(a)
-        if (d < dist[a]) { dist[a] = d; heap.push(d, a) }
+        if (d < dist[a]) {
+            dist[a] = d
+            heap.push(d, a)
+        }
     }
     var goal = -1
     while (!heap.isEmpty) {
-        val a = heap.pop(); val d = heap.topKey
+        val a = heap.pop()
+        val d = heap.topKey
         if (d > dist[a]) continue
         val v = Q.to(a)
-        if (v == Q.TN) { goal = a; break }
+        if (v == Q.TN) {
+            goal = a
+            break
+        }
         Q.forOuts(v) { b ->
             if (Q.usable(b) && !Q.uturn(a, b)) {
                 val nd = d + Q.trans(a, b) + Q.cost(b)
-                if (nd < dist[b]) { dist[b] = nd; prev[b] = a; heap.push(nd, b) }
+                if (nd < dist[b]) {
+                    dist[b] = nd
+                    prev[b] = a
+                    heap.push(nd, b)
+                }
             }
         }
     }
     if (goal < 0) return null
     val arcs = ArrayList<Int>()
     var a = goal
-    while (a >= 0) { arcs.add(a); a = prev[a] }
+    while (a >= 0) {
+        arcs.add(a)
+        a = prev[a]
+    }
     arcs.reverse()
     return Found(arcs, dist[goal])
 }
@@ -263,16 +365,27 @@ internal fun backward(Q: Query): Pair<DoubleArray, IntArray> {
     val g = DoubleArray(Q.nA) { Double.POSITIVE_INFINITY }
     val nxt = IntArray(Q.nA) { -1 }
     val heap = MinHeap()
-    for (t in Q.tIn) { val c = Q.cost(t); if (c < g[t]) { g[t] = c; heap.push(c, t) } }
+    for (t in Q.tIn) {
+        val c = Q.cost(t)
+        if (c < g[t]) {
+            g[t] = c
+            heap.push(c, t)
+        }
+    }
     while (!heap.isEmpty) {
-        val b = heap.pop(); val d = heap.topKey
+        val b = heap.pop()
+        val d = heap.topKey
         if (d > g[b]) continue
         val v = Q.from(b)
         if (v == Q.SN) continue
         Q.forIns(v) { a ->
             if (Q.usable(a) && !Q.uturn(a, b)) {
                 val nd = Q.cost(a) + Q.trans(a, b) + d
-                if (nd < g[a]) { g[a] = nd; nxt[a] = b; heap.push(nd, a) }
+                if (nd < g[a]) {
+                    g[a] = nd
+                    nxt[a] = b
+                    heap.push(nd, a)
+                }
             }
         }
     }
@@ -283,7 +396,13 @@ internal fun backward(Q: Query): Pair<DoubleArray, IntArray> {
 internal fun reachable(Q: Query): BooleanArray {
     val seen = BooleanArray(Q.P.N + 2)
     val stack = ArrayDeque<Int>()
-    for (a in Q.sOut) { val v = Q.to(a); if (v < Q.P.N && !seen[v]) { seen[v] = true; stack.addLast(v) } }
+    for (a in Q.sOut) {
+        val v = Q.to(a)
+        if (v < Q.P.N && !seen[v]) {
+            seen[v] = true
+            stack.addLast(v)
+        }
+    }
     while (stack.isNotEmpty()) {
         val v = stack.removeLast()
         val l = Q.P.outs[v]
@@ -291,7 +410,10 @@ internal fun reachable(Q: Query): BooleanArray {
             val b = l[k]
             if (!Q.usable(b)) continue
             val w = Q.to(b)
-            if (!seen[w]) { seen[w] = true; stack.addLast(w) }
+            if (!seen[w]) {
+                seen[w] = true
+                stack.addLast(w)
+            }
         }
     }
     return seen
@@ -299,19 +421,35 @@ internal fun reachable(Q: Query): BooleanArray {
 
 /** One piece of a route, pts[i] → pts[i + 1]. */
 internal data class Seg(
-    val kind: String, val edge: Int,
+    val kind: String,
+    val edge: Int,
     /** Along the slope / in plan, metres. */
-    val len: Double, val hlen: Double, var time: Double, val dz: Double,
-    val l0: Double, val l1: Double, val outdoor: Boolean, val warn: Boolean,
+    val len: Double,
+    val hlen: Double,
+    var time: Double,
+    val dz: Double,
+    val l0: Double,
+    val l1: Double,
+    val outdoor: Boolean,
+    val warn: Boolean,
 )
 
-internal class Walked(val pts: List<XYL>, val segs: List<Seg>, val nodes: List<Int>, val used: Int, val srcCand: End?, val dstCand: End?)
+internal class Walked(
+    val pts: List<XYL>,
+    val segs: List<Seg>,
+    val nodes: List<Int>,
+    val used: Int,
+    val srcCand: End?,
+    val dstCand: End?,
+)
 
 /** Arcs → points, pieces and what the steps need. */
 internal fun reconstruct(Q: Query, arcs: List<Int>): Walked {
-    val P = Q.P; val B = Q.B
+    val P = Q.P
+    val B = Q.B
     fun pointOn(e: Int, s: Double): XYL {
-        val pa = P.nodes[P.EA[e]]; val pb = P.nodes[P.EB[e]]
+        val pa = P.nodes[P.EA[e]]
+        val pb = P.nodes[P.EB[e]]
         return XYL(pa.x + s * (pb.x - pa.x), pa.y + s * (pb.y - pa.y), pa.level + s * (pb.level - pa.level))
     }
     fun fromPoint(id: Int): XYL {
@@ -327,25 +465,45 @@ internal fun reconstruct(Q: Query, arcs: List<Int>): Walked {
         return if (Q.vT[j] == Q.TN) Q.dst[Q.vCd[j]].point else P.nodes[Q.vT[j]]
     }
     fun same(p: XYL, q: XYL) = abs(p.x - q.x) < 1e-6 && abs(p.y - q.y) < 1e-6 && abs(p.level - q.level) < 1e-6
-    val pts = ArrayList<XYL>(); val segs = ArrayList<Seg>(); val nodesOut = ArrayList<Int>()
+    val pts = ArrayList<XYL>()
+    val segs = ArrayList<Seg>()
+    val nodesOut = ArrayList<Int>()
     var used = 0
     var pending = 0.0
     arcs.forEachIndexed { i, a ->
-        val p0 = fromPoint(a); val p1 = toPoint(a)
+        val p0 = fromPoint(a)
+        val p1 = toPoint(a)
         if (pts.isEmpty()) pts.add(p0)
-        val toN = Q.to(a); val fromN = Q.from(a)
+        val toN = Q.to(a)
+        val fromN = Q.from(a)
         if (nodesOut.isEmpty() && fromN < P.N) nodesOut.add(fromN)
         if (toN < P.N && nodesOut.lastOrNull() != toN) nodesOut.add(toN)
         val t = Q.trans(if (i > 0) arcs[i - 1] else -1, a, real = true) + Q.time(a)
         used = used or (Q.mask(a) and Q.S.active)
-        if (same(pts.last(), p1)) { pending += t; return@forEachIndexed }
-        val e = Q.edge(a); val k = Q.kind(a)
+        if (same(pts.last(), p1)) {
+            pending += t
+            return@forEachIndexed
+        }
+        val e = Q.edge(a)
+        val k = Q.kind(a)
         val hl = hypot(p1.x - p0.x, p1.y - p0.y)
         val dzs = P.zf(p1.level) - P.zf(p0.level)
         val flat = if (e >= 0) P.L[e] * Q.frac(a) else hl
         val len = if (k == LIFT) 0.0 else if (k == WALK && abs(dzs) < 0.05) flat else hypot(flat, dzs)
-        segs.add(Seg(StationRouter.kindNames[if (k == NONE) WALK else k], e, len, hl, t + pending, dzs, p0.level, p1.level,
-            if (e >= 0) P.outdoor[e] else false, (Q.mask(a) and Q.S.active) != 0))
+        segs.add(
+            Seg(
+                StationRouter.kindNames[if (k == NONE) WALK else k],
+                e,
+                len,
+                hl,
+                t + pending,
+                dzs,
+                p0.level,
+                p1.level,
+                if (e >= 0) P.outdoor[e] else false,
+                (Q.mask(a) and Q.S.active) != 0,
+            ),
+        )
         pending = 0.0
         pts.add(p1)
     }

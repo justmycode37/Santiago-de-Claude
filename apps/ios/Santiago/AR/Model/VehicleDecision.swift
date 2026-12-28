@@ -40,7 +40,8 @@ nonisolated struct VehicleDecision: Sendable {
     var frames: Int?
 
     init(_ state: State, _ reason: String, other: DisplayCandidate? = nil, observed: String? = nil, basis: Basis? = nil,
-         confidence: Double? = nil, frames: Int? = nil) {
+         confidence: Double? = nil, frames: Int? = nil)
+    {
         self.state = state; self.reason = reason; self.other = other; self.observed = observed
         self.basis = basis; self.confidence = confidence; self.frames = frames
     }
@@ -60,12 +61,17 @@ nonisolated enum VehicleReader {
     static func groups(_ re: NSRegularExpression, _ s: String) -> [String]? {
         let ns = s as NSString
         guard let m = re.firstMatch(in: s, range: NSRange(location: 0, length: ns.length)) else { return nil }
-        return (1..<m.numberOfRanges).map { m.range(at: $0).location == NSNotFound ? "" : ns.substring(with: m.range(at: $0)) }
+        return (1 ..< m.numberOfRanges)
+            .map { m.range(at: $0).location == NSNotFound ? "" : ns.substring(with: m.range(at: $0)) }
     }
 
-    static func matches(_ re: NSRegularExpression, _ s: String) -> Bool { groups(re, s) != nil }
+    static func matches(_ re: NSRegularExpression, _ s: String) -> Bool {
+        groups(re, s) != nil
+    }
 
-    static func inDisplayBand(_ t: SeenText, _ d: VehicleDetection) -> Bool { t.box.midY < d.box.y + d.box.h * 0.65 }
+    static func inDisplayBand(_ t: SeenText, _ d: VehicleDetection) -> Bool {
+        t.box.midY < d.box.y + d.box.h * 0.65
+    }
 
     /// A text belongs to the vehicle when its box lies inside the vehicle's and in no other vehicle.
     static func associated(_ t: SeenText, _ d: VehicleDetection, _ others: [TextBox]) -> Bool {
@@ -88,7 +94,10 @@ nonisolated enum VehicleReader {
         for t in texts {
             guard t.score.isFinite, t.score >= 0.3, !t.box.isEmpty else { continue }
             let cx = t.box.midX, cy = t.box.midY
-            if !d.box.contains(x: cx, y: cy) || !inDisplayBand(t, d) || others.contains(where: { $0.contains(x: cx, y: cy) }) { continue }
+            if !d.box.contains(x: cx, y: cy) || !inDisplayBand(t, d) || others.contains(where: { $0.contains(
+                x: cx,
+                y: cy
+            ) }) { continue }
             if let i = out.firstIndex(where: { $0.text == t.text && $0.box.iou(t.box) > 0.5 }) {
                 if t.score > out[i].score { out[i] = t }
             } else {
@@ -101,7 +110,8 @@ nonisolated enum VehicleReader {
     /// What one picture shows on one vehicle. Expected journey words are never put into it. eitherSide: the route
     /// number may stand right of the destination.
     static func read(_ texts: [SeenText], detection d: VehicleDetection, others: [TextBox], at: Double, frameID: String,
-                     eitherSide: Bool = true) -> DisplayReading {
+                     eitherSide: Bool = true) -> DisplayReading
+    {
         let assoc = texts.filter { $0.score >= 0.7 && associated($0, d, others) }
         let raw = assoc.map(\.text)
         let isClosed = raw.contains { v in closed.contains { DisplayText.normalize(v).contains($0) } }
@@ -111,33 +121,54 @@ nonisolated enum VehicleReader {
             let cands = rows.filter { adjacentDestination($0, route: r, eitherSide: eitherSide) }
             var neighbours: [SeenText] = []
             for c in cands {
-                if !eitherSide || !neighbours.contains(where: { DisplayText.normalize($0.text) == DisplayText.normalize(c.text) && $0.box.iou(c.box) > 0.5 }) {
+                if !eitherSide || !neighbours
+                    .contains(where: {
+                        DisplayText.normalize($0.text) == DisplayText.normalize(c.text) && $0.box.iou(c.box) > 0.5
+                    })
+                {
                     neighbours.append(c)
                 }
             }
             if neighbours.count == 1 {
                 let n = neighbours[0]
-                rows.append(SeenText(text: r.text + " " + n.text, box: r.box.union(n.box), score: min(r.score, n.score)))
+                rows.append(SeenText(
+                    text: r.text + " " + n.text,
+                    box: r.box.union(n.box),
+                    score: min(r.score, n.score)
+                ))
             }
         }
         var pairs: [(String, String)] = []
         for item in rows where inDisplayBand(item, d) {
             guard let m = groups(pair, item.text), DisplayText.hasLetter(m[1]) else { continue }
-            pairs.append((DisplayText.normalize(m[0]).replacingOccurrences(of: " ", with: ""), DisplayText.normalize(m[1])))
+            pairs.append((
+                DisplayText.normalize(m[0]).replacingOccurrences(of: " ", with: ""),
+                DisplayText.normalize(m[1])
+            ))
         }
         if eitherSide {
             for item in rows where matches(pair, item.text) {
                 guard let m = groups(suffix, item.text), DisplayText.hasLetter(m[0]) else { continue }
-                pairs.append((DisplayText.normalize(m[1]).replacingOccurrences(of: " ", with: ""), DisplayText.normalize(m[0])))
+                pairs.append((
+                    DisplayText.normalize(m[1]).replacingOccurrences(of: " ", with: ""),
+                    DisplayText.normalize(m[0])
+                ))
             }
         }
         let unique = Set(pairs.map { $0.0 + "|" + $0.1 })
         let one = unique.count == 1
         let score = max(0, d.score), height = max(0, d.box.h)
-        return DisplayReading(frameID: frameID, at: at, line: one ? pairs[0].0 : nil, destination: one ? pairs[0].1 : nil,
-                              outOfService: isClosed, ambiguous: unique.count > 1, raw: raw,
-                              observed: displayEvidence(texts, d, others),
-                              frameQuality: (0.7 + 0.3 * min(1, score / 0.6)) * (0.8 + 0.2 * min(1, height / 0.3)))
+        return DisplayReading(
+            frameID: frameID,
+            at: at,
+            line: one ? pairs[0].0 : nil,
+            destination: one ? pairs[0].1 : nil,
+            outOfService: isClosed,
+            ambiguous: unique.count > 1,
+            raw: raw,
+            observed: displayEvidence(texts, d, others),
+            frameQuality: (0.7 + 0.3 * min(1, score / 0.6)) * (0.8 + 0.2 * min(1, height / 0.3))
+        )
     }
 
     // MARK: The decision over the last 2 s
@@ -149,17 +180,20 @@ nonisolated enum VehicleReader {
         let expectedLine = DisplayText.lineKey(expected.line)
         if let l = r.line {
             let key = DisplayText.lineKey(l)
-            if !DisplayText.isRouteToken(key) || !key.contains(where: \.isASCIIDigit) || key.drop(while: \.isASCIILetter).hasPrefix("0") { return false }
+            if !DisplayText.isRouteToken(key) || !key.contains(where: \.isASCIIDigit) || key
+                .drop(while: \.isASCIILetter).hasPrefix("0") { return false }
         }
         guard let dest = r.destination else { return r.line != nil }
         let ws = DisplayText.words(dest)
         if ws.joined().filter(\.isASCIILetter).count < 3 || ws.first == "via" || ws.first == "uber" { return false }
         let sameLine = r.line.map { DisplayText.lineKey($0) == expectedLine
-            || DisplayText.confusionKey(DisplayText.lineKey($0)) == DisplayText.confusionKey(expectedLine) } ?? true
+            || DisplayText.confusionKey(DisplayText.lineKey($0)) == DisplayText.confusionKey(expectedLine)
+        } ?? true
         if sameLine {
             if DisplayText.destinationSimilarity(dest, expected.destination) >= 0.6 { return false }
             let observed = ws.joined()
-            if observed.count >= 4 && DisplayText.variants(expected.destination).contains(where: { $0.joined().hasPrefix(observed) }) { return false }
+            if observed.count >= 4 && DisplayText.variants(expected.destination)
+                .contains(where: { $0.joined().hasPrefix(observed) }) { return false }
         }
         return true
     }
@@ -167,9 +201,12 @@ nonisolated enum VehicleReader {
     /// `DisplayMatcher.match`, memoised per picture: every picture is judged again while it stays in the 2 s window.
     /// A candidate's rank orders a group's name, so it is part of the key (a newer board's times are not served stale).
     static func matchFrame(_ frameID: String, _ texts: [SeenText], _ candidates: [DisplayCandidate],
-                           _ positions: [String: Double], _ notYoursRule: Bool) -> BoardMatch {
-        var key = frameID + "|" + candidates.map { $0.identity + "@" + String(Int(($0.rank * 10).rounded())) }.joined(separator: ";")
-        key += "|" + positions.keys.sorted().map { "\($0)=\(Int(positions[$0]! * 100))" }.joined(separator: ";") + (notYoursRule ? "" : "|plain")
+                           _ positions: [String: Double], _ notYoursRule: Bool) -> BoardMatch
+    {
+        var key = frameID + "|" + candidates.map { $0.identity + "@" + String(Int(($0.rank * 10).rounded())) }
+            .joined(separator: ";")
+        key += "|" + positions.keys.sorted().map { "\($0)=\(Int(positions[$0]! * 100))" }
+            .joined(separator: ";") + (notYoursRule ? "" : "|plain")
         if let hit = matchCache.get(key) { return hit }
         let m = DisplayMatcher.match(texts, candidates: candidates, positions: positions, notYoursRule: notYoursRule)
         matchCache.put(key, m)
@@ -188,9 +225,18 @@ nonisolated enum VehicleReader {
         var frames = 0
     }
 
-    static func boardEvidence(_ readings: [DisplayReading], expected: RideExpectation, positions: [String: Double] = [:],
-                              notYoursRule: Bool = true) -> BoardEvidence {
-        let own = DisplayCandidate(line: expected.line, destination: expected.destination, vias: expected.vias, isExpected: true)
+    static func boardEvidence(
+        _ readings: [DisplayReading],
+        expected: RideExpectation,
+        positions: [String: Double] = [:],
+        notYoursRule: Bool = true
+    ) -> BoardEvidence {
+        let own = DisplayCandidate(
+            line: expected.line,
+            destination: expected.destination,
+            vias: expected.vias,
+            isExpected: true
+        )
         let alternatives = expected.board.filter { !$0.isExpected && !DisplayCandidate.sameDisplay($0, own) }
         let candidates = [own] + alternatives
         var ev = BoardEvidence()
@@ -204,7 +250,8 @@ nonisolated enum VehicleReader {
             let m = matchFrame(r.frameID, texts, candidates, positions, notYoursRule)
             guard let best = m.best else { continue }
             if alternatives.isEmpty {
-                if m.outcome == .matched && best.line == .exact && best.destination >= 0.85 { ev.expectedFrames.append(r.at) }
+                if m.outcome == .matched && best.line == .exact && best
+                    .destination >= 0.85 { ev.expectedFrames.append(r.at) }
                 continue
             }
             if m.outcome == .ambiguous, let ny = m.notYours {
@@ -230,7 +277,8 @@ nonisolated enum VehicleReader {
         var leader: Vote?
         for k in order {
             let v = votes[k]!
-            if leader == nil || v.count > leader!.count || (v.count == leader!.count && v.best > leader!.best) { leader = v }
+            if leader == nil || v.count > leader!
+                .count || (v.count == leader!.count && v.best > leader!.best) { leader = v }
         }
         let l = leader!
         let rival = top.filter { $0.candidate.identity != l.candidate.identity }.map(\.confidence).max() ?? 0
@@ -243,7 +291,10 @@ nonisolated enum VehicleReader {
         if l.count >= 2 && l.least >= consensusMin {
             if rival >= l.best * 0.8 { ev.split = true } else { settle(l.candidate, .consensus, l.best) }
         } else if let first = top.first, first.confidence >= singleFrameMin {
-            let contradiction = scored.contains { $0.candidate.identity != first.candidate.identity && $0.confidence >= first.confidence * 0.5 }
+            let contradiction = scored
+                .contains {
+                    $0.candidate.identity != first.candidate.identity && $0.confidence >= first.confidence * 0.5
+                }
             if contradiction { ev.split = true } else { settle(first.candidate, .bestSingleFrame, first.confidence) }
         }
         return ev
@@ -252,13 +303,22 @@ nonisolated enum VehicleReader {
     /// Is the vehicle whose readings these are the ride you want? now / lastSeen in seconds. Never stronger than
     /// `.match`: binding a vehicle to a trip is a separate check.
     static func decide(_ readingsIn: [DisplayReading], lastSeen: Double, expected: RideExpectation?, now: Double,
-                       positions: [String: Double] = [:], notYoursRule: Bool = true) -> VehicleDecision {
-        guard let expected, !expected.line.isEmpty, !expected.destination.isEmpty else { return VehicleDecision(.unknown, "missing_journey_display") }
+                       positions: [String: Double] = [:], notYoursRule: Bool = true) -> VehicleDecision
+    {
+        guard let expected, !expected.line.isEmpty, !expected.destination.isEmpty else { return VehicleDecision(
+            .unknown,
+            "missing_journey_display"
+        ) }
         guard now >= lastSeen && now - lastSeen < 0.8 else { return VehicleDecision(.unknown, "track_stale") }
         let readings = readingsIn.filter { $0.at <= now && now - $0.at <= 2 }
-        guard let latest = readings.last, now - latest.at < 0.8 else { return VehicleDecision(.unknown, "display_stale") }
+        guard let latest = readings.last,
+              now - latest.at < 0.8 else { return VehicleDecision(.unknown, "display_stale") }
         if readings.contains(where: \.outOfService) {
-            return VehicleDecision(.wrong, "out_of_service", frames: Set(readings.filter(\.outOfService).map(\.frameID)).count)
+            return VehicleDecision(
+                .wrong,
+                "out_of_service",
+                frames: Set(readings.filter(\.outOfService).map(\.frameID)).count
+            )
         }
         if readings.contains(where: \.ambiguous) { return VehicleDecision(.unknown, "ambiguous_display") }
         let line = DisplayText.normalize(expected.line).replacingOccurrences(of: " ", with: "")
@@ -273,23 +333,35 @@ nonisolated enum VehicleReader {
         if let o = board.other {
             let service = "\(o.line) \(o.destination)"
             if o.group == nil && DisplayText.lineKey(o.line) == DisplayText.lineKey(expected.line)
-                && expected.stopsBefore.contains(where: { DisplayText.sameDestination($0, o.destination) }) {
-                return withBasis(VehicleDecision(.wrong, "display_short_turn_before_alighting", other: o, observed: service))
+                && expected.stopsBefore.contains(where: { DisplayText.sameDestination($0, o.destination) })
+            {
+                return withBasis(VehicleDecision(
+                    .wrong,
+                    "display_short_turn_before_alighting",
+                    other: o,
+                    observed: service
+                ))
             }
             return withBasis(VehicleDecision(.wrong, "display_matches_other_departure", other: o, observed: service))
         }
         if board.split { return VehicleDecision(.unknown, "display_matches_several_departures") }
         if board.acceptedExpected { return withBasis(VehicleDecision(.match, "display_matches")) }
         let ef = board.expectedFrames
-        if ef.count >= 3, latest.at - ef[0] >= 0.8, ef.last == latest.at { return VehicleDecision(.match, "display_matches", frames: ef.count) }
-        let differing = readings.filter { ($0.line != nil && $0.line != line) || ($0.destination != nil && $0.destination != destination) }
+        if ef.count >= 3, latest.at - ef[0] >= 0.8, ef.last == latest.at { return VehicleDecision(
+            .match,
+            "display_matches",
+            frames: ef.count
+        ) }
+        let differing = readings
+            .filter { ($0.line != nil && $0.line != line) || ($0.destination != nil && $0.destination != destination) }
         if !differing.isEmpty {
             if !ef.isEmpty { return VehicleDecision(.unknown, "insufficient_temporal_evidence") }
             let credible = differing.filter { credibleContradiction($0, expected: expected) }
             let frames = Set(credible.map(\.frameID)).count
             if frames < 2 { return VehicleDecision(.unknown, "display_conflict_unconfirmed") }
             let stops = expected.stopsBefore.map(DisplayText.normalize)
-            let turning = Set(credible.filter { $0.line == line && $0.destination.map(stops.contains) == true }.map(\.frameID)).count
+            let turning = Set(credible.filter { $0.line == line && $0.destination.map(stops.contains) == true }
+                .map(\.frameID)).count
             if turning >= 2 { return VehicleDecision(.wrong, "display_short_turn_before_alighting", frames: turning) }
             return VehicleDecision(.wrong, "wrong_line_destination_or_short_working", frames: frames)
         }
@@ -298,7 +370,10 @@ nonisolated enum VehicleReader {
         }
         let complete = readings.filter { $0.line == line && $0.destination == destination }
         let completeFrames = Set(complete.map(\.frameID)).count
-        if completeFrames < 3 || latest.at - complete[0].at < 0.8 { return VehicleDecision(.unknown, "insufficient_temporal_evidence") }
+        if completeFrames < 3 || latest.at - complete[0].at < 0.8 { return VehicleDecision(
+            .unknown,
+            "insufficient_temporal_evidence"
+        ) }
         return VehicleDecision(.match, "display_matches", frames: completeFrames)
     }
 }
@@ -310,9 +385,13 @@ nonisolated final class BoundedCache<Value>: @unchecked Sendable {
     private var order: [String] = []
     private let limit: Int
 
-    init(limit: Int) { self.limit = limit }
+    init(limit: Int) {
+        self.limit = limit
+    }
 
-    func get(_ key: String) -> Value? { lock.withLock { values[key] } }
+    func get(_ key: String) -> Value? {
+        lock.withLock { values[key] }
+    }
 
     func put(_ key: String, _ value: Value) {
         lock.withLock {

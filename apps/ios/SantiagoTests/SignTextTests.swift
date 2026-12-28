@@ -19,17 +19,28 @@ final class SignTextTests: XCTestCase {
     }
 
     private func sign(_ lines: [(String, Double, Double, Double, Double)]) -> SignLayout {
-        SignLayout(lines.map { SeenText(text: $0.0, box: TextBox($0.1, $0.2, $0.3, $0.4), score: 0.9) }, region: PixelBox(x0: 0, y0: 0, x1: 1000, y1: 1000))
+        SignLayout(
+            lines.map { SeenText(text: $0.0, box: TextBox($0.1, $0.2, $0.3, $0.4), score: 0.9) },
+            region: PixelBox(x0: 0, y0: 0, x1: 1000, y1: 1000)
+        )
     }
 
     func testNameAndItsPlate() {
-        let l = sign([("Bern Zytglogge", 0.2, 0.2, 0.4, 0.08), ("Kante B", 0.2, 0.3, 0.1, 0.04), ("Reisebüro", 0.7, 0.8, 0.2, 0.04)])
+        let l = sign([
+            ("Bern Zytglogge", 0.2, 0.2, 0.4, 0.08),
+            ("Kante B", 0.2, 0.3, 0.1, 0.04),
+            ("Reisebüro", 0.7, 0.8, 0.2, 0.04)
+        ])
         XCTAssertEqual(l.words.map(\.letters), ["bern", "zytglogge", "kante", "b", "reiseburo"])
         let at = SignText.locateName(l, "zytglogge")
         XCTAssertEqual(at.score, 1)
         XCTAssertEqual(at.box!.x0, 200 + 400 * 5 / 14, accuracy: 0.01)
         let plate = SignText.signRegion(l, name: at.box!, height: at.height)
-        XCTAssertEqual(l.words.filter { plate.contains($0.box) }.map(\.letters), ["bern", "zytglogge", "kante", "b"], "the small text under the name is its plate, the rest is not")
+        XCTAssertEqual(
+            l.words.filter { plate.contains($0.box) }.map(\.letters),
+            ["bern", "zytglogge", "kante", "b"],
+            "the small text under the name is its plate, the rest is not"
+        )
     }
 
     func testAMisreadLetterStillFits() {
@@ -41,8 +52,8 @@ final class SignTextTests: XCTestCase {
         XCTAssertEqual(SignText.parse("Gleis 7 Sektor A").platforms, ["7"])
         XCTAssertEqual(SignText.parse("Gleis 7 Sektor A").sectors, ["A"])
         XCTAssertEqual(SignText.parse("Voies 31/32").platforms, ["31", "32"])
-        XCTAssertEqual(SignText.parse("Gleis 3-18").ranges, [3...18])
-        XCTAssertEqual(SignText.parse("Gleis 3 - 18").ranges, [3...18])
+        XCTAssertEqual(SignText.parse("Gleis 3-18").ranges, [3 ... 18])
+        XCTAssertEqual(SignText.parse("Gleis 3 - 18").ranges, [3 ... 18])
         XCTAssertEqual(SignText.parse("Gleis 3 - 18").platforms, [])
         XCTAssertEqual(SignText.parse("Kante B").platforms, ["B"])
         XCTAssertTrue(SignText.parse("Ausgang Bahnhofplatz").exit)

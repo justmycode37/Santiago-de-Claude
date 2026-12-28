@@ -10,14 +10,16 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-private const val SKI_FILE = """{"n":"Adelboden - Lenk","b":[7.44166,46.42621,7.58734,46.49995],
+private const val SKI_FILE =
+    """{"n":"Adelboden - Lenk","b":[7.44166,46.42621,7.58734,46.49995],
  "lifts":[{"n":"Geils-Hahnenmoos","k":"gondola","c":[[7.51296,46.45687],[7.49538,46.45332]],"s":300},
           {"k":"t-bar","c":[[7.49146,46.45044],[7.49159,46.45045]]},{"n":"Skipped","k":"chair_lift","c":[[7.0,46.0]]}],
  "pistes":[{"n":"Sonnenhang","r":"25","c":[[7.4846,46.44314],[7.48248,46.44295]],"d":"easy"},
            {"r":"7","c":[[7.4,46.4],[7.41,46.41]],"d":"freeride"},{"c":[[7.5,46.4],[7.51,46.41]],"w":1}],
  "places":[{"n":"Aebi","k":"pub","c":[7.52073,46.48449]},{"n":"Broken","k":"bar"}]}"""
 
-private const val BIKE_FILE = """{"n":"Adelboden - Lenk","b":[7.44166,46.42621,7.58734,46.49995],
+private const val BIKE_FILE =
+    """{"n":"Adelboden - Lenk","b":[7.44166,46.42621,7.58734,46.49995],
  "lifts":[{"n":"Stand-Xpress II","k":"gondola","c":[[7.46721,46.44441],[7.49453,46.44408]],"s":360,"u":1}],
  "trails":[{"k":"track","c":[[7.50651,46.46086,1819],[7.5076,46.461,1809]]},
            {"n":"Flow","d":2,"k":"path","o":1,"c":[[7.50651,46.46086,1819],[7.5076,46.461,1809],[7.50862,46.46133,1801]]}],
@@ -63,12 +65,16 @@ class SportsDataTest {
 
     @Test
     fun parsesTheAreaListAndPisteMapLinks() {
-        val list = parseAreaList("""[{"id":"a","n":"4 Vallées – Verbier/La Tzoumaz","b":[7.1,46.0,7.3,46.2]},{"id":"b"},{"n":"no id","b":[1,2,3,4]}]""")
+        val list =
+            parseAreaList(
+                """[{"id":"a","n":"4 Vallées – Verbier/La Tzoumaz","b":[7.1,46.0,7.3,46.2]},{"id":"b"},{"n":"no id","b":[1,2,3,4]}]""",
+            )
         assertEquals(1, list.size)
         assertEquals("4 Vallées – Verbier", list[0].shortName)
-        val links = parsePisteMapLinks(
-            """{"a":{"url":"https://example.org/map.jpg","w":1,"h":1,"p":[]},"b":[{"url":"https://x.org/1"},{"url":"http://insecure"}],"c":{"w":1}}""",
-        )
+        val links =
+            parsePisteMapLinks(
+                """{"a":{"url":"https://example.org/map.jpg","w":1,"h":1,"p":[]},"b":[{"url":"https://x.org/1"},{"url":"http://insecure"}],"c":{"w":1}}""",
+            )
         assertEquals(listOf("https://example.org/map.jpg"), links["a"])
         assertEquals(listOf("https://x.org/1"), links["b"])
         assertNull(links["c"])
@@ -85,11 +91,12 @@ class SportsDataTest {
 }
 
 class SportsSearchTest {
-    private val areas = listOf(
-        AreaInfo("davos", "Davos Parsenn/Weissfluh", 9.7, 46.7, 9.9, 46.9),
-        AreaInfo("laax", "Laax – Flims", 9.2, 46.7, 9.4, 46.9),
-        AreaInfo("bern", "Bern Gurten", 7.4, 46.9, 7.5, 47.0),
-    )
+    private val areas =
+        listOf(
+            AreaInfo("davos", "Davos Parsenn/Weissfluh", 9.7, 46.7, 9.9, 46.9),
+            AreaInfo("laax", "Laax – Flims", 9.2, 46.7, 9.4, 46.9),
+            AreaInfo("bern", "Bern Gurten", 7.4, 46.9, 7.5, 47.0),
+        )
 
     @Test
     fun areasAreListedInViewFirstThenNearest() {
@@ -112,11 +119,27 @@ class SportsSearchTest {
     fun overlappingAreasGoToTheOneWhoseRunsAreNearest() {
         val big = AreaInfo("big", "Big", 7.0, 46.0, 7.1, 46.1)
         val small = AreaInfo("small", "Small", 7.04, 46.04, 7.06, 46.06)
-        fun area(lon: Double) = Area(
-            Sport.SKI, "x", 7.0, 46.0, 7.1, 46.1,
-            listOf(Lift("l", "chair_lift", Line(doubleArrayOf(lon, lon), doubleArrayOf(46.04, 46.06)), 0, false, false)),
-            emptyList(), emptyList(),
-        )
+        fun area(lon: Double) =
+            Area(
+                Sport.SKI,
+                "x",
+                7.0,
+                46.0,
+                7.1,
+                46.1,
+                listOf(
+                    Lift(
+                        "l",
+                        "chair_lift",
+                        Line(doubleArrayOf(lon, lon), doubleArrayOf(46.04, 46.06)),
+                        0,
+                        false,
+                        false,
+                    ),
+                ),
+                emptyList(),
+                emptyList(),
+            )
         val loaded = mapOf("big" to area(7.045), "small" to area(7.07))
         assertEquals("big", areasAt(listOf(big, small), loaded, 7.046, 46.05)[0].id)
         // not loaded yet: the box that has the point, the smaller first
@@ -201,16 +224,25 @@ class SportsTextTest {
 }
 
 class LiftStatusTest {
-    private fun lifts(vararg names: Pair<String, String>) = names.map { (n, k) -> Lift(n, k, Line(doubleArrayOf(7.0, 7.0), doubleArrayOf(46.0, 46.01)), 0, false, false) }
+    private fun lifts(vararg names: Pair<String, String>) = names.map { (n, k) ->
+        Lift(n, k, Line(doubleArrayOf(7.0, 7.0), doubleArrayOf(46.0, 46.01)), 0, false, false)
+    }
 
     @Test
     fun liftsAreMatchedByTheWordsTheirNamesShare() {
-        val ours = lifts("Zermatt - Furi" to "gondola", "Furi - Trockener Steg" to "gondola", "Plateau Rosa 3" to "drag_lift", "Plateau Rosa 1" to "drag_lift")
-        val theirs = listOf(
-            RadarLift("Plateau Rosa 1 Skilift", "drag_lift", "open"),
-            RadarLift("Gondelbahn Zermatt-Furi (Matterhorn-Express)", "gondola", "closed"),
-            RadarLift("Furi – Trockener Steg", "gondola", "open"),
-        )
+        val ours =
+            lifts(
+                "Zermatt - Furi" to "gondola",
+                "Furi - Trockener Steg" to "gondola",
+                "Plateau Rosa 3" to "drag_lift",
+                "Plateau Rosa 1" to "drag_lift",
+            )
+        val theirs =
+            listOf(
+                RadarLift("Plateau Rosa 1 Skilift", "drag_lift", "open"),
+                RadarLift("Gondelbahn Zermatt-Furi (Matterhorn-Express)", "gondola", "closed"),
+                RadarLift("Furi – Trockener Steg", "gondola", "open"),
+            )
         // numbers that differ are two lifts; the shared words decide the rest
         assertEquals(listOf(1, 2, -1, 0).toList(), matchLifts(ours, theirs).toList())
     }
@@ -236,7 +268,10 @@ class LiftStatusTest {
         assertTrue(estimateWait("gondola", at(2027, 1, 18, 12, 30)) < estimateWait("gondola", at(2027, 1, 18, 10)))
         assertEquals(1, estimateWait("rope_tow", at(2027, 1, 18, 12, 30)))
         // judged in Swiss time wherever the phone is
-        assertEquals(10, estimateWait("gondola", ZonedDateTime.of(2027, 1, 18, 4, 0, 0, 0, ZoneId.of("America/New_York"))))
+        assertEquals(
+            10,
+            estimateWait("gondola", ZonedDateTime.of(2027, 1, 18, 4, 0, 0, 0, ZoneId.of("America/New_York"))),
+        )
     }
 
     @Test
@@ -265,7 +300,10 @@ class LiftStatusTest {
         val waits = liftWaits(area, LiftStatus(listOf(false, null), "x"), saturday)
         assertEquals(Double.POSITIVE_INFINITY, waits[0], 0.0)
         assertTrue(waits[1] in 60.0..1500.0)
-        assertEquals("Outside the usual opening hours", liftBusyLine(area, 0, null, ZonedDateTime.of(2027, 1, 16, 6, 0, 0, 0, zone)))
+        assertEquals(
+            "Outside the usual opening hours",
+            liftBusyLine(area, 0, null, ZonedDateTime.of(2027, 1, 16, 6, 0, 0, 0, zone)),
+        )
     }
 
     @Test
@@ -277,14 +315,16 @@ class LiftStatusTest {
         val fetcher = JsonFetcher { url ->
             asked.add(url)
             when (url) {
-                "https://liftradar.eu/json/index.json" -> MiniJson.parse(
-                    """{"resorts":[{"id":"adelboden","country":"ch","name":"Adelboden","location":{"lat":46.49,"lon":7.56},"linked_area":null},
+                "https://liftradar.eu/json/index.json" ->
+                    MiniJson.parse(
+                        """{"resorts":[{"id":"adelboden","country":"ch","name":"Adelboden","location":{"lat":46.49,"lon":7.56},"linked_area":null},
                       {"id":"zermatt","country":"ch","name":"Zermatt","location":{"lat":46.02,"lon":7.75}}]}""",
-                )
+                    )
                 "https://liftradar.eu/json/ch/adelboden.json" -> MiniJson.parse("""{"details":"d/adelboden.json"}""")
-                "https://liftradar.eu/d/adelboden.json" -> MiniJson.parse(
-                    """{"updated_at":"$fresh","lifts":[{"name":"Geils Hahnenmoos Gondelbahn","type":"gondola","status":"closed"},{"name":"Other","type":"drag_lift","status":"open"}]}""",
-                )
+                "https://liftradar.eu/d/adelboden.json" ->
+                    MiniJson.parse(
+                        """{"updated_at":"$fresh","lifts":[{"name":"Geils Hahnenmoos Gondelbahn","type":"gondola","status":"closed"},{"name":"Other","type":"drag_lift","status":"open"}]}""",
+                    )
                 else -> null
             }
         }
@@ -304,7 +344,11 @@ class LiftStatusTest {
         val area = parseArea(Sport.SKI, SKI_FILE)!!
         val info = AreaInfo("a", "A", 7.44, 46.42, 7.58, 46.49)
         var asked = 0
-        val radar = LiftRadar({ asked++; null })
+        val radar =
+            LiftRadar({
+                asked++
+                null
+            })
         assertNull(runBlocking { radar.status(info, area) })
         assertNull(runBlocking { radar.status(info, area) })
         assertEquals(1, asked)

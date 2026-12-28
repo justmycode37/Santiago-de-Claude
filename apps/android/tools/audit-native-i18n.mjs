@@ -23,7 +23,24 @@ const LANGS = ['de', 'fr', 'it'];
 const args = new Set(process.argv.slice(2));
 
 // Screens users meet first; everything else follows alphabetically.
-const PRIORITY = ['ui/', 'Santiago.kt', 'Planner.kt', 'SystemActions.kt', 'NativeActivity.kt', 'search/', 'journeys/', 'board/', 'tracking/', 'stations/', 'indoor/', 'camera/', 'fares/', 'community/', 'hiking/', 'sports/'];
+const PRIORITY = [
+  'ui/',
+  'Santiago.kt',
+  'Planner.kt',
+  'SystemActions.kt',
+  'NativeActivity.kt',
+  'search/',
+  'journeys/',
+  'board/',
+  'tracking/',
+  'stations/',
+  'indoor/',
+  'camera/',
+  'fares/',
+  'community/',
+  'hiking/',
+  'sports/',
+];
 
 const walk = (dir, out = []) => {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -37,15 +54,16 @@ const walk = (dir, out = []) => {
 // demo. They are never added to a native table (no translation noise); the audit does not count them as missing.
 const KEEP_AS_IS = new Set(['OeBB', 'RhB', 'Bern, Bahnhof', 'Hirschengraben', 'Tram 9', 'Santiago']);
 
-const rel = file => path.relative(path.join(kotlinRoot, 'app/omniroute/santiago'), file).replaceAll('\\', '/');
-const placeholders = text => (text.match(/\{\d+\}/g) || []).sort().join('');
+const rel = (file) => path.relative(path.join(kotlinRoot, 'app/omniroute/santiago'), file).replaceAll('\\', '/');
+const placeholders = (text) => (text.match(/\{\d+\}/g) || []).sort().join('');
 
 // 1. Web dictionaries.
-const dictionaries = Object.fromEntries(LANGS.map(lang => [lang, new Map()]));
+const dictionaries = Object.fromEntries(LANGS.map((lang) => [lang, new Map()]));
 for (const lang of LANGS) {
   const file = path.join(root, 'shared/i18n', lang + '.json');
   if (!fs.existsSync(file)) continue;
-  for (const [key, value] of Object.entries(JSON.parse(fs.readFileSync(file, 'utf8')))) dictionaries[lang].set(key, String(value));
+  for (const [key, value] of Object.entries(JSON.parse(fs.readFileSync(file, 'utf8'))))
+    dictionaries[lang].set(key, String(value));
 }
 
 // 2. Supplement: `"English" to "Text"` pairs inside each language block of SUPPLEMENTARY_OFFLINE_WORDS.
@@ -66,25 +84,33 @@ if (supplementStart >= 0) {
 // 3. Native tables, with their own consistency checks.
 const problems = [];
 const nativeKeys = new Set();
-for (const file of fs.readdirSync(i18nDir).filter(name => /^NativeStrings.*\.kt$/.test(name))) {
+for (const file of fs.readdirSync(i18nDir).filter((name) => /^NativeStrings.*\.kt$/.test(name))) {
   const lines = fs.readFileSync(path.join(i18nDir, file), 'utf8').split(/\r?\n/);
   let table = false;
   lines.forEach((raw, index) => {
     const line = raw.trim();
     if (raw.split('"""').length % 2 === 0) table = !table;
     if (!line.includes(' || ') || line.startsWith('*')) return;
-    if (!table) { problems.push(file + ':' + (index + 1) + ' outside the tables: ' + line.slice(0, 80)); return; }
-    const cells = line.split(' || ').map(cell => cell.trim());
+    if (!table) {
+      problems.push(file + ':' + (index + 1) + ' outside the tables: ' + line.slice(0, 80));
+      return;
+    }
+    const cells = line.split(' || ').map((cell) => cell.trim());
     const where = file + ':' + (index + 1);
-    if (cells.length !== 4 || cells.some(cell => !cell)) { problems.push(where + ' malformed: ' + line.slice(0, 80)); return; }
+    if (cells.length !== 4 || cells.some((cell) => !cell)) {
+      problems.push(where + ' malformed: ' + line.slice(0, 80));
+      return;
+    }
     const [english, ...translated] = cells;
     if (/(?<![\p{L}\d{])\d+(?![\p{L}\d}])/u.test(english))
       problems.push(where + ' use a numbered placeholder instead of a literal number: ' + english);
     if (nativeKeys.has(english)) problems.push(where + ' duplicate key: ' + english);
     nativeKeys.add(english);
     LANGS.forEach((lang, i) => {
-      if (placeholders(english) !== placeholders(translated[i])) problems.push(where + ' placeholder mismatch (' + lang + '): ' + english);
-      if (lang === 'de' && /ß/.test(translated[i])) problems.push(where + ' uses ß (Swiss German writes ss): ' + english);
+      if (placeholders(english) !== placeholders(translated[i]))
+        problems.push(where + ' placeholder mismatch (' + lang + '): ' + english);
+      if (lang === 'de' && /ß/.test(translated[i]))
+        problems.push(where + ' uses ß (Swiss German writes ss): ' + english);
       // The web dictionary replaces a native entry once it has loaded: a different text would change on screen.
       if (dictionaries[lang].has(english) && dictionaries[lang].get(english) !== translated[i]) {
         problems.push(where + ' differs from the web dictionary (' + lang + '): ' + english);
@@ -97,8 +123,8 @@ for (const file of fs.readdirSync(i18nDir).filter(name => /^NativeStrings.*\.kt$
 // Literals from the Kotlin sources (everything but the i18n package itself).
 // Wrappers (`DockItem(icon, "Resume")`) and translated enum fields are derived across all sources, as for the allowlist.
 const literalFiles = new Map();
-const sourceFiles = walk(kotlinRoot).filter(file => !file.startsWith(i18nDir));
-const perFile = extractKotlinLiteralsFromSources(sourceFiles.map(file => fs.readFileSync(file, 'utf8')));
+const sourceFiles = walk(kotlinRoot).filter((file) => !file.startsWith(i18nDir));
+const perFile = extractKotlinLiteralsFromSources(sourceFiles.map((file) => fs.readFileSync(file, 'utf8')));
 sourceFiles.forEach((file, index) => {
   for (const literal of perFile[index]) {
     if (KEEP_AS_IS.has(literal)) continue;
@@ -109,14 +135,17 @@ sourceFiles.forEach((file, index) => {
 
 // A literal is covered by an exact entry or by its number-masked template (`In 40 m` -> `In {1} m`).
 // Numbered like TranslateRules.maskNumbers: `Step 2 of 7` -> `Step {1} of {2}`.
-const mask = text => { let n = 0; return text.replace(/(?<![\p{L}\d{])\d+(?:[.,:'’]\d+)*(?![\p{L}\d}])/gu, () => '{' + ++n + '}'); };
+const mask = (text) => {
+  let n = 0;
+  return text.replace(/(?<![\p{L}\d{])\d+(?:[.,:'’]\d+)*(?![\p{L}\d}])/gu, () => '{' + ++n + '}');
+};
 const covered = (lang, key) => dictionaries[lang].has(key) || dictionaries[lang].has(mask(key));
 
-const priorityOf = file => {
-  const index = PRIORITY.findIndex(prefix => file.startsWith(prefix));
+const priorityOf = (file) => {
+  const index = PRIORITY.findIndex((prefix) => file.startsWith(prefix));
   return index < 0 ? PRIORITY.length : index;
 };
-const missing = Object.fromEntries(LANGS.map(lang => [lang, []]));
+const missing = Object.fromEntries(LANGS.map((lang) => [lang, []]));
 for (const [literal, files] of literalFiles) {
   const first = [...files].sort((a, b) => priorityOf(a) - priorityOf(b) || a.localeCompare(b))[0];
   for (const lang of LANGS) if (!covered(lang, literal)) missing[lang].push({ literal, file: first });
@@ -126,8 +155,10 @@ const total = literalFiles.size;
 const summary = {
   literals: total,
   nativeEntries: nativeKeys.size,
-  covered: Object.fromEntries(LANGS.map(lang => [lang, total - missing[lang].length])),
-  coveragePercent: Object.fromEntries(LANGS.map(lang => [lang, Math.round(1000 * (total - missing[lang].length) / total) / 10])),
+  covered: Object.fromEntries(LANGS.map((lang) => [lang, total - missing[lang].length])),
+  coveragePercent: Object.fromEntries(
+    LANGS.map((lang) => [lang, Math.round((1000 * (total - missing[lang].length)) / total) / 10]),
+  ),
   problems,
 };
 
@@ -135,7 +166,20 @@ if (args.has('--json')) {
   console.log(JSON.stringify({ summary, missing }, null, 2));
 } else {
   console.log('Native static UI literals: ' + total + ', native table entries: ' + nativeKeys.size);
-  for (const lang of LANGS) console.log('  ' + lang + ': ' + summary.covered[lang] + '/' + total + ' covered (' + summary.coveragePercent[lang] + '%), ' + missing[lang].length + ' missing');
+  for (const lang of LANGS)
+    console.log(
+      '  ' +
+        lang +
+        ': ' +
+        summary.covered[lang] +
+        '/' +
+        total +
+        ' covered (' +
+        summary.coveragePercent[lang] +
+        '%), ' +
+        missing[lang].length +
+        ' missing',
+    );
   const byFile = new Map();
   for (const { literal, file } of missing.de) {
     if (!byFile.has(file)) byFile.set(file, []);
@@ -149,4 +193,4 @@ if (args.has('--json')) {
   }
   if (problems.length) console.log('\nProblems:\n  ' + problems.join('\n  '));
 }
-if (args.has('--strict') && (problems.length || LANGS.some(lang => missing[lang].length))) process.exit(1);
+if (args.has('--strict') && (problems.length || LANGS.some((lang) => missing[lang].length))) process.exit(1);

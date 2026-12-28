@@ -183,17 +183,18 @@ class GlassRegistrationTest {
             }
         }
         val glass = registry!!
-        val popup = GlassEntry(Any()).also {
-            it.place(0f, 0f, 50f, 50f)
-            glass.register(it)
-        }
+        val popup =
+            GlassEntry(Any()).also {
+                it.place(0f, 0f, 50f, 50f)
+                glass.register(it)
+            }
         val unplaced = GlassEntry(root!!).also { glass.register(it) }
         val specs = MapGlass(glass, root!!).specs()
         assertEquals(1, specs.size)
         assertTrue(specs.none { it.id == popup.id || it.id == unplaced.id })
         assertEquals(120f, specs.single().bounds.width, 0.5f)
         // A detached map turns every surface frosted.
-        val map = GlassRegistry.Listener { }
+        val map = GlassRegistry.Listener {}
         glass.attach(map)
         glass.showLive(glass.registered.map { it.id }.toSet())
         assertTrue(glass.registered.first().live.value)
@@ -315,7 +316,11 @@ class GlassRegistrationTest {
                 root = LocalView.current
                 CompositionLocalProvider(LocalLiquidGlassEnabled provides true) {
                     registration = rememberGlassRegistration(GlassKind.PILL, radius, active = true, press = press)
-                    Box(Modifier.padding(start = 16.dp, top = topPadding).size(120.dp, 46.dp).then(registration.modifier))
+                    Box(
+                        Modifier.padding(start = 16.dp, top = topPadding)
+                            .size(120.dp, 46.dp)
+                            .then(registration.modifier),
+                    )
                 }
             }
         }
@@ -375,12 +380,15 @@ class GlassRegistrationTest {
         }
         // Answers as GlassLayer does, but never takes a change up: whatever is covered here is covered before that.
         val ledger = GlassDrawLedger()
-        glass.attach(object : GlassRegistry.Listener {
-            override fun glassChanged(urgent: Boolean) = Unit
-            override fun serves(entry: GlassEntry): Boolean =
-                ledger.serves(entry.id, entry.kind, entry.right - entry.left, entry.bottom - entry.top) &&
-                    link.covers(entry)
-        })
+        glass.attach(
+            object : GlassRegistry.Listener {
+                override fun glassChanged(urgent: Boolean) = Unit
+
+                override fun serves(entry: GlassEntry): Boolean =
+                    ledger.serves(entry.id, entry.kind, entry.right - entry.left, entry.bottom - entry.top) &&
+                        link.covers(entry)
+            },
+        )
         val entry = glass.registered.single()
         var version = 0L
         fun draw() {

@@ -22,12 +22,14 @@ export const models = (): HfModel[] => [PPOCR_MODELS.det, PPOCR_MODELS.rec, stop
 export const cached = (m: HfModel) => path.join(MODELS_CACHE, hfFile(m).slice('models/hf/'.length));
 export async function fetchModels(log: (s: string) => void = (s) => console.error(s)): Promise<void> {
   for (const m of models()) {
-    const file = cached(m), url = `${MODELS_RELEASE}/${m.sha256}.onnx`;
+    const file = cached(m),
+      url = `${MODELS_RELEASE}/${m.sha256}.onnx`;
     if (fs.existsSync(file) && sha256(fs.readFileSync(file)) === m.sha256) continue;
     log(`downloading ${url}`);
     const r = await fetch(url);
     if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`);
-    const bytes = new Uint8Array(await r.arrayBuffer()), got = sha256(bytes);
+    const bytes = new Uint8Array(await r.arrayBuffer()),
+      got = sha256(bytes);
     if (got !== m.sha256) throw new Error(`${url}: SHA-256 ${got}, expected ${m.sha256}`);
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file + '.part', bytes);
@@ -35,9 +37,17 @@ export async function fetchModels(log: (s: string) => void = (s) => console.erro
   }
 }
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  if (process.argv.includes('--key')) console.log(models().map((m) => m.sha256).sort().join('-').replace(/(\w{12})\w+/g, '$1'));
-  else await fetchModels().catch((e: unknown) => {
-    console.error(e instanceof Error ? e.message : e);
-    process.exit(1);
-  });
+  if (process.argv.includes('--key'))
+    console.log(
+      models()
+        .map((m) => m.sha256)
+        .sort()
+        .join('-')
+        .replace(/(\w{12})\w+/g, '$1'),
+    );
+  else
+    await fetchModels().catch((e: unknown) => {
+      console.error(e instanceof Error ? e.message : e);
+      process.exit(1);
+    });
 }

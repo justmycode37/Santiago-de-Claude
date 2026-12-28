@@ -22,7 +22,10 @@ final class CameraGeometryTests: XCTestCase {
 
     func testScreenFit() throws {
         // a 3:4 picture fills a taller screen: cut at the sides
-        let fit = try XCTUnwrap(ScreenFit(picture: CGSize(width: 1440, height: 1920), screen: CGSize(width: 400, height: 800)))
+        let fit = try XCTUnwrap(ScreenFit(
+            picture: CGSize(width: 1440, height: 1920),
+            screen: CGSize(width: 400, height: 800)
+        ))
         XCTAssertEqual(fit.rect(TextBox(0, 0, 1, 1)), CGRect(x: -100, y: 0, width: 600, height: 800))
         XCTAssertEqual(fit.rect(TextBox(0.5, 0.25, 0.1, 0.1)), CGRect(x: 200, y: 200, width: 60, height: 80))
         let p = try XCTUnwrap(fit.share(of: CGPoint(x: 200, y: 200)))
@@ -30,7 +33,10 @@ final class CameraGeometryTests: XCTestCase {
         XCTAssertEqual(p.y, 0.25, accuracy: 1e-9)
         XCTAssertNil(fit.share(of: CGPoint(x: 200, y: 900)))
         // and one lying on its side: cut above and below
-        let wide = try XCTUnwrap(ScreenFit(picture: CGSize(width: 400, height: 400), screen: CGSize(width: 800, height: 400)))
+        let wide = try XCTUnwrap(ScreenFit(
+            picture: CGSize(width: 400, height: 400),
+            screen: CGSize(width: 800, height: 400)
+        ))
         XCTAssertEqual(wide.rect(TextBox(0, 0, 1, 1)), CGRect(x: 0, y: -200, width: 800, height: 800))
         XCTAssertNil(ScreenFit(picture: .zero, screen: CGSize(width: 1, height: 1)))
     }
@@ -51,7 +57,10 @@ final class CameraGeometryTests: XCTestCase {
 
     func testArkitAndTheCompassDisagree() {
         var t = CompassTrust()
-        XCTAssertNotNil(t.check(CameraPose(heading: 350, pitch: 0, compass: 20), error: 10, now: 0), "30° apart, over north")
+        XCTAssertNotNil(
+            t.check(CameraPose(heading: 350, pitch: 0, compass: 20), error: 10, now: 0),
+            "30° apart, over north"
+        )
         XCTAssertNil(t.check(CameraPose(heading: 350, pitch: 0, compass: 80), error: 10, now: 1))
         XCTAssertEqual(t.apartSince, 1)
         XCTAssertNil(t.check(CameraPose(heading: 350, pitch: 0, compass: 85), error: 10, now: 5))
@@ -89,11 +98,19 @@ final class CameraGeometryTests: XCTestCase {
         XCTAssertEqual(s.settle(.board(0), from: nil, now: 0, sure: false), .board(0), "the first one counts at once")
         XCTAssertEqual(s.settle(.ride(0), from: .board(0), now: 1, sure: false), .board(0))
         XCTAssertEqual(s.settle(.ride(0), from: .board(0), now: 3.9, sure: false), .board(0))
-        XCTAssertEqual(s.settle(.board(0), from: .board(0), now: 4, sure: false), .board(0), "it went back: begins again")
+        XCTAssertEqual(
+            s.settle(.board(0), from: .board(0), now: 4, sure: false),
+            .board(0),
+            "it went back: begins again"
+        )
         XCTAssertEqual(s.settle(.ride(0), from: .board(0), now: 5, sure: false), .board(0))
         XCTAssertEqual(s.settle(.walk, from: .board(0), now: 7, sure: false), .board(0), "another one: begins again")
         XCTAssertEqual(s.settle(.walk, from: .board(0), now: 10, sure: false), .walk)
-        XCTAssertEqual(s.settle(.arrived, from: .walk, now: 10.1, sure: true), .arrived, "what the tracking says is settled")
+        XCTAssertEqual(
+            s.settle(.arrived, from: .walk, now: 10.1, sure: true),
+            .arrived,
+            "what the tracking says is settled"
+        )
     }
 
     func testTheSameWordsAreNotNews() {

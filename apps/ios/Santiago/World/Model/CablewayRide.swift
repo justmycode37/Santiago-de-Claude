@@ -21,11 +21,29 @@ nonisolated struct CablewayRide: Sendable {
         var ends = [halt(ropes[0], a)]
         for (r, s) in zip(ropes, ropes.dropFirst()) { ends += change(r, s) }
         ends.append(halt(ropes[ropes.count - 1], b))
-        let long = zip(points, points.dropFirst()).reduce(0) { $0 + LiveGeo.distM($1.0, $1.1) }, parts = ropes.indices.map { abs(ends[2 * $0 + 1] - ends[2 * $0]) }, all = parts.reduce(0, +)
+        let long = zip(points, points.dropFirst()).reduce(0) { $0 + LiveGeo.distM($1.0, $1.1) },
+            parts = ropes.indices.map { abs(ends[2 * $0 + 1] - ends[2 * $0]) }, all = parts.reduce(
+                0,
+                +
+            )
         guard parts.allSatisfy({ $0 > 1 }) else { return [] }
-        return ropes.indices.map { CablewayRide(rope: ropes[$0], line: lines[$0], from: ends[2 * $0], to: ends[2 * $0 + 1], length: long * parts[$0] / all) }
+        return ropes.indices.map { CablewayRide(
+            rope: ropes[$0],
+            line: lines[$0],
+            from: ends[2 * $0],
+            to: ends[2 * $0 + 1],
+            length: long * parts[$0] / all
+        ) }
     }
-    private init(rope: CablewayRope, line: Int, from: Double, to: Double, length: Double) { (self.rope, self.line, self.from, self.to, self.length) = (rope, line, from, to, length) }
+    private init(rope: CablewayRope, line: Int, from: Double, to: Double, length: Double) {
+        (
+            self.rope,
+            self.line,
+            self.from,
+            self.to,
+            self.length
+        ) = (rope, line, from, to, length)
+    }
 
     /// Where a stop is on the line, by the rule of `CablewayFile.line(near:_:)`: a stop is on the platform, at the door or at the next lift; at a support only where it is right beside that.
     private static func halt(_ r: CablewayRope, _ c: CLLocationCoordinate2D) -> Double {
@@ -33,7 +51,10 @@ nonisolated struct CablewayRide: Sendable {
         var best = (far: Double.infinity, along: 0.0)
         for s in r.spots {
             let more = s.kind == .station ? 0 : 30.0, far = simd_distance(s.p, q) + more
-            if far < min(best.far, s.kind == .station ? .infinity : CablewayFile.farthest.support + more) { best = (far, s.along) }
+            if far < min(best.far, s.kind == .station ? .infinity : CablewayFile.farthest.support + more) { best = (
+                far,
+                s.along
+            ) }
         }
         return best.along
     }
@@ -42,20 +63,34 @@ nonisolated struct CablewayRide: Sendable {
         var best = (far: Double.infinity, ends: [0.0, 0])
         for a in r.spots where a.kind == .station {
             let q = s.frame.metres(r.frame.place(a.p))
-            for b in s.spots where b.kind == .station && simd_distance(b.p, q) < best.far { best = (simd_distance(b.p, q), [a.along, b.along]) }
+            for b in s.spots where b.kind == .station && simd_distance(b.p, q) < best.far { best = (
+                simd_distance(b.p, q),
+                [a.along, b.along]
+            ) }
         }
         return best.ends
     }
 
     /// Where no rope is known: straight from station to station, over the land.
     init?(_ points: [CLLocationCoordinate2D], over land: (CLLocationCoordinate2D) -> Double?) {
-        guard let a = points.first, let b = points.last, let rope = CablewayRope(taut: a, b, over: land) else { return nil }
-        (self.rope, line, from, to, length) = (rope, nil, 0, rope.length, zip(points, points.dropFirst()).reduce(0) { $0 + LiveGeo.distM($1.0, $1.1) })
+        guard let a = points.first, let b = points.last,
+              let rope = CablewayRope(taut: a, b, over: land) else { return nil }
+        (self.rope, line, from, to, length) = (
+            rope,
+            nil,
+            0,
+            rope.length,
+            zip(points, points.dropFirst()).reduce(0) { $0 + LiveGeo.distM($1.0, $1.1) }
+        )
     }
 
     /// Where the rope is, how high above the sea, and where the ride goes there (one metre, east and north). Before its beginning and beyond its end it goes straight on, level.
     func at(_ metres: Double) -> (place: CLLocationCoordinate2D, sea: Double, toward: SIMD2<Double>) {
-        let s = from + (to - from) * min(1, max(0, metres / length)), way = to > from ? 1.0 : -1, beyond = metres < 0 ? metres : max(0, metres - length)
+        let s = from + (to - from) * min(1, max(0, metres / length)), way = to > from ? 1.0 : -1,
+            beyond = metres < 0 ? metres : max(
+                0,
+                metres - length
+            )
         // (at a stop on the way the rope goes on)
         let p = rope.at(s + way * beyond, across: across), t = rope.toward(s) * way
         return (rope.frame.place(p.xy), p.z, t)
@@ -83,7 +118,8 @@ nonisolated final class CablewayWay: Sendable {
 
     /// - Parameter metres: as `RideWay` counts them: from where `now` begins, by the timetable's way
     func at(_ metres: Double) -> (place: CLLocationCoordinate2D, sea: Double, toward: SIMD2<Double>) {
-        let i = starts.lastIndex { $0 <= metres } ?? 0, part = parts[i], m = metres - starts[i], isFirst = m < part.length / 2, k = isFirst ? i - 1 : i, p = part.at(m)
+        let i = starts.lastIndex { $0 <= metres } ?? 0, part = parts[i], m = metres - starts[i],
+            isFirst = m < part.length / 2, k = isFirst ? i - 1 : i, p = part.at(m)
         guard joints.indices.contains(k) else { return p }
         // (the two meet in the middle between their ends)
         let j = joints[k], t = 1 - abs(isFirst ? m : m - part.length) / min(j.long, part.length / 2)
@@ -94,8 +130,11 @@ nonisolated final class CablewayWay: Sendable {
 
     /// As a line, in the pieces the rope is drawn in.
     static func line(_ parts: [CablewayRide]) -> [CLLocationCoordinate2D] {
-        let way = CablewayWay(parts), long = parts.reduce(0) { $0 + $1.length }, n = max(2, Int((long / 25).rounded(.up)))
-        return (0...n).map { way.at(long * Double($0) / Double(n)).place }
+        let way = CablewayWay(parts), long = parts.reduce(0) { $0 + $1.length }, n = max(
+            2,
+            Int((long / 25).rounded(.up))
+        )
+        return (0 ... n).map { way.at(long * Double($0) / Double(n)).place }
     }
 }
 
@@ -111,7 +150,11 @@ final class CablewayRides {
 
     /// - Parameter land: for cabins that go on no rope that is known: they hang on one drawn taut over it, made anew with the land's `version`
     /// - Returns: nil: it goes on no rope that is known, and nothing can be said of the land yet; or it is still being looked for
-    func heights(of ride: RideWay, _ index: CablewayIndex, over land: (version: Int, height: (CLLocationCoordinate2D) -> Double?)? = nil) -> RideHeights? {
+    func heights(
+        of ride: RideWay,
+        _ index: CablewayIndex,
+        over land: (version: Int, height: (CLLocationCoordinate2D) -> Double?)? = nil
+    ) -> RideHeights? {
         // (a lift stands in a shaft, also where a rope goes by: the timetable has all that hang on one as cableways)
         guard ride.mode == .cableway else { return nil }
         if let hit = ways[ride], hit.land == nil || hit.land == land?.version ?? -1 { return hit.heights }
@@ -125,7 +168,11 @@ final class CablewayRides {
         if ways.count > 500 { ways = [:] }
         version += 1
         let now = some(ride.now), behind = ride.behind.map(some) ?? [], next = ride.next.map(some) ?? []
-        let h = now.isEmpty ? nil : RideHeights(on: CablewayWay(now, behind: behind, next: next), ride, version: version)
+        let h = now.isEmpty ? nil : RideHeights(
+            on: CablewayWay(now, behind: behind, next: next),
+            ride,
+            version: version
+        )
         ways[ride] = Hung(heights: h, land: needsLand ? land?.version ?? -1 : nil, isWhole: isWhole)
         return h
     }
@@ -137,7 +184,9 @@ final class CablewayRides {
     }
 
     /// The cableways a way goes on that has been looked for.
-    func lines(_ path: EncodedPath) -> [Int] { known[path]?.compactMap(\.line) ?? [] }
+    func lines(_ path: EncodedPath) -> [Int] {
+        known[path]?.compactMap(\.line) ?? []
+    }
 
     private func ask(_ path: EncodedPath, _ index: CablewayIndex) {
         if !asked.contains(path) { asked.append(path) }
@@ -153,7 +202,16 @@ final class CablewayRides {
             work = nil
         }
     }
-    @concurrent private nonisolated static func find(_ paths: [EncodedPath], _ index: CablewayIndex) async -> [[CablewayRide]] { paths.map { CablewayRide.all($0.line.points, on: index) } }
+    @concurrent private nonisolated static func find(_ paths: [EncodedPath],
+                                                     _ index: CablewayIndex) async -> [[CablewayRide]]
+    {
+        paths.map { CablewayRide.all(
+            $0.line.points,
+            on: index
+        ) }
+    }
     /// For the tests: until all that was asked for is found.
-    func settle() async { await work?.value }
+    func settle() async {
+        await work?.value
+    }
 }

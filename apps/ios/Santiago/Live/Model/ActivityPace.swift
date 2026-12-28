@@ -13,18 +13,26 @@ nonisolated struct ActivityPace: Sendable {
     /// - Parameter now: any clock that goes on evenly
     func isDue(_ state: TripNow, now: Double) -> Bool {
         guard let shown else { return true }
-        let isNews = shown.title != state.title || shown.tone != state.tone || shown.isAhead != state.isAhead || shown.warning != state.warning
-            || shown.verb != state.verb || shown.place != state.place || shown.sign != state.sign || shown.haste != state.haste
+        let isNews = shown.title != state.title || shown.tone != state.tone || shown.isAhead != state.isAhead || shown
+            .warning != state.warning
+            || shown.verb != state.verb || shown.place != state.place || shown.sign != state.sign || shown
+            .haste != state.haste
         // (that it was looked at again is no news by itself)
         var same = shown
         (same.asOf, same.asOfText) = (state.asOf, state.asOfText)
         return isNews || (state != same && now - at >= Self.everyS) || now - at >= Self.againS(state)
     }
     /// An unchanged one again: a short trip more often, so that the place on its line moves by a fiftieth of it at most.
-    static func againS(_ s: TripNow) -> Double { min(againS, max(leastAgainS, s.end.timeIntervalSince(s.start) / 50)) }
-    mutating func told(_ state: TripNow, now: Double) { (shown, at) = (state, now) }
+    static func againS(_ s: TripNow) -> Double {
+        min(againS, max(leastAgainS, s.end.timeIntervalSince(s.start) / 50))
+    }
+    mutating func told(_ state: TripNow, now: Double) {
+        (shown, at) = (state, now)
+    }
     /// The next one is told at once.
-    mutating func reset() { shown = nil }
+    mutating func reset() {
+        shown = nil
+    }
 }
 
 /// When iOS is asked for a new Live Activity. It may refuse one, and take seconds for that: it is asked once at a time, and after a refusal
@@ -54,7 +62,9 @@ nonisolated struct ActivityAsks: Sendable {
         return true
     }
     /// The app has come to the front: it may be asked at once again.
-    mutating func reset() { (refusals, notBefore) = (0, -.infinity) }
+    mutating func reset() {
+        (refusals, notBefore) = (0, -.infinity)
+    }
     /// The journey is followed no more: what is still being asked for is not wanted.
     mutating func end() {
         asking = nil

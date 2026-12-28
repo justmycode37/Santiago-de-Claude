@@ -14,14 +14,22 @@ enum MapPictures {
         if name.hasPrefix("box") {
             let size = CGSize(width: 6 + 6 * n, height: 15)
             return UIGraphicsImageRenderer(size: size).image { _ in
-                let p = UIBezierPath(roundedRect: CGRect(origin: .zero, size: size).insetBy(dx: 0.75, dy: 0.75), cornerRadius: 2)
+                let p = UIBezierPath(
+                    roundedRect: CGRect(origin: .zero, size: size).insetBy(dx: 0.75, dy: 0.75),
+                    cornerRadius: 2
+                )
                 ground.setFill(); p.fill()
                 UIColor(hex: 0x767676).setStroke(); p.lineWidth = 1; p.stroke()
             }
         }
         // The spot that marks a place: a disc, a ring, or for the larger towns a ring round a ring or round a disc.
         return UIGraphicsImageRenderer(size: CGSize(width: n + 2, height: n + 2)).image { r in
-            for d in NameSign.discs(String(name)) ?? [(n, true)] { MapDraw.disc(r.cgContext, CGPoint(x: n / 2 + 1, y: n / 2 + 1), d.size / 2, d.isLine ? UIColor(hex: 0xBDBDBD) : ground) }
+            for d in NameSign.discs(String(name)) ?? [(n, true)] { MapDraw.disc(
+                r.cgContext,
+                CGPoint(x: n / 2 + 1, y: n / 2 + 1),
+                d.size / 2,
+                d.isLine ? UIColor(hex: 0xBDBDBD) : ground
+            ) }
         }
     }
 }

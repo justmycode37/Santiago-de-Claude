@@ -32,7 +32,8 @@ nonisolated extension TripFollower {
         return isPrecise || mode == .off ? mode : .coarse
     }
     private func gpsMode(isHidden: Bool, now: Double) -> GpsMode {
-        guard isLive(now: now) else { return trip.start - now <= GpsMode.coarseAheadS ? isHidden ? .coarse : .precise : .off }
+        guard isLive(now: now)
+        else { return trip.start - now <= GpsMode.coarseAheadS ? isHidden ? .coarse : .precise : .off }
         return isHidden && activeTrack(now: now).map { hasLongToRide($0, now: now) } == true ? .ride : .precise
     }
     /// On board, with a while to go before they get off.
@@ -66,11 +67,13 @@ nonisolated extension TripFollower {
     /// start: there nothing goes on once it is off.)
     /// - Parameter isSaving: Low Power Mode is on: the phone locks while they wait as well
     func keepsScreenOn(isSaving: Bool = false, now: Double) -> Bool {
-        guard now >= trip.start - GpsMode.screenAheadS, isLive(now: now), track?.arrived != true, now <= trip.end + Self.endedS else { return false }
+        guard now >= trip.start - GpsMode.screenAheadS, isLive(now: now), track?.arrived != true,
+              now <= trip.end + Self.endedS else { return false }
         if isSaving, isWaiting(now: now) { return false }
         if hasPosition(now: now), let track { return !hasLongToRide(track, now: now) }
         // (without a position by the clock)
-        guard let i = timeProgress(now: now)?.i, trip.steps[i].kind == .ride, let t1 = trip.steps[i].t1 else { return true }
+        guard let i = timeProgress(now: now)?.i, trip.steps[i].kind == .ride,
+              let t1 = trip.steps[i].t1 else { return true }
         return t1 - now <= GpsMode.rideLeftS
     }
     /// They have yet to set off, or stand where they board next.

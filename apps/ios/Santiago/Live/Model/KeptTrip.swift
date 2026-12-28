@@ -17,19 +17,33 @@ nonisolated struct KeptTrip: Codable, Sendable, Equatable {
     static let key = "santiago.followed"
 
     /// Worth going on with.
-    func isUnderWay(now: Double) -> Bool { now < end }
+    func isUnderWay(now: Double) -> Bool {
+        now < end
+    }
 
-    init(journey: SharedJourney, end: Double, trip: FollowedTrip? = nil, asked: JourneyTimeQuery? = nil, plan: KeptJourney? = nil) {
+    init(
+        journey: SharedJourney,
+        end: Double,
+        trip: FollowedTrip? = nil,
+        asked: JourneyTimeQuery? = nil,
+        plan: KeptJourney? = nil
+    ) {
         (self.journey, self.end, self.trip, self.asked, self.plan) = (journey, end, trip, asked, plan)
     }
     /// What is there, with all that was still to be written.
     init?(_ defaults: UserDefaults) {
         Self.line.sync {}
         let id = ObjectIdentifier(defaults)
-        guard let data = Self.made.withLock({ $0[id]?.data }) ?? defaults.data(forKey: Self.key), let k = try? JSONDecoder().decode(KeptTrip.self, from: data) else { return nil }
+        guard let data = Self.made.withLock({ $0[id]?.data }) ?? defaults.data(forKey: Self.key),
+              let k = try? JSONDecoder().decode(
+                  KeptTrip.self,
+                  from: data
+              ) else { return nil }
         self = k
     }
-    func keep(_ defaults: UserDefaults) { Self.keep(defaults) { self } }
+    func keep(_ defaults: UserDefaults) {
+        Self.keep(defaults) { self }
+    }
     /// Makes it away from the main thread: with a long journey that takes some milliseconds, and it happens all along the way.
     ///
     /// Written it is on the main thread, always. `UserDefaults` tells SwiftUI of each change there and then (`@AppStorage`), and SwiftUI waits for its own lock,
@@ -58,7 +72,10 @@ nonisolated struct KeptTrip: Codable, Sendable, Equatable {
             defer { m = [:] }
             return m
         }
-        for m in all.values { m.defaults.set(m.data, forKey: key) } // (not within the lock: whoever hears of it may ask for it)
+        for m in all.values { m.defaults.set(
+            m.data,
+            forKey: key
+        ) } // (not within the lock: whoever hears of it may ask for it)
     }
 
     /// One after the other, in the order it was asked for. The main thread waits for it, so nothing on it may wait for the main thread or tell anybody anything.

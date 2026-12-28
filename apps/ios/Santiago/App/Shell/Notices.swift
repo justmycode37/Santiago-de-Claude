@@ -3,7 +3,9 @@ import SwiftUI
 extension View {
     /// Shows what the journeys and the search say for a moment, `foot` points over the bottom of the page or the sheet, whichever is on top.
     /// One above the other: "“Gym” removed · Undo" can stay for long, and must not be covered.
-    func notices(isOn: Bool = true, foot: CGFloat = 12) -> some View { modifier(Notices(isOn: isOn, foot: foot)) }
+    func notices(isOn: Bool = true, foot: CGFloat = 12) -> some View {
+        modifier(Notices(isOn: isOn, foot: foot))
+    }
 }
 
 private struct Notices: ViewModifier {
@@ -21,7 +23,8 @@ private struct Notices: ViewModifier {
             .overlay(alignment: .bottom) {
                 VStack(spacing: 8) {
                     if let ofJourneys {
-                        JourneyNoticeBar(text: ofJourneys.text) { journeys.noticeShown() }.id(ofJourneys.id).transition(coming)
+                        JourneyNoticeBar(text: ofJourneys.text) { journeys.noticeShown() }.id(ofJourneys.id)
+                            .transition(coming)
                     }
                     if let ofSearch { SearchNoticeBar(notice: ofSearch).id(ofSearch.id).transition(coming) }
                 }

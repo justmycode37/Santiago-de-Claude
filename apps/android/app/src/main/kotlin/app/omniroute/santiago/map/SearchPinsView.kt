@@ -26,6 +26,12 @@ import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
 import app.omniroute.santiago.search.SearchBadgeSpec
 import kante.v1.Place
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -35,23 +41,17 @@ import kotlinx.coroutines.withContext
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.sources.GeoJsonSource
-import kotlin.math.abs
-import kotlin.math.ceil
-import kotlin.math.hypot
-import kotlin.math.max
-import kotlin.math.min
-import kotlin.math.roundToInt
 
 /**
- * MapLibre-backed controller for category and "See on map" search result pins, mirroring web
- * `.place-pin` (`apps/web/src/app/search-pins.ts`, `index.html`):
- * - 28dp category disc with matching 15dp stroked SVG glyph (`SearchVisuals.placeBadge`), 2dp border
- *   ring (`#fff` light/satellite, `#1c1c1e` dark), drop shadow, and soft radial selection halo.
- * - 11.5dp localised single-line semi-bold title (`120dp` max width with ellipsis) with crisp contrast
- *   halo across light, dark and satellite map modes, rendered in MapLibre's frame via `SEARCH_PINS`.
- * - Two-pass priority de-cluttering (`selected` first, then earlier items; real > operator > generic;
- *   safe insets & map-credits avoidance) runs only on data/selection/inset change and camera idle
- *   (zero per-frame work during pans), while Kotlin [hit] projects at most once at touch/tap time.
+ * MapLibre-backed controller for category and "See on map" search result pins, mirroring web `.place-pin`
+ * (`apps/web/src/app/search-pins.ts`, `index.html`):
+ * - 28dp category disc with matching 15dp stroked SVG glyph (`SearchVisuals.placeBadge`), 2dp border ring (`#fff`
+ *   light/satellite, `#1c1c1e` dark), drop shadow, and soft radial selection halo.
+ * - 11.5dp localised single-line semi-bold title (`120dp` max width with ellipsis) with crisp contrast halo across
+ *   light, dark and satellite map modes, rendered in MapLibre's frame via `SEARCH_PINS`.
+ * - Two-pass priority de-cluttering (`selected` first, then earlier items; real > operator > generic; safe insets &
+ *   map-credits avoidance) runs only on data/selection/inset change and camera idle (zero per-frame work during pans),
+ *   while Kotlin [hit] projects at most once at touch/tap time.
  */
 internal class SearchPinsLayer(
     private val context: Context,
@@ -103,19 +103,21 @@ internal class SearchPinsLayer(
         val selectedIndex: Int,
         val gen: Long,
     )
+
     // Main-thread reusable buffer for GeoJSON serialization; never shared across threads.
     private val geoJsonBuffer = StringBuilder(4096)
 
     private val dp = context.resources.displayMetrics.density.coerceAtLeast(0.5f)
-    private val spritePx = ceil(SearchPinsMetrics.SPRITE_BOX_DP * SearchPinsMetrics.SELECTED_SCALE * dp)
-        .toInt().coerceIn(32, 256)
+    private val spritePx =
+        ceil(SearchPinsMetrics.SPRITE_BOX_DP * SearchPinsMetrics.SELECTED_SCALE * dp).toInt().coerceIn(32, 256)
     private val titleSizePx = SearchPinsMetrics.TITLE_SIZE_DP * dp
     private val titleMaxWidthPx = (SearchPinsMetrics.TITLE_MAX_WIDTH_DP * dp).roundToInt().coerceAtLeast(16)
-    private val titleTypeface: Typeface = if (Build.VERSION.SDK_INT >= 28) {
-        Typeface.create(Typeface.DEFAULT, 600, false)
-    } else {
-        Typeface.create("sans-serif-medium", Typeface.NORMAL)
-    }
+    private val titleTypeface: Typeface =
+        if (Build.VERSION.SDK_INT >= 28) {
+            Typeface.create(Typeface.DEFAULT, 600, false)
+        } else {
+            Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        }
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -216,13 +218,16 @@ internal class SearchPinsLayer(
     }
 
     private fun refreshSystemReducedMotion() {
-        systemReducedMotion = !ValueAnimator.areAnimatorsEnabled() || runCatching {
-            Settings.Global.getFloat(
-                context.contentResolver,
-                Settings.Global.ANIMATOR_DURATION_SCALE,
-                1f,
-            ) <= 0f
-        }.getOrDefault(false)
+        systemReducedMotion =
+            !ValueAnimator.areAnimatorsEnabled() ||
+                runCatching {
+                        Settings.Global.getFloat(
+                            context.contentResolver,
+                            Settings.Global.ANIMATOR_DURATION_SCALE,
+                            1f,
+                        ) <= 0f
+                    }
+                    .getOrDefault(false)
     }
 
     private fun isMotionReduced(): Boolean =
@@ -258,10 +263,10 @@ internal class SearchPinsLayer(
     /**
      * Updates the search pins, active selection, display language and map appearance.
      *
-     * - Changing to a new query immediately clears the previous pins and hit targets so stale results
-     *   can never be tapped while the new sprites/layouts build off the main thread.
-     * - Changing only [selected], [dark] or [satellite] on an already-built query updates synchronously
-     *   in 0 ms without reallocating sprites or `StaticLayout`s.
+     * - Changing to a new query immediately clears the previous pins and hit targets so stale results can never be
+     *   tapped while the new sprites/layouts build off the main thread.
+     * - Changing only [selected], [dark] or [satellite] on an already-built query updates synchronously in 0 ms without
+     *   reallocating sprites or `StaticLayout`s.
      */
     fun setPlaces(
         places: List<Place>,
@@ -283,18 +288,25 @@ internal class SearchPinsLayer(
         }
 
         val usableSelected = selected?.takeIf { it.hasPos() && it.pos.usable() }
-        val chosenInPlaces = if (usableSelected == null) -1 else places.indexOfFirst {
-            it.hasPos() && it.pos.usable() && sameSearchPinPlace(it, usableSelected)
-        }
+        val chosenInPlaces =
+            if (usableSelected == null) -1
+            else
+                places.indexOfFirst {
+                    it.hasPos() && it.pos.usable() && sameSearchPinPlace(it, usableSelected)
+                }
         val nextUnlisted = if (usableSelected != null && chosenInPlaces < 0) usableSelected else null
-        val sameBaseQuery = queryLanguage == language &&
-            sameSearchPinList(queryPlaces, places) &&
-            sameNullableSearchPinPlace(queryUnlisted, nextUnlisted)
+        val sameBaseQuery =
+            queryLanguage == language &&
+                sameSearchPinList(queryPlaces, places) &&
+                sameNullableSearchPinPlace(queryUnlisted, nextUnlisted)
 
         if (sameBaseQuery && queryReady) {
-            val nextSelectedIdx = if (usableSelected == null) -1 else currentSet.pins.indexOfFirst {
-                sameSearchPinPlace(it.place, usableSelected)
-            }
+            val nextSelectedIdx =
+                if (usableSelected == null) -1
+                else
+                    currentSet.pins.indexOfFirst {
+                        sameSearchPinPlace(it.place, usableSelected)
+                    }
             val missingCappedSelection = usableSelected != null && nextSelectedIdx < 0
             if (!missingCappedSelection) {
                 querySelected = selected
@@ -311,12 +323,16 @@ internal class SearchPinsLayer(
                 return
             }
         } else if (sameBaseQuery && !queryReady) {
-            val prevSelIdx = if (querySelected == null) -1 else places.indexOfFirst {
-                it.hasPos() && it.pos.usable() && sameSearchPinPlace(it, querySelected!!)
-            }
-            val exceedsCapChange = places.size > SearchPinsMetrics.MAX_PINS &&
-                (chosenInPlaces >= SearchPinsMetrics.MAX_PINS || prevSelIdx >= SearchPinsMetrics.MAX_PINS) &&
-                chosenInPlaces != prevSelIdx
+            val prevSelIdx =
+                if (querySelected == null) -1
+                else
+                    places.indexOfFirst {
+                        it.hasPos() && it.pos.usable() && sameSearchPinPlace(it, querySelected!!)
+                    }
+            val exceedsCapChange =
+                places.size > SearchPinsMetrics.MAX_PINS &&
+                    (chosenInPlaces >= SearchPinsMetrics.MAX_PINS || prevSelIdx >= SearchPinsMetrics.MAX_PINS) &&
+                    chosenInPlaces != prevSelIdx
             if (!exceedsCapChange) {
                 querySelected = selected
                 if (themeChanged) syncGeoJson(clockMs())
@@ -353,9 +369,10 @@ internal class SearchPinsLayer(
         val initialSelection = usableSelected
         val haveKeys = atlas.keysSnapshot()
         load = scope.launch {
-            val built = withContext(work) {
-                buildPinSet(snapshot, initialSelection, language, haveKeys)
-            }
+            val built =
+                withContext(work) {
+                    buildPinSet(snapshot, initialSelection, language, haveKeys)
+                }
             if (gen != generation || released) return@launch
             for ((key, bitmap) in built.second) {
                 val forDark = key.endsWith(":1")
@@ -366,9 +383,12 @@ internal class SearchPinsLayer(
                 if (forDark == this@SearchPinsLayer.dark) atlas.put(key, bitmap)
             }
             val latestSelected = querySelected?.takeIf { it.hasPos() && it.pos.usable() }
-            val selIdx = if (latestSelected == null) -1 else built.first.pins.indexOfFirst {
-                sameSearchPinPlace(it.place, latestSelected)
-            }
+            val selIdx =
+                if (latestSelected == null) -1
+                else
+                    built.first.pins.indexOfFirst {
+                        sameSearchPinPlace(it.place, latestSelected)
+                    }
             built.first.selectedIndex = selIdx
             currentSet = built.first
             queryReady = true
@@ -390,13 +410,14 @@ internal class SearchPinsLayer(
         haveSprites: Set<String>,
     ): Pair<PinSet, Map<String, Bitmap>> {
         val entries = resolveSearchPinEntries(places, selected, SearchPinsMetrics.MAX_PINS)
-        val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            textSize = titleSizePx
-            typeface = titleTypeface
-            strokeJoin = Paint.Join.ROUND
-            strokeCap = Paint.Cap.ROUND
-            strokeWidth = SearchPinsMetrics.TITLE_HALO_WIDTH_DP * 2f * dp
-        }
+        val paint =
+            TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                textSize = titleSizePx
+                typeface = titleTypeface
+                strokeJoin = Paint.Join.ROUND
+                strokeCap = Paint.Cap.ROUND
+                strokeWidth = SearchPinsMetrics.TITLE_HALO_WIDTH_DP * 2f * dp
+            }
         if (entries.isEmpty()) {
             return PinSet(emptyArray(), DoubleArray(0), FloatArray(0), FloatArray(0), -1) to emptyMap()
         }
@@ -421,27 +442,31 @@ internal class SearchPinsLayer(
             }
 
             val title = searchPinCaption(place, language)
-            val layout = if (title.isBlank()) null else {
-                StaticLayout.Builder.obtain(title, 0, title.length, paint, titleMaxWidthPx)
-                    .setAlignment(Layout.Alignment.ALIGN_CENTER)
-                    .setTextDirection(TextDirectionHeuristics.FIRSTSTRONG_LTR)
-                    .setMaxLines(1)
-                    .setEllipsize(TextUtils.TruncateAt.END)
-                    .setEllipsizedWidth(titleMaxWidthPx)
-                    .setIncludePad(false)
-                    .build()
-            }
-            val displayTitle = if (layout != null && layout.lineCount > 0 && layout.getEllipsisCount(0) > 0) {
-                val cut = layout.getEllipsisStart(0).coerceIn(0, title.length)
-                title.substring(0, cut).trimEnd { it.isWhitespace() || it.isHighSurrogate() } + "…"
-            } else {
-                title
-            }
-            val lineW = if (layout != null && layout.lineCount > 0) {
-                min(titleMaxWidthPx.toFloat(), ceil(layout.getLineWidth(0)))
-            } else {
-                0f
-            }
+            val layout =
+                if (title.isBlank()) null
+                else {
+                    StaticLayout.Builder.obtain(title, 0, title.length, paint, titleMaxWidthPx)
+                        .setAlignment(Layout.Alignment.ALIGN_CENTER)
+                        .setTextDirection(TextDirectionHeuristics.FIRSTSTRONG_LTR)
+                        .setMaxLines(1)
+                        .setEllipsize(TextUtils.TruncateAt.END)
+                        .setEllipsizedWidth(titleMaxWidthPx)
+                        .setIncludePad(false)
+                        .build()
+                }
+            val displayTitle =
+                if (layout != null && layout.lineCount > 0 && layout.getEllipsisCount(0) > 0) {
+                    val cut = layout.getEllipsisStart(0).coerceIn(0, title.length)
+                    title.substring(0, cut).trimEnd { it.isWhitespace() || it.isHighSurrogate() } + "…"
+                } else {
+                    title
+                }
+            val lineW =
+                if (layout != null && layout.lineCount > 0) {
+                    min(titleMaxWidthPx.toFloat(), ceil(layout.getLineWidth(0)))
+                } else {
+                    0f
+                }
             val lineH = layout?.height?.toFloat() ?: 0f
             if (entry.selected) selectedIdx = pins.size
             pins.add(Pin(place, lightKey, darkKey, title, displayTitle, lineW, lineH, searchPinLabelTier(place)))
@@ -465,9 +490,9 @@ internal class SearchPinsLayer(
     }
 
     /**
-     * Supplies live UI safe insets in pixels (e.g. `SantiagoMap` `topInset`/`bottomInset` plus
-     * attribution visibility/hiking state) so pin labels avoid sheets, top bars and the lower-start
-     * credits chip even when `MapLibreMap.cameraPosition.padding` is unset or stale.
+     * Supplies live UI safe insets in pixels (e.g. `SantiagoMap` `topInset`/`bottomInset` plus attribution
+     * visibility/hiking state) so pin labels avoid sheets, top bars and the lower-start credits chip even when
+     * `MapLibreMap.cameraPosition.padding` is unset or stale.
      */
     fun setSafeInsets(
         left: Float = 0f,
@@ -483,9 +508,16 @@ internal class SearchPinsLayer(
         val t = if (top.isFinite() && top > 0f) top else 0f
         val r = if (right.isFinite() && right > 0f) right else 0f
         val b = if (bottom.isFinite() && bottom > 0f) bottom else 0f
-        if (hasHostInsets && insetL == l && insetT == t && insetR == r && insetB == b &&
-            this.showCredits == showCredits && this.twoLineCredits == twoLineCredits &&
-            this.creditWidthPx == creditWidthPx && this.creditHeightPx == creditHeightPx
+        if (
+            hasHostInsets &&
+                insetL == l &&
+                insetT == t &&
+                insetR == r &&
+                insetB == b &&
+                this.showCredits == showCredits &&
+                this.twoLineCredits == twoLineCredits &&
+                this.creditWidthPx == creditWidthPx &&
+                this.creditHeightPx == creditHeightPx
         ) {
             return
         }
@@ -613,26 +645,27 @@ internal class SearchPinsLayer(
             insetB = bottom
         }
         val target = camera.target
-        val stamp = CameraStamp(
-            zoom = camera.zoom,
-            tilt = camera.tilt,
-            bearing = camera.bearing,
-            lat = target?.latitude ?: 0.0,
-            lon = target?.longitude ?: 0.0,
-            width = viewportW,
-            height = viewportH,
-            insetL = insetL,
-            insetT = insetT,
-            insetR = insetR,
-            insetB = insetB,
-            showCredits = showCredits,
-            twoLineCredits = twoLineCredits,
-            creditW = creditWidthPx,
-            creditH = creditHeightPx,
-            rtl = rtl,
-            selectedIndex = active.selectedIndex,
-            gen = generation,
-        )
+        val stamp =
+            CameraStamp(
+                zoom = camera.zoom,
+                tilt = camera.tilt,
+                bearing = camera.bearing,
+                lat = target?.latitude ?: 0.0,
+                lon = target?.longitude ?: 0.0,
+                width = viewportW,
+                height = viewportH,
+                insetL = insetL,
+                insetT = insetT,
+                insetR = insetR,
+                insetB = insetB,
+                showCredits = showCredits,
+                twoLineCredits = twoLineCredits,
+                creditW = creditWidthPx,
+                creditH = creditHeightPx,
+                rtl = rtl,
+                selectedIndex = active.selectedIndex,
+                gen = generation,
+            )
         if (stamp == lastStamp && hasPlacement) return false
         lastStamp = stamp
         this.zoom = camera.zoom
@@ -667,8 +700,8 @@ internal class SearchPinsLayer(
     }
 
     /**
-     * Returns the visible [Place] under `(x, y)` in view pixels expanded by [padding] pixels, or null.
-     * Favors the selected item, then earlier items, while keeping nearby pins individually tappable.
+     * Returns the visible [Place] under `(x, y)` in view pixels expanded by [padding] pixels, or null. Favors the
+     * selected item, then earlier items, while keeping nearby pins individually tappable.
      */
     fun hit(x: Float, y: Float, padding: Float = 0f, map: MapLibreMap? = null): Place? {
         if (!queryReady) return null
@@ -687,7 +720,13 @@ internal class SearchPinsLayer(
     }
 
     /** Optional selection callback supplying the exact projected disc centre `(cx, cy)`. */
-    fun select(x: Float, y: Float, padding: Float, show: (Place, Float, Float) -> Unit, map: MapLibreMap? = null): Boolean {
+    fun select(
+        x: Float,
+        y: Float,
+        padding: Float,
+        show: (Place, Float, Float) -> Unit,
+        map: MapLibreMap? = null,
+    ): Boolean {
         if (!queryReady) return false
         if (map != null) ensurePlacement(map)
         val idx = placement.hit(x, y, padding)
@@ -697,8 +736,8 @@ internal class SearchPinsLayer(
     }
 
     /**
-     * Non-consuming touch observer (`MapSurface.dispatchTouchEvent`) for `.place-pin:active`
-     * `0.9x` press feedback without intercepting pan/pinch/double-tap gestures from `MapView`.
+     * Non-consuming touch observer (`MapSurface.dispatchTouchEvent`) for `.place-pin:active` `0.9x` press feedback
+     * without intercepting pan/pinch/double-tap gestures from `MapView`.
      */
     fun onTouchFeedback(event: MotionEvent, map: MapLibreMap? = null, padding: Float = 8f * dp) {
         when (event.actionMasked) {
@@ -717,9 +756,7 @@ internal class SearchPinsLayer(
                 }
             }
             MotionEvent.ACTION_MOVE -> {
-                if (spring.pressedPin >= 0 &&
-                    hypot(event.x - pressDownX, event.y - pressDownY) > touchSlop
-                ) {
+                if (spring.pressedPin >= 0 && hypot(event.x - pressDownX, event.y - pressDownY) > touchSlop) {
                     clearPressState()
                     syncGeoJson(clockMs())
                 }
@@ -755,7 +792,8 @@ internal class SearchPinsLayer(
     /** Top y-coordinate of [place]'s shown caption, or `NaN` if not labeled (testing helper). */
     internal fun labelTopOf(place: Place): Float {
         val idx = currentSet.pins.indexOfFirst { sameSearchPinPlace(it.place, place) }
-        return if (idx >= 0 && idx < placement.labelTop.size && placement.labeled[idx]) placement.labelTop[idx] else Float.NaN
+        return if (idx >= 0 && idx < placement.labelTop.size && placement.labeled[idx]) placement.labelTop[idx]
+        else Float.NaN
     }
 
     private fun syncStyleImages() {
@@ -832,33 +870,41 @@ internal class SearchPinsLayer(
                 // immediately without pop-in; suppress only pins that lost collision in view.
                 val sx = placement.x[i]
                 val sy = placement.y[i]
-                val offScreen = hasViewport && (
-                    !sx.isFinite() || !sy.isFinite() ||
-                        sx < -margin || sy < -margin || sx > viewportW + margin || sy > viewportH + margin
-                    )
+                val offScreen =
+                    hasViewport &&
+                        (!sx.isFinite() ||
+                            !sy.isFinite() ||
+                            sx < -margin ||
+                            sy < -margin ||
+                            sx > viewportW + margin ||
+                            sy > viewportH + margin)
                 if (!offScreen) continue
             }
 
             val iconKey = if (dark) pin.darkKey else pin.lightKey
-            val animScale = if (usePlacement) {
-                spring.discScale(i, nowMs, reduced)
-            } else if (isSel) {
-                SearchPinsMetrics.SELECTED_SCALE
-            } else {
-                1f
-            }
-            val haloRadius = if (isSel) {
-                SearchPinsMetrics.SELECTED_HALO_DP * (animScale / SearchPinsMetrics.SELECTED_SCALE)
-            } else {
-                0f
-            }
+            val animScale =
+                if (usePlacement) {
+                    spring.discScale(i, nowMs, reduced)
+                } else if (isSel) {
+                    SearchPinsMetrics.SELECTED_SCALE
+                } else {
+                    1f
+                }
+            val haloRadius =
+                if (isSel) {
+                    SearchPinsMetrics.SELECTED_HALO_DP * (animScale / SearchPinsMetrics.SELECTED_SCALE)
+                } else {
+                    0f
+                }
             // Larger symbol-sort-key draws on top in MapLibre when allow-overlap is true.
             val sort = if (isSel) 10_000 else (n - i)
 
             var labelText = ""
             var anchor = "\"top\""
             var dxEm = 0f
-            var dyEm = (SearchPinsMetrics.DISC_RADIUS_DP + SearchPinsMetrics.TITLE_MARGIN_TOP_DP) / SearchPinsMetrics.TITLE_SIZE_DP
+            var dyEm =
+                (SearchPinsMetrics.DISC_RADIUS_DP + SearchPinsMetrics.TITLE_MARGIN_TOP_DP) /
+                    SearchPinsMetrics.TITLE_SIZE_DP
             if (usePlacement && placement.placed[i] && placement.labeled[i] && pin.displayTitle.isNotEmpty()) {
                 labelText = pin.displayTitle
                 val k = placement.perspective[i].coerceAtLeast(0.01f)
@@ -894,7 +940,10 @@ internal class SearchPinsLayer(
             sb.append(',')
             appendFixed3(sb, dyEm)
             sb.append("""]},"geometry":{"type":"Point","coordinates":[""")
-                .append(pin.place.pos.lon).append(',').append(pin.place.pos.lat).append("]}}")
+                .append(pin.place.pos.lon)
+                .append(',')
+                .append(pin.place.pos.lat)
+                .append("]}}")
         }
         sb.append("]}")
         return sb.toString()
@@ -957,13 +1006,14 @@ internal class SearchPinsLayer(
         lastUploadedGeoJson = EMPTY_FEATURES
     }
 
-    private fun emptyPinSet() = PinSet(
-        pins = emptyArray(),
-        coords = DoubleArray(0),
-        labelW = FloatArray(0),
-        labelH = FloatArray(0),
-        selectedIndex = -1,
-    )
+    private fun emptyPinSet() =
+        PinSet(
+            pins = emptyArray(),
+            coords = DoubleArray(0),
+            labelW = FloatArray(0),
+            labelH = FloatArray(0),
+            selectedIndex = -1,
+        )
 
     private fun appendFixed3(sb: StringBuilder, v: Float) {
         if (!v.isFinite() || abs(v) > 1e12f) {
@@ -975,12 +1025,13 @@ internal class SearchPinsLayer(
             sb.append("0.000")
             return
         }
-        val absScaled = if (scaled < 0L) {
-            sb.append('-')
-            -scaled
-        } else {
-            scaled
-        }
+        val absScaled =
+            if (scaled < 0L) {
+                sb.append('-')
+                -scaled
+            } else {
+                scaled
+            }
         sb.append(absScaled / 1000L).append('.')
         val frac = (absScaled % 1000L).toInt()
         if (frac < 100) sb.append('0')
@@ -992,7 +1043,8 @@ internal class SearchPinsLayer(
         sb.append('"')
         for (i in 0 until s.length) {
             when (val c = s[i]) {
-                '"', '\\' -> sb.append('\\').append(c)
+                '"',
+                '\\' -> sb.append('\\').append(c)
                 '/' -> {
                     if (i > 0 && s[i - 1] == '<') sb.append('\\')
                     sb.append('/')
@@ -1002,13 +1054,14 @@ internal class SearchPinsLayer(
                 '\n' -> sb.append("\\n")
                 '\r' -> sb.append("\\r")
                 '\t' -> sb.append("\\t")
-                else -> if (c.code <= 0x1f) {
-                    sb.append("\\u00")
-                    sb.append(HEX_DIGITS[(c.code ushr 4) and 0xf])
-                    sb.append(HEX_DIGITS[c.code and 0xf])
-                } else {
-                    sb.append(c)
-                }
+                else ->
+                    if (c.code <= 0x1f) {
+                        sb.append("\\u00")
+                        sb.append(HEX_DIGITS[(c.code ushr 4) and 0xf])
+                        sb.append(HEX_DIGITS[c.code and 0xf])
+                    } else {
+                        sb.append(c)
+                    }
             }
         }
         sb.append('"')
@@ -1020,9 +1073,9 @@ internal class SearchPinsLayer(
 }
 
 /**
- * Off-main rasterizer for a 28dp `.place-pin .icon` disc with symmetric shadow padding (`40dp` box),
- * 2dp light/dark border ring, category fill and centered 15dp stroked 24×24 SVG glyph.
- * Density is set so MapLibre lays out the sprite at exact [SearchPinsMetrics.SPRITE_BOX_DP] dp at scale 1.
+ * Off-main rasterizer for a 28dp `.place-pin .icon` disc with symmetric shadow padding (`40dp` box), 2dp light/dark
+ * border ring, category fill and centered 15dp stroked 24×24 SVG glyph. Density is set so MapLibre lays out the sprite
+ * at exact [SearchPinsMetrics.SPRITE_BOX_DP] dp at scale 1.
  */
 internal fun renderDiscSprite(spec: SearchBadgeSpec, dark: Boolean, sizePx: Int): Bitmap? = runCatching {
     val px = sizePx.coerceAtLeast(16)
@@ -1041,14 +1094,15 @@ internal fun renderDiscSprite(spec: SearchBadgeSpec, dark: Boolean, sizePx: Int)
     val edgeShadow = if (dark) 0x48000000 else 0x3A000000
     val midShadow = if (dark) 0x1A000000 else 0x14000000
     paint.style = Paint.Style.FILL
-    paint.shader = RadialGradient(
-        center,
-        center + shadowOffsetY,
-        shadowRadius,
-        intArrayOf(peakShadow, edgeShadow, midShadow, 0x00000000),
-        floatArrayOf(0f, outerRadius / shadowRadius, (outerRadius + 2.4f * pxPerDp) / shadowRadius, 1f),
-        Shader.TileMode.CLAMP,
-    )
+    paint.shader =
+        RadialGradient(
+            center,
+            center + shadowOffsetY,
+            shadowRadius,
+            intArrayOf(peakShadow, edgeShadow, midShadow, 0x00000000),
+            floatArrayOf(0f, outerRadius / shadowRadius, (outerRadius + 2.4f * pxPerDp) / shadowRadius, 1f),
+            Shader.TileMode.CLAMP,
+        )
     canvas.drawCircle(center, center + shadowOffsetY, shadowRadius, paint)
     paint.shader = null
 
@@ -1060,7 +1114,8 @@ internal fun renderDiscSprite(spec: SearchBadgeSpec, dark: Boolean, sizePx: Int)
 
     val glyphPath = runCatching {
         PathParser().parsePathString(spec.path).toPath().asAndroidPath()
-    }.getOrNull()
+    }
+        .getOrNull()
     if (glyphPath != null) {
         val glyphPx = SearchPinsMetrics.GLYPH_DP * pxPerDp
         val scale = glyphPx / 24f
@@ -1076,4 +1131,5 @@ internal fun renderDiscSprite(spec: SearchBadgeSpec, dark: Boolean, sizePx: Int)
         canvas.restore()
     }
     bitmap
-}.getOrNull()
+}
+    .getOrNull()

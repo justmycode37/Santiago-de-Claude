@@ -18,7 +18,14 @@ nonisolated struct PlaceList: Equatable, Sendable {
     /// Why there are none.
     var message: String?
 
-    init(title: String, text: String, category: SearchCategory? = nil, places found: [SearchResult] = [], openNow: Bool = false, loading: Bool = false) {
+    init(
+        title: String,
+        text: String,
+        category: SearchCategory? = nil,
+        places found: [SearchResult] = [],
+        openNow: Bool = false,
+        loading: Bool = false
+    ) {
         (self.title, self.text, self.category, self.found) = (title, text, category, found)
         places = Self.shown(found, openNow: openNow)
         (self.openNow, self.loading) = (openNow, loading)
@@ -33,12 +40,19 @@ nonisolated struct PlaceList: Equatable, Sendable {
     /// The hours of some of them are known: "Open now" can pick.
     var knowsHours: Bool { found.contains { $0.openNow != nil } }
     /// What stands in place of the rows when there are none.
-    var emptyText: String { message ?? (openNow ? String(localized: "Nothing open found here right now.") : String(localized: "Nothing found here.")) }
+    var emptyText: String {
+        message ??
+            (openNow ? String(localized: "Nothing open found here right now.") :
+                String(localized: "Nothing found here."))
+    }
 
     /// "1 place", "12 places".
     var count: String { places.count == 1 ? String(localized: "1 place") : String(localized: "\(places.count) places") }
     /// "Finding the best cafés here…"; for a typed text only that it is looked for.
-    var findingText: String { category == nil ? String(localized: "Searching…") : String(localized: "Finding the best \(KindWord.inSentence(title)) here…") }
+    var findingText: String {
+        category == nil ? String(localized: "Searching…") :
+            String(localized: "Finding the best \(KindWord.inSentence(title)) here…")
+    }
 
     static let farM = 30_000.0, enoughNear = 5
 
@@ -57,10 +71,15 @@ nonisolated struct PlaceList: Equatable, Sendable {
     /// Why a category has no places.
     static func nothing(of c: SearchCategory, answered: Bool, isOnline: Bool) -> String {
         if answered { return String(localized: "No \(KindWord.inSentence(c.label)) found here.") }
-        return isOnline ? String(localized: "Places could not be loaded right now.") : String(localized: "No connection. Places load once you’re online.")
+        return isOnline ? String(localized: "Places could not be loaded right now.") :
+            String(localized: "No connection. Places load once you’re online.")
     }
 
-    static func nothingInArea(_ text: String) -> String { String(localized: "Nothing found for “\(text)” in this part of the map.") }
+    static func nothingInArea(_ text: String)
+        -> String
+    {
+        String(localized: "Nothing found for “\(text)” in this part of the map.")
+    }
 
     /// The rows with what `enrich` found out of them; what a row shows already stays.
     static func adding(_ found: [SearchResult], to rows: [SearchResult]) -> [SearchResult] {
@@ -70,7 +89,9 @@ nonisolated struct PlaceList: Equatable, Sendable {
             var r = row
             if r.photo == nil { (r.photo, r.photoIsLogo) = (f.photo, f.photoIsLogo) }
             if let text = f.openText, !text.isEmpty { (r.openNow, r.openText) = (f.openNow, text) }
-            for key in [PlaceInfo.openingHours, PlaceInfo.website, PlaceInfo.phone] { if let v = f.info[key] { r.info[key] = v } }
+            for key in [PlaceInfo.openingHours, PlaceInfo.website, PlaceInfo.phone] {
+                if let v = f.info[key] { r.info[key] = v }
+            }
             return r
         }
     }
@@ -81,7 +102,9 @@ nonisolated struct PlaceList: Equatable, Sendable {
         let n = results.count(where: \.isPlace)
         guard n >= 2, results.first?.isPlace == true, field != .via else { return nil }
         if field == .from { return String(localized: "Show \(n) places on the map") }
-        return category.map { String(localized: "See \(n) \(KindWord.inSentence($0)) on the map") } ?? String(localized: "See \(n) places on the map")
+        return category
+            .map { String(localized: "See \(n) \(KindWord.inSentence($0)) on the map") } ??
+            String(localized: "See \(n) places on the map")
     }
 }
 
@@ -90,7 +113,9 @@ nonisolated struct PlaceList: Equatable, Sendable {
 nonisolated enum SearchEnter: Equatable {
     case saved(SavedPlace), history(HistoryEntry), places, result(SearchResult)
 
-    static func row(saved: [SavedPlace], history: [HistoryEntry], results: [SearchResult], assigning: Bool) -> SearchEnter? {
+    static func row(saved: [SavedPlace], history: [HistoryEntry], results: [SearchResult],
+                    assigning: Bool) -> SearchEnter?
+    {
         if let s = saved.first { return .saved(s) }
         if let e = history.first { return .history(e) }
         if !assigning, results.first?.isPlace == true, results.count(where: \.isPlace) >= 2 { return .places }

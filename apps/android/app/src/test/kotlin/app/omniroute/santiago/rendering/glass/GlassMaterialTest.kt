@@ -1,14 +1,15 @@
 package app.omniroute.santiago.rendering.glass
 
+import kotlin.math.exp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import kotlin.math.exp
 
 class GlassMaterialTest {
-    @Test fun darkMixMatchesTheSpecTable() {
+    @Test
+    fun darkMixMatchesTheSpecTable() {
         val bar = GlassMaterial.DARK_BAR
         val sheet = GlassMaterial.DARK_SHEET
         assertEquals(3.5f, bar.blur, 0f)
@@ -32,15 +33,23 @@ class GlassMaterialTest {
         assertTrue(sheet.sheet)
     }
 
-    @Test fun everyPresetKeepsTheAntiBarcodeSlope() {
-        for (m in listOf(GlassMaterial.DARK_BAR, GlassMaterial.DARK_SHEET, GlassMaterial.LIGHT_BAR, GlassMaterial.LIGHT_SHEET)) {
+    @Test
+    fun everyPresetKeepsTheAntiBarcodeSlope() {
+        for (m in
+            listOf(
+                GlassMaterial.DARK_BAR,
+                GlassMaterial.DARK_SHEET,
+                GlassMaterial.LIGHT_BAR,
+                GlassMaterial.LIGHT_SHEET,
+            )) {
             assertTrue(m.antiBarcode >= 3f)
         }
         assertEquals(4.67f, GlassMaterial.DARK_BAR.antiBarcode, 0.01f)
         assertEquals(5.0f, GlassMaterial.DARK_SHEET.antiBarcode, 0.01f)
     }
 
-    @Test fun clearDarkScalesAsTheSpecSays() {
+    @Test
+    fun clearDarkScalesAsTheSpecSays() {
         val bar = GlassMaterial.of(GlassKind.BAR, GlassStyle.CLEAR_DARK)
         assertEquals(1.4f, bar.blur, 1e-5f)
         assertEquals(0.18f, bar.tintAlpha, 0.002f)
@@ -61,7 +70,8 @@ class GlassMaterialTest {
         assertEquals(base.lumLimit, bar.lumLimit, 0f)
     }
 
-    @Test fun keepToneHoldsTheFullAdaptiveToningUnderALighterTint() {
+    @Test
+    fun keepToneHoldsTheFullAdaptiveToningUnderALighterTint() {
         for (kind in GlassKind.values()) {
             val base = GlassMaterial.base(kind, light = false)
             val kept = GlassMaterial.of(kind, GlassStyle.CLEAR_DARK.copy(keepTone = true))
@@ -69,12 +79,16 @@ class GlassMaterialTest {
             assertEquals(1f, kept.tone, 0f)
         }
         // Keeping the tone changes nothing where the tint is not scaled down, and never lowers a tone.
-        assertEquals(GlassMaterial.of(GlassKind.BAR, GlassStyle.DARK), GlassMaterial.of(GlassKind.BAR, GlassStyle.DARK.copy(keepTone = true)))
+        assertEquals(
+            GlassMaterial.of(GlassKind.BAR, GlassStyle.DARK),
+            GlassMaterial.of(GlassKind.BAR, GlassStyle.DARK.copy(keepTone = true)),
+        )
         assertEquals(0f, GlassMaterial.of(GlassKind.BAR, GlassStyle(blurScale = 0f, tintScale = 0f)).tone, 0f)
         assertFalse(GlassStyle().keepTone)
     }
 
-    @Test fun pureClearSkipsTheBlurAndTheToning() {
+    @Test
+    fun pureClearSkipsTheBlurAndTheToning() {
         val m = GlassMaterial.DARK_BAR.scaled(0f, 0f)
         assertEquals(0f, m.blur, 0f)
         assertEquals(0f, m.tintAlpha, 0f)
@@ -84,21 +98,24 @@ class GlassMaterialTest {
         assertEquals(1, GlassBlur.step(m.blur))
     }
 
-    @Test fun nonsenseScalesCountAsZero() {
+    @Test
+    fun nonsenseScalesCountAsZero() {
         val m = GlassMaterial.DARK_BAR.scaled(Float.NaN, -2f)
         assertEquals(0f, m.blur, 0f)
         assertEquals(0f, m.tintAlpha, 0f)
         assertEquals(0f, m.tone, 0f)
     }
 
-    @Test fun pillsBendLikeTheBarAndCardsLikeASheet() {
+    @Test
+    fun pillsBendLikeTheBarAndCardsLikeASheet() {
         assertSame(GlassMaterial.DARK_BAR, GlassMaterial.base(GlassKind.PILL, light = false))
         assertSame(GlassMaterial.DARK_BAR, GlassMaterial.base(GlassKind.BAR, light = false))
         assertSame(GlassMaterial.DARK_SHEET, GlassMaterial.base(GlassKind.CARD, light = false))
         assertSame(GlassMaterial.LIGHT_SHEET, GlassMaterial.base(GlassKind.CARD, light = true))
     }
 
-    @Test fun lightGlassFloorsTheLuminanceForDarkInk() {
+    @Test
+    fun lightGlassFloorsTheLuminanceForDarkInk() {
         val m = GlassMaterial.LIGHT_BAR
         assertTrue(m.light)
         assertEquals(0.52f, m.lumLimit, 0f)
@@ -109,15 +126,17 @@ class GlassMaterialTest {
 
     // --- the blur ---
 
-    @Test fun theStepFollowsTheSigma() {
-        assertEquals(7, GlassBlur.step(3.5f * 2.75f))     // dark bar at 440 dpi
-        assertEquals(8, GlassBlur.step(8f * 2.75f))       // dark sheet: clamped at 8
+    @Test
+    fun theStepFollowsTheSigma() {
+        assertEquals(7, GlassBlur.step(3.5f * 2.75f)) // dark bar at 440 dpi
+        assertEquals(8, GlassBlur.step(8f * 2.75f)) // dark sheet: clamped at 8
         assertEquals(1, GlassBlur.step(1f))
-        assertEquals(3, GlassBlur.step(1.4f * 2.75f))     // clear-dark bar
+        assertEquals(3, GlassBlur.step(1.4f * 2.75f)) // clear-dark bar
         assertEquals(1, GlassBlur.step(0f))
     }
 
-    @Test fun theKernelLeavesRoomForTheBilinearReconstruction() {
+    @Test
+    fun theKernelLeavesRoomForTheBilinearReconstruction() {
         val sigma = 3.5f * 2.75f
         val k = GlassBlur.kernelSigma(sigma, 7)
         assertEquals(kotlin.math.sqrt(sigma * sigma - 48f / 6f), k, 1e-4f)
@@ -128,7 +147,8 @@ class GlassMaterialTest {
         assertEquals(28, GlassBlur.radius(9.2f))
     }
 
-    @Test fun thePreDownsampleKeepsTheSigmaAndTheGaussianShape() {
+    @Test
+    fun thePreDownsampleKeepsTheSigmaAndTheGaussianShape() {
         var sigma = 0.25f
         while (sigma <= 40f) {
             val pre = GlassBlur.pre(sigma)
@@ -140,7 +160,11 @@ class GlassMaterialTest {
             if (pre > 1) {
                 val k = GlassBlur.kernelSigma(sigma, pre, s)
                 assertTrue(k >= GlassBlur.MIN_PRE_KERNEL - 1e-4f)
-                assertEquals(sigma * sigma, (pre * pre - 1) / 12f + pre * pre * k * k + (s * s - 1) / 6f, 1e-3f * sigma * sigma)
+                assertEquals(
+                    sigma * sigma,
+                    (pre * pre - 1) / 12f + pre * pre * k * k + (s * s - 1) / 6f,
+                    1e-3f * sigma * sigma,
+                )
                 assertTrue(GlassBlur.radius(k) <= 2 * GlassBlur.MAX_PAIRS)
                 assertTrue(GlassRenderer.preSlot(pre) >= 0)
             } else {
@@ -166,7 +190,8 @@ class GlassMaterialTest {
         assertTrue(GlassBlur.halfPhase(8, 1))
     }
 
-    @Test fun halfPhaseTapsAreTheGaussianAtHalfIntegerOffsets() {
+    @Test
+    fun halfPhaseTapsAreTheGaussianAtHalfIntegerOffsets() {
         for (sigma in floatArrayOf(1.3f, 1.64f, 1.92f, 4f, 9.2f)) {
             val radius = GlassBlur.radius(sigma)
             val out = FloatArray(GlassBlur.MAX_PAIRS * 2)
@@ -194,7 +219,8 @@ class GlassMaterialTest {
         }
     }
 
-    @Test fun pairedTapsAreTheGaussianExactly() {
+    @Test
+    fun pairedTapsAreTheGaussianExactly() {
         val sigma = 9.2f
         val radius = GlassBlur.radius(sigma)
         val out = FloatArray(GlassBlur.MAX_PAIRS * 2)

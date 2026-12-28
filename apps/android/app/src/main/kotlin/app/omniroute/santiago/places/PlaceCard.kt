@@ -8,11 +8,11 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.DirectionsBike
 import androidx.compose.material.icons.rounded.*
@@ -44,23 +44,24 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.omniroute.santiago.network.SharedHttp
 import app.omniroute.santiago.sports.PlaceAction
 import app.omniroute.santiago.ui.Muted
 import app.omniroute.santiago.ui.Sun
 import app.omniroute.santiago.ui.currentTranslationSnapshot
 import app.omniroute.santiago.ui.tr
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import app.omniroute.santiago.network.SharedHttp
-import okhttp3.OkHttpClient
-import okhttp3.Request
 import java.time.LocalDateTime
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
 
 // The visual components of place cards and bundled map-place popups (toilets, fountains, pharmacies, ...),
-// aligned with the web app's `.pl-body` (apps/web/src/app/map-places.ts) and `.ps-*` (apps/web/src/app/place-sheet.ts) design.
+// aligned with the web app's `.pl-body` (apps/web/src/app/map-places.ts) and `.ps-*` (apps/web/src/app/place-sheet.ts)
+// design.
 // Photos are loaded only on explicit user action so no third-party request ever leaves the device unasked.
 
 private val photoHttp by lazy {
@@ -89,7 +90,9 @@ private val SHORT_DAYS = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 internal fun placeUiTr(english: String): String {
     val lang = currentTranslationSnapshot().language
     if (lang == "en") return english
-    localizedPlaceUi(english, lang)?.let { return it }
+    localizedPlaceUi(english, lang)?.let {
+        return it
+    }
     return tr(english)
 }
 
@@ -141,81 +144,106 @@ internal fun MapPlaceDot(
 }
 
 /** Fetches an image without cookies or referrer (OkHttp sends neither) and decodes it at most ~1024 px wide. */
-private suspend fun fetchPhoto(url: String): Bitmap? = withContext(Dispatchers.IO) {
-    runCatching {
-        photoHttp.newCall(Request.Builder().url(url).header("Accept", "image/*").build()).execute().use { response ->
-            val body = response.body ?: return@use null
-            if (!response.isSuccessful || body.contentLength() > MAX_PHOTO_BYTES) return@use null
-            val source = body.source()
-            if (source.request(MAX_PHOTO_BYTES + 1)) return@use null // (too large: left out)
-            val bytes = source.buffer.readByteArray()
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-            var sample = 1
-            while (bounds.outWidth / (sample * 2) >= 1024) sample *= 2
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+private suspend fun fetchPhoto(url: String): Bitmap? =
+    withContext(Dispatchers.IO) {
+        runCatching {
+            photoHttp.newCall(Request.Builder().url(url).header("Accept", "image/*").build()).execute().use { response
+                ->
+                val body = response.body ?: return@use null
+                if (!response.isSuccessful || body.contentLength() > MAX_PHOTO_BYTES) return@use null
+                val source = body.source()
+                if (source.request(MAX_PHOTO_BYTES + 1)) return@use null // (too large: left out)
+                val bytes = source.buffer.readByteArray()
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                var sample = 1
+                while (bounds.outWidth / (sample * 2) >= 1024) sample *= 2
+                BitmapFactory.decodeByteArray(
+                    bytes,
+                    0,
+                    bytes.size,
+                    BitmapFactory.Options().apply { inSampleSize = sample },
+                )
+            }
         }
-    }.getOrNull()
-}
+            .getOrNull()
+    }
 
 /** The photo or logo (`.ps-photo`): a privacy button first (nothing goes to a third party before), then the image. */
 @Composable
 internal fun PlacePhotoView(photo: PlacePhoto, shown: Boolean, onShow: () -> Unit, modifier: Modifier = Modifier) {
     var bitmap by remember(photo.url) { mutableStateOf<Bitmap?>(null) }
     var failed by remember(photo.url) { mutableStateOf(false) }
-    if (shown) LaunchedEffect(photo.url) {
-        val loaded = fetchPhoto(photo.url)
-        bitmap = loaded
-        failed = loaded == null
-    }
+    if (shown)
+        LaunchedEffect(photo.url) {
+            val loaded = fetchPhoto(photo.url)
+            bitmap = loaded
+            failed = loaded == null
+        }
     val image = bitmap
     when {
-        !shown -> AssistChip(
-            onClick = onShow,
-            label = { Text(tr(if (photo.logo) "Show logo" else "Show photo")) },
-            modifier = modifier,
-            leadingIcon = { Icon(Icons.Rounded.Image, null, Modifier.size(18.dp)) },
-        )
-        image != null -> Image(
-            bitmap = image.asImageBitmap(),
-            contentDescription = null,
-            modifier = modifier.fillMaxWidth().heightIn(max = 176.dp).clip(RoundedCornerShape(14.dp))
-                .then(if (photo.logo) Modifier.background(Color.White).padding(18.dp) else Modifier),
-            contentScale = if (photo.logo) ContentScale.Fit else ContentScale.Crop,
-        )
+        !shown ->
+            AssistChip(
+                onClick = onShow,
+                label = { Text(tr(if (photo.logo) "Show logo" else "Show photo")) },
+                modifier = modifier,
+                leadingIcon = { Icon(Icons.Rounded.Image, null, Modifier.size(18.dp)) },
+            )
+        image != null ->
+            Image(
+                bitmap = image.asImageBitmap(),
+                contentDescription = null,
+                modifier =
+                    modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 176.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .then(if (photo.logo) Modifier.background(Color.White).padding(18.dp) else Modifier),
+                contentScale = if (photo.logo) ContentScale.Fit else ContentScale.Crop,
+            )
         failed -> Unit // (as the web: a photo that does not load is left out)
-        else -> Box(
-            modifier.fillMaxWidth().height(120.dp).clip(RoundedCornerShape(14.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant),
-            contentAlignment = Alignment.Center,
-        ) {
-            CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
-        }
+        else ->
+            Box(
+                modifier
+                    .fillMaxWidth()
+                    .height(120.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                contentAlignment = Alignment.Center,
+            ) {
+                CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+            }
     }
 }
 
 /**
- * The open state line (`.ps-open` / `.ps-closed`): green `#188038` (light) / `#81C995` (dark) for open,
- * alarm/error for closed. Translates only the 1–3 words needed instead of allocating a full word map.
+ * The open state line (`.ps-open` / `.ps-closed`): green `#188038` (light) / `#81C995` (dark) for open, alarm/error for
+ * closed. Translates only the 1–3 words needed instead of allocating a full word map.
  */
 @Composable
 internal fun OpenLine(state: OpenState, modifier: Modifier = Modifier) {
     val dark = MaterialTheme.colorScheme.surface.luminance() < .5f
     val color = if (!state.open) MaterialTheme.colorScheme.error else if (dark) WEB_OPEN_DARK else WEB_OPEN_LIGHT
-    val head = tr(when {
-        state.always -> "Open 24 hours"
-        state.open -> "Open"
-        else -> "Closed"
-    })
-    val rest = if (state.always || state.verb == null) "" else {
-        val verbWord = tr(state.verb)
-        val dayPrefix = when (state.day) {
-            null -> ""
-            OpenState.TOMORROW -> tr("tomorrow") + " "
-            else -> SHORT_DAYS.getOrNull(state.day)?.let { tr(it) + " " }.orEmpty()
+    val head =
+        tr(
+            when {
+                state.always -> "Open 24 hours"
+                state.open -> "Open"
+                else -> "Closed"
+            },
+        )
+    val rest =
+        if (state.always || state.verb == null) ""
+        else {
+            val verbWord = tr(state.verb)
+            val dayPrefix =
+                when (state.day) {
+                    null -> ""
+                    OpenState.TOMORROW -> tr("tomorrow") + " "
+                    else -> SHORT_DAYS.getOrNull(state.day)?.let { tr(it) + " " }.orEmpty()
+                }
+            " · $verbWord $dayPrefix${state.time.orEmpty()}"
         }
-        " · $verbWord $dayPrefix${state.time.orEmpty()}"
-    }
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         Text(head, color = color, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
         if (rest.isNotEmpty()) Muted(rest)
@@ -233,10 +261,11 @@ internal fun PlaceInfoRow(
 ) {
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.5.dp)
     Row(
-        modifier = Modifier.fillMaxWidth()
-            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
-            .heightIn(min = 48.dp)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+        modifier =
+            Modifier.fillMaxWidth()
+                .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
+                .heightIn(min = 48.dp)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -263,11 +292,16 @@ internal fun HoursEntry(openingHours: String, state: OpenState?, now: LocalDateT
     val today = remember(lines, now.toLocalDate()) { todayLine(lines, now) }
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.5.dp)
     Row(
-        modifier = Modifier.fillMaxWidth().animateContentSize()
-            .then(if (lines.isNotEmpty()) Modifier.clickable(role = Role.Button) { expanded = !expanded } else Modifier)
-            .semantics { if (lines.isNotEmpty()) stateDescription = if (expanded) "expanded" else "collapsed" }
-            .heightIn(min = 52.dp)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+        modifier =
+            Modifier.fillMaxWidth()
+                .animateContentSize()
+                .then(
+                    if (lines.isNotEmpty()) Modifier.clickable(role = Role.Button) { expanded = !expanded }
+                    else Modifier,
+                )
+                .semantics { if (lines.isNotEmpty()) stateDescription = if (expanded) "expanded" else "collapsed" }
+                .heightIn(min = 52.dp)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Icon(
@@ -291,7 +325,9 @@ internal fun HoursEntry(openingHours: String, state: OpenState?, now: LocalDateT
                     lines.forEachIndexed { i, line ->
                         val isToday = i == today
                         val weight = if (isToday) FontWeight.SemiBold else FontWeight.Normal
-                        val textColor = if (isToday) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                        val textColor =
+                            if (isToday) MaterialTheme.colorScheme.onSurface
+                            else MaterialTheme.colorScheme.onSurfaceVariant
                         Row(Modifier.fillMaxWidth()) {
                             Text(
                                 tr(line.label),
@@ -301,7 +337,8 @@ internal fun HoursEntry(openingHours: String, state: OpenState?, now: LocalDateT
                                 color = textColor,
                             )
                             Text(
-                                if (line.hours == "Closed" || line.hours == "Open 24 hours") tr(line.hours) else line.hours,
+                                if (line.hours == "Closed" || line.hours == "Open 24 hours") tr(line.hours)
+                                else line.hours,
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = weight,
                                 color = textColor,
@@ -323,9 +360,11 @@ internal fun HoursEntry(openingHours: String, state: OpenState?, now: LocalDateT
 }
 
 /**
- * Web-faithful bundled map-place / public toilet popup (`apps/web/src/app/map-places.ts` `openPlace()` + `index.html` `.pl-body`):
+ * Web-faithful bundled map-place / public toilet popup (`apps/web/src/app/map-places.ts` `openPlace()` + `index.html`
+ * `.pl-body`):
  * - `.pf-head`: circular group-colored icon badge (`.pl-dot` with stroked SVG glyph) + title/subtitle + compact actions
- * - `.pl-tags`: rounded neutral tag pills (`Free`, `Fee CHF 1.00`, `Wheelchair accessible`, `Wheelchair toilet`, `Eurokey`, `Baby changing`, ...)
+ * - `.pl-tags`: rounded neutral tag pills (`Free`, `Fee CHF 1.00`, `Wheelchair accessible`, `Wheelchair toilet`,
+ *   `Eurokey`, `Baby changing`, ...)
  * - `.pl-rows`: hairline-separated rows with small uppercase label + value (clickable full-row `tel:` / `https:` links)
  * - `.pl-go`: full-width rounded primary `Directions` button + optional `Start here` & ski/bike `place.actions`
  * - `.pl-src`: source credit line
@@ -350,15 +389,18 @@ internal fun MapPlacePopupContent(
     modifier: Modifier = Modifier,
 ) {
     val displayTitle = if (popup.titleIsKind) placeKindTr(popup.title) else popup.title
-    val displaySubtitle = popup.subtitle?.let { placeKindTr(it) }
-        ?.takeIf { it.isNotBlank() && !it.equals(displayTitle, ignoreCase = true) }
+    val displaySubtitle =
+        popup.subtitle
+            ?.let { placeKindTr(it) }
+            ?.takeIf { it.isNotBlank() && !it.equals(displayTitle, ignoreCase = true) }
     val closeDesc = tr("Close")
 
     Column(
-        modifier = modifier
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp)
-            .padding(top = 4.dp, bottom = 14.dp),
+        modifier =
+            modifier
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp)
+                .padding(top = 4.dp, bottom = 14.dp),
     ) {
         // .pf-head: .pl-dot + .pf-name + close (save/share live in the action strip so titles keep full width)
         Row(
@@ -376,11 +418,12 @@ internal fun MapPlacePopupContent(
             Column(Modifier.weight(1f)) {
                 Text(
                     text = displayTitle,
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontSize = 17.sp,
-                        lineHeight = 22.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    ),
+                    style =
+                        MaterialTheme.typography.titleMedium.copy(
+                            fontSize = 17.sp,
+                            lineHeight = 22.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.semantics { heading() },
                 )
@@ -393,12 +436,15 @@ internal fun MapPlacePopupContent(
                 }
             }
             Box(
-                modifier = Modifier.size(44.dp).clickable(role = Role.Button, onClick = onClose)
-                    .semantics { contentDescription = closeDesc },
+                modifier =
+                    Modifier.size(44.dp).clickable(role = Role.Button, onClick = onClose).semantics {
+                        contentDescription = closeDesc
+                    },
                 contentAlignment = Alignment.Center,
             ) {
                 Box(
-                    modifier = Modifier.size(34.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant),
+                    modifier =
+                        Modifier.size(34.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
@@ -420,23 +466,25 @@ internal fun MapPlacePopupContent(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 popup.tags.forEach { tag ->
-                    val label = if (lang == "en") {
-                        tag.format { it }
-                    } else {
-                        val base = localizedPlaceUi(tag.key, lang) ?: tr(tag.key)
-                        if (tag.suffix.isEmpty()) base else "$base ${tag.suffix}"
-                    }
+                    val label =
+                        if (lang == "en") {
+                            tag.format { it }
+                        } else {
+                            val base = localizedPlaceUi(tag.key, lang) ?: tr(tag.key)
+                            if (tag.suffix.isEmpty()) base else "$base ${tag.suffix}"
+                        }
                     Surface(
                         shape = RoundedCornerShape(10.dp),
                         color = MaterialTheme.colorScheme.surfaceVariant,
                     ) {
                         Text(
                             text = label,
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontSize = 12.sp,
-                                lineHeight = 16.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            ),
+                            style =
+                                MaterialTheme.typography.labelMedium.copy(
+                                    fontSize = 12.sp,
+                                    lineHeight = 16.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                ),
                             color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
                         )
@@ -459,10 +507,11 @@ internal fun MapPlacePopupContent(
             onClick = onPrimaryAction,
             modifier = Modifier.fillMaxWidth().padding(top = 12.dp).heightIn(min = 44.dp),
             shape = RoundedCornerShape(12.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-            ),
+            colors =
+                ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                ),
         ) {
             Icon(Icons.Rounded.Directions, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
@@ -475,10 +524,11 @@ internal fun MapPlacePopupContent(
         }
 
         // .ps-actions strip (Start here, Save/Saved, Share, optional ski/bike actions) with 44dp+ touch targets
-        val stripColors = ButtonDefaults.filledTonalButtonColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant,
-            contentColor = MaterialTheme.colorScheme.primary,
-        )
+        val stripColors =
+            ButtonDefaults.filledTonalButtonColors(
+                containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                contentColor = MaterialTheme.colorScheme.primary,
+            )
         val pillShape = RoundedCornerShape(18.dp)
         val pillPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
         Row(
@@ -494,7 +544,9 @@ internal fun MapPlacePopupContent(
                     colors = stripColors,
                 ) {
                     Icon(
-                        imageVector = if (secondaryStartLabel == "Directions") Icons.Rounded.Directions else Icons.Rounded.TripOrigin,
+                        imageVector =
+                            if (secondaryStartLabel == "Directions") Icons.Rounded.Directions
+                            else Icons.Rounded.TripOrigin,
                         contentDescription = null,
                         modifier = Modifier.size(17.dp),
                     )
@@ -540,7 +592,9 @@ internal fun MapPlacePopupContent(
                     colors = stripColors,
                 ) {
                     Icon(
-                        imageVector = if (action.bike) Icons.AutoMirrored.Rounded.DirectionsBike else Icons.Rounded.DownhillSkiing,
+                        imageVector =
+                            if (action.bike) Icons.AutoMirrored.Rounded.DirectionsBike
+                            else Icons.Rounded.DownhillSkiing,
                         contentDescription = null,
                         modifier = Modifier.size(17.dp),
                     )
@@ -576,25 +630,28 @@ private fun MapPlaceDetailRow(
         val expansion = if (expanded) tr("Expanded") else tr("Collapsed")
         val today = remember(lines, now.toLocalDate()) { todayLine(lines, now) }
         Column(
-            modifier = Modifier.fillMaxWidth().animateContentSize()
-                .then(
-                    if (lines.isNotEmpty()) {
-                        Modifier.heightIn(min = 48.dp).clickable(role = Role.Button) { expanded = !expanded }
-                    } else {
-                        Modifier
-                    },
-                )
-                .semantics { if (lines.isNotEmpty()) stateDescription = expansion }
-                .padding(vertical = 8.dp),
+            modifier =
+                Modifier.fillMaxWidth()
+                    .animateContentSize()
+                    .then(
+                        if (lines.isNotEmpty()) {
+                            Modifier.heightIn(min = 48.dp).clickable(role = Role.Button) { expanded = !expanded }
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .semantics { if (lines.isNotEmpty()) stateDescription = expansion }
+                    .padding(vertical = 8.dp),
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(
                         text = labelText,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 11.sp,
-                            letterSpacing = 0.4.sp,
-                        ),
+                        style =
+                            MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 11.sp,
+                                letterSpacing = 0.4.sp,
+                            ),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     if (openState != null) {
@@ -622,11 +679,20 @@ private fun MapPlaceDetailRow(
                     lines.forEachIndexed { i, line ->
                         val isToday = i == today
                         val weight = if (isToday) FontWeight.SemiBold else FontWeight.Normal
-                        val textColor = if (isToday) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                        val textColor =
+                            if (isToday) MaterialTheme.colorScheme.onSurface
+                            else MaterialTheme.colorScheme.onSurfaceVariant
                         Row(Modifier.fillMaxWidth()) {
-                            Text(tr(line.label), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, fontWeight = weight, color = textColor)
                             Text(
-                                if (line.hours == "Closed" || line.hours == "Open 24 hours") tr(line.hours) else line.hours,
+                                tr(line.label),
+                                Modifier.weight(1f),
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = weight,
+                                color = textColor,
+                            )
+                            Text(
+                                if (line.hours == "Closed" || line.hours == "Open 24 hours") tr(line.hours)
+                                else line.hours,
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = weight,
                                 color = textColor,
@@ -639,36 +705,40 @@ private fun MapPlaceDetailRow(
         return
     }
 
-    val valueText = when {
-        row.pricePrefix != null -> "${row.pricePrefix} ${placeUiTr(row.value)}"
-        row.translateValue -> placeUiTr(row.value)
-        else -> localizedPlaceNote(row.label, row.value, currentTranslationSnapshot().language)
-    }
+    val valueText =
+        when {
+            row.pricePrefix != null -> "${row.pricePrefix} ${placeUiTr(row.value)}"
+            row.translateValue -> placeUiTr(row.value)
+            else -> localizedPlaceNote(row.label, row.value, currentTranslationSnapshot().language)
+        }
     val link = row.link
     Column(
-        modifier = Modifier.fillMaxWidth()
-            .then(
-                if (link != null) Modifier.heightIn(min = 48.dp).clickable(role = Role.Button) { onOpenUri(link) }
-                else Modifier.semantics(mergeDescendants = true) {}
-            )
-            .padding(vertical = 8.dp),
+        modifier =
+            Modifier.fillMaxWidth()
+                .then(
+                    if (link != null) Modifier.heightIn(min = 48.dp).clickable(role = Role.Button) { onOpenUri(link) }
+                    else Modifier.semantics(mergeDescendants = true) {},
+                )
+                .padding(vertical = 8.dp),
         verticalArrangement = Arrangement.Center,
     ) {
         Text(
             text = labelText,
-            style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = 11.sp,
-                letterSpacing = 0.4.sp,
-            ),
+            style =
+                MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 11.sp,
+                    letterSpacing = 0.4.sp,
+                ),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Text(
             text = valueText,
-            style = MaterialTheme.typography.bodyMedium.copy(
-                fontSize = 13.5.sp,
-                lineHeight = 19.sp,
-                fontWeight = if (link != null) FontWeight.Medium else FontWeight.Normal,
-            ),
+            style =
+                MaterialTheme.typography.bodyMedium.copy(
+                    fontSize = 13.5.sp,
+                    lineHeight = 19.sp,
+                    fontWeight = if (link != null) FontWeight.Medium else FontWeight.Normal,
+                ),
             color = if (link != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.padding(top = 2.dp),
         )

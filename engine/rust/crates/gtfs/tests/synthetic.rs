@@ -2,11 +2,18 @@
 
 use kante_core::{time::parse_date, *};
 use kante_gtfs::{import, import_with_report, verify, ImportOptions};
-use std::{io::Write, path::{Path, PathBuf}};
+use std::{
+    io::Write,
+    path::{Path, PathBuf},
+};
 
 fn csv(hdr: &str, rows: &str) -> String {
-    let body: String = rows.lines().map(str::trim).filter(|l| !l.is_empty())
-        .map(|l| l.split('|').map(|f| format!("\"{}\"", f.replace('"', "\"\""))).collect::<Vec<_>>().join(",") + "\r\n").collect();
+    let body: String = rows
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .map(|l| l.split('|').map(|f| format!("\"{}\"", f.replace('"', "\"\""))).collect::<Vec<_>>().join(",") + "\r\n")
+        .collect();
     format!("{hdr}\r\n{body}")
 }
 fn write_zip(path: &Path, files: &[(&str, String)]) {
@@ -26,9 +33,18 @@ fn temp_dir(name: &str) -> PathBuf {
     d
 }
 macro_rules! c { ($($k:ident = $v:literal),* $(,)?) => { $(const $k: &str = $v;)* }; }
-c!(E15 = "ch:1:sloid:1:1:5", GEN = "ch:1:sloid:1_gen:ch:1:sloid:1:1:5_pf:5A-C", S1 = "ch:1:sloid:1",
-   B1 = "ch:1:sloid:2:0:1", B2 = "ch:1:sloid:2:0:2", S3 = "ch:1:sloid:3", UNUSED = "ch:1:sloid:3:0:9");
-fn hm(h: i32, m: i32) -> i32 { h * 3600 + m * 60 }
+c!(
+    E15 = "ch:1:sloid:1:1:5",
+    GEN = "ch:1:sloid:1_gen:ch:1:sloid:1:1:5_pf:5A-C",
+    S1 = "ch:1:sloid:1",
+    B1 = "ch:1:sloid:2:0:1",
+    B2 = "ch:1:sloid:2:0:2",
+    S3 = "ch:1:sloid:3",
+    UNUSED = "ch:1:sloid:3:0:9"
+);
+fn hm(h: i32, m: i32) -> i32 {
+    h * 3600 + m * 60
+}
 fn feed() -> Vec<(&'static str, String)> {
     vec![
         ("agency.txt", csv("agency_id,agency_name,agency_url,agency_timezone", "A1|Test \"Bahn\" AG||Europe/Zurich")),
@@ -83,25 +99,64 @@ fn write_atlas(dir: &Path) {
     ] { std::fs::write(dir.join(name), body).unwrap(); }
 }
 
-#[test] fn imports_synthetic_feed() {
-    let (dir, opts) = (temp_dir("full"), |dir: &Path, atlas: Option<PathBuf>, hw| ImportOptions { gtfs_zip: dir.join("gtfs.zip"), atlas_dir: atlas, min_headway_s: hw });
+#[test]
+fn imports_synthetic_feed() {
+    let (dir, opts) = (temp_dir("full"), |dir: &Path, atlas: Option<PathBuf>, hw| ImportOptions {
+        gtfs_zip: dir.join("gtfs.zip"),
+        atlas_dir: atlas,
+        min_headway_s: hw,
+    });
     write_zip(&dir.join("gtfs.zip"), &feed());
     write_atlas(&dir);
     let (tt, rep) = import_with_report(&opts(&dir, Some(dir.clone()), 300)).unwrap();
     verify(&tt).unwrap();
-    assert_eq!((rep.agencies, rep.routes, rep.trip_rows, rep.stop_rows, rep.stop_time_rows, rep.stop_times_resorted), (1, 3, 12, 12, 25, true));
-    assert_eq!([
-        rep.trips_unknown_route, rep.trips_unknown_service, rep.trips_without_stop_times, rep.trips_single_stop, rep.stop_times_unknown_trip,
-        rep.stop_times_unknown_stop, rep.routes_unknown_agency, rep.calendar_dates_out_of_range, rep.services_only_in_calendar_dates, rep.transfers_type2_unknown_stop,
-        rep.transfers_type2_not_a_stop, rep.transfers_type2_duplicates, rep.transfers_type2_trip_specific, rep.trip_specific_longer, rep.transfers_type1,
-    ], [1; 15]);
-    assert_eq!((tt.feed_version.as_str(), tt.start_date, tt.n_days, tt.agencies.len(), tt.agencies[0].name.as_str()),
-        ("v-test", parse_date("20260101").unwrap(), 31, 2, "Test \"Bahn\" AG"));
-    assert_eq!(tt.lines.iter().map(|l| (l.name.as_str(), l.category.as_str(), l.mode)).collect::<Vec<_>>(),
-        [("S1", "S", Mode::Rail), ("10", "B", Mode::Bus), ("Gondel", "GB", Mode::Cableway)]);
-    assert_eq!(tt.stations.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["Alpha", "Beta, Bahnhof", "Gamma", "Lone"]);
-    assert_eq!((rep.stations_without_stops, tt.stations[0].didok, tt.stations[3].didok, tt.stations[0].gtfs_id.as_str(), tt.stations[3].gtfs_id.as_str(), tt.stops.len()),
-        (1, 8500001, 0, "P1", "L1", 7));
+    assert_eq!(
+        (rep.agencies, rep.routes, rep.trip_rows, rep.stop_rows, rep.stop_time_rows, rep.stop_times_resorted),
+        (1, 3, 12, 12, 25, true)
+    );
+    assert_eq!(
+        [
+            rep.trips_unknown_route,
+            rep.trips_unknown_service,
+            rep.trips_without_stop_times,
+            rep.trips_single_stop,
+            rep.stop_times_unknown_trip,
+            rep.stop_times_unknown_stop,
+            rep.routes_unknown_agency,
+            rep.calendar_dates_out_of_range,
+            rep.services_only_in_calendar_dates,
+            rep.transfers_type2_unknown_stop,
+            rep.transfers_type2_not_a_stop,
+            rep.transfers_type2_duplicates,
+            rep.transfers_type2_trip_specific,
+            rep.trip_specific_longer,
+            rep.transfers_type1,
+        ],
+        [1; 15]
+    );
+    assert_eq!(
+        (tt.feed_version.as_str(), tt.start_date, tt.n_days, tt.agencies.len(), tt.agencies[0].name.as_str()),
+        ("v-test", parse_date("20260101").unwrap(), 31, 2, "Test \"Bahn\" AG")
+    );
+    assert_eq!(
+        tt.lines.iter().map(|l| (l.name.as_str(), l.category.as_str(), l.mode)).collect::<Vec<_>>(),
+        [("S1", "S", Mode::Rail), ("10", "B", Mode::Bus), ("Gondel", "GB", Mode::Cableway)]
+    );
+    assert_eq!(
+        tt.stations.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(),
+        ["Alpha", "Beta, Bahnhof", "Gamma", "Lone"]
+    );
+    assert_eq!(
+        (
+            rep.stations_without_stops,
+            tt.stations[0].didok,
+            tt.stations[3].didok,
+            tt.stations[0].gtfs_id.as_str(),
+            tt.stations[3].gtfs_id.as_str(),
+            tt.stops.len()
+        ),
+        (1, 8500001, 0, "P1", "L1", 7)
+    );
     let stop = |id: &str| tt.stops.iter().position(|s| s.gtfs_id == id).unwrap() as u32;
     let st_of = |id: &str| &tt.stops[stop(id) as usize];
     assert!(tt.stops.iter().all(|s| s.gtfs_id != UNUSED));
@@ -114,53 +169,148 @@ fn write_atlas(dir: &Path) {
         ("L1", "", "", "L1", Precision::Station, -1, QuayAccess::Unknown, LatLon::from_deg(46.3000, 7.3000)),
     ] {
         let s = st_of(id);
-        assert_eq!((s.label.as_str(), s.sectors.as_str(), s.sloid.as_str(), s.precision, s.compass, s.access, s.pos), (label, sectors, sloid, prec, compass, access, pos), "{id}");
+        assert_eq!(
+            (s.label.as_str(), s.sectors.as_str(), s.sloid.as_str(), s.precision, s.compass, s.access, s.pos),
+            (label, sectors, sloid, prec, compass, access, pos),
+            "{id}"
+        );
     }
     assert_eq!((st_of(E15).station, tt.stations[0].stops.len()), (0, 3));
-    assert_eq!((st_of(B1).modes, st_of("L1").modes, tt.stations[2].modes),
-        (Mode::Rail.bit(), Mode::Bus.bit() | Mode::Cableway.bit(), Mode::Rail.bit() | Mode::Bus.bit() | Mode::Cableway.bit()));
+    assert_eq!(
+        (st_of(B1).modes, st_of("L1").modes, tt.stations[2].modes),
+        (
+            Mode::Rail.bit(),
+            Mode::Bus.bit() | Mode::Cableway.bit(),
+            Mode::Rail.bit() | Mode::Bus.bit() | Mode::Cableway.bit()
+        )
+    );
     assert!(tt.stations[0].weight > tt.stations[3].weight && tt.stations[3].weight > 0);
-    let (trip, d) = (|id: &str| (0..tt.trips.len() as u32).find(|&t| tt.trip_gtfs_id(t) == id).unwrap(), |s: &str| parse_date(s).unwrap());
+    let (trip, d) = (
+        |id: &str| (0..tt.trips.len() as u32).find(|&t| tt.trip_gtfs_id(t) == id).unwrap(),
+        |s: &str| parse_date(s).unwrap(),
+    );
     let [t1, t2, t3, t4, t5, t7, t12] = ["t1", "t2", "t3", "t4", "t5", "t7", "t12"].map(trip);
     for (tr, day, want) in [
-        (t1, "20260101", true), (t1, "20260102", false), (t1, "20260103", true), (t1, "20260104", false),
-        (t1, "20260130", true), (t1, "20260131", false), (t1, "20260201", false),
-        (t4, "20260110", true), (t4, "20260117", true), (t4, "20260124", false), (t5, "20260110", true), (t5, "20260111", false),
-    ] { assert_eq!(tt.trip_active(tr, d(day)), want); }
+        (t1, "20260101", true),
+        (t1, "20260102", false),
+        (t1, "20260103", true),
+        (t1, "20260104", false),
+        (t1, "20260130", true),
+        (t1, "20260131", false),
+        (t1, "20260201", false),
+        (t4, "20260110", true),
+        (t4, "20260117", true),
+        (t4, "20260124", false),
+        (t5, "20260110", true),
+        (t5, "20260111", false),
+    ] {
+        assert_eq!(tt.trip_active(tr, d(day)), want);
+    }
     let p1 = tt.trips[t1 as usize].pattern;
-    assert_eq!((rep.trip_rows_active(&tt, d("20260105")), tt.day_index(d("20260110")).trips.len(), tt.trips[t2 as usize].pattern, t2, tt.patterns[p1 as usize].n_trips),
-        (8, 2, p1, t1 + 1, 2));
-    assert!(tt.trip_line(t1).name == "S1" && tt.pattern_stops(p1) == [stop(E15), stop(B1), stop(S3)] && tt.trips[t3 as usize].pattern != p1 && tt.trips[t4 as usize].pattern != p1);
+    assert_eq!(
+        (
+            rep.trip_rows_active(&tt, d("20260105")),
+            tt.day_index(d("20260110")).trips.len(),
+            tt.trips[t2 as usize].pattern,
+            t2,
+            tt.patterns[p1 as usize].n_trips
+        ),
+        (8, 2, p1, t1 + 1, 2)
+    );
+    assert!(
+        tt.trip_line(t1).name == "S1"
+            && tt.pattern_stops(p1) == [stop(E15), stop(B1), stop(S3)]
+            && tt.trips[t3 as usize].pattern != p1
+            && tt.trips[t4 as usize].pattern != p1
+    );
     assert_eq!(tt.trip_times(t1).to_vec(), [hm(8, 0), hm(8, 1), hm(8, 10), hm(8, 10), hm(8, 20), hm(8, 20)]);
     assert_eq!(tt.trip_times(t2).to_vec(), [hm(8, 5), hm(8, 5), hm(8, 12), hm(8, 12), hm(8, 30), hm(8, 30)]);
     let (tr1, tr4) = (&tt.trips[t1 as usize], &tt.trips[t4 as usize]);
-    assert_eq!((tt.str(tr1.headsign), tt.str(tr1.short_name), tt.str(tr1.sjyid), tt.str(tr4.headsign), tr4.short_name, tr4.sjyid, &tt.strings[0]),
-        ("Gamma", "101", "ch:1:sjyid:1:101", "Gamma \"Nord\"", 0, tr1.sjyid, ""));
-    assert_eq!(tt.pattern_flags(tt.trips[t5 as usize].pattern), [FLAG_NO_DROPOFF, FLAG_NO_PICKUP | FLAG_DROPOFF_ON_REQUEST]);
+    assert_eq!(
+        (
+            tt.str(tr1.headsign),
+            tt.str(tr1.short_name),
+            tt.str(tr1.sjyid),
+            tt.str(tr4.headsign),
+            tr4.short_name,
+            tr4.sjyid,
+            &tt.strings[0]
+        ),
+        ("Gamma", "101", "ch:1:sjyid:1:101", "Gamma \"Nord\"", 0, tr1.sjyid, "")
+    );
+    assert_eq!(
+        tt.pattern_flags(tt.trips[t5 as usize].pattern),
+        [FLAG_NO_DROPOFF, FLAG_NO_PICKUP | FLAG_DROPOFF_ON_REQUEST]
+    );
     assert_eq!(tt.trip_times(t5).to_vec(), [hm(24, 50), hm(25, 0), hm(25, 30), hm(25, 30)]);
-    assert_eq!(tt.trip_times(t12).to_vec(), [hm(9, 0), hm(9, 0), hm(9, 10), hm(9, 10), hm(9, 20), hm(9, 20), hm(9, 20), hm(9, 20)]);
-    assert_eq!((tt.pattern_flags(tt.trips[t12 as usize].pattern)[0], rep.times_interpolated, rep.times_clamped), (FLAG_PICKUP_ON_REQUEST, 2, 1));
+    assert_eq!(
+        tt.trip_times(t12).to_vec(),
+        [hm(9, 0), hm(9, 0), hm(9, 10), hm(9, 10), hm(9, 20), hm(9, 20), hm(9, 20), hm(9, 20)]
+    );
+    assert_eq!(
+        (tt.pattern_flags(tt.trips[t12 as usize].pattern)[0], rep.times_interpolated, rep.times_clamped),
+        (FLAG_PICKUP_ON_REQUEST, 2, 1)
+    );
     assert!((0..tt.trips.len() as u32).all(|t| tt.trip_gtfs_id(t) != "t6"));
-    let freq: Vec<u32> = (0..tt.trips.len() as u32).filter(|&t| tt.trips[t as usize].flags & TRIP_FREQUENCY != 0).collect();
+    let freq: Vec<u32> =
+        (0..tt.trips.len() as u32).filter(|&t| tt.trips[t as usize].flags & TRIP_FREQUENCY != 0).collect();
     let want: Vec<i32> = (0..13).map(|k| hm(8, 0) + k * 300).chain([hm(10, 0), hm(10, 15), hm(10, 30)]).collect();
-    assert_eq!((freq.len(), rep.frequency_templates, rep.frequency_trips_materialised, rep.frequency_unknown_trip), (16, 1, 16, 1));
+    assert_eq!(
+        (freq.len(), rep.frequency_templates, rep.frequency_trips_materialised, rep.frequency_unknown_trip),
+        (16, 1, 16, 1)
+    );
     assert!(freq.iter().map(|&t| tt.dep(t, 0)).eq(want) && freq.iter().all(|&t| tt.arr(t, 1) - tt.dep(t, 0) == 240));
-    assert!(freq.windows(2).all(|w| w[1] == w[0] + 1 && tt.trips[w[0] as usize].pattern == tt.trips[w[1] as usize].pattern));
-    assert_eq!((tt.trips[freq[0] as usize].headway_s, tt.trips[freq[15] as usize].headway_s, tt.trip_gtfs_id(freq[1])), (60, 900, "t6@08:05:00".into()));
+    assert!(freq
+        .windows(2)
+        .all(|w| w[1] == w[0] + 1 && tt.trips[w[0] as usize].pattern == tt.trips[w[1] as usize].pattern));
+    assert_eq!(
+        (tt.trips[freq[0] as usize].headway_s, tt.trips[freq[15] as usize].headway_s, tt.trip_gtfs_id(freq[1])),
+        (60, 900, "t6@08:05:00".into())
+    );
     let bikes = |t: u32| (tt.trips[t as usize].flags & TRIP_BIKES) >> TRIP_BIKES_SHIFT;
-    assert_eq!(([t1, t2, t3, t5, t7, freq[0]].map(bikes), tt.trips[t1 as usize].flags, tt.trips[t1 as usize].headway_s, tt.trips[freq[0] as usize].flags & TRIP_FREQUENCY),
-        ([0, BIKES_RESERVATION, BIKES_NONE, BIKES_ALLOWED, 0, BIKES_RESERVATION], 0, 0, TRIP_FREQUENCY));
-    assert_eq!((tt.continuations.len(), tt.continuations[0].from, tt.continuations[0].to, tt.continuations_from(t1).len(), rep.continuations_unknown_trip), (1, t1, t7, 1, 2));
-    assert!(tt.service_active(tt.continuations[0].service, d("20260105")) && !tt.service_active(tt.continuations[0].service, d("20260106")));
-    assert_eq!((tt.official_transfer(stop(E15), stop(B1)), tt.official_transfer(stop(S3), stop(S3)), tt.official_transfer(stop(B1), stop(E15)), tt.official_transfers.len()),
-        (Some(120), Some(60), None, 2));
+    assert_eq!(
+        (
+            [t1, t2, t3, t5, t7, freq[0]].map(bikes),
+            tt.trips[t1 as usize].flags,
+            tt.trips[t1 as usize].headway_s,
+            tt.trips[freq[0] as usize].flags & TRIP_FREQUENCY
+        ),
+        ([0, BIKES_RESERVATION, BIKES_NONE, BIKES_ALLOWED, 0, BIKES_RESERVATION], 0, 0, TRIP_FREQUENCY)
+    );
+    assert_eq!(
+        (
+            tt.continuations.len(),
+            tt.continuations[0].from,
+            tt.continuations[0].to,
+            tt.continuations_from(t1).len(),
+            rep.continuations_unknown_trip
+        ),
+        (1, t1, t7, 1, 2)
+    );
+    assert!(
+        tt.service_active(tt.continuations[0].service, d("20260105"))
+            && !tt.service_active(tt.continuations[0].service, d("20260106"))
+    );
+    assert_eq!(
+        (
+            tt.official_transfer(stop(E15), stop(B1)),
+            tt.official_transfer(stop(S3), stop(S3)),
+            tt.official_transfer(stop(B1), stop(E15)),
+            tt.official_transfers.len()
+        ),
+        (Some(120), Some(60), None, 2)
+    );
     let at_b1 = tt.stop_patterns(stop(B1));
     assert!(at_b1.len() == 3 && at_b1.iter().all(|&(p, pos)| pos == 1 && tt.pattern_stops(p)[1] == stop(B1)));
     let with_times = |set: &[(u32, usize, i32)]| {
         let mut all = Vec::new();
         for t in 0..tt.trips.len() as u32 {
             let mut x = tt.trip_times(t).to_vec();
-            for &(u, i, v) in set { if u == t { x[i] = v; } }
+            for &(u, i, v) in set {
+                if u == t {
+                    x[i] = v;
+                }
+            }
             all.extend(x);
         }
         let mut bad = tt.clone();
@@ -168,11 +318,15 @@ fn write_atlas(dir: &Path) {
         bad
     };
     let first = tt.patterns[p1 as usize].trips_off;
-    assert!(verify(&with_times(&[(first + 1, 4, hm(8, 15)), (first + 1, 5, hm(8, 15))])).unwrap_err().to_string().contains("overtakes"));
+    assert!(verify(&with_times(&[(first + 1, 4, hm(8, 15)), (first + 1, 5, hm(8, 15))]))
+        .unwrap_err()
+        .to_string()
+        .contains("overtakes"));
     assert!(verify(&with_times(&[(first, 3, hm(7, 0))])).unwrap_err().to_string().contains("backwards"));
     for (mutator, needle) in [
         ((|b: &mut Timetable| b.patterns[1].trips_off += 1) as fn(&mut Timetable), "contiguous"),
-        (|b| b.pattern_stops[0] = 999, ""), (|b| b.official_transfers.swap(0, 1), ""),
+        (|b| b.pattern_stops[0] = 999, ""),
+        (|b| b.official_transfers.swap(0, 1), ""),
     ] {
         let mut bad = tt.clone();
         mutator(&mut bad);
@@ -181,13 +335,24 @@ fn write_atlas(dir: &Path) {
     let tt2 = import(&opts(&dir, None, 300)).unwrap();
     verify(&tt2).unwrap();
     let find = |id: &str| tt2.stops.iter().find(|s| s.gtfs_id == id).unwrap();
-    assert_eq!((find(E15).pos, find(GEN).label.as_str(), find(GEN).sectors.as_str(), find(B1).label.as_str(), find(B1).precision, find(B2).precision, tt2.trips.len()),
-        (LatLon::from_deg(46.0010, 7.0000), "5", "A-C", "", Precision::Edge, Precision::EdgeAtStation, tt.trips.len()));
+    assert_eq!(
+        (
+            find(E15).pos,
+            find(GEN).label.as_str(),
+            find(GEN).sectors.as_str(),
+            find(B1).label.as_str(),
+            find(B1).precision,
+            find(B2).precision,
+            tt2.trips.len()
+        ),
+        (LatLon::from_deg(46.0010, 7.0000), "5", "A-C", "", Precision::Edge, Precision::EdgeAtStation, tt.trips.len())
+    );
     let tt3 = import(&opts(&dir, Some(dir.clone()), 60)).unwrap();
     assert_eq!(tt3.trips.iter().filter(|t| t.flags & TRIP_FREQUENCY != 0).count(), 64);
     let _ = std::fs::remove_dir_all(&dir);
 }
-#[test] fn clear_errors() {
+#[test]
+fn clear_errors() {
     let dir = temp_dir("errors");
     let opts = |zip: &Path| ImportOptions { gtfs_zip: zip.to_path_buf(), atlas_dir: None, min_headway_s: 300 };
     assert!(format!("{:#}", import(&opts(&dir.join("missing.zip"))).unwrap_err()).contains("missing.zip"));
@@ -195,11 +360,18 @@ fn write_atlas(dir: &Path) {
     write_zip(&zip, &feed().into_iter().filter(|(n, _)| *n != "stop_times.txt").collect::<Vec<_>>());
     assert!(format!("{:#}", import(&opts(&zip)).unwrap_err()).contains("no member stop_times.txt"));
     for (member, column) in [
-        ("stop_times.txt", "stop_sequence"), ("trips.txt", "service_id"), ("stops.txt", "stop_lat"),
-        ("routes.txt", "route_type"), ("calendar.txt", "friday"), ("transfers.txt", "transfer_type"),
+        ("stop_times.txt", "stop_sequence"),
+        ("trips.txt", "service_id"),
+        ("stops.txt", "stop_lat"),
+        ("routes.txt", "route_type"),
+        ("calendar.txt", "friday"),
+        ("transfers.txt", "transfer_type"),
     ] {
         let zip = dir.join("no-column.zip");
-        let files: Vec<_> = feed().into_iter().map(|(n, b)| if n == member { (n, b.replacen(column, "renamed", 1)) } else { (n, b) }).collect();
+        let files: Vec<_> = feed()
+            .into_iter()
+            .map(|(n, b)| if n == member { (n, b.replacen(column, "renamed", 1)) } else { (n, b) })
+            .collect();
         write_zip(&zip, &files);
         let err = format!("{:#}", import(&opts(&zip)).unwrap_err());
         assert!(err.contains(member) && err.contains(&format!("missing column '{column}'")));
@@ -210,6 +382,10 @@ fn write_atlas(dir: &Path) {
     let tt = import(&opts(&zip)).unwrap();
     verify(&tt).unwrap();
     assert_eq!((tt.start_date, tt.end_date()), (parse_date("20251201").unwrap(), parse_date("20260131").unwrap()));
-    assert!(tt.continuations.is_empty() && tt.official_transfers.is_empty() && tt.trips.iter().all(|t| t.flags & TRIP_FREQUENCY == 0));
+    assert!(
+        tt.continuations.is_empty()
+            && tt.official_transfers.is_empty()
+            && tt.trips.iter().all(|t| t.flags & TRIP_FREQUENCY == 0)
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }

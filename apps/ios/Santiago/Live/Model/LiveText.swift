@@ -37,7 +37,8 @@ nonisolated enum LiveText {
         let stale = state == .stale, timetable = state == .timetable || state == .unspecified
         if !detailed {
             var notes: [String] = []
-            if stale { notes.append(String(localized: "Live updates paused")) } else if ctx.basis == .timetable || timetable { notes.append(String(localized: "Timetable only")) }
+            if stale { notes.append(String(localized: "Live updates paused")) }
+            else if ctx.basis == .timetable || timetable { notes.append(String(localized: "Timetable only")) }
             if info?.inaccurate == true { notes.append(String(localized: "Times may vary")) }
             if info?.congestion == true { notes.append(String(localized: "Traffic delays")) }
             return Honesty(text: notes.joined(separator: " · "), dim: stale || timetable)
@@ -57,10 +58,16 @@ nonisolated enum LiveText {
         var notes: [String] = []
         if info?.inaccurate == true { notes.append(String(localized: "the operator says this forecast is unreliable")) }
         if info?.congestion == true { notes.append(String(localized: "in a traffic jam")) }
-        return Honesty(text: notes.isEmpty ? text : "\(text) · \(notes.joined(separator: " · "))", dim: stale || timetable)
+        return Honesty(
+            text: notes.isEmpty ? text : "\(text) · \(notes.joined(separator: " · "))",
+            dim: stale || timetable
+        )
     }
 
-    static func ago(_ s: Double) -> String { s < 60 ? String(localized: "just now") : String(localized: "\(Int((s / 60).rounded())) min ago") }
+    static func ago(_ s: Double) -> String {
+        s < 60 ? String(localized: "just now") :
+            String(localized: "\(Int((s / 60).rounded())) min ago")
+    }
 
     /// Run or wait: seconds until it leaves, seconds of walking left.
     struct RunOrWait: Equatable, Sendable {
@@ -71,9 +78,16 @@ nonisolated enum LiveText {
 
     static func runOrWait(leftS: Double, walkS: Double) -> RunOrWait {
         let spare = leftS - walkS
-        if spare < 0 { return RunOrWait(text: String(localized: "Hurry: about \(max(1, Int((-spare / 60).rounded()))) min short"), level: .late) }
+        if spare < 0 { return RunOrWait(
+            text: String(localized: "Hurry: about \(max(1, Int((-spare / 60).rounded()))) min short"),
+            level: .late
+        ) }
         let m = Int(spare / 60)
-        if spare < 180 { return RunOrWait(text: m < 1 ? String(localized: "Hurry: less than 1 min to spare") : String(localized: "Hurry: \(m) min to spare"), level: .tight) }
+        if spare < 180 { return RunOrWait(
+            text: m < 1 ? String(localized: "Hurry: less than 1 min to spare") :
+                String(localized: "Hurry: \(m) min to spare"),
+            level: .tight
+        ) }
         return RunOrWait(text: String(localized: "\(m) min to spare"), level: .ok)
     }
 }
@@ -90,7 +104,10 @@ nonisolated extension Kante_V1_StopCall {
         return 0
     }
     /// The platform as the engine names it ("7", "3A–D"); "–" where it knows only the stop.
-    var platform: String { (quay.label + (quay.hasSectors ? quay.sectors : "")).isEmpty ? "–" : quay.label + (quay.hasSectors ? quay.sectors : "") }
+    var platform: String {
+        (quay.label + (quay.hasSectors ? quay.sectors : "")).isEmpty ? "–" : quay
+            .label + (quay.hasSectors ? quay.sectors : "")
+    }
 }
 
 nonisolated extension Kante_V1_Trip {

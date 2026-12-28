@@ -549,6 +549,10 @@ Which journeys are shown and in what order is for the engine to say, alike for e
   90), `--throttle` (CPU 4× slower), `--prof` (where the time went), `--json <file>`. It needs playwright-core and its Chromium: `PLAYWRIGHT_DIR` (where its
   `node_modules` is, `~/perf-bench`), `CHROME` (the browser); `REPLAY_DIR` is where the recordings go, `QUERIES`
   (`Bern,Zürich HB`) replaces the texts typed, `DEBUG=1` shows the page's console.
+- `npm run format` gives all code its form, in every language (`npm run format -- swift` only one): Biome for TypeScript, JavaScript and
+  CSS, rustfmt, SwiftFormat, ktfmt, google-java-format, Ruff and shfmt, each at one version for all (`tools/format.mts`). GitHub says when
+  something is not in that form. The settings change only where lines break, never what the code says. Left as they are: Gradle, PowerShell,
+  Metal and the one C++ file, too few for a formatter of their own.
 - `npm run check` checks all of it: the types of the app, the other pages, their build, the tests and `tools/`, the copies of the shared data, and that every file is in a place
   [repository.md](repository.md) names.
 

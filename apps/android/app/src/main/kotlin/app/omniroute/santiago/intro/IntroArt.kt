@@ -81,20 +81,39 @@ internal object IntroVectorPaths {
     const val ArtChev = "M100 124l8-5-2 9"
     const val ArtYou = "M62 136l11 26-11-6-11 6z"
 
-    const val Walk = "M12.5 8.2l-2.6 5 3.1 2.6.6 5M9.9 13.2l-1.2 3.6-2.4 3M12.5 8.2l3.2 2.6 2.8.6M12.3 8.4l-3.6 1.4-.9 3"
+    const val Walk =
+        "M12.5 8.2l-2.6 5 3.1 2.6.6 5M9.9 13.2l-1.2 3.6-2.4 3M12.5 8.2l3.2 2.6 2.8.6M12.3 8.4l-3.6 1.4-.9 3"
     const val TramDetails = "M5.5 11.5h13M9 20.5l1.5-3M15 20.5l-1.5-3M9 5l3-2.5L15 5"
     const val WaitHand = "M12 7.5V12l3 2"
     const val OffPin = "M12 21s-6.5-5.6-6.5-10.5a6.5 6.5 0 0 1 13 0C18.5 15.4 12 21 12 21z"
     const val Fast = "M4 6.5l7 5.5-7 5.5zM13 6.5l7 5.5-7 5.5z"
     const val SpeedCheck = "M2.5 7.5l3 3 6-7"
 
-    val allPaths: List<String> = listOf(
-        ArtBlock, ArtCase, ArtWay1, ArtWay2, ArtTram, ArtChev, ArtYou,
-        Walk, TramDetails, WaitHand, OffPin, Fast, SpeedCheck,
-    ) + Need.entries.map { it.iconPath }
+    val allPaths: List<String> =
+        listOf(
+            ArtBlock,
+            ArtCase,
+            ArtWay1,
+            ArtWay2,
+            ArtTram,
+            ArtChev,
+            ArtYou,
+            Walk,
+            TramDetails,
+            WaitHand,
+            OffPin,
+            Fast,
+            SpeedCheck,
+        ) + Need.entries.map { it.iconPath }
 }
 
-internal enum class DemoGlyphKind { Walk, Tram, Wait, Off, Fast }
+internal enum class DemoGlyphKind {
+    Walk,
+    Tram,
+    Wait,
+    Off,
+    Fast,
+}
 
 private fun path(d: String): GPath = PathParser().parsePathString(d).toPath()
 
@@ -113,7 +132,10 @@ private fun popScale(progress: Float, threshold: Float, span: Float = 0.18f): Fl
     return SantiagoMotion.BounceEasing.transform(raw).coerceAtLeast(0f)
 }
 
-/** The welcome page's drawing (`apps/web/src/onboarding.ts`, ART; `onboarding.css`, `.ob-art`), with smooth spring route draw-in. */
+/**
+ * The welcome page's drawing (`apps/web/src/onboarding.ts`, ART; `onboarding.css`, `.ob-art`), with smooth spring route
+ * draw-in.
+ */
 @Composable
 internal fun WelcomeArt(modifier: Modifier = Modifier) {
     val colors = santiagoColors
@@ -132,12 +154,17 @@ internal fun WelcomeArt(modifier: Modifier = Modifier) {
             drawProgress.animateTo(1f, tween(durationMillis = 720, easing = SantiagoMotion.SpringEasing))
         }
     }
-    val pulse = if (reduced || inspection) 0f else rememberInfiniteTransition(label = "welcomeYouPulse").animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(1800, easing = PulseEaseOut), RepeatMode.Restart),
-        label = "welcomePulse",
-    ).value
+    val pulse =
+        if (reduced || inspection) 0f
+        else
+            rememberInfiniteTransition(label = "welcomeYouPulse")
+                .animateFloat(
+                    initialValue = 0f,
+                    targetValue = 1f,
+                    animationSpec = infiniteRepeatable(tween(1800, easing = PulseEaseOut), RepeatMode.Restart),
+                    label = "welcomePulse",
+                )
+                .value
 
     val paths = remember {
         object {
@@ -154,7 +181,7 @@ internal fun WelcomeArt(modifier: Modifier = Modifier) {
     }
 
     val p = drawProgress.value
-    Canvas(modifier.aspectRatio(340f / 190f).clip(RoundedCornerShape(28.dp)).clearAndSetSemantics { }) {
+    Canvas(modifier.aspectRatio(340f / 190f).clip(RoundedCornerShape(28.dp)).clearAndSetSemantics {}) {
         drawRect(ground)
         val k = size.width / 340f
         val way1Frac = (p / 0.38f).coerceIn(0f, 1f)
@@ -181,10 +208,18 @@ internal fun WelcomeArt(modifier: Modifier = Modifier) {
                     drawPath(trimmedSegment(paths.case, p, paths.measure, paths.scratch), Ink, style = round(21f))
                 }
                 if (way1Frac > 0f) {
-                    drawPath(trimmedSegment(paths.way1, way1Frac, paths.measure, paths.scratch), Sun, style = round(15f))
+                    drawPath(
+                        trimmedSegment(paths.way1, way1Frac, paths.measure, paths.scratch),
+                        Sun,
+                        style = round(15f),
+                    )
                 }
                 if (way2Frac > 0f) {
-                    drawPath(trimmedSegment(paths.way2, way2Frac, paths.measure, paths.scratch), Sun, style = round(15f))
+                    drawPath(
+                        trimmedSegment(paths.way2, way2Frac, paths.measure, paths.scratch),
+                        Sun,
+                        style = round(15f),
+                    )
                 }
                 if (tramFrac > 0f) {
                     drawPath(
@@ -196,7 +231,11 @@ internal fun WelcomeArt(modifier: Modifier = Modifier) {
             }
 
             if (way1Frac > 0.55f) {
-                drawPath(paths.chev, Ink.copy(alpha = 0.55f * ((way1Frac - 0.55f) / 0.45f).coerceIn(0f, 1f)), style = round(3.2f))
+                drawPath(
+                    paths.chev,
+                    Ink.copy(alpha = 0.55f * ((way1Frac - 0.55f) / 0.45f).coerceIn(0f, 1f)),
+                    style = round(3.2f),
+                )
             }
 
             if (stop1Scale > 0f) {
@@ -244,16 +283,24 @@ internal fun WelcomeArt(modifier: Modifier = Modifier) {
             if (badge9Scale > 0f) {
                 scale(badge9Scale, badge9Scale, Offset(197f, 103f)) {
                     drawRoundRect(ArtRed, Offset(184f, 92f), Size(26f, 22f), CornerRadius(7f))
-                    drawRoundRect(Color.White, Offset(184f, 92f), Size(26f, 22f), CornerRadius(7f), style = Stroke(2.5f))
+                    drawRoundRect(
+                        Color.White,
+                        Offset(184f, 92f),
+                        Size(26f, 22f),
+                        CornerRadius(7f),
+                        style = Stroke(2.5f),
+                    )
                 }
             }
         }
         // Letters at a fixed size in the drawing, not scaled by the font size setting (they are part of the picture)
-        val style = TextStyle(color = Color.White, fontWeight = FontWeight.Bold, fontSize = (17f * k / density / fontScale).sp)
-        for ((label, cx, cy, badgeScale) in listOf(
-            BadgeLabel("B", 149f, 147f, stop1Scale),
-            BadgeLabel("9", 197f, 103f, badge9Scale),
-        )) {
+        val style =
+            TextStyle(color = Color.White, fontWeight = FontWeight.Bold, fontSize = (17f * k / density / fontScale).sp)
+        for ((label, cx, cy, badgeScale) in
+            listOf(
+                BadgeLabel("B", 149f, 147f, stop1Scale),
+                BadgeLabel("9", 197f, 103f, badge9Scale),
+            )) {
             if (badgeScale > 0.05f) {
                 val m = text.measure(label, style)
                 scale(badgeScale, badgeScale, Offset(cx * k, cy * k)) {
@@ -273,26 +320,30 @@ private data class BadgeLabel(val text: String, val cx: Float, val cy: Float, va
 @Composable
 internal fun IntroSpeedCheck(selected: Boolean, reduced: Boolean, modifier: Modifier = Modifier) {
     val colors = santiagoColors
-    val fill by animateColorAsState(
-        targetValue = if (selected) colors.userBlue else Color.Transparent,
-        animationSpec = if (reduced) snap() else tween(200, easing = SantiagoMotion.EaseEasing),
-        label = "speedPickFill",
-    )
-    val border by animateColorAsState(
-        targetValue = if (selected) colors.userBlue else ObRail,
-        animationSpec = if (reduced) snap() else tween(200, easing = SantiagoMotion.EaseEasing),
-        label = "speedPickBorder",
-    )
-    val checkProgress by animateFloatAsState(
-        targetValue = if (selected) 1f else 0f,
-        animationSpec = if (reduced) snap() else tween(240, easing = SantiagoMotion.SpringEasing),
-        label = "speedPickCheck",
-    )
-    val pop by animateFloatAsState(
-        targetValue = if (selected) 1f else 0.9f,
-        animationSpec = if (reduced) snap() else tween(260, easing = SantiagoMotion.BounceEasing),
-        label = "speedPickPop",
-    )
+    val fill by
+        animateColorAsState(
+            targetValue = if (selected) colors.userBlue else Color.Transparent,
+            animationSpec = if (reduced) snap() else tween(200, easing = SantiagoMotion.EaseEasing),
+            label = "speedPickFill",
+        )
+    val border by
+        animateColorAsState(
+            targetValue = if (selected) colors.userBlue else ObRail,
+            animationSpec = if (reduced) snap() else tween(200, easing = SantiagoMotion.EaseEasing),
+            label = "speedPickBorder",
+        )
+    val checkProgress by
+        animateFloatAsState(
+            targetValue = if (selected) 1f else 0f,
+            animationSpec = if (reduced) snap() else tween(240, easing = SantiagoMotion.SpringEasing),
+            label = "speedPickCheck",
+        )
+    val pop by
+        animateFloatAsState(
+            targetValue = if (selected) 1f else 0.9f,
+            animationSpec = if (reduced) snap() else tween(260, easing = SantiagoMotion.BounceEasing),
+            label = "speedPickPop",
+        )
     val checkData = remember {
         object {
             val check = path(IntroVectorPaths.SpeedCheck)
@@ -300,7 +351,7 @@ internal fun IntroSpeedCheck(selected: Boolean, reduced: Boolean, modifier: Modi
             val scratch = GPath()
         }
     }
-    Canvas(modifier.size(26.dp).clearAndSetSemantics { }) {
+    Canvas(modifier.size(26.dp).clearAndSetSemantics {}) {
         val center = Offset(size.width / 2f, size.height / 2f)
         val radius = size.minDimension / 2f - 1.dp.toPx()
         scale(if (reduced) 1f else pop, if (reduced) 1f else pop, center) {
@@ -329,21 +380,23 @@ internal fun IntroSpeedCheck(selected: Boolean, reduced: Boolean, modifier: Modi
 }
 
 /**
- * Web `.set-ic` tile (`32x32dp`, `border-radius: 9px`) rendering the exact 24×24 SVG icon of [Need] (`apps/web/src/onboarding.ts:34-44`).
+ * Web `.set-ic` tile (`32x32dp`, `border-radius: 9px`) rendering the exact 24×24 SVG icon of [Need]
+ * (`apps/web/src/onboarding.ts:34-44`).
  */
 @Composable
 internal fun IntroNeedTile(need: Need, modifier: Modifier = Modifier) {
     val colors = santiagoColors
-    val tileColor = when (need.colorToken) {
-        "sun" -> colors.sun
-        "tang" -> colors.tang
-        "rose" -> colors.rose
-        else -> colors.navy
-    }
+    val tileColor =
+        when (need.colorToken) {
+            "sun" -> colors.sun
+            "tang" -> colors.tang
+            "rose" -> colors.rose
+            else -> colors.navy
+        }
     val ink = if (need.colorToken == "sun") colors.onSun else Color.White
     val parsed = remember(need.iconPath) { path(need.iconPath) }
     Box(
-        modifier = modifier.size(32.dp).background(tileColor, RoundedCornerShape(9.dp)).clearAndSetSemantics { },
+        modifier = modifier.size(32.dp).background(tileColor, RoundedCornerShape(9.dp)).clearAndSetSemantics {},
         contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.size(20.dp)) {
@@ -364,20 +417,22 @@ internal fun IntroNeedTile(need: Need, modifier: Modifier = Modifier) {
 }
 
 /**
- * Exact 24×24 SVG glyphs of the demo (`ICON_WALK`, `ICON_TRAM`, `ICON_WAIT`, `ICON_OFF`, `ICON_FAST` in `apps/web/src/onboarding.ts`).
+ * Exact 24×24 SVG glyphs of the demo (`ICON_WALK`, `ICON_TRAM`, `ICON_WAIT`, `ICON_OFF`, `ICON_FAST` in
+ * `apps/web/src/onboarding.ts`).
  */
 @Composable
 internal fun DemoGlyph(kind: DemoGlyphKind, tint: Color, modifier: Modifier = Modifier) {
-    val parsed = remember(kind) {
-        when (kind) {
-            DemoGlyphKind.Walk -> path(IntroVectorPaths.Walk)
-            DemoGlyphKind.Tram -> path(IntroVectorPaths.TramDetails)
-            DemoGlyphKind.Wait -> path(IntroVectorPaths.WaitHand)
-            DemoGlyphKind.Off -> path(IntroVectorPaths.OffPin)
-            DemoGlyphKind.Fast -> path(IntroVectorPaths.Fast)
+    val parsed =
+        remember(kind) {
+            when (kind) {
+                DemoGlyphKind.Walk -> path(IntroVectorPaths.Walk)
+                DemoGlyphKind.Tram -> path(IntroVectorPaths.TramDetails)
+                DemoGlyphKind.Wait -> path(IntroVectorPaths.WaitHand)
+                DemoGlyphKind.Off -> path(IntroVectorPaths.OffPin)
+                DemoGlyphKind.Fast -> path(IntroVectorPaths.Fast)
+            }
         }
-    }
-    Canvas(modifier.clearAndSetSemantics { }) {
+    Canvas(modifier.clearAndSetSemantics {}) {
         val k = size.minDimension / 24f
         val stroke = Stroke(width = 2f, cap = StrokeCap.Round, join = StrokeJoin.Round)
         scale(k, k, Offset.Zero) {
@@ -423,7 +478,7 @@ internal fun DemoSketch(frame: DemoFrame, rideColor: Color, youAt: (Size) -> Off
     val houseRoof = if (dark) Color(0xFF3A3D47) else Color(0xFFE9E6E0)
     val text = rememberTextMeasurer()
     val names = listOf(tr("Hirschengraben"), tr("Bern, Bahnhof"), tr("Main entrance"))
-    Canvas(modifier.fillMaxSize().clearAndSetSemantics { }) {
+    Canvas(modifier.fillMaxSize().clearAndSetSemantics {}) {
         drawRect(ground)
         val at = youAt(size)
         val lat = DemoRoute.lat(frame.you)
@@ -444,7 +499,10 @@ internal fun DemoSketch(frame: DemoFrame, rideColor: Color, youAt: (Size) -> Off
         fun line(pts: List<P>, color: Color, width: Dp, alpha: Float = 1f) {
             if (pts.size < 2) return
             val gp = GPath()
-            pts.forEachIndexed { i, p -> val o = project(p); if (i == 0) gp.moveTo(o.x, o.y) else gp.lineTo(o.x, o.y) }
+            pts.forEachIndexed { i, p ->
+                val o = project(p)
+                if (i == 0) gp.moveTo(o.x, o.y) else gp.lineTo(o.x, o.y)
+            }
             drawPath(gp, color, alpha, Stroke(width.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
         }
         // Tilted street blocks and extruded houses around the way, so the scene reads as a 3D place
@@ -456,21 +514,24 @@ internal fun DemoSketch(frame: DemoFrame, rideColor: Color, youAt: (Size) -> Off
             val x0 = (cx + i) * grid
             val y0 = (cy + j) * grid
             if ((cx + i + 3 * (cy + j)) % 4 == 0) continue
-            val corners = listOf(
-                project(P(x0 + 4, y0 + 4)),
-                project(P(x0 + grid - 4, y0 + 4)),
-                project(P(x0 + grid - 4, y0 + grid - 4)),
-                project(P(x0 + 4, y0 + grid - 4)),
-            )
-            val base = GPath().apply {
-                corners.forEachIndexed { n, o -> if (n == 0) moveTo(o.x, o.y) else lineTo(o.x, o.y) }
-                close()
-            }
+            val corners =
+                listOf(
+                    project(P(x0 + 4, y0 + 4)),
+                    project(P(x0 + grid - 4, y0 + 4)),
+                    project(P(x0 + grid - 4, y0 + grid - 4)),
+                    project(P(x0 + 4, y0 + grid - 4)),
+                )
+            val base =
+                GPath().apply {
+                    corners.forEachIndexed { n, o -> if (n == 0) moveTo(o.x, o.y) else lineTo(o.x, o.y) }
+                    close()
+                }
             drawPath(base, houseWall)
-            val roof = GPath().apply {
-                corners.forEachIndexed { n, o -> if (n == 0) moveTo(o.x, o.y - lift) else lineTo(o.x, o.y - lift) }
-                close()
-            }
+            val roof =
+                GPath().apply {
+                    corners.forEachIndexed { n, o -> if (n == 0) moveTo(o.x, o.y - lift) else lineTo(o.x, o.y - lift) }
+                    close()
+                }
             drawPath(roof, houseRoof)
         }
         val ride = DemoRoute.ridePoints()
@@ -482,11 +543,12 @@ internal fun DemoSketch(frame: DemoFrame, rideColor: Color, youAt: (Size) -> Off
             line(walk.points, Ink, 10.dp, legAlpha(leg))
             line(walk.points, Sun, 7.dp, legAlpha(leg))
         }
-        val stops = listOf(
-            DemoRoute.TRACK.at(DemoRoute.S0),
-            DemoRoute.TRACK.at(DemoRoute.S1),
-            DemoRoute.WALK_3.at(DemoRoute.WALK_3.total),
-        )
+        val stops =
+            listOf(
+                DemoRoute.TRACK.at(DemoRoute.S0),
+                DemoRoute.TRACK.at(DemoRoute.S1),
+                DemoRoute.WALK_3.at(DemoRoute.WALK_3.total),
+            )
         val pillFontSp = (13f / fontScale.coerceAtLeast(1f) * fontScale.coerceAtMost(1.25f)).sp
         val label = TextStyle(color = Color.White, fontSize = pillFontSp, fontWeight = FontWeight.SemiBold)
         stops.forEachIndexed { i, p ->
@@ -500,7 +562,8 @@ internal fun DemoSketch(frame: DemoFrame, rideColor: Color, youAt: (Size) -> Off
             val boxW = m.size.width + 2 * padX
             val boxH = m.size.height + 2 * padY
             val rawLeft = if (i == 0) o.x - 13.dp.toPx() - boxW else o.x + 13.dp.toPx()
-            val clampedLeft = rawLeft.coerceIn(6.dp.toPx(), (size.width - boxW - 6.dp.toPx()).coerceAtLeast(6.dp.toPx()))
+            val clampedLeft =
+                rawLeft.coerceIn(6.dp.toPx(), (size.width - boxW - 6.dp.toPx()).coerceAtLeast(6.dp.toPx()))
             translate(clampedLeft, o.y - boxH / 2f) {
                 drawRoundRect(Ink, Offset.Zero, Size(boxW, boxH), CornerRadius(9.dp.toPx()))
                 drawText(m, topLeft = Offset(padX, padY))
@@ -511,7 +574,8 @@ internal fun DemoSketch(frame: DemoFrame, rideColor: Color, youAt: (Size) -> Off
 
 /** Where you are in the picture: the centre of the map's padded window (map/MapCamera.kt, cameraInsets). */
 internal fun puckPoint(size: Size, density: Float, topInsetDp: Float): Offset {
-    val insets = app.omniroute.santiago.map.cameraInsets(size.width.toInt(), size.height.toInt(), density, topInsetDp, 0f)
+    val insets =
+        app.omniroute.santiago.map.cameraInsets(size.width.toInt(), size.height.toInt(), density, topInsetDp, 0f)
     val head = insets[1].toFloat()
     val foot = insets[3].toFloat()
     return Offset(size.width / 2f, head + (size.height - head - foot) / 2f)

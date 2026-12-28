@@ -14,18 +14,20 @@ class MsaaFramebufferTest {
         assertEquals(listOf(3, 2), Es3FallbackContextFactory.preferredContextVersions().toList())
 
         val triedEs3 = mutableListOf<Int>()
-        val es3 = Es3FallbackContextFactory.selectContext("NO_CTX") { v ->
-            triedEs3 += v
-            if (v == 3) "ES3_CTX" else "ES2_CTX"
-        }
+        val es3 =
+            Es3FallbackContextFactory.selectContext("NO_CTX") { v ->
+                triedEs3 += v
+                if (v == 3) "ES3_CTX" else "ES2_CTX"
+            }
         assertEquals("ES3_CTX", es3)
         assertEquals(listOf(3), triedEs3)
 
         val triedFallback = mutableListOf<Int>()
-        val es2 = Es3FallbackContextFactory.selectContext("NO_CTX") { v ->
-            triedFallback += v
-            if (v == 3) "NO_CTX" else "ES2_CTX"
-        }
+        val es2 =
+            Es3FallbackContextFactory.selectContext("NO_CTX") { v ->
+                triedFallback += v
+                if (v == 3) "NO_CTX" else "ES2_CTX"
+            }
         assertEquals("ES2_CTX", es2)
         assertEquals(listOf(3, 2), triedFallback)
 
@@ -48,60 +50,136 @@ class MsaaFramebufferTest {
         // Standard 1080x2400 FHD+ fits 4x MSAA within 96 MiB and 4.0 MP caps.
         assertEquals(
             4,
-            MsaaFallbackPolicy.chooseSamples(es3NoMsaa, 1080, 2400, targetSamples = 4, needStencil = false, lowMemory = false),
+            MsaaFallbackPolicy.chooseSamples(
+                es3NoMsaa,
+                1080,
+                2400,
+                targetSamples = 4,
+                needStencil = false,
+                lowMemory = false,
+            ),
         )
         // Window already multisampled -> never take slow offscreen FBO path.
         assertEquals(
             0,
-            MsaaFallbackPolicy.chooseSamples(es3NoMsaa.copy(windowSamples = 4), 1080, 2400, targetSamples = 4, needStencil = false, lowMemory = false),
+            MsaaFallbackPolicy.chooseSamples(
+                es3NoMsaa.copy(windowSamples = 4),
+                1080,
+                2400,
+                targetSamples = 4,
+                needStencil = false,
+                lowMemory = false,
+            ),
         )
         assertEquals(
             0,
-            MsaaFallbackPolicy.chooseSamples(es3NoMsaa.copy(windowSamples = 2), 1080, 2400, targetSamples = 4, needStencil = false, lowMemory = false),
+            MsaaFallbackPolicy.chooseSamples(
+                es3NoMsaa.copy(windowSamples = 2),
+                1080,
+                2400,
+                targetSamples = 4,
+                needStencil = false,
+                lowMemory = false,
+            ),
         )
         // ES 2.0 context -> disabled.
         assertEquals(
             0,
-            MsaaFallbackPolicy.chooseSamples(caps(esMajor = 2, windowSamples = 0, maxFboSamples = 0), 1080, 2400, targetSamples = 4, needStencil = false, lowMemory = false),
+            MsaaFallbackPolicy.chooseSamples(
+                caps(esMajor = 2, windowSamples = 0, maxFboSamples = 0),
+                1080,
+                2400,
+                targetSamples = 4,
+                needStencil = false,
+                lowMemory = false,
+            ),
         )
         // Low memory -> disabled.
         assertEquals(
             0,
-            MsaaFallbackPolicy.chooseSamples(es3NoMsaa, 1080, 2400, targetSamples = 4, needStencil = false, lowMemory = true),
+            MsaaFallbackPolicy.chooseSamples(
+                es3NoMsaa,
+                1080,
+                2400,
+                targetSamples = 4,
+                needStencil = false,
+                lowMemory = true,
+            ),
         )
         // Degenerate or oversize renderbuffer dimensions -> disabled.
         assertEquals(
             0,
-            MsaaFallbackPolicy.chooseSamples(es3NoMsaa, 1, 2400, targetSamples = 4, needStencil = false, lowMemory = false),
+            MsaaFallbackPolicy.chooseSamples(
+                es3NoMsaa,
+                1,
+                2400,
+                targetSamples = 4,
+                needStencil = false,
+                lowMemory = false,
+            ),
         )
         assertEquals(
             0,
-            MsaaFallbackPolicy.chooseSamples(es3NoMsaa.copy(maxRenderbufferSize = 2048), 1080, 2400, targetSamples = 4, needStencil = false, lowMemory = false),
+            MsaaFallbackPolicy.chooseSamples(
+                es3NoMsaa.copy(maxRenderbufferSize = 2048),
+                1080,
+                2400,
+                targetSamples = 4,
+                needStencil = false,
+                lowMemory = false,
+            ),
         )
     }
 
     @Test
     fun policyBoundsMemoryAndSkipsHugePixelCounts() {
         val es3 = caps(esMajor = 3, windowSamples = 0, maxFboSamples = 4)
-        // 1280x2856 (~3.66 MP): 4x @ 8 B/sample is ~117 MB (> 96 MiB), so policy steps down to 2x (~58.5 MB) while preserving D24.
+        // 1280x2856 (~3.66 MP): 4x @ 8 B/sample is ~117 MB (> 96 MiB), so policy steps down to 2x (~58.5 MB) while
+        // preserving D24.
         assertEquals(
             2,
-            MsaaFallbackPolicy.chooseSamples(es3, 1280, 2856, targetSamples = 4, needStencil = false, lowMemory = false),
+            MsaaFallbackPolicy.chooseSamples(
+                es3,
+                1280,
+                2856,
+                targetSamples = 4,
+                needStencil = false,
+                lowMemory = false,
+            ),
         )
         // QHD+ 1440x3120 (~4.49 MP) and 4K 3840x2160 (~8.29 MP) exceed MAX_FALLBACK_PIXELS (4.0 MP) -> skipped.
         assertEquals(
             0,
-            MsaaFallbackPolicy.chooseSamples(es3, 1440, 3120, targetSamples = 4, needStencil = false, lowMemory = false),
+            MsaaFallbackPolicy.chooseSamples(
+                es3,
+                1440,
+                3120,
+                targetSamples = 4,
+                needStencil = false,
+                lowMemory = false,
+            ),
         )
         assertEquals(
             0,
-            MsaaFallbackPolicy.chooseSamples(es3, 3840, 2160, targetSamples = 4, needStencil = false, lowMemory = false),
+            MsaaFallbackPolicy.chooseSamples(
+                es3,
+                3840,
+                2160,
+                targetSamples = 4,
+                needStencil = false,
+                lowMemory = false,
+            ),
         )
         // Tight custom memory cap rejects even 2x when it would exceed budget.
         assertEquals(
             0,
             MsaaFallbackPolicy.chooseSamples(
-                es3, 1080, 2400, targetSamples = 4, needStencil = false, lowMemory = false,
+                es3,
+                1080,
+                2400,
+                targetSamples = 4,
+                needStencil = false,
+                lowMemory = false,
                 maxBytes = 16L shl 20,
             ),
         )
@@ -110,12 +188,18 @@ class MsaaFramebufferTest {
     @Test
     fun policyMatchesFormatsAndMotionBypassRules() {
         assertEquals(listOf(MsaaGlConst.GL_RGBA8), MsaaFallbackPolicy.colorFormatCandidates(8, 8, 8, 8))
-        assertEquals(listOf(MsaaGlConst.GL_RGB8, MsaaGlConst.GL_RGBA8), MsaaFallbackPolicy.colorFormatCandidates(8, 8, 8, 0))
+        assertEquals(
+            listOf(MsaaGlConst.GL_RGB8, MsaaGlConst.GL_RGBA8),
+            MsaaFallbackPolicy.colorFormatCandidates(8, 8, 8, 0),
+        )
         assertEquals(listOf(MsaaGlConst.GL_RGB565), MsaaFallbackPolicy.colorFormatCandidates(5, 6, 5, 0))
         assertTrue(MsaaFallbackPolicy.colorFormatCandidates(10, 10, 10, 2).isEmpty())
         assertTrue(MsaaFallbackPolicy.colorFormatCandidates(0, 0, 0, 0).isEmpty())
 
-        assertEquals(listOf(MsaaGlConst.GL_DEPTH24_STENCIL8), MsaaFallbackPolicy.depthFormatCandidates(needStencil = true, windowDepthBits = 24))
+        assertEquals(
+            listOf(MsaaGlConst.GL_DEPTH24_STENCIL8),
+            MsaaFallbackPolicy.depthFormatCandidates(needStencil = true, windowDepthBits = 24),
+        )
         assertEquals(
             listOf(MsaaGlConst.GL_DEPTH_COMPONENT24, MsaaGlConst.GL_DEPTH_COMPONENT16),
             MsaaFallbackPolicy.depthFormatCandidates(needStencil = false, windowDepthBits = 24),
@@ -161,7 +245,14 @@ class MsaaFramebufferTest {
 
     @Test
     fun framebufferAllocatesLazilyReusesWithoutStutterAndBindsCorrectly() {
-        val gl = FakeMsaaGlApi(version = "OpenGL ES 3.0", windowSamples = 0, maxFboSamples = 4, alphaBits = 8, depthBits = 24)
+        val gl =
+            FakeMsaaGlApi(
+                version = "OpenGL ES 3.0",
+                windowSamples = 0,
+                maxFboSamples = 4,
+                alphaBits = 8,
+                depthBits = 24,
+            )
         val fbo = MsaaFramebuffer(needStencil = false, gl = gl)
         fbo.onSurfaceCreated()
         fbo.onSurfaceChanged(1080, 2400)
@@ -199,7 +290,14 @@ class MsaaFramebufferTest {
 
     @Test
     fun stencilFramebufferUsesDepth24Stencil8AndInvalidatesStencil() {
-        val gl = FakeMsaaGlApi(version = "OpenGL ES 3.0", windowSamples = 0, maxFboSamples = 4, alphaBits = 8, depthBits = 24)
+        val gl =
+            FakeMsaaGlApi(
+                version = "OpenGL ES 3.0",
+                windowSamples = 0,
+                maxFboSamples = 4,
+                alphaBits = 8,
+                depthBits = 24,
+            )
         val fbo = MsaaFramebuffer(needStencil = true, gl = gl)
         fbo.onSurfaceCreated()
         assertTrue(fbo.beginFrame(1080, 2400, targetSamples = 4, lowMemory = false))
@@ -207,21 +305,26 @@ class MsaaFramebufferTest {
         assertEquals(MsaaGlConst.GL_DEPTH_STENCIL_ATTACHMENT, gl.lastDepthAttachment)
         fbo.resolveAndUnbind()
         assertEquals(
-            listOf(MsaaGlConst.GL_COLOR_ATTACHMENT0, MsaaGlConst.GL_DEPTH_ATTACHMENT, MsaaGlConst.GL_STENCIL_ATTACHMENT),
+            listOf(
+                MsaaGlConst.GL_COLOR_ATTACHMENT0,
+                MsaaGlConst.GL_DEPTH_ATTACHMENT,
+                MsaaGlConst.GL_STENCIL_ATTACHMENT,
+            ),
             gl.lastInvalidated,
         )
     }
 
     @Test
     fun opaqueWindowFallsBackFromRgb8ToRgba8WhenProbeBlitRejectsRgb8() {
-        val gl = FakeMsaaGlApi(
-            version = "OpenGL ES 3.0",
-            windowSamples = 0,
-            maxFboSamples = 4,
-            alphaBits = 0,
-            depthBits = 24,
-            rejectBlitColorFormats = setOf(MsaaGlConst.GL_RGB8),
-        )
+        val gl =
+            FakeMsaaGlApi(
+                version = "OpenGL ES 3.0",
+                windowSamples = 0,
+                maxFboSamples = 4,
+                alphaBits = 0,
+                depthBits = 24,
+                rejectBlitColorFormats = setOf(MsaaGlConst.GL_RGB8),
+            )
         val fbo = MsaaFramebuffer(needStencil = false, gl = gl)
         fbo.onSurfaceCreated()
         assertTrue(fbo.beginFrame(1080, 2400, targetSamples = 4, lowMemory = false))
@@ -235,12 +338,13 @@ class MsaaFramebufferTest {
 
     @Test
     fun allocationStepsDownSamplesAndLatchesTotalFailureWithoutStutter() {
-        val stepDownGl = FakeMsaaGlApi(
-            version = "OpenGL ES 3.0",
-            windowSamples = 0,
-            maxFboSamples = 4,
-            rejectStorageSamples = setOf(4),
-        )
+        val stepDownGl =
+            FakeMsaaGlApi(
+                version = "OpenGL ES 3.0",
+                windowSamples = 0,
+                maxFboSamples = 4,
+                rejectStorageSamples = setOf(4),
+            )
         val stepDownFbo = MsaaFramebuffer(needStencil = false, gl = stepDownGl)
         stepDownFbo.onSurfaceCreated()
         assertTrue(stepDownFbo.beginFrame(1080, 2400, targetSamples = 4, lowMemory = false))
@@ -254,12 +358,13 @@ class MsaaFramebufferTest {
         stepDownFbo.resolveAndUnbind()
 
         // Total driver failure latches per surface size so subsequent frames do zero allocation attempts.
-        val failGl = FakeMsaaGlApi(
-            version = "OpenGL ES 3.0",
-            windowSamples = 0,
-            maxFboSamples = 4,
-            rejectBlitColorFormats = setOf(MsaaGlConst.GL_RGBA8, MsaaGlConst.GL_RGB8),
-        )
+        val failGl =
+            FakeMsaaGlApi(
+                version = "OpenGL ES 3.0",
+                windowSamples = 0,
+                maxFboSamples = 4,
+                rejectBlitColorFormats = setOf(MsaaGlConst.GL_RGBA8, MsaaGlConst.GL_RGB8),
+            )
         val failFbo = MsaaFramebuffer(needStencil = false, gl = failGl)
         failFbo.onSurfaceCreated()
         assertFalse(failFbo.beginFrame(1080, 2400, targetSamples = 4, lowMemory = false))
@@ -346,18 +451,19 @@ class MsaaFramebufferTest {
         a: Int = 8,
         depth: Int = 24,
         stencil: Int = 0,
-    ) = GlSurfaceCapabilities(
-        esMajorVersion = esMajor,
-        windowSamples = windowSamples,
-        maxFboSamples = maxFboSamples,
-        maxRenderbufferSize = maxRboSize,
-        redBits = r,
-        greenBits = g,
-        blueBits = b,
-        alphaBits = a,
-        depthBits = depth,
-        stencilBits = stencil,
-    )
+    ) =
+        GlSurfaceCapabilities(
+            esMajorVersion = esMajor,
+            windowSamples = windowSamples,
+            maxFboSamples = maxFboSamples,
+            maxRenderbufferSize = maxRboSize,
+            redBits = r,
+            greenBits = g,
+            blueBits = b,
+            alphaBits = a,
+            depthBits = depth,
+            stencilBits = stencil,
+        )
 
     private class FakeMsaaGlApi(
         private val version: String = "OpenGL ES 3.0",
@@ -399,18 +505,22 @@ class MsaaFramebufferTest {
 
         override fun getString(name: Int): String? = if (name == MsaaGlConst.GL_VERSION) version else null
 
-        override fun getInteger(name: Int): Int = when (name) {
-            MsaaGlConst.GL_SAMPLES -> windowSamples
-            MsaaGlConst.GL_MAX_SAMPLES -> { queriedMaxSamples = true; maxFboSamples }
-            MsaaGlConst.GL_MAX_RENDERBUFFER_SIZE -> maxRenderbufferSize
-            MsaaGlConst.GL_RED_BITS -> redBits
-            MsaaGlConst.GL_GREEN_BITS -> greenBits
-            MsaaGlConst.GL_BLUE_BITS -> blueBits
-            MsaaGlConst.GL_ALPHA_BITS -> alphaBits
-            MsaaGlConst.GL_DEPTH_BITS -> depthBits
-            MsaaGlConst.GL_STENCIL_BITS -> stencilBits
-            else -> 0
-        }
+        override fun getInteger(name: Int): Int =
+            when (name) {
+                MsaaGlConst.GL_SAMPLES -> windowSamples
+                MsaaGlConst.GL_MAX_SAMPLES -> {
+                    queriedMaxSamples = true
+                    maxFboSamples
+                }
+                MsaaGlConst.GL_MAX_RENDERBUFFER_SIZE -> maxRenderbufferSize
+                MsaaGlConst.GL_RED_BITS -> redBits
+                MsaaGlConst.GL_GREEN_BITS -> greenBits
+                MsaaGlConst.GL_BLUE_BITS -> blueBits
+                MsaaGlConst.GL_ALPHA_BITS -> alphaBits
+                MsaaGlConst.GL_DEPTH_BITS -> depthBits
+                MsaaGlConst.GL_STENCIL_BITS -> stencilBits
+                else -> 0
+            }
 
         override fun getError(): Int {
             val e = error
@@ -444,7 +554,10 @@ class MsaaFramebufferTest {
 
         override fun bindFramebuffer(target: Int, id: Int) {
             when (target) {
-                MsaaGlConst.GL_FRAMEBUFFER -> { boundReadFbo = id; boundDrawFbo = id }
+                MsaaGlConst.GL_FRAMEBUFFER -> {
+                    boundReadFbo = id
+                    boundDrawFbo = id
+                }
                 MsaaGlConst.GL_READ_FRAMEBUFFER -> boundReadFbo = id
                 MsaaGlConst.GL_DRAW_FRAMEBUFFER -> boundDrawFbo = id
             }

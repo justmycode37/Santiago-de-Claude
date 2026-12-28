@@ -18,7 +18,9 @@ nonisolated struct VehicleRoster: Sendable {
         var colour: UInt32 { UInt32(tone, radix: 16) ?? 0xC8CACC }
         var file: String { String(id.prefix { $0 != "/" }) }
         /// Whether there is a cab at the end that runs ahead, or at the other one.
-        func hasCab(ahead: Bool, _ isTurned: Bool) -> Bool { cabs.count == 2 && cabs[ahead != isTurned ? 1 : 0] }
+        func hasCab(ahead: Bool, _ isTurned: Bool) -> Bool {
+            cabs.count == 2 && cabs[ahead != isTurned ? 1 : 0]
+        }
     }
 
     let cars: [Car]
@@ -45,12 +47,17 @@ nonisolated struct VehicleRoster: Sendable {
     /// The app's own. The first who asks waits a few milliseconds for it, so `LiveVehiclesStore` has it read in the background.
     static let shared: VehicleRoster? = {
         #if DEBUG
-        let folder = ProcessInfo.processInfo.environment["SANTIAGO_RESOURCES"].map { URL(fileURLWithPath: $0).deletingLastPathComponent().appending(path: "Vehicles") }
+            let folder = ProcessInfo.processInfo.environment["SANTIAGO_RESOURCES"]
+                .map { URL(fileURLWithPath: $0).deletingLastPathComponent().appending(path: "Vehicles") }
         #else
-        let folder: URL? = nil
+            let folder: URL? = nil
         #endif
         func data(_ name: String) -> Data? {
-            let url = folder?.appending(path: name + ".json") ?? Bundle.main.url(forResource: name, withExtension: "json", subdirectory: "Vehicles") ?? Bundle.main.url(forResource: name, withExtension: "json")
+            let url = folder?.appending(path: name + ".json") ?? Bundle.main.url(
+                forResource: name,
+                withExtension: "json",
+                subdirectory: "Vehicles"
+            ) ?? Bundle.main.url(forResource: name, withExtension: "json")
             return url.flatMap { try? Data(contentsOf: $0) }
         }
         guard let v = data("vehicles"), let f = data("fleet") else { return nil }
@@ -66,9 +73,15 @@ nonisolated struct VehicleRoster: Sendable {
             all[file, default: [:]][String(c.element.id.dropFirst(file.count + 1))] = c.offset
         }
         makes = table.formations.compactMapValues { f in
-            guard !f.cars.isEmpty, f.cars.allSatisfy({ $0.count == 2 && cars.indices.contains($0[0]) }) else { return nil }
+            guard !f.cars.isEmpty,
+                  f.cars.allSatisfy({ $0.count == 2 && cars.indices.contains($0[0]) }) else { return nil }
             let all = f.cars.map { (car: cars[$0[0]], number: $0[0], turned: $0[1] != 0) }
-            var m = VehicleMake(parts: all.map(\.car.length), width: all.map(\.car.width).max() ?? 2.5, cabs: f.cabs, gap: f.gap), at = 0.0
+            var m = VehicleMake(
+                parts: all.map(\.car.length),
+                width: all.map(\.car.width).max() ?? 2.5,
+                cabs: f.cabs,
+                gap: f.gap
+            ), at = 0.0
             for c in all {
                 m.doors += c.car.doors.map { at + (c.turned ? c.car.length - $0 : $0) }
                 at += c.car.length + f.gap
@@ -76,7 +89,14 @@ nonisolated struct VehicleRoster: Sendable {
             m.doors.sort()
             m.looks = all.indices.map { i in
                 let c = all[i], meetsCab = i + 1 < all.count && all[i + 1].car.hasCab(ahead: false, all[i + 1].turned)
-                return VehicleMake.Look(car: c.number, isTurned: c.turned, width: c.car.width, height: c.car.height, colour: c.car.colour, isJoined: !meetsCab && !c.car.hasCab(ahead: true, c.turned))
+                return VehicleMake.Look(
+                    car: c.number,
+                    isTurned: c.turned,
+                    width: c.car.width,
+                    height: c.car.height,
+                    colour: c.car.colour,
+                    isJoined: !meetsCab && !c.car.hasCab(ahead: true, c.turned)
+                )
             }
             return m
         }
@@ -84,7 +104,9 @@ nonisolated struct VehicleRoster: Sendable {
         rules = Dictionary(grouping: table.rules) { $0.op ?? "" }
     }
 
-    private static func fold(_ s: String) -> String { s.trimmingCharacters(in: .whitespaces).lowercased() }
+    private static func fold(_ s: String) -> String {
+        s.trimmingCharacters(in: .whitespaces).lowercased()
+    }
 
     /// The number alone: "IC3" of the category IC is line 3, and so are "IC 3" and "3".
     static func number(_ name: String, category: String) -> String {
@@ -111,22 +133,34 @@ nonisolated struct VehicleRoster: Sendable {
     /// The regions a place is in.
     func regions(_ p: CLLocationCoordinate2D?) -> Set<String> {
         guard let p else { return [] }
-        return Set(table.regions.filter { $0.value.contains { c in c.count == 3 && LiveGeo.distKm(p, CLLocationCoordinate2D(latitude: c[0], longitude: c[1])) <= c[2] } }.keys)
+        return Set(table.regions.filter { $0.value.contains { c in c.count == 3 && LiveGeo.distKm(
+            p,
+            CLLocationCoordinate2D(latitude: c[0], longitude: c[1])
+        ) <= c[2] } }.keys)
     }
 
     /// The formations that run on a line, each as often as it is likely: its operator's, or neutral ones of that kind.
-    func names(mode: Kante_V1_Mode, category: String, operator owner: String, name: String, in here: Set<String>) -> [String] {
+    func names(mode: Kante_V1_Mode, category: String, operator owner: String, name: String,
+               in here: Set<String>) -> [String]
+    {
         // (whatever the timetable calls it: a lift is no cable car's cabin)
-        let kind = Self.kind(mode), cat = mode == .lift ? Self.lift : category.uppercased(), line = Self.number(name, category: category)
+        let kind = Self.kind(mode), cat = mode == .lift ? Self.lift : category.uppercased(), line = Self.number(
+            name,
+            category: category
+        )
         func fits(_ r: Rule, _ kind: String) -> Bool {
-            (r.mode?.contains(kind) ?? true) && (r.cat?.contains(cat) ?? true) && (r.line?.contains(line) ?? true) && (r.in.map { !here.isDisjoint(with: $0) } ?? true)
+            (r.mode?.contains(kind) ?? true) && (r.cat?.contains(cat) ?? true) && (r.line?.contains(line) ?? true) &&
+                (r.in.map { !here.isDisjoint(with: $0) } ?? true)
         }
-        let own = (operators[Self.fold(owner)].flatMap { rules[$0] } ?? []).filter { mode != .lift || $0.cat?.contains(Self.lift) == true }
+        let own = (operators[Self.fold(owner)].flatMap { rules[$0] } ?? [])
+            .filter { mode != .lift || $0.cat?.contains(Self.lift) == true }
         // (a railway's rules are for its rack trains, too: the timetable calls the same trains now this, now that)
         let its = own.first { fits($0, kind) } ?? (mode == .rack ? own.first { fits($0, "rail") } : nil)
         return (its ?? rules[""]?.first { fits($0, kind) })?.use ?? []
     }
 
-    func make(_ formation: String) -> VehicleMake? { makes[formation] }
+    func make(_ formation: String) -> VehicleMake? {
+        makes[formation]
+    }
     var formations: [String] { makes.keys.sorted() }
 }

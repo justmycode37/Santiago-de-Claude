@@ -46,8 +46,7 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "w900dp-h600dp-land-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class MapBarSideMotionTest {
-    @get:Rule
-    val ui = createEmptyComposeRule()
+    @get:Rule val ui = createEmptyComposeRule()
 
     private lateinit var host: ActivityController<ComponentActivity>
     private lateinit var model: Planner
@@ -94,7 +93,8 @@ class MapBarSideMotionTest {
         settle()
     }
 
-    private fun bar(): Rect = ui.onNodeWithTag(BAR_SURFACE_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+    private fun bar(): Rect =
+        ui.onNodeWithTag(BAR_SURFACE_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
 
     private fun barX() = bar().center.x
 
@@ -118,10 +118,11 @@ class MapBarSideMotionTest {
         repeat(3) { frame() }
     }
 
-    private fun frames(count: Int): List<Float> = (1..count).map {
-        frame()
-        barX()
-    }
+    private fun frames(count: Int): List<Float> =
+        (1..count).map {
+            frame()
+            barX()
+        }
 
     private fun press(at: Offset) {
         finger = at

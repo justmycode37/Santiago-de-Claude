@@ -4,17 +4,15 @@ import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
 import app.omniroute.santiago.map.Platforms
+import java.text.Normalizer
+import java.util.Locale
+import java.util.WeakHashMap
 import kante.v1.BBox
 import kante.v1.Coord
 import kante.v1.Mode
 import kante.v1.Place
 import kante.v1.PlaceKind
 import kante.v1.Vehicle
-import java.text.Normalizer
-import java.util.Locale
-import java.util.WeakHashMap
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -26,10 +24,12 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 
 /**
- * Pure 3D relief transit station indexing, viewport framing, hierarchical thinning, multi-anchor
- * collision placement, ridge occlusion, contrast palettes, and hit-testing.
+ * Pure 3D relief transit station indexing, viewport framing, hierarchical thinning, multi-anchor collision placement,
+ * ridge occlusion, contrast palettes, and hit-testing.
  *
  * Free of Android graphics and Compose types so all invariants run directly in plain JVM unit tests.
  */
@@ -45,13 +45,18 @@ internal enum class TerrainStopMode(
     BUS(Mode.MODE_BUS, 1 shl 4, 88f);
 
     companion object {
-        fun from(mode: Mode?): TerrainStopMode = when (mode) {
-            Mode.MODE_RAIL, Mode.MODE_RACK -> RAIL
-            Mode.MODE_CABLEWAY, Mode.MODE_FUNICULAR, Mode.MODE_LIFT -> CABLEWAY
-            Mode.MODE_BOAT -> BOAT
-            Mode.MODE_TRAM, Mode.MODE_METRO -> TRAM
-            else -> BUS
-        }
+        fun from(mode: Mode?): TerrainStopMode =
+            when (mode) {
+                Mode.MODE_RAIL,
+                Mode.MODE_RACK -> RAIL
+                Mode.MODE_CABLEWAY,
+                Mode.MODE_FUNICULAR,
+                Mode.MODE_LIFT -> CABLEWAY
+                Mode.MODE_BOAT -> BOAT
+                Mode.MODE_TRAM,
+                Mode.MODE_METRO -> TRAM
+                else -> BUS
+            }
 
         fun modesFor(primary: TerrainStopMode, mask: Int): List<Mode> {
             val out = ArrayList<Mode>(5)
@@ -91,24 +96,32 @@ internal class TerrainStopRecord(
     val line1: String,
     val line2: String?,
 ) {
-    val isMajor: Boolean get() = primaryMode == TerrainStopMode.RAIL || isInterchange
-    val eligibleMajorZoom: Boolean get() = isMajor && !shadowedByRail
-    val modeCount: Int get() = Integer.bitCount(modeMask).coerceAtLeast(1)
+    val isMajor: Boolean
+        get() = primaryMode == TerrainStopMode.RAIL || isInterchange
+
+    val eligibleMajorZoom: Boolean
+        get() = isMajor && !shadowedByRail
+
+    val modeCount: Int
+        get() = Integer.bitCount(modeMask).coerceAtLeast(1)
+
     val stableHash: Int = (id.hashCode() * 31) xor name.hashCode()
 
-    @Volatile
-    private var cachedPlace: Place? = null
+    @Volatile private var cachedPlace: Place? = null
 
     fun toPlace(): Place {
-        cachedPlace?.let { return it }
-        val built = Place.newBuilder()
-            .setId(id)
-            .setName(name)
-            .setKind(PlaceKind.PLACE_KIND_STATION)
-            .setIcon("station")
-            .addAllModes(TerrainStopMode.modesFor(primaryMode, modeMask))
-            .setPos(coord(lat, lon))
-            .build()
+        cachedPlace?.let {
+            return it
+        }
+        val built =
+            Place.newBuilder()
+                .setId(id)
+                .setName(name)
+                .setKind(PlaceKind.PLACE_KIND_STATION)
+                .setIcon("station")
+                .addAllModes(TerrainStopMode.modesFor(primaryMode, modeMask))
+                .setPos(coord(lat, lon))
+                .build()
         cachedPlace = built
         return built
     }
@@ -134,13 +147,14 @@ internal data class StopLabelPalette(
     val symbolRimArgb: Int,
     val symbolOuterArgb: Int,
 ) {
-    fun symbolFillArgb(mode: TerrainStopMode): Int = when (mode) {
-        TerrainStopMode.RAIL -> if (darkGround) 0xFFE01E26.toInt() else 0xFFD4141B.toInt()
-        TerrainStopMode.TRAM -> if (darkGround) 0xFF1E6EC2.toInt() else 0xFF15589C.toInt()
-        TerrainStopMode.BUS -> if (darkGround) 0xFF3E5C8F.toInt() else 0xFF344D77.toInt()
-        TerrainStopMode.BOAT -> if (darkGround) 0xFF1180A1.toInt() else 0xFF0B6C8A.toInt()
-        TerrainStopMode.CABLEWAY -> if (darkGround) 0xFF237566.toInt() else 0xFF1B5E51.toInt()
-    }
+    fun symbolFillArgb(mode: TerrainStopMode): Int =
+        when (mode) {
+            TerrainStopMode.RAIL -> if (darkGround) 0xFFE01E26.toInt() else 0xFFD4141B.toInt()
+            TerrainStopMode.TRAM -> if (darkGround) 0xFF1E6EC2.toInt() else 0xFF15589C.toInt()
+            TerrainStopMode.BUS -> if (darkGround) 0xFF3E5C8F.toInt() else 0xFF344D77.toInt()
+            TerrainStopMode.BOAT -> if (darkGround) 0xFF1180A1.toInt() else 0xFF0B6C8A.toInt()
+            TerrainStopMode.CABLEWAY -> if (darkGround) 0xFF237566.toInt() else 0xFF1B5E51.toInt()
+        }
 }
 
 /** Pure zoom, hierarchy, contrast, typography, and collision constants for 3D terrain station labels. */
@@ -185,31 +199,34 @@ internal object TerrainStopRules {
     }
 
     /** Sparse label ceiling by zoom and memory tier so tilted relief stays calm and readable. */
-    fun maxLabels(zoom: Double, lowMemory: Boolean = false): Int = when {
-        zoom < MAJOR_MIN_ZOOM -> 0
-        zoom < 13.6 -> if (lowMemory) 5 else 8
-        zoom < 14.6 -> if (lowMemory) 7 else 10
-        zoom < LOCAL_MIN_ZOOM -> if (lowMemory) 8 else 12
-        zoom < 16.3 -> if (lowMemory) 10 else 14
-        else -> if (lowMemory) 12 else 17
-    }.coerceAtMost(MAX_PLACED_STOPS)
+    fun maxLabels(zoom: Double, lowMemory: Boolean = false): Int =
+        when {
+            zoom < MAJOR_MIN_ZOOM -> 0
+            zoom < 13.6 -> if (lowMemory) 5 else 8
+            zoom < 14.6 -> if (lowMemory) 7 else 10
+            zoom < LOCAL_MIN_ZOOM -> if (lowMemory) 8 else 12
+            zoom < 16.3 -> if (lowMemory) 10 else 14
+            else -> if (lowMemory) 12 else 17
+        }.coerceAtMost(MAX_PLACED_STOPS)
 
     /** Minimum screen separation between placed station anchors so clusters never bunch together. */
-    fun minAnchorSpacingDp(zoom: Double, isMajor: Boolean): Float = when {
-        zoom < 13.6 -> 94f
-        zoom < 14.6 -> 82f
-        zoom < LOCAL_MIN_ZOOM -> 72f
-        zoom < 16.3 -> if (isMajor) 60f else 76f
-        else -> if (isMajor) 50f else 64f
-    }
+    fun minAnchorSpacingDp(zoom: Double, isMajor: Boolean): Float =
+        when {
+            zoom < 13.6 -> 94f
+            zoom < 14.6 -> 82f
+            zoom < LOCAL_MIN_ZOOM -> 72f
+            zoom < 16.3 -> if (isMajor) 60f else 76f
+            else -> if (isMajor) 50f else 64f
+        }
 
     /** Radius in real metres around the camera target within which local z15.5+ stops are shown. */
-    fun localRadiusMetres(zoom: Double): Double = when {
-        zoom < LOCAL_PREWARM_ZOOM -> 0.0
-        zoom < 16.0 -> 950.0
-        zoom < 16.7 -> 1_250.0
-        else -> 1_550.0
-    }
+    fun localRadiusMetres(zoom: Double): Double =
+        when {
+            zoom < LOCAL_PREWARM_ZOOM -> 0.0
+            zoom < 16.0 -> 950.0
+            zoom < 16.7 -> 1_250.0
+            else -> 1_550.0
+        }
 
     /** Max eye-to-station distance in multiples of camera target distance before horizon haze hides labels. */
     fun majorReachFactor(pitchDeg: Double): Double {
@@ -217,26 +234,29 @@ internal object TerrainStopRules {
         return 2.55 + 1.15 * sin(p)
     }
 
-    fun fontSizeDp(isMajor: Boolean, importance: Float): Float = when {
-        isMajor && importance >= 305f -> 13.2f
-        isMajor -> 12.2f
-        else -> 11.4f
-    }
+    fun fontSizeDp(isMajor: Boolean, importance: Float): Float =
+        when {
+            isMajor && importance >= 305f -> 13.2f
+            isMajor -> 12.2f
+            else -> 11.4f
+        }
 
     fun lineHeightDp(fontSizeDp: Float): Float = fontSizeDp * 1.22f
 
-    fun symbolSizeDp(isMajor: Boolean, importance: Float): Float = when {
-        isMajor && importance >= 305f -> 19.5f
-        isMajor -> 17.5f
-        else -> 15.0f
-    }
+    fun symbolSizeDp(isMajor: Boolean, importance: Float): Float =
+        when {
+            isMajor && importance >= 305f -> 19.5f
+            isMajor -> 17.5f
+            else -> 15.0f
+        }
 
-    fun haloWidthDp(isMajor: Boolean, darkGround: Boolean): Float = when {
-        darkGround && isMajor -> 3.6f
-        darkGround -> 3.2f
-        isMajor -> 3.5f
-        else -> 3.1f
-    }
+    fun haloWidthDp(isMajor: Boolean, darkGround: Boolean): Float =
+        when {
+            darkGround && isMajor -> 3.6f
+            darkGround -> 3.2f
+            isMajor -> 3.5f
+            else -> 3.1f
+        }
 
     /** Subtle depth taper so midground stations sit behind foreground hubs without shrinking unreadable. */
     fun perspectiveScale(perspRatio: Double, isMajor: Boolean): Float {
@@ -254,18 +274,19 @@ internal object TerrainStopRules {
         if (zoom < minZ || maxReachWorld <= 0.0 || eyeDistWorld > maxReachWorld) return 0f
         val zoomEntry = (0.82 + (zoom - minZ) / 0.25 * 0.18).coerceIn(0.82, 1.0)
         val fadeStart = maxReachWorld * 0.76
-        val distFade = if (eyeDistWorld <= fadeStart) {
-            1.0
-        } else {
-            ((maxReachWorld - eyeDistWorld) / max(1e-6, maxReachWorld - fadeStart)).coerceIn(0.0, 1.0)
-        }
+        val distFade =
+            if (eyeDistWorld <= fadeStart) {
+                1.0
+            } else {
+                ((maxReachWorld - eyeDistWorld) / max(1e-6, maxReachWorld - fadeStart)).coerceIn(0.0, 1.0)
+            }
         return (zoomEntry * distFade).toFloat().coerceIn(0f, 1f)
     }
 
     /**
      * Contrast-tuned palette:
-     * - Over orthophotos ([satellite] == true) or dark theme ([dark] == true): crisp bright ink with
-     *   a deep charcoal-navy halo so text pops over both bright snow/glaciers and dark forest shadows.
+     * - Over orthophotos ([satellite] == true) or dark theme ([dark] == true): crisp bright ink with a deep
+     *   charcoal-navy halo so text pops over both bright snow/glaciers and dark forest shadows.
      * - Over daylight topographic map: deep slate-black ink with a strong opaque white halo and subtle outer keyline.
      */
     fun palette(dark: Boolean, satellite: Boolean): StopLabelPalette {
@@ -304,8 +325,8 @@ internal object TerrainStopRules {
     }
 
     /**
-     * Splits long Swiss transit names into at most two compact balanced lines (e.g. `"Zürich,\nParadeplatz"`)
-     * so labels stay narrow over steep valleys while preserving full station names.
+     * Splits long Swiss transit names into at most two compact balanced lines (e.g. `"Zürich,\nParadeplatz"`) so labels
+     * stay narrow over steep valleys while preserving full station names.
      */
     fun splitDisplayLines(rawName: String): Pair<String, String?> {
         val clean = rawName.trim()
@@ -335,7 +356,8 @@ internal object TerrainStopRules {
         }
         if (bestSplit > 0) {
             val sep = clean[bestSplit]
-            val line1 = if (sep == ' ') clean.substring(0, bestSplit).trim() else clean.substring(0, bestSplit + 1).trim()
+            val line1 =
+                if (sep == ' ') clean.substring(0, bestSplit).trim() else clean.substring(0, bestSplit + 1).trim()
             val line2 = clean.substring(bestSplit + 1).trim()
             if (line1.isNotEmpty() && line2.isNotEmpty()) {
                 return truncateLine(line1, 20) to truncateLine(line2, 20)
@@ -354,14 +376,38 @@ internal object TerrainStopRules {
         if (text.isEmpty()) return 0f
         var em = 0f
         for (i in 0 until text.length) {
-            em += when (text[i]) {
-                ' ' -> 0.28f
-                ',', '.', '\'', ':', ';', '!', '|', 'i', 'l', 'I', '1' -> 0.32f
-                '-', '/', '(', ')', 'f', 'j', 'r', 't' -> 0.42f
-                'm', 'w', 'M', 'W' -> 0.86f
-                in 'A'..'Z', 'Ä', 'Ö', 'Ü' -> 0.68f
-                else -> 0.58f
-            }
+            em +=
+                when (text[i]) {
+                    ' ' -> 0.28f
+                    ',',
+                    '.',
+                    '\'',
+                    ':',
+                    ';',
+                    '!',
+                    '|',
+                    'i',
+                    'l',
+                    'I',
+                    '1' -> 0.32f
+                    '-',
+                    '/',
+                    '(',
+                    ')',
+                    'f',
+                    'j',
+                    'r',
+                    't' -> 0.42f
+                    'm',
+                    'w',
+                    'M',
+                    'W' -> 0.86f
+                    in 'A'..'Z',
+                    'Ä',
+                    'Ö',
+                    'Ü' -> 0.68f
+                    else -> 0.58f
+                }
         }
         return em * fontSizeDp + 2f
     }
@@ -385,8 +431,12 @@ internal data class TerrainStopBounds(
 ) {
     fun covers(required: TerrainStopBounds): Boolean {
         if (required.includeLocal && !includeLocal) return false
-        if (westLon > required.westLon || eastLon < required.eastLon ||
-            southLat > required.southLat || northLat < required.northLat) {
+        if (
+            westLon > required.westLon ||
+                eastLon < required.eastLon ||
+                southLat > required.southLat ||
+                northLat < required.northLat
+        ) {
             return false
         }
         // Re-query when zooming in substantially so smaller stations excluded by wide-view caps enter the window.
@@ -514,11 +564,12 @@ internal class TerrainStopWindow(
 )
 
 /**
- * Compact spatial-grid station index built once from bundled ATLAS [Platforms] on a background
- * dispatcher. Subsequent viewport queries inspect only the overlapping grid cells, never walking
- * the full 27,000-stop dataset on camera moves or render frames.
+ * Compact spatial-grid station index built once from bundled ATLAS [Platforms] on a background dispatcher. Subsequent
+ * viewport queries inspect only the overlapping grid cells, never walking the full 27,000-stop dataset on camera moves
+ * or render frames.
  */
-internal class TerrainStopIndex private constructor(
+internal class TerrainStopIndex
+private constructor(
     val stopCount: Int,
     private val majorCells: Array<List<TerrainStopRecord>>,
     private val localCells: Array<List<TerrainStopRecord>>,
@@ -535,8 +586,11 @@ internal class TerrainStopIndex private constructor(
         val c1 = lonCol(bounds.eastLon)
         val r0 = latRow(bounds.southLat)
         val r1 = latRow(bounds.northLat)
-        val touchesOutside = bounds.westLon < GRID_MIN_LON || bounds.eastLon > GRID_MAX_LON ||
-            bounds.southLat < GRID_MIN_LAT || bounds.northLat > GRID_MAX_LAT
+        val touchesOutside =
+            bounds.westLon < GRID_MIN_LON ||
+                bounds.eastLon > GRID_MAX_LON ||
+                bounds.southLat < GRID_MIN_LAT ||
+                bounds.northLat > GRID_MAX_LAT
 
         val majors = ArrayList<TerrainStopRecord>(96)
         for (r in r0..r1) {
@@ -580,8 +634,12 @@ internal class TerrainStopIndex private constructor(
                         val cell = localCells[rowOffset + c]
                         for (i in cell.indices) {
                             val s = cell[i]
-                            if (s.lon in lWest..lEast && s.lat in lSouth..lNorth &&
-                                TerrainStopRules.metresBetween(bounds.targetLat, bounds.targetLon, s.lat, s.lon) <= bounds.localRadiusMetres) {
+                            if (
+                                s.lon in lWest..lEast &&
+                                    s.lat in lSouth..lNorth &&
+                                    TerrainStopRules.metresBetween(bounds.targetLat, bounds.targetLon, s.lat, s.lon) <=
+                                        bounds.localRadiusMetres
+                            ) {
                                 locals += s
                             }
                         }
@@ -589,8 +647,12 @@ internal class TerrainStopIndex private constructor(
                 }
                 if (touchesOutside) {
                     for (s in outsideLocal) {
-                        if (s.lon in lWest..lEast && s.lat in lSouth..lNorth &&
-                            TerrainStopRules.metresBetween(bounds.targetLat, bounds.targetLon, s.lat, s.lon) <= bounds.localRadiusMetres) {
+                        if (
+                            s.lon in lWest..lEast &&
+                                s.lat in lSouth..lNorth &&
+                                TerrainStopRules.metresBetween(bounds.targetLat, bounds.targetLon, s.lat, s.lon) <=
+                                    bounds.localRadiusMetres
+                        ) {
                             locals += s
                         }
                     }
@@ -648,16 +710,14 @@ internal class TerrainStopIndex private constructor(
         private const val RAIL_SHADOW_METRES = 225.0
 
         private val worldBox: BBox by lazy {
-            BBox.newBuilder()
-                .setSouthWest(coord(-85.0, -180.0))
-                .setNorthEast(coord(85.0, 180.0))
-                .build()
+            BBox.newBuilder().setSouthWest(coord(-85.0, -180.0)).setNorthEast(coord(85.0, 180.0)).build()
         }
 
-        private val recordImportanceComparator = Comparator<TerrainStopRecord> { a, b ->
-            val cmp = b.importance.compareTo(a.importance)
-            if (cmp != 0) cmp else a.id.compareTo(b.id)
-        }
+        private val recordImportanceComparator =
+            Comparator<TerrainStopRecord> { a, b ->
+                val cmp = b.importance.compareTo(a.importance)
+                if (cmp != 0) cmp else a.id.compareTo(b.id)
+            }
 
         private fun lonCol(lon: Double): Int =
             floor((lon - GRID_MIN_LON) / GRID_STEP_LON).toInt().coerceIn(0, GRID_COLS - 1)
@@ -710,16 +770,17 @@ internal class TerrainStopIndex private constructor(
                 val cLon = if (valid > 0) sumLon / valid else sample.pos.lon
                 if (cLat.isFinite() && cLon.isFinite() && (cLat != 0.0 || cLon != 0.0)) {
                     val hasSectors = platforms.details.signsAt(sample.pos) != null
-                    seeds += TerrainStopSeed(
-                        id = sample.id,
-                        name = sample.name,
-                        lat = cLat,
-                        lon = cLon,
-                        mode = sample.modesList.firstOrNull() ?: Mode.MODE_BUS,
-                        quayCount = count,
-                        namedQuays = namedQuays,
-                        hasSectors = hasSectors,
-                    )
+                    seeds +=
+                        TerrainStopSeed(
+                            id = sample.id,
+                            name = sample.name,
+                            lat = cLat,
+                            lon = cLon,
+                            mode = sample.modesList.firstOrNull() ?: Mode.MODE_BUS,
+                            quayCount = count,
+                            namedQuays = namedQuays,
+                            hasSectors = hasSectors,
+                        )
                 }
                 edge = last + 1
             }
@@ -757,18 +818,19 @@ internal class TerrainStopIndex private constructor(
                 if (trimmed.isEmpty() || !seed.lat.isFinite() || !seed.lon.isFinite()) continue
                 if (seed.lat !in -MAX_LATITUDE..MAX_LATITUDE || seed.lon !in -180.0..180.0) continue
                 val m = TerrainStopMode.from(seed.mode)
-                raw += WorkingStop(
-                    id = seed.id,
-                    name = trimmed,
-                    normName = TerrainStopRules.normalizeName(trimmed),
-                    lat = seed.lat,
-                    lon = seed.lon,
-                    mode = m,
-                    modeMask = m.bit,
-                    quayCount = seed.quayCount.coerceAtLeast(1),
-                    namedQuays = seed.namedQuays.coerceAtLeast(0),
-                    hasSectors = seed.hasSectors,
-                )
+                raw +=
+                    WorkingStop(
+                        id = seed.id,
+                        name = trimmed,
+                        normName = TerrainStopRules.normalizeName(trimmed),
+                        lat = seed.lat,
+                        lon = seed.lon,
+                        mode = m,
+                        modeMask = m.bit,
+                        quayCount = seed.quayCount.coerceAtLeast(1),
+                        namedQuays = seed.namedQuays.coerceAtLeast(0),
+                        hasSectors = seed.hasSectors,
+                    )
             }
             // Highest-priority mode and largest quay count first so co-named twins merge into the main stop.
             raw.sortWith(
@@ -795,8 +857,11 @@ internal class TerrainStopIndex private constructor(
                     outer@ for (dx in -1L..1L) for (dy in -1L..1L) {
                         val bucket = fineBuckets[((gx + dx) shl 32) or ((gy + dy) and 0xffffffffL)] ?: continue
                         for (existing in bucket) {
-                            if (existing.normName == stop.normName &&
-                                TerrainStopRules.metresBetween(stop.lat, stop.lon, existing.lat, existing.lon) <= TWIN_MERGE_METRES) {
+                            if (
+                                existing.normName == stop.normName &&
+                                    TerrainStopRules.metresBetween(stop.lat, stop.lon, existing.lat, existing.lon) <=
+                                        TWIN_MERGE_METRES
+                            ) {
                                 twin = existing
                                 break@outer
                             }
@@ -836,9 +901,11 @@ internal class TerrainStopIndex private constructor(
                             clusterModes = clusterModes or other.modeMask
                             clusterQuays += other.quayCount
                         }
-                        if (stop.mode != TerrainStopMode.RAIL &&
-                            other.mode == TerrainStopMode.RAIL &&
-                            dist <= RAIL_SHADOW_METRES) {
+                        if (
+                            stop.mode != TerrainStopMode.RAIL &&
+                                other.mode == TerrainStopMode.RAIL &&
+                                dist <= RAIL_SHADOW_METRES
+                        ) {
                             shadowedByRail = true
                         }
                     }
@@ -846,15 +913,17 @@ internal class TerrainStopIndex private constructor(
 
                 val modeCount = Integer.bitCount(clusterModes).coerceAtLeast(1)
                 val isRail = stop.mode == TerrainStopMode.RAIL
-                val isInterchange = when {
-                    isRail -> modeCount >= 2 || stop.quayCount >= 4 || stop.hasSectors
-                    modeCount >= 3 -> true
-                    (stop.mode == TerrainStopMode.BOAT || stop.mode == TerrainStopMode.CABLEWAY) &&
-                        (modeCount >= 2 || stop.quayCount >= 2) -> true
-                    stop.mode == TerrainStopMode.TRAM && modeCount >= 2 && clusterQuays >= 6 -> true
-                    stop.mode == TerrainStopMode.BUS && ((modeCount >= 2 && clusterQuays >= 7) || stop.quayCount >= 6) -> true
-                    else -> false
-                }
+                val isInterchange =
+                    when {
+                        isRail -> modeCount >= 2 || stop.quayCount >= 4 || stop.hasSectors
+                        modeCount >= 3 -> true
+                        (stop.mode == TerrainStopMode.BOAT || stop.mode == TerrainStopMode.CABLEWAY) &&
+                            (modeCount >= 2 || stop.quayCount >= 2) -> true
+                        stop.mode == TerrainStopMode.TRAM && modeCount >= 2 && clusterQuays >= 6 -> true
+                        stop.mode == TerrainStopMode.BUS &&
+                            ((modeCount >= 2 && clusterQuays >= 7) || stop.quayCount >= 6) -> true
+                        else -> false
+                    }
 
                 var importance = stop.mode.baseImportance
                 importance += (modeCount - 1) * 26f
@@ -865,20 +934,21 @@ internal class TerrainStopIndex private constructor(
                 if (TerrainStopRules.isMainHubName(stop.name, stop.mode)) importance += 24f
 
                 val (line1, line2) = TerrainStopRules.splitDisplayLines(stop.name)
-                val record = TerrainStopRecord(
-                    id = stop.id,
-                    name = stop.name,
-                    lat = stop.lat,
-                    lon = stop.lon,
-                    primaryMode = stop.mode,
-                    modeMask = clusterModes,
-                    quayCount = stop.quayCount,
-                    isInterchange = isInterchange,
-                    shadowedByRail = shadowedByRail,
-                    importance = importance,
-                    line1 = line1,
-                    line2 = line2,
-                )
+                val record =
+                    TerrainStopRecord(
+                        id = stop.id,
+                        name = stop.name,
+                        lat = stop.lat,
+                        lon = stop.lon,
+                        primaryMode = stop.mode,
+                        modeMask = clusterModes,
+                        quayCount = stop.quayCount,
+                        isInterchange = isInterchange,
+                        shadowedByRail = shadowedByRail,
+                        importance = importance,
+                        line1 = line1,
+                        line2 = line2,
+                    )
 
                 if (inGrid(record.lat, record.lon)) {
                     val idx = latRow(record.lat) * GRID_COLS + lonCol(record.lon)
@@ -888,14 +958,16 @@ internal class TerrainStopIndex private constructor(
                 }
             }
 
-            val majorCells = Array<List<TerrainStopRecord>>(GRID_COLS * GRID_ROWS) { idx ->
-                val list = majorBuilders[idx]
-                if (list.isEmpty()) emptyList() else list.apply { sortWith(recordImportanceComparator) }
-            }
-            val localCells = Array<List<TerrainStopRecord>>(GRID_COLS * GRID_ROWS) { idx ->
-                val list = localBuilders[idx]
-                if (list.isEmpty()) emptyList() else list.apply { sortWith(recordImportanceComparator) }
-            }
+            val majorCells =
+                Array<List<TerrainStopRecord>>(GRID_COLS * GRID_ROWS) { idx ->
+                    val list = majorBuilders[idx]
+                    if (list.isEmpty()) emptyList() else list.apply { sortWith(recordImportanceComparator) }
+                }
+            val localCells =
+                Array<List<TerrainStopRecord>>(GRID_COLS * GRID_ROWS) { idx ->
+                    val list = localBuilders[idx]
+                    if (list.isEmpty()) emptyList() else list.apply { sortWith(recordImportanceComparator) }
+                }
             outsideMajor.sortWith(recordImportanceComparator)
             outsideLocal.sortWith(recordImportanceComparator)
 
@@ -917,16 +989,18 @@ internal data class ScreenRect(
     val right: Float,
     val bottom: Float,
 ) {
-    fun intersects(l: Float, t: Float, r: Float, b: Float): Boolean =
-        l < right && r > left && t < bottom && b > top
+    fun intersects(l: Float, t: Float, r: Float, b: Float): Boolean = l < right && r > left && t < bottom && b > top
 }
 
-/** HUD chrome, route-end marker, and live-vehicle badge keepout builders for [TerrainStopPlacer] and [TerrainFleetBadgePlanner]. */
+/**
+ * HUD chrome, route-end marker, and live-vehicle badge keepout builders for [TerrainStopPlacer] and
+ * [TerrainFleetBadgePlanner].
+ */
 internal object TerrainStopObstacles {
     /**
-     * Builds screen-space keepout boxes matching `TerrainControlsOverlay` (top-start Back pill,
-     * top-end single/two-column control rail, optional expanded camera controls popover,
-     * bottom-start readout/attribution card, and system bars).
+     * Builds screen-space keepout boxes matching `TerrainControlsOverlay` (top-start Back pill, top-end
+     * single/two-column control rail, optional expanded camera controls popover, bottom-start readout/attribution card,
+     * and system bars).
      */
     fun hudKeepouts(
         widthPx: Int,
@@ -958,63 +1032,71 @@ internal object TerrainStopObstacles {
         val backWidthPx = 188f * dp
         val backBottomPx = min(h, sysTopPx + 64f * dp)
         if (!isRtl) {
-            out += ScreenRect(
-                left = 0f,
-                top = 0f,
-                right = min(w, sysLeftPx + backWidthPx),
-                bottom = backBottomPx,
-            )
+            out +=
+                ScreenRect(
+                    left = 0f,
+                    top = 0f,
+                    right = min(w, sysLeftPx + backWidthPx),
+                    bottom = backBottomPx,
+                )
         } else {
-            out += ScreenRect(
-                left = max(0f, w - sysRightPx - backWidthPx),
-                top = 0f,
-                right = w,
-                bottom = backBottomPx,
-            )
+            out +=
+                ScreenRect(
+                    left = max(0f, w - sysRightPx - backWidthPx),
+                    top = 0f,
+                    right = w,
+                    bottom = backBottomPx,
+                )
         }
 
         // Top-end primary control rail:
-        // SingleColumn: 12dp top pad + Compass(44) + 10 + Zoom(89) + 10 + Layers(44) + optional*54 + 10 + More(44) = 263 + optional*54 dp.
+        // SingleColumn: 12dp top pad + Compass(44) + 10 + Zoom(89) + 10 + Layers(44) + optional*54 + 10 + More(44) =
+        // 263 + optional*54 dp.
         // TwoColumn: col2 = 197dp (Compass+Zoom+More), col1 = 44 + optional*54 dp.
         val optCount = optionalRailButtons.coerceIn(0, 3)
         val railWidthPx = (if (twoColumnRail) 116f else 62f) * dp
-        val railHeightDp = if (twoColumnRail) {
-            max(197f, 44f + optCount * 54f) + 18f
-        } else {
-            267f + optCount * 54f
-        }
+        val railHeightDp =
+            if (twoColumnRail) {
+                max(197f, 44f + optCount * 54f) + 18f
+            } else {
+                267f + optCount * 54f
+            }
         val railBottomPx = min(h, sysTopPx + railHeightDp * dp)
         if (!isRtl) {
             val railLeft = max(0f, w - sysRightPx - railWidthPx)
-            out += ScreenRect(
-                left = railLeft,
-                top = 0f,
-                right = w,
-                bottom = railBottomPx,
-            )
-            if (controlsExpanded) {
-                out += ScreenRect(
-                    left = max(0f, railLeft - 278f * dp),
-                    top = min(h, sysTopPx + 62f * dp),
-                    right = railLeft,
-                    bottom = min(h, sysTopPx + 364f * dp),
+            out +=
+                ScreenRect(
+                    left = railLeft,
+                    top = 0f,
+                    right = w,
+                    bottom = railBottomPx,
                 )
+            if (controlsExpanded) {
+                out +=
+                    ScreenRect(
+                        left = max(0f, railLeft - 278f * dp),
+                        top = min(h, sysTopPx + 62f * dp),
+                        right = railLeft,
+                        bottom = min(h, sysTopPx + 364f * dp),
+                    )
             }
         } else {
             val railRight = min(w, sysLeftPx + railWidthPx)
-            out += ScreenRect(
-                left = 0f,
-                top = 0f,
-                right = railRight,
-                bottom = railBottomPx,
-            )
-            if (controlsExpanded) {
-                out += ScreenRect(
-                    left = railRight,
-                    top = min(h, sysTopPx + 62f * dp),
-                    right = min(w, railRight + 278f * dp),
-                    bottom = min(h, sysTopPx + 364f * dp),
+            out +=
+                ScreenRect(
+                    left = 0f,
+                    top = 0f,
+                    right = railRight,
+                    bottom = railBottomPx,
                 )
+            if (controlsExpanded) {
+                out +=
+                    ScreenRect(
+                        left = railRight,
+                        top = min(h, sysTopPx + 62f * dp),
+                        right = min(w, railRight + 278f * dp),
+                        bottom = min(h, sysTopPx + 364f * dp),
+                    )
             }
         }
 
@@ -1022,19 +1104,21 @@ internal object TerrainStopObstacles {
         val cardSpanW = if (bottomCardWidthPx > 0) bottomCardWidthPx + 20f * dp else 276f * dp
         val cardSpanH = if (bottomCardHeightPx > 0) bottomCardHeightPx + 20f * dp else 102f * dp
         if (!isRtl) {
-            out += ScreenRect(
-                left = 0f,
-                top = max(0f, h - sysBottomPx - cardSpanH),
-                right = min(w, sysLeftPx + cardSpanW),
-                bottom = h,
-            )
+            out +=
+                ScreenRect(
+                    left = 0f,
+                    top = max(0f, h - sysBottomPx - cardSpanH),
+                    right = min(w, sysLeftPx + cardSpanW),
+                    bottom = h,
+                )
         } else {
-            out += ScreenRect(
-                left = max(0f, w - sysRightPx - cardSpanW),
-                top = max(0f, h - sysBottomPx - cardSpanH),
-                right = w,
-                bottom = h,
-            )
+            out +=
+                ScreenRect(
+                    left = max(0f, w - sysRightPx - cardSpanW),
+                    top = max(0f, h - sysBottomPx - cardSpanH),
+                    right = w,
+                    bottom = h,
+                )
         }
         return out
     }
@@ -1069,8 +1153,8 @@ internal object TerrainStopObstacles {
     }
 
     /**
-     * Extracts up to [limit] nearest live vehicle `[worldX, worldY, ...]` pairs once per
-     * `VehiclesResponse` snapshot so steady-state frames do zero protobuf list scans.
+     * Extracts up to [limit] nearest live vehicle `[worldX, worldY, ...]` pairs once per `VehiclesResponse` snapshot so
+     * steady-state frames do zero protobuf list scans.
      */
     fun extractVehicleWorldPoints(
         vehicles: List<Vehicle>,
@@ -1084,14 +1168,16 @@ internal object TerrainStopObstacles {
     ): DoubleArray {
         if (vehicles.isEmpty() || limit <= 0) return DoubleArray(0)
         val rSq = maxRadiusWorld * maxRadiusWorld
-        val dtS = if (engineTime != null && engineNowS.isFinite()) (engineNowS - engineTime).coerceIn(0.0, 90.0) else 0.0
+        val dtS =
+            if (engineTime != null && engineNowS.isFinite()) (engineNowS - engineTime).coerceIn(0.0, 90.0) else 0.0
         class Candidate(val distSq: Double, val wx: Double, val wy: Double)
         val near = ArrayList<Candidate>(min(vehicles.size, 96))
         for (v in vehicles) {
             val pos = estimateVehicleCoord(v, dtS) ?: continue
             val la = pos.lat
             val lo = pos.lon
-            if (la !in -MAX_LATITUDE..MAX_LATITUDE || lo !in -180.0..180.0 || (pos.latE7 == 0 && pos.lonE7 == 0)) continue
+            if (la !in -MAX_LATITUDE..MAX_LATITUDE || lo !in -180.0..180.0 || (pos.latE7 == 0 && pos.lonE7 == 0))
+                continue
             val wx = frame.x(lo)
             val wy = frame.y(la)
             val dx = wx - targetX
@@ -1110,25 +1196,29 @@ internal object TerrainStopObstacles {
         return out
     }
 
-    private fun estimateVehicleCoord(v: Vehicle, dtS: Double = 0.0): Coord? = when {
-        dtS > 0.2 && (v.from.latE7 != 0 || v.from.lonE7 != 0) && (v.to.latE7 != 0 || v.to.lonE7 != 0) && v.arr > v.dep -> {
-            val baseFrac = v.frac.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
-            val advance = (dtS / (v.arr - v.dep).toDouble()).toFloat()
-            val f = (baseFrac + advance).coerceIn(0f, 1f)
-            val la = v.from.lat + (v.to.lat - v.from.lat) * f
-            val lo = v.from.lon + (v.to.lon - v.from.lon) * f
-            coord(la, lo)
+    private fun estimateVehicleCoord(v: Vehicle, dtS: Double = 0.0): Coord? =
+        when {
+            dtS > 0.2 &&
+                (v.from.latE7 != 0 || v.from.lonE7 != 0) &&
+                (v.to.latE7 != 0 || v.to.lonE7 != 0) &&
+                v.arr > v.dep -> {
+                val baseFrac = v.frac.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
+                val advance = (dtS / (v.arr - v.dep).toDouble()).toFloat()
+                val f = (baseFrac + advance).coerceIn(0f, 1f)
+                val la = v.from.lat + (v.to.lat - v.from.lat) * f
+                val lo = v.from.lon + (v.to.lon - v.from.lon) * f
+                coord(la, lo)
+            }
+            v.hasPoint() && (v.point.latE7 != 0 || v.point.lonE7 != 0) -> v.point
+            (v.from.latE7 != 0 || v.from.lonE7 != 0) && (v.to.latE7 != 0 || v.to.lonE7 != 0) -> {
+                val f = v.frac.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
+                val la = v.from.lat + (v.to.lat - v.from.lat) * f
+                val lo = v.from.lon + (v.to.lon - v.from.lon) * f
+                coord(la, lo)
+            }
+            v.from.latE7 != 0 || v.from.lonE7 != 0 -> v.from
+            else -> null
         }
-        v.hasPoint() && (v.point.latE7 != 0 || v.point.lonE7 != 0) -> v.point
-        (v.from.latE7 != 0 || v.from.lonE7 != 0) && (v.to.latE7 != 0 || v.to.lonE7 != 0) -> {
-            val f = v.frac.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
-            val la = v.from.lat + (v.to.lat - v.from.lat) * f
-            val lo = v.from.lon + (v.to.lon - v.from.lon) * f
-            coord(la, lo)
-        }
-        v.from.latE7 != 0 || v.from.lonE7 != 0 -> v.from
-        else -> null
-    }
 
     /** Projects cached vehicle world points into approximate roof-badge screen rectangles. */
     fun projectVehicleBadgeKeepouts(
@@ -1211,7 +1301,8 @@ internal class TerrainStopHitSnapshot(
         val rank: Int,
     )
 
-    val size: Int get() = entries.size
+    val size: Int
+        get() = entries.size
 
     fun hit(xPx: Float, yPx: Float): Place? {
         if (!xPx.isFinite() || !yPx.isFinite() || entries.isEmpty()) return null
@@ -1231,10 +1322,16 @@ internal class TerrainStopHitSnapshot(
             val inSymDirect = symCenterDistSq <= directSymR * directSymR
             val inSymPadded = symCenterDistSq <= padSymR * padSymR
 
-            val inTxtDirect = xPx >= entry.txtLeft - directSlack && xPx <= entry.txtRight + directSlack &&
-                yPx >= entry.txtTop - directSlack && yPx <= entry.txtBottom + directSlack
-            val inTxtPadded = xPx >= entry.txtLeft - touchPadPx && xPx <= entry.txtRight + touchPadPx &&
-                yPx >= entry.txtTop - touchPadPx && yPx <= entry.txtBottom + touchPadPx
+            val inTxtDirect =
+                xPx >= entry.txtLeft - directSlack &&
+                    xPx <= entry.txtRight + directSlack &&
+                    yPx >= entry.txtTop - directSlack &&
+                    yPx <= entry.txtBottom + directSlack
+            val inTxtPadded =
+                xPx >= entry.txtLeft - touchPadPx &&
+                    xPx <= entry.txtRight + touchPadPx &&
+                    yPx >= entry.txtTop - touchPadPx &&
+                    yPx <= entry.txtBottom + touchPadPx
 
             if (!inSymPadded && !inTxtPadded) continue
 
@@ -1247,14 +1344,15 @@ internal class TerrainStopHitSnapshot(
             val txtDistSq = dtx * dtx + dty * dty
             val distSq = min(symEdgeDist * symEdgeDist, txtDistSq)
 
-            val take = when {
-                best == null -> true
-                isDirect && !bestDirect -> true
-                !isDirect && bestDirect -> false
-                distSq < bestDistSq - 0.5f -> true
-                abs(distSq - bestDistSq) <= 0.5f -> entry.rank < best.rank
-                else -> false
-            }
+            val take =
+                when {
+                    best == null -> true
+                    isDirect && !bestDirect -> true
+                    !isDirect && bestDirect -> false
+                    distSq < bestDistSq - 0.5f -> true
+                    abs(distSq - bestDistSq) <= 0.5f -> entry.rank < best.rank
+                    else -> false
+                }
             if (take) {
                 best = entry
                 bestDirect = isDirect
@@ -1270,9 +1368,9 @@ internal class TerrainStopHitSnapshot(
 }
 
 /**
- * Projects bounded 3D station candidates onto the latest rendered camera, culls ridge-occluded and
- * far-horizon stations, resolves multi-anchor collisions against each other, HUD chrome, route ends,
- * and live vehicle badges, and emits zero-allocation [PlacedTerrainStop] slots.
+ * Projects bounded 3D station candidates onto the latest rendered camera, culls ridge-occluded and far-horizon
+ * stations, resolves multi-anchor collisions against each other, HUD chrome, route ends, and live vehicle badges, and
+ * emits zero-allocation [PlacedTerrainStop] slots.
  */
 internal class TerrainStopPlacer(
     maxCandidates: Int = TerrainStopRules.MAX_WINDOW_MAJOR + TerrainStopRules.MAX_WINDOW_LOCAL + 16,
@@ -1292,6 +1390,7 @@ internal class TerrainStopPlacer(
     val placed = Array(TerrainStopRules.MAX_PLACED_STOPS) { PlacedTerrainStop() }
     var count: Int = 0
         private set
+
     var hadBadgeConflict: Boolean = false
         private set
 
@@ -1329,13 +1428,14 @@ internal class TerrainStopPlacer(
         val eyeY = eye[1]
         val eyeZ = eye[2]
         val maxReach = camDist * TerrainStopRules.majorReachFactor(cam.pitchDeg)
-        val localRadiusWorld = if (cam.zoom >= TerrainStopRules.LOCAL_MIN_ZOOM) {
-            frame.z(TerrainStopRules.localRadiusMetres(cam.zoom), cam.targetY)
-        } else {
-            0.0
-        }
+        val localRadiusWorld =
+            if (cam.zoom >= TerrainStopRules.LOCAL_MIN_ZOOM) {
+                frame.z(TerrainStopRules.localRadiusMetres(cam.zoom), cam.targetY)
+            } else {
+                0.0
+            }
 
-        val targetDist = max(1.0, hypot( hypot(cam.targetX - eyeX, cam.targetY - eyeY), cam.targetZ - eyeZ ))
+        val targetDist = max(1.0, hypot(hypot(cam.targetX - eyeX, cam.targetY - eyeY), cam.targetZ - eyeZ))
         val halfW = widthPx * 0.5f
         val halfH = heightPx * 0.5f
         val marginPx = TerrainStopRules.SCREEN_MARGIN_DP * dp
@@ -1457,7 +1557,9 @@ internal class TerrainStopPlacer(
             // Run 3D ridge ray-march only for candidates that cleared screen spacing and symbol collision.
             if (doOcclusion) {
                 val stretch = Mercator.stretch(record.lat)
-                if (isOccludedByRidge(item.worldX, item.worldY, worldZs[i], eyeX, eyeY, eyeZ, stretch, elevationWorldZ)) {
+                if (
+                    isOccludedByRidge(item.worldX, item.worldY, worldZs[i], eyeX, eyeY, eyeZ, stretch, elevationWorldZ)
+                ) {
                     continue
                 }
             }
@@ -1581,24 +1683,25 @@ internal class TerrainStopPlacer(
     fun buildHitSnapshot(density: Float): TerrainStopHitSnapshot {
         if (count <= 0) return TerrainStopHitSnapshot.EMPTY
         val dp = density.coerceAtLeast(0.5f)
-        val entries = Array(count) { idx ->
-            val s = placed[idx]
-            val item = checkNotNull(s.item)
-            TerrainStopHitSnapshot.HitEntry(
-                record = item.record,
-                anchorX = s.anchorX,
-                anchorY = s.anchorY,
-                symLeft = s.symLeft,
-                symTop = s.symTop,
-                symRight = s.symRight,
-                symBottom = s.symBottom,
-                txtLeft = s.txtLeft,
-                txtTop = s.txtTop,
-                txtRight = s.txtRight,
-                txtBottom = s.txtBottom,
-                rank = idx,
-            )
-        }
+        val entries =
+            Array(count) { idx ->
+                val s = placed[idx]
+                val item = checkNotNull(s.item)
+                TerrainStopHitSnapshot.HitEntry(
+                    record = item.record,
+                    anchorX = s.anchorX,
+                    anchorY = s.anchorY,
+                    symLeft = s.symLeft,
+                    symTop = s.symTop,
+                    symRight = s.symRight,
+                    symBottom = s.symBottom,
+                    txtLeft = s.txtLeft,
+                    txtTop = s.txtTop,
+                    txtRight = s.txtRight,
+                    txtBottom = s.txtBottom,
+                    rank = idx,
+                )
+            }
         return TerrainStopHitSnapshot(
             entries = entries,
             touchPadPx = TerrainStopRules.TOUCH_PAD_DP * dp,
@@ -1644,8 +1747,8 @@ internal class TerrainStopPlacer(
 
     companion object {
         /**
-         * 6-sample ray-march from station toward camera eye to hide stations occluded behind an
-         * intervening Alpine mountain ridge while tolerating steep station slopes and DEM faceting.
+         * 6-sample ray-march from station toward camera eye to hide stations occluded behind an intervening Alpine
+         * mountain ridge while tolerating steep station slopes and DEM faceting.
          */
         fun isOccludedByRidge(
             stationX: Double,
@@ -1684,12 +1787,13 @@ internal class TerrainStopPlacer(
 }
 
 /**
- * Lock-light, allocation-bounded per-[WorldFrame] coordination between `TerrainStopLabels` (Compose UI thread)
- * and `TerrainFleet` / `TerrainFleetBadgePlanner` (GL thread) without touching `TerrainRenderer` or `TerrainScreen`:
+ * Lock-light, allocation-bounded per-[WorldFrame] coordination between `TerrainStopLabels` (Compose UI thread) and
+ * `TerrainFleet` / `TerrainFleetBadgePlanner` (GL thread) without touching `TerrainRenderer` or `TerrainScreen`:
  * - Shares exact Compose `WindowInsets.safeDrawing` + rail/route-end HUD keepouts with the GL badge planner;
  * - Shares live placed 3D vehicle badge anchors & visual pill boxes with the stop placer;
  * - Shares major station symbol boxes with the GL badge planner so unfocused vehicle badges never pile under hub signs;
- * - Emits throttled invalidations when a moving badge collides with or clears a drawn stop, keeping steady motion zero-cost.
+ * - Emits throttled invalidations when a moving badge collides with or clears a drawn stop, keeping steady motion
+ *   zero-cost.
  */
 internal object TerrainOverlaySync {
     const val BADGE_STOP_CLEARANCE_DP = 3.5f
@@ -1716,7 +1820,17 @@ internal object TerrainOverlaySync {
         val plannedBadgeHash: Int,
     ) {
         companion object {
-            val EMPTY = StopSnapshot(0, 0, emptyList(), FloatArray(0), 0, hadBadgeConflict = false, sawLiveBadges = true, plannedBadgeHash = 0)
+            val EMPTY =
+                StopSnapshot(
+                    0,
+                    0,
+                    emptyList(),
+                    FloatArray(0),
+                    0,
+                    hadBadgeConflict = false,
+                    sawLiveBadges = true,
+                    plannedBadgeHash = 0,
+                )
         }
     }
 
@@ -1765,14 +1879,15 @@ internal object TerrainOverlaySync {
                 val bottomInset = (DEFAULT_BOTTOM_INSET_DP * dp).roundToInt()
                 val availHeightDp = (heightPx - topInset - bottomInset) / dp
                 val twoCol = availHeightDp < 343f
-                val built = TerrainStopObstacles.hudKeepouts(
-                    widthPx = widthPx,
-                    heightPx = heightPx,
-                    density = dp,
-                    sysTopPx = topInset,
-                    sysBottomPx = bottomInset,
-                    twoColumnRail = twoCol,
-                )
+                val built =
+                    TerrainStopObstacles.hudKeepouts(
+                        widthPx = widthPx,
+                        heightPx = heightPx,
+                        density = dp,
+                        sysTopPx = topInset,
+                        sysBottomPx = bottomInset,
+                        twoColumnRail = twoCol,
+                    )
                 fbWidthPx = widthPx
                 fbHeightPx = heightPx
                 fbDensity = dp
@@ -1906,24 +2021,26 @@ internal object TerrainOverlaySync {
                 if (!hasLiveBadges) return false
                 val n = badgeCount
                 if (n <= 0) return true
-                val exactMatch = badgeCam == cam &&
-                    badgeWidthPx == proj.widthPx &&
-                    badgeHeightPx == proj.heightPx &&
-                    abs(badgeDensity - dp) < 1e-3f
+                val exactMatch =
+                    badgeCam == cam &&
+                        badgeWidthPx == proj.widthPx &&
+                        badgeHeightPx == proj.heightPx &&
+                        abs(badgeDensity - dp) < 1e-3f
                 for (i in 0 until n) {
-                    val rect = if (exactMatch) {
-                        ScreenRect(screenL[i], screenT[i], screenR[i], screenB[i])
-                    } else {
-                        val p = proj.project(worldX[i], worldY[i], worldZ[i]) ?: continue
-                        val sx = p[0].toFloat()
-                        val sy = p[1].toFloat()
-                        val l = sx + relLeftDp[i] * dp - padPx
-                        val t = sy + relTopDp[i] * dp - padPx
-                        val r = sx + relRightDp[i] * dp + padPx
-                        val b = sy + relBottomDp[i] * dp + padPx
-                        if (r <= 0f || l >= proj.widthPx || b <= 0f || t >= proj.heightPx) continue
-                        ScreenRect(l, t, r, b)
-                    }
+                    val rect =
+                        if (exactMatch) {
+                            ScreenRect(screenL[i], screenT[i], screenR[i], screenB[i])
+                        } else {
+                            val p = proj.project(worldX[i], worldY[i], worldZ[i]) ?: continue
+                            val sx = p[0].toFloat()
+                            val sy = p[1].toFloat()
+                            val l = sx + relLeftDp[i] * dp - padPx
+                            val t = sy + relTopDp[i] * dp - padPx
+                            val r = sx + relRightDp[i] * dp + padPx
+                            val b = sy + relBottomDp[i] * dp + padPx
+                            if (r <= 0f || l >= proj.widthPx || b <= 0f || t >= proj.heightPx) continue
+                            ScreenRect(l, t, r, b)
+                        }
                     if (focused[i]) outFocused += rect else outUnfocused += rect
                 }
                 return true
@@ -1934,9 +2051,10 @@ internal object TerrainOverlaySync {
     private val lock = Any()
     private val sessions = WeakHashMap<WorldFrame, Session>()
 
-    private fun session(frame: WorldFrame): Session = synchronized(lock) {
-        sessions.getOrPut(frame) { Session() }
-    }
+    private fun session(frame: WorldFrame): Session =
+        synchronized(lock) {
+            sessions.getOrPut(frame) { Session() }
+        }
 
     fun conflictVersionFlow(frame: WorldFrame): StateFlow<Int> = session(frame).conflictVersion
 
@@ -1975,12 +2093,13 @@ internal object TerrainOverlaySync {
             val slot = placer.placed[i]
             val rec = slot.item?.record
             if (rec?.eligibleMajorZoom == true) {
-                majors += ScreenRect(
-                    slot.symLeft - majorPad,
-                    slot.symTop - majorPad,
-                    slot.symRight + majorPad,
-                    slot.symBottom + majorPad,
-                )
+                majors +=
+                    ScreenRect(
+                        slot.symLeft - majorPad,
+                        slot.symTop - majorPad,
+                        slot.symRight + majorPad,
+                        slot.symBottom + majorPad,
+                    )
             }
             val o = i * 8
             all[o] = slot.symLeft
@@ -1992,16 +2111,17 @@ internal object TerrainOverlaySync {
             all[o + 6] = slot.txtRight
             all[o + 7] = slot.txtBottom
         }
-        s.stops = StopSnapshot(
-            widthPx = widthPx,
-            heightPx = heightPx,
-            majorSymbolRects = majors,
-            allStopRects = all,
-            stopCount = n,
-            hadBadgeConflict = placer.hadBadgeConflict,
-            sawLiveBadges = sawLiveBadges,
-            plannedBadgeHash = s.currentBadgeHash(),
-        )
+        s.stops =
+            StopSnapshot(
+                widthPx = widthPx,
+                heightPx = heightPx,
+                majorSymbolRects = majors,
+                allStopRects = all,
+                stopCount = n,
+                hadBadgeConflict = placer.hadBadgeConflict,
+                sawLiveBadges = sawLiveBadges,
+                plannedBadgeHash = s.currentBadgeHash(),
+            )
     }
 
     fun clearStops(frame: WorldFrame) {

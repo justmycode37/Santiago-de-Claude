@@ -30,7 +30,10 @@ nonisolated enum OutsideLink: Hashable, Sendable {
         case .journey(let id): return "#go=journey&id=\(id)"
         case .search(let q):
             let text = q.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.maxText)
-            return "#go=search" + (text.isEmpty ? "" : "&q=" + (String(text).addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""))
+            return "#go=search" +
+                (text
+                    .isEmpty ? "" : "&q=" +
+                    (String(text).addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""))
         }
     }
     var url: URL { URL(string: "\(Self.scheme)://open\(hash)")! }
@@ -38,10 +41,21 @@ nonisolated enum OutsideLink: Hashable, Sendable {
     /// nil for any other hash, and for one whose id is not one.
     init?(hash: String) {
         guard hash.hasPrefix(Self.start) else { return nil }
-        let parts = hash.dropFirst(Self.start.count).split(separator: "&", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
-        func value(_ name: String) -> String? { parts.count > 1 && parts[1].hasPrefix(name + "=") ? String(parts[1].dropFirst(name.count + 1)) : nil }
+        let parts = hash.dropFirst(Self.start.count).split(
+            separator: "&",
+            maxSplits: 1,
+            omittingEmptySubsequences: false
+        ).map(String.init)
+        func value(_ name: String) -> String? {
+            parts.count > 1 && parts[1]
+                .hasPrefix(name + "=") ? String(parts[1].dropFirst(name.count + 1)) : nil
+        }
         func id(_ longest: Int) -> String? {
-            value("id").flatMap { s in !s.isEmpty && s.count <= longest && s.allSatisfy { $0.isASCII && ($0.isNumber || $0.isLowercase) } ? s : nil }
+            value("id")
+                .flatMap { s in
+                    !s.isEmpty && s.count <= longest && s
+                        .allSatisfy { $0.isASCII && ($0.isNumber || $0.isLowercase) } ? s : nil
+                }
         }
         switch (parts[0], parts.count) {
         case ("home", 1): self = .home
@@ -58,11 +72,13 @@ nonisolated enum OutsideLink: Hashable, Sendable {
             self = .saved(id)
         case ("journey", 2):
             // (a UUID, in capitals)
-            guard let id = value("id"), !id.isEmpty, id.count <= 40, id.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }) else { return nil }
+            guard let id = value("id"), !id.isEmpty, id.count <= 40,
+                  id.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }) else { return nil }
             self = .journey(id)
         case ("search", 1): self = .search("")
         case ("search", 2):
-            guard let q = value("q")?.replacingOccurrences(of: "+", with: " ").removingPercentEncoding else { return nil }
+            guard let q = value("q")?.replacingOccurrences(of: "+", with: " ").removingPercentEncoding
+            else { return nil }
             self = .search(String(q.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.maxText)))
         default: return nil
         }

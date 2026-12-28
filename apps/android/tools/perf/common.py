@@ -1,4 +1,5 @@
 """Shared helpers for the Santiago Android benchmark suite."""
+
 import json
 import os
 import re
@@ -51,8 +52,7 @@ def resolve_agent_device(path: Optional[str] = None) -> str:
     if cand and os.path.isfile(cand):
         return cand
     raise FileNotFoundError(
-        "agent-device.cmd not provided; pass --agent-device <path> (from device_open) "
-        "or set SANTIAGO_AGENT_DEVICE"
+        "agent-device.cmd not provided; pass --agent-device <path> (from device_open) or set SANTIAGO_AGENT_DEVICE"
     )
 
 
@@ -120,8 +120,10 @@ class Adb:
         virtual machine, everything runs several times slower, and the numbers say nothing about the app."""
         clock = self.shell("cat", "/sys/devices/system/clocksource/clocksource0/current_clocksource").strip()
         if clock in ("hpet", "acpi_pm", "pit", "jiffies"):
-            raise SystemExit(f"{self.serial} reads the time from '{clock}' and is far too slow to measure on. "
-                             "Restart the emulator while the computer is idle.")
+            raise SystemExit(
+                f"{self.serial} reads the time from '{clock}' and is far too slow to measure on. "
+                "Restart the emulator while the computer is idle."
+            )
 
     def install_apk(self, apk_path: str) -> None:
         if not os.path.isfile(apk_path):
@@ -236,9 +238,7 @@ class Adb:
 
     def read_display_hz(self) -> float:
         out = self.shell("dumpsys", "display")
-        m = re.search(r"renderFrameRate\s+([0-9.]+)", out) or re.search(
-            r"fps=([0-9.]+)", out
-        )
+        m = re.search(r"renderFrameRate\s+([0-9.]+)", out) or re.search(r"fps=([0-9.]+)", out)
         if m:
             try:
                 val = float(m.group(1))
@@ -339,7 +339,13 @@ class HostGpuSampler:
             self._thread.join(timeout=3.0)
             self._thread = None
         if not self.samples:
-            return {"available": self.available, "n": 0, "gpu_pct_median": None, "gpu_pct_mean": None, "gpu_pct_max": None}
+            return {
+                "available": self.available,
+                "n": 0,
+                "gpu_pct_median": None,
+                "gpu_pct_mean": None,
+                "gpu_pct_max": None,
+            }
         vals = sorted(s["gpu_pct"] for s in self.samples)
         mid = len(vals) // 2
         med = vals[mid] if len(vals) % 2 == 1 else (vals[mid - 1] + vals[mid]) / 2.0

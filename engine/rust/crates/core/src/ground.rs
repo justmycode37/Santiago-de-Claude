@@ -24,23 +24,38 @@ pub fn cells(b: &BBox, side: i32) -> impl Iterator<Item = Cell> {
     let ((x, y), (u, v)) = (at(b.min, side), at(b.max, side));
     (x..=u).flat_map(move |i| (y..=v).map(move |j| (i, j, side)))
 }
-pub fn file_of((x, y, side): Cell) -> String { format!("ground/{side}_{x}_{y}") }
+pub fn file_of((x, y, side): Cell) -> String {
+    format!("ground/{side}_{x}_{y}")
+}
 
 #[derive(Default)]
-pub struct Ground { cells: FxHashSet<Cell>, have: RwLock<FxHashSet<Cell>>, wants: Mutex<BTreeSet<String>>, used: Mutex<FxHashSet<Cell>> }
+pub struct Ground {
+    cells: FxHashSet<Cell>,
+    have: RwLock<FxHashSet<Cell>>,
+    wants: Mutex<BTreeSet<String>>,
+    used: Mutex<FxHashSet<Cell>>,
+}
 
 impl Ground {
     /// `cells`: those with anything in them.
-    pub fn new(cells: impl IntoIterator<Item = Cell>) -> Ground { Ground { cells: cells.into_iter().collect(), ..Default::default() } }
-    pub fn set(&self, have: impl IntoIterator<Item = Cell>) { *self.have.write().unwrap() = have.into_iter().collect(); }
+    pub fn new(cells: impl IntoIterator<Item = Cell>) -> Ground {
+        Ground { cells: cells.into_iter().collect(), ..Default::default() }
+    }
+    pub fn set(&self, have: impl IntoIterator<Item = Cell>) {
+        *self.have.write().unwrap() = have.into_iter().collect();
+    }
 
     /// Whether all of `area` is loaded; notes what is not.
     pub fn covers(&self, area: &BBox) -> bool {
-        if area.min.lat > area.max.lat || area.min.lon > area.max.lon { return true; }
+        if area.min.lat > area.max.lat || area.min.lon > area.max.lon {
+            return true;
+        }
         let have = self.have.read().unwrap();
         let mut all = true;
         for c in SIDES.iter().flat_map(|&s| cells(area, s)).filter(|c| self.cells.contains(c)) {
-            if have.contains(&c) { self.used.lock().unwrap().insert(c); } else {
+            if have.contains(&c) {
+                self.used.lock().unwrap().insert(c);
+            } else {
                 self.want(file_of(c));
                 all = false;
             }
@@ -48,18 +63,33 @@ impl Ground {
         all
     }
     /// A walk comes to `p`: if that is not loaded, neither is what comes after it.
-    pub fn beyond(&self, p: LatLon) { if !self.covers(&BBox { min: p, max: p }) { self.covers(&BBox::around(p, BEYOND_M)); } }
+    pub fn beyond(&self, p: LatLon) {
+        if !self.covers(&BBox { min: p, max: p }) {
+            self.covers(&BBox::around(p, BEYOND_M));
+        }
+    }
     /// `covers` without noting anything.
     pub fn holds(&self, p: LatLon) -> bool {
         let have = self.have.read().unwrap();
-        SIDES.iter().all(|&s| { let (x, y) = at(p, s); !self.cells.contains(&(x, y, s)) || have.contains(&(x, y, s)) })
+        SIDES.iter().all(|&s| {
+            let (x, y) = at(p, s);
+            !self.cells.contains(&(x, y, s)) || have.contains(&(x, y, s))
+        })
     }
-    pub fn want(&self, file: String) { self.wants.lock().unwrap().insert(file); }
+    pub fn want(&self, file: String) {
+        self.wants.lock().unwrap().insert(file);
+    }
     /// Whether something was missing since `take`: an answer made now is not to be used.
-    pub fn short(&self) -> bool { !self.wants.lock().unwrap().is_empty() }
+    pub fn short(&self) -> bool {
+        !self.wants.lock().unwrap().is_empty()
+    }
     /// The loaded squares that were looked at since the last call.
-    pub fn take_used(&self) -> FxHashSet<Cell> { std::mem::take(&mut *self.used.lock().unwrap()) }
-    pub fn take(&self) -> Vec<String> { std::mem::take(&mut *self.wants.lock().unwrap()).into_iter().collect() }
+    pub fn take_used(&self) -> FxHashSet<Cell> {
+        std::mem::take(&mut *self.used.lock().unwrap())
+    }
+    pub fn take(&self) -> Vec<String> {
+        std::mem::take(&mut *self.wants.lock().unwrap()).into_iter().collect()
+    }
 }
 
 #[cfg(test)]

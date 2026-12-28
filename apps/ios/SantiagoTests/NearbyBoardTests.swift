@@ -22,7 +22,8 @@ final class NearbyBoardTests: XCTestCase {
         case .loading: "loading"
         case .unavailable: "unavailable"
         case .none: "none"
-        case .departures(let d, let asOf): d.map(\.headsign).joined(separator: ", ") + (asOf.map { $0 == read ? " as of then" : " as of ?" } ?? "")
+        case .departures(let d, let asOf): d.map(\.headsign)
+            .joined(separator: ", ") + (asOf.map { $0 == read ? " as of then" : " as of ?" } ?? "")
         }
     }
 
@@ -30,7 +31,11 @@ final class NearbyBoardTests: XCTestCase {
         let b = board(0.5, 1, 2, 3, 4, 5)
         XCTAssertEqual(shown(b), "To 0, To 1, To 2, To 3")
         XCTAssertEqual(shown(b, after: 59), "To 0, To 1, To 2, To 3", "29 seconds ago")
-        XCTAssertEqual(shown(b, after: 60.5), "To 1, To 2, To 3, To 4 as of then", "the next one moves up, without asking")
+        XCTAssertEqual(
+            shown(b, after: 60.5),
+            "To 1, To 2, To 3, To 4 as of then",
+            "the next one moves up, without asking"
+        )
     }
 
     func testAnOldBoardSaysSoUntilAFreshOneIsThere() {
@@ -43,7 +48,12 @@ final class NearbyBoardTests: XCTestCase {
 
     func testInLowPowerModeABoardIsLiveForLonger() {
         func asOf(_ every: Double) -> Bool {
-            guard case .departures(_, let asOf) = NearbyBoard.shown(board(10), failed: false, every: every, now: read.addingTimeInterval(75)) else { return false }
+            guard case .departures(_, let asOf) = NearbyBoard.shown(
+                board(10),
+                failed: false,
+                every: every,
+                now: read.addingTimeInterval(75)
+            ) else { return false }
             return asOf != nil
         }
         XCTAssertTrue(asOf(NearbyBoard.everyS))
@@ -62,7 +72,11 @@ final class NearbyBoardTests: XCTestCase {
         XCTAssertEqual(shown(nil), "loading")
         XCTAssertEqual(shown(nil, failed: true), "unavailable")
         XCTAssertEqual(shown(board()), "none")
-        XCTAssertEqual(shown(board(1), after: 600), "loading", "an old one that has run out does not say that nothing leaves")
+        XCTAssertEqual(
+            shown(board(1), after: 600),
+            "loading",
+            "an old one that has run out does not say that nothing leaves"
+        )
         XCTAssertEqual(shown(board(1), failed: true, after: 600), "unavailable")
     }
 }

@@ -6,7 +6,11 @@ import XCTest
 /// Sharing, keeping and finding a journey again, and its fare (apps/web/src/app/journey-actions.ts, `startJourney` of
 /// apps/web/src/app/pill.ts, apps/web/tests/test_via_plan.mts, apps/web/tests/test_app_journey.mts).
 final class JourneyShareTests: XCTestCase {
-    private let me = JourneyEnd(title: "Your location", latitude: 46.94, longitude: 7.43), home = JourneyEnd(title: "Home", latitude: 47.38, longitude: 8.55)
+    private let me = JourneyEnd(title: "Your location", latitude: 46.94, longitude: 7.43), home = JourneyEnd(
+        title: "Home",
+        latitude: 47.38,
+        longitude: 8.55
+    )
 
     private func timeline(_ j: Kante_V1_Journey? = nil, via: JourneyVia? = nil) -> JourneyTimeline {
         JourneyTimeline(Journey(j ?? Fx.direct("a", dep: 10, late: 3)), destination: "Home", via: via)
@@ -21,7 +25,13 @@ final class JourneyShareTests: XCTestCase {
     }
 
     func testWhenAndTheTextOfAShare() {
-        var s = SharedJourney(from: JourneyEnd(title: "Bern", latitude: 46.9, longitude: 7.4), to: home, arriveBy: true, at: Int(Fx.at(60)), rides: "x")
+        var s = SharedJourney(
+            from: JourneyEnd(title: "Bern", latitude: 46.9, longitude: 7.4),
+            to: home,
+            arriveBy: true,
+            at: Int(Fx.at(60)),
+            rides: "x"
+        )
         let now = Date(kante: Fx.noon)
         XCTAssertEqual(s.when(now: now), "Arrives by 13:00 · Today")
         XCTAssertEqual(s.shareText(now: now), "Bern to Home: Arrives by 13:00 · Today")
@@ -45,12 +55,22 @@ final class JourneyShareTests: XCTestCase {
 
     /// From on board it is looked for early enough to walk to the platform of the stop passed last.
     func testAJourneyFromOnBoardIsFoundAgain() {
-        var leg = Fx.ride("ic", line: Fx.ic, headsign: "Zug", from: Fx.call(1, "Bern", dep: Fx.at(10)), to: Fx.call(2, "Zug", arr: Fx.at(60)))
+        var leg = Fx.ride(
+            "ic",
+            line: Fx.ic,
+            headsign: "Zug",
+            from: Fx.call(1, "Bern", dep: Fx.at(10)),
+            to: Fx.call(2, "Zug", arr: Fx.at(60))
+        )
         leg.ride.onboard = true
         let t = JourneyTimeline(Journey(Fx.journey("on", [leg])), destination: "Home")
         let s = t.shown(from: home, to: home, arriveBy: false, options: nil)
         XCTAssertEqual(s.at, Int(Fx.at(5)))
-        XCTAssertEqual([s.from.title, s.from.kanteID], ["Bern", "st:Parentch:1:sloid:7000"], "not from where the trip began")
+        XCTAssertEqual(
+            [s.from.title, s.from.kanteID],
+            ["Bern", "st:Parentch:1:sloid:7000"],
+            "not from where the trip began"
+        )
         XCTAssertEqual(timeline().shown(from: home, to: home, arriveBy: false, options: nil).from, home)
     }
 
@@ -60,7 +80,10 @@ final class JourneyShareTests: XCTestCase {
     }
 
     func testAViaAtTheFirstStopKeepsTheStart() {
-        let via = JourneyVia(place: JourneyEnd(title: "Bern", latitude: 46.96, longitude: 7.44, kanteID: "st:Parentch:1:sloid:7000"), stayS: 0)
+        let via = JourneyVia(
+            place: JourneyEnd(title: "Bern", latitude: 46.96, longitude: 7.44, kanteID: "st:Parentch:1:sloid:7000"),
+            stayS: 0
+        )
         let t = timeline(via: via), s = t.shown(from: me, to: home, arriveBy: false, options: nil)
         XCTAssertEqual(t.forAll(s).from.title, "Shared start")
         XCTAssertEqual(t.toKeep(s, bySender: false).journey.from.title, "Your location")
@@ -69,16 +92,27 @@ final class JourneyShareTests: XCTestCase {
     func testWhatIsSaved() {
         let t = timeline(), options = Kante_V1_PlanOptions.with { $0.walkSpeed = 1 }
         let kept = t.toKeep(t.shown(from: me, to: home, arriveBy: false, options: options), bySender: false)
-        XCTAssertEqual([kept.journey.from.title, "\(kept.journey.at)", "\(kept.dep)", "\(kept.arr)"], ["Bern", "\(Fx.at(9))", "\(Fx.at(13))", "\(Fx.at(69))"])
+        XCTAssertEqual(
+            [kept.journey.from.title, "\(kept.journey.at)", "\(kept.dep)", "\(kept.arr)"],
+            ["Bern", "\(Fx.at(9))", "\(Fx.at(13))", "\(Fx.at(69))"]
+        )
         XCTAssertNil(kept.journey.options)
-        XCTAssertNotNil(t.toKeep(t.shown(from: me, to: home, arriveBy: false, options: options), bySender: true).journey.options)
+        XCTAssertNotNil(t.toKeep(t.shown(from: me, to: home, arriveBy: false, options: options), bySender: true).journey
+            .options)
     }
 
     // MARK: The link
 
     func testAShortLinkElseTheOneThatHoldsItself() async {
         let engine = URL(string: "https://engine.test")!
-        let s = SharedJourney(from: home, to: home, arriveBy: false, at: 9, rides: "a|1|2", options: .with { $0.walkSpeed = 1 })
+        let s = SharedJourney(
+            from: home,
+            to: home,
+            arriveBy: false,
+            at: 9,
+            rides: "a|1|2",
+            options: .with { $0.walkSpeed = 1 }
+        )
         let refusing = Counter()
         let short = await s.shareLink(save: { r in
             await refusing.add()
@@ -97,15 +131,21 @@ final class JourneyShareTests: XCTestCase {
             XCTAssertEqual(long?.url.fragment?.hasPrefix("r=d9~"), true)
         }
     }
-    private actor Counter { var n = 0; func add() { n += 1 } }
+    private actor Counter { var n = 0; func add() {
+        n += 1
+    } }
 
     // MARK: Found again
 
     private actor Engine {
         var asked: [Kante_V1_PlanRequest] = []
         let answer: @Sendable (Kante_V1_PlanRequest) throws -> Kante_V1_PlanResponse
-        init(_ answer: @escaping @Sendable (Kante_V1_PlanRequest) throws -> Kante_V1_PlanResponse) { self.answer = answer }
-        func plan(_ r: Kante_V1_PlanRequest) throws -> Kante_V1_PlanResponse { asked.append(r); return try answer(r) }
+        init(_ answer: @escaping @Sendable (Kante_V1_PlanRequest) throws -> Kante_V1_PlanResponse) {
+            self.answer = answer
+        }
+        func plan(_ r: Kante_V1_PlanRequest) throws -> Kante_V1_PlanResponse {
+            asked.append(r); return try answer(r)
+        }
         nonisolated var planner: JourneyPlanner { JourneyPlanner(plan: { try await self.plan($0) }) }
     }
     private let own = Kante_V1_PlanOptions.with { $0.maxWalkMin = 20; $0.walkSpeed = 1.3 }
@@ -124,8 +164,14 @@ final class JourneyShareTests: XCTestCase {
 
     func testFoundOnTheNextPage() async throws {
         let a = Fx.direct("a", dep: 40), b = Fx.direct("b", dep: 10)
-        let e = Engine { r in .with { $0.journeys = r.page == "l" ? [a] : [b]; if r.page.isEmpty { $0.later = "l"; $0.earlier = "e" } } }
-        let f = try await e.planner.find(SharedJourney(from: me, to: home, arriveBy: false, at: Int(Fx.at(5)), rides: Journey(a).ridesKey), options: own, lessOutside: false)
+        let e = Engine { r in
+            .with { $0.journeys = r.page == "l" ? [a] : [b]; if r.page.isEmpty { $0.later = "l"; $0.earlier = "e" } }
+        }
+        let f = try await e.planner.find(
+            SharedJourney(from: me, to: home, arriveBy: false, at: Int(Fx.at(5)), rides: Journey(a).ridesKey),
+            options: own,
+            lessOutside: false
+        )
         XCTAssertEqual(f.result?.best.id, "a")
         XCTAssertEqual(f.result?.list.map(\.id), ["b", "a"])
         let pages = await e.asked.map(\.page)
@@ -142,13 +188,16 @@ final class JourneyShareTests: XCTestCase {
             return .with { a in
                 a.journeys = [j]
                 if r.page.isEmpty { a.later = "l1" }
-                a.choice.offers = r.choose.shown.offers + [.with { $0.id = j.id; $0.rides = "h" + j.id; $0.dep = j.dep; $0.arr = j.arr }]
+                a.choice.offers = r.choose.shown
+                    .offers + [.with { $0.id = j.id; $0.rides = "h" + j.id; $0.dep = j.dep; $0.arr = j.arr }]
                 a.choice.best = r.page.isEmpty ? j.id : r.choose.shown.best
-                if isIts { a.choice.wanted = j.id } else if r.choose.shown.hasWanted { a.choice.wanted = r.choose.shown.wanted }
+                if isIts { a.choice.wanted = j.id }
+                else if r.choose.shown.hasWanted { a.choice.wanted = r.choose.shown.wanted }
             }
         }
         let s = SharedJourney(from: me, to: home, arriveBy: false, at: Int(Fx.at(240)), rides: Journey(its).ridesKey)
-        let f = try await e.planner.find(s, at: JourneyTimeQuery(), options: own, lessOutside: false), r = try XCTUnwrap(f.result)
+        let f = try await e.planner.find(s, at: JourneyTimeQuery(), options: own, lessOutside: false),
+            r = try XCTUnwrap(f.result)
         XCTAssertEqual(r.list.map(\.id), ["first", "its"])
         XCTAssertEqual(r.choice?.offers.map(\.id), ["first", "its"])
         let more = try await e.planner.more(r, earlier: false, lessOutside: false)
@@ -159,15 +208,36 @@ final class JourneyShareTests: XCTestCase {
 
     /// Found at its own time, which is not taken for one picked: once, in the list of the time picked, wherever it is found.
     func testOneOpenedAgainJoinsTheListOfTheTimePicked() async throws {
-        let now = JourneyTimeQuery(), at10 = JourneyTimeQuery(arriveBy: true, date: SwissTime.moment(date: "2026-12-27", time: "10:00")!)
+        let now = JourneyTimeQuery(), at10 = JourneyTimeQuery(
+            arriveBy: true,
+            date: SwissTime.moment(date: "2026-12-27", time: "10:00")!
+        )
         // (what it is, the minute it leaves, found on the next page of its own time, the time picked)
-        for (what, dep, isPageOn, picked) in [("it has left", -16, false, now), ("reached with Later", 240, false, now), ("arriving by", 240, false, at10), ("a saved one, a page on", 20, true, nil)] {
-            let its = Fx.direct("its", dep: dep + 3), first = Fx.direct("first", dep: 4), next = Fx.direct("next", dep: 120)
+        for (what, dep, isPageOn, picked) in [
+            ("it has left", -16, false, now),
+            ("reached with Later", 240, false, now),
+            ("arriving by", 240, false, at10),
+            ("a saved one, a page on", 20, true, nil)
+        ] {
+            let its = Fx.direct("its", dep: dep + 3), first = Fx.direct("first", dep: 4), next = Fx.direct(
+                "next",
+                dep: 120
+            )
             let e = Engine { r in
-                let isAtIts = r.hasTime && !r.arriveBy && abs(Int(r.time) - Int(Fx.at(dep))) < 60, isPage = !r.page.isEmpty
-                return .with { $0.journeys = [(isPageOn ? isPage : !isPage && isAtIts) ? its : isPage ? next : first]; $0.later = "l1"; $0.earlier = "e1" }
+                let isAtIts = r.hasTime && !r.arriveBy && abs(Int(r.time) - Int(Fx.at(dep))) < 60,
+                    isPage = !r.page.isEmpty
+                return .with {
+                    $0.journeys = [(isPageOn ? isPage : !isPage && isAtIts) ? its : isPage ? next : first]; $0
+                        .later = "l1"; $0.earlier = "e1"
+                }
             }
-            let s = SharedJourney(from: me, to: home, arriveBy: false, at: Int(Fx.at(isPageOn ? 0 : dep)), rides: Journey(its).ridesKey)
+            let s = SharedJourney(
+                from: me,
+                to: home,
+                arriveBy: false,
+                at: Int(Fx.at(isPageOn ? 0 : dep)),
+                rides: Journey(its).ridesKey
+            )
             let f = try await e.planner.find(s, at: picked ?? s.query(), options: own, lessOutside: false)
             XCTAssertEqual(f.result?.shared?.id, "its", what)
             XCTAssertEqual(f.result?.best.id, "its", what)
@@ -190,15 +260,31 @@ final class JourneyShareTests: XCTestCase {
     func testOneOpenedAgainWhereNothingElseGoes() async throws {
         let its = Fx.direct("its", dep: 10), other = Fx.direct("other", dep: 30)
         let e = Engine { r in .with { $0.journeys = r.hasTime ? [its, other] : [] } }
-        let f = try await e.planner.find(SharedJourney(from: me, to: home, arriveBy: false, at: Int(Fx.at(7)), rides: Journey(its).ridesKey), at: JourneyTimeQuery(), options: own, lessOutside: false)
+        let f = try await e.planner.find(
+            SharedJourney(from: me, to: home, arriveBy: false, at: Int(Fx.at(7)), rides: Journey(its).ridesKey),
+            at: JourneyTimeQuery(),
+            options: own,
+            lessOutside: false
+        )
         XCTAssertEqual(f.result?.list.map(\.id), ["its", "other"])
         XCTAssertNil(f.query)
     }
 
     func testFoundOnlyAsTheSenderWalks() async throws {
         let theirs = Fx.direct("t", dep: 5), mine = Fx.direct("m", dep: 20)
-        let e = Engine { r in .with { $0.journeys = r.options.walkSpeed > 2 ? [theirs, mine] : [mine]; $0.later = r.page.isEmpty ? "l" : "" } }
-        var s = SharedJourney(from: me, to: home, arriveBy: false, at: Int(Fx.at(0)), rides: Journey(theirs).ridesKey, options: .with { $0.walkSpeed = 2.5 })
+        let e = Engine { r in
+            .with {
+                $0.journeys = r.options.walkSpeed > 2 ? [theirs, mine] : [mine]; $0.later = r.page.isEmpty ? "l" : ""
+            }
+        }
+        var s = SharedJourney(
+            from: me,
+            to: home,
+            arriveBy: false,
+            at: Int(Fx.at(0)),
+            rides: Journey(theirs).ridesKey,
+            options: .with { $0.walkSpeed = 2.5 }
+        )
         let f = try await e.planner.find(s, options: own, lessOutside: true)
         XCTAssertTrue(f.bySender)
         XCTAssertEqual(f.result?.list.map(\.id), ["t", "m"], "among the reader's own")
@@ -216,13 +302,24 @@ final class JourneyShareTests: XCTestCase {
                 if r.time != first { throw KanteError(reason: code == 11 ? .refused : .down, code: code) }
                 return .with { $0.journeys = [b] }
             }
-            let f = try? await e.planner.find(SharedJourney(from: me, to: home, arriveBy: false, at: Int(first), rides: "x|1|2"), options: own, lessOutside: false)
+            let f = try? await e.planner.find(
+                SharedJourney(from: me, to: home, arriveBy: false, at: Int(first), rides: "x|1|2"),
+                options: own,
+                lessOutside: false
+            )
             XCTAssertEqual(f == nil, thrown)
         }
     }
 
     func testTheSendersPaceInReasonableBounds() {
-        func pace(_ set: (inout Kante_V1_PlanOptions) -> Void) -> Kante_V1_PlanOptions? { var o = Kante_V1_PlanOptions(); set(&o); return JourneyPlanner.pace(of: o, over: own) }
+        func pace(_ set: (inout Kante_V1_PlanOptions) -> Void)
+            -> Kante_V1_PlanOptions?
+        {
+            var o = Kante_V1_PlanOptions(); set(&o); return JourneyPlanner.pace(
+                of: o,
+                over: own
+            )
+        }
         XCTAssertNil(JourneyPlanner.pace(of: nil, over: own))
         XCTAssertNil(pace { $0.walkSpeed = 9 })
         XCTAssertNil(pace { $0.maxWalkMin = 500 })
@@ -246,11 +343,26 @@ final class JourneyShareTests: XCTestCase {
     // MARK: The copy kept
 
     func testTheCopyHelpsForItsOwnTripWhileItLasts() throws {
-        let ride = Fx.ride("t", line: Fx.tram9, headsign: "W", from: Fx.call(1, "Bern", label: "A", dep: Fx.at(5)), to: Fx.call(2, "Thun", arr: Fx.at(25)))
+        let ride = Fx.ride(
+            "t",
+            line: Fx.tram9,
+            headsign: "W",
+            from: Fx.call(1, "Bern", label: "A", dep: Fx.at(5)),
+            to: Fx.call(2, "Thun", arr: Fx.at(25))
+        )
         let c = try XCTUnwrap(JourneyCopy(timeline(Fx.journey("j", [ride])), now: Date(kante: Fx.noon)))
-        XCTAssertEqual(c.rides, [.init(dep: "12:05", line: "Tram 9", from: "Bern", fromAt: "Bay A", arr: "12:25", to: "Thun", toAt: "")])
+        XCTAssertEqual(
+            c.rides,
+            [.init(dep: "12:05", line: "Tram 9", from: "Bern", fromAt: "Bay A", arr: "12:25", to: "Thun", toAt: "")]
+        )
         XCTAssertEqual(c.title, "Your journey as it was at 12:00")
-        func read(_ to: String, _ min: Int) -> JourneyCopy? { JourneyCopy(data: c.data, to: to, now: Date(kante: Fx.at(min))) }
+        func read(_ to: String, _ min: Int) -> JourneyCopy? {
+            JourneyCopy(
+                data: c.data,
+                to: to,
+                now: Date(kante: Fx.at(min))
+            )
+        }
         XCTAssertEqual(read("Home", 54), c)
         XCTAssertNil(read("Bern", 10))
         XCTAssertNil(read("Home", 56), "half an hour after its end")
@@ -261,8 +373,16 @@ final class JourneyShareTests: XCTestCase {
     // MARK: The fare
 
     private func fareJourney() -> Journey {
-        Journey(Fx.journey("f", [Fx.ride("t", line: Fx.ic, headsign: "Zürich HB", from: Fx.call(1, "Bern", id: "st:Parentch:1:sloid:7000", label: "7", dep: Fx.at(5), aimedDep: Fx.at(2)),
-                                         to: Fx.call(2, "Zürich HB", id: "st:Parentch:1:sloid:3000", label: "31", arr: Fx.at(58)))]))
+        Journey(Fx.journey(
+            "f",
+            [Fx.ride(
+                "t",
+                line: Fx.ic,
+                headsign: "Zürich HB",
+                from: Fx.call(1, "Bern", id: "st:Parentch:1:sloid:7000", label: "7", dep: Fx.at(5), aimedDep: Fx.at(2)),
+                to: Fx.call(2, "Zürich HB", id: "st:Parentch:1:sloid:3000", label: "31", arr: Fx.at(58))
+            )]
+        ))
     }
     private func connection(dep: String = "2026-12-08T12:02:00+0100", category: String = "IC") -> String {
         """
@@ -273,15 +393,25 @@ final class JourneyShareTests: XCTestCase {
 
     func testTheFareIsAskedForTheSameTrainsOnly() async throws {
         let j = fareJourney(), url = try XCTUnwrap(FareQuote.connectionsURL(j)).absoluteString
-        XCTAssertEqual(url, "https://transport.opendata.ch/v1/connections?from=8507000&to=8503000&date=2026-12-08&time=12:02&limit=5")
-        func match(_ c: String...) -> Bool { FareQuote.match(Data("{\"connections\":[\(c.joined(separator: ","))]}".utf8), j) != nil }
+        XCTAssertEqual(
+            url,
+            "https://transport.opendata.ch/v1/connections?from=8507000&to=8503000&date=2026-12-08&time=12:02&limit=5"
+        )
+        func match(_ c: String...) -> Bool {
+            FareQuote.match(
+                Data("{\"connections\":[\(c.joined(separator: ","))]}".utf8),
+                j
+            ) != nil
+        }
         XCTAssertTrue(match(connection(), connection(dep: "2026-12-08T12:32:00+0100")))
         XCTAssertFalse(match(connection(category: "IR")))
         XCTAssertFalse(match(connection(dep: "2026-12-08T12:03:00+0100")))
         XCTAssertFalse(match(connection(), connection()), "which of the two is not certain")
         let c = connection()
         let fare = try await FareQuote.ask(j) { r in
-            Data((r.httpMethod == "POST" ? #"{"currency":"CHF","fares":{"2nd":{"full":51,"halfFare":25.5}}}"# : "{\"connections\":[\(c)]}").utf8)
+            Data((r
+                    .httpMethod == "POST" ? #"{"currency":"CHF","fares":{"2nd":{"full":51,"halfFare":25.5}}}"# :
+                    "{\"connections\":[\(c)]}").utf8)
         }
         XCTAssertEqual(fare, FareQuote(full: 51, halfFare: 25.5))
         let none = try await FareQuote.ask(j) { _ in nil }
@@ -316,7 +446,9 @@ final class JourneyShareTests: XCTestCase {
     /// A price with a minus was pasted, and then the other travelcard chosen: it is not saved, nor does it empty the price kept before.
     func testAPriceThatIsNoneNeverReplacesTheOneKept() {
         var e = FareEntry()
-        func kept() { e.propose(51, half: false); e.propose(25.5, half: true) }
+        func kept() {
+            e.propose(51, half: false); e.propose(25.5, half: true)
+        }
         kept()
         for wrong in [-5, -Double.infinity, .nan] {
             e.type(wrong, half: true)
@@ -343,7 +475,13 @@ final class JourneyShareTests: XCTestCase {
         XCTAssertEqual(f.text(halfFare: false)?.rate, "Full fare · 2nd class")
         XCTAssertNil(FareQuote(full: 9, halfFare: nil).text(halfFare: true))
         // over the ticket button: live before saved
-        func shown(_ q: FareQuote?, _ saved: Double?, _ card: Travelcard?) -> [String] { FareQuote.shown(q, saved: saved, card: card).map { [$0.price, $0.rate, "\($0.isSaved)"] } ?? [] }
+        func shown(_ q: FareQuote?, _ saved: Double?, _ card: Travelcard?) -> [String] {
+            FareQuote.shown(
+                q,
+                saved: saved,
+                card: card
+            ).map { [$0.price, $0.rate, "\($0.isSaved)"] } ?? []
+        }
         XCTAssertEqual(shown(f, 20, .halfFare), ["CHF 25.50", "Half Fare · 2nd class", "false"])
         XCTAssertEqual(shown(nil, 28, .halfFare), ["CHF 28", "Half Fare · Saved price", "true"])
         XCTAssertEqual(shown(nil, 56, Travelcard.none), ["CHF 56", "Full fare · Saved price", "true"])
@@ -355,14 +493,29 @@ final class JourneyShareTests: XCTestCase {
         XCTAssertEqual(shown(f, nil, .ga), ["GA", "", "false"], "in place of the price")
         XCTAssertEqual(shown(nil, 56, .ga), ["GA", "", "false"])
         XCTAssertEqual(shown(nil, nil, .ga), [])
-        for bad in [#"{"currency":"EUR","fares":{"2nd":{"full":5}}}"#, #"{"currency":"CHF","fares":{"2nd":{"full":-5}}}"#, "x"] { XCTAssertNil(FareQuote(answer: Data(bad.utf8))) }
+        for bad in [
+            #"{"currency":"EUR","fares":{"2nd":{"full":5}}}"#,
+            #"{"currency":"CHF","fares":{"2nd":{"full":-5}}}"#,
+            "x"
+        ] { XCTAssertNil(FareQuote(answer: Data(bad.utf8))) }
     }
 
     func testAnAmountOfAnySizeIsSaid() {
-        for (amount, text) in [(0, "CHF 0"), (-0.0, "CHF 0"), (12, "CHF 12"), (12.4, "CHF 12.40"), (25.5, "CHF 25.50"), (19.999, "CHF 20.00"), (6520, "CHF 6520")] as [(Double, String)] {
+        for (amount, text) in [
+            (0, "CHF 0"),
+            (-0.0, "CHF 0"),
+            (12, "CHF 12"),
+            (12.4, "CHF 12.40"),
+            (25.5, "CHF 25.50"),
+            (19.999, "CHF 20.00"),
+            (6520, "CHF 6520")
+        ] as [(Double, String)] {
             XCTAssertEqual(FareQuote.money(amount), text)
         }
-        for amount in [1e19, 1e300, -1e300, .infinity, .nan] as [Double] { XCTAssertTrue(FareQuote.money(amount).hasPrefix("CHF "), "\(amount)") }
+        for amount in [1e19, 1e300, -1e300, .infinity, .nan] as [Double] { XCTAssertTrue(
+            FareQuote.money(amount).hasPrefix("CHF "),
+            "\(amount)"
+        ) }
         let huge = FareQuote(answer: Data(#"{"currency":"CHF","fares":{"2nd":{"full":1e300}}}"#.utf8))
         XCTAssertEqual(huge?.text(halfFare: false)?.price.hasPrefix("CHF 1"), true)
     }

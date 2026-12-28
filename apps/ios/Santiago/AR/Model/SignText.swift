@@ -6,10 +6,21 @@ nonisolated struct PixelBox: Hashable, Sendable {
 
     var width: Double { x1 - x0 }
     var height: Double { y1 - y0 }
-    func union(_ b: PixelBox) -> PixelBox { PixelBox(x0: min(x0, b.x0), y0: min(y0, b.y0), x1: max(x1, b.x1), y1: max(y1, b.y1)) }
-    func contains(_ b: PixelBox) -> Bool { b.x0 >= x0 && b.x1 <= x1 && b.y0 >= y0 && b.y1 <= y1 }
+    func union(_ b: PixelBox) -> PixelBox {
+        PixelBox(
+            x0: min(x0, b.x0),
+            y0: min(y0, b.y0),
+            x1: max(x1, b.x1),
+            y1: max(y1, b.y1)
+        )
+    }
+    func contains(_ b: PixelBox) -> Bool {
+        b.x0 >= x0 && b.x1 <= x1 && b.y0 >= y0 && b.y1 <= y1
+    }
     /// As shares of a picture's size.
-    func normalized(_ w: Double, _ h: Double) -> TextBox { TextBox(x0 / w, y0 / h, width / w, height / h) }
+    func normalized(_ w: Double, _ h: Double) -> TextBox {
+        TextBox(x0 / w, y0 / h, width / w, height / h)
+    }
 }
 
 /// A word as it stands on a sign.
@@ -51,7 +62,12 @@ nonisolated struct SignLayout: Sendable {
                 let toks = SignText.norm(String(part)).split(separator: " ").map(String.init), n = toks.joined()
                 guard !n.isEmpty else { continue }
                 row.append(SignWord(text: String(part), letters: n, tokens: toks,
-                                    box: PixelBox(x0: x0 + lw * Double(at) / length, y0: y0, x1: x0 + lw * Double(at + part.count) / length, y1: y0 + h),
+                                    box: PixelBox(
+                                        x0: x0 + lw * Double(at) / length,
+                                        y0: y0,
+                                        x1: x0 + lw * Double(at + part.count) / length,
+                                        y1: y0 + h
+                                    ),
                                     height: h, line: li + 1, confidence: l.score * 100))
             }
             if !row.isEmpty { lines.append(row) }
@@ -70,12 +86,16 @@ nonisolated struct SignLayout: Sendable {
 /// platform or bay it names (apps/web/src/signloc.ts `parse`).
 nonisolated enum SignText {
     /// Lower case, no accents, only letters and digits: "Zürich, Schützengasse" → "zurich schutzengasse".
-    static func norm(_ s: String?) -> String { fold(s) { ($0 >= "a" && $0 <= "z") || ($0 >= "0" && $0 <= "9") } }
+    static func norm(_ s: String?) -> String {
+        fold(s) { ($0 >= "a" && $0 <= "z") || ($0 >= "0" && $0 <= "9") }
+    }
 
     private static func fold(_ s: String?, keep: (Unicode.Scalar) -> Bool) -> String {
         guard let s else { return "" }
         var out = String.UnicodeScalarView(), gap = false
-        for scalar in s.decomposedStringWithCompatibilityMapping.lowercased().unicodeScalars where !(0x300...0x36F).contains(scalar.value) {
+        for scalar in s.decomposedStringWithCompatibilityMapping.lowercased().unicodeScalars
+            where !(0x300 ... 0x36F).contains(scalar.value)
+        {
             if keep(scalar) {
                 if gap, !out.isEmpty { out.append(" ") }
                 gap = false
@@ -90,17 +110,38 @@ nonisolated enum SignText {
         if a == b { return 1 }
         let x = Array(a.utf8), y = Array(b.utf8)
         if x.isEmpty || y.isEmpty { return 0 }
-        var prev = Array(0...y.count), cur = prev
-        for i in 1...x.count {
+        var prev = Array(0 ... y.count), cur = prev
+        for i in 1 ... x.count {
             cur[0] = i
-            for j in 1...y.count { cur[j] = min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (x[i - 1] == y[j - 1] ? 0 : 1)) }
+            for j in 1 ... y.count { cur[j] = min(
+                prev[j] + 1,
+                cur[j - 1] + 1,
+                prev[j - 1] + (x[i - 1] == y[j - 1] ? 0 : 1)
+            ) }
             swap(&prev, &cur)
         }
         return 1 - Double(prev[y.count]) / Double(max(x.count, y.count))
     }
 
-    static let generic: Set<String> = ["bahnhof", "station", "gare", "stazione", "post", "dorf", "zentrum", "centre", "centro",
-                                       "nord", "sud", "ost", "west", "bhf", "sbb", "cff", "ffs"]
+    static let generic: Set<String> = [
+        "bahnhof",
+        "station",
+        "gare",
+        "stazione",
+        "post",
+        "dorf",
+        "zentrum",
+        "centre",
+        "centro",
+        "nord",
+        "sud",
+        "ost",
+        "west",
+        "bhf",
+        "sbb",
+        "cff",
+        "ffs"
+    ]
 
     /// What a sign would show: "Bern, Zytglogge" → "bern zytglogge" and "zytglogge"; "Muri bei Bern" → itself.
     static func nameVariants(_ name: String) -> [String] {
@@ -116,26 +157,31 @@ nonisolated enum SignText {
     }
 
     /// A name that proves something: a word of four letters or more that is not "Bahnhof", "Post" …
-    static func distinctive(_ v: String) -> Bool { v.split(separator: " ").contains { $0.count >= 4 && !generic.contains(String($0)) } }
+    static func distinctive(_ v: String) -> Bool {
+        v.split(separator: " ")
+            .contains { $0.count >= 4 && !generic.contains(String($0)) }
+    }
 
     /// The run of words that reads most like a name.
     static func bestRun(_ items: [String], _ variant: String) -> (score: Double, run: Range<Int>) {
         let want = variant.replacing(" ", with: ""), k = variant.split(separator: " ").count
         let limit = Double(want.utf8.count) * 0.4
-        var best = (score: 0.0, run: 0..<0)
-        for n in max(1, k - 1)...(k + 1) where n <= items.count {
-            for i in 0...(items.count - n) {
-                let length = items[i..<i + n].reduce(0) { $0 + $1.utf8.count }
+        var best = (score: 0.0, run: 0 ..< 0)
+        for n in max(1, k - 1) ... (k + 1) where n <= items.count {
+            for i in 0 ... (items.count - n) {
+                let length = items[i ..< i + n].reduce(0) { $0 + $1.utf8.count }
                 guard Double(abs(length - want.utf8.count)) <= limit else { continue }
-                let s = ratio(items[i..<i + n].joined(), want)
-                if s > best.score { best = (s, i..<i + n) }
+                let s = ratio(items[i ..< i + n].joined(), want)
+                if s > best.score { best = (s, i ..< i + n) }
                 if best.score == 1 { return best }
             }
         }
         return best
     }
 
-    static func matchIn(_ tokens: [String], _ variant: String) -> Double { bestRun(tokens, variant).score }
+    static func matchIn(_ tokens: [String], _ variant: String) -> Double {
+        bestRun(tokens, variant).score
+    }
 
     struct Located: Sendable {
         var score = 0.0
@@ -163,7 +209,8 @@ nonisolated enum SignText {
     static func signRegion(_ layout: SignLayout, name: PixelBox, height: Double) -> PixelBox {
         let h = height > 0 ? height : 20, w = name.width
         let box = layout.words.filter { x in
-            x.height <= h * 0.9 && x.box.y0 > name.y1 - h * 0.2 && x.box.y1 < name.y1 + 3 * h && x.box.x1 > name.x0 - 0.3 * w && x.box.x0 < name.x1 + 0.6 * w
+            x.height <= h * 0.9 && x.box.y0 > name.y1 - h * 0.2 && x.box.y1 < name.y1 + 3 * h && x.box.x1 > name
+                .x0 - 0.3 * w && x.box.x0 < name.x1 + 0.6 * w
         }.reduce(name) { $0.union($1.box) }
         return PixelBox(x0: box.x0 - h * 0.35, y0: box.y0 - h * 0.3, x1: box.x1 + h * 0.35, y1: box.y1 + h * 0.3)
     }
@@ -181,16 +228,44 @@ nonisolated enum SignText {
         var bare = false
     }
 
-    static let platformWords: Set<String> = ["gleis", "gleise", "gl", "voie", "voies", "binario", "binari", "bin", "track", "tracks",
-                                             "perron", "quai", "kante", "platform"]
+    static let platformWords: Set<String> = [
+        "gleis",
+        "gleise",
+        "gl",
+        "voie",
+        "voies",
+        "binario",
+        "binari",
+        "bin",
+        "track",
+        "tracks",
+        "perron",
+        "quai",
+        "kante",
+        "platform"
+    ]
     static let sectorWords: Set<String> = ["sektor", "sektoren", "secteur", "secteurs", "settore", "settori", "sector"]
-    static let exitWords: Set<String> = ["ausgang", "ausgange", "sortie", "sorties", "uscita", "uscite", "exit", "zugang", "acces"]
+    static let exitWords: Set<String> = [
+        "ausgang",
+        "ausgange",
+        "sortie",
+        "sorties",
+        "uscita",
+        "uscite",
+        "exit",
+        "zugang",
+        "acces"
+    ]
 
-    private static func isLetterAH(_ w: String) -> Bool { w.utf8.count == 1 && ("a"..."h").contains(w) }
+    private static func isLetterAH(_ w: String) -> Bool {
+        w.utf8.count == 1 && ("a" ... "h").contains(w)
+    }
 
     /// What a sign says: platforms ("Gleis 7", "Kante B"), ranges ("Gleis 3–18"), sectors, exits.
     static func parse(_ text: String) -> Parse {
-        let t = fold(text.replacing("|", with: "l")) { ($0 >= "a" && $0 <= "z") || ($0 >= "0" && $0 <= "9") || "→←↑↓-–/".unicodeScalars.contains($0) }
+        let t = fold(text.replacing("|", with: "l")) {
+            ($0 >= "a" && $0 <= "z") || ($0 >= "0" && $0 <= "9") || "→←↑↓-–/".unicodeScalars.contains($0)
+        }
         let words = t.split(separator: " ").map(String.init)
         var out = Parse(text: t)
         for (i, w) in words.enumerated() {
@@ -199,7 +274,7 @@ nonisolated enum SignText {
                 for x in words[(i + 1)...].prefix(7) {
                     if let (a, b, slash) = numberOrPair(x) {
                         if let b, slash { out.platforms += [a, b] }
-                        else if let b { if let lo = Int(a), let hi = Int(b), lo <= hi { out.ranges.append(lo...hi) } }
+                        else if let b { if let lo = Int(a), let hi = Int(b), lo <= hi { out.ranges.append(lo ... hi) } }
                         else { out.platforms.append(a) }
                     } else if isLetterAH(x) && w == "kante" {
                         out.platforms.append(x.uppercased())
@@ -211,7 +286,7 @@ nonisolated enum SignText {
                     if isLetterAH(x) { out.sectors.append(x.uppercased()) }
                     else if c.count == 3, isLetterAH(String(c[0])), isLetterAH(String(c[2])), "-–".contains(c[1]) {
                         let a = c[0].asciiValue!, b = c[2].asciiValue!
-                        if a <= b { for v in a...b { out.sectors.append(String(UnicodeScalar(v)).uppercased()) } }
+                        if a <= b { for v in a ... b { out.sectors.append(String(UnicodeScalar(v)).uppercased()) } }
                     } else { break }
                 }
             }
@@ -224,9 +299,11 @@ nonisolated enum SignText {
             out.bare = true
         }
         // ranges written with spaces: "Gleis 3 - 18"
-        if out.ranges.isEmpty, let m = t.firstMatch(of: #/(?:gleise?|voies?|binari?o?|tracks?)\s+([0-9]{1,2})\s*[-–]\s*([0-9]{1,2})/#),
-           let lo = Int(m.output.1), let hi = Int(m.output.2), lo <= hi {
-            out.ranges.append(lo...hi)
+        if out.ranges.isEmpty,
+           let m = t.firstMatch(of: #/(?:gleise?|voies?|binari?o?|tracks?)\s+([0-9]{1,2})\s*[-–]\s*([0-9]{1,2})/#),
+           let lo = Int(m.output.1), let hi = Int(m.output.2), lo <= hi
+        {
+            out.ranges.append(lo ... hi)
             out.platforms.removeAll { $0 == m.output.1 || $0 == m.output.2 }
         }
         out.platforms = unique(out.platforms)

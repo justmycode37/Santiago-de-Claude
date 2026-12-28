@@ -29,16 +29,26 @@ nonisolated enum EdgeReach {
     /// a few shades: over all the width each would end at the same line, and the soft edge would be seen as bands. With it every line is broken
     /// up into single pixels. It is about one shade of what is seen in the end, whatever the colour over it hides, and comes in with it.
     /// - Parameter most: how much of the colour there is at the edge of the screen
-    static func grain(_ span: Span, most: CGFloat, width: Int, height: Int, using random: inout some RandomNumberGenerator) -> [UInt8] {
+    static func grain(
+        _ span: Span,
+        most: CGFloat,
+        width: Int,
+        height: Int,
+        using random: inout some RandomNumberGenerator
+    ) -> [UInt8] {
         // (made on the main thread the first time a height is seen: eight pixels of each random number and only whole ones, or it takes longer than a frame)
         [UInt8](unsafeUninitializedCapacity: width * height) { grain, count in
-            for y in 0..<height {
+            for y in 0 ..< height {
                 let share = span.share(at: span.end * (CGFloat(y) + 0.5) / CGFloat(height))
-                let shades = min(8, 1 / max(0.01, 1 - share * most)) * min(1, share * 6), upTo = UInt32((shades + 1) * 256)
+                let shades = min(8, 1 / max(0.01, 1 - share * most)) * min(1, share * 6),
+                    upTo = UInt32((shades + 1) * 256)
                 var eight: UInt64 = 0
-                for x in 0..<width {
+                for x in 0 ..< width {
                     if x % 8 == 0 { eight = random.next() }
-                    grain.initializeElement(at: y * width + x, to: UInt8(truncatingIfNeeded: (UInt32(eight & 255) * upTo) >> 16))
+                    grain.initializeElement(
+                        at: y * width + x,
+                        to: UInt8(truncatingIfNeeded: (UInt32(eight & 255) * upTo) >> 16)
+                    )
                     eight >>= 8
                 }
             }
@@ -60,7 +70,9 @@ nonisolated enum EdgeReach {
 
     /// It ends beside the round buttons, which stand on their own glass, and is full behind the upper part of the clock.
     /// - Parameter safe: what the system keeps for the clock, less on an iPhone with a home button
-    static func top(safe: CGFloat) -> Span { Span(end: safe + 28, full: safe * 0.42) }
+    static func top(safe: CGFloat) -> Span {
+        Span(end: safe + 28, full: safe * 0.42)
+    }
     /// Under what scrolls: it comes in behind the strip, whose glass hides where, and is full from the strip's lower edge on. Without a strip it needs
     /// some room to come in softly, and is full where the tabs' symbols begin.
     /// The page's own buttons over them are as the strip: it comes in behind the upper ones, and is full below.
@@ -68,18 +80,30 @@ nonisolated enum EdgeReach {
     ///   - strip: how high the strip over the tabs is, nil where there is none
     ///   - bar: how high the page's own bar with buttons over these is, 0 where there is none
     static func page(tabs: CGFloat, gap: CGFloat, strip: CGFloat?, bar: CGFloat = 0) -> Span {
-        if bar > 0, case let under = tabs + gap + (strip.map { $0 + gap } ?? 0) { return Span(end: under + bar, full: under + max(0, bar - 64)) }
+        if bar > 0, case let under = tabs + gap + (strip.map { $0 + gap } ?? 0) { return Span(
+            end: under + bar,
+            full: under + max(0, bar - 64)
+        ) }
         return strip.map { Span(end: tabs + gap + $0, full: tabs + gap) } ?? Span(end: tabs + 22, full: tabs - 22)
     }
     /// In the sheet over the map, behind its bar with buttons.
     /// - Parameter safe: what the system keeps for the home indicator
-    static func sheet(bar: CGFloat, safe: CGFloat) -> Span { Span(end: safe + bar, full: safe + max(0, bar - 64)) }
+    static func sheet(bar: CGFloat, safe: CGFloat) -> Span {
+        Span(end: safe + bar, full: safe + max(0, bar - 64))
+    }
     /// Under the rows of the search: it comes in behind the field, and is full from there down.
-    static func field(gap: CGFloat, strip: CGFloat) -> Span { Span(end: under + gap + strip, full: under + gap) }
+    static func field(gap: CGFloat, strip: CGFloat) -> Span {
+        Span(end: under + gap + strip, full: under + gap)
+    }
     /// So far it goes on under the keyboard, whose corners are round, and without one to the edge of the screen.
     static let under: CGFloat = 40
     /// - Parameters:
     ///   - tabs: up to the top of the tabs
     ///   - strip: how high the strip over them is
-    static func foot(tabs: CGFloat, gap: CGFloat, strip: CGFloat) -> Span { Span(end: tabs + gap + strip / 2, full: tabs * 0.7) }
+    static func foot(tabs: CGFloat, gap: CGFloat, strip: CGFloat) -> Span {
+        Span(
+            end: tabs + gap + strip / 2,
+            full: tabs * 0.7
+        )
+    }
 }

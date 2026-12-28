@@ -12,8 +12,12 @@ final class LiveSearchEngineTests: XCTestCase {
         static var refuses: Bool { get { lock.withLock { _refuses } } set { lock.withLock { _refuses = newValue } } }
         static var asked: [String] { get { lock.withLock { _asked } } set { lock.withLock { _asked = newValue } } }
 
-        override class func canInit(with request: URLRequest) -> Bool { true }
-        override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+        override class func canInit(with request: URLRequest) -> Bool {
+            true
+        }
+        override class func canonicalRequest(for request: URLRequest) -> URLRequest {
+            request
+        }
         override func stopLoading() {}
         override func startLoading() {
             let method = request.url!.lastPathComponent
@@ -25,11 +29,19 @@ final class LiveSearchEngineTests: XCTestCase {
             }
             var meta = Kante_V1_Meta()
             meta.features = ["search-register", "search-names", "search-tags"]
-            let answer = method == "GetMeta" ? try! meta.serializedData() : try! Kante_V1_SearchResponse().serializedData()
-            client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
+            let answer = method == "GetMeta" ? try! meta.serializedData() : try! Kante_V1_SearchResponse()
+                .serializedData()
+            client?.urlProtocol(
+                self,
+                didReceive: HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!,
+                cacheStoragePolicy: .notAllowed
+            )
             let refused = Self.refuses && method != "GetMeta"
-            client?.urlProtocol(self, didLoad: refused ? frame(0x80, Data("grpc-status: 3\r\ngrpc-message: q is too long\r\n".utf8))
-                                : frame(0, answer) + frame(0x80, Data("grpc-status: 0\r\n".utf8)))
+            client?.urlProtocol(
+                self,
+                didLoad: refused ? frame(0x80, Data("grpc-status: 3\r\ngrpc-message: q is too long\r\n".utf8))
+                    : frame(0, answer) + frame(0x80, Data("grpc-status: 0\r\n".utf8))
+            )
             client?.urlProtocolDidFinishLoading(self)
         }
     }
@@ -37,7 +49,10 @@ final class LiveSearchEngineTests: XCTestCase {
     private func newEngine() -> LiveSearchEngine {
         let c = URLSessionConfiguration.ephemeral
         c.protocolClasses = [Wire.self]
-        return LiveSearchEngine(KanteClient(baseURL: URL(string: "https://engine.test")!, session: URLSession(configuration: c)))
+        return LiveSearchEngine(KanteClient(
+            baseURL: URL(string: "https://engine.test")!,
+            session: URLSession(configuration: c)
+        ))
     }
 
     private let clock = StoppedClock()

@@ -33,21 +33,26 @@ private const val NECK_FLARE = 1.5f
 private const val NECK_END_DP = 30f
 
 /**
- * The neck's outline, in pixels: a pure function of the panel's progress, so a finger that turns back retraces it.
- * Two mirrored halves, one hanging from the panel and one standing on the bar, each [tip] high. They are one body
- * [waist] wide on either side of the middle until the pinch, then two points that sink back into their glass.
+ * The neck's outline, in pixels: a pure function of the panel's progress, so a finger that turns back retraces it. Two
+ * mirrored halves, one hanging from the panel and one standing on the bar, each [tip] high. They are one body [waist]
+ * wide on either side of the middle until the pinch, then two points that sink back into their glass.
  */
 internal class NeckShape {
     var gap = 0f
         private set
+
     var waist = 0f
         private set
+
     var foot = 0f
         private set
+
     var tip = 0f
         private set
 
-    /** False: there is nothing to draw. The panel's lower edge is [rest] above the bar when open, [travel] lower at 0. */
+    /**
+     * False: there is nothing to draw. The panel's lower edge is [rest] above the bar when open, [travel] lower at 0.
+     */
     fun update(progress: Float, rest: Float, travel: Float, width: Float, density: Float): Boolean {
         gap = rest - travel * (1f - progress)
         waist = 0f
@@ -74,8 +79,8 @@ internal class NeckShape {
 }
 
 /**
- * The glass that still joins the Map layers panel to the Maps tab while the panel lifts off the bar. It fills only
- * the open gap between the two, thins as the gap grows and parts before the panel is open.
+ * The glass that still joins the Map layers panel to the Maps tab while the panel lifts off the bar. It fills only the
+ * open gap between the two, thins as the gap grows and parts before the panel is open.
  *
  * Place it bottom-centred on the bar's top edge. [progress] is read while drawing, in a layer of its own: a moving
  * panel redraws this strip and nothing else. It has no clock, no input, no semantics, and draws nothing at rest.
@@ -104,12 +109,13 @@ internal fun LayersPanelNeck(
                 // The panel's own body. At night a little light gathers in it, or it would be lost on a dark map.
                 val body = Color.White.copy(alpha = if (light) 0f else 0.12f).compositeOver(spec.bodyAt(1f, 1f))
                 // Towards the bar it clears, as the bar's own glass is the clearer one.
-                val fill = Brush.verticalGradient(
-                    0f to body,
-                    1f to if (opaqueBackdrop) body else body.copy(alpha = body.alpha * 0.7f),
-                    startY = size.height - 7.dp.toPx(),
-                    endY = size.height,
-                )
+                val fill =
+                    Brush.verticalGradient(
+                        0f to body,
+                        1f to if (opaqueBackdrop) body else body.copy(alpha = body.alpha * 0.7f),
+                        startY = size.height - 7.dp.toPx(),
+                        endY = size.height,
+                    )
                 val rim = if (light) spec.shadeColor.copy(alpha = 0.20f) else Color.White.copy(alpha = 0.22f)
                 val stroke = Stroke(1.dp.toPx())
                 val travelPx = travel.toPx()

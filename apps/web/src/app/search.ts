@@ -11,5 +11,8 @@ const tripPin = (kind: SearchField, draggable = true) => {
   return new maplibregl.Marker({ element: n, anchor: 'bottom', offset: [0, 2], draggable });
 };
 
-export const destMarker = tripPin('to'), startMarker = tripPin('from'), viaMarkers = [0, 1, 2].map(() => tripPin('via', false));
-if (tracking?.hooks) tracking.hooks.destCoord = () => (destMarker._map ? (destMarker.getLngLat().toArray() as LngLat) : null);
+export const destMarker = tripPin('to'),
+  startMarker = tripPin('from'),
+  viaMarkers = [0, 1, 2].map(() => tripPin('via', false));
+if (tracking?.hooks)
+  tracking.hooks.destCoord = () => (destMarker._map ? (destMarker.getLngLat().toArray() as LngLat) : null);

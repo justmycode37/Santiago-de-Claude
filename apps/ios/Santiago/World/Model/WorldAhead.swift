@@ -32,7 +32,9 @@ nonisolated struct WorldAhead: Codable, Equatable, Sendable {
     }
 
     /// - Parameter isSparing: Low Power Mode is on, or the phone is hot
-    func may(isSparing: Bool) -> Bool { !isSparing && !hasFallen && falls < Self.most && starts <= Self.unused }
+    func may(isSparing: Bool) -> Bool {
+        !isSparing && !hasFallen && falls < Self.most && starts <= Self.unused
+    }
 
     /// - Returns: whether anything is new
     mutating func making(_ now: Bool) -> Bool {
@@ -59,6 +61,14 @@ nonisolated struct WorldAhead: Codable, Equatable, Sendable {
 
 extension WorldAhead {
     private static let key = "santiago.world.ahead"
-    static func last(in defaults: UserDefaults) -> WorldAhead { defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(WorldAhead.self, from: $0) } ?? WorldAhead() }
-    func keep(in defaults: UserDefaults) { if let d = try? JSONEncoder().encode(self) { defaults.set(d, forKey: Self.key) } }
+    static func last(in defaults: UserDefaults) -> WorldAhead {
+        defaults.data(forKey: key)
+            .flatMap { try? JSONDecoder().decode(
+                WorldAhead.self,
+                from: $0
+            ) } ?? WorldAhead()
+    }
+    func keep(in defaults: UserDefaults) {
+        if let d = try? JSONEncoder().encode(self) { defaults.set(d, forKey: Self.key) }
+    }
 }

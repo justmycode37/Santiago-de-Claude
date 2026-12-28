@@ -84,8 +84,7 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class GlassSurfaceAndMotionTest {
-    @get:Rule
-    val ui = createEmptyComposeRule()
+    @get:Rule val ui = createEmptyComposeRule()
 
     private lateinit var host: ActivityController<ComponentActivity>
     private lateinit var model: Planner
@@ -109,13 +108,14 @@ class GlassSurfaceAndMotionTest {
     @Test
     fun analyticalSpringMathHandlesUnderdampedCriticalVelocityAndNonFinite() {
         // Starts at exact initial position (target + offset)
-        val start = sampleAnalyticalSpring(
-            initialOffset = 1f,
-            initialVelocity = 0f,
-            target = 0f,
-            elapsedSec = 0f,
-            spec = GlassSprings.BarSelectionLensX,
-        )
+        val start =
+            sampleAnalyticalSpring(
+                initialOffset = 1f,
+                initialVelocity = 0f,
+                target = 0f,
+                elapsedSec = 0f,
+                spec = GlassSprings.BarSelectionLensX,
+            )
         assertEquals(1f, start.value, 0.0001f)
         assertEquals(0f, start.velocity, 0.0001f)
         assertFalse(start.settled)
@@ -274,8 +274,7 @@ class GlassSurfaceAndMotionTest {
         host.get().setContent {
             CompositionLocalProvider(LocalLiquidGlassEnabled provides true) {
                 Box(
-                    Modifier
-                        .size(304.dp, 60.dp)
+                    Modifier.size(304.dp, 60.dp)
                         .background(Color.Black)
                         .liquidGlassSurface(
                             kind = GlassKind.BAR,
@@ -302,14 +301,10 @@ class GlassSurfaceAndMotionTest {
         host.get().setContent {
             CompositionLocalProvider(LocalLiquidGlassEnabled provides true) {
                 Box(
-                    Modifier
-                        .size(340.dp, 140.dp)
-                        .background(Color.White)
-                        .testTag("bright-shadow-root"),
+                    Modifier.size(340.dp, 140.dp).background(Color.White).testTag("bright-shadow-root"),
                 ) {
                     Box(
-                        Modifier
-                            .align(Alignment.TopCenter)
+                        Modifier.align(Alignment.TopCenter)
                             .padding(top = 20.dp)
                             .size(304.dp, 60.dp)
                             .liquidGlassSurface(
@@ -353,8 +348,7 @@ class GlassSurfaceAndMotionTest {
         for (isSheet in listOf(false, true)) {
             host.get().setContent {
                 Box(
-                    Modifier
-                        .size(88.dp, 46.dp)
+                    Modifier.size(88.dp, 46.dp)
                         .background(Color.Black)
                         .liquidSelectionLens(radius = 23.dp, openProvider = { 0f }, isSheet = isSheet)
                         .testTag("rest-lens"),
@@ -367,7 +361,10 @@ class GlassSurfaceAndMotionTest {
             // The rim is 1dp: it stands out on the outermost row and leaves the next one plain fill.
             for (edgeY in intArrayOf(0, 45)) {
                 val edge = AndroidColor.red(bmp.getPixel(44, edgeY))
-                assertTrue("isSheet=$isSheet rest edge y=$edgeY ($edge) must stand out from $center", edge > center + 20)
+                assertTrue(
+                    "isSheet=$isSheet rest edge y=$edgeY ($edge) must stand out from $center",
+                    edge > center + 20,
+                )
             }
             for (innerY in intArrayOf(1, 44)) {
                 val inner = AndroidColor.red(bmp.getPixel(44, innerY))
@@ -380,15 +377,20 @@ class GlassSurfaceAndMotionTest {
             val restBr = peakLuma(bmp, 81, 38)
             assertTrue("isSheet=$isSheet rim bottom-left ($restBl) must still show", restBl > center + 8)
             assertTrue("isSheet=$isSheet rim top-right ($restTr) must still show", restTr > center + 8)
-            assertTrue("isSheet=$isSheet rim top-left ($restTl) must exceed bottom-left ($restBl)", restTl > restBl + 12)
-            assertTrue("isSheet=$isSheet rim bottom-right ($restBr) must exceed top-right ($restTr)", restBr > restTr + 6)
+            assertTrue(
+                "isSheet=$isSheet rim top-left ($restTl) must exceed bottom-left ($restBl)",
+                restTl > restBl + 12,
+            )
+            assertTrue(
+                "isSheet=$isSheet rim bottom-right ($restBr) must exceed top-right ($restTr)",
+                restBr > restTr + 6,
+            )
         }
 
         // Moving selection lens shows aspect-normalized 135° specular rim on top-left & bottom-right arcs.
         host.get().setContent {
             Box(
-                Modifier
-                    .size(88.dp, 46.dp)
+                Modifier.size(88.dp, 46.dp)
                     .background(Color.Black)
                     .liquidSelectionLens(radius = 23.dp, openProvider = { 1f }, isSheet = false)
                     .testTag("moving-lens"),
@@ -424,9 +426,10 @@ class GlassSurfaceAndMotionTest {
         }
         ui.waitForIdle()
 
-        val glassTabBounds = listOf("Satellite", "Maps", "Settings").map {
-            ui.onNodeWithContentDescription(it).fetchSemanticsNode().boundsInRoot
-        }
+        val glassTabBounds =
+            listOf("Satellite", "Maps", "Settings").map {
+                ui.onNodeWithContentDescription(it).fetchSemanticsNode().boundsInRoot
+            }
         ui.onNodeWithContentDescription("Satellite").performClick()
         ui.waitForIdle()
         val glassBar = ui.onNodeWithTag(BAR_SURFACE_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
@@ -442,12 +445,23 @@ class GlassSurfaceAndMotionTest {
 
         ui.runOnIdle { glassEnabled = false }
         ui.waitForIdle()
-        val offTabBounds = listOf("Satellite", "Maps", "Settings").map {
-            ui.onNodeWithContentDescription(it).fetchSemanticsNode().boundsInRoot
-        }
+        val offTabBounds =
+            listOf("Satellite", "Maps", "Settings").map {
+                ui.onNodeWithContentDescription(it).fetchSemanticsNode().boundsInRoot
+            }
         for (i in glassTabBounds.indices) {
-            assertEquals("Tab $i left must not shift between glass and off modes", offTabBounds[i].left, glassTabBounds[i].left, 0.5f)
-            assertEquals("Tab $i right must not shift between glass and off modes", offTabBounds[i].right, glassTabBounds[i].right, 0.5f)
+            assertEquals(
+                "Tab $i left must not shift between glass and off modes",
+                offTabBounds[i].left,
+                glassTabBounds[i].left,
+                0.5f,
+            )
+            assertEquals(
+                "Tab $i right must not shift between glass and off modes",
+                offTabBounds[i].right,
+                glassTabBounds[i].right,
+                0.5f,
+            )
         }
         val offBar = ui.onNodeWithTag(BAR_SURFACE_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         val offCursor = ui.onNodeWithTag(BAR_CURSOR_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
@@ -466,15 +480,24 @@ class GlassSurfaceAndMotionTest {
         val barPressed = composite(Color.White, 0.25f, barTop)
 
         assertTrue("Bar primary on white >= 7:1", contrastRatio(LiquidGlassTokens.TextPrimary, barTopSheen) >= 7.0)
-        assertTrue("Bar secondary on white >= 4.75:1", contrastRatio(composite(LiquidGlassTokens.TextSecondary, 1f, barTop), barTop) >= 4.75)
-        assertTrue("Bar selected pill primary >= 4.5:1", contrastRatio(LiquidGlassTokens.TextPrimary, barSelected) >= 4.5)
+        assertTrue(
+            "Bar secondary on white >= 4.75:1",
+            contrastRatio(composite(LiquidGlassTokens.TextSecondary, 1f, barTop), barTop) >= 4.75,
+        )
+        assertTrue(
+            "Bar selected pill primary >= 4.5:1",
+            contrastRatio(LiquidGlassTokens.TextPrimary, barSelected) >= 4.5,
+        )
         assertTrue("Bar pressed pill primary >= 4.5:1", contrastRatio(LiquidGlassTokens.TextPrimary, barPressed) >= 4.5)
 
         val cardSpec = LiquidGlassTokens.specFor(GlassKind.CARD)
         val cardBase = composite(cardSpec.baseColor, cardSpec.fallbackAlpha, white)
         val cardTop = composite(cardSpec.tintColor, cardSpec.tintTopAlpha, cardBase)
         assertTrue("Card primary on white >= 9:1", contrastRatio(LiquidGlassTokens.TextPrimary, cardTop) >= 9.0)
-        assertTrue("Card secondary on white >= 6:1", contrastRatio(composite(LiquidGlassTokens.TextSecondary, 1f, cardTop), cardTop) >= 6.0)
+        assertTrue(
+            "Card secondary on white >= 6:1",
+            contrastRatio(composite(LiquidGlassTokens.TextSecondary, 1f, cardTop), cardTop) >= 6.0,
+        )
 
         val pillSpec = LiquidGlassTokens.specFor(GlassKind.PILL)
         val pillBase = composite(pillSpec.baseColor, pillSpec.fallbackAlpha, white)
@@ -486,20 +509,25 @@ class GlassSurfaceAndMotionTest {
         val glassPalette = liquidGlassChromePalette()
         assertTrue("AccentText on #555555 >= 4.5:1", contrastRatio(glassPalette.accentInk, worstGlass) >= 4.5)
         assertTrue("Primary on #555555 >= 7:1", contrastRatio(glassPalette.barText, worstGlass) >= 7.0)
-        assertTrue("Secondary on #555555 >= 4.75:1", contrastRatio(composite(glassPalette.barSecondary, 1f, worstGlass), worstGlass) >= 4.75)
+        assertTrue(
+            "Secondary on #555555 >= 4.75:1",
+            contrastRatio(composite(glassPalette.barSecondary, 1f, worstGlass), worstGlass) >= 4.75,
+        )
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
     fun analyticalSpringAndCursorSpringPreserveVelocityAndSleepAtRest() = runTest {
-        val frameClock = object : MonotonicFrameClock {
-            private var nanos = 0L
-            override suspend fun <R> withFrameNanos(onFrame: (Long) -> R): R {
-                delay(16L)
-                nanos += 16_000_000L
-                return onFrame(nanos)
+        val frameClock =
+            object : MonotonicFrameClock {
+                private var nanos = 0L
+
+                override suspend fun <R> withFrameNanos(onFrame: (Long) -> R): R {
+                    delay(16L)
+                    nanos += 16_000_000L
+                    return onFrame(nanos)
+                }
             }
-        }
         val animScope = CoroutineScope(StandardTestDispatcher(testScheduler) + frameClock)
         try {
             val spring = AnalyticalSpring(0f, GlassSprings.BarPressScale)
@@ -529,11 +557,20 @@ class GlassSurfaceAndMotionTest {
             val cursor = BarCursorState(initialPosition = 0f)
             cursor.dragTo(0.8f, timeNanos = 100_000_000L)
             cursor.dragTo(1.2f, timeNanos = 132_000_000L)
-            cursor.settleTo(1f, reducedMotion = false, scope = animScope, useSpring = true, releaseTimeNanos = 140_000_000L)
+            cursor.settleTo(
+                1f,
+                reducedMotion = false,
+                scope = animScope,
+                useSpring = true,
+                releaseTimeNanos = 140_000_000L,
+            )
             assertTrue(cursor.settling)
             advanceTimeBy(48L)
             runCurrent()
-            assertTrue("Expected spring fling to carry cursor forward initially: ${cursor.position}", cursor.position > 1.2f)
+            assertTrue(
+                "Expected spring fling to carry cursor forward initially: ${cursor.position}",
+                cursor.position > 1.2f,
+            )
             advanceTimeBy(1600L)
             runCurrent()
             assertFalse(cursor.settling)
@@ -542,10 +579,19 @@ class GlassSurfaceAndMotionTest {
             // Stationary pause > 120ms drops stale velocity
             cursor.dragTo(1.2f, timeNanos = 100_000_000L)
             cursor.dragTo(1.4f, timeNanos = 116_000_000L)
-            cursor.settleTo(1f, reducedMotion = false, scope = animScope, useSpring = true, releaseTimeNanos = 400_000_000L)
+            cursor.settleTo(
+                1f,
+                reducedMotion = false,
+                scope = animScope,
+                useSpring = true,
+                releaseTimeNanos = 400_000_000L,
+            )
             advanceTimeBy(48L)
             runCurrent()
-            assertTrue("Stale pause velocity must not push away from target: ${cursor.position}", cursor.position < 1.4f)
+            assertTrue(
+                "Stale pause velocity must not push away from target: ${cursor.position}",
+                cursor.position < 1.4f,
+            )
         } finally {
             animScope.cancel()
         }
@@ -640,8 +686,14 @@ class GlassSurfaceAndMotionTest {
                 "Secondary on opaque bar >= 4.75:1",
                 contrastRatio(composite(LiquidGlassTokens.TextSecondary, 1f, top), top) >= 4.75,
             )
-            assertTrue("Sheet rest pill primary >= 4.5:1", contrastRatio(LiquidGlassTokens.TextPrimary, sheetRestSelected) >= 4.5)
-            assertTrue("Sheet moving pill primary >= 4.5:1", contrastRatio(LiquidGlassTokens.TextPrimary, sheetMovingSelected) >= 4.5)
+            assertTrue(
+                "Sheet rest pill primary >= 4.5:1",
+                contrastRatio(LiquidGlassTokens.TextPrimary, sheetRestSelected) >= 4.5,
+            )
+            assertTrue(
+                "Sheet moving pill primary >= 4.5:1",
+                contrastRatio(LiquidGlassTokens.TextPrimary, sheetMovingSelected) >= 4.5,
+            )
         }
 
         // Pixel & GL-gating verification: high-contrast black/white split behind bar must not bleed sharply,
@@ -657,8 +709,7 @@ class GlassSurfaceAndMotionTest {
                             Box(Modifier.weight(1f).fillMaxHeight().background(Color.White))
                         }
                         Box(
-                            Modifier
-                                .fillMaxSize()
+                            Modifier.fillMaxSize()
                                 .liquidGlassSurface(
                                     kind = GlassKind.BAR,
                                     radius = 30.dp,
@@ -677,11 +728,12 @@ class GlassSurfaceAndMotionTest {
         val midY = bitmap.height / 2
         val overBlack = bitmap.getPixel(bitmap.width / 4, midY)
         val overWhite = bitmap.getPixel(bitmap.width * 3 / 4, midY)
-        val maxDelta = maxOf(
-            abs(AndroidColor.red(overWhite) - AndroidColor.red(overBlack)),
-            abs(AndroidColor.green(overWhite) - AndroidColor.green(overBlack)),
-            abs(AndroidColor.blue(overWhite) - AndroidColor.blue(overBlack)),
-        )
+        val maxDelta =
+            maxOf(
+                abs(AndroidColor.red(overWhite) - AndroidColor.red(overBlack)),
+                abs(AndroidColor.green(overWhite) - AndroidColor.green(overBlack)),
+                abs(AndroidColor.blue(overWhite) - AndroidColor.blue(overBlack)),
+            )
         assertTrue(
             "Expected near-zero sharp bleed across black/white edge (<= 8/255), got $maxDelta " +
                 "(#${Integer.toHexString(overBlack)} vs #${Integer.toHexString(overWhite)})",
@@ -694,7 +746,8 @@ class GlassSurfaceAndMotionTest {
         val topSheenPx = bitmap.getPixel(bitmap.width / 4, 4)
         val lowerBodyPx = bitmap.getPixel(bitmap.width / 4, bitmap.height - 10)
         val topAvg = (AndroidColor.red(topSheenPx) + AndroidColor.green(topSheenPx) + AndroidColor.blue(topSheenPx)) / 3
-        val lowerAvg = (AndroidColor.red(lowerBodyPx) + AndroidColor.green(lowerBodyPx) + AndroidColor.blue(lowerBodyPx)) / 3
+        val lowerAvg =
+            (AndroidColor.red(lowerBodyPx) + AndroidColor.green(lowerBodyPx) + AndroidColor.blue(lowerBodyPx)) / 3
         assertTrue(
             "Expected top sheen/tint to lift upper bar luminance above lower body ($topAvg vs $lowerAvg)",
             topAvg > lowerAvg,

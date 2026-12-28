@@ -56,10 +56,11 @@ nonisolated struct FareProfile: Codable, Equatable, Sendable {
     /// Values that are not valid are left out (as the web app's `cleanProfile`).
     func cleaned() -> FareProfile {
         var p = FareProfile()
-        if let a = age, (16...130).contains(a) { p.age = a }
-        if let m = months, (1...12).contains(m) { p.months = m }
-        if let g = groupSize, (1...4).contains(g) { p.groupSize = g }
-        p.hasHalfFare = hasHalfFare; p.hasGA = hasGA; p.covered = covered; p.allUnder25 = allUnder25; p.seniorEligibility = seniorEligibility
+        if let a = age, (16 ... 130).contains(a) { p.age = a }
+        if let m = months, (1 ... 12).contains(m) { p.months = m }
+        if let g = groupSize, (1 ... 4).contains(g) { p.groupSize = g }
+        p.hasHalfFare = hasHalfFare; p.hasGA = hasGA; p.covered = covered; p.allUnder25 = allUnder25; p
+            .seniorEligibility = seniorEligibility
         let full = saver?.full.flatMap { $0 > 0 ? $0 : nil }, half = saver?.half.flatMap { $0 > 0 ? $0 : nil }
         if full != nil || half != nil { p.saver = Saver(full: full, half: half) }
         return p
@@ -70,7 +71,9 @@ nonisolated struct FareProfile: Codable, Equatable, Sendable {
         var profile = FareProfile()
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: FareProfile.CodingKeys.self)
-            func v<T: Decodable>(_ k: FareProfile.CodingKeys) -> T? { try? c.decodeIfPresent(T.self, forKey: k) }
+            func v<T: Decodable>(_ k: FareProfile.CodingKeys) -> T? {
+                try? c.decodeIfPresent(T.self, forKey: k)
+            }
             (profile.age, profile.months, profile.groupSize) = (v(.age), v(.months), v(.groupSize))
             (profile.hasHalfFare, profile.covered, profile.allUnder25) = (v(.hasHalfFare), v(.covered), v(.allUnder25))
             (profile.seniorEligibility, profile.saver) = (v(.seniorEligibility), v(.saver))
@@ -125,7 +128,8 @@ nonisolated struct FareDay: Sendable {
 /// One way to pay for the travel, with what it costs for the months compared.
 nonisolated struct FareOffer: Identifiable, Hashable, Sendable {
     enum Ticket: String, Sendable { case route = "route tickets", halfFareDay = "Half Fare Day Pass", saverDay = "Saver Day Pass"
-        case friends = "Friends Day Pass for Youth (CHF 80 per group, shared equally)" }
+        case friends = "Friends Day Pass for Youth (CHF 80 per group, shared equally)"
+    }
     struct Count: Hashable, Sendable { var ticket: Ticket; var count: Int }
     enum Basis: Hashable, Sendable {
         /// Tickets day by day, with the travelcard bought for them (CHF), quoted day passes, and reduced fares that are guesses.
@@ -134,7 +138,11 @@ nonisolated struct FareOffer: Identifiable, Hashable, Sendable {
         case yearUpfront(months: Int)
         case monthly(price: Int, months: Int)
     }
-    enum Kind: String, Sendable { case tickets, buyHalfFare = "buy-half-fare", oneMonthGA = "one-month-ga", annualGA = "annual-ga", monthlyGA = "monthly-ga" }
+    enum Kind: String,
+        Sendable
+    { case tickets, buyHalfFare = "buy-half-fare", oneMonthGA = "one-month-ga", annualGA = "annual-ga",
+           monthlyGA = "monthly-ga"
+    }
     var kind: Kind
     var label: String
     /// CHF
@@ -191,7 +199,9 @@ nonisolated enum FareRecommender {
         var dayPassPrice: Double
     }
 
-    static func isFare(_ amount: Double?) -> Bool { amount.map { $0.isFinite && $0 >= 0 } ?? false }
+    static func isFare(_ amount: Double?) -> Bool {
+        amount.map { $0.isFinite && $0 >= 0 } ?? false
+    }
 
     /// A day's fare at the rate: the reduced fare where it is known, else half the full fare.
     static func routeTicketFare(fare: Double?, halfFare: Double?, reduced: Bool) -> Double {
@@ -200,8 +210,14 @@ nonisolated enum FareRecommender {
         return (fare ?? .nan) / 2
     }
 
-    private static func bestDailyFare(_ day: FareDay, _ o: DailyOptions) -> (cost: Double, ticket: FareOffer.Ticket, url: String) {
-        var choices = [(cost: routeTicketFare(fare: day.fare, halfFare: day.halfFare, reduced: o.halfFare), ticket: FareOffer.Ticket.route, url: offers.tickets)]
+    private static func bestDailyFare(_ day: FareDay,
+                                      _ o: DailyOptions) -> (cost: Double, ticket: FareOffer.Ticket, url: String)
+    {
+        var choices = [(
+            cost: routeTicketFare(fare: day.fare, halfFare: day.halfFare, reduced: o.halfFare),
+            ticket: FareOffer.Ticket.route,
+            url: offers.tickets
+        )]
         if o.covered {
             if o.halfFare, isFare(o.dayPassPrice) { choices.append((o.dayPassPrice, .halfFareDay, offers.regularDay)) }
             let saverPrice = o.halfFare ? o.saver?.half : o.saver?.full
@@ -213,7 +229,9 @@ nonisolated enum FareRecommender {
         return choices.reduce(choices[0]) { $1.cost < $0.cost ? $1 : $0 }
     }
 
-    private static func compareTickets(_ days: [FareDay], months: Int, _ options: DailyOptions, cardCost: Double = 0) -> FareOffer {
+    private static func compareTickets(_ days: [FareDay], months: Int, _ options: DailyOptions,
+                                       cardCost: Double = 0) -> FareOffer
+    {
         var total = 0.0
         var usingEstimatedHalfFare = false
         var counts: [FareOffer.Count] = []
@@ -221,9 +239,14 @@ nonisolated enum FareRecommender {
         for day in days {
             let best = bestDailyFare(day, options)
             total += best.cost
-            if let i = counts.firstIndex(where: { $0.ticket == best.ticket }) { counts[i].count += 1 } else { counts.append(.init(ticket: best.ticket, count: 1)) }
+            if let i = counts.firstIndex(where: { $0.ticket == best.ticket }) { counts[i].count += 1 }
+            else { counts.append(.init(
+                ticket: best.ticket,
+                count: 1
+            )) }
             links.insert(best.url)
-            if options.halfFare, best.url == offers.tickets, !isFare(day.halfFare) || day.estimatedHalfFare { usingEstimatedHalfFare = true }
+            if options.halfFare, best.url == offers.tickets,
+               !isFare(day.halfFare) || day.estimatedHalfFare { usingEstimatedHalfFare = true }
         }
         let ticketLabel: String
         switch counts.count == 1 ? counts[0].ticket : nil {
@@ -236,21 +259,38 @@ nonisolated enum FareRecommender {
         return FareOffer(kind: cardCost > 0 ? .buyHalfFare : .tickets,
                          label: cardCost > 0 ? "Half Fare Travelcard + tickets" : ticketLabel,
                          cost: ((total * Double(months) + cardCost) * 100).rounded() / 100,
-                         basis: .tickets(counts.map { .init(ticket: $0.ticket, count: $0.count * months) }, card: cardCost > 0 ? Int(cardCost) : nil,
-                                         saver: links.contains(offers.saverDay), estimated: usingEstimatedHalfFare),
+                         basis: .tickets(
+                             counts.map { .init(ticket: $0.ticket, count: $0.count * months) },
+                             card: cardCost > 0 ? Int(cardCost) : nil,
+                             saver: links.contains(offers.saverDay),
+                             estimated: usingEstimatedHalfFare
+                         ),
                          url: cardCost > 0 ? offers.halfFare : links.count == 1 ? links.first! : offers.tickets)
     }
 
     /// Personal second-class costs in CHF for `months`. Each day is one complete travel day of a typical month.
-    static func recommend(days: [FareDay], months: Int = 1, age: Int? = nil, hasHalfFare: Bool = false, saver: FareProfile.Saver? = nil,
-                          date: String? = nil, covered: Bool = false, seniorEligibility: Bool? = nil) -> [FareOffer] {
-        guard (1...12).contains(months) else { return [] }
+    static func recommend(
+        days: [FareDay],
+        months: Int = 1,
+        age: Int? = nil,
+        hasHalfFare: Bool = false,
+        saver: FareProfile.Saver? = nil,
+        date: String? = nil,
+        covered: Bool = false,
+        seniorEligibility: Bool? = nil
+    ) -> [FareOffer] {
+        guard (1 ... 12).contains(months) else { return [] }
         let priced = days.filter { isFare($0.fare) || (hasHalfFare && isFare($0.halfFare)) }
         guard !priced.isEmpty else { return [] }
-        let knownAge = age.map { (16...130).contains($0) } ?? false
+        let knownAge = age.map { (16 ... 130).contains($0) } ?? false
         let newTariff = (date ?? "") >= "2026-12-13"
-        let options = DailyOptions(age: knownAge ? Double(age!) : .infinity, covered: covered, halfFare: hasHalfFare, saver: saver,
-                                   dayPassPrice: newTariff ? 81 : 78)
+        let options = DailyOptions(
+            age: knownAge ? Double(age!) : .infinity,
+            covered: covered,
+            halfFare: hasHalfFare,
+            saver: saver,
+            dayPassPrice: newTariff ? 81 : 78
+        )
         var results = [compareTickets(priced, months: months, options)]
         if !hasHalfFare, knownAge {
             let price: Double = age! < 25 ? 120 : newTariff ? 195 : 190
@@ -260,33 +300,51 @@ nonisolated enum FareRecommender {
         }
         if covered, knownAge, let age {
             let monthPrice: Double = age < 25 ? (newTariff ? 310 : 295) : (newTariff ? 465 : 440)
-            results.append(FareOffer(kind: .oneMonthGA, label: "1-month GA Travelcard", cost: monthPrice * Double(months),
-                                     basis: .month(price: Int(monthPrice)), url: offers.month))
+            results.append(FareOffer(
+                kind: .oneMonthGA,
+                label: "1-month GA Travelcard",
+                cost: monthPrice * Double(months),
+                basis: .month(price: Int(monthPrice)),
+                url: offers.month
+            ))
             if age != 64 || seniorEligibility != nil {
                 let senior = age >= 65 || (age == 64 && seniorEligibility == true)
                 let (year, monthly): (Double, Double)
                 if newTariff {
-                    (year, monthly) = senior ? (3260, 295) : age < 25 ? (2875, 265) : age == 25 ? (3535, 315) : (4095, 365)
+                    (year, monthly) = senior ? (3260, 295) : age < 25 ? (2875, 265) : age == 25 ? (3535, 315) : (
+                        4095,
+                        365
+                    )
                 } else {
-                    (year, monthly) = senior ? (3040, 275) : age < 25 ? (2780, 260) : age == 25 ? (3495, 310) : (3995, 355)
+                    (year, monthly) = senior ? (3040, 275) : age < 25 ? (2780, 260) : age == 25 ? (3495, 310) : (
+                        3995,
+                        355
+                    )
                 }
                 let name = senior ? "GA Travelcard for Seniors" : "GA Travelcard"
                 let url = senior ? offers.seniorGA : offers.ga
                 results.append(FareOffer(kind: .annualGA, label: "\(name), annual payment", cost: year,
                                          basis: .yearUpfront(months: months), url: url))
                 let billed = max(6, months)
-                results.append(FareOffer(kind: .monthlyGA, label: "\(name), monthly payment", cost: monthly * Double(billed),
-                                         basis: .monthly(price: Int(monthly), months: billed), url: url))
+                results.append(FareOffer(
+                    kind: .monthlyGA,
+                    label: "\(name), monthly payment",
+                    cost: monthly * Double(billed),
+                    basis: .monthly(price: Int(monthly), months: billed),
+                    url: url
+                ))
             }
         }
         return results.sorted { $0.cost < $1.cost }
     }
 
     /// Costs from the complete travel days of the last 30 Swiss calendar dates.
-    static func recommend(from trips: [FareTrip], profile: FareProfile = FareProfile(), now: Date = AppClock.now) -> FareRecommendation {
+    static func recommend(from trips: [FareTrip], profile: FareProfile = FareProfile(),
+                          now: Date = AppClock.now) -> FareRecommendation
+    {
         let cal = SwissDate.calendar
         let today = SwissDate.key(now)
-        let recent = Set((0..<30).compactMap { cal.date(byAdding: .day, value: -$0, to: now) }.map(SwissDate.key))
+        let recent = Set((0 ..< 30).compactMap { cal.date(byAdding: .day, value: -$0, to: now) }.map(SwissDate.key))
 
         var byDate: [String: [FareTrip]] = [:]
         var order: [String] = []
@@ -316,17 +374,31 @@ nonisolated enum FareRecommender {
             guard routes.allSatisfy({ isFare($0.fare) || (reduced && isFare($0.halfFare)) }) else { continue }
             let fullKnown = routes.allSatisfy { isFare($0.fare) }
             days.append(FareDay(fare: fullKnown ? routes.reduce(0) { $0 + $1.fare! } : nil,
-                                halfFare: routes.reduce(0) { $0 + routeTicketFare(fare: $1.fare, halfFare: $1.halfFare, reduced: true) },
+                                halfFare: routes.reduce(0) { $0 + routeTicketFare(
+                                    fare: $1.fare,
+                                    halfFare: $1.halfFare,
+                                    reduced: true
+                                ) },
                                 estimatedHalfFare: routes.contains { !isFare($0.halfFare) },
                                 groupSize: profile.groupSize, allUnder25: profile.allUnder25))
         }
         let spend = days.reduce(0) { $0 + routeTicketFare(fare: $1.fare, halfFare: $1.halfFare, reduced: reduced) }
         return FareRecommendation(
             // (whoever has the GA needs none of them)
-            ranked: profile.travelcard == .ga ? [] : recommend(days: days, months: profile.months ?? 1, age: profile.age, hasHalfFare: reduced, saver: profile.saver,
-                              date: today, covered: profile.covered ?? false, seniorEligibility: profile.seniorEligibility),
-            dayCount: days.count, tripCount: tripCount, repeatedRoute: repeated, missingCount: byDate.count - days.count,
-            monthlySpend: (spend * 100).rounded() / 100)
+            ranked: profile.travelcard == .ga ? [] : recommend(
+                days: days,
+                months: profile.months ?? 1,
+                age: profile.age,
+                hasHalfFare: reduced,
+                saver: profile.saver,
+                date: today,
+                covered: profile.covered ?? false,
+                seniorEligibility: profile.seniorEligibility
+            ),
+            dayCount: days.count, tripCount: tripCount, repeatedRoute: repeated,
+            missingCount: byDate.count - days.count,
+            monthlySpend: (spend * 100).rounded() / 100
+        )
     }
 
     /// What the tickets of each of the last 30 days cost at the traveller's rate, the oldest first; a day without trips is 0, one
@@ -334,17 +406,22 @@ nonisolated enum FareRecommender {
     static func spending(_ trips: [FareTrip], halfFare: Bool, now: Date = AppClock.now) -> [FareSpendingDay] {
         let cal = SwissDate.calendar, today = cal.startOfDay(for: now)
         let taken = Dictionary(grouping: trips.filter { ($0.departureDate ?? .distantPast) <= now }, by: \.date)
-        return (0..<30).reversed().compactMap { back in
+        return (0 ..< 30).reversed().compactMap { back in
             guard let day = cal.date(byAdding: .day, value: -back, to: today) else { return nil }
             let routes = taken[SwissDate.key(day)] ?? []
             let known = routes.allSatisfy { isFare($0.fare) || (halfFare && isFare($0.halfFare)) }
             return FareSpendingDay(day: day, trips: routes.count,
-                                   amount: known ? routes.reduce(0) { $0 + routeTicketFare(fare: $1.fare, halfFare: $1.halfFare, reduced: halfFare) } : nil)
+                                   amount: known ? routes.reduce(0) { $0 + routeTicketFare(
+                                       fare: $1.fare,
+                                       halfFare: $1.halfFare,
+                                       reduced: halfFare
+                                   ) } : nil)
         }
     }
 
     /// A stop name as compared: trimmed, lower case.
     static func normalized(_ name: String) -> String {
-        name.trimmingCharacters(in: .whitespacesAndNewlines).precomposedStringWithCanonicalMapping.lowercased(with: Locale(identifier: "de_CH"))
+        name.trimmingCharacters(in: .whitespacesAndNewlines).precomposedStringWithCanonicalMapping
+            .lowercased(with: Locale(identifier: "de_CH"))
     }
 }

@@ -45,8 +45,7 @@ private const val HALF_FARE = "Half Fare Travelcard"
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 class SettingsFareScopeTest {
-    @get:Rule
-    val ui = createEmptyComposeRule()
+    @get:Rule val ui = createEmptyComposeRule()
 
     private lateinit var host: ActivityController<ComponentActivity>
     private lateinit var model: Planner
@@ -93,8 +92,9 @@ class SettingsFareScopeTest {
         if (::host.isInitialized) host.pause().stop().destroy()
     }
 
-    private fun isOn(): Boolean = ui.onNodeWithText(HALF_FARE).fetchSemanticsNode()
-        .config.getOrNull(SemanticsProperties.ToggleableState) == ToggleableState.On
+    private fun isOn(): Boolean =
+        ui.onNodeWithText(HALF_FARE).fetchSemanticsNode().config.getOrNull(SemanticsProperties.ToggleableState) ==
+            ToggleableState.On
 
     /** Opens the page anew with [stored] on disk and returns how often its body ran until the row shows it. */
     private fun openWith(stored: Boolean): Int {

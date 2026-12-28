@@ -24,8 +24,14 @@ protocol PlaceAddon: AnyObject {
 final class PlaceAddons {
     private(set) var list: [any PlaceAddon] = []
 
-    func add(_ addon: any PlaceAddon) { if !list.contains(where: { $0 === addon }) { list.append(addon) } }
-    func remove(_ addon: any PlaceAddon) { list.removeAll { $0 === addon } }
+    func add(_ addon: any PlaceAddon) {
+        if !list.contains(where: { $0 === addon }) { list.append(addon) }
+    }
+    func remove(_ addon: any PlaceAddon) {
+        list.removeAll { $0 === addon }
+    }
 
-    func actions(for place: AppPlace) -> [PlaceAction] { list.flatMap { $0.actions(for: place) } }
+    func actions(for place: AppPlace) -> [PlaceAction] {
+        list.flatMap { $0.actions(for: place) }
+    }
 }

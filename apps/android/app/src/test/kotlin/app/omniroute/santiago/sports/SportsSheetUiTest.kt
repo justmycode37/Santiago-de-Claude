@@ -38,7 +38,8 @@ import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 
 private const val SHEET_TEST_LIST = """[{"id":"testhorn","n":"Testhorn/Nebenhorn","b":[6.99,45.99,7.02,46.02]}]"""
-private const val SHEET_TEST_AREA = """{"n":"Testhorn","b":[6.99,45.99,7.02,46.02],
+private const val SHEET_TEST_AREA =
+    """{"n":"Testhorn","b":[6.99,45.99,7.02,46.02],
  "lifts":[{"n":"Testhorn-Express","k":"gondola","c":[[7.0,46.0],[7.0,46.01]]}],
  "pistes":[{"n":"Blue 1","r":"1","d":"easy","c":[[7.0,46.01],[7.01,46.005],[7.0,46.0002]]},{"n":"Red 2","r":"2","d":"intermediate","c":[[7.0,46.01],[7.0,46.0002]]}],
  "places":[{"n":"Hütte","k":"restaurant","c":[7.0,46.0052]}]}"""
@@ -46,8 +47,7 @@ private const val SHEET_TEST_AREA = """{"n":"Testhorn","b":[6.99,45.99,7.02,46.0
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 class SportsSheetUiTest {
-    @get:Rule
-    val ui = createEmptyComposeRule()
+    @get:Rule val ui = createEmptyComposeRule()
 
     private var host: ActivityController<ComponentActivity>? = null
     private val files = mapOf("ski/areas.json" to SHEET_TEST_LIST, "ski/testhorn.json" to SHEET_TEST_AREA)

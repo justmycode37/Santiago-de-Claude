@@ -113,15 +113,22 @@ class JourneyResultsLayoutTest {
         // GetTextLayoutResult builds a paragraph with the *available* width even for
         // wrap-content Text. Compare the actual lines to the visible node instead.
         assertFalse("Text <$text> must not overflow vertically", layout.didOverflowHeight)
-        assertEquals("All characters of <$text> should be laid out", text.length,
-            layout.getLineEnd(layout.lineCount - 1, visibleEnd = true))
+        assertEquals(
+            "All characters of <$text> should be laid out",
+            text.length,
+            layout.getLineEnd(layout.lineCount - 1, visibleEnd = true),
+        )
         for (line in 0 until layout.lineCount) {
             assertFalse("Text <$text> line $line must not be ellipsized", layout.isLineEllipsized(line))
             val width = layout.getLineRight(line) - layout.getLineLeft(line)
-            assertTrue("Text <$text> line $line needs $width px in ${node.boundsInRoot}",
-                width <= node.boundsInRoot.width + 1f)
-            assertTrue("Text <$text> line $line must fit vertically in ${node.boundsInRoot}",
-                layout.getLineBottom(line) <= node.boundsInRoot.height + 1f)
+            assertTrue(
+                "Text <$text> line $line needs $width px in ${node.boundsInRoot}",
+                width <= node.boundsInRoot.width + 1f,
+            )
+            assertTrue(
+                "Text <$text> line $line must fit vertically in ${node.boundsInRoot}",
+                layout.getLineBottom(line) <= node.boundsInRoot.height + 1f,
+            )
         }
         val bounds = node.boundsInRoot
         val root = rootBounds()
@@ -173,35 +180,37 @@ class JourneyResultsLayoutTest {
         arr: Int? = null,
         aimedArr: Int? = arr,
         live: Boolean = false,
-    ): StopCall = StopCall.newBuilder()
-        .setQuay(
-            Quay.newBuilder()
-                .setStationName(stop)
-                .setStationId("st:${stop.lowercase()}")
-                .setId("ch:1:sloid:${stop.lowercase()}:$seq")
-                .setLabel(platform),
-        )
-        .setSeq(seq)
-        .setLive(live)
-        .apply {
-            if (plannedPlatform.isNotEmpty()) setPlannedLabel(plannedPlatform)
-            if (dep != null) setDep(dep)
-            if (aimedDep != null) setAimedDep(aimedDep)
-            if (arr != null) setArr(arr)
-            if (aimedArr != null) setAimedArr(aimedArr)
-        }
-        .build()
+    ): StopCall =
+        StopCall.newBuilder()
+            .setQuay(
+                Quay.newBuilder()
+                    .setStationName(stop)
+                    .setStationId("st:${stop.lowercase()}")
+                    .setId("ch:1:sloid:${stop.lowercase()}:$seq")
+                    .setLabel(platform),
+            )
+            .setSeq(seq)
+            .setLive(live)
+            .apply {
+                if (plannedPlatform.isNotEmpty()) setPlannedLabel(plannedPlatform)
+                if (dep != null) setDep(dep)
+                if (aimedDep != null) setAimedDep(aimedDep)
+                if (arr != null) setArr(arr)
+                if (aimedArr != null) setAimedArr(aimedArr)
+            }
+            .build()
 
-    private fun liveWalk(dep: Int, durationS: Int, kind: WalkKind): Leg = Leg.newBuilder()
-        .setWalk(
-            Walk.newBuilder()
-                .setDep(dep)
-                .setArr(dep + durationS)
-                .setDurationS(durationS)
-                .setKind(kind)
-                .setDistanceM(durationS),
-        )
-        .build()
+    private fun liveWalk(dep: Int, durationS: Int, kind: WalkKind): Leg =
+        Leg.newBuilder()
+            .setWalk(
+                Walk.newBuilder()
+                    .setDep(dep)
+                    .setArr(dep + durationS)
+                    .setDurationS(durationS)
+                    .setKind(kind)
+                    .setDistanceM(durationS),
+            )
+            .build()
 
     private fun liveRide(
         id: String,
@@ -214,27 +223,28 @@ class JourneyResultsLayoutTest {
         platform: String,
         plannedPlatform: String = "",
         delayMin: Int = 0,
-    ): Leg = Leg.newBuilder()
-        .setRide(
-            RideLeg.newBuilder()
-                .setTripId(id)
-                .setServiceDate("20261217")
-                .setLine(testLine(Mode.MODE_RAIL, category, name, "SBB"))
-                .setHeadsign(to)
-                .setFrom(
-                    liveCall(
-                        stop = from,
-                        seq = 1,
-                        platform = platform,
-                        plannedPlatform = plannedPlatform,
-                        dep = dep,
-                        aimedDep = dep - delayMin * 60,
-                        live = delayMin != 0,
-                    ),
-                )
-                .setTo(liveCall(stop = to, seq = 2, arr = arr, aimedArr = arr)),
-        )
-        .build()
+    ): Leg =
+        Leg.newBuilder()
+            .setRide(
+                RideLeg.newBuilder()
+                    .setTripId(id)
+                    .setServiceDate("20261217")
+                    .setLine(testLine(Mode.MODE_RAIL, category, name, "SBB"))
+                    .setHeadsign(to)
+                    .setFrom(
+                        liveCall(
+                            stop = from,
+                            seq = 1,
+                            platform = platform,
+                            plannedPlatform = plannedPlatform,
+                            dep = dep,
+                            aimedDep = dep - delayMin * 60,
+                            live = delayMin != 0,
+                        ),
+                    )
+                    .setTo(liveCall(stop = to, seq = 2, arr = arr, aimedArr = arr)),
+            )
+            .build()
 
     private fun directJourney(
         id: String,
@@ -247,30 +257,32 @@ class JourneyResultsLayoutTest {
         val start = now + leaveInMin * 60 + 30
         return if (walkFirst) {
             val access = liveWalk(start, 240, WalkKind.WALK_KIND_ACCESS)
-            val ride = liveRide(
-                id = "$id-r1",
-                category = "IC",
-                name = "1",
-                from = "Bern",
-                to = "Zürich HB",
-                dep = start + 240,
-                arr = start + 3840,
-                platform = platform,
-                delayMin = delayMin,
-            )
+            val ride =
+                liveRide(
+                    id = "$id-r1",
+                    category = "IC",
+                    name = "1",
+                    from = "Bern",
+                    to = "Zürich HB",
+                    dep = start + 240,
+                    arr = start + 3840,
+                    platform = platform,
+                    delayMin = delayMin,
+                )
             trip(id, access, ride)
         } else {
-            val ride = liveRide(
-                id = "$id-r1",
-                category = "IC",
-                name = "1",
-                from = "Bern",
-                to = "Zürich HB",
-                dep = start,
-                arr = start + 3600,
-                platform = platform,
-                delayMin = delayMin,
-            )
+            val ride =
+                liveRide(
+                    id = "$id-r1",
+                    category = "IC",
+                    name = "1",
+                    from = "Bern",
+                    to = "Zürich HB",
+                    dep = start,
+                    arr = start + 3600,
+                    platform = platform,
+                    delayMin = delayMin,
+                )
             trip(id, ride)
         }
     }
@@ -290,29 +302,31 @@ class JourneyResultsLayoutTest {
         val ride1Arr = ride1Dep + 1800
         val ride2Dep = ride1Arr + transferGapMin * 60
         val ride2Arr = ride2Dep + 2100
-        val r1 = liveRide(
-            id = "$id-r1",
-            category = "IR",
-            name = "16",
-            from = "Bern",
-            to = "Olten",
-            dep = ride1Dep,
-            arr = ride1Arr,
-            platform = platform,
-            plannedPlatform = plannedPlatform,
-            delayMin = delayMin,
-        )
+        val r1 =
+            liveRide(
+                id = "$id-r1",
+                category = "IR",
+                name = "16",
+                from = "Bern",
+                to = "Olten",
+                dep = ride1Dep,
+                arr = ride1Arr,
+                platform = platform,
+                plannedPlatform = plannedPlatform,
+                delayMin = delayMin,
+            )
         val xfer = liveWalk(ride1Arr, 120, WalkKind.WALK_KIND_TRANSFER)
-        val r2 = liveRide(
-            id = "$id-r2",
-            category = "IR",
-            name = "37",
-            from = "Olten",
-            to = "Zürich HB",
-            dep = ride2Dep,
-            arr = ride2Arr,
-            platform = "7",
-        )
+        val r2 =
+            liveRide(
+                id = "$id-r2",
+                category = "IR",
+                name = "37",
+                from = "Olten",
+                to = "Zürich HB",
+                dep = ride2Dep,
+                arr = ride2Arr,
+                platform = "7",
+            )
         return if (walkFirst) {
             trip(id, liveWalk(start, 240, WalkKind.WALK_KIND_ACCESS), r1, xfer, r2)
         } else {
@@ -392,23 +406,25 @@ class JourneyResultsLayoutTest {
     fun french360dpMixedLabelsShowFullTransferTimesWithoutOverflow() {
         val now = EngineClock.nowS().toInt()
         val direct = directJourney("fr360-direct", now, leaveInMin = 14, platform = "6", delayMin = 1)
-        val changedPlat = singleTransferJourney(
-            id = "fr360-changed",
-            now = now,
-            leaveInMin = 19,
-            platform = "43/44",
-            plannedPlatform = "12",
-            delayMin = 3,
-            walkFirst = false,
-        )
-        val tight = tightTwoTransferJourney(
-            id = "fr360-tight",
-            now = now,
-            leaveInMin = 8,
-            platform = "12",
-            delayMin = 2,
-            walkFirst = true,
-        )
+        val changedPlat =
+            singleTransferJourney(
+                id = "fr360-changed",
+                now = now,
+                leaveInMin = 19,
+                platform = "43/44",
+                plannedPlatform = "12",
+                delayMin = 3,
+                walkFirst = false,
+            )
+        val tight =
+            tightTwoTransferJourney(
+                id = "fr360-tight",
+                now = now,
+                leaveInMin = 8,
+                platform = "12",
+                delayMin = 2,
+                walkFirst = true,
+            )
 
         showResults("fr", direct, changedPlat, tight)
 
@@ -430,7 +446,12 @@ class JourneyResultsLayoutTest {
         val delay3 = assertBadgeVisible("2 minutes de retard").boundsInRoot
         val (chg3, _) = assertTextVisibleWithoutOverflow("Juste · 2 correspondances · ≥ 4 min")
         assertNoOverlap("Voie 12", plat3, "Juste · 2 correspondances · ≥ 4 min", chg3.boundsInRoot)
-        assertNoOverlap("Partir dans 8 min", act3.boundsInRoot, "Juste · 2 correspondances · ≥ 4 min", chg3.boundsInRoot)
+        assertNoOverlap(
+            "Partir dans 8 min",
+            act3.boundsInRoot,
+            "Juste · 2 correspondances · ≥ 4 min",
+            chg3.boundsInRoot,
+        )
         assertNoOverlap("2 minutes de retard", delay3, "Juste · 2 correspondances · ≥ 4 min", chg3.boundsInRoot)
     }
 
@@ -438,23 +459,25 @@ class JourneyResultsLayoutTest {
     @Config(qualifiers = "w360dp-h800dp-mdpi")
     fun german360dpMixedLabelsKeepTransferTimesAndChangedPlatformVisible() {
         val now = EngineClock.nowS().toInt()
-        val transfer = singleTransferJourney(
-            id = "de-xfer",
-            now = now,
-            leaveInMin = 19,
-            platform = "43/44",
-            plannedPlatform = "12",
-            delayMin = 3,
-            walkFirst = true,
-        )
-        val tight = tightTwoTransferJourney(
-            id = "de-tight",
-            now = now,
-            leaveInMin = 12,
-            platform = "7",
-            delayMin = 2,
-            walkFirst = false,
-        )
+        val transfer =
+            singleTransferJourney(
+                id = "de-xfer",
+                now = now,
+                leaveInMin = 19,
+                platform = "43/44",
+                plannedPlatform = "12",
+                delayMin = 3,
+                walkFirst = true,
+            )
+        val tight =
+            tightTwoTransferJourney(
+                id = "de-tight",
+                now = now,
+                leaveInMin = 12,
+                platform = "7",
+                delayMin = 2,
+                walkFirst = false,
+            )
 
         showResults("de", transfer, tight)
 
@@ -479,22 +502,24 @@ class JourneyResultsLayoutTest {
     @Config(qualifiers = "w411dp-h892dp-mdpi")
     fun italian411dpLongTightTransferShowsFullTransferTimeWithoutOverflow() {
         val now = EngineClock.nowS().toInt()
-        val transfer = singleTransferJourney(
-            id = "it-xfer",
-            now = now,
-            leaveInMin = 14,
-            platform = "6",
-            delayMin = 1,
-            walkFirst = true,
-        )
-        val tight = tightTwoTransferJourney(
-            id = "it-tight",
-            now = now,
-            leaveInMin = 19,
-            platform = "12",
-            delayMin = 2,
-            walkFirst = false,
-        )
+        val transfer =
+            singleTransferJourney(
+                id = "it-xfer",
+                now = now,
+                leaveInMin = 14,
+                platform = "6",
+                delayMin = 1,
+                walkFirst = true,
+            )
+        val tight =
+            tightTwoTransferJourney(
+                id = "it-tight",
+                now = now,
+                leaveInMin = 19,
+                platform = "12",
+                delayMin = 2,
+                walkFirst = false,
+            )
 
         showResults("it", transfer, tight)
 
@@ -508,7 +533,12 @@ class JourneyResultsLayoutTest {
         val delay2 = assertBadgeVisible("2 minuti di ritardo").boundsInRoot
         val (chg2, _) = assertTextVisibleWithoutOverflow("Coincidenza stretta · 2 cambi · ≥ 4 min")
         assertNoOverlap("Binario 12", plat2, "Partenza tra 19 min", act2.boundsInRoot)
-        assertNoOverlap("Partenza tra 19 min", act2.boundsInRoot, "Coincidenza stretta · 2 cambi · ≥ 4 min", chg2.boundsInRoot)
+        assertNoOverlap(
+            "Partenza tra 19 min",
+            act2.boundsInRoot,
+            "Coincidenza stretta · 2 cambi · ≥ 4 min",
+            chg2.boundsInRoot,
+        )
         assertNoOverlap("2 minuti di ritardo", delay2, "Coincidenza stretta · 2 cambi · ≥ 4 min", chg2.boundsInRoot)
     }
 
@@ -550,7 +580,12 @@ class JourneyResultsLayoutTest {
         val (itChg, _) = assertTextVisibleWithoutOverflow("Coincidenza stretta · 2 cambi · ≥ 4 min")
         assertNoOverlap("Binario 12", itPlat, "Partenza tra 19 min", itAct.boundsInRoot)
         assertNoOverlap("Partenza tra 19 min", itAct.boundsInRoot, "2 minuti di ritardo", itDelay)
-        assertNoOverlap("Partenza tra 19 min", itAct.boundsInRoot, "Coincidenza stretta · 2 cambi · ≥ 4 min", itChg.boundsInRoot)
+        assertNoOverlap(
+            "Partenza tra 19 min",
+            itAct.boundsInRoot,
+            "Coincidenza stretta · 2 cambi · ≥ 4 min",
+            itChg.boundsInRoot,
+        )
         assertNoOverlap("2 minuti di ritardo", itDelay, "Coincidenza stretta · 2 cambi · ≥ 4 min", itChg.boundsInRoot)
     }
 

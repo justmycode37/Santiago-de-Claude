@@ -28,13 +28,19 @@ extension View {
     /// A card with a head of its own in place of the navigation bar, that still goes back with a swipe from the edge.
     func ownHeader(swipesBack: Bool = true) -> some View {
         // (opened while the search of the list before it was on, the bar stays all the same, with its ‹ over the head)
-        toolbar(.hidden, for: .navigationBar).navigationBarBackButtonHidden().background { if swipesBack { SwipeBack().frame(width: 0, height: 0).accessibilityHidden(true) } }
+        toolbar(.hidden, for: .navigationBar).navigationBarBackButtonHidden()
+            .background { if swipesBack { SwipeBack().frame(
+                width: 0,
+                height: 0
+            ).accessibilityHidden(true) } }
     }
 }
 
 /// UIKit turns the swipe off with the bar; this lets it begin wherever there is a screen to go back to.
 private struct SwipeBack: UIViewControllerRepresentable {
-    func makeUIViewController(context: Context) -> Holder { Holder() }
+    func makeUIViewController(context: Context) -> Holder {
+        Holder()
+    }
     func updateUIViewController(_ holder: Holder, context: Context) {}
 
     final class Holder: UIViewController, UIGestureRecognizerDelegate {
@@ -42,16 +48,22 @@ private struct SwipeBack: UIViewControllerRepresentable {
 
         override func viewDidAppear(_ animated: Bool) {
             super.viewDidAppear(animated)
-            guard let swipe = navigationController?.interactivePopGestureRecognizer, swipe.delegate !== self else { return }
+            guard let swipe = navigationController?.interactivePopGestureRecognizer,
+                  swipe.delegate !== self else { return }
             before = swipe.delegate
             swipe.delegate = self
         }
 
         override func viewWillDisappear(_ animated: Bool) {
             super.viewWillDisappear(animated)
-            if let swipe = navigationController?.interactivePopGestureRecognizer, swipe.delegate === self { swipe.delegate = before }
+            if let swipe = navigationController?.interactivePopGestureRecognizer,
+               swipe.delegate === self { swipe.delegate = before }
         }
 
-        func gestureRecognizerShouldBegin(_ swipe: UIGestureRecognizer) -> Bool { (navigationController?.viewControllers.count ?? 0) > 1 }
+        func gestureRecognizerShouldBegin(_ swipe: UIGestureRecognizer)
+            -> Bool
+        {
+            (navigationController?.viewControllers.count ?? 0) > 1
+        }
     }
 }

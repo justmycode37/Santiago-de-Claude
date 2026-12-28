@@ -117,19 +117,20 @@ private fun farePhrase(pattern: String, vararg args: Any): String {
 }
 
 @Composable
-private fun localizedOfferLabel(offer: FareOffer): String = when (offer.id) {
-    FareOfferId.BUY_HALF_FARE -> tr("Half Fare Travelcard + tickets")
-    FareOfferId.ONE_MONTH_GA -> farePhrase("{1}-month GA Travelcard", 1)
-    FareOfferId.ANNUAL_GA -> {
-        val base = if (offer.url == SbbOffers.SENIOR_GA) tr("GA Travelcard for Seniors") else tr("GA Travelcard")
-        farePhrase("{1}, annual payment", base)
+private fun localizedOfferLabel(offer: FareOffer): String =
+    when (offer.id) {
+        FareOfferId.BUY_HALF_FARE -> tr("Half Fare Travelcard + tickets")
+        FareOfferId.ONE_MONTH_GA -> farePhrase("{1}-month GA Travelcard", 1)
+        FareOfferId.ANNUAL_GA -> {
+            val base = if (offer.url == SbbOffers.SENIOR_GA) tr("GA Travelcard for Seniors") else tr("GA Travelcard")
+            farePhrase("{1}, annual payment", base)
+        }
+        FareOfferId.MONTHLY_GA -> {
+            val base = if (offer.url == SbbOffers.SENIOR_GA) tr("GA Travelcard for Seniors") else tr("GA Travelcard")
+            farePhrase("{1}, monthly payment", base)
+        }
+        FareOfferId.TICKETS -> tr(offer.label)
     }
-    FareOfferId.MONTHLY_GA -> {
-        val base = if (offer.url == SbbOffers.SENIOR_GA) tr("GA Travelcard for Seniors") else tr("GA Travelcard")
-        farePhrase("{1}, monthly payment", base)
-    }
-    FareOfferId.TICKETS -> tr(offer.label)
-}
 
 /** Stacks two-column inputs on narrow phones and large accessibility text scales (mirrors `.fare-fields` auto-fit). */
 internal fun shouldStackFareFields(screenWidthDp: Int, fontScale: Float): Boolean =
@@ -150,8 +151,7 @@ private fun isStackedFareLayout(): Boolean =
     shouldStackFareFields(LocalConfiguration.current.screenWidthDp, LocalDensity.current.fontScale)
 
 @Composable
-private fun currentRouteArrow(): String =
-    routeDirectionArrow(LocalLayoutDirection.current == LayoutDirection.Rtl)
+private fun currentRouteArrow(): String = routeDirectionArrow(LocalLayoutDirection.current == LayoutDirection.Rtl)
 
 @Composable
 private fun FareFieldPair(
@@ -182,21 +182,24 @@ private fun FareFieldPair(
 private fun fareTextFieldColors(
     colors: SantiagoColors,
     emphasized: Boolean = false,
-) = OutlinedTextFieldDefaults.colors(
-    focusedContainerColor = colors.settingsCard,
-    unfocusedContainerColor = if (emphasized) lerp(colors.settingsCard, colors.accentInk, if (colors.isDark) 0.10f else 0.05f) else colors.settingsCard,
-    errorContainerColor = colors.settingsCard,
-    focusedBorderColor = colors.accentInk,
-    unfocusedBorderColor = if (emphasized) colors.accentInk.copy(alpha = 0.45f) else colors.hair,
-    errorBorderColor = colors.alert,
-    focusedLabelColor = colors.accentInk,
-    unfocusedLabelColor = if (emphasized) colors.accentInk else colors.barSecondary,
-    errorLabelColor = colors.alert,
-    focusedTextColor = colors.barText,
-    unfocusedTextColor = colors.barText,
-    errorTextColor = colors.barText,
-    cursorColor = colors.accentInk,
-)
+) =
+    OutlinedTextFieldDefaults.colors(
+        focusedContainerColor = colors.settingsCard,
+        unfocusedContainerColor =
+            if (emphasized) lerp(colors.settingsCard, colors.accentInk, if (colors.isDark) 0.10f else 0.05f)
+            else colors.settingsCard,
+        errorContainerColor = colors.settingsCard,
+        focusedBorderColor = colors.accentInk,
+        unfocusedBorderColor = if (emphasized) colors.accentInk.copy(alpha = 0.45f) else colors.hair,
+        errorBorderColor = colors.alert,
+        focusedLabelColor = colors.accentInk,
+        unfocusedLabelColor = if (emphasized) colors.accentInk else colors.barSecondary,
+        errorLabelColor = colors.alert,
+        focusedTextColor = colors.barText,
+        unfocusedTextColor = colors.barText,
+        errorTextColor = colors.barText,
+        cursorColor = colors.accentInk,
+    )
 
 @Composable
 private fun FarePillBadge(
@@ -231,24 +234,27 @@ private fun FareChoiceChip(
 ) {
     val colors = santiagoColors
     val reduced = isReducedMotion
-    val bg by animateColorAsState(
-        targetValue = if (selected) colors.userBlue else colors.settingsFill,
-        animationSpec = SantiagoMotion.easeTween(160, reduced),
-        label = "fareChoiceBg",
-    )
-    val fg by animateColorAsState(
-        targetValue = if (selected) Color.White else colors.barText,
-        animationSpec = SantiagoMotion.easeTween(160, reduced),
-        label = "fareChoiceFg",
-    )
+    val bg by
+        animateColorAsState(
+            targetValue = if (selected) colors.userBlue else colors.settingsFill,
+            animationSpec = SantiagoMotion.easeTween(160, reduced),
+            label = "fareChoiceBg",
+        )
+    val fg by
+        animateColorAsState(
+            targetValue = if (selected) Color.White else colors.barText,
+            animationSpec = SantiagoMotion.easeTween(160, reduced),
+            label = "fareChoiceFg",
+        )
     Row(
-        modifier = modifier
-            .heightIn(min = 44.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(bg)
-            .clickable(role = Role.RadioButton, onClick = onClick)
-            .semantics { this.selected = selected }
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+        modifier =
+            modifier
+                .heightIn(min = 44.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(bg)
+                .clickable(role = Role.RadioButton, onClick = onClick)
+                .semantics { this.selected = selected }
+                .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -270,8 +276,8 @@ private fun FareChoiceChip(
 }
 
 /**
- * Native fare optimizer and optional local trip history screen, mirroring
- * `apps/web/src/extensions/fares/`, `apps/web/src/pricing-history.ts`, and `apps/web/src/app/journey-actions.ts`.
+ * Native fare optimizer and optional local trip history screen, mirroring `apps/web/src/extensions/fares/`,
+ * `apps/web/src/pricing-history.ts`, and `apps/web/src/app/journey-actions.ts`.
  */
 @Composable
 fun FaresScreen(
@@ -295,15 +301,17 @@ fun FaresScreen(
     val trips = remember(store, revision) { store.list() }
     val profile = remember(store, revision) { store.profile() }
     val recommendation = remember(trips, profile) { recommendFromHistory(trips, profile) }
-    val extractedJourney = remember(journey, from, to) {
-        journey?.let { extractJourneyTrip(it, from, to) }
-    }
+    val extractedJourney =
+        remember(journey, from, to) {
+            journey?.let { extractJourneyTrip(it, from, to) }
+        }
     val stationFrom = remember(journey, from) { if (journey == null) safeStationNameFromPlace(from) else null }
     val stationTo = remember(journey, to) { if (journey == null) safeStationNameFromPlace(to) else null }
-    val hasSelectedStations = journey == null &&
-        stationFrom != null &&
-        stationTo != null &&
-        normalizeRouteKey(stationFrom) != normalizeRouteKey(stationTo)
+    val hasSelectedStations =
+        journey == null &&
+            stationFrom != null &&
+            stationTo != null &&
+            normalizeRouteKey(stationFrom) != normalizeRouteKey(stationTo)
     val hasContextCard = journey != null || hasSelectedStations
 
     var profileExpanded by rememberSaveable { mutableStateOf(false) }
@@ -331,17 +339,11 @@ fun FaresScreen(
     }
 
     Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(colors.settingsBg)
-            .safeDrawingPadding(),
+        modifier = modifier.fillMaxSize().background(colors.settingsBg).safeDrawingPadding(),
         contentAlignment = Alignment.TopCenter,
     ) {
         Column(
-            modifier = Modifier
-                .widthIn(max = 600.dp)
-                .fillMaxSize()
-                .imePadding(),
+            modifier = Modifier.widthIn(max = 600.dp).fillMaxSize().imePadding(),
         ) {
             SantiagoPageHeader(
                 title = tr("Fare suggestions"),
@@ -357,10 +359,7 @@ fun FaresScreen(
 
             LazyColumn(
                 state = listState,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .testTag("fares-list"),
+                modifier = Modifier.weight(1f).fillMaxWidth().testTag("fares-list"),
                 contentPadding = PaddingValues(start = hPad, end = hPad, top = 4.dp, bottom = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -375,12 +374,14 @@ fun FaresScreen(
                 if (journey != null) {
                     item(key = "current_journey") {
                         if (extractedJourney != null) {
-                            val savedForJourney = remember(trips, extractedJourney.id) {
-                                trips.firstOrNull { it.id == extractedJourney.id }
-                            }
-                            val previousRouteFare = remember(store, revision, extractedJourney.from, extractedJourney.to) {
-                                store.routeFare(extractedJourney.from, extractedJourney.to)
-                            }
+                            val savedForJourney =
+                                remember(trips, extractedJourney.id) {
+                                    trips.firstOrNull { it.id == extractedJourney.id }
+                                }
+                            val previousRouteFare =
+                                remember(store, revision, extractedJourney.from, extractedJourney.to) {
+                                    store.routeFare(extractedJourney.from, extractedJourney.to)
+                                }
                             CurrentJourneyFareCard(
                                 extracted = extractedJourney,
                                 savedTrip = savedForJourney,
@@ -391,18 +392,20 @@ fun FaresScreen(
                                 lookup = lookup,
                                 onOpenUrl = ::openExternalUrl,
                                 onSaveTrip = { full, half ->
-                                    val outcome = store.confirmTrip(
-                                        extracted = extractedJourney,
-                                        fare = full,
-                                        halfFare = half,
-                                        preserveExistingFaresWhenBlank = false,
-                                    )
-                                    statusBanner = when (outcome) {
-                                        ConfirmOutcome.SAVED -> "Trip saved to your trip history"
-                                        ConfirmOutcome.UPDATED -> "Saved fares updated"
-                                        ConfirmOutcome.DUPLICATE -> "Trip already saved"
-                                        ConfirmOutcome.UNAVAILABLE -> "Could not save fares."
-                                    }
+                                    val outcome =
+                                        store.confirmTrip(
+                                            extracted = extractedJourney,
+                                            fare = full,
+                                            halfFare = half,
+                                            preserveExistingFaresWhenBlank = false,
+                                        )
+                                    statusBanner =
+                                        when (outcome) {
+                                            ConfirmOutcome.SAVED -> "Trip saved to your trip history"
+                                            ConfirmOutcome.UPDATED -> "Saved fares updated"
+                                            ConfirmOutcome.DUPLICATE -> "Trip already saved"
+                                            ConfirmOutcome.UNAVAILABLE -> "Could not save fares."
+                                        }
                                 },
                             )
                         } else {
@@ -411,9 +414,10 @@ fun FaresScreen(
                     }
                 } else if (hasSelectedStations) {
                     item(key = "selected_route_context") {
-                        val routeSaved = remember(store, revision, stationFrom, stationTo) {
-                            store.routeFare(stationFrom!!, stationTo!!)
-                        }
+                        val routeSaved =
+                            remember(store, revision, stationFrom, stationTo) {
+                                store.routeFare(stationFrom!!, stationTo!!)
+                            }
                         SelectedStationsCard(
                             fromStation = stationFrom!!,
                             toStation = stationTo!!,
@@ -459,7 +463,8 @@ fun FaresScreen(
                             profile = profile,
                             onSave = { updated ->
                                 val saved = store.saveProfile(updated)
-                                statusBanner = if (saved) "Travel profile saved." else "Could not save your travel profile."
+                                statusBanner =
+                                    if (saved) "Travel profile saved." else "Could not save your travel profile."
                             },
                             onValidationError = { msg -> statusBanner = msg },
                         )
@@ -480,19 +485,21 @@ fun FaresScreen(
                             prefillFrom = if (journey == null) safeStationNameFromPlace(from).orEmpty() else "",
                             prefillTo = if (journey == null) safeStationNameFromPlace(to).orEmpty() else "",
                             onAddManualTrip = { mFrom, mTo, mDate, mFull, mHalf ->
-                                val outcome = store.addManualTrip(
-                                    from = mFrom,
-                                    to = mTo,
-                                    date = mDate,
-                                    fare = mFull,
-                                    halfFare = mHalf,
-                                )
-                                statusBanner = when (outcome) {
-                                    ConfirmOutcome.SAVED -> "Trip saved to your trip history"
-                                    ConfirmOutcome.DUPLICATE -> "Trip already saved"
-                                    ConfirmOutcome.UPDATED -> "Saved fares updated"
-                                    ConfirmOutcome.UNAVAILABLE -> "Could not save fares."
-                                }
+                                val outcome =
+                                    store.addManualTrip(
+                                        from = mFrom,
+                                        to = mTo,
+                                        date = mDate,
+                                        fare = mFull,
+                                        halfFare = mHalf,
+                                    )
+                                statusBanner =
+                                    when (outcome) {
+                                        ConfirmOutcome.SAVED -> "Trip saved to your trip history"
+                                        ConfirmOutcome.DUPLICATE -> "Trip already saved"
+                                        ConfirmOutcome.UPDATED -> "Saved fares updated"
+                                        ConfirmOutcome.UNAVAILABLE -> "Could not save fares."
+                                    }
                                 outcome == ConfirmOutcome.SAVED || outcome == ConfirmOutcome.UPDATED
                             },
                             onValidationError = { msg -> statusBanner = msg },
@@ -502,15 +509,16 @@ fun FaresScreen(
 
                 if (tripsExpanded && trips.isNotEmpty()) {
                     items(items = trips, key = { it.id }) { trip ->
-                        val itemMod = if (reduced) {
-                            Modifier
-                        } else {
-                            Modifier.animateItem(
-                                fadeInSpec = tween(180),
-                                fadeOutSpec = tween(140),
-                                placementSpec = SantiagoMotion.springTween<IntOffset>(260, false),
-                            )
-                        }
+                        val itemMod =
+                            if (reduced) {
+                                Modifier
+                            } else {
+                                Modifier.animateItem(
+                                    fadeInSpec = tween(180),
+                                    fadeOutSpec = tween(140),
+                                    placementSpec = SantiagoMotion.springTween<IntOffset>(260, false),
+                                )
+                            }
                         SavedTripItemCard(
                             trip = trip,
                             hasHalfFare = profile.hasHalfFare == true,
@@ -558,36 +566,37 @@ private fun StickyFareStatusBar(
     var displayed by remember { mutableStateOf(message) }
     if (message.isNotBlank()) displayed = message
     val tone = fareStatusTone(displayed)
-    val bg = when (tone) {
-        FareStatusTone.ERROR -> lerp(colors.settingsCard, colors.alert, if (colors.isDark) 0.22f else 0.11f)
-        FareStatusTone.POSITIVE -> lerp(colors.settingsCard, colors.accentInk, if (colors.isDark) 0.22f else 0.10f)
-        FareStatusTone.NEUTRAL -> colors.settingsCard
-    }
-    val border = when (tone) {
-        FareStatusTone.ERROR -> colors.alert.copy(alpha = 0.40f)
-        FareStatusTone.POSITIVE -> colors.accentInk.copy(alpha = 0.30f)
-        FareStatusTone.NEUTRAL -> colors.hair
-    }
-    val textColor = when (tone) {
-        FareStatusTone.ERROR -> colors.alert
-        FareStatusTone.POSITIVE -> colors.accentInk
-        FareStatusTone.NEUTRAL -> colors.barText
-    }
+    val bg =
+        when (tone) {
+            FareStatusTone.ERROR -> lerp(colors.settingsCard, colors.alert, if (colors.isDark) 0.22f else 0.11f)
+            FareStatusTone.POSITIVE -> lerp(colors.settingsCard, colors.accentInk, if (colors.isDark) 0.22f else 0.10f)
+            FareStatusTone.NEUTRAL -> colors.settingsCard
+        }
+    val border =
+        when (tone) {
+            FareStatusTone.ERROR -> colors.alert.copy(alpha = 0.40f)
+            FareStatusTone.POSITIVE -> colors.accentInk.copy(alpha = 0.30f)
+            FareStatusTone.NEUTRAL -> colors.hair
+        }
+    val textColor =
+        when (tone) {
+            FareStatusTone.ERROR -> colors.alert
+            FareStatusTone.POSITIVE -> colors.accentInk
+            FareStatusTone.NEUTRAL -> colors.barText
+        }
 
     SantiagoSectionVisibility(visible = message.isNotBlank()) {
         Surface(
             color = bg,
             border = BorderStroke(1.dp, border),
             shape = RoundedCornerShape(14.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = horizontalPadding, vertical = 8.dp)
-                .semantics { liveRegion = LiveRegionMode.Polite },
+            modifier =
+                Modifier.fillMaxWidth().padding(horizontal = horizontalPadding, vertical = 8.dp).semantics {
+                    liveRegion = LiveRegionMode.Polite
+                },
         ) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -596,9 +605,7 @@ private fun StickyFareStatusBar(
                     style = MaterialTheme.typography.bodySmall,
                     fontWeight = FontWeight.SemiBold,
                     color = textColor,
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(vertical = 6.dp),
+                    modifier = Modifier.weight(1f).padding(vertical = 6.dp),
                 )
                 IconButton(onClick = onDismiss) {
                     Icon(
@@ -636,11 +643,12 @@ private fun TripHistoryToggleCard(
                 onCheckedChange = onEnable,
             )
             HorizontalDivider(thickness = 0.5.dp, color = colors.hair)
-            val subNote = if (tripCount > 0) {
-                "$tripCount · " + tr("See how your saved trips compare")
-            } else {
-                tr("Which travelcard or saver ticket would pay off for you.")
-            }
+            val subNote =
+                if (tripCount > 0) {
+                    "$tripCount · " + tr("See how your saved trips compare")
+                } else {
+                    tr("Which travelcard or saver ticket would pay off for you.")
+                }
             Text(
                 text = subNote,
                 style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
@@ -772,12 +780,14 @@ private fun CurrentJourneyFareCard(
     var isLookingUp by remember(extracted.id) { mutableStateOf(false) }
     var lookupFeedback by remember(extracted.id) { mutableStateOf<String?>(null) }
 
-    var fullText by remember(extracted.id, savedTrip?.fare) {
-        mutableStateOf(formatEditableFare(savedTrip?.fare))
-    }
-    var halfText by remember(extracted.id, savedTrip?.halfFare) {
-        mutableStateOf(formatEditableFare(savedTrip?.halfFare))
-    }
+    var fullText by
+        remember(extracted.id, savedTrip?.fare) {
+            mutableStateOf(formatEditableFare(savedTrip?.fare))
+        }
+    var halfText by
+        remember(extracted.id, savedTrip?.halfFare) {
+            mutableStateOf(formatEditableFare(savedTrip?.halfFare))
+        }
     var fullEdited by remember(extracted.id) { mutableStateOf(false) }
     var halfEdited by remember(extracted.id) { mutableStateOf(false) }
     var inputError by remember(extracted.id) { mutableStateOf<String?>(null) }
@@ -787,18 +797,20 @@ private fun CurrentJourneyFareCard(
     val savedAmount = if (hasHalfFare) savedTrip?.halfFare else savedTrip?.fare
     val previousAmount = if (hasHalfFare) previousRouteFare?.halfFare else previousRouteFare?.fare
 
-    val displayAmount = when {
-        isValidFare(savedAmount) -> savedAmount
-        isValidFare(liveAmount) -> liveAmount
-        isValidFare(previousAmount) -> previousAmount
-        else -> null
-    }
-    val displayCaption = when {
-        isValidFare(savedAmount) -> tr("Saved price")
-        isValidFare(liveAmount) -> tr("2nd class")
-        isValidFare(previousAmount) -> tr("Saved price")
-        else -> null
-    }
+    val displayAmount =
+        when {
+            isValidFare(savedAmount) -> savedAmount
+            isValidFare(liveAmount) -> liveAmount
+            isValidFare(previousAmount) -> previousAmount
+            else -> null
+        }
+    val displayCaption =
+        when {
+            isValidFare(savedAmount) -> tr("Saved price")
+            isValidFare(liveAmount) -> tr("2nd class")
+            isValidFare(previousAmount) -> tr("Saved price")
+            else -> null
+        }
 
     Surface(
         color = colors.settingsCard,
@@ -827,10 +839,10 @@ private fun CurrentJourneyFareCard(
                         )
                         if (savedTrip != null) {
                             Box(
-                                modifier = Modifier
-                                    .size(20.dp)
-                                    .clip(CircleShape)
-                                    .background(colors.accentInk.copy(alpha = 0.14f)),
+                                modifier =
+                                    Modifier.size(20.dp)
+                                        .clip(CircleShape)
+                                        .background(colors.accentInk.copy(alpha = 0.14f)),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(
@@ -869,12 +881,13 @@ private fun CurrentJourneyFareCard(
                 FarePillBadge(rateLabel)
             }
 
-            val contextNote = when {
-                isValidFare(liveAmount) || isValidFare(savedAmount) -> null
-                isValidFare(previousAmount) && previousRouteFare != null ->
-                    farePhrase("Saved on {1}. Enter the price for this trip.", previousRouteFare.date)
-                else -> tr("Enter the price you paid, if known.")
-            }
+            val contextNote =
+                when {
+                    isValidFare(liveAmount) || isValidFare(savedAmount) -> null
+                    isValidFare(previousAmount) && previousRouteFare != null ->
+                        farePhrase("Saved on {1}. Enter the price for this trip.", previousRouteFare.date)
+                    else -> tr("Enter the price you paid, if known.")
+                }
             if (contextNote != null) {
                 Text(
                     text = contextNote,
@@ -1011,15 +1024,19 @@ private fun CurrentJourneyFareCard(
             if (enabled) {
                 Button(
                     shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colors.navy,
-                        contentColor = Color.White,
-                    ),
+                    colors =
+                        ButtonDefaults.buttonColors(
+                            containerColor = colors.navy,
+                            contentColor = Color.White,
+                        ),
                     modifier = Modifier.heightIn(min = 46.dp),
                     onClick = {
                         val parsedFull = if (fullText.isBlank()) null else parseEditableFare(fullText)
                         val parsedHalf = if (halfText.isBlank()) null else parseEditableFare(halfText)
-                        if ((fullText.isNotBlank() && parsedFull == null) || (halfText.isNotBlank() && parsedHalf == null)) {
+                        if (
+                            (fullText.isNotBlank() && parsedFull == null) ||
+                                (halfText.isNotBlank() && parsedHalf == null)
+                        ) {
                             inputError = "Could not save fares."
                             return@Button
                         }
@@ -1038,10 +1055,11 @@ private fun CurrentJourneyFareCard(
                 FilledTonalButton(
                     onClick = { onEnable(true) },
                     shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = colors.settingsFill,
-                        contentColor = colors.accentInk,
-                    ),
+                    colors =
+                        ButtonDefaults.filledTonalButtonColors(
+                            containerColor = colors.settingsFill,
+                            contentColor = colors.accentInk,
+                        ),
                     modifier = Modifier.heightIn(min = 46.dp),
                 ) {
                     Text(tr("Trip history"), fontWeight = FontWeight.SemiBold)
@@ -1078,31 +1096,40 @@ private fun RecommendationsSection(
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = tr(
-                            if (recommendation.tripCount > 0) "Add fares to compare tickets" else "No recent trips",
-                        ),
+                        text =
+                            tr(
+                                if (recommendation.tripCount > 0) "Add fares to compare tickets" else "No recent trips",
+                            ),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = colors.barText,
                     )
-                    val guidance = when {
-                        recommendation.tripCount > 0 ->
-                            tr("Enter ticket prices for your recent trips in Trip history.")
-                        trips.isNotEmpty() ->
-                            farePhrase("Suggestions use confirmed rides that departed within the last {1} days.", 30)
-                        else ->
-                            tr("Tap the fare below Get ticket on a journey, then choose Confirm trip.")
-                    }
+                    val guidance =
+                        when {
+                            recommendation.tripCount > 0 ->
+                                tr("Enter ticket prices for your recent trips in Trip history.")
+                            trips.isNotEmpty() ->
+                                farePhrase(
+                                    "Suggestions use confirmed rides that departed within the last {1} days.",
+                                    30,
+                                )
+                            else -> tr("Tap the fare below Get ticket on a journey, then choose Confirm trip.")
+                        }
                     Text(
                         text = guidance,
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.barSecondary,
                     )
-                    if (recommendation.tripCount > 0 && profile.hasHalfFare != true &&
-                        trips.any { it.fare == null && it.halfFare != null }
+                    if (
+                        recommendation.tripCount > 0 &&
+                            profile.hasHalfFare != true &&
+                            trips.any { it.fare == null && it.halfFare != null }
                     ) {
                         Text(
-                            text = tr("If you already have Half Fare, select it in your travel profile to use saved reduced fares."),
+                            text =
+                                tr(
+                                    "If you already have Half Fare, select it in your travel profile to use saved reduced fares.",
+                                ),
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.barSecondary,
                         )
@@ -1111,10 +1138,11 @@ private fun RecommendationsSection(
                         FilledTonalButton(
                             onClick = onEditTripFares,
                             shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = colors.settingsCard,
-                                contentColor = colors.accentInk,
-                            ),
+                            colors =
+                                ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = colors.settingsCard,
+                                    contentColor = colors.accentInk,
+                                ),
                             modifier = Modifier.heightIn(min = 44.dp),
                         ) {
                             Text(tr("Edit trip fares"), fontWeight = FontWeight.SemiBold)
@@ -1135,13 +1163,14 @@ private fun RecommendationsSection(
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = tr(
-                            if (alternatives.isNotEmpty()) {
-                                "Suggested for your second-class trips"
-                            } else {
-                                "Your second-class ticket estimate"
-                            },
-                        ),
+                        text =
+                            tr(
+                                if (alternatives.isNotEmpty()) {
+                                    "Suggested for your second-class trips"
+                                } else {
+                                    "Your second-class ticket estimate"
+                                },
+                            ),
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.SemiBold,
                         color = colors.accentInk,
@@ -1179,11 +1208,12 @@ private fun RecommendationsSection(
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Text(
-                                text = farePhrase(
-                                    "Estimated savings of {1} over {2} compared with buying the same route tickets.",
-                                    formatChf(savings),
-                                    periodText,
-                                ),
+                                text =
+                                    farePhrase(
+                                        "Estimated savings of {1} over {2} compared with buying the same route tickets.",
+                                        formatChf(savings),
+                                        periodText,
+                                    ),
                                 style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                                 fontWeight = FontWeight.SemiBold,
                                 color = colors.accentInk,
@@ -1196,9 +1226,7 @@ private fun RecommendationsSection(
                         onClick = { onOpenUrl(best.url) },
                         colors = ButtonDefaults.textButtonColors(contentColor = colors.accentInk),
                         contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
-                        modifier = Modifier
-                            .heightIn(min = 44.dp)
-                            .semantics { contentDescription = viewDesc },
+                        modifier = Modifier.heightIn(min = 44.dp).semantics { contentDescription = viewDesc },
                     ) {
                         Text(tr("View on SBB"), fontWeight = FontWeight.SemiBold)
                         Spacer(Modifier.width(4.dp))
@@ -1212,18 +1240,21 @@ private fun RecommendationsSection(
             }
 
             val dayNoun = if (recommendation.dayCount == 1) "day" else "days"
-            val basis = "Last 30 days · ${recommendation.dayCount} priced travel $dayNoun " +
-                farePhrase("· {1} in estimated route tickets.", formatChf(recommendation.monthlySpend))
-            val missingNote = if (recommendation.missingCount > 0) {
-                val missingPhrase = tr(
-                    if (recommendation.missingCount == 1) {
-                        "travel day has missing fares"
-                    } else {
-                        "travel days have missing fares"
-                    },
-                )
-                " ${recommendation.missingCount} $missingPhrase."
-            } else ""
+            val basis =
+                "Last 30 days · ${recommendation.dayCount} priced travel $dayNoun " +
+                    farePhrase("· {1} in estimated route tickets.", formatChf(recommendation.monthlySpend))
+            val missingNote =
+                if (recommendation.missingCount > 0) {
+                    val missingPhrase =
+                        tr(
+                            if (recommendation.missingCount == 1) {
+                                "travel day has missing fares"
+                            } else {
+                                "travel days have missing fares"
+                            },
+                        )
+                    " ${recommendation.missingCount} $missingPhrase."
+                } else ""
             Text(
                 text = basis + missingNote,
                 style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
@@ -1247,10 +1278,11 @@ private fun RecommendationsSection(
                         FilledTonalButton(
                             onClick = onEditProfile,
                             shape = RoundedCornerShape(10.dp),
-                            colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = colors.settingsFill,
-                                contentColor = colors.accentInk,
-                            ),
+                            colors =
+                                ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = colors.settingsFill,
+                                    contentColor = colors.accentInk,
+                                ),
                             modifier = Modifier.heightIn(min = 44.dp),
                         ) {
                             Text(tr("Set travel profile"), fontWeight = FontWeight.SemiBold)
@@ -1297,13 +1329,12 @@ private fun RecommendationsSection(
                                             style = MaterialTheme.typography.bodyMedium,
                                             fontWeight = FontWeight.Bold,
                                             color = colors.barText,
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .padding(end = 10.dp),
+                                            modifier = Modifier.weight(1f).padding(end = 10.dp),
                                         )
                                         Text(
                                             text = formatChf(offer.cost),
-                                            style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                                            style =
+                                                MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
                                             fontWeight = FontWeight.Bold,
                                             color = colors.barText,
                                             maxLines = 1,
@@ -1320,9 +1351,8 @@ private fun RecommendationsSection(
                                     onClick = { onOpenUrl(offer.url) },
                                     colors = ButtonDefaults.textButtonColors(contentColor = colors.accentInk),
                                     contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp),
-                                    modifier = Modifier
-                                        .heightIn(min = 44.dp)
-                                        .semantics { contentDescription = altViewDesc },
+                                    modifier =
+                                        Modifier.heightIn(min = 44.dp).semantics { contentDescription = altViewDesc },
                                 ) {
                                     Text(tr("View on SBB"), fontWeight = FontWeight.SemiBold)
                                     Spacer(Modifier.width(4.dp))
@@ -1356,13 +1386,14 @@ private fun RecommendationsSection(
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        text = farePhrase(
-                            "{1} ↔ {2} on {3} of the last {4} days.",
-                            repeated.from,
-                            repeated.to,
-                            repeated.dayCount,
-                            30,
-                        ),
+                        text =
+                            farePhrase(
+                                "{1} ↔ {2} on {3} of the last {4} days.",
+                                repeated.from,
+                                repeated.to,
+                                repeated.dayCount,
+                                30,
+                            ),
                         style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                         fontWeight = FontWeight.SemiBold,
                         color = colors.barText,
@@ -1407,16 +1438,18 @@ private fun SectionDisclosureCard(
     val stateText = tr(if (expanded) "Expanded" else "Collapsed")
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val headerBg by animateColorAsState(
-        targetValue = if (pressed) colors.settingsFill else Color.Transparent,
-        animationSpec = SantiagoMotion.easeTween(120, reduced),
-        label = "disclosureHeaderBg",
-    )
-    val chevronAngle by animateFloatAsState(
-        targetValue = if (expanded) 180f else 0f,
-        animationSpec = SantiagoMotion.springTween(240, reduced),
-        label = "disclosureChevron",
-    )
+    val headerBg by
+        animateColorAsState(
+            targetValue = if (pressed) colors.settingsFill else Color.Transparent,
+            animationSpec = SantiagoMotion.easeTween(120, reduced),
+            label = "disclosureHeaderBg",
+        )
+    val chevronAngle by
+        animateFloatAsState(
+            targetValue = if (expanded) 180f else 0f,
+            animationSpec = SantiagoMotion.springTween(240, reduced),
+            label = "disclosureChevron",
+        )
 
     Surface(
         color = colors.settingsCard,
@@ -1426,18 +1459,18 @@ private fun SectionDisclosureCard(
     ) {
         Column {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(headerBg)
-                    .defaultMinSize(minHeight = 52.dp)
-                    .clickable(
-                        role = Role.Button,
-                        interactionSource = interaction,
-                        indication = null,
-                        onClick = onToggle,
-                    )
-                    .semantics { stateDescription = stateText }
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .background(headerBg)
+                        .defaultMinSize(minHeight = 52.dp)
+                        .clickable(
+                            role = Role.Button,
+                            interactionSource = interaction,
+                            indication = null,
+                            onClick = onToggle,
+                        )
+                        .semantics { stateDescription = stateText }
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -1461,9 +1494,7 @@ private fun SectionDisclosureCard(
                     imageVector = Icons.Rounded.ExpandMore,
                     contentDescription = null,
                     tint = colors.barSecondary,
-                    modifier = Modifier
-                        .size(20.dp)
-                        .rotate(chevronAngle),
+                    modifier = Modifier.size(20.dp).rotate(chevronAngle),
                 )
             }
             SantiagoSectionVisibility(visible = expanded) {
@@ -1507,20 +1538,23 @@ private fun TravelProfileForm(
     val showYouth = showGroup && liveGroup > 1
     val showSenior64 = liveAge == 64
 
-    val checkboxColors = CheckboxDefaults.colors(
-        checkedColor = colors.userBlue,
-        uncheckedColor = colors.barSecondary,
-        checkmarkColor = Color.White,
-    )
-    val passHighlightBg by animateColorAsState(
-        targetValue = if (hasHalfFare) {
-            colors.accentInk.copy(alpha = if (colors.isDark) 0.16f else 0.08f)
-        } else {
-            colors.settingsFill.copy(alpha = 0.45f)
-        },
-        animationSpec = SantiagoMotion.easeTween(180, reduced),
-        label = "halfFareCardBg",
-    )
+    val checkboxColors =
+        CheckboxDefaults.colors(
+            checkedColor = colors.userBlue,
+            uncheckedColor = colors.barSecondary,
+            checkmarkColor = Color.White,
+        )
+    val passHighlightBg by
+        animateColorAsState(
+            targetValue =
+                if (hasHalfFare) {
+                    colors.accentInk.copy(alpha = if (colors.isDark) 0.16f else 0.08f)
+                } else {
+                    colors.settingsFill.copy(alpha = 0.45f)
+                },
+            animationSpec = SantiagoMotion.easeTween(180, reduced),
+            label = "halfFareCardBg",
+        )
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Surface(
@@ -1533,11 +1567,11 @@ private fun TravelProfileForm(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = 44.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable(role = Role.Checkbox) { hasHalfFare = !hasHalfFare },
+                    modifier =
+                        Modifier.fillMaxWidth()
+                            .defaultMinSize(minHeight = 44.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(role = Role.Checkbox) { hasHalfFare = !hasHalfFare },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Checkbox(
@@ -1609,21 +1643,22 @@ private fun TravelProfileForm(
 
         SantiagoSectionVisibility(visible = showYouth) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .defaultMinSize(minHeight = 44.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable(role = Role.Checkbox) { allUnder25 = !allUnder25 }
-                    .padding(vertical = 2.dp),
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .defaultMinSize(minHeight = 44.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(role = Role.Checkbox) { allUnder25 = !allUnder25 }
+                        .padding(vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Checkbox(checked = allUnder25, onCheckedChange = null, colors = checkboxColors)
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = farePhrase(
-                        "Everyone is under {1} and travels together on every projected travel day",
-                        25,
-                    ),
+                    text =
+                        farePhrase(
+                            "Everyone is under {1} and travels together on every projected travel day",
+                            25,
+                        ),
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.barText,
                 )
@@ -1662,12 +1697,12 @@ private fun TravelProfileForm(
         }
 
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .defaultMinSize(minHeight = 44.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .clickable(role = Role.Checkbox) { covered = !covered }
-                .padding(vertical = 2.dp),
+            modifier =
+                Modifier.fillMaxWidth()
+                    .defaultMinSize(minHeight = 44.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(role = Role.Checkbox) { covered = !covered }
+                    .padding(vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Checkbox(checked = covered, onCheckedChange = null, colors = checkboxColors)
@@ -1681,11 +1716,12 @@ private fun TravelProfileForm(
 
         SantiagoSectionVisibility(visible = covered) {
             val saverStateText = tr(if (saverExpanded) "Expanded" else "Collapsed")
-            val saverChevron by animateFloatAsState(
-                targetValue = if (saverExpanded) 180f else 0f,
-                animationSpec = SantiagoMotion.springTween(240, reduced),
-                label = "saverChevron",
-            )
+            val saverChevron by
+                animateFloatAsState(
+                    targetValue = if (saverExpanded) 180f else 0f,
+                    animationSpec = SantiagoMotion.springTween(240, reduced),
+                    label = "saverChevron",
+                )
             Surface(
                 color = colors.rowBg,
                 shape = RoundedCornerShape(12.dp),
@@ -1694,12 +1730,12 @@ private fun TravelProfileForm(
             ) {
                 Column {
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = 48.dp)
-                            .clickable(role = Role.Button) { saverExpanded = !saverExpanded }
-                            .semantics { stateDescription = saverStateText }
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        modifier =
+                            Modifier.fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp)
+                                .clickable(role = Role.Button) { saverExpanded = !saverExpanded }
+                                .semantics { stateDescription = saverStateText }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
@@ -1714,9 +1750,7 @@ private fun TravelProfileForm(
                             imageVector = Icons.Rounded.ExpandMore,
                             contentDescription = null,
                             tint = colors.barSecondary,
-                            modifier = Modifier
-                                .size(20.dp)
-                                .rotate(saverChevron),
+                            modifier = Modifier.size(20.dp).rotate(saverChevron),
                         )
                     }
                     SantiagoSectionVisibility(visible = saverExpanded) {
@@ -1725,7 +1759,8 @@ private fun TravelProfileForm(
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Text(
-                                text = tr("Optional. Enter quotes only if you expect those fares on the days you travel."),
+                                text =
+                                    tr("Optional. Enter quotes only if you expect those fares on the days you travel."),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = colors.barSecondary,
                             )
@@ -1736,7 +1771,8 @@ private fun TravelProfileForm(
                                         onValueChange = { saverFullText = it },
                                         label = { Text(tr("Full fare (CHF)")) },
                                         singleLine = true,
-                                        textStyle = MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = "tnum"),
+                                        textStyle =
+                                            MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = "tnum"),
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                         shape = RoundedCornerShape(10.dp),
                                         colors = fareTextFieldColors(colors),
@@ -1749,7 +1785,8 @@ private fun TravelProfileForm(
                                         onValueChange = { saverHalfText = it },
                                         label = { Text(tr("Half Fare (CHF)")) },
                                         singleLine = true,
-                                        textStyle = MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = "tnum"),
+                                        textStyle =
+                                            MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = "tnum"),
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                         shape = RoundedCornerShape(10.dp),
                                         colors = fareTextFieldColors(colors),
@@ -1765,10 +1802,11 @@ private fun TravelProfileForm(
 
         Button(
             shape = RoundedCornerShape(12.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = colors.navy,
-                contentColor = Color.White,
-            ),
+            colors =
+                ButtonDefaults.buttonColors(
+                    containerColor = colors.navy,
+                    contentColor = Color.White,
+                ),
             modifier = Modifier.heightIn(min = 46.dp),
             onClick = {
                 val parsedAge = if (ageText.isBlank()) null else ageText.trim().toIntOrNull()
@@ -1788,8 +1826,10 @@ private fun TravelProfileForm(
                 }
                 val sFull = if (!covered || saverFullText.isBlank()) null else parseEditableFare(saverFullText)
                 val sHalf = if (!covered || saverHalfText.isBlank()) null else parseEditableFare(saverHalfText)
-                if (covered && ((saverFullText.isNotBlank() && (sFull == null || sFull <= 0.0)) ||
-                        (saverHalfText.isNotBlank() && (sHalf == null || sHalf <= 0.0)))
+                if (
+                    covered &&
+                        ((saverFullText.isNotBlank() && (sFull == null || sFull <= 0.0)) ||
+                            (saverHalfText.isNotBlank() && (sHalf == null || sHalf <= 0.0)))
                 ) {
                     onValidationError("Could not save your travel profile.")
                     return@Button
@@ -1804,9 +1844,10 @@ private fun TravelProfileForm(
                         covered = covered,
                         allUnder25 = showYouth && allUnder25,
                         seniorEligibility = if (parsedAge == 64) seniorEligibility else null,
-                        saver = if (covered && (sFull != null || sHalf != null)) {
-                            SaverQuotes(full = sFull, half = sHalf)
-                        } else null,
+                        saver =
+                            if (covered && (sFull != null || sHalf != null)) {
+                                SaverQuotes(full = sFull, half = sHalf)
+                            } else null,
                     ),
                 )
             },
@@ -1937,16 +1978,18 @@ private fun TripHistoryHeaderContent(
                         ) {
                             Button(
                                 shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = colors.navy,
-                                    contentColor = Color.White,
-                                ),
+                                colors =
+                                    ButtonDefaults.buttonColors(
+                                        containerColor = colors.navy,
+                                        contentColor = Color.White,
+                                    ),
                                 modifier = Modifier.heightIn(min = 44.dp),
                                 onClick = {
                                     val full = if (fullText.isBlank()) null else parseEditableFare(fullText)
                                     val half = if (halfText.isBlank()) null else parseEditableFare(halfText)
-                                    if ((fullText.isNotBlank() && full == null) ||
-                                        (halfText.isNotBlank() && half == null)
+                                    if (
+                                        (fullText.isNotBlank() && full == null) ||
+                                            (halfText.isNotBlank() && half == null)
                                     ) {
                                         onValidationError("Could not save fares.")
                                         return@Button
@@ -1995,10 +2038,11 @@ private fun SavedTripItemCard(
     var halfText by remember(trip.id, trip.halfFare) { mutableStateOf(formatEditableFare(trip.halfFare)) }
     var isLookingUp by remember(trip.id) { mutableStateOf(false) }
 
-    val timeCaption = remember(trip.departure, trip.date) {
-        val millis = trip.departure?.let(::parseIsoInstantMillis)
-        if (millis != null) "${trip.date} · ${swissHm(millis / 1000L)}" else trip.date
-    }
+    val timeCaption =
+        remember(trip.departure, trip.date) {
+            val millis = trip.departure?.let(::parseIsoInstantMillis)
+            if (millis != null) "${trip.date} · ${swissHm(millis / 1000L)}" else trip.date
+        }
     val previewFare = if (hasHalfFare) trip.halfFare ?: trip.fare else trip.fare ?: trip.halfFare
 
     Surface(
@@ -2066,10 +2110,11 @@ private fun SavedTripItemCard(
             ) {
                 FilledTonalButton(
                     shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = colors.settingsFill,
-                        contentColor = colors.accentInk,
-                    ),
+                    colors =
+                        ButtonDefaults.filledTonalButtonColors(
+                            containerColor = colors.settingsFill,
+                            contentColor = colors.accentInk,
+                        ),
                     modifier = Modifier.heightIn(min = 44.dp),
                     onClick = {
                         val full = if (fullText.isBlank()) null else parseEditableFare(fullText)
@@ -2123,9 +2168,7 @@ private fun SavedTripItemCard(
                 TextButton(
                     onClick = onRemove,
                     colors = ButtonDefaults.textButtonColors(contentColor = colors.alert),
-                    modifier = Modifier
-                        .heightIn(min = 44.dp)
-                        .semantics { contentDescription = removeDescription },
+                    modifier = Modifier.heightIn(min = 44.dp).semantics { contentDescription = removeDescription },
                 ) {
                     Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(4.dp))
@@ -2192,10 +2235,11 @@ private fun ClearTripHistoryCard(
                                 confirming = false
                                 onClearAll()
                             },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = colors.alert,
-                                contentColor = Color.White,
-                            ),
+                            colors =
+                                ButtonDefaults.buttonColors(
+                                    containerColor = colors.alert,
+                                    contentColor = Color.White,
+                                ),
                         ) {
                             Text(tr("Clear all trips"), fontWeight = FontWeight.SemiBold)
                         }

@@ -58,8 +58,7 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
 class FaresUiTest {
-    @get:Rule
-    val ui = createEmptyComposeRule()
+    @get:Rule val ui = createEmptyComposeRule()
 
     private lateinit var host: ActivityController<ComponentActivity>
 
@@ -67,28 +66,32 @@ class FaresUiTest {
     private val dep = 1_797_426_240
     private val arr = 1_797_429_600
 
-    private fun sampleJourney(fromStationId: String = "custom:bern"): Journey = Journey.newBuilder()
-        .setId("ic8-ui")
-        .setDep(dep)
-        .setArr(arr)
-        .addLegs(
-            Leg.newBuilder().setRide(
-                RideLeg.newBuilder()
-                    .setTripId("ic8-ui")
-                    .setLine(Line.newBuilder().setCategory("IC").setName("IC8").setMode(Mode.MODE_RAIL))
-                    .setFrom(
-                        StopCall.newBuilder()
-                            .setAimedDep(dep)
-                            .setQuay(Quay.newBuilder().setStationId(fromStationId).setStationName("Bern")),
-                    )
-                    .setTo(
-                        StopCall.newBuilder()
-                            .setAimedArr(arr)
-                            .setQuay(Quay.newBuilder().setStationId("custom:zurich").setStationName("Zürich HB")),
+    private fun sampleJourney(fromStationId: String = "custom:bern"): Journey =
+        Journey.newBuilder()
+            .setId("ic8-ui")
+            .setDep(dep)
+            .setArr(arr)
+            .addLegs(
+                Leg.newBuilder()
+                    .setRide(
+                        RideLeg.newBuilder()
+                            .setTripId("ic8-ui")
+                            .setLine(Line.newBuilder().setCategory("IC").setName("IC8").setMode(Mode.MODE_RAIL))
+                            .setFrom(
+                                StopCall.newBuilder()
+                                    .setAimedDep(dep)
+                                    .setQuay(Quay.newBuilder().setStationId(fromStationId).setStationName("Bern")),
+                            )
+                            .setTo(
+                                StopCall.newBuilder()
+                                    .setAimedArr(arr)
+                                    .setQuay(
+                                        Quay.newBuilder().setStationId("custom:zurich").setStationName("Zürich HB"),
+                                    ),
+                            ),
                     ),
-            ),
-        )
-        .build()
+            )
+            .build()
 
     private fun stateDesc(expected: String): SemanticsMatcher =
         SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, expected)

@@ -19,10 +19,14 @@ nonisolated enum StartPosition {
     }
 
     /// Whether a trip planned from the old position is planned again from the new one.
-    static func plansAgain(from old: CLLocation, at new: CLLocation) -> Bool { new.distance(from: old) >= movedM }
+    static func plansAgain(from old: CLLocation, at new: CLLocation) -> Bool {
+        new.distance(from: old) >= movedM
+    }
 
     /// Whether the journeys from the old position stay where those from the new one cannot be had.
-    static func staysUseful(from old: CLLocation, at new: CLLocation) -> Bool { new.distance(from: old) < nearM }
+    static func staysUseful(from old: CLLocation, at new: CLLocation) -> Bool {
+        new.distance(from: old) < nearM
+    }
 
     /// Waits until `isCurrent` says so, or the time is up; whether it does then. Looks every 100 ms and counts the looks, not the clock:
     /// while the app is busy (just opened, say) a position that has come could otherwise be too late before anybody has looked.

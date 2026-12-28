@@ -21,8 +21,8 @@ import kotlin.math.sqrt
 private const val BADGE_TAG = "TerrainFleetBadges"
 
 /**
- * Pure zoom, priority, opacity, scale, and size-estimation rules for 3D terrain vehicle badges.
- * Free of Android graphics/GL types so all selection and collision invariants run in plain JVM tests.
+ * Pure zoom, priority, opacity, scale, and size-estimation rules for 3D terrain vehicle badges. Free of Android
+ * graphics/GL types so all selection and collision invariants run in plain JVM tests.
  */
 internal object TerrainFleetBadgeRules {
     const val MAX_BADGES = 24
@@ -46,18 +46,23 @@ internal object TerrainFleetBadgeRules {
     const val HYSTERESIS_BONUS = 32f
 
     /** Sparse badge ceiling by zoom and memory tier so tilted hubs never turn into overlapping sticker walls. */
-    fun maxBadges(zoom: Double, lowMemory: Boolean): Int = when {
-        zoom < 15.5 -> if (lowMemory) 5 else 8
-        zoom < 16.2 -> if (lowMemory) 7 else 12
-        zoom < 17.0 -> if (lowMemory) 9 else 16
-        else -> if (lowMemory) 11 else 20
-    }.coerceAtMost(MAX_BADGES)
+    fun maxBadges(zoom: Double, lowMemory: Boolean): Int =
+        when {
+            zoom < 15.5 -> if (lowMemory) 5 else 8
+            zoom < 16.2 -> if (lowMemory) 7 else 12
+            zoom < 17.0 -> if (lowMemory) 9 else 16
+            else -> if (lowMemory) 11 else 20
+        }.coerceAtMost(MAX_BADGES)
 
     fun maxNewRastersPerFrame(lowMemory: Boolean): Int = if (lowMemory) 1 else 2
+
     fun maxGlUploadsPerFrame(lowMemory: Boolean): Int = if (lowMemory) 2 else 3
+
     fun maxCachedTextures(lowMemory: Boolean): Int = if (lowMemory) 24 else 64
 
-    /** Line-number pills close in; compact circular mode icons at wide zoom or far toward the horizon, with hysteresis. */
+    /**
+     * Line-number pills close in; compact circular mode icons at wide zoom or far toward the horizon, with hysteresis.
+     */
     fun usePill(
         zoom: Double,
         perspScale: Double,
@@ -76,8 +81,8 @@ internal object TerrainFleetBadgeRules {
     fun densityBucket(density: Float): Int = (density.coerceIn(1.5f, 2.5f) * 4f).roundToInt()
 
     /**
-     * Keeps a visible near-edge badge's visual pill inside [VIEWPORT_EDGE_DP] of the left/right edges
-     * without clipping or detaching it from its vehicle. Shared by planner and GL quad emission.
+     * Keeps a visible near-edge badge's visual pill inside [VIEWPORT_EDGE_DP] of the left/right edges without clipping
+     * or detaching it from its vehicle. Shared by planner and GL quad emission.
      */
     fun clampSpriteLeftPx(anchorX: Float, drawW: Float, marginPx: Float, widthPx: Int, dp: Float): Float {
         val edgePx = VIEWPORT_EDGE_DP * dp
@@ -85,8 +90,8 @@ internal object TerrainFleetBadgeRules {
     }
 
     /**
-     * Clamps a badge sprite horizontally within [minVisualLeftPx]..[maxVisualRightPx] (accounting for
-     * viewport edges and side HUD/rail chrome) while keeping [anchorX] attached inside the visual pill.
+     * Clamps a badge sprite horizontally within [minVisualLeftPx]..[maxVisualRightPx] (accounting for viewport edges
+     * and side HUD/rail chrome) while keeping [anchorX] attached inside the visual pill.
      */
     fun clampSpriteLeftInSpanPx(
         anchorX: Float,
@@ -101,11 +106,12 @@ internal object TerrainFleetBadgeRules {
         val attachPx = min(visW * 0.5f, ATTACH_INSET_DP * dp)
         val minVisLeft = max(minVisualLeftPx, anchorX - visW + attachPx)
         val maxVisLeft = min(maxVisualRightPx - visW, anchorX - attachPx)
-        val clampedVisLeft = if (minVisLeft <= maxVisLeft) {
-            rawVisLeft.coerceIn(minVisLeft, maxVisLeft)
-        } else {
-            rawVisLeft.coerceIn(anchorX - visW + attachPx, anchorX - attachPx)
-        }
+        val clampedVisLeft =
+            if (minVisLeft <= maxVisLeft) {
+                rawVisLeft.coerceIn(minVisLeft, maxVisLeft)
+            } else {
+                rawVisLeft.coerceIn(anchorX - visW + attachPx, anchorX - attachPx)
+            }
         return clampedVisLeft - marginPx
     }
 
@@ -120,36 +126,51 @@ internal object TerrainFleetBadgeRules {
     fun sameLineSpacingDp(zoom: Double): Float = if (zoom >= 17.0) 64f else 96f
 
     /** Badge opacity: fades stale/timetable vehicles, tunnel rail cars, and distant horizon entries smoothly. */
-    fun badgeAlpha(stale: Boolean, estimate: Boolean, underground: Boolean, perspScale: Double, focused: Boolean): Float {
-        var a = when {
-            stale -> 0.65f
-            estimate -> 0.86f
-            else -> 1f
-        }
+    fun badgeAlpha(
+        stale: Boolean,
+        estimate: Boolean,
+        underground: Boolean,
+        perspScale: Double,
+        focused: Boolean,
+    ): Float {
+        var a =
+            when {
+                stale -> 0.65f
+                estimate -> 0.86f
+                else -> 1f
+            }
         if (underground) a *= 0.45f
         if (!focused && perspScale < FADE_IN_PERSP_END) {
-            val t = ((perspScale - MIN_PERSP_EXIT_SCALE) / (FADE_IN_PERSP_END - MIN_PERSP_EXIT_SCALE)).coerceIn(0.0, 1.0)
+            val t =
+                ((perspScale - MIN_PERSP_EXIT_SCALE) / (FADE_IN_PERSP_END - MIN_PERSP_EXIT_SCALE)).coerceIn(0.0, 1.0)
             a *= t.toFloat()
         }
         return a.coerceIn(0f, 1f)
     }
 
     /**
-     * Pure width estimate (total sprite dp including 2 * BADGE_MARGIN_DP) before a sprite is rasterized,
-     * matching [VehicleGlyphMetrics.badgeWidthDp] closely without touching Skia Paint.
+     * Pure width estimate (total sprite dp including 2 * BADGE_MARGIN_DP) before a sprite is rasterized, matching
+     * [VehicleGlyphMetrics.badgeWidthDp] closely without touching Skia Paint.
      */
     fun estimatedSpriteWidthDp(label: String): Float {
         val m2 = VehicleGlyphMetrics.BADGE_MARGIN_DP * 2f
         if (label.isEmpty()) return VehicleGlyphMetrics.BADGE_HEIGHT_DP + m2
         var textW = 0f
         for (i in 0 until label.length) {
-            textW += when (label[i]) {
-                ' ' -> 3.8f
-                '1', 'I', 'i', 'l', '|', '.' -> 5.2f
-                'M', 'W' -> 11.4f
-                in 'A'..'Z' -> 9.0f
-                else -> 8.2f
-            }
+            textW +=
+                when (label[i]) {
+                    ' ' -> 3.8f
+                    '1',
+                    'I',
+                    'i',
+                    'l',
+                    '|',
+                    '.' -> 5.2f
+                    'M',
+                    'W' -> 11.4f
+                    in 'A'..'Z' -> 9.0f
+                    else -> 8.2f
+                }
         }
         return VehicleGlyphMetrics.badgeWidthDp(textW, hasLabel = true) + m2
     }
@@ -161,8 +182,8 @@ internal object TerrainFleetBadgeRules {
     fun depthClearanceMetres(bodyWidthMetres: Double): Double = max(2.6, bodyWidthMetres * 0.65)
 
     /**
-     * Pure-CPU DEM ray-march from vehicle roof anchor toward camera eye so vehicles hidden behind
-     * hills, valley bluffs, or mountain ridges suppress floating badges without GL depth-slicing or GPU readbacks.
+     * Pure-CPU DEM ray-march from vehicle roof anchor toward camera eye so vehicles hidden behind hills, valley bluffs,
+     * or mountain ridges suppress floating badges without GL depth-slicing or GPU readbacks.
      */
     fun isOccludedByTerrain(
         anchorX: Double,
@@ -203,6 +224,7 @@ internal object TerrainFleetBadgeRules {
         (widthDp.toRawBits().toLong() shl 32) or (heightDp.toRawBits().toLong() and 0xffffffffL)
 
     fun unpackWidthDp(packed: Long): Float = Float.fromBits((packed ushr 32).toInt())
+
     fun unpackHeightDp(packed: Long): Float = Float.fromBits(packed.toInt())
 }
 
@@ -249,9 +271,8 @@ internal class PlacedFleetBadge {
 }
 
 /**
- * Selects, prioritizes, and lays out sparse non-overlapping mode/line badges directly from
- * [TerrainFleetGeometry]'s drawn vehicles. Preallocates all scratch arrays so steady-state frames
- * perform zero heap allocations.
+ * Selects, prioritizes, and lays out sparse non-overlapping mode/line badges directly from [TerrainFleetGeometry]'s
+ * drawn vehicles. Preallocates all scratch arrays so steady-state frames perform zero heap allocations.
  */
 internal class TerrainFleetBadgePlanner(maxCandidates: Int = TerrainFleetRules.MAX_FLEET_CARS) {
     private val capacity = max(16, maxCandidates)
@@ -276,8 +297,8 @@ internal class TerrainFleetBadgePlanner(maxCandidates: Int = TerrainFleetRules.M
     }
 
     /**
-     * Plans up to [TerrainFleetBadgeRules.maxBadges] readable, collision-free badges for the exact
-     * [cam] and [matrix] of this frame.
+     * Plans up to [TerrainFleetBadgeRules.maxBadges] readable, collision-free badges for the exact [cam] and [matrix]
+     * of this frame.
      */
     fun plan(
         geometry: TerrainFleetGeometry,
@@ -352,8 +373,11 @@ internal class TerrainFleetBadgePlanner(maxCandidates: Int = TerrainFleetRules.M
             val recentlyBadged = entry.lastBadgedFrame >= frameNumber - 3L && entry.lastBadgedFrame != Long.MIN_VALUE
             val perspScale = targetW / cw
             val spanDp = geometry.drawnSpanDp(i)
-            val minPersp = if (recentlyBadged) TerrainFleetBadgeRules.MIN_PERSP_EXIT_SCALE else TerrainFleetBadgeRules.MIN_PERSP_SCALE
-            val minSpan = if (recentlyBadged) TerrainFleetBadgeRules.MIN_SPAN_EXIT_DP else TerrainFleetBadgeRules.MIN_SPAN_DP
+            val minPersp =
+                if (recentlyBadged) TerrainFleetBadgeRules.MIN_PERSP_EXIT_SCALE
+                else TerrainFleetBadgeRules.MIN_PERSP_SCALE
+            val minSpan =
+                if (recentlyBadged) TerrainFleetBadgeRules.MIN_SPAN_EXIT_DP else TerrainFleetBadgeRules.MIN_SPAN_DP
             if (!isFocused && (perspScale < minPersp || spanDp < minSpan)) {
                 continue
             }
@@ -361,13 +385,14 @@ internal class TerrainFleetBadgePlanner(maxCandidates: Int = TerrainFleetRules.M
             val under = geometry.drawnUnderground(i)
             val stale = geometry.drawnStale(i)
             val moving = geometry.drawnMoving(i)
-            val alpha = TerrainFleetBadgeRules.badgeAlpha(
-                stale = stale,
-                estimate = entry.motion.estimate,
-                underground = under,
-                perspScale = perspScale,
-                focused = isFocused,
-            )
+            val alpha =
+                TerrainFleetBadgeRules.badgeAlpha(
+                    stale = stale,
+                    estimate = entry.motion.estimate,
+                    underground = under,
+                    perspScale = perspScale,
+                    focused = isFocused,
+                )
             if (alpha < 0.08f) continue
 
             // Camera-ward depth bias so the badge clears its own hull/slope while foreground buildings occlude it.
@@ -376,10 +401,11 @@ internal class TerrainFleetBadgePlanner(maxCandidates: Int = TerrainFleetRules.M
             val vz = eyeZ - az
             val vLen = sqrt(vx * vx + vy * vy + vz * vz)
             val stretch = geometry.drawnStretch(i)
-            val biasWorld = min(
-                TerrainFleetBadgeRules.depthClearanceMetres(geometry.drawnWidthMetres(i)) * stretch,
-                vLen * 0.25,
-            )
+            val biasWorld =
+                min(
+                    TerrainFleetBadgeRules.depthClearanceMetres(geometry.drawnWidthMetres(i)) * stretch,
+                    vLen * 0.25,
+                )
             val invLen = if (vLen > 1e-6) biasWorld / vLen else 0.0
             val dx = ax + vx * invLen
             val dy = ay + vy * invLen
@@ -399,9 +425,10 @@ internal class TerrainFleetBadgePlanner(maxCandidates: Int = TerrainFleetRules.M
             val normDy = (sy - halfH) / max(1f, halfH)
             score -= hypot(normDx, normDy) * 58f
 
-            val inChrome = sx > rightChromeX ||
-                (sx < topLeftChromeX && sy < topLeftChromeY) ||
-                (sx < cardChromeX && sy > cardChromeY)
+            val inChrome =
+                sx > rightChromeX ||
+                    (sx < topLeftChromeX && sy < topLeftChromeY) ||
+                    (sx < cardChromeX && sy > cardChromeY)
             if (inChrome && !isFocused) score -= 55f
 
             if (recentlyBadged) {
@@ -418,13 +445,14 @@ internal class TerrainFleetBadgePlanner(maxCandidates: Int = TerrainFleetRules.M
             persp[i] = perspScale.toFloat()
             alphas[i] = alpha
             scales[i] = TerrainFleetBadgeRules.badgeScale(cam.zoom, perspScale)
-            pills[i] = TerrainFleetBadgeRules.usePill(
-                zoom = cam.zoom,
-                perspScale = perspScale,
-                hasLabel = entry.motion.label.isNotEmpty(),
-                focused = isFocused,
-                wasPill = recentlyBadged && entry.lastBadgedWasPill,
-            )
+            pills[i] =
+                TerrainFleetBadgeRules.usePill(
+                    zoom = cam.zoom,
+                    perspScale = perspScale,
+                    hasLabel = entry.motion.label.isNotEmpty(),
+                    focused = isFocused,
+                    wasPill = recentlyBadged && entry.lastBadgedWasPill,
+                )
             focusedFlags[i] = isFocused
             ndcDepths[i] = ndcZ
         }
@@ -466,16 +494,18 @@ internal class TerrainFleetBadgePlanner(maxCandidates: Int = TerrainFleetRules.M
             val key = if (isPill) entry.pillKey else entry.iconKey
             val scale = scales[i]
             val packed = dimensions?.peekDimensionsDp(key) ?: 0L
-            val spriteWDp = if (packed != 0L) {
-                TerrainFleetBadgeRules.unpackWidthDp(packed)
-            } else {
-                TerrainFleetBadgeRules.estimatedSpriteWidthDp(key.label)
-            }
-            val spriteHDp = if (packed != 0L) {
-                TerrainFleetBadgeRules.unpackHeightDp(packed)
-            } else {
-                TerrainFleetBadgeRules.estimatedSpriteHeightDp()
-            }
+            val spriteWDp =
+                if (packed != 0L) {
+                    TerrainFleetBadgeRules.unpackWidthDp(packed)
+                } else {
+                    TerrainFleetBadgeRules.estimatedSpriteWidthDp(key.label)
+                }
+            val spriteHDp =
+                if (packed != 0L) {
+                    TerrainFleetBadgeRules.unpackHeightDp(packed)
+                } else {
+                    TerrainFleetBadgeRules.estimatedSpriteHeightDp()
+                }
 
             val drawW = spriteWDp * scale * dp
             val drawH = spriteHDp * scale * dp
@@ -518,8 +548,11 @@ internal class TerrainFleetBadgePlanner(maxCandidates: Int = TerrainFleetRules.M
             if (hitsRects(visLeft, visTop, visRight, visBottom, hudKeepouts)) continue
 
             val isFocused = focusedFlags[i]
-            if (!isFocused && majorStopKeepouts.isNotEmpty() &&
-                hitsRects(visLeft, visTop, visRight, visBottom, majorStopKeepouts)) {
+            if (
+                !isFocused &&
+                    majorStopKeepouts.isNotEmpty() &&
+                    hitsRects(visLeft, visTop, visRight, visBottom, majorStopKeepouts)
+            ) {
                 continue
             }
 
@@ -527,16 +560,22 @@ internal class TerrainFleetBadgePlanner(maxCandidates: Int = TerrainFleetRules.M
             for (p in 0 until count) {
                 val other = placed[p]
                 // 1. Badge-to-badge padded bounding box collision.
-                if (visLeft - padX < other.visualRightPx &&
-                    visRight + padX > other.visualLeftPx &&
-                    visTop - padY < other.visualBottomPx &&
-                    visBottom + padY > other.visualTopPx) {
+                if (
+                    visLeft - padX < other.visualRightPx &&
+                        visRight + padX > other.visualLeftPx &&
+                        visTop - padY < other.visualBottomPx &&
+                        visBottom + padY > other.visualTopPx
+                ) {
                     collides = true
                     break
                 }
                 // 2. Do not cover an already-badged higher-priority vehicle's roof anchor.
-                if (other.anchorScreenX >= visLeft - keepout && other.anchorScreenX <= visRight + keepout &&
-                    other.anchorScreenY >= visTop - keepout && other.anchorScreenY <= visBottom + keepout) {
+                if (
+                    other.anchorScreenX >= visLeft - keepout &&
+                        other.anchorScreenX <= visRight + keepout &&
+                        other.anchorScreenY >= visTop - keepout &&
+                        other.anchorScreenY <= visBottom + keepout
+                ) {
                     collides = true
                     break
                 }
@@ -555,16 +594,19 @@ internal class TerrainFleetBadgePlanner(maxCandidates: Int = TerrainFleetRules.M
             val ax = geometry.drawnAnchorX(i)
             val ay = geometry.drawnAnchorY(i)
             val az = geometry.drawnAnchorZ(i)
-            if (checkTerrain && TerrainFleetBadgeRules.isOccludedByTerrain(
-                    anchorX = ax,
-                    anchorY = ay,
-                    anchorZ = az,
-                    eyeX = eyeX,
-                    eyeY = eyeY,
-                    eyeZ = eyeZ,
-                    stretch = geometry.drawnStretch(i),
-                    groundWorldZ = groundWorldZ!!,
-                )) {
+            if (
+                checkTerrain &&
+                    TerrainFleetBadgeRules.isOccludedByTerrain(
+                        anchorX = ax,
+                        anchorY = ay,
+                        anchorZ = az,
+                        eyeX = eyeX,
+                        eyeY = eyeY,
+                        eyeZ = eyeZ,
+                        stretch = geometry.drawnStretch(i),
+                        groundWorldZ = groundWorldZ!!,
+                    )
+            ) {
                 continue
             }
 
@@ -627,11 +669,12 @@ internal class TerrainFleetBadgePlanner(maxCandidates: Int = TerrainFleetRules.M
 }
 
 /**
- * GLSL ES 1.00 screen-aligned floating sprite shader for premultiplied ARGB_8888 badge bitmaps.
- * Checked with [ProgramBuilder] in unit tests alongside [TerrainShaders].
+ * GLSL ES 1.00 screen-aligned floating sprite shader for premultiplied ARGB_8888 badge bitmaps. Checked with
+ * [ProgramBuilder] in unit tests alongside [TerrainShaders].
  */
 internal object TerrainFleetBadgeShaders {
-    const val VERTEX = """
+    const val VERTEX =
+        """
 attribute vec3 aPos;
 attribute vec2 aUv;
 attribute float aAlpha;
@@ -644,7 +687,8 @@ void main() {
 }
 """
 
-    const val FRAGMENT = """
+    const val FRAGMENT =
+        """
 precision mediump float;
 uniform sampler2D uTex;
 varying vec2 vUv;
@@ -666,9 +710,9 @@ private class GpuBadgeTexture {
 }
 
 /**
- * Bounded GL texture cache and batched quad renderer for [PlacedFleetBadge]s.
- * Reuses [VehicleGlyphCache] bitmaps (never recycling or pinning shared bitmaps) and strictly caps
- * per-frame CPU rasterizations and GL texture uploads so gestures never stutter.
+ * Bounded GL texture cache and batched quad renderer for [PlacedFleetBadge]s. Reuses [VehicleGlyphCache] bitmaps (never
+ * recycling or pinning shared bitmaps) and strictly caps per-frame CPU rasterizations and GL texture uploads so
+ * gestures never stutter.
  */
 internal class TerrainFleetBadgeGl {
     private var program = 0
@@ -726,12 +770,15 @@ internal class TerrainFleetBadgeGl {
     private fun ensureGl(): Boolean {
         if (failed) return false
         if (program == 0) {
-            when (val r = ProgramBuilder.build(
-                AndroidShaderApi,
-                TerrainFleetBadgeShaders.VERTEX,
-                TerrainFleetBadgeShaders.FRAGMENT,
-                ATTRS,
-            )) {
+            when (
+                val r =
+                    ProgramBuilder.build(
+                        AndroidShaderApi,
+                        TerrainFleetBadgeShaders.VERTEX,
+                        TerrainFleetBadgeShaders.FRAGMENT,
+                        ATTRS,
+                    )
+            ) {
                 is ProgramResult.Ok -> program = r.program
                 is ProgramResult.Error -> {
                     failed = true
@@ -900,10 +947,12 @@ internal class TerrainFleetBadgeGl {
         val reuseId = existing?.textureId ?: 0
         val id = uploadSharedBitmap(sprite.bitmap, reuseId)
         if (id == 0) return null
-        val holder = existing ?: GpuBadgeTexture().also {
-            textures[key] = it
-            keyList.add(key)
-        }
+        val holder =
+            existing
+                ?: GpuBadgeTexture().also {
+                    textures[key] = it
+                    keyList.add(key)
+                }
         holder.textureId = id
         holder.densityBucket = bucket
         holder.widthDp = sprite.widthDp
@@ -912,15 +961,18 @@ internal class TerrainFleetBadgeGl {
         return holder
     }
 
-    /** Uploads a shared [VehicleGlyphCache] bitmap (reusing [existingId] in-place when non-zero) without recycling it. */
+    /**
+     * Uploads a shared [VehicleGlyphCache] bitmap (reusing [existingId] in-place when non-zero) without recycling it.
+     */
     private fun uploadSharedBitmap(bitmap: Bitmap, existingId: Int): Int {
         if (bitmap.isRecycled) return 0
-        val id = if (existingId != 0) {
-            existingId
-        } else {
-            GLES20.glGenTextures(1, glId, 0)
-            glId[0]
-        }
+        val id =
+            if (existingId != 0) {
+                existingId
+            } else {
+                GLES20.glGenTextures(1, glId, 0)
+                glId[0]
+            }
         if (id == 0) return 0
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, id)
@@ -949,9 +1001,21 @@ internal class TerrainFleetBadgeGl {
         val drawW = spriteWidthDp * slot.scale * dp
         val drawH = spriteHeightDp * slot.scale * dp
         val marginPx = VehicleGlyphMetrics.BADGE_MARGIN_DP * slot.scale * dp
-        val minVisLeft = if (slot.maxVisualRightPx > slot.minVisualLeftPx) slot.minVisualLeftPx else TerrainFleetBadgeRules.VIEWPORT_EDGE_DP * dp
-        val maxVisRight = if (slot.maxVisualRightPx > slot.minVisualLeftPx) slot.maxVisualRightPx else widthPx - TerrainFleetBadgeRules.VIEWPORT_EDGE_DP * dp
-        val left = TerrainFleetBadgeRules.clampSpriteLeftInSpanPx(slot.anchorScreenX, drawW, marginPx, minVisLeft, maxVisRight, dp)
+        val minVisLeft =
+            if (slot.maxVisualRightPx > slot.minVisualLeftPx) slot.minVisualLeftPx
+            else TerrainFleetBadgeRules.VIEWPORT_EDGE_DP * dp
+        val maxVisRight =
+            if (slot.maxVisualRightPx > slot.minVisualLeftPx) slot.maxVisualRightPx
+            else widthPx - TerrainFleetBadgeRules.VIEWPORT_EDGE_DP * dp
+        val left =
+            TerrainFleetBadgeRules.clampSpriteLeftInSpanPx(
+                slot.anchorScreenX,
+                drawW,
+                marginPx,
+                minVisLeft,
+                maxVisRight,
+                dp,
+            )
         val right = left + drawW
         val bottom = slot.anchorScreenY - roofGapPx
         val top = bottom - drawH
@@ -982,9 +1046,10 @@ internal class TerrainFleetBadgeGl {
     }
 
     private fun ensureBuffer(): FloatBuffer =
-        staging ?: ByteBuffer.allocateDirect(vertices.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().also {
-            staging = it
-        }
+        staging
+            ?: ByteBuffer.allocateDirect(vertices.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().also {
+                staging = it
+            }
 
     private fun evict(cap: Int, activeFrame: Long) {
         if (textures.size <= cap) return

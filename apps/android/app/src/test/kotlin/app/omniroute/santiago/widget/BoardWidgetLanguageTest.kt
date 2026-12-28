@@ -18,18 +18,23 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
- * The departures widget draws in the app's language (cold start included: no AppLocalization engine is made here),
- * a change of language redraws it from what it has, and nothing it kept is rewritten.
+ * The departures widget draws in the app's language (cold start included: no AppLocalization engine is made here), a
+ * change of language redraws it from what it has, and nothing it kept is rewritten.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class BoardWidgetLanguageTest {
-    private val app: Context get() = ApplicationProvider.getApplicationContext()
-    private val mgr: AppWidgetManager get() = AppWidgetManager.getInstance(app)
+    private val app: Context
+        get() = ApplicationProvider.getApplicationContext()
+
+    private val mgr: AppWidgetManager
+        get() = AppWidgetManager.getInstance(app)
+
     private val stop = """{"engine":"https://engine.example","station":"Parent8507000","id":"8507000","name":"Bern"}"""
     private val id = 17
 
-    @Before fun place() {
+    @Before
+    fun place() {
         app.getSharedPreferences("santiago.shared", 0).edit().clear().commit()
         app.getSharedPreferences("board-widget", 0).edit().clear().commit()
         // Bind an existing widget. createWidget also fires an initial refresh on a background
@@ -38,26 +43,36 @@ class BoardWidgetLanguageTest {
     }
 
     private fun language(code: String?) {
-        app.getSharedPreferences("santiago.shared", 0).edit().apply { if (code == null) remove("app-language") else putString("app-language", code) }.commit()
+        app.getSharedPreferences("santiago.shared", 0)
+            .edit()
+            .apply { if (code == null) remove("app-language") else putString("app-language", code) }
+            .commit()
     }
 
     private fun keep(kind: String?, fails: Int = 0, at: Long = 1_700_000_000_000L, rows: Boolean = true) {
         val soon = System.currentTimeMillis() / 1000 + 3600
-        val data = """[{"dep":$soon,"aimed":${soon - 300},"live":true,"cancelled":false,"line":"S7","to":"Thun","plat":"12","planned":"11"},""" +
-            """{"dep":${soon + 600},"aimed":${soon + 600},"live":false,"cancelled":true,"line":"IC 8","to":"Chur","plat":"","planned":""}]"""
-        app.getSharedPreferences("board-widget", 0).edit().apply {
-            putString("stop.$id", stop)
-            if (rows) putString("data.$id", data) else remove("data.$id")
-            putLong("at.$id", at).putInt("fail.$id", fails)
-            if (kind != null) putString("kind.$id", kind) else remove("kind.$id")
-        }.commit()
+        val data =
+            """[{"dep":$soon,"aimed":${soon - 300},"live":true,"cancelled":false,"line":"S7","to":"Thun","plat":"12","planned":"11"},""" +
+                """{"dep":${soon + 600},"aimed":${soon + 600},"live":false,"cancelled":true,"line":"IC 8","to":"Chur","plat":"","planned":""}]"""
+        app.getSharedPreferences("board-widget", 0)
+            .edit()
+            .apply {
+                putString("stop.$id", stop)
+                if (rows) putString("data.$id", data) else remove("data.$id")
+                putLong("at.$id", at).putInt("fail.$id", fails)
+                if (kind != null) putString("kind.$id", kind) else remove("kind.$id")
+            }
+            .commit()
     }
 
     private fun view(): View = shadowOf(mgr).getViewFor(id)
+
     private fun text(res: Int) = view().findViewById<TextView>(res).text.toString()
+
     private fun said(res: Int) = view().findViewById<View>(res).contentDescription?.toString()
 
-    @Test fun drawsInTheSavedAppLanguageAfterAColdStart() {
+    @Test
+    fun drawsInTheSavedAppLanguageAfterAColdStart() {
         keep("ok")
         language("de")
         BoardWidget.languageChanged(app)
@@ -70,7 +85,8 @@ class BoardWidgetLanguageTest {
         assertEquals("+5′", text(R.id.w_note0))
     }
 
-    @Test fun aChangeOfLanguageRedrawsEveryWordAndKeepsTheRest() {
+    @Test
+    fun aChangeOfLanguageRedrawsEveryWordAndKeepsTheRest() {
         keep("fail", fails = 2)
         language("en")
         BoardWidget.languageChanged(app)
@@ -91,7 +107,8 @@ class BoardWidgetLanguageTest {
         assertEquals(before, app.getSharedPreferences("board-widget", 0).all.toMap())
     }
 
-    @Test fun anUnsupportedOrMissingLanguageStaysEnglish() {
+    @Test
+    fun anUnsupportedOrMissingLanguageStaysEnglish() {
         keep("ok")
         for (code in listOf(null, "es", "zh-CN", "")) {
             language(code)
@@ -102,7 +119,8 @@ class BoardWidgetLanguageTest {
         }
     }
 
-    @Test fun emptyStatesAndAWidgetWithoutAStopAreTranslatedToo() {
+    @Test
+    fun emptyStatesAndAWidgetWithoutAStopAreTranslatedToo() {
         keep("refused", fails = 1, rows = false)
         language("de")
         BoardWidget.languageChanged(app)
@@ -116,11 +134,15 @@ class BoardWidgetLanguageTest {
 
         app.getSharedPreferences("board-widget", 0).edit().clear().commit()
         BoardWidget.languageChanged(app)
-        assertEquals("Öffne zuerst die Abfahrten einer Haltestelle in Santiago: Sie erscheinen dann hier.", text(R.id.w_empty))
+        assertEquals(
+            "Öffne zuerst die Abfahrten einer Haltestelle in Santiago: Sie erscheinen dann hier.",
+            text(R.id.w_empty),
+        )
         assertEquals("Abfahrten", text(R.id.w_name))
     }
 
-    @Test fun aWidgetKeptByAnOlderAppIsRecognisedWithoutAKind() {
+    @Test
+    fun aWidgetKeptByAnOlderAppIsRecognisedWithoutAKind() {
         // no "kind.": the older app kept the words, the failures and the time of its last answer
         keep(null, fails = 1)
         app.getSharedPreferences("board-widget", 0).edit().putString("said.$id", "No connection · as at 12:00").commit()
@@ -129,7 +151,8 @@ class BoardWidgetLanguageTest {
         assertTrue(text(R.id.w_status), text(R.id.w_status).startsWith("Keine Verbindung · Stand "))
     }
 
-    @Test fun theLauncherPreviewHelpersFollowTheAppLanguage() {
+    @Test
+    fun theLauncherPreviewHelpersFollowTheAppLanguage() {
         language("it")
         assertEquals("Caricamento delle partenze…", BoardWidget.loadingText(app))
         assertTrue(BoardWidget.atText(app, 0L).startsWith("Alle "))

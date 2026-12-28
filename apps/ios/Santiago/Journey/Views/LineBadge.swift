@@ -17,7 +17,10 @@ struct BadgeEdge: ViewModifier {
 
     func body(content: Content) -> some View {
         let edge = LineColors.edge(color, dark: scheme == .dark, strong: contrast == .increased)
-        content.overlay { if let edge { RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Color(hex: edge), lineWidth: 1) } }
+        content.overlay { if let edge { RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(
+            Color(hex: edge),
+            lineWidth: 1
+        ) } }
     }
 }
 
@@ -65,7 +68,8 @@ struct StopTimeView: View {
     var stacked = false
 
     var body: some View {
-        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 4))
+        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) :
+            AnyLayout(HStackLayout(spacing: 4))
         layout {
             Text(SwissTime.clock(optional: expected ?? aimed))
                 .font(.subheadline.monospacedDigit().weight(bold ? .semibold : .regular))
@@ -78,6 +82,9 @@ struct StopTimeView: View {
             }
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(Text(verbatim: [SwissTime.clock(optional: late > 0 ? expected : expected ?? aimed), late > 0 ? SheetTime.spoken(late: late) : nil].compactMap { $0 }.joined(separator: ", ")))
+        .accessibilityLabel(Text(verbatim: [
+            SwissTime.clock(optional: late > 0 ? expected : expected ?? aimed),
+            late > 0 ? SheetTime.spoken(late: late) : nil
+        ].compactMap { $0 }.joined(separator: ", ")))
     }
 }
