@@ -1,4 +1,6 @@
 // Journey Back-stack layers (plan / trip / step / follow), reload restoration, and shared-link opening.
+import { dismissSnapshot, showSnapshot } from './snapshot-dialog.ts';
+import type { Snapshot } from '../trip-snapshot.ts';
 import { LAYERS, type Layer } from '../layers.ts';
 import {
   chainVias,
@@ -193,7 +195,11 @@ export function viaDropped(rest?: JourneyVia | null) {
   entriesNoted();
 }
 export const planClosed = (keepPlan = false) => (
-  ([wanted, reading, link] = [null, null, '']), copyGone(), planLayer.closed(), keepPlan && planLayer.open()
+  dismissSnapshot(),
+  ([wanted, reading, link] = [null, null, '']),
+  copyGone(),
+  planLayer.closed(),
+  keepPlan && planLayer.open()
 );
 export const tripOpened = () => (endOnboard(), ((p) => p && tripLayer.open(p))(journeyPart()), syncPlan());
 export const tripClosed = () => (tripLayer.closed(), syncPlan());
@@ -321,10 +327,28 @@ function openLink(hash: string): boolean {
       6000,
     );
   };
-  journeyIn(hash.slice(1)).then(
-    (got) => !stale() && (got ? open(got) : fail()),
-    (e) => !stale() && fail(e),
-  );
+  const plan = () =>
+    journeyIn(hash.slice(1)).then(
+      (got) => !stale() && (got ? open(got) : fail()),
+      (e) => !stale() && fail(e),
+    );
+  dismissSnapshot();
+  if (hash.startsWith('#j1.')) {
+    loadRules()
+      .then((ask) => {
+        if (stale()) return;
+        const snapshot = ask<Snapshot | null>('share', { open: { link: hash.slice(1) } });
+        if (!snapshot) return fail();
+        showSnapshot(
+          snapshot,
+          () => {
+            if (!stale()) void plan();
+          },
+          () => planLayer.close(),
+        );
+      })
+      .catch((e) => !stale() && fail(e));
+  } else void plan();
   return ((link = hash.slice(1)), true);
 }
 export const linkInAddress = () => isLink(location.hash);

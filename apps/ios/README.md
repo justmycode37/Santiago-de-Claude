@@ -7,6 +7,8 @@ Open `Santiago.xcodeproj` in Xcode 26 and run the **Santiago** scheme (iOS 26 or
 synced, so new files in `Santiago/` need no project change. `scripts/build-engine.sh` builds the engine that runs in the app; without it the app asks the
 server everything and shows no prices.
 
+The app accepts [web snapshot links](../../docs/shared-trips.md) and looks up their rides in the timetable. Sending snapshots and showing them before a lookup are tracked in [#791](https://github.com/justmycode37/Santiago-de-Claude/issues/791).
+
 | Folder | What it is |
 |---|---|
 | `Santiago/App` | Entry point, shared state, the frame with the pages, tabs and side menu ([layout](docs/layout.md)) |

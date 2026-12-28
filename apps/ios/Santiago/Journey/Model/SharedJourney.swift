@@ -226,7 +226,7 @@ nonisolated struct SharedJourney: Hashable, Sendable {
     /// Whether an address of the app may be a shared journey, readable or not (a damaged one is said to be): six letters and digits or more, or a link
     /// of before December 2026 (`isLink` of apps/web/src/shared-journey.ts).
     static func isLink(_ url: URL) -> Bool {
-        url.fragment(percentEncoded: true)?.wholeMatch(of: #/r=.*|(?!settings$)[0-9A-Za-z]{6,}/#) != nil
+        url.fragment(percentEncoded: true)?.wholeMatch(of: #/j1[.].*|r=.*|(?!settings$)[0-9A-Za-z]{6,}/#) != nil
     }
 
     /// The link, which says all of it; nil where one cannot say it (a place outside of the area).
