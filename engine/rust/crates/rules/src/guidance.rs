@@ -41,9 +41,9 @@ struct Fix {
 struct Reply {
     id: u32,
     result: ResultKind,
-    at: f64,
-    acc: f64,
-    // Distance from the latest fix to the proposed way and position on the redrawn step.
+    // Only a proposed way needs the latest fix, its distance and position on the redrawn step.
+    at: Option<f64>,
+    acc: Option<f64>,
     d: Option<f64>,
     km: Option<f64>,
 }
@@ -158,10 +158,14 @@ impl State {
 
     fn fix(&mut self, f: Fix, now: f64, out: &mut Decision) {
         self.under = f.under;
-        if now - f.at > 20_000. || f.end_m <= 30. {
+        let at_end = f.end_m <= 30.;
+        if at_end || now - f.at > 20_000. {
             self.candidate = None;
             self.off_since = None;
-            self.flight = None;
+            // Losing GPS ends confirmation, but the outstanding request can still fail.
+            if at_end {
+                self.flight = None;
+            }
             return;
         }
         let ready = self.ready(now, f.p);
@@ -240,21 +244,22 @@ impl State {
     }
 
     fn reply(&mut self, r: Reply, from: Point, now: f64) -> bool {
-        if now - r.at >= 20_000. || !self.accurate(r.acc) {
-            return false;
-        }
         self.wait = Some(match r.result {
             ResultKind::Down => Wait::Down(now),
             ResultKind::Refused => Wait::Refused(now, from),
-            ResultKind::Way if r.d.is_some_and(|d| d <= enter(r.acc)) => {
+            ResultKind::Drop => return false,
+            ResultKind::Way => {
+                let (Some(at), Some(acc), Some(d)) = (r.at, r.acc, r.d) else { return false };
+                if now - at >= 20_000. || !self.accurate(acc) || d > enter(acc) {
+                    return false;
+                }
                 // Applying the answer advances the geometry version once in every app.
                 self.version += 1;
-                self.last_on = r.km.map(|km| (r.at, km));
+                self.last_on = r.km.map(|km| (at, km));
                 self.candidate = None;
                 self.off_since = None;
                 Wait::Taken(now)
             }
-            _ => return false,
         });
         matches!(self.wait, Some(Wait::Taken(_)))
     }
@@ -317,6 +322,40 @@ mod tests {
         let mut f = fix(6000, 40);
         f["fix"]["p"] = json!([7., 47.0002]);
         assert_eq!(w.send(6000, f)["fromKm"], 0.1);
+    }
+
+    #[test]
+    fn failures_wait_from_the_reply_even_when_gps_deteriorates() {
+        for (result, wait) in [("down", 30_000), ("refused", 20_000)] {
+            for (now, at, acc) in [(3000, 3000, 70), (23_000, 2000, 10)] {
+                let mut w = Walk::asking();
+                let mut f = fix(at, 80);
+                f["fix"]["acc"] = json!(acc);
+                assert_eq!(w.send(now, f)["asking"], true);
+                let mut r = reply(at, result);
+                r["reply"]["acc"] = json!(acc);
+                assert_eq!(w.send(now, r)["asking"], false);
+                for t in [1000, 3000, wait - 3000, wait - 1, wait] {
+                    assert_eq!(w.away(now + t)["asking"], t == wait, "{result} acc={acc} t={t}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_cancelled_failure_cannot_delay_a_new_request() {
+        let mut w = Walk::asking();
+        w.send(2500, fix(2500, 0));
+        w.send(3000, reply(3000, "down"));
+        w.away(4000);
+        assert_eq!(w.away(6000)["id"], 2);
+        assert_eq!(w.send(6100, reply(6100, "down"))["asking"], true);
+        w.version += 1;
+        let mut r = reply(6500, "refused");
+        r["reply"]["id"] = json!(2);
+        assert_eq!(w.send(6500, r)["asking"], false);
+        w.away(7000);
+        assert_eq!(w.away(9000)["id"], 3);
     }
 
     #[test]
