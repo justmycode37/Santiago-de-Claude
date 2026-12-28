@@ -12,7 +12,7 @@ minutes later, on average).
 ## What counts as outside
 
 The engine reckons it (`engine/rust/crates/answer/src/outside.rs`) and says it with each journey (`Journey.outside`), when it is asked to
-choose ([journeys.md](journeys.md)); `apps/web/src/outside.ts` does the same for an engine that does not yet:
+choose ([journeys.md](journeys.md)); `apps/web/src/outside.ts` reads it:
 
 - **Walking**: each stretch of the engine's walk is open, under a roof (an arcade, a passage through a building),
   underground (an underpass, or floors below the street) or indoors, from the walk's `covered` ranges and `levels`.
@@ -52,18 +52,13 @@ when that one also keeps you outside no longer.
 ## Shelter data: `shelter.json`
 
 What is over each Swiss boarding point, from OpenStreetMap (137 kB: the boarding points are packed by stop into one text, see
-`tools/build_platforms.py --shelter`). The one copy is `engine/rust/crates/answer/src/shelter.json`, built into the engine;
-`npm run shared` writes the iPhone app's and `data/stops/shelter.js` from it.
+`tools/build_platforms.py --shelter`). It is `engine/rust/crates/answer/src/shelter.json`, built into the engine.
 
-`data/stops/shelter.js` is for an engine that does not choose yet: the page loads it the first time the switch is on (49 kB gzipped; `shelterOf()`
-in `apps/web/src/outside.ts` reads it; the site has it as `shelter-<hash>.js`, named by its content, so a page reads only its own
-build's). A plan then waits for it up to 4 s, a journey opened from a link or a reload as well. Until it has come every
-stop counts as open; `outside()` keeps each journey's answer only until it comes, so the list and the sheet are
-worked out again with it then. Built in two steps:
+Built in two steps:
 
 ```bash
 (cd engine/rust && cargo run --release -p kante-link --bin shelter -- <engine data dir>) > shelter.csv
-python3 tools/build_platforms.py --shelter shelter.csv && npm run shared
+python3 tools/build_platforms.py --shelter shelter.csv
 ```
 
 The engine's `shelter` tool classifies each stop of the timetable by where it is matched in OpenStreetMap: indoors,

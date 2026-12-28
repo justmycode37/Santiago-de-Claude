@@ -16,6 +16,7 @@ import app.omniroute.santiago.*
 import app.omniroute.santiago.community.CommunityEngine
 import app.omniroute.santiago.compat.ClassicTarget
 import app.omniroute.santiago.journeys.*
+import app.omniroute.santiago.journeys.chosen
 import app.omniroute.santiago.kante.KanteClient
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.map.MapPopup
@@ -83,7 +84,7 @@ class PlannerUiTest {
                 setFrom(from.toBuilder().setQuay(quay(bern, "7")))
                 setTo(to.toBuilder().setQuay(quay(zurich, "12")))
             }
-        return PlanResponse.newBuilder().setFrom(bern).setTo(zurich).addJourneys(trip("trip-1", leg)).build()
+        return PlanResponse.newBuilder().setFrom(bern).setTo(zurich).addJourneys(trip("trip-1", leg)).build().chosen()
     }
 
     private val baseTime = (System.currentTimeMillis() / 1000).toInt()

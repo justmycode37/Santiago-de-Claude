@@ -2,18 +2,7 @@
 // and in grey what else is worth knowing. The same on the page of connections and in the sheet over the map.
 import { runs, type Journey } from '../engine-journey.ts';
 import { rowNotes } from '../app/journey-notes.ts';
-import {
-  fmtTime,
-  hasForecast,
-  isOnboard,
-  isRide,
-  kDur,
-  lateMin,
-  liveMs,
-  startOf,
-  endOf,
-  stopName,
-} from '../app/journey-steps.ts';
+import { fmtTime, isOnboard, isRide, kDur, lateMin, liveMs, startOf, endOf, stopName } from '../app/journey-steps.ts';
 import { rideTrouble } from '../app/ride-trouble.ts';
 import { h, kBtn, kDelay, kIcon, kPlat, kSaid, nameSpan, quayOf } from '../app/sheet.ts';
 import {
@@ -21,13 +10,14 @@ import {
   changesText,
   joinRow,
   leavePhrase,
-  outside,
+  outsideText,
   rowSpares,
   spanOf,
   stepsOf,
 } from '../app/sheet-content.ts';
 import { journey } from '../app/state.ts';
 import { meetingOf } from '../join-trip.ts';
+import { saidLate } from '../said.ts';
 import { SETTINGS } from '../settings.ts';
 import { shownSpan } from '../util.ts';
 import { openJourney } from './trip.ts';
@@ -54,7 +44,7 @@ export function rowState(o: { cancelled: boolean; aboard: boolean; secs: number;
   return { text: o.phrase, kind: o.secs < -45 ? 'gone' : o.phrase ? 'soon' : '' };
 }
 export function connectionRow(conn: Journey, now: number): HTMLElement {
-  const { extraChangeMin } = SETTINGS.prefs(),
+  const out = outsideText(conn),
     prefs = journey.options?.request?.choose,
     lessOutside = prefs?.lessOutside ?? SETTINGS.prefs().lessOutside,
     preferred = prefs?.lessWalking || prefs?.flatter || prefs?.fewerChanges || lessOutside,
@@ -66,7 +56,7 @@ export function connectionRow(conn: Journey, now: number): HTMLElement {
     t0 = span.t0,
     t1 = Math.max(span.t1, t0 + 60000),
     walks = span.own || steps[0]?.type === 'walk';
-  const notes = rowNotes(conn, extraChangeMin || 0, rowSpares(steps)),
+  const notes = rowNotes(conn, rowSpares(steps)),
     cancelled = notes.cancelled && !aboard;
   const boards = first && !aboard ? liveMs(first.from, 'dep') : null,
     secs = ((walks || boards == null ? t0 : boards) - now) / 1000;
@@ -88,7 +78,7 @@ export function connectionRow(conn: Journey, now: number): HTMLElement {
     const climb = conn.legs.reduce((n, l) => n + (l.kind.case === 'walk' ? l.kind.value.climbM : 0), 0);
     details.push(`↑ ${climb} m`);
   }
-  if (lessOutside) details.push(`${Math.round(outside(conn).secs / 60)} min outside`);
+  if (out) details.push(out);
   // (nobody is to set out on one that cannot be made: when it leaves, and in red why it does not work)
   const lost = !aboard && secs >= -45 && (!!trouble || notes.flag === 'missed'),
     state = rowState({ cancelled, aboard, secs, phrase: lost ? '' : leavePhrase(secs, walks) });
@@ -98,7 +88,7 @@ export function connectionRow(conn: Journey, now: number): HTMLElement {
   const flag = (cls: string, ...kids: (Node | string)[]) =>
     h('strong', 'jt-flag ' + cls, kIcon('alert', 15), h('span', null, ...kids));
   const board = boards != null && walks && !cancelled ? h('span', null, `Board ${fmtTime(boards)}`) : null,
-    late = first && boards != null && !cancelled && hasForecast(first.from, 'dep') ? lateMin(first.from, 'dep') : 0;
+    late = first && boards != null && !cancelled ? saidLate(first) : 0;
   const row = kBtn(
     `jt${state.kind === 'gone' || cancelled ? ' gone' : ''}${cancelled ? ' off' : ''}`,
     null,

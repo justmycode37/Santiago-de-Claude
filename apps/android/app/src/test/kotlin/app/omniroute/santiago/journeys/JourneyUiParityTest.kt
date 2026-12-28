@@ -469,7 +469,7 @@ class JourneyUiParityTest {
             lateRide.ride
                 .toBuilder()
                 .setTripId("ic-current")
-                .setFrom(lateFrom.toBuilder().setAimedDep(dep).setDep(dep + 60))
+                .setFrom(lateFrom.toBuilder().setAimedDep(dep).setDep(dep + 120))
                 .setTo(lateRide.ride.to.toBuilder().setAimedArr(dep + 3600).setArr(dep + 3600))
         val lateTrip = trip("late-1", Leg.newBuilder().setRide(upcoming).build())
         var timeClicked = false
@@ -488,8 +488,8 @@ class JourneyUiParityTest {
         }
         awaitFrenchDictionary()
 
-        ui.onNodeWithContentDescription("1 minute de retard").assertExists()
-        ui.onNodeWithContentDescription("1 minute late").assertDoesNotExist()
+        ui.onNodeWithContentDescription("2 minutes de retard").assertExists()
+        ui.onNodeWithContentDescription("2 minutes late").assertDoesNotExist()
         ui.onNodeWithText("Hier").assertIsDisplayed()
         ui.onNodeWithContentDescription("Date et heure").performClick()
         assertTrue(timeClicked)

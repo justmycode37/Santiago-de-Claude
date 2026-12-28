@@ -229,7 +229,7 @@ nonisolated extension JourneyTimeline {
             flag: notes.flag,
             skipped: cancelled ? nil : trouble.map { $0.ride.words($0.what) },
             alert: notes.alert.map { ($0.text, $0.severity) },
-            outside: c.lessOutside ? outsideText(c) : nil, meeting: c.meeting,
+            outside: outsideText(c), meeting: c.meeting,
             crowd: c.onboard ? nil : Crowding.row(rides)
         )
     }
@@ -272,7 +272,7 @@ nonisolated extension JourneyTimeline {
     func head(_ c: SheetContext) -> (day: String?, times: String, summary: String) {
         let metres = rides.isEmpty ? walkMetres(0) ?? 0 : 0, start = c.span.start ?? start, end = c.span.end ?? end
         var summary = "\(SwissTime.shortDuration(from: start, to: end)) · \(Self.changesText(rides.count, onFoot: metres > 0 ? String(localized: "\(Self.distance(Double(metres))) on foot") : String(localized: "On foot")))"
-        if c.lessOutside { summary += " · \(outsideText(c))" }
+        if let outside = outsideText(c) { summary += " · \(outside)" }
         let now = Date(timeIntervalSince1970: c.now), day = SwissTime.dayLabel(
             Date(timeIntervalSince1970: start),
             now: now
@@ -283,13 +283,10 @@ nonisolated extension JourneyTimeline {
             summary
         )
     }
-    private func outsideText(_ c: SheetContext) -> String {
-        String(localized: "\(outside(c).minutes) min outside")
-    }
-    /// (the planner has worked it out where Less outside was on)
-    func outside(_ c: SheetContext) -> Outside {
-        journey.outside ?? OutsideModel
-            .outside(of: journey, shelter: c.shelter)
+    /// With Less outside on, where the engine has worked it out: not for a trip put together here (onto a friend's trains).
+    private func outsideText(_ c: SheetContext) -> String? {
+        guard c.lessOutside, let outside = journey.outside else { return nil }
+        return String(localized: "\(outside.minutes) min outside")
     }
     /// Two minutes past its end: "This journey has ended".
     func hasEnded(now: Double, _ span: TripSpan = TripSpan()) -> Bool {

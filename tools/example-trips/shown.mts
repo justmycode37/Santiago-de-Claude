@@ -2,9 +2,15 @@
 // Used by apps/web/tests/test_example_trips.mts and by tools/example-trips/make.mts. Needs --experimental-test-module-mocks.
 import fs from 'node:fs';
 import path from 'node:path';
-import { fromBinary, toBinary, create } from '@bufbuild/protobuf';
-import { PlanRequestSchema, PlanResponseSchema, TripSchema } from '../../apps/web/src/gen/kante/v1/engine_pb.js';
-import type { PlanRequest, PlanResponse, Trip } from '../../apps/web/src/kante-api.ts';
+import { fromBinary, toBinary, create, type MessageInitShape } from '@bufbuild/protobuf';
+import {
+  PlanRequestSchema,
+  PlanResponseSchema,
+  type HeldJourneySchema,
+  RefreshResponseSchema,
+  TripSchema,
+} from '../../apps/web/src/gen/kante/v1/engine_pb.js';
+import type { PlanRequest, PlanResponse, RefreshResponse, Trip } from '../../apps/web/src/kante-api.ts';
 import { APP_URL, ROOT, SRC_URL, loadMod, nothing } from '../../apps/web/tests/test-util.mts';
 import { type FEl, type FNode, setupTranslateDom } from '../../apps/web/tests/test_translate_sweep.mts';
 import { installSheetMocks } from '../../apps/web/tests/test_translate_names.mts';
@@ -26,7 +32,6 @@ export interface Example {
   leave?: string;
   arrive?: string;
   settings?: Record<string, number | boolean>;
-  engine?: 'old';
   live?: object[];
   later?: { now: string; live: object[] };
   open?: number | 'walk';
@@ -66,11 +71,13 @@ export interface Stored {
   asked: PlanRequest[];
   answers: PlanResponse[];
   news: Trip[];
+  /** All its trips brought up to date with that news (`Refresh`), in the order of the answers. */
+  fresh: RefreshResponse[];
   refused?: Refusal;
 }
 /** The questions the apps ask for it, the engine's answers, and the trips as the engine has them later. */
 export function stored(name: string): Stored {
-  const out: Stored = { asked: [], answers: [], news: [] };
+  const out: Stored = { asked: [], answers: [], news: [], fresh: [] };
   for (let n = 1; ; n++) {
     const q = bytes(name, `question-${n}.bin`),
       a = bytes(name, `answer-${n}.bin`);
@@ -79,6 +86,8 @@ export function stored(name: string): Stored {
     if (a) out.answers.push(fromBinary(PlanResponseSchema, a));
   }
   for (let n = 1, t; (t = bytes(name, `news-${n}.bin`)); n++) out.news.push(fromBinary(TripSchema, t));
+  const fresh = bytes(name, 'fresh-1.bin');
+  if (fresh) out.fresh.push(fromBinary(RefreshResponseSchema, fresh));
   const no = bytes(name, 'refused.json');
   if (no) out.refused = JSON.parse(Buffer.from(no).toString());
   return out;
@@ -94,9 +103,8 @@ const { DEFAULTS } = await loadMod('settings-store.ts', SRC_URL),
 const UI = await loadMod('line-ui.ts');
 const marker = { remove: nothing, setLngLat: nothing, _map: null };
 let plan: (q: PlanRequest) => Promise<PlanResponse> = async () => {
-    throw new Error('nothing is asked for');
-  },
-  chooses = true;
+  throw new Error('nothing is asked for');
+};
 const layer = { isOpen: () => false, open: nothing, opened: nothing, close: nothing, closed: nothing };
 const { journeyEl } = installSheetMocks(body, el, {
   'map.ts': {
@@ -172,7 +180,6 @@ const { journeyEl } = installSheetMocks(body, el, {
       ok: () => true,
       uicOf: () => null,
       walk: () => new Promise(nothing),
-      has: (f: string) => f !== 'choose' || chooses,
       failure: (e: { reason?: string }) => e.reason ?? 'down',
       plan: (q: object) => plan(create(PlanRequestSchema, q)),
     },
@@ -188,9 +195,17 @@ const { journeyEl } = installSheetMocks(body, el, {
 type Ride = { type: string; legs: { tripId: string; serviceDate: string }[]; live: object[] };
 type Conn = { id: string; t0: number; parts: Ride[]; viaLeftOut?: boolean };
 type Options = { list: Conn[]; walk: Conn | null; best: Conn };
+type Api = PlanResponse['journeys'][number];
+const SAID = (await loadMod('said.ts', SRC_URL)) as {
+    held(j: object): MessageInitShape<typeof HeldJourneySchema>;
+    hear(j: object, said: Api['said']): void;
+  },
+  { journeyOf } = (await loadMod('engine-journey.ts', SRC_URL)) as { journeyOf(j: Api): object };
+/** A journey of an answer as the website asks for it again while it is open. */
+export const asHeld = (j: Api) => SAID.held(journeyOf(structuredClone(j)));
 const J = (await loadMod('engine-journey.ts', SRC_URL)).KanteJourney as {
   plans(from: LngLat, dest: object, query: object | null, want: undefined, via: object | null): Promise<Options | null>;
-  applyTrip(ride: Ride, n: number, trip: Trip): void;
+  take(ride: Ride, n: number, answer: object, now: number): boolean;
   requay(steps: object[], moved: () => void): void;
 };
 const { fromSwiss, swissParts } = await import('../../apps/web/src/swiss-time.ts');
@@ -237,7 +252,6 @@ const viaOf = (vias: End[] | undefined) =>
 /** Asks as the website does, and gives what it was given: `answer` stands for the engine. */
 export async function plans(x: Example, answer: (q: PlanRequest) => Promise<PlanResponse>): Promise<Options | null> {
   clock = seconds(x.now) * 1000;
-  chooses = x.engine !== 'old';
   Object.keys(prefs).forEach((k) => delete prefs[k]);
   Object.assign(prefs, DEFAULTS, x.settings);
   if (prefs.stepFree) Object.assign(prefs, { fewerStairs: true, noEscalators: true }); // (apps/web/src/settings.ts: effective)
@@ -527,13 +541,12 @@ export async function shown(x: Example, s: Stored): Promise<Shown> {
   JS.applyLiveTimes(steps);
   if (x.later) {
     clock = seconds(x.later.now) * 1000;
-    for (const c of [...o.list, ...(o.walk ? [o.walk] : [])])
+    const ids = s.answers.flatMap((a) => a.journeys).map((j) => j.id),
+      all = [...o.list, ...(o.walk ? [o.walk] : [])];
+    for (const c of all) SAID.hear(c, s.fresh[0]?.said[ids.indexOf(c.id)]);
+    for (const c of all)
       for (const r of c.parts)
-        if (r.type === 'ride')
-          r.legs.forEach((leg, n) => {
-            const t = s.news.find((k) => k.tripId === leg.tripId && k.serviceDate === leg.serviceDate);
-            if (t) Object.assign(r.live[n], { trip: t, at: clock, fails: 0 }), J.applyTrip(r, n, t); // (as apps/web/src/app/live-engine.ts does with an answer)
-          });
+        if (r.type === 'ride') r.legs.forEach((_, n) => J.take(r, n, { trips: s.news, realtime: true }, clock)); // (as apps/web/src/app/live-engine.ts does with an answer)
     // (it is open by then: showLive() there)
     J.requay(steps, nothing);
     JS.applyLiveTimes(steps);

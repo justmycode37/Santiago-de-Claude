@@ -221,7 +221,10 @@ internal fun applyTrip(leg: RideLeg, trip: Trip): RideLeg {
         .build()
 }
 
-/** The journey with the live trips written into its rides (unchanged rides keep their objects). */
+/**
+ * The journey with the live trips written into its rides (unchanged rides keep their objects). What the engine said of
+ * it was by the times before: it goes with them.
+ */
 internal fun applyTrips(journey: Journey, trips: Map<String, LiveTrip>): Journey {
     if (trips.isEmpty()) return journey
     var changed = false
@@ -237,7 +240,7 @@ internal fun applyTrips(journey: Journey, trips: Map<String, LiveTrip>): Journey
             }
         }
     if (!changed) return journey
-    val b = journey.toBuilder().clearLegs().addAllLegs(legs)
+    val b = journey.toBuilder().clearLegs().addAllLegs(legs).clearSaid()
     legs.firstOrNull()?.let { if (it.hasRide()) it.ride.from.depMs()?.let { t -> b.setDep((t / 1000).toInt()) } }
     legs.lastOrNull()?.let { if (it.hasRide()) it.ride.to.arrMs()?.let { t -> b.setArr((t / 1000).toInt()) } }
     return b.build()
@@ -340,7 +343,14 @@ internal fun buildModel(
                 var t1: Long
                 when {
                     prev != null && prev.t1 != null -> {
-                        t0 = prev.t1!!
+                        // (on from a place on the way: after the stay there)
+                        val free =
+                            when {
+                                w.kind != WalkKind.WALK_KIND_FROM_VIA -> 0
+                                next == null && journey.said.hasFreeAt() -> journey.said.freeAt
+                                else -> w.dep
+                            }
+                        t0 = max(prev.t1!!, secs(free))
                         t1 = t0 + durMs
                     }
                     // Once under way: a delay can shrink again. Wait for the ride at the platform.

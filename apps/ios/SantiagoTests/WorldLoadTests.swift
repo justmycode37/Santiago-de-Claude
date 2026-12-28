@@ -1631,6 +1631,16 @@ import Testing
             if pageFile == nil { try await Task.sleep(for: .milliseconds(10)) }
         }
         let cachedFile = try #require(pageFile)
+        // (and the tile it was made of: written in the background, it could come after what is deleted below)
+        var hasTile = false
+        for _ in 0 ..< 200 where !hasTile {
+            let subs = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+            hasTile = subs.contains {
+                $0.lastPathComponent.hasPrefix("base-") &&
+                    (try? FileManager.default.contentsOfDirectory(atPath: $0.path))?.isEmpty == false
+            }
+            if !hasTile { try await Task.sleep(for: .milliseconds(10)) }
+        }
         seedMaker.clear()
         seedFeed.rest()
 

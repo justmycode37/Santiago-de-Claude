@@ -22,7 +22,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -109,9 +108,7 @@ fun JourneyResults(
     preferences: kante.v1.Choose? = null,
 ) {
     val kj = kjColors()
-    val shelters = rememberShelters(lessOutside)
-    val chosen =
-        selected ?: remember(plan, arriveBy, lessOutside, shelters) { preferredJourney(plan, arriveBy, lessOutside) }
+    val chosen = selected ?: remember(plan, arriveBy) { preferredJourney(plan, arriveBy) }
     val walk = if (plan.hasWalkOnly()) plan.walkOnly else null
     val rides = plan.journeysList
     val showTabs = walk != null && rides.isNotEmpty()
@@ -240,7 +237,7 @@ fun JourneyResults(
                     val chosenStatus =
                         when {
                             chosen.cancelled -> tr("Cancelled")
-                            chosen.missed -> tr("Missed")
+                            chosen.missed -> tr("Missed connection")
                             chosen.leftOut != null -> tr("No longer stops at") + " " + chosen.leftOut?.second
                             else -> ""
                         }
@@ -410,7 +407,6 @@ fun JourneyResults(
                             preferences,
                             item.id == plan.choice.best,
                             lessOutside,
-                            shelters,
                             now,
                             transferMarginS,
                             stepFree,
@@ -842,7 +838,6 @@ private fun JourneyOption(
     preferences: kante.v1.Choose?,
     recommended: Boolean,
     lessOutside: Boolean,
-    shelters: Map<String, Shelter>?,
     now: Long,
     transferMarginS: Int,
     stepFree: Boolean,
@@ -854,7 +849,7 @@ private fun JourneyOption(
     val rides = remember(parts) { parts.filterIsInstance<Part.Ride>() }
     val first = rides.firstOrNull()
     val changes = remember(parts) { transfers(parts) }
-    val outside = remember(journey, lessOutside, shelters) { journeyExposure(journey, lessOutside, shelters) }
+    val outside = remember(journey, lessOutside) { journeyExposure(journey, lessOutside) }
     val longWalkLegs =
         remember(journey) {
             journey.alertsList
@@ -868,18 +863,13 @@ private fun JourneyOption(
             if (it.hasRide()) it.ride.from.departure ?: journey.dep else journey.dep
         } ?: journey.dep
     val gone = !aboard && (firstDep - now) < -45
-    val delay = first?.from?.delay(true)
+    val delay = journey.startDelay()
     val leftOut = journey.leftOut
 
     val changeLevel =
         when {
-            journey.missed || changes.any { it.missed } -> SpareLevel.MISSED
-            // (the engine also tells, as information, of a change that is only shorter than the official time)
-            changes.any { !it.missingPath && it.spare < maxOf(120, transferMarginS) } ||
-                journey.alertsList.any {
-                    it.kind == AlertKind.ALERT_KIND_TIGHT_CHANGE &&
-                        it.severityValue >= AlertSeverity.ALERT_SEVERITY_WARNING_VALUE
-                } -> SpareLevel.TIGHT
+            journey.missed -> SpareLevel.MISSED
+            changes.any { it.level(transferMarginS) == SpareLevel.TIGHT } -> SpareLevel.TIGHT
             else -> SpareLevel.OK
         }
     // Nobody is to set out on a trip that cannot be made: only that it has left is still said of it
@@ -887,8 +877,8 @@ private fun JourneyOption(
     val active = if (lost) "" else departureMessage(journey, now)
     val warning =
         when (changeLevel) {
-            SpareLevel.MISSED -> tr("Missed")
-            SpareLevel.TIGHT -> tr("Tight")
+            SpareLevel.MISSED -> tr("Missed connection")
+            SpareLevel.TIGHT -> tr("Tight connection")
             SpareLevel.OK -> ""
         }
     val alert = remember(journey) { journey.rowAlert(first?.index) }
@@ -1042,7 +1032,13 @@ private fun JourneyOption(
                                 else " · " + (if (changes.size > 1) "≥ " else "") + exactDuration(it)
                             }
                             .orEmpty()
-                    status + changeLabel(rides.size - 1) + gap
+                    // (when the first train leaves, where one walks to it: the time on the left is when to set out)
+                    val boards =
+                        first.from.departure
+                            ?.takeIf { !cancelled && journey.getLegs(0).hasWalk() }
+                            ?.let { " · " + phrase("Board {1}", swissTime(it)) }
+                            .orEmpty()
+                    status + changeLabel(rides.size - 1) + gap + boards
                 }
             val chgColor =
                 when (changeLevel) {
@@ -1169,24 +1165,9 @@ private fun JourneyOption(
     }
 }
 
-/**
- * The shelter table while less outside is on, or null until it is read. Asks for it, and after a failed read asks again
- * once the cooldown is over, so a cold restored journey gets its roofs once they come.
- */
-@Composable
-internal fun rememberShelters(lessOutside: Boolean): Map<String, Shelter>? {
-    val load by JourneyData.shelterLoad.collectAsState()
-    LaunchedEffect(lessOutside, load) {
-        if (!lessOutside) return@LaunchedEffect
-        (load as? ShelterLoad.Failed)?.let { delay(maxOf(0L, it.retryAt - JourneyData.clock())) }
-        JourneyData.ensureShelters()
-    }
-    return if (lessOutside) (load as? ShelterLoad.Ready)?.shelters else null
-}
-
-/** Minutes outside to show, or null when they are not known: never every minute counted as open. */
-internal fun journeyExposure(journey: Journey, lessOutside: Boolean, shelters: Map<String, Shelter>?): Exposure? =
-    if (lessOutside && shelters != null && !journey.unknownWalk) exposure(journey, shelters) else null
+/** Minutes outside to show, or null when they are not known. */
+internal fun journeyExposure(journey: Journey, lessOutside: Boolean): Exposure? =
+    if (lessOutside && !journey.unknownWalk) exposure(journey) else null
 
 private fun Placeable.isMultiLine(): Boolean {
     val first = get(FirstBaseline)

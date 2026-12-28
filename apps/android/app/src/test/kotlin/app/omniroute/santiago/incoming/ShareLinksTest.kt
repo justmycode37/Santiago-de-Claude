@@ -1,7 +1,9 @@
 package app.omniroute.santiago.incoming
 
 import app.omniroute.santiago.SITE
+import app.omniroute.santiago.kante.ENGINE
 import app.omniroute.santiago.kante.coord
+import java.net.URI
 import kante.v1.Place
 import org.junit.Assert.*
 import org.junit.Test
@@ -59,23 +61,25 @@ class ShareLinksTest {
 
     @Test
     fun journeyLinksAreRecognizedBeforeMapsShares() {
-        assertTrue(containsJourney("Trip. https://kante.omniroute.app/s/Ab3dE6fG9h)."))
+        assertTrue(containsJourney("Trip. $ENGINE/s/Ab3dE6fG9h)."))
         assertTrue(containsJourney("Trip. " + SITE + "#r=Bern~Basel."))
         assertTrue(containsJourney(SITE + "#journey=test"))
         assertTrue(containsJourney(SITE + "#s=Ab3dE6fG9h"))
-        assertFalse(containsJourney("https://kante.omniroute.app/s/Ab3dE6fG9"))
-        assertFalse(containsJourney("https://kante.omniroute.app.example.org/s/Ab3dE6fG9h"))
-        assertFalse(containsJourney("https://kante.omniroute.app/s/Ab3dE6fG9h/extra"))
+        assertFalse(containsJourney("$ENGINE/s/Ab3dE6fG9"))
+        assertFalse(containsJourney("https://${URI(ENGINE).host}.example.org/s/Ab3dE6fG9h"))
+        assertFalse(containsJourney("$ENGINE/s/Ab3dE6fG9h/extra"))
         assertFalse(containsJourney(SITE + "#go=share&text=Bern"))
     }
 
     @Test
-    fun onlyTheEngineItselfMayHaveItsPort() {
-        val own = java.net.URI("https://engine.example:8480")
-        assertEquals("/s/Ab3dE6fG9h", approvedHttps("https://engine.example:8480/s/Ab3dE6fG9h", own)?.path)
-        assertNull(approvedHttps("https://engine.example:8481/s/Ab3dE6fG9h", own))
-        assertNull(approvedHttps("https://maps.app.goo.gl:8480/x", own))
-        assertNull(approvedHttps("https://engine.example:8480/s/Ab3dE6fG9h"))
+    fun onlyTheServerMayHaveItsPort() {
+        val host = URI(ENGINE).host
+        assertEquals("/s/Ab3dE6fG9h", approvedHttps("$ENGINE/s/Ab3dE6fG9h")?.path)
+        assertNull(approvedHttps("https://$host:8481/s/Ab3dE6fG9h"))
+        assertNull(approvedHttps("https://maps.app.goo.gl:8480/x"))
+        assertTrue(isServers(host.uppercase(), URI(ENGINE).port))
+        assertFalse(isServers(host, 8481))
+        assertFalse(containsJourney("https://$host:8481/s/Ab3dE6fG9h"))
     }
 
     @Test

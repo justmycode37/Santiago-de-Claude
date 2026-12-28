@@ -62,8 +62,8 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * What this app shows of the example trips that the website and the iPhone app must show the same way. The app asks its
- * own question, chooses with its own code and draws its own screens; the engine's answers are the stored ones. What to
- * do when it fails: shared/example-trips/README.md. What it shows of each is written to app/build/example-trips/.
+ * own question and draws its own screens; the engine's answers are the stored ones. What to do when it fails:
+ * shared/example-trips/README.md. What it shows of each is written to app/build/example-trips/.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h6000dp-mdpi")
@@ -148,9 +148,7 @@ class ExampleTripsTest {
                 if (x.refused?.getInt("code") != e.code || e.message != x.refused.getString("message")) throw e
                 return mapOf("trips" to "none")
             }
-        var best =
-            preferredJourney(plan, asked.arriveBy, prefs.lessOutside, prefs.maxWalkMin.toFloat())
-                ?: return mapOf("trips" to "none")
+        var best = preferredJourney(plan, asked.arriveBy) ?: return mapOf("trips" to "none")
         var now = x.now
         x.json.optJSONObject("later")?.let { later ->
             now = ExampleTrip.seconds(later.getString("now"))
@@ -158,11 +156,8 @@ class ExampleTripsTest {
             // for the street)
             val news = runBlocking {
                 PlanLive(
-                        { q ->
-                            x.news.find { it.tripId == q.id && it.serviceDate == q.date }
-                                ?: throw IOException("nothing new")
-                        },
-                        { j, options ->
+                        ask = { x.answered(it) },
+                        refine = { j, options ->
                             StationTransfers(emptyMap(), StreetRequests(true) { throw IOException("offline") }) { null }
                                 .refine(j, options)
                         },

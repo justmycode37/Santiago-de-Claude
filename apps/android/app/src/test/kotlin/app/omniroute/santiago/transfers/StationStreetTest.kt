@@ -1,6 +1,7 @@
 package app.omniroute.santiago.transfers
 
 import app.omniroute.santiago.journeys.T
+import app.omniroute.santiago.journeys.changesSaid
 import app.omniroute.santiago.journeys.offer
 import app.omniroute.santiago.journeys.ride
 import app.omniroute.santiago.journeys.rowAlert
@@ -282,7 +283,7 @@ class StationStreetTest {
 
     @Test
     fun liveReplacementKeepsTheRequestedBufferEvenWhenAlreadyTooLate() = runBlocking {
-        val old = change().toBuilder().setLegs(2, outbound(moved, 310)).build()
+        val old = change().toBuilder().setLegs(2, outbound(moved, 310)).build().changesSaid(stand = false)
         var called = false
         val streets =
             StreetRequests(true) {

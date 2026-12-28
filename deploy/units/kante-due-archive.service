@@ -6,7 +6,7 @@ X-Kante-Runs=engine/tools/measure engine/tools
 X-Kante-Python=google.protobuf
 
 [Service]
-# Not enabled by install.sh: systemctl --user enable --now kante-due-archive.service
+# Not enabled by deploy.sh --install: systemctl --user enable --now kante-due-archive.service
 ExecStart=/usr/bin/python3 -I %h/kante-host/repo/engine/tools/measure/ist_daten_hops.py archive %h/kante-host/due-archive
 Restart=always
 RestartSec=60

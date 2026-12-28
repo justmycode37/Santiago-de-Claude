@@ -22589,24 +22589,24 @@
         }
       }
     },
-    "Journeys, walks, search and live vehicles come from our own server, %@. It is reached through Cloudflare, which carries the requests. The server gets:": {
+    "Journeys, walks, search and live vehicles come from our own server, %@. It is reached through Tailscale, which passes the requests on and cannot read them. The server gets:": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Verbindungen, Fusswege, Suche und Echtzeit-Fahrzeuge kommen von unserem eigenen Server, %@. Er ist über Cloudflare erreichbar, das die Anfragen weiterleitet. Der Server erhält:"
+            "value": "Verbindungen, Fusswege, Suche und Echtzeit-Fahrzeuge kommen von unserem eigenen Server, %@. Er ist über Tailscale erreichbar, das die Anfragen weiterleitet und nicht lesen kann. Der Server erhält:"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Les trajets, les parcours à pied, la recherche et les véhicules en temps réel proviennent de notre propre serveur, %@. On y accède par Cloudflare, qui transmet les demandes. Le serveur reçoit :"
+            "value": "Les trajets, les parcours à pied, la recherche et les véhicules en temps réel proviennent de notre propre serveur, %@. On y accède par Tailscale, qui transmet les demandes sans pouvoir les lire. Le serveur reçoit :"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Viaggi, percorsi a piedi, ricerca e veicoli in tempo reale provengono dal nostro server, %@. Lo si raggiunge tramite Cloudflare, che trasmette le richieste. Il server riceve:"
+            "value": "Viaggi, percorsi a piedi, ricerca e veicoli in tempo reale provengono dal nostro server, %@. Lo si raggiunge tramite Tailscale, che trasmette le richieste senza poterle leggere. Il server riceve:"
           }
         }
       }
@@ -48053,24 +48053,24 @@
         }
       }
     },
-    "The server stores none of these requests. Cloudflare may keep its own records.": {
+    "The server stores none of these requests. Tailscale may keep its own records of the connections.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Der Server speichert keine dieser Anfragen. Cloudflare führt möglicherweise eigene Protokolle."
+            "value": "Der Server speichert keine dieser Anfragen. Tailscale führt möglicherweise eigene Protokolle über die Verbindungen."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Le serveur n’enregistre aucune de ces demandes. Cloudflare peut tenir ses propres journaux."
+            "value": "Le serveur n’enregistre aucune de ces demandes. Tailscale peut tenir ses propres journaux des connexions."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Il server non salva nessuna di queste richieste. Cloudflare può conservare registri propri."
+            "value": "Il server non salva nessuna di queste richieste. Tailscale può conservare registri propri delle connessioni."
           }
         }
       }
@@ -52931,28 +52931,6 @@
         }
       }
     },
-    "Via station": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Via (Haltestelle)"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Via (arrêt)"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Via (fermata)"
-          }
-        }
-      }
-    },
     "Via stop": {
       "localizations": {
         "de": {
@@ -52993,28 +52971,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Fermate via"
-          }
-        }
-      }
-    },
-    "Via stops aren't available right now": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Via-Halte sind gerade nicht verfügbar"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Les arrêts via ne sont pas disponibles pour le moment"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Le fermate via non sono disponibili al momento"
           }
         }
       }

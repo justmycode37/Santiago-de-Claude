@@ -216,11 +216,12 @@ class JourneyUxUpgradeTest {
         val cancelled = trip("cancelled", ride("c1", 600, 1800) { setCancelled(true) })
         val computedMissed =
             trip(
-                "missed-walk",
-                ride("m1", 600, 1200),
-                walk(1200, 300),
-                ride("m2", 1320, 2100), // 120 s gap < 300 s walk -> spare = -180 s
-            )
+                    "missed-walk",
+                    ride("m1", 600, 1200),
+                    walk(1200, 300),
+                    ride("m2", 1320, 2100), // 120 s gap < 300 s walk -> spare = -180 s
+                )
+                .changesSaid(stand = false)
         val ended = trip("ended", ride("e1", -1200, -300))
         val pastDeparture = trip("departed", ride("d1", -120, 1200))
         val longWalkOption = trip("long-walk", ride("lw1", 720, 1900), alert = AlertKind.ALERT_KIND_LONG_WALK)
@@ -398,21 +399,22 @@ class JourneyUxUpgradeTest {
             )
         val missedJourney =
             trip(
-                "j-missed",
-                railRide(
-                    "m1",
-                    "IR",
-                    "16",
-                    "Bern",
-                    "Olten",
-                    now + 600,
-                    now + 2400,
-                    fromPlatform = "4",
-                    toPlatform = "7",
-                ),
-                walkLeg(now + 2400, 300),
-                railRide("m2", "IC", "5", "Olten", "Zürich HB", now + 2520, now + 4200, fromPlatform = "2"),
-            )
+                    "j-missed",
+                    railRide(
+                        "m1",
+                        "IR",
+                        "16",
+                        "Bern",
+                        "Olten",
+                        now + 600,
+                        now + 2400,
+                        fromPlatform = "4",
+                        toPlatform = "7",
+                    ),
+                    walkLeg(now + 2400, 300),
+                    railRide("m2", "IC", "5", "Olten", "Zürich HB", now + 2520, now + 4200, fromPlatform = "2"),
+                )
+                .changesSaid(stand = false)
         val endedJourney =
             trip(
                 "j-ended",
@@ -551,6 +553,7 @@ class JourneyUxUpgradeTest {
                 .setTo(zurich)
                 .addJourneys(trip("fresh-1", railRide("f1", "IC", "1", "Bern", "Zürich HB", now + 900, now + 4500)))
                 .build()
+                .chosen()
 
         val client =
             KanteClient(
@@ -857,6 +860,7 @@ class JourneyUxUpgradeTest {
                 .addJourneys(healthy)
                 .addJourneys(cancelled)
                 .build()
+                .chosen()
 
         val client =
             KanteClient(

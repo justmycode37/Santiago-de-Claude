@@ -245,7 +245,7 @@ struct AppLinkTests {
             try JSONSerialization.data(withJSONObject: ["places": json["places"]!]),
             forKey: "outside.state.v1"
         )
-        #expect(s.told?.places == state.places && s.told?.words == .own && s.told?.engine == OutsideState.engine)
+        #expect(s.told?.places == state.places && s.told?.words == .own && s.told?.engine == OwnServer.address)
     }
 
     @Test func theStopsAreForgotten() {

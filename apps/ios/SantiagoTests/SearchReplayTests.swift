@@ -2,12 +2,12 @@
 import XCTest
 @testable import Santiago
 
-/// The search against the web app's own: recorded answers of the engine, swisstopo and Photon for queries people typed
+/// The search against the web app's own: recorded answers of the engine and Photon for queries people typed
 /// (tools/search-eval), and the rows the web made of them. The rows of the app must be the same, in the same order.
 ///
-/// `Fixtures/search-replay.json` has a few of the cases (recorded once from the web app's tools/search-eval, December 2026); with
-/// SEARCH_REPLAY=<file> another recording is run. (Its "web", the public services' answers by address, is read by itself, as it is:
-/// `JSONDecoder` takes long for JSON of any shape.)
+/// `Fixtures/search-replay.json` has a few of the cases (recorded once from the web app's tools/search-eval, December 2026, without
+/// swisstopo's rows: it is asked only when the engine does not answer); with SEARCH_REPLAY=<file> another recording is run. (Its "web",
+/// the public services' answers by address, is read by itself, as it is: `JSONDecoder` takes long for JSON of any shape.)
 final class SearchReplayTests: XCTestCase {
     struct Recording: Decodable {
         /// The engine's answers as messages (base64): `GetMeta`, and `Search` by its request.
@@ -80,6 +80,7 @@ final class SearchReplayTests: XCTestCase {
             answers = r.engine
         }
         var isAvailable: Bool { true }
+        var isAlone: Bool { false }
         func ready() async -> Kante_V1_Meta? {
             knownMeta
         }

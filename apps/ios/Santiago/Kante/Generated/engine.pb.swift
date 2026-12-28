@@ -4111,7 +4111,7 @@ public nonisolated struct Kante_V1_Choose: Sendable {
   /// Clears the value of `shown`. Subsequent reads from it will return its default value.
   public mutating func clearShown() {self._shown = nil}
 
-  /// On board: the call you are at or were at last. Journeys that get off no later than there are left out.
+  /// On board: the call you are at or were at last. Only the best way on is wanted, and none that gets off no later than there.
   public var afterSeq: UInt32 {
     get {_afterSeq ?? 0}
     set {_afterSeq = newValue}

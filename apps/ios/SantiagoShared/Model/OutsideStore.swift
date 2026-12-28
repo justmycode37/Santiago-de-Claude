@@ -50,9 +50,8 @@ nonisolated struct OutsideState: Codable, Equatable, Sendable {
     /// The app's language is written from right to left.
     var isRightToLeft = false
 
-    static let engine = "https://kante.omniroute.app"
     /// Before the app was ever opened: the texts in the phone's language, and nothing saved.
-    static var none: OutsideState { OutsideState(words: .own, share: .own, engine: engine, places: []) }
+    static var none: OutsideState { OutsideState(words: .own, share: .own, engine: OwnServer.address, places: []) }
 }
 
 /// What an earlier version of the app wrote is still read after an update: a text it did not have comes in the phone's language until the app
@@ -63,7 +62,7 @@ nonisolated extension OutsideState {
         self.init(
             words: Self.filled(.own, try? c.decode([String: String].self, forKey: .words)),
             share: Self.filled(.own, try? c.decode([String: String].self, forKey: .share)),
-            engine: (try? c.decode(String.self, forKey: .engine)) ?? Self.engine,
+            engine: (try? c.decode(String.self, forKey: .engine)) ?? OwnServer.address,
             places: (try? c.decode([OutsidePlace].self, forKey: .places)) ?? [],
             isRightToLeft: (try? c.decode(Bool.self, forKey: .isRightToLeft)) ?? false
         )

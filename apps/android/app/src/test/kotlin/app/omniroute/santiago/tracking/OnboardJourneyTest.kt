@@ -1,7 +1,6 @@
 package app.omniroute.santiago.tracking
 
 import app.omniroute.santiago.transfers.PLATFORM_CHANGED
-import kante.v1.AlertKind
 import kante.v1.Journey
 import kante.v1.JourneyAlert
 import kante.v1.Leg
@@ -78,29 +77,6 @@ class OnboardJourneyTest {
     }
 
     @Test
-    fun rejectWrongTripPastStopCancelledAndMissedConnectionsEvenIfEarlier() {
-        fun withRide(r: kante.v1.RideLeg) =
-            next.toBuilder().setArr((dep + 300).toInt()).setLegs(0, Leg.newBuilder().setRide(r)).build()
-        fun alert(kind: AlertKind) = next.toBuilder().addAlerts(JourneyAlert.newBuilder().setKind(kind)).build()
-        val invalid =
-            listOf(
-                withRide(nextLeg.toBuilder().setTripId("other").build()),
-                withRide(nextLeg.toBuilder().setServiceDate("20270101").build()),
-                withRide(nextLeg.toBuilder().setTo(full.from).build()),
-                withRide(nextLeg.toBuilder().setCancelled(true).build()),
-                alert(AlertKind.ALERT_KIND_MISSED_CONNECTION),
-                alert(AlertKind.ALERT_KIND_CANCELLED),
-                TestTrips.journey(full),
-            )
-        assertNull(picked(current, *invalid.toTypedArray()))
-        assertEquals(next.arr, picked(current, *(invalid + next).toTypedArray())?.arr)
-        assertNull(picked(current.toBuilder().setCancelled(true).build(), next))
-        assertNull(
-            picked(current.toBuilder().setCalls(2, current.getCalls(2).toBuilder().setSkipped(true)).build(), next),
-        )
-    }
-
-    @Test
     fun ifAlreadyAboardDoNotPromptToBoardAtTheNextStop() {
         val now = (dep + 70) * 1000L
         val state = describe(TestTrips.model(next), Tracker(), null, now, Extras())
@@ -112,16 +88,6 @@ class OnboardJourneyTest {
         assertEquals("Gamma", past.nextStop)
         assertTrue(past.getOffNext)
         assertEquals((dep + 390) * 1000L, FollowText.target(state, now))
-    }
-
-    @Test
-    fun plannedOffersDisregardTimeTravelAndUseTheSameTransferCostAsThePlanner() {
-        val impossible = next.toBuilder().setArr(next.dep - 5).build()
-        assertNull(picked(current, impossible))
-        val change = next.toBuilder().setId("change").setArr(next.arr - 60).setTransfers(1).build()
-        val direct = next.toBuilder().setId("direct").build()
-        assertEquals("direct", picked(current, change, direct)?.id)
-        assertEquals("change", picked(current, change.toBuilder().setArr(next.arr - 181).build(), direct)?.id)
     }
 
     @Test

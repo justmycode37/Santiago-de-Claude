@@ -33,7 +33,12 @@ nonisolated extension URLSession {
 
     /// An answer as `data(for:)` gives it, whatever its status, and failing as that does; one longer than `limit` fails as soon as that is known.
     /// (No time limit of its own: those of the request and of the session hold.)
-    @concurrent func data(for request: URLRequest, upTo limit: Int) async throws -> (Data, URLResponse) {
+    /// - Parameter began: told when the answer begins to come
+    @concurrent func data(
+        for request: URLRequest,
+        upTo limit: Int,
+        began: @Sendable () -> Void = {}
+    ) async throws -> (Data, URLResponse) {
         var body = Data(), response: URLResponse?
         for try await part in parts(for: request) {
             switch part {
@@ -41,6 +46,7 @@ nonisolated extension URLSession {
                 guard r.expectedContentLength <= Int64(limit) else { throw URLError(.dataLengthExceedsMaximum) }
                 body.reserveCapacity(Int(max(r.expectedContentLength, 0)))
                 response = r
+                began()
             case .data(let piece):
                 guard body.count + piece.count <= limit else { throw URLError(.dataLengthExceedsMaximum) }
                 body.append(piece)

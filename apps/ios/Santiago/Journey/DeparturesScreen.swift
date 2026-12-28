@@ -81,12 +81,7 @@ final class DeparturesModel {
             if board.isEmpty,
                let recent = await boards
                    .recent(stationID, at: boardStop, edges: edges) { board = recent; phase = .loaded }
-            let fresh = try await boards.load(
-                stationID,
-                at: boardStop,
-                edges: edges,
-                topUp: kante.has("departures-top-up")
-            )
+            let fresh = try await boards.load(stationID, at: boardStop, edges: edges)
             if Task.isCancelled { return }
             (board, askedAt, staleSince, phase) = (fresh, AppClock.now, nil, .loaded)
         } catch {

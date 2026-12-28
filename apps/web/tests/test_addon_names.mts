@@ -7,7 +7,7 @@ import { LegSchema, PlanResponseSchema, RideLegSchema } from '../src/gen/kante/v
 import { DEFAULT_PREFS as SKI_PREFS, skiRouteOptions, type SkiArea } from '../src/extensions/ski/route.ts';
 import { DEFAULT_PREFS as MTB_PREFS, mtbRouteOptions, type MtbArea } from '../src/extensions/mtb/route.ts';
 import { placeWords } from '../src/station-route.ts';
-import { SRC_URL, check, finish, group, loadMod, loadStation, namesKept, nothing } from './test-util.mts';
+import { SRC_URL, check, chosen, finish, group, loadMod, loadStation, namesKept, nothing } from './test-util.mts';
 import { fromSwiss, nextDay, swissDate } from '../src/swiss-time.ts';
 import { FEl, setupTranslateDom, type FNode } from './test_translate_sweep.mts';
 import { installSheetMocks, mkQuay, mkWalkLeg, type PointInit } from './test_translate_names.mts';
@@ -42,8 +42,8 @@ const platformPopup = {
 const answers: { to: LngLat; via: boolean; res: object }[] = [];
 const plan = async (q: { to: { pos: { lonE7: number; latE7: number } }; via?: unknown[] }) => {
   const to: LngLat = [q.to.pos.lonE7 / 1e7, q.to.pos.latE7 / 1e7];
-  return (
-    answers.find((a) => Math.hypot(a.to[0] - to[0], a.to[1] - to[1]) < 1e-6 && a.via === !!q.via?.length)?.res ?? null
+  return chosen(
+    answers.find((a) => Math.hypot(a.to[0] - to[0], a.to[1] - to[1]) < 1e-6 && a.via === !!q.via?.length)?.res ?? null,
   );
 };
 const marker = { remove: nothing, setLngLat: nothing, _map: null };
@@ -126,7 +126,6 @@ const { journeyEl } = installSheetMocks(body, el, {
     KANTE: {
       base: '',
       available: () => true,
-      has: () => true,
       uicOf: () => null,
       failure: () => null,
       plan,

@@ -2,6 +2,7 @@ package app.omniroute.santiago.tracking
 
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.omniroute.santiago.board.isPlatformChanged
 import app.omniroute.santiago.i18n.instructionTranslation
 import app.omniroute.santiago.journeys.delay
 import app.omniroute.santiago.journeys.formatArriveStepText
@@ -594,10 +595,7 @@ internal fun buildGuidanceHeadline(
         } else {
             val depMs = state.nextDepMs ?: r.from.depMs()
             val quay = r.from.quay
-            val changedFrom =
-                r.from.plannedLabel.takeIf {
-                    r.from.hasPlannedLabel() && it.isNotBlank() && it != quay.label
-                }
+            val changedFrom = r.from.plannedLabel.takeIf { isPlatformChanged(quay.label, it) }
             val sectors =
                 quay.sectors
                     .trim()

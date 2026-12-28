@@ -51,7 +51,7 @@ final class SharedJourneyTests: XCTestCase {
         func id(_ s: String) -> String? {
             SharedJourney.shareID(URL(string: s)!)
         }
-        XCTAssertEqual(id("https://kante.omniroute.app/s/Ab3dE6fG9h"), "Ab3dE6fG9h")
+        XCTAssertEqual(id("\(OwnServer.address)/s/Ab3dE6fG9h"), "Ab3dE6fG9h")
         XCTAssertEqual(id("https://justmycode37.github.io/Santiago-de-Claude/#s=Ab3dE6fG9h"), "Ab3dE6fG9h")
         for bad in [
             "#s=",

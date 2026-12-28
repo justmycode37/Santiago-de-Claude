@@ -1,41 +1,16 @@
 package app.omniroute.santiago.tracking
 
-import app.omniroute.santiago.journeys.runsForward
 import app.omniroute.santiago.kante.decodePath
 import app.omniroute.santiago.transfers.encodePath
-import kante.v1.AlertKind
 import kante.v1.Journey
 import kante.v1.PlanResponse
 import kante.v1.Trip
 
 /** A plan from a detected vehicle, as in apps/web/src/engine-journey.ts onboard() and fromStop(). */
 internal object OnboardJourney {
-    fun pick(response: PlanResponse, trip: Trip, lastSeq: Int): Journey? {
-        if (trip.cancelled) return null
-        val best =
-            response.journeysList
-                .asSequence()
-                .filter { j ->
-                    val first = j.legsList.firstOrNull()?.takeIf { it.hasRide() }?.ride ?: return@filter false
-                    j.runsForward() &&
-                        first.tripId == trip.tripId &&
-                        first.serviceDate == trip.serviceDate &&
-                        first.to.seq > lastSeq &&
-                        trip.callsList.none { it.seq == first.to.seq && it.skipped } &&
-                        j.legsList.none {
-                            it.hasRide() &&
-                                (it.ride.cancelled ||
-                                    it.ride.to.skipped ||
-                                    (it.ride.from.skipped && !it.ride.onboard && !it.ride.stayOnBoard))
-                        } &&
-                        j.alertsList.none {
-                            it.kind == AlertKind.ALERT_KIND_CANCELLED ||
-                                it.kind == AlertKind.ALERT_KIND_MISSED_CONNECTION
-                        }
-                }
-                .minByOrNull { secs(it.arr) + it.transfers * 180_000L } ?: return null
-        return fromStop(best, trip, lastSeq)
-    }
+    /** The way on that the engine chose ([FollowRouting.fromVehicle]), from the call passed last. */
+    fun pick(response: PlanResponse, trip: Trip, lastSeq: Int): Journey? =
+        response.journeysList.firstOrNull()?.let { fromStop(it, trip, lastSeq) }
 
     /**
      * Kante can return a first leg beginning at the next stop. Include the part you are already on so GPS can snap to
