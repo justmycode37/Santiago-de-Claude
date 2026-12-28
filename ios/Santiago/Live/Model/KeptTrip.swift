@@ -1,8 +1,8 @@
+import CoreLocation
 import Foundation
 import os
 
-/// The followed journey as it is kept on the device, for when iOS (or the traveller) ends the app on the way: it is offered again, and its
-/// alarms stay until they have answered.
+/// The followed journey as it is kept on the device, for when iOS (or the traveller) ends the app on the way: its alarms and live times survive a restart.
 nonisolated struct KeptTrip: Codable, Sendable, Equatable {
     var journey: SharedJourney
     /// When it is over (Unix seconds).
@@ -18,6 +18,14 @@ nonisolated struct KeptTrip: Codable, Sendable, Equatable {
 
     /// Worth going on with.
     func isUnderWay(now: Double) -> Bool { now < end }
+
+    /// They are clearly somewhere else: a fix of this moment, exact, and far from all of the way. (Nobody waits for one: without it the journey goes on.)
+    func elsewhere(_ fix: CLLocation?, at date: Date) -> Bool {
+        guard let fix, (0...100).contains(fix.horizontalAccuracy), abs(fix.timestamp.timeIntervalSince(date)) <= 30,
+              let t = plan?.timeline(to: journey.to.title) else { return false }
+        let distances = TripLayout(t).steps.compactMap { $0.line.project(fix.coordinate)?.d }
+        return !distances.isEmpty && distances.allSatisfy { $0 > 3000 }
+    }
 
     init(journey: SharedJourney, end: Double, trip: FollowedTrip? = nil, asked: JourneyTimeQuery? = nil, plan: KeptJourney? = nil) {
         (self.journey, self.end, self.trip, self.asked, self.plan) = (journey, end, trip, asked, plan)

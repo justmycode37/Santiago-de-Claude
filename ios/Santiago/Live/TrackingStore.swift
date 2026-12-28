@@ -284,12 +284,14 @@ final class TrackingStore {
         while isMine(), let f = follower, f.strayed != nil || f.startAgain(now: now) != nil, !gpsOff, !f.hasPosition(now: now), .now < from + Self.wake { try? await Task.sleep(for: .milliseconds(100)) }
     }
 
-    /// The app was started, or is back in front: a journey was followed when it ended, and is not over. Its alarms stay until they say whether it goes on.
+    /// The app was started, or is back in front: a journey was followed when it ended. Under way still, it goes on by itself; one that should be over is asked about, once the
+    /// live times have been heard, and so is one kept by an earlier version, which has to be searched for.
     func lookBack() {
         guard !isTracking, !isResuming, !isHearing else { return }
         guard let k = leftOff ?? KeptTrip(defaults) else { return forget() }
         if k.isUnderWay(now: now) {
-            if leftOff == nil { leftOff = k }
+            guard leftOff == nil else { return }
+            if k.plan != nil { resume(automatically: true) } else { leftOff = k }
             return
         }
         guard k.plan != nil else { return forget() }
@@ -318,9 +320,10 @@ final class TrackingStore {
         return k
     }
     @concurrent private nonisolated static func timeline(of k: KeptTrip) async -> JourneyTimeline? { k.plan?.timeline(to: JourneyEnd.shown(k.journey.to.title)) }
+    @concurrent private nonisolated static func elsewhere(_ k: KeptTrip, _ fix: CLLocation, at date: Date) async -> Bool { k.elsewhere(fix, at: date) }
     /// It goes on. Where it is not found, its alarms stay.
     /// - Parameter findsAnotherWay: with another way from where they are
-    func resume(findsAnotherWay: Bool = false) {
+    func resume(findsAnotherWay: Bool = false, automatically: Bool = false) {
         guard !isTracking else { return }
         if findsAnotherWay { wantsAnotherWay = true }
         guard !isResuming else { return }
@@ -330,13 +333,21 @@ final class TrackingStore {
             let later = await heardOut(k)
             guard isResuming else { return }
             guard let k = later else { return forget() }
+            if automatically, let fix = app.location.location {
+                let away = await Self.elsewhere(k, fix, at: AppClock.now)
+                guard isResuming else { return }
+                if away, !wantsAnotherWay { (isResuming, leftOff) = (false, k); return }
+            }
+            // A link or a widget has opened the app at something else: that stays in front, and the strip over it says that the journey goes on. Another trip is asked about: there is one at a time.
+            let paths = app.paths, page = app.page, isElsewhere = automatically && !wantsAnotherWay && !(app.path + app.mapPath).isEmpty
+            if isElsewhere, (app.path + app.mapPath).contains(where: \.isTrip) { (isResuming, leftOff) = (false, k); return }
             let found = await reopen(k)
             guard isResuming else { return } // (ended, or another one started meanwhile)
             isResuming = false
             switch found {
             case .found(let j):
                 resumed = k.trip.map { (j.id, $0) }
-                app.open(.tracking(j.id))
+                if isElsewhere { (app.page, app.paths) = (page, paths); start(journeyID: j.id) } else { app.open(.tracking(j.id)) }
             case .gone: (leftOff, isGone) = (k, true)
             case .unanswered: leftOff = k // (it can be tried again)
             }
@@ -385,6 +396,7 @@ final class TrackingStore {
     private func fix(_ l: CLLocation) {
         note(l)
         update()
+        camera.noted()
     }
     private func note(_ l: CLLocation) {
         guard var fix = LiveFix(l) else { return }
@@ -397,7 +409,6 @@ final class TrackingStore {
     func tick() {
         guard follower != nil else { return }
         follower!.options = walking // (step-free, say, chosen on the way counts at once)
-        camera.noted()
         if let ask = follower!.follow(now: now) { walk(ask) }
         // (out of the tunnel: at once, or as soon as what was asked for in it has come to an end)
         let t = EngineClock.instant
@@ -483,6 +494,7 @@ final class TrackingStore {
             keep(f)
             KeptTrip.settle()
         } else {
+            if !reminders.isDenied { feel.remember(f.trip, alarms: reminders.rules, now: now) }
             reminders.run(reminders.rules.shown())
             activity.mayAskAgain()
             nextPoll = nil
@@ -494,7 +506,6 @@ final class TrackingStore {
     // MARK: What is felt and read out
 
     /// What has come up since the last look (`TripFeel`). Out of sight nothing is felt: a notification says it there.
-            if !reminders.isDenied { feel.remember(f.trip, alarms: reminders.rules, now: now) }
     private func tell(_ g: Guidance?, _ f: TripFollower) {
         let said = feel.look(g, buzz: settings.alightBuzz, hasAlarms: !reminders.isDenied, isSeen: !isHidden, now: now)
         // (in Low Power Mode the system lets nothing be felt)

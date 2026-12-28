@@ -155,8 +155,10 @@ final class LiveSessionTests: XCTestCase {
         tracking.start(journeyID: id)
         await until("its alarm is booked") { notices.stops.count == 1 }
         restart(reopen: reopen)
+        // (they are asked where they are clearly somewhere else)
+        app.location.pretend(CLLocation(coordinate: Town.at(0, 20_000), altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5, timestamp: AppClock.now))
         tracking.lookBack()
-        XCTAssertNotNil(tracking.leftOff)
+        await until("off the route") { tracking.leftOff != nil }
     }
     /// Lets what waits for the main actor run.
     private func turns() async { for _ in 0..<50 { await Task.yield() }; try? await Task.sleep(for: .milliseconds(50)) }
@@ -283,13 +285,14 @@ final class LiveSessionTests: XCTestCase {
         await until("only the new one's is left") { notices.stops.count == 1 && notices.stops[0] != old }
     }
 
-    func testAfterTheAppWasEndedTheJourneyIsOfferedAgain() async throws {
+    func testAfterTheAppWasEndedTheJourneyResumesAutomatically() async throws {
         list("old", in: 5)
         tracking.start(journeyID: "old")
         await until("its alarm is booked") { notices.stops.count == 1 }
         restart()
         tracking.lookBack()
-        XCTAssertEqual(tracking.leftOff?.journey.to.title, "Zug")
+        XCTAssertNil(tracking.leftOff)
+        await until("opened without asking") { app.mapPath.last == .tracking("old") }
         XCTAssertEqual(notices.stops.count, 1, "until they have answered")
         // yes, but it is one kept by an earlier version, and the engine cannot be reached: it can be tried again
         var k = try XCTUnwrap(KeptTrip(defaults))
@@ -310,6 +313,22 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertNil(tracking.leftOff)
     }
 
+    /// A link or a widget opened the app at something else: that stays in front, and the journey goes on all the same.
+    func testItGoesOnBehindWhatTheAppWasOpenedAt() async throws {
+        list("old", in: 5)
+        tracking.start(journeyID: "old")
+        await until("it is kept") { KeptTrip(defaults) != nil }
+        openAgain { self.app.open(.events); self.restart() }
+        await until("it is followed") { tracking.isTracking }
+        XCTAssertEqual(app.path, [.events])
+        XCTAssertNil(tracking.leftOff)
+        // Another trip: there is one at a time, and they are asked.
+        openAgain { self.app.open(.journeys); self.restart() }
+        await until("they are asked") { tracking.leftOff != nil }
+        XCTAssertEqual(app.path, [.journeys])
+        XCTAssertFalse(tracking.isTracking)
+    }
+
     func testAJourneyNotFoundAgainKeepsItsAlarm() async throws {
         await leaveOff { _ in .gone }
         tracking.resume()
@@ -323,7 +342,7 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertTrue(tracking.isGone)
         restart { _ in .gone }
         tracking.lookBack()
-        XCTAssertNotNil(tracking.leftOff)
+        await until("still off the route") { tracking.leftOff != nil }
         XCTAssertEqual(notices.stops.count, 1)
         // another journey is started: its alarms alone
         let old = notices.stops[0]
@@ -388,8 +407,7 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertFalse(tracking.isReplanning)
         tracking.start(journeyID: "old") // (as its screen does)
         XCTAssertTrue(tracking.isTracking)
-        // (without permission there is no position to wait for)
-        XCTAssertEqual(tracking.isReplanning, tracking.gpsOff)
+        XCTAssertTrue(tracking.isReplanning, "where they are is known, or there is no permission: nothing to wait for")
         app.location.onFix?(CLLocation(coordinate: Town.at(0, 0), altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5, timestamp: AppClock.now))
         // (there is no engine here: the search is over at once, and what stays of it is its word)
         await until("another way was looked for from where they are") { app.journeys.notice?.text == JourneyTrip.Message.stays }
@@ -452,8 +470,7 @@ final class LiveSessionTests: XCTestCase {
             app.map.remove(map.layer)
 
             openAgain(here: here)
-            XCTAssertNotNil(tracking.leftOff, what)
-            tracking.resume()
+            XCTAssertNil(tracking.leftOff, what)
             await until("it is opened, \(what)") { app.mapPath.last == .tracking("old") }
             map = showMap(in3D: in3D)
             tracking.start(journeyID: "old") // (as its screen does)
@@ -570,8 +587,9 @@ final class LiveSessionTests: XCTestCase {
                 EngineClock.ahead = (35 + opened) * 60
                 openAgain()
                 let what = "\(late) min late, opened \(time) times"
-                XCTAssertNotNil(tracking.leftOff, what)
-                await goOn()
+                XCTAssertNil(tracking.leftOff, what)
+                await until("automatically reopened") { app.mapPath.last == .tracking("old") }
+                tracking.start(journeyID: "old")
                 await until("it is asked for, \(what)") { await rides.asked == ["trip-old"] }
                 await turns()
                 XCTAssertTrue(tracking.isTracking, what)
