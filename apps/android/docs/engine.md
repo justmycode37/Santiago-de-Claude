@@ -62,37 +62,37 @@ cd apps/android && tools/build-engine.sh && ./gradlew :app:installDebug :app:ins
 node apps/android/tools/engine-answers.mjs https://my-engine.example:8480 100
 ```
 
-asks both the same and says where the answers differ, how long they took and how much memory. `adb shell setprop log.tag.Engine DEBUG` and a new start
+asks both the same (the phone unlocked: the test opens a window, for in the background Android gives it only the slow cores; with two phones connected, name
+one at the end) and says where the answers differ, how long they took and how much memory. `adb shell setprop log.tag.Engine DEBUG` and a new start
 of the app: `adb logcat -s Engine` then says who answered what.
 
 ### Measured
 
-28 December 2026, **only on a simulated phone** (Android 16, x86_64, 4 GB, on a PC), with our own server. How fast a real phone is, and what it does to
-its battery and memory, is not known; the library for `arm64-v8a` has been built but never run.
+28 December 2026, 100 random questions on days after it for each run, with our own server.
 
-100 random questions, twice, on days after it: **all trips, departures and addresses are the same**. One of ten searches (they are the server's while it
-answers) has the same places in another order. 16 trips were left to the server as too large, 4 questions not compared because the live data changed in between.
+The answers: **all trips, departures and addresses are the same as the server's**. In some runs one search has the same places in another order (searches are
+the server's while it answers). Trips too large for the phone are left to the server, and those whose live data changed in between are not compared.
 
-| Median (90 % below) | App | Server |
-|---|---|---|
-| Trip | 219 to 225 ms (509 to 520) | 68 ms (128 to 237) |
-| Way on foot | 32 ms (54 to 60) | 47 ms |
-| Departures | 9 ms (17) | 46 ms |
-| Address of a place | 5 to 8 ms (12) | 45 ms |
-| What is within reach | 32 ms (40) | 46 ms |
+**A real phone** (Pixel 6 Pro, Android 17, app in front), in turn with the version before, whose rules were still written in Kotlin:
 
-(With the parts of the map there already; loading them takes about 80 ms more for a trip.)
+| Median (90 % below) | App | App, before | Server |
+|---|---|---|---|
+| Trip | 663 and 799 ms (1.87 to 1.94 s) | 753 and 786 ms (1.92 to 1.96 s) | 89 to 110 ms (210 to 320) |
+| Way on foot | 130 ms | the same | |
+| Departures | 38 ms | the same | |
 
 | Memory of the app (without a map on the screen) | |
 |---|---|
-| Before | 255 MB |
-| Open | 42 MB more |
-| While it works out a question | 477 MB, 90 % below 515 MB, at most 573 MB |
-| When it has given back what it can | 377 MB |
-| Asleep | 268 MB |
-| Closed | 270 MB |
+| While it works out a question | 553 to 564 MB, at most 717 MB; before: the same |
+| When it has given back what it can | 369 to 410 MB |
+| Asleep, a minute after the last question | 263 to 266 MB; before: it did not sleep |
+| Closed | 260 to 302 MB |
 
-It opens in 0.5 s the first time after it was installed or updated, then in 0.1 s. The first trip after it slept takes 0.9 s.
+The first trip after it slept takes 2.4 to 2.7 s. Not measured: the battery, and the whole app with its map on the screen on a real phone.
+
+**The simulated phone** (Android 16, x86_64, 4 GB, on a PC): a trip 219 to 225 ms (509 to 520), at most 573 MB, asleep 268 MB, the first trip after that 0.5
+to 1.0 s. The engine opens in 0.5 s the first time after the app was installed or updated, then in 0.1 s. (With the parts of the map there already; loading
+them takes about 80 ms more for a trip.)
 
 Without a connection it plans where it has the parts of the map already. A trip to a new place, or an earlier one on another line, needs a file that is not
 there, and the app says that the planner cannot be reached.
