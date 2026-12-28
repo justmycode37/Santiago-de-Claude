@@ -178,9 +178,11 @@ nonisolated enum Fx {
         }
         let new = answer.journeys.map(offer), rides = Set(new.map(\.rides))
         let offers = (r.choose.shown.offers.filter { !rides.contains($0.rides) } + new).sorted { $0.dep < $1.dep }
-        let quickest = offers.min { a, b in
-            a.cancelled == b.cancelled ? a.arr + a.transfers * 180 < b.arr + b.transfers * 180 : b.cancelled
+        // (as the engine does: "arrive by" is the one that leaves last)
+        func cost(_ o: Kante_V1_Offer) -> Int {
+            (r.arriveBy ? -Int(o.dep) : Int(o.arr)) + Int(o.transfers) * 180
         }
+        let quickest = offers.min { a, b in a.cancelled == b.cancelled ? cost(a) < cost(b) : b.cancelled }
         var out = answer
         out.choice.offers = offers
         if let wanted = offers.first(where: isWanted) { out.choice.wanted = wanted.id }

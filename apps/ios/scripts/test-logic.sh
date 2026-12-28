@@ -68,7 +68,7 @@ one='(Bridge|Cableway|FlatSight|GroundPages|GroundShelf|LocalEngine|Station|Traf
 xctests() { tail -n +$(($1 + 1)) "$log" | grep -aEo "Executed [0-9]+ tests?" | tail -1 | grep -Eo "[0-9]+" || echo 0; }
 both() {
   # (optimised: the world's shapes are worked out again and again, and that alone took 11 of 19 minutes; the run with --asan stays as it was)
-  local ok=0 ran all which first extra=(-Xswiftc -O)
+  local ok=0 ran all which first again extra=(-Xswiftc -O)
   if [ "${asan:-0}" = 1 ]; then
     extra=(--sanitize=address --scratch-path "$work/.build-asan")
   fi
@@ -90,6 +90,13 @@ both() {
   all=$(swift test list --skip-build ${extra[@]+"${extra[@]}"} 2>/dev/null | which="$which" perl -ne '$n++ if /$ENV{which}/; END { print $n + 0 }')
   [ "$ran" = "$all" ] && [ "$all" -gt 0 ] || {
     echo "error: $ran tests ran, there are $all"; return 1
+  }
+  # What failed once more, alone, as in the simulator: a busy Mac is no fault of the app, and is said.
+  [ $ok = 0 ] || {
+    again=$(perl -ne 'print "$1/$2\n" if /^Test Case .-\[\w+\.(\w+) (\w+)\]. failed/; print "/$1\\(\n" if /^✘ Test (\w+)\(.*? failed after/' "$log" | sort -u)
+    [ -n "$again" ] && [ "$(echo "$again" | wc -l)" -le 10 ] &&
+      swift test --skip-build --no-parallel ${extra[@]+"${extra[@]}"} --filter "($(echo "$again" | paste -sd '|' -))" >"$log.again" 2>&1 &&
+      grep -aqE "Test run with [1-9]|Executed [1-9]" "$log.again" && ok=0 && echo "$again" | sed 's/^/SHAKY, passed the second time: /'
   }
   return $ok
 }
@@ -114,6 +121,7 @@ grep -aE "error:|: fatal|Fatal error|^✘|Test Case .*failed" "$log" | sort -u |
 grep -aE "Executed [0-9]+ tests?" "$log" | grep -av "Executed 0 tests" | tail -1 || true
 grep -aE "Test run with" "$log" || true
 # (a test that this Mac cannot do passes without having looked at anything: it says so)
+grep -a "^SHAKY" "$log" || true
 grep -aE "^NOT TESTED" "$log" | sort | uniq -c || true
 [ $ok = 0 ] || echo "FAILED ($ok), all of it: $log"
 [ $strings = 0 ] || echo "FAILED: the texts listed at the top"

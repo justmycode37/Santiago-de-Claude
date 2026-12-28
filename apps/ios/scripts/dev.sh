@@ -300,47 +300,63 @@ PY
     summary <"$parts/build.log"
     built $ok
     echo "built $(date +%T)"
-    in_slot
-    id=$(device $SLOT)
-    up "$id"
-    tests=
-    trap '[ -z "$tests" ] || kill $tests 2>/dev/null; rm -rf "$locks/sim-$SLOT"' EXIT
-    echo "$id" >"$parts/simulator"
-    run=(-project "$here/Santiago.xcodeproj" -scheme Santiago -derivedDataPath "$dd" -destination "id=$id")
+    plan=$(ls -t "$dd"/Build/Products/*.xctestrun | head -1)
+    phone() { # takes a free simulator
+      in_slot
+      id=$(device $SLOT)
+      up "$id"
+      tests=
+      trap '[ -z "$tests" ] || kill $tests 2>/dev/null; rm -rf "$locks/sim-$SLOT"' EXIT
+      echo "$id" >>"$parts/simulator"
+    }
     part() { # part <name>: the tests of <name>.tests; its result and the names of what failed go to <name>.failed
-      local name=$1 last only=()
+      local name=$1 last only=() out="$parts/$1.xcresult"
       while IFS= read -r t; do only+=("$t"); done <"$parts/$name.tests"
       : >"$parts/$name.failed"
       for last in "" 1; do
-        rm -rf "$parts/now.xcresult"
+        rm -rf "$out"
         emptied "$id" || {
           echo "the app cannot be installed" >&2; exit 3
         }
-        TESTS_LIMIT=1800 run_tests "$id" "$parts/$name.log" "$last" "${run[@]}" -resultBundlePath "$parts/now.xcresult" -parallel-testing-enabled NO \
+        TESTS_LIMIT=1800 run_tests "$id" "$parts/$name.log" "$last" -xctestrun "$plan" -destination "id=$id" -resultBundlePath "$out" -parallel-testing-enabled NO \
           -test-timeouts-enabled YES -default-test-execution-time-allowance 180 "${only[@]}" test-without-building
         [ $? = 75 ] || break
       done
-      results "$parts/now.xcresult" "$(cat "$parts/$name.count")" "$parts/$name.failed" | tee "$parts/$name.result"
-      [ "${PIPESTATUS[0]}" = 0 ]
+      results "$out" "$(cat "$parts/$name.count")" "$parts/$name.failed" | tee "$parts/$name.result"
+      last=${PIPESTATUS[0]}
+      rm -rf "$out"
+      return $last
     }
-    bad=0
-    for f in "$parts"/[0-9]*.tests; do
-      name=$(basename "$f" .tests)
-      # (a run that had to make way goes on where it was: SANTIAGO_PASSED is the file with what this commit has passed)
-      ! grep -qxF "$(shasum <"$f")" "${SANTIAGO_PASSED:-/dev/null}" || continue
-      echo "part $name $(date +%T)"
-      part "$name" && {
-        shasum <"$f" >>"${SANTIAGO_PASSED:-/dev/null}"; continue
-      }
-      # (what did not run has no name to try once more)
-      [ -s "$parts/$name.failed" ] && ! grep -q "^INCOMPLETE" "$parts/$name.result" || {
-        echo "PART $name STOPPED at: $(grep -aE '^Test Case .* started|^◇ Test ' "$parts/$name.log" | tail -1 | cut -c1-200)"
-        bad=1
-      }
-    done
+    # Two simulators, each takes the next part that nobody has: the tests mostly wait for a screen to come to rest, and leave the Mac idle.
+    lane() {
+      local bad=0 f name
+      phone
+      for f in "$parts"/[0-9]*.tests; do
+        name=$(basename "$f" .tests)
+        mkdir "$parts/$name.taken" 2>/dev/null || continue
+        # (a run that had to make way goes on where it was: SANTIAGO_PASSED is the file with what this commit has passed)
+        ! grep -qxF "$(shasum <"$f")" "${SANTIAGO_PASSED:-/dev/null}" || continue
+        echo "part $name $(date +%T)"
+        part "$name" && {
+          shasum <"$f" >>"${SANTIAGO_PASSED:-/dev/null}"; continue
+        }
+        # (what did not run has no name to try once more)
+        [ -s "$parts/$name.failed" ] && ! grep -q "^INCOMPLETE" "$parts/$name.result" || {
+          echo "PART $name STOPPED at: $(grep -aE '^Test Case .* started|^◇ Test ' "$parts/$name.log" | tail -1 | cut -c1-200)"
+          bad=1
+        }
+      done
+      return $bad
+    }
+    (lane) &
+    other=$!
+    (lane)
+    bad=$?
+    wait $other || bad=1
     cat "$parts"/[0-9]*.failed | sort -u | sed 's/^/-only-testing:/' >"$parts/again.tests"
     if [ -s "$parts/again.tests" ]; then
       wc -l <"$parts/again.tests" >"$parts/again.count"
+      phone
       echo "once more, alone: $(wc -l <"$parts/again.tests" | tr -d ' ') $(date +%T)"
       part again || {
         bad=1
@@ -348,7 +364,6 @@ PY
       }
       sed 's/^-only-testing://' "$parts/again.tests" | grep -vxFf "$parts/again.failed" | sed 's/^/SHAKY, passed the second time: /'
     fi
-    rm -rf "$parts/now.xcresult"
     [ $bad = 0 ] && echo "ALL PASSED" || echo "NOT ALL PASSED, logs: $parts"; exit $bad
     ;;
   shot)

@@ -43,7 +43,7 @@ work() {                                                  # starts the one that 
 
 # Process $1 with the app in its simulator, which is nobody's child, and all that they started, also in groups of their own (as SwiftPM starts the tests, which it leaves behind when it is stopped)
 own() {
-  ps -axo pid=,ppid= | awk -v all="$1 $(pgrep -f "Devices/$(cat "$dd/parts/simulator" 2>/dev/null || echo none)/.*/Santiago" | tr '\n' ' ')" '{ of[$2] = of[$2] " " $1 } END { for (n = split(all, p, " "); i < n;) { printf "%s ", p[++i]; m = split(of[p[i]], k, " "); for (j = 1; j <= m; j++) p[++n] = k[j] } }'
+  ps -axo pid=,ppid= | awk -v all="$1 $(pgrep -f "Devices/($(paste -sd '|' "$dd/parts/simulator" 2>/dev/null || echo none))/.*/Santiago" | tr '\n' ' ')" '{ of[$2] = of[$2] " " $1 } END { for (n = split(all, p, " "); i < n;) { printf "%s ", p[++i]; m = split(of[p[i]], k, " "); for (j = 1; j <= m; j++) p[++n] = k[j] } }'
 }
 
 # step <minutes> <name> command …: false when it failed, 9 when it was stopped (why: in $why)
