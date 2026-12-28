@@ -75,7 +75,10 @@ class LocalEngineTest {
 
     /** A session that answers "method files it has", once it has what it wants. */
     private class Session(val world: World) : EngineSession {
-        private class Question(val id: Long, val method: String, val alone: Boolean, var gets: Int = 0)
+        private class Question(val id: Long, val method: String, val alone: Boolean) {
+            var gets = 0
+            var isWithout = false
+        }
 
         private val says = ArrayDeque<EngineTask>()
         private val line = ArrayDeque<Question>()
@@ -112,7 +115,10 @@ class LocalEngineTest {
             val name = coming.remove(id) ?: return
             world.got += "$name ${file.code} ${String(file.data)}"
             if (file.code == 200) has += name
-            at?.let { it.gets-- }
+            at?.let {
+                it.gets--
+                if (file.code != 200) it.isWithout = true
+            }
         }
 
         override fun next(now: Long): EngineTask {
@@ -137,6 +143,7 @@ class LocalEngineTest {
                 world.replies[q.method]
                     ?: when {
                         !isLive && !q.alone -> Answer.NoLive
+                        q.isWithout -> Answer.None
                         missing.isEmpty() ->
                             Answer.Done(
                                 "${q.method} ${has.joinToString(",")}${if (isLive) " live" else ""}".toByteArray(),
@@ -194,11 +201,8 @@ class LocalEngineTest {
         w.got.clear()
         w.wants = listOf("ground/1", "ground/3")
         w.isOff = true
-        val later = w.opened()
-        val asked = async { later.ask("Plan", NONE, alone = true) }
-        until { w.got.size == 2 }
+        assertEquals("none", w.opened().said("Plan", alone = true))
         assertEquals(listOf("ground/1 200 file", "ground/3 0 "), w.got.sorted())
-        asked.cancel()
     }
 
     @Test
@@ -251,7 +255,9 @@ class LocalEngineTest {
         val e = w.opened()
         val now = System.currentTimeMillis()
         val ground = File(w.own, "$RELEASE/ground").apply { mkdirs() }
-        for (n in 0..4_000) File(ground, "$n.bin").run { writeText("") || setLastModified(now - (n + 2) * 86_400_000L) }
+        for (n in 0..4_000) {
+            File(ground, "$n.bin").apply { writeText("") }.setLastModified(now - (n + 2) * 86_400_000L)
+        }
         // (the oldest is used now)
         w.wants = listOf("ground/4000")
         e.said("Plan")
