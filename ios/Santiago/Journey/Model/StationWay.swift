@@ -172,7 +172,7 @@ nonisolated extension JourneyTimeline {
     }
 
     /// A change the engine has no walk for, as one.
-    private func bareWalk(_ i: Int) -> Kante_V1_Walk? {
+    func bareWalk(_ i: Int) -> Kante_V1_Walk? {
         guard steps[i].kind == .change, let t0 = steps[i].t0 else { return nil }
         return .with { $0.kind = .transfer; $0.dep = UInt32(max(0, t0)) }
     }

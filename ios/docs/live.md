@@ -36,7 +36,7 @@ While they walk at a station with a model and the app is in front, `TrackingStor
 - **The level** changes at two fifths of the height to the next floor the stairs lead to (one they only pass is none), and back only for who turns round and is seven tenths of the way up again. Heights in the models are not exact to the metre: after four level seconds of walking the floor's own height is taken, on a ramp only next to that floor (a gentle one rises hardly faster than the air pressure wavers).
 - **Standing** nobody goes up or down but in a lift or on an escalator: whatever the air pressure does while no step is taken (a train runs in, a door opens) counts only where one is within 14 m and the height then stays
   at a floor it goes to. A change no walker makes (1.4 m/s; near a lift 2.5 m/s) is none. After a gap in the pressure they are on the level they were on, not on the plan's.
-- **Off the way** (1.2 s, by GPS alone 3 s, on stairs the way does not take at once) the way is worked out anew from where they are. Behind them stays where they went: the old way as far as they were on it, and from there on
+- **Off the way** (1.2 s, up to 5 s where the filter is unsure by more than 6 m; by GPS alone 3 s, on stairs the way does not take at once) the way is worked out anew from where they are. Behind them stays where they went: the old way as far as they were on it, and from there on
   the graph to where they are, each point with its floor (`TripFollower.stationWay`). The way on gives the steps, the metres and the time; the street after the exit stays.
 - **The blue dot** stands where they are on the graph, and the camera with it, not at the fix (`MapModel.stands(inside:)`); 3 s after the station last knew, the fixes count again. What it stands
   on ([The traveller's dot](map-3d.md#the-travellers-dot)) goes by that place and its level too. A place in the station counts as seen: whoever has got off a train has, also below ground without a fix (`TripFollower.lastSeen`).
@@ -45,7 +45,7 @@ While they walk at a station with a model and the app is in front, `TrackingStor
 - **Out in the street** the station lets go where the walk goes on outside or is not the station's own: GPS and the engine know better there.
 - Widgets and the kept trip hear of a new way at most every 10 s.
 
-Whoever walks past stairs is seen to have done so only some ten metres later: no better is their place known. Without the barometer the filter's steps say when they are on another level. Without the steps a fix has to do, on the street only and at 12 m or better; below ground the height
+Whoever walks past stairs is seen to have done so only some ten metres later, in the wide halls of Zürich up to 20 s: no better is their place known, and a way that is late is better than one that changes for nothing. Without the barometer the filter's steps say when they are on another level. Without the steps a fix has to do, on the street only and at 12 m or better; below ground the height
 still takes them down and up the way's own stairs. A GPS that is steadily tens of metres off can have the way begin on the next platform, until the first stairs put it right.
 
 `StationProgressTests` walks through Thun, Bern, Olten and Zürich so, on made-up readings of the sensors: by other stairs, by lift, too far and back, ten minutes up and down the platform, out by another exit, with the
@@ -258,6 +258,7 @@ steep starts (8 % and more over 30 m).
 - The blue dot stays where GPS has it (`Map/WhereYouAre`), but for the few metres it is beside the ride's line or the bridge it stands on ([The traveller's dot](map-3d.md#the-travellers-dot)), and inside a station with a model, where it stands on the station's ways; the web puts it on the way.
 - "Walk uphill", "Walk downhill" (below) is said in the app only, not on the lock screen, and not where the map started in 2D: there is no land then.
 - Without motion permission a walk has the level its way has there: GPS alone does not tell a passage from the platform over it.
+- Without the steps (no motion permission, or a map that is not in sight) who has come to the end of the way keeps it as long as they are within 100 m on that level, for a fix drifts to the next platform and stays there for seconds: that they really leave the platform again is noticed late.
 
 ## Looking at it
 

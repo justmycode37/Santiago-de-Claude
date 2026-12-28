@@ -730,7 +730,7 @@ final class TrackingStore {
         at.coordinate = position
         let floor = NumberedFloors(model, place: { $0 }).floor(level, at: model.toLocal(position))
         let (next, news) = await progress.looked(.init(fix: at, reading: reading, level: floor, from: ends.from, to: to, prefs: stationPrefs(st.t0.map { SwissTime.date(Date(timeIntervalSince1970: $0)) }),
-                                                       isShown: st.isStations && st.reroute == nil, leavesStreet: !st.isStations || st.stationExit != nil, now: now), in: model)
+                                                       isShown: st.isStations && st.reroute == nil, isStations: st.isStations, leavesStreet: !st.isStations || st.stationExit != nil, now: now), in: model)
         if let p = next.stairs { await IndoorNavigator.shared.session?.climbs(at: p, now: ProcessInfo.processInfo.systemUptime) }
         // (another walk, or none, by now)
         guard isMine(), walkingAt == i, follower?.version == f.version, follower?.track?.i == i else { return nil }
@@ -742,7 +742,7 @@ final class TrackingStore {
             follower!.stationAlong(m, step: i, now: now, isThere: next.isThere)
             if abs(follower!.track!.kmIn - was) > 0.0005 { update() }
         case .way(let way):
-            follower!.stationWay(way, step: i, now: now, isThere: next.isThere)
+            guard follower!.stationWay(way, step: i, now: now, isThere: next.isThere) else { return nil }
             watch?.took(i, in: follower!.trip)
             // (who walks against the way has a new one every few steps: that is felt once)
             if now - (ownWayAt ?? -.infinity) > 30 { feel.rerouted() }

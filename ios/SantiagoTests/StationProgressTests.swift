@@ -243,7 +243,8 @@ nonisolated struct StationProgressTests {
             #expect(needless <= seeds * (name == "lift" || name == "down and back up" ? 2 : 1), "\(name)")
             #expect(beside.allSatisfy { $0 < 8 }, "\(name): the level changes on the stairs, not \(beside)")
             #expect(WalkSim.Score.at(off, 0.5) < 5, "\(name): the way begins at them")
-            if name != "lift" { #expect(WalkSim.Score.at(late, 0.5) < 6, "\(name): \(late)") }
+            // (past the stairs they are late seen to be so in a wide hall, where the filter is ten metres and more unsure: rather a way that is late than one that changes for nothing)
+            if name != "lift" { #expect(WalkSim.Score.at(late, 0.5) < (name == "too far" ? 20 : 6), "\(name): \(late)") }
         }
     }
 
@@ -484,6 +485,53 @@ nonisolated struct StationProgressTests {
         #expect(along == along.sorted() && abs(along.last! - 26) < 2, "\(along)")
         let poor = s.look(Self.look(m, r.point(at: 60), from, to, accuracy: 40, now: 21), in: m), below = s.look(Self.look(m, r.point(at: 60), from, to, accuracy: 5, level: -1, now: 22), in: m)
         #expect(poor == nil && below == nil && s.along == along.last)
+    }
+
+    /// The map is not in sight, or the phone may not tell its motion: only fixes. They wait at the end of the way, and every minute the fix is on the next platform for a while.
+    @Test(arguments: [("thun", "1", "3"), ("olten", "2", "8"), ("bern", "3", "8")]) func whoWaitsOnTheRightPlatformStaysThereWithFixesAlone(_ key: String, _ a: String, _ b: String) throws {
+        let m = try LevelTests.model(key).0, g = StationRouter.prepare(m), p = g.nodes[try Self.node(m, a, 0.1)], c = m.toCoordinate(p.xy)
+        let from = Station3DPoint.coordinate(latitude: c.latitude, longitude: c.longitude, level: p.level), to = Station3DPoint.platform(uic: nil, ref: b)
+        let r = try #require(StationRouter.route(m, from: from.endpoint(in: m), to: to.endpoint(in: m), prefs: Self.day)), end = try #require(r.points.last)
+        // (the nearest place on another platform of that height)
+        func far(_ q: Station3D.XYL) -> Double { hypot(q.x - end.x, q.y - end.y) }
+        var next = Station3D.XYL(1e6, 1e6, end.level)
+        for e in 0..<g.E where g.ok[e] && g.comp[g.EA[e]] == g.main {
+            guard let refs = g.platKeys[e], !refs.contains(b) else { continue }
+            let q = g.nodes[g.EA[e]]
+            if q.level == end.level, g.nodes[g.EB[e]].level == end.level, far(q) > 8, far(q) < far(next) { next = q }
+        }
+        try #require(far(next) < 60)
+        var s = StationProgress(), now = 0.0, ways = 0
+        func look(_ p: Station3D.XYL) { now += 0.33; if case .way = s.look(Self.look(m, p, from, to, accuracy: 9, level: end.level, now: now), in: m) { ways += 1 } }
+        let steps = Int(Double(r.length) / 0.43)
+        for k in 0...steps { look(r.point(at: Double(k) * 0.43)) }
+        let planned = ways
+        for _ in 0..<15 { for _ in 0..<30 { look(end) }; for _ in 0..<30 { look(next) } }
+        #expect(ways == planned, "\(ways - planned) new ways, the next one \(far(next)) m off")
+        // (a quarter of an hour with the error of an ordinary phone: 6 m either way, a new one every twenty seconds)
+        var random = WalkSim.Random(1), e = SIMD2(0.0, 0.0), keep = exp(-0.33 / 20)
+        ways = 0
+        for _ in 0..<2700 {
+            e = e * keep + SIMD2(random.gauss(), random.gauss()) * 6 * (1 - keep * keep).squareRoot()
+            look(.init(end.x + e.x, end.y + e.y, end.level))
+        }
+        print("WALKS \(key) waiting 15 min with fixes alone: \(ways) new ways")
+        #expect(ways <= 2, "\(ways) new ways in a quarter of an hour")
+    }
+
+    /// The engine's walk took the place of the station's: metres along the old way are none of that one's, so the station begins again from where they are.
+    @Test func afterAnotherWalkTheStationBeginsAnew() throws {
+        let m = try LevelTests.model("thun").0, a = try Self.node(m, "1", 0.1), g = StationRouter.prepare(m), c = m.toCoordinate(g.nodes[a].xy)
+        let from = Station3DPoint.coordinate(latitude: c.latitude, longitude: c.longitude, level: 0), to = Station3DPoint.platform(uic: nil, ref: "3")
+        let r = try #require(StationRouter.route(m, from: from.endpoint(in: m), to: to.endpoint(in: m), prefs: Self.day))
+        var s = StationProgress()
+        for k in 0...10 { _ = s.look(Self.look(m, r.point(at: Double(k) * 1.3), from, to, accuracy: 5, now: Double(k)), in: m) }
+        let floor = s.floor, here = r.point(at: 14)
+        var next = Self.look(m, here, from, to, accuracy: 5, now: 11)
+        next.isStations = false
+        guard case .way(let way) = s.look(next, in: m) else { Issue.record("it goes on along the old one"); return }
+        let begins = m.toLocal(way.walk.coordinates[0])
+        #expect(s.floor == floor && hypot(begins.x - here.x, begins.y - here.y) < 2 && way.past == nil && way.joined == nil)
     }
 
     /// Another platform on the way: it goes on from where they are. Behind them is where they went, with its levels.

@@ -27,6 +27,8 @@ nonisolated struct StationProgress: Sendable {
         var prefs: R.Prefs
         /// The way that is shown is the station's own between these two.
         var isShown: Bool
+        /// The walk goes a way of the station's, that one or the last this has found.
+        var isStations = true
         /// On the street beside the way GPS and the engine know better: the walk goes on out there, or is not the station's own.
         var leavesStreet = false
         /// Seconds.
@@ -451,10 +453,14 @@ nonisolated struct StationProgress: Sendable {
 
     // MARK: The way on
 
+    /// The walk goes another way by now, one of the engine's: metres along the station's are none of that one's, and the next one begins where they are. What the sensors have told of the level stays known.
+    private mutating func leaveWay() { (line, along, furthest, joined, offSince, isOn, isThere, stepsThen) = (nil, 0, 0, nil, nil, false, false, nil) }
+
     /// One look. nil: nobody can tell, and all stays as it is.
     mutating func look(_ a: Look, in m: Station3D.Model) -> News? {
         let g = R.prepare(m)
         stairs = nil
+        if !a.isStations, line != nil { leaveWay() }
         if target != a.to || settings != a.prefs {
             // (another platform by now, or other wishes: the way that is shown is no more)
             let isFirst = target == nil
@@ -491,6 +497,9 @@ nonisolated struct StationProgress: Sendable {
             last = hit
             isThere = line?.isGoal(hit.edge, g) ?? false
             if let line {
+                // (without the sensors a fix drifts to the next platform and stays there for seconds: who has come to the end of the way has arrived)
+                if a.reading?.counts != true, furthest >= length - T.end, let end = line.route.points.last, m.levels.floor(of: end.level) == floor,
+                   hypot(end.x - hit.point.x, end.y - hit.point.y) < T.about { offSince = nil; return .on(along) }
                 // (who has been there, or has a way along this platform already, waits, walks up and down, and gets on somewhere else)
                 if isThere, furthest >= length - T.end || line.isGoal(line.route.edges.first ?? -1, g) { offSince = nil; return .on(along) }
                 if let end = line.route.points.last, line.goal.isEmpty, furthest >= length - T.end, m.levels.floor(of: end.level) == floor,
@@ -567,19 +576,24 @@ nonisolated extension TripFollower {
         lastSeen = (i, km, now)
     }
 
-    /// The station's way on from where they are, in the place of the one they left.
-    mutating func stationWay(_ way: StationProgress.Way, step i: Int, now: Double, isThere: Bool = false) {
-        guard let t = track, t.i == i, !t.arrived, t.missed == nil, trip.steps[i].isFoot, let old = trip.steps[i].walks.last else { return }
+    /// The station's way on from where they are, in the place of the one they left. False: it is none for this walk.
+    @discardableResult
+    mutating func stationWay(_ way: StationProgress.Way, step i: Int, now: Double, isThere: Bool = false) -> Bool {
+        guard let t = track, t.i == i, !t.arrived, t.missed == nil, trip.steps[i].isFoot, let old = trip.steps[i].walks.last ?? trip.bareWalk(i) else { return false }
         let inside = StationWay(inside: way.walk, after: trip.steps[i].stationExit)
         var walk = inside.walk(for: old)
-        guard let first = way.walk.coordinates.first, let parts = WalkParts(walk) else { return }
+        guard let first = way.walk.coordinates.first, let parts = WalkParts(walk) else { return false }
         walk.from = .with { $0.pos = Kante_V1_Coord(first) }
         // (behind them is where they went: the street to the station, the old way as far as they were on it, and from there on their own)
         if walked[i] == nil {
             let from = trip.steps[i].stationFromKm
-            walked[i] = walkedPieces(i, upTo: way.joined.map { from + $0 / 1000 } ?? (trip.steps[i].isStations ? min(from, t.kmIn) : t.kmIn))
+            walked[i] = walkedPieces(i, upTo: way.joined.map { from + $0 / 1000 } ?? (trip.steps[i].isStations && stationMatch?.step != i ? min(from, t.kmIn) : t.kmIn))
+        } else if way.past == nil {
+            // (nobody looked for a while, as with the phone locked: as far as they were on the way since)
+            walked[i] = walkedPieces(i, upTo: t.kmIn)
         }
-        if let past = way.past { walked[i]!.append(past) }
+        if let past = way.past { goneOn(i, to: past.coordinates.first, level: past.levels.first); walked[i]!.append(past) }
+        goneOn(i, to: first, level: way.walk.levels.first)
         let exit = trip.steps[i].stationExit
         trip.rewalked(i, walk, speed: options.paceMps)
         trip.steps[i].walks = [walk]
@@ -591,5 +605,11 @@ nonisolated extension TripFollower {
         rerouteTimes(i, onKm: 0, now: now)
         trip.steps[i].reroute?.eta = now + parts.walkS
         trip.applyLiveTimes(at: track!.snap.place, now: now)
+        return true
+    }
+    /// What is behind them goes on without a gap: straight there where nobody saw them walk. (`TripLayout` measures it as it is drawn.)
+    private mutating func goneOn(_ i: Int, to p: CLLocationCoordinate2D?, level: Double?) {
+        guard let p, let piece = walked[i]?.last, let left = piece.coordinates.last, LiveGeo.distKm(left, p) > 0.001 else { return }
+        walked[i]!.append(WalkedPiece(coordinates: [left, p], levels: piece.levels.last.flatMap { a in level.map { [a, $0] } } ?? [], guess: true))
     }
 }

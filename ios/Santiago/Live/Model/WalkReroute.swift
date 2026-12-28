@@ -262,6 +262,8 @@ nonisolated extension TripFollower {
             return false
         }
         guard version == ask.version, let t = track, t.i == i, !t.arrived, t.missed == nil, !arrivedForGood, fixAge(now: now) < 20_000, let here = position,
+              // (the station has found them on its ways meanwhile)
+              !isStationMatched(i, now: now),
               rawAccuracy > 0, rawAccuracy <= R.maxAcc else { reroute.dropped(); return false }
         // (a walk that begins with a guess: the engine does not have them on a way)
         guard !w.approximate, let parts = WalkParts(w), !parts.approximate, (parts.approxTo ?? 0) == 0 else { reroute.refused(at: ask.from, nowMs: nowMs); return false }
