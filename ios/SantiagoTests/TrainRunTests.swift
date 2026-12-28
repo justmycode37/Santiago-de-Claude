@@ -52,8 +52,36 @@ struct TrainRunTests {
     @Test func aPartOfTheWayIsEnough() throws {
         let s = try survey(), n = s.limits.count / 4, part = WaySurvey(sea: [], limits: Array(s.limits.prefix(n + 1)))
         let whole = try #require(TrainRun(Self.motion, seconds: 1108, known: (0, 1, s))), some = try #require(TrainRun(Self.motion, seconds: 1108, known: (0, Double(n) / Double(s.limits.count - 1), part)))
-        #expect(whole.least != nil && some.least == nil)
         for t in [20.0, 60, 120, 200] { #expect(abs(whole.share(t / 1108) - some.share(t / 1108)) * 31456 < 40 + 0.08 * whole.share(t / 1108) * 31456, "after \(t) s") }
+    }
+
+    /// When it arrives does not hang on how much of its way the picture has, nor on what the survey knows of it.
+    @Test func whenItArrivesDoesNotHangOnThePicture() throws {
+        let s = try survey(), n = s.limits.count
+        func arrives(_ seconds: Double, _ from: Double, _ to: Double, _ limits: [UInt8]) -> Double {
+            var way = HopWayData(start: from, end: to, motion: Self.motion)
+            way.path = EncodedPath("\(from) \(to)").surveyed(WaySurvey(sea: [], limits: limits))
+            var v = VehicleHop(from: .init(latitude: 46.7, longitude: 7.6), to: .init(latitude: 46.9, longitude: 7.4), dep: 0, arr: seconds, nextSeq: 2, way: way, mode: .rail)
+            v.isLikely = true
+            var runs = TrainRuns()
+            return runs.run(v).arr
+        }
+        for seconds in [400.0, 700, 900, 1108] {
+            let whole = arrives(seconds, 0, 1, s.limits)
+            for (a, b) in [(0.0, 0.25), (0.25, 0.6), (0.6, 1)] { #expect(arrives(seconds, a, b, Array(s.limits[Int(a * Double(n - 1))...Int(b * Double(n - 1))])) == whole, "\(seconds) s, \(a) to \(b)") }
+            // (only its first piece is known: a slow one, at the platform)
+            #expect(arrives(seconds, 0, 1, (0..<n).map { $0 < 20 ? 8 : 0 }) == whole)
+            #expect(whole <= seconds * 1.1 + 0.01, "\(whole) of \(seconds)")
+        }
+    }
+
+    /// A slow piece at the platform says nothing of the line after it, of which nothing is known: there it goes as on most lines.
+    @Test func whatIsNotKnownIsNotSlow() throws {
+        let part = WaySurvey(sea: [], limits: (0...550).map { $0 < 20 ? 8 : 0 })
+        let run = try #require(TrainRun(HopMotion(accel: 0.5, brake: 0.6, cruise: 30, lenM: 11_000), seconds: 480, known: (0, 1, part)))
+        let halfway = (0...480).first { run.share(Double($0) / 480) >= 0.5 }!
+        #expect(halfway > 240 && halfway < 275, "\(halfway) s")
+        #expect((run.share(41.0 / 480) - run.share(40.0 / 480)) * 11_000 < 45 / 3.6)
     }
 
     @Test func whatIsTooShortHasNone() {
@@ -116,6 +144,38 @@ struct TrainRunTests {
         var bus = vehicle("B", seen: nil)
         bus.line.mode = .bus
         #expect(VehicleHop(bus, t: 10_300).likely(bus).dep == 10_000)
+    }
+
+    /// An engine that lets a train leave some time after its timetabled one says what the forecast was: it is not made later twice, and no earlier than with one that does not.
+    @Test func aTimeTheEngineMovedIsNotMovedAgain() {
+        for (category, by, held) in [("IC", 18.0, 45.0), ("S", 12, 30)] {
+            let was = vehicle(category, seen: nil)
+            var v = was
+            v.dep += UInt32(held)
+            v.forecastDep = was.dep
+            #expect(VehicleHop(v, t: 10_300).likely(v).dep == Double(v.dep))
+            // (one that is late was moved by little, or not at all)
+            v.dep = was.dep + 5
+            #expect(VehicleHop(v, t: 10_300).likely(v).dep == Double(was.dep) + by)
+            #expect(VehicleHop(was, t: 10_300).likely(was).dep == Double(was.dep) + by)
+            // the hop after it, and one that stands
+            var o = was
+            o.to = o.from
+            (o.dep, o.forecastDep) = (was.dep + UInt32(held), was.dep)
+            o.onward.to.latE7 = 471_000_000
+            (o.onward.nextSeq, o.onward.dep, o.onward.arr, o.onward.forecastDep) = (6, 12_000 + UInt32(held), 13_000, 12_000)
+            let h = VehicleHop(o, t: 9_990).likely(o)
+            #expect(h.standing && h.dep == 10_000 + held && h.onward?.dep == 12_000 + held)
+        }
+    }
+
+    /// A stop that is left out leaves a gap in the numbers: that its departure was measured the engine says itself.
+    @Test func aMeasuredDepartureStaysAcrossAStopThatIsLeftOut() {
+        var v = vehicle("IC", seen: 3, .dep)
+        v.basis = .observedStop
+        #expect(VehicleHop(v, t: 10_300).likely(v).dep == 10_000)
+        v.basis = .forecast
+        #expect(VehicleHop(v, t: 10_300).likely(v).dep == 10_018)
     }
 
     /// A hop of a minute does not become one of forty seconds.

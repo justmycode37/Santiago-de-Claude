@@ -11,17 +11,22 @@ nonisolated extension VehicleHop {
     func likely(_ v: Kante_V1_Vehicle) -> VehicleHop {
         guard mode == .rail else { return self }
         let by = VehicleMake.longDistance.contains(v.line.category) ? Self.long : Self.regional, seen = v.liveInfo.hasObservedSeq ? Int(v.liveInfo.observedSeq) : -1, kind = v.liveInfo.observedKind
-        func moved(_ dep: Double, _ arr: Double, isLeft: Bool) -> (Double, Double) {
-            let d = isLeft ? dep : dep + by.dep
+        // (an engine that lets it leave some time after its timetabled one tells the forecast: that is what it is reckoned from, and what the engine has moved is not moved again)
+        func left(_ dep: Double, _ forecast: Double?) -> Double { max(dep, (forecast ?? dep) + by.dep) }
+        func moved(_ dep: Double, _ arr: Double, _ forecast: Double?, isLeft: Bool) -> (Double, Double) {
+            let d = isLeft ? dep : left(dep, forecast)
             return (d, max(arr + by.arr, min(arr, d + (arr - dep) * Self.shorter), d + 1))
         }
         var out = self
-        if standing { out.dep += by.dep } else if seen < nextSeq {
-            (out.dep, out.arr) = moved(dep, arr, isLeft: seen == nextSeq - 1 && (kind == .dep || kind == .arrAndDep))
+        out.isLikely = true
+        let forecast = v.hasForecastDep ? Double(v.forecastDep) : nil
+        if standing { out.dep = left(dep, forecast) } else if seen < nextSeq {
+            // (the numbers of the stops may have gaps where one is left out: the engine says whether the one it comes from is measured)
+            (out.dep, out.arr) = moved(dep, arr, forecast, isLeft: v.basis == .observedStop || seen == nextSeq - 1 && (kind == .dep || kind == .arrAndDep))
             // (that was only by the times)
             out.frac = nil
         }
-        if let o = onward { (out.onward!.dep, out.onward!.arr) = moved(o.dep, o.arr, isLeft: false) }
+        if let o = onward { (out.onward!.dep, out.onward!.arr) = moved(o.dep, o.arr, v.onward.hasForecastDep ? Double(v.onward.forecastDep) : nil, isLeft: false) }
         return out
     }
 }

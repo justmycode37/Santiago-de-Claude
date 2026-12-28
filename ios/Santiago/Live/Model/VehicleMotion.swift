@@ -124,6 +124,8 @@ nonisolated struct VehicleHop: Sendable {
     var sides = (from: 0, to: 0)
     /// The line's name, for where that line halts at a tram stop.
     var lineName = ""
+    /// Its times are those it most likely runs at (`likely`), not the ones the answer told.
+    var isLikely = false
 
     /// It stands at a stop (the hop goes nowhere).
     var standing: Bool { from.latitude == to.latitude && from.longitude == to.longitude }

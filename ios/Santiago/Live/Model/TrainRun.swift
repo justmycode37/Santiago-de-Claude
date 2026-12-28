@@ -98,8 +98,6 @@ nonisolated extension RideWay {
 nonisolated final class TrainRun: Sendable, Equatable {
     /// Shares of the time and of the way, and the speed there, shares of the way in all of the time. In between it speeds up or brakes evenly.
     private let times: [Double], places: [Double], speeds: [Double]
-    /// Seconds of the fastest run; nil: part of the way is not known.
-    let least: Double?
     static func == (a: TrainRun, b: TrainRun) -> Bool { a === b || a.times == b.times && a.places == b.places }
 
     /// How much longer than the fastest run a train takes, mostly.
@@ -110,6 +108,8 @@ nonisolated final class TrainRun: Sendable, Equatable {
     private static let power = (long: 8.0, regional: 11.0), metres = (long: 300.0, regional: 150.0)
     /// Metres from one look to the next.
     private static let step = 25.0
+    /// A gap no longer than so many metres in what the survey knows is as the track before it. What is longer is not known: there it goes as on most lines.
+    private static let gap = 300.0
 
     /// - Parameters:
     ///   - motion: the engine's: how long the way is, and how such trains speed up and brake
@@ -124,23 +124,28 @@ nonisolated final class TrainRun: Sendable, Equatable {
         var limits = [Double](repeating: 0, count: n + 1), isOpen = true
         if let known, known.to > known.from, known.survey.limits.contains(where: { $0 > 0 }) {
             let l = known.survey.limits, long = Double(l.count - 1)
-            // (a piece of track that does not tell is as the one before it)
-            var filled = [UInt8](repeating: 0, count: l.count), last: UInt8 = l.first { $0 > 0 } ?? 0
-            for i in l.indices { if l[i] > 0 { last = l[i] }; filled[i] = last }
-            isOpen = false
+            // (a short piece of track that does not tell is as the one before it)
+            var filled = l, last = -1
+            for i in l.indices where l[i] > 0 {
+                if i - last > 1, Double(i - last - 1) * WaySurvey.step <= Self.gap { for k in last + 1..<i { filled[k] = l[last < 0 ? i : last] } }
+                last = i
+            }
+            if case let rest = l.count - 1 - last, rest > 0, Double(rest) * WaySurvey.step <= Self.gap { for k in last + 1..<l.count { filled[k] = l[last] } }
+            isOpen = filled.contains(0)
             for i in 0...n {
                 let f = Double(i) / Double(n), u = (f - known.from) / (known.to - known.from)
                 if u >= -1e-6, u <= 1 + 1e-6, long > 0 { limits[i] = min(most, Double(filled[Int((min(1, max(0, u)) * long).rounded())]) * 5 / 3.6) } else { isOpen = true }
             }
         }
+        // The slowest place under any part of the train, and whether some of what is under it is not known: looked at once, for every try below.
+        var told = [Double](repeating: .infinity, count: n + 1), isPart = [Bool](repeating: false, count: n + 1)
+        if isOpen, !limits.contains(where: { $0 > 0 }) { isPart = [Bool](repeating: true, count: n + 1) } else {
+            for i in 0...n { for k in max(0, i - half)...min(n, i + half) { if limits[k] > 0 { told[i] = min(told[i], limits[k]) } else { isPart[i] = true } } }
+        }
         var v = [Double](repeating: 0, count: n + 1)
         /// Seconds of the fastest run where it goes at `open` along what is not known.
         func run(_ open: Double) -> Double {
-            for i in 0...n {
-                var l = Double.infinity
-                for k in max(0, i - half)...min(n, i + half) { l = min(l, limits[k] > 0 ? limits[k] : open) }
-                v[i] = l
-            }
+            for i in 0...n { v[i] = isPart[i] ? min(told[i], open) : told[i] }
             v[0] = 0
             for i in 1...n { v[i] = min(v[i], (v[i - 1] * v[i - 1] + 2 * min(accel, power / max(1, v[i - 1])) * ds).squareRoot()) }
             v[n] = 0
@@ -150,12 +155,11 @@ nonisolated final class TrainRun: Sendable, Equatable {
             return t
         }
         var whole = run(isOpen ? isLong ? Self.usual.long : Self.usual.regional : most)
-        least = isOpen ? nil : whole
         // (along what is not known as fast as on most lines, if that fits the time it has: else as fast as makes it fit)
         if isOpen, !Self.ease.contains(seconds / whole) {
             let ease = seconds < whole ? Self.ease.lowerBound : Self.ease.upperBound
             var (low, high) = (Self.slowest, most)
-            for _ in 0..<12 { let mid = (low + high) / 2; if run(mid) * ease > seconds { low = mid } else { high = mid } }
+            for _ in 0..<8 { let mid = (low + high) / 2; if run(mid) * ease > seconds { low = mid } else { high = mid } }
             whole = run(high)
         }
         var times = [0.0], places = [0.0], speeds = [0.0], t = 0.0
@@ -167,6 +171,13 @@ nonisolated final class TrainRun: Sendable, Equatable {
         }
         (times[times.count - 1], places[places.count - 1]) = (1, 1)
         (self.times, self.places, self.speeds) = (times, places, speeds)
+    }
+
+    /// Seconds a train needs for so many metres at least, whatever the line: it speeds up and brakes as it can, and goes as fast as any may. It hangs on nothing that the picture or the survey tells.
+    static func least(_ m: HopMotion) -> Double {
+        guard m.lenM > 0, m.accel > 0, m.brake > 0 else { return 0 }
+        let isLong = m.accel < 0.7, most = isLong ? Self.most.long : Self.most.regional, c = 0.5 / m.accel + 0.5 / m.brake, v = min(most, (m.lenM / (2 * c)).squareRoot())
+        return m.lenM / v + v * c
     }
 
     /// How far along its way it is after a share of its time.
@@ -183,21 +194,29 @@ nonisolated final class TrainRun: Sendable, Equatable {
 /// The runs of the trains of the last answers: each is worked out once for a way and a time.
 nonisolated struct TrainRuns {
     private struct Name: Hashable { var path: EncodedPath?, start: Double, end: Double, metres: Double, accel: Double, seconds: Int }
-    private var made: [Name: TrainRun] = [:]
+    private var made: [Name: TrainRun] = [:], old: [Name: TrainRun] = [:]
+    private static let most = 600
 
-    /// A train with the runs of its ways. Where its times leave less than the fastest run takes it arrives later.
+    /// How much longer than it was told a hop may get, at most.
+    private static let longer = 0.1
+
+    /// A train with the runs of its ways. One whose times were made more likely (`likely`) and leave it less than any train takes arrives a little later. That hangs on how long the way is alone, not
+    /// on how much of it the picture has: else the time would change as the map is moved. Times that were told stay as they are.
     mutating func run(_ v: VehicleHop) -> VehicleHop {
-        func least(_ w: HopWayData?) -> Double { (w?.motion?.run?.least ?? 0) * 0.97 }
+        func arrives(_ w: HopWayData?, _ dep: Double, _ arr: Double) -> Double {
+            guard v.isLikely, let m = w?.motion else { return arr }
+            return max(arr, min(dep + TrainRun.least(m), arr + (arr - dep) * Self.longer))
+        }
         var v = v
         if !v.standing, let w = v.way {
+            v.arr = arrives(w, v.dep, v.arr)
             v.way = run(w, seconds: v.arr - v.dep)
-            v.arr = max(v.arr, v.dep + least(v.way))
         }
         if var o = v.onward {
-            o.way = run(o.way, seconds: o.arr - o.dep)
             // (where it is late it stands for some seconds at least)
-            if !v.standing { o.dep = max(o.dep, v.arr + 20) }
-            o.arr = max(o.arr, o.dep + least(o.way))
+            if v.isLikely, !v.standing { o.dep = max(o.dep, v.arr + 20) }
+            o.arr = max(arrives(o.way, o.dep, o.arr), o.dep + 1)
+            o.way = run(o.way, seconds: o.arr - o.dep)
             v.onward = o
         }
         return v
@@ -208,8 +227,9 @@ nonisolated struct TrainRuns {
         guard var m = w.motion else { return w }
         // (what a second changes of an hour is not seen)
         let round = max(1, (seconds / 100).rounded(.down)), name = Name(path: w.path, start: w.start, end: w.end, metres: m.lenM, accel: m.accel, seconds: Int((seconds / round).rounded() * round))
-        guard let run = made[name] ?? TrainRun(m, seconds: Double(name.seconds), known: w.path?.survey.map { (w.start, w.end, $0) }) else { return w }
-        if made.count > 600 { made = [:] }
+        guard let run = made[name] ?? old[name] ?? TrainRun(m, seconds: Double(name.seconds), known: w.path?.survey.map { (w.start, w.end, $0) }) else { return w }
+        // (in turn: those of the trains in the picture are asked for with each answer)
+        if made.count > Self.most { (old, made) = (made, [:]) }
         made[name] = run
         m.run = run
         var w = w
