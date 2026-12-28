@@ -34,7 +34,11 @@ nonisolated struct OwnPlan: Sendable {
             let some = max(0, a - Self.more.before) ... min(trip.calls.count - 1, b + Self.more.after)
             hops = Self.hops(Array(trip.calls[some]), Polyline.decode(trip.path), trip.pathAt[some].map(Int.init), line)
         }
-        if hops.isEmpty { hops = Self.hops(leg.calls, Polyline.decode(leg.path), leg.pathAt.map(Int.init), line) }
+        if hops.isEmpty {
+            // (by the plan's times then, as with a trip that was kept while the app was closed: nobody has seen it at those)
+            (isLive, isSure) = (leg.calls.contains { $0.live }, false)
+            hops = Self.hops(leg.calls, Polyline.decode(leg.path), leg.pathAt.map(Int.init), line)
+        }
         guard !hops.isEmpty else { return nil }
     }
 

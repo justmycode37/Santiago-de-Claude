@@ -23,7 +23,7 @@ Who has the app already never sees it unasked, nor does a scene for a picture.
 | `location` | what the location is for; "Continue" asks the system's question (no "Skip" here, App Store rule 5.1.1) | the same, sharp |
 
 A page's words come into focus one after the other as it opens (`tourEnters`; with Reduce Motion they only fade in). What is out of focus is a small picture blurred once (`TourStill.Size.soft`), so nothing is blurred while the pages move. The message pushes the title and "Skip" down, so that it
-covers neither; the page's colour behind them goes along, thicker over the roofs of Zürich (`TourReel.veil`). With very large text the words scroll (`TourWords`, `TourChoice`) and get softer under the dots and the button (`tourEdges`), or on a small iPhone a page of the trip leaves out its note, then its title (`TourScene`); "Skip" and the button stay where they are.
+covers neither. The shade over the film follows the measured height of the title and note, including the space below the clock, where the letters are larger than usual (`TourReel.veil`, `asksForMore`). With very large text the words scroll (`TourWords`, `TourChoice`) and get softer under the dots and the button (`tourEdges`), or on a small iPhone a page of the trip leaves out its note, then its title (`TourScene`); "Skip" and the button stay where they are.
 
 **Skip** on every page but the last, and VoiceOver's scrub, lead into the app at once. The last button opens "Where to?". Whoever was not asked for the location gets `LocationCard`. What was open before the tour is there again after it, a trip over the map too (`AppModel.makeRoomForTour`, `tripWaits`).
 

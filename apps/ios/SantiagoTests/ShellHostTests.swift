@@ -301,6 +301,67 @@ final class ShellHostTests: XCTestCase {
         await eventually("they are asked for again") { asked.lists > before }
     }
 
+    /// With very large text the walking speed's slider has the width of its row: the words at its ends stand under it.
+    func testTheSpeedSliderHasItsWay() async throws {
+        func slider(in v: UIView) -> UISlider? {
+            v as? UISlider ?? v.subviews.lazy.compactMap { slider(in: $0) }.first
+        }
+        let window =
+            UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+                    .first))
+        window.rootViewController = UIHostingController(rootView: SpeedSlider(kmh: .constant(4.5)).frame(width: 300)
+            .environment(\.dynamicTypeSize, .accessibility5))
+        window.isHidden = false
+        defer { window.isHidden = true }
+        await eventually("the slider is there") { slider(in: window).map { $0.bounds.width > 0 } ?? false }
+        XCTAssertGreaterThan(try XCTUnwrap(slider(in: window)).bounds.width, 270)
+    }
+
+    /// Written from right to left the cursor of an empty field stands at the right, where its prompt begins, and from left to right at the left.
+    func testAFieldIsWrittenFromWhereItsPromptBegins() async throws {
+        struct Field: View {
+            @FocusState var isTyping: Bool
+            var body: some View { SheetSearchField("Search", text: .constant(""), isTyping: $isTyping) }
+        }
+        func field(in v: UIView) -> UITextField? {
+            v as? UITextField ?? v.subviews.lazy.compactMap { field(in: $0) }.first
+        }
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        for direction in [LayoutDirection.rightToLeft, .leftToRight] {
+            let window = UIWindow(windowScene: scene)
+            window.rootViewController = UIHostingController(rootView: Field().environment(\.layoutDirection, direction))
+            window.isHidden = false
+            defer { window.isHidden = true }
+            await eventually("the field is there") { field(in: window).map { $0.bounds.width > 100 } ?? false }
+            let f = try XCTUnwrap(field(in: window))
+            window.makeKey()
+            f.becomeFirstResponder() // (before that an empty field tells the same of its cursor on either side)
+            await eventually("\(direction): the cursor stands where the prompt begins") {
+                f.isFirstResponder && abs(f.caretRect(for: f.beginningOfDocument).midX -
+                    (direction == .rightToLeft ? f.bounds.width : 0)) < 12
+            }
+        }
+    }
+
+    /// So much more of a list there is than is seen, with a bar over it and one under it (`TripListKeeper.over`).
+    func testHowMuchMoreOfAListThereIs() async throws {
+        final class Heard { var over: CGFloat? }
+        let heard = Heard()
+        let list = ScrollView { Color.red.frame(height: 500) }
+            .modifier(HowMuchMore { heard.over = $0 })
+            .safeAreaBar(edge: .top, spacing: 0) { Color.clear.frame(height: 40) }
+            .safeAreaBar(edge: .bottom, spacing: 0) { Color.clear.frame(height: 60) }
+            .frame(height: 300)
+        let window =
+            UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+                    .first))
+        window.rootViewController = UIHostingController(rootView: list)
+        window.isHidden = false
+        defer { window.isHidden = true }
+        await eventually("it is measured") { heard.over != nil }
+        XCTAssertEqual(try XCTUnwrap(heard.over), 300, accuracy: 1)
+    }
+
     /// In a tile of an iPhone's width a figure is never cut, however large the text; short ones stay side by side.
     func testALongFigureHasAColumnWideEnough() {
         let gap = 12.0

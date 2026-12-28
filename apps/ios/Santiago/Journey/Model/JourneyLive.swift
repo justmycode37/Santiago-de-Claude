@@ -71,6 +71,12 @@ nonisolated extension JourneyTimeline {
         return (n == r.legs.count - 1 ? r.to : r.live[n].trip?.calls.first { $0.seq == to.seq } ?? to)
             .live(arrival: true) ?? 0
     }
+    /// When it gets there as the engine told it last: by that the engine holds it for over, also while the phone still has them on it.
+    private func toldEnd(_ r: JourneyRide, _ n: Int) -> Double {
+        guard r.live[n].engine != nil else { return legEnd(r, n) }
+        let to = r.legs[n].to
+        return (r.live[n].told?.calls.first { $0.seq == to.seq } ?? to).live(arrival: true) ?? 0
+    }
     /// The trips to ask for again: of the rides that are not over for two minutes yet, and of those that should be over by what was heard last, but
     /// not two minutes after that. They may have become later since: the phone was locked, in a tunnel, or the app closed. For some hours: later no
     /// train is still on its way.
@@ -100,7 +106,7 @@ nonisolated extension JourneyTimeline {
             if let trip = answer?.trips.first(where: { $0.tripID == a.trip && $0.serviceDate == a.date }) {
                 // (without live data an arrival by the timetable says nothing of when it is over)
                 apply(trip, ride: a.ride, leg: a.leg, at: answer?.realtime == true ? at : was)
-            } else if answer?.realtime == true, legEnd(r, a.leg) < at.timeIntervalSince1970 {
+            } else if answer?.realtime == true, toldEnd(r, a.leg) < at.timeIntervalSince1970 {
                 // (there already, and the engine has nothing more of it)
                 noteOver(ride: a.ride, leg: a.leg, at: at)
             } else { noteFailure(ride: a.ride, leg: a.leg) }

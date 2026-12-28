@@ -1,4 +1,4 @@
-import Foundation
+import SwiftUI
 
 /// The tour's film, made beforehand (`apps/ios/scripts/tour-film.sh`, docs/tour.md): several places of the country that go over into each other round and round, and then the trip to
 /// Zürich, in one file one after the other.
@@ -45,21 +45,36 @@ nonisolated enum TourReel {
         (name: "stmoritz", seconds: 5.0)
     ], change = 1.1
 
+    /// Letters larger than the usual ones reach down over the roofs, and need more behind them (`veil(words:)`).
+    static func asksForMore(_ size: DynamicTypeSize) -> Bool {
+        size > .large
+    }
+
     /// How much of the page's colour lies over the film, from the top (0) to the foot (1) of a screen so high.
+    /// The sky needs next to nothing of it; what is below, roofs, bridges and trains, needs so much that the last of the words can be read (4.5 : 1, measured over the whole
+    /// film): that goes as far down as they do, and from there it fades.
     /// - Parameter drop: how far the message has pushed the words down (pt): nothing behind them gets thinner for it
-    static func veil(drop: Double, height: Double) -> [(at: Double, share: Double)] {
+    /// - Parameter words: where they end without the message (pt from the top); 0 with the usual letters, whose words the sky has room for
+    static func veil(drop: Double, height: Double, words: Double = 0, isDark: Bool = false) -> [(
+        at: Double,
+        share: Double
+    )] {
         let down = height > 0 ? min(0.3, max(0, drop) / height) : 0, told = min(1, max(0, drop) / 60)
         func between(_ a: Double, _ b: Double) -> Double {
             a + (b - a) * told
         }
-        return [
+        let end = height > 0 ? min(0.7, (words + max(0, drop)) / height) : 0, needed = isDark ? 0.68 : 0.44
+        // (words that end in the sky, over 0.27 of the height, ask for no more; under it, it comes little by little)
+        let part = min(1, max(0, (end - 0.27) / 0.04)), share = needed * part
+        var stops: [(at: Double, share: Double)] = [
             (0, 0.78),
-            (0.16 + down, between(0.6, 0.76)),
-            (0.27 + down, between(0.28, 0.68)),
-            (between(0.38, 0.43) + down, 0),
-            (0.76, 0),
-            (1, 0.55)
+            (0.16 + down, max(between(0.6, 0.76), share)),
+            (0.27 + down, max(between(0.28, 0.68), share))
         ]
+        let bare = between(0.38, 0.43) + down
+        if end > 0.27 + down { stops.append((end, max(share, stops[2].share * (bare - end) / (bare - 0.27 - down)))) }
+        let clear = bare + max(0, end + 0.16 - bare) * part
+        return stops + (clear < 0.76 ? [(clear, 0), (0.76, 0)] : [(clear, (clear - 0.76) * 1.5)]) + [(1, 0.55)]
     }
 
     static func start(of shot: TourShot) -> Double {

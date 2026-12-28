@@ -454,6 +454,14 @@ final class JourneyStepsTests: XCTestCase {
         l.take(SaidStandIn.refresh([q.journey], [try XCTUnwrap(l.rides[0].live[0].told)]), to: q, at: now)
         XCTAssertEqual(l.rides[0].to.live(arrival: true), arr)
         XCTAssertEqual(l.journey.saidChange(to: 1)?.spareS, spare)
+        // by the engine it is there, and it says nothing more of it; they are still on it: that is no failure, and the times are not old
+        correct(by: 600)
+        let later = Date(timeIntervalSince1970: arr + 200), ask = try XCTUnwrap(l.question(now: arr + 200))
+        XCTAssertEqual(ask.asks.map(\.ride), [0, 1])
+        l.take(SaidStandIn.refresh([ask.journey], []), to: ask, at: later)
+        XCTAssertEqual(l.rides[0].live[0].at, later)
+        XCTAssertEqual(l.rides[0].live[0].fails, 0)
+        XCTAssertEqual(l.rides[0].to.live(arrival: true), arr + 600)
     }
 
     /// Heard last on the way, it should have arrived by now: it may be late, for all that is known.

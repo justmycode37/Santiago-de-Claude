@@ -72,19 +72,11 @@ struct NextTripSmall: View {
                         if let late = n.untilLate { Text(verbatim: late).foregroundStyle(ink.alert).fixedSize() }
                     }
                     .font(.subheadline.weight(.semibold))
-                    HStack(spacing: 6) {
-                        if let until = n
-                            .until
-                        {
+                    ClockAndSign(sign: stop.isThen ? nil : stop.sign, isChanged: stop.isChanged) {
+                        if let until = n.until {
                             WidgetClock(until: until, words: shown.words, size: WidgetSize.clock)
                                 .foregroundStyle(ink.ink)
                         }
-                        Spacer(minLength: 0)
-                        if let sign = stop.sign, !stop.isThen { TripSign(
-                            sign: sign,
-                            size: sign.count > 2 ? 18 : 24,
-                            isChanged: stop.isChanged
-                        ) }
                     }
                     .frame(height: WidgetSize.clock * 1.04)
                     HStack(spacing: 7) {

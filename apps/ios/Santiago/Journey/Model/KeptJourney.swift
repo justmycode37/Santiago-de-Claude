@@ -149,7 +149,7 @@ nonisolated struct AwaitedJourney: Sendable {
             for (n, own) in r.live.enumerated()
                 where new.rides[i].live.indices.contains(n) && own.at > new.rides[i].live[n].at
             {
-                guard let trip = own.trip else { continue }
+                guard let trip = own.told else { continue }
                 new.apply(trip, ride: i, leg: n, at: own.at)
                 isMissing = true
             }
@@ -157,7 +157,7 @@ nonisolated struct AwaitedJourney: Sendable {
         if isMissing {
             // (and what the engine said by it, as much later than planned: the walks may be others)
             if timeline.journey.api.hasSaid {
-                var said = timeline.journey.api.said
+                var said = timeline.journey.engineSaid ?? timeline.journey.api.said
                 let by = Int(said.leave) - Int(timeline.journey.api.dep)
                 said.leave = UInt32(clamping: Int(new.journey.api.dep) + by)
                 said.clearFreeAt()
