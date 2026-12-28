@@ -140,6 +140,9 @@ internal class EngineSides(
         private var isAsked = false
         private var isAtWork = false
 
+        /** The app was asked to answer by the timetable. */
+        private var isAlone = false
+
         /** When the app's engine came to this question (it may have had others before). */
         @Volatile private var begunMs: Long? = null
 
@@ -165,12 +168,11 @@ internal class EngineSides(
         private fun askHere() {
             isAtWork = true
             // (as long as the server beside it has, and a little more)
+            val withinMs = if (isAlone) 60_000 else soonMs + serverMs + 1_000
             scope.launch {
                 said.trySend(
                     try {
-                        Event.OfHere(
-                            here(method, request, read, false, soonMs + serverMs + 1_000) { begunMs = clockMs() },
-                        )
+                        Event.OfHere(here(method, request, read, isAlone, withinMs) { begunMs = clockMs() })
                     } catch (e: KanteException) {
                         Event.RefusedHere(e)
                     },
@@ -179,8 +181,6 @@ internal class EngineSides(
         }
 
         suspend fun run(): Answered<T> {
-            // (the app has no live data, but can answer by the timetable)
-            var isSpare = false
             var isOnlyServers = false
             var isLate = false
             var failure: IOException? = null
@@ -195,7 +195,6 @@ internal class EngineSides(
                             return event.here.answer
                         }
                         isAtWork = false
-                        if (event.here is Here.NoLive) isSpare = true
                         if (event.here is Here.Servers) isOnlyServers = true
                         if (!isAsked) askServer()
                     }
@@ -203,10 +202,10 @@ internal class EngineSides(
                         fast()
                         throw event.why
                     }
-                    Event.Late -> if (!isAsked) askServer() else if (isServers && failure == null) askHere()
+                    Event.Late -> if (!isAsked) askServer() else if (isServers && !isAlone) askHere()
                     is Event.There -> {
                         isThere()
-                        if (isAtWork && asksHere) tookLong()
+                        if (isAtWork && asksHere && !isAlone) tookLong()
                         return Answered(event.answer, false)
                     }
                     is Event.NotThere -> if (failure == null) failure = event.why
@@ -214,19 +213,18 @@ internal class EngineSides(
                 }
                 // (that the server says no is not the end while the app may still answer)
                 if (isAtWork) continue
-                // While the app can answer instead, the server is not waited for as long.
-                val isInstead = !isOnlyServers && !isLiveOnly && (isSpare || !asksHere)
-                val why =
-                    failure
-                        ?: if (isLate && isInstead) KanteException(4, "The journey request timed out.") else continue
+                val why = failure
                 if ((why as? KanteException)?.refused == true) throw why
-                synchronized(this@EngineSides) { downAt = clockMs() }
-                scope.coroutineContext.cancelChildren()
-                // (asked again it would say the same)
-                if (isOnlyServers || isLiveOnly) throw why
-                val alone = here(method, request, read, alone = true, withinMs = 60_000)
-                if (alone is Here.Said) return alone.answer
-                throw why
+                if (why == null && !isLate) continue
+                // The server is away or late: the app answers by the timetable, beside it. The first answer counts.
+                val goesAlone = !isAlone && !isOnlyServers && !isLiveOnly
+                if (why != null || goesAlone) synchronized(this@EngineSides) { downAt = clockMs() }
+                if (goesAlone) {
+                    isAlone = true
+                    askHere()
+                } else if (why != null) {
+                    throw why
+                }
             }
             throw CancellationException()
         }

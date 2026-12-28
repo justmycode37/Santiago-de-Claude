@@ -1,5 +1,5 @@
 import { create, fromBinary, toBinary, type MessageInitShape } from '@bufbuild/protobuf';
-import { Code, ConnectError, createClient, type Client, type Transport } from '@connectrpc/connect';
+import { Code, ConnectError, createClient, type Client, type Transport, type UnaryResponse } from '@connectrpc/connect';
 import { createGrpcWebTransport } from '@connectrpc/connect-web';
 import { Engine, MetaSchema, PlanRequestSchema, type PlanRequest } from './gen/kante/v1/engine_pb.js';
 
@@ -144,7 +144,8 @@ function withLocal(
   const waiting = new Map<number, { ask: EngineAsk; done: (a: EngineSaid & { type: 'answer' }) => void }>();
   const none = (id: number) => ({ type: 'answer', id, live: false }) as const;
   const noAnswers = () => {
-    for (const [id, { done }] of [...waiting]) done(none(id));
+    // (not of the next one what this one ended over)
+    for (const [id, { done }] of [...waiting]) done({ ...none(id), elsewhere: true });
   };
   const over = (ms: number) => {
     [ready, worker, offTill] = [false, null, performance.now() + ms];
@@ -213,11 +214,14 @@ function withLocal(
   const transport: Transport = {
     stream: (...a) => server.stream(...a),
     async unary(method, signal, timeoutMs, header, input, context) {
-      const down = () => performance.now() - downAt < DOWN_MS,
-        [hereMs, thereMs] = WAIT_MS[method.name] ?? [0, 0],
-        here = !!thereMs && method.name !== 'GetMeta',
-        full = create(method.input, input),
-        request = here ? toBinary(method.input, full) : null;
+      type Said = UnaryResponse<typeof method.input, typeof method.output>;
+      const [hereMs, thereMs] = WAIT_MS[method.name] ?? [0, 0];
+      if (offTill && performance.now() > offTill) begin();
+      const there = async (stop?: AbortSignal) => {
+        const a = await server.unary(method, stop, timeoutMs, header, input, context);
+        [downAt, alone] = [-Infinity, false];
+        return a;
+      };
       const answer = (message: Uint8Array) => ({
         stream: false as const,
         service: method.parent,
@@ -226,110 +230,105 @@ function withLocal(
         trailer: new Headers(),
         message: fromBinary(method.output, message),
       });
-      /** The browser has no live data, but can answer by the timetable. */
-      let isSpare = false,
-        isServers = false;
-      const local = async (isAlone: boolean, ms: number, stop = signal) => {
-        const a = await askHere(method.name, request!, isAlone, stop, ms);
-        if (signal?.aborted) throw new ConnectError('stopped', Code.Canceled);
+      if (method.name === 'GetMeta') {
+        const late = until(signal),
+          timer = ready && meta ? setTimeout(late.stop, thereMs) : undefined;
+        try {
+          const a = await there(late.signal);
+          [meta, metaKept, metaAt] = [toBinary(method.output, a.message), false, performance.now()];
+          if (worker) tell({ type: 'meta', meta });
+          return a;
+        } catch (e) {
+          if (signal?.aborted || !ready || !(late.signal.aborted || gone(e))) throw e;
+          downAt = performance.now();
+          if (!meta) throw e;
+          metaKept = true;
+          return answer(toBinary(MetaSchema, without(meta)));
+        } finally {
+          late.over();
+          clearTimeout(timer);
+        }
+      }
+      // (what only the server does; that formations are not to be had, which it fetches elsewhere, says nothing of itself)
+      if (!thereMs) return there(signal);
+      const full = create(method.input, input),
+        request = toBinary(method.input, full);
+      /** What the browser says; without a message: whether only the server can say it. */
+      const local = async (isAlone: boolean, ms: number, stop?: AbortSignal) => {
+        const a = await askHere(method.name, request, isAlone, stop, ms);
+        if (stop?.aborted) throw new ConnectError('stopped', Code.Canceled);
         // (a ride or a stop that came with the server's newest live data, perhaps)
-        if (a.code === 'NotFound' && !isAlone) return null;
+        if (a.code === 'NotFound' && !isAlone) return {};
         if (a.done) {
           const was = alone;
           alone = !a.live;
           if (alone && !was) onAlone();
         }
         if (a.code) throw new ConnectError(a.message ?? '', Code[a.code as keyof typeof Code]);
-        isSpare = !isAlone && !a.done && !!a.noLive;
-        isServers ||= !!a.elsewhere;
-        return a.done ? answer(a.done) : null;
+        return { said: a.done && answer(a.done), isServers: a.elsewhere };
       };
-      /** `asked`: what the browser was asked meanwhile; null: it has no answer. */
-      const there = async (asked?: ReturnType<typeof local> | null, stop = signal) => {
-        // While the browser could answer instead, the server is not waited for as long.
-        const late = new AbortController(),
-          giveUp = () => late.abort(stop?.reason),
-          // (what the browser is still at may be no answer)
-          tooLate = async () => {
-            if (!asked || (!(await asked.catch(() => null)) && isSpare)) giveUp();
-          },
-          timer =
-            ready && asked !== null && (here || (thereMs && meta))
-              ? setTimeout(tooLate, serverMs(method.name, full))
-              : undefined;
-        if (stop?.aborted) giveUp();
-        stop?.addEventListener('abort', giveUp, { once: true });
-        try {
-          const a = await server.unary(method, late.signal, timeoutMs, header, input, context);
-          [downAt, alone] = [-Infinity, false];
-          if (method.name === 'GetMeta') {
-            [meta, metaKept] = [toBinary(method.output, a.message), false];
-            metaAt = performance.now();
-            if (worker) tell({ type: 'meta', meta });
-          }
-          return a;
-        } catch (e) {
-          if (stop?.aborted || !ready || !(late.signal.aborted || gone(e))) throw e;
-          // (formations are fetched elsewhere by the server: that they are not to be had says nothing of itself)
-          if (thereMs) downAt = performance.now();
-          // (not of the next worker what this one ended over)
-          const at = worker,
-            mine = here && (await asked),
-            a = mine || (here && !isServers && ready && worker === at ? await local(true, 60e3) : null);
-          if (a) return a;
-          if (method.name === 'GetMeta' && meta)
-            return ((metaKept = true), answer(toBinary(MetaSchema, without(meta))));
-          throw e;
-        } finally {
-          clearTimeout(timer);
-          stop?.removeEventListener('abort', giveUp);
-        }
-      };
-      if (offTill && performance.now() > offTill) begin();
-      if (!here || !ready) return there();
-      if (down()) return (await local(true, hereMs + thereMs)) ?? there(null);
-      if (performance.now() < restsTill || serversOwn(method.name, full)) return there();
-      const enough = new AbortController(),
-        stop = () => enough.abort(signal?.reason);
-      if (signal?.aborted) stop();
-      signal?.addEventListener('abort', stop, { once: true });
+      if (ready && performance.now() - downAt < DOWN_MS)
+        return (await local(true, hereMs + thereMs, signal)).said ?? there(signal);
+      const enough = until(signal),
+        timers: ReturnType<typeof setTimeout>[] = [];
       try {
-        const soonMs = SOON_MS[method.name] ?? SOON_ELSE_MS;
-        // (as long as the server beside it has, and a little more)
-        const mine = local(false, soonMs + serverMs(method.name, full)! + 1000, enough.signal);
-        let timer: ReturnType<typeof setTimeout>;
-        const soon = await Promise.race([
-          mine,
-          new Promise<'late'>((ok) => {
-            timer = setTimeout(ok, soonMs, 'late');
-          }),
-        ]).finally(() => clearTimeout(timer));
-        if (soon !== 'late') {
-          slow = 0;
-          return soon ?? (await there(isSpare ? undefined : null));
-        }
-        let atWork = true;
-        mine.then(
-          (a) => {
-            [atWork, slow] = [false, a ? 0 : slow];
-          },
-          () => {
-            [atWork, slow] = [false, 0];
-          },
-        );
-        const theirs = there(mine, enough.signal).then((a) => {
-          if (atWork && !isChanging && !down() && ++slow >= TOO_SLOW)
-            [slow, restsTill] = [0, performance.now() + REST_MS];
-          return a;
+        return await new Promise<Said>((ok, no) => {
+          const soonMs = SOON_MS[method.name] ?? SOON_ELSE_MS,
+            lateMs = serverMs(method.name, full)!,
+            asksHere = ready && !(performance.now() < restsTill) && !serversOwn(method.name, full);
+          let isAsked = false,
+            isAtWork = false,
+            isAlone = false,
+            isServers = false,
+            isLate = false,
+            failure: unknown;
+          const askServer = () => {
+            isAsked = true;
+            timers.push(setTimeout(() => ((isLate = true), look()), lateMs));
+            there(enough.signal).then(
+              (a) => {
+                if (isAtWork && !isAlone && !isChanging && ++slow >= TOO_SLOW)
+                  [slow, restsTill] = [0, performance.now() + REST_MS];
+                ok(a);
+              },
+              (e) => ((failure = e), look()),
+            );
+          };
+          const askBrowser = () => {
+            isAtWork = true;
+            // (as long as the server beside it has, and a little more)
+            local(isAlone, isAlone ? 60e3 : soonMs + lateMs + 1000, enough.signal).then(
+              (a) => {
+                isAtWork = false;
+                if (a.said) return ((slow = 0), ok(a.said));
+                isServers ||= !!a.isServers;
+                if (!isAsked) askServer();
+                look();
+              },
+              (e) => {
+                if (!enough.signal.aborted) slow = 0;
+                no(e);
+              },
+            );
+          };
+          /** After something has happened. (That the server says no is not the end while the browser may still answer.) */
+          const look = () => {
+            if (isAtWork || enough.signal.aborted) return failure && !isAtWork && no(failure);
+            if (failure && !gone(failure)) return no(failure);
+            if (!failure && !isLate) return;
+            // The server is away or late: the browser answers by the timetable, beside it. The first answer counts.
+            const goesAlone = ready && !isAlone && !isServers;
+            if (ready && (failure || goesAlone)) downAt = performance.now();
+            if (goesAlone) (isAlone = true), askBrowser();
+            else if (failure) no(failure);
+          };
+          if (asksHere) askBrowser(), timers.push(setTimeout(() => isAsked || askServer(), soonMs));
+          else askServer();
         });
-        // (that the server says no is not the end while the browser may still answer)
-        return await Promise.race([
-          mine.then((a) => a ?? theirs),
-          theirs.catch((e) => mine.then((a) => a ?? Promise.reject(e))),
-        ]);
       } finally {
-        stop();
-        signal?.removeEventListener('abort', stop);
+        timers.forEach(clearTimeout);
+        enough.stop();
+        enough.over();
       }
     },
   };
@@ -347,6 +346,14 @@ function withLocal(
     alone: () => ready && alone,
     metaKept: () => metaKept,
   };
+}
+/** A signal that stops with `signal`, or by `stop`. */
+function until(signal?: AbortSignal) {
+  const c = new AbortController(),
+    stop = () => c.abort(signal?.reason);
+  if (signal?.aborted) stop();
+  signal?.addEventListener('abort', stop, { once: true });
+  return { signal: c.signal, stop, over: () => signal?.removeEventListener('abort', stop) };
 }
 /** Features that are the server's alone. */
 const SERVERS = new Set(['stream', 'due', 'match', 'identify', 'formation', 'formation-stops', 'search-tags']);
