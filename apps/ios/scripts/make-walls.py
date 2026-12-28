@@ -7,11 +7,11 @@ those are walls for certain, and how far the app's land has to be put right: `ra
 So far round the big stations, `STATIONS`, not in the whole country: that would be some megabytes. `--box` makes any other part of it.
 
 Usage: python make-walls.py --cache folder [--out walls.bin] [--station name …] [--box e0 n0 e1 n1 …]       (numpy, scipy, shapely, imagecodecs; kilometres of LV95)
-       python make-walls.py --tidy       (once more leaves out of the file there is what `tidy` leaves out)
+       python make-walls.py --tidy [--cache folder]       (does with a file from before what `finished` does with new ones; once: each time evens out more)
        python make-walls.py --without Zug [--without …]       (takes the walls of a station out of the file there is; all the others stay as they are)
 """
 
-import argparse, collections, importlib.util, json, math, pathlib, pickle, struct, sys, time, urllib.request, zlib
+import argparse, collections, hashlib, importlib.util, json, math, pathlib, pickle, struct, sys, time, urllib.request, zlib
 import numpy as np
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -85,6 +85,14 @@ HIGH, LONG, CLOSE, LOW = 2.0, 25, 15, 1.2
 # Seen in the app: metres a wall has to be long to stand alone (a shorter one is a patch in a torn slope), and from a longer one's end it may begin to go on from that, and beside its line;
 # and how far nine tenths of its crest may be from the mean of so many metres along it.
 ALONE, NEXT, BESIDE, CREST, CREST_OVER = 60, 20, 3, 0.4, 11
+# Metres to both sides over which a wall's foot and crest are evened out, and how far that may take them from where they were.
+CALM, FOOT_OFF, CREST_OFF = 10, 0.25, 0.5
+# Half of how long a dip or a peak in them is that is left out altogether.
+DIP = 3
+# A wall's end that is higher than the first stands free where the app's land beyond it has less than so much of its step: there it comes down over as many metres as it is high.
+STANDS, GOES_ON = 1.5, 0.5
+# Ends that reach into something, by a place on them (latitude, longitude), and how many metres are taken off: seen in the app.
+SHORTER = [(46.99754, 6.93639, 3.0)]  # Neuchâtel: into the stair of the footbridge
 # How wide the step of such a lower one may be: a bank of ballast is as low, and as grey.
 SHARP = 1.3
 # Metres its line may go to and fro (half of it does so less, over 8 m each): a hedge, rocks and a bank's edge do, a wall is straight. The second where it is green behind it.
@@ -239,7 +247,12 @@ class Place:
         self.step = cKDTree(self.steps[:, :2])
 
     def raster(self, kind):
-        file = self.store.folder / f"{dict(ground='alti').get(kind, kind)}-{'-'.join(f'{v:.0f}' for v in self.box)}.npy"
+        # (only what lies near a track is in it: other tracks, another file)
+        area = hashlib.sha256(shapely.to_wkb(shapely.normalize(self.area))).hexdigest()[:12]
+        file = (
+            self.store.folder
+            / f"{dict(ground='alti').get(kind, kind)}-{'-'.join(f'{v:.0f}' for v in self.box)}-{area}.npy"
+        )
         if not file.exists():
             np.save(file, rasters.window(kind, *self.box, self.area))
         return np.load(file)
@@ -554,6 +567,115 @@ def tidy(whole):
     return [w for w, l, c, g, n in zip(whole, long, calm, goes_on, seen) if c and (l or g) and not n]
 
 
+def on_land(p):
+    """The places of a wall of a file, in metres (LV95), and how far along it they are."""
+    q = np.column_stack(metres(*(p[:, :2] / shore_file.UNIT).T))
+    return q, rail_walls.far(q)
+
+
+def with_heights(p, q, s, t, level, high):
+    """A wall of a file with other heights, given at the places `t` metres along it: with as many points as that needs."""
+    keep = np.unique(
+        np.concatenate(
+            [
+                s[shore_walls.straight(q, 0.05)],
+                t[shore_walls.few(t, np.column_stack([level, level + high]), (0.1, 0.12))],
+            ]
+        )
+    )
+    keep = keep[np.concatenate([[True], np.diff(keep) > 0.3])]
+    keep[-1] = s[-1]
+    at = lambda v, x: np.interp(keep, x, v)
+    lon, lat = degrees(at(q[:, 0], s), at(q[:, 1], s))
+    out = np.column_stack(
+        [
+            np.rint(lon * shore_file.UNIT),
+            np.rint(lat * shore_file.UNIT),
+            np.rint(at(level, t) * shore_file.UP),
+            np.maximum(4, np.rint(at(high, t) * shore_file.UP)),
+            np.rint(at(p[:, 4], s)),
+            np.rint(at(p[:, 5], s)),
+        ]
+    ).astype(np.int64)
+    # (what was there stays to the last bit)
+    for i in np.flatnonzero(np.isin(keep, s)):
+        out[i, :2] = p[np.searchsorted(s, keep[i]), :2]
+    return out[np.concatenate([[True], np.abs(np.diff(out[:, :2], axis=0)).sum(1) > 0])]
+
+
+def level_ones(whole):
+    """The walls with a foot and a crest that go up and down as the ground does, not as each metre of the survey: straight between two places they had a corner at each."""
+    out = []
+    for c, p in whole:
+        q, s = on_land(p)
+        t = np.unique(np.concatenate([np.arange(0, s[-1], 0.5), s]))
+        even_ = []
+        for v, most in ((p[:, 2], FOOT_OFF), (p[:, 2] + p[:, 3], CREST_OFF)):
+            # (a dip or a peak shorter than some metres is none of it)
+            v = np.interp(t, s, v / shore_file.UP)
+            near = np.abs(t[:, None] - t[None]) <= np.minimum(DIP, np.minimum(t, t[-1] - t))[:, None] + 1e-6
+            was = now = np.array([np.median(v[k]) for k in near])
+            # (twice, so that no corner is left; as far to the one side as to the other, so its ends stay)
+            for _ in range(2):
+                sums = np.concatenate([[0], np.cumsum((now[1:] + now[:-1]) / 2 * np.diff(t))])
+                r = np.minimum(CALM, np.minimum(t, t[-1] - t))
+                now = np.where(
+                    r > 0.01, (np.interp(t + r, t, sums) - np.interp(t - r, t, sums)) / np.maximum(2 * r, 0.02), now
+                )
+            even_.append(was + np.clip(now - was, -most, most))
+        out.append((c, with_heights(p, q, s, t, even_[0], np.maximum(even_[1] - even_[0], 0.2))))
+    return out
+
+
+def beyond(whole):
+    """How high the step of the app's land is right beyond each wall's two ends."""
+    ask = []
+    for _, p in whole:
+        q, s = on_land(p)
+        for a, side in ((q, 1), (q[::-1], -1)):
+            to = np.array([np.interp(3, rail_walls.far(a), a[:, k]) for k in (0, 1)]) - a[0]
+            to /= math.hypot(*to)
+            go = np.array([to[1], -to[0]]) * side
+            ask += [a[0] - to * b + go * w for b in (1, 2, 3) for w in (-3.5, -2.5, 2.5, 3.5)]
+    h = swiss_mesh.heights(np.array(ask), 17, 4).reshape(len(whole), 2, 3, 4)
+    return np.nanmedian(h[..., 2:].mean(-1) - h[..., :2].mean(-1), -1)
+
+
+def with_ends(whole):
+    """The walls with ends that come down where the land beyond does not go on as high, and without what of them reaches into something (`SHORTER`)."""
+    for lat, lon, by in SHORTER:
+        place = np.array(metres(lon, lat), float)
+        for i, (c, p) in enumerate(whole):
+            q, s = on_land(p)
+            for isLast in (False, True):
+                if np.hypot(*(q[-isLast] - place)) > 1.5:
+                    continue
+                t = np.array([s[0], s[-1] - by] if isLast else [by, s[-1]])
+                on = (s > t[0]) & (s < t[1])
+                s_ = np.concatenate([[t[0]], s[on], [t[1]]])
+                p = np.column_stack([np.rint(np.interp(s_, s, p[:, k])) for k in range(6)]).astype(np.int64)
+                whole[i], q, s = (c, p), *on_land(p)
+    out, count = [], 0
+    for (c, p), steps in zip(whole, beyond(whole)):
+        q, s = on_land(p)
+        t = np.unique(np.concatenate([np.arange(0, s[-1], 0.5), s]))
+        level, high = np.interp(t, s, p[:, 2] / shore_file.UP), np.interp(t, s, p[:, 3] / shore_file.UP)
+        isFree = False
+        for step, off, tall in zip(steps, (t, s[-1] - t), (high[0], high[-1])):
+            if tall > STANDS and step < GOES_ON * tall:
+                least, over = max(0.3, step), min(max(3, tall), s[-1] / 3)
+                high = np.minimum(high, least + (np.maximum(high, least) - least) * np.minimum(1, off / over))
+                isFree, count = True, count + 1
+        out.append((c, with_heights(p, q, s, t, level, high) if isFree else p))
+    print(f"{count} ends come down")
+    return out
+
+
+def finished(whole):
+    """The walls as the app gets them."""
+    return with_ends(level_ones(tidy(whole)))
+
+
 def without(names, file):
     """The file without the walls of these stations."""
     places, whole = known(), shore_file.read(file.read_bytes())
@@ -575,19 +697,28 @@ def without(names, file):
 def main():
     a = argparse.ArgumentParser()
     a.add_argument("--cache")
-    a.add_argument("--out", default=OUT)
+    a.add_argument("--out", help="the app's own file, but for a part of the country: that has to be another one")
     a.add_argument("--station", action="append")
     a.add_argument("--box", type=float, nargs=4, action="append", default=[])
     a.add_argument("--each", help="the walls with what they are like, for whoever sets the limits")
     a.add_argument("--pace", type=float, default=8.0, help="files asked for a second")
     a.add_argument("--put", nargs="+", help="what other runs had as --each, put together")
-    a.add_argument("--tidy", action="store_true", help="takes the short and the ragged ones out of --out")
+    a.add_argument(
+        "--tidy",
+        action="store_true",
+        help="takes the short and the ragged ones out of --out, and evens out the others and their ends",
+    )
     a.add_argument("--without", action="append", help="takes a station's walls out of --out")
     o, began = a.parse_args(), time.time()
+    if (o.station or o.box) and not o.out:
+        a.error("--station and --box make only a part of the walls: say with --out where to")
+    o.out = o.out or OUT
     if o.tidy:
+        if o.cache:
+            swiss_mesh.fetch = shore_lines.Store(o.cache, o.pace).land
         file = pathlib.Path(o.out)
         whole = shore_file.read(file.read_bytes())
-        file.write_bytes(shore_file.pack(left := tidy(whole)))
+        file.write_bytes(shore_file.pack(left := finished(whole)))
         return print(f"{len(whole) - len(left)} of {len(whole)} walls taken out, {file.stat().st_size} bytes")
     if o.without:
         return without(o.without, pathlib.Path(o.out))
@@ -644,7 +775,7 @@ def main():
         return say("no walls, nothing written")
     whole, left, _ = shores.packed(all_)
     say(f"{len(whole)} walls before the short and the ragged ones are left out")
-    whole = tidy(whole)
+    whole = finished(whole)
     data = shore_file.pack(whole)
     pathlib.Path(o.out).write_bytes(data)
     high = np.concatenate([w[1][:, 3] for w in whole]) / shore_file.UP
