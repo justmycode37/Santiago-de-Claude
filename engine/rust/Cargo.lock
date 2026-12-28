@@ -699,7 +699,6 @@ dependencies = [
  "kante-rules",
  "kante-search",
  "kante-shapes",
- "kante-sight",
  "kante-walk",
  "prost",
  "rayon",
@@ -817,6 +816,7 @@ name = "kante-rules"
 version = "0.1.0"
 dependencies = [
  "kante-fares",
+ "kante-sight",
  "serde",
  "serde_json",
 ]

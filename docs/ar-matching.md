@@ -84,10 +84,10 @@ The next step, following a vehicle, will take these over.
 
 ## How the apps call it
 
-One way in for all (`src/door.rs`): a word that says what is asked, with JSON in and out. The phones come through the engine's library (`kante_sight_new`,
-`kante_sight_ask`, `kante_sight_free` in `kante_engine.h`), the website through WebAssembly. It keeps what is made ready once, so a picture brings only its text.
+Through the one door to all shared rules ([`crates/rules`](../engine/rust/crates/rules/README.md)): `{"sight": {"camera": 1, "ask": "sign", "with": {…}}}`. `camera` is a number the app
+chooses. For each of them it keeps what is made ready once (stops, country, departures), so a picture brings only its text; `forget` frees that. Two cameras can be asked at the same time.
 A text is `[text, how sure, x, y, width, height]`, a box `[x, y, width, height]`: shares of the picture from the top left. Positions are longitude, latitude.
-What is counted ("stop", "edge", a departure) is its place in the list the app gave, from 0. A question that is no good is answered with `{"error": …}`.
+What is counted ("stop", "edge", a departure) is its place in the list the app gave, from 0.
 
 | Asked | With | Answer |
 | --- | --- | --- |
@@ -104,8 +104,8 @@ What is counted ("stop", "edge", a departure) is its place in the list the app g
 
 A call costs next to nothing beside reading the text, which takes 50 ms and more (`cargo run --release -p kante-sight --example speed`).
 
-**In the apps' tests**, which run on a computer without the engine's library, the same code answers through a pipe: `cargo build -p kante-sight --example door` makes a program that
-takes a line like `reach {"accuracy":40}` and gives a line back. An app that is built without the library, or runs on a phone with 32 bits, has no matching: its camera then names nothing.
+**In the apps' tests**, which run on a computer without the engine's library, the same code answers through a pipe: `cargo build -p kante-rules --example door` makes a program that
+takes a question as a line and gives the answer as a line. An app that is built without the library, or runs on a phone with 32 bits, has no matching: its camera then names nothing.
 
 How long something read stays valid, the compass, and which stop is likely without a sign stay with the app until the next step. So does what follows from several pictures.
 The parser for signs inside stations (`signloc.ts`: sectors, exits, arrows) belongs to indoor positioning and is not in here.

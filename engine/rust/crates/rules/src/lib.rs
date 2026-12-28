@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 mod fares;
+mod sight;
 #[cfg(target_arch = "wasm32")]
 mod web;
 
@@ -12,14 +13,20 @@ mod web;
 #[serde(rename_all = "kebab-case")]
 enum Question {
     Fares(fares::Question),
+    Sight(sight::Question),
 }
 
 pub fn answer(question: &str) -> String {
     let said = match serde_json::from_str(question) {
-        Ok(Question::Fares(q)) => fares::answer(q),
-        Err(e) => return json!({ "wrong": e.to_string() }).to_string(),
+        Ok(Question::Fares(q)) => Ok(fares::answer(q)),
+        Ok(Question::Sight(q)) => sight::answer(q),
+        Err(e) => Err(e.to_string()),
     };
-    json!({ "is": said }).to_string()
+    match said {
+        Ok(is) => json!({ "is": is }),
+        Err(why) => json!({ "wrong": why }),
+    }
+    .to_string()
 }
 
 fn json(answer: impl Serialize) -> Value {
@@ -44,5 +51,22 @@ mod tests {
             assert!(ask(unknown.clone())["wrong"].is_string(), "{unknown}");
         }
         assert!(answer("<html>").contains("wrong"));
+    }
+
+    #[test]
+    fn each_camera_keeps_its_own() {
+        let camera = |camera: u32, what: &str, with: Value| {
+            ask(json!({ "sight": { "camera": camera, "ask": what, "with": with } }))
+        };
+        let seen = json!({ "texts": [["9 Wabern", 0.9, 0.2, 0.2, 0.3, 0.05]], "quality": 1 });
+        for (n, wanted) in [(901, 0), (902, 1)] {
+            let departures = json!([{ "line": "9", "destination": "Wabern" }, { "line": "10", "destination": "Rüti" }]);
+            let made = camera(n, "departures", json!({ "departures": departures, "wanted": wanted }));
+            assert_eq!(made["is"]["displays"], json!(["9|wabern", "10|ruti"]));
+        }
+        assert_eq!(camera(901, "compare", seen.clone())["is"]["shows"], "wanted");
+        assert_eq!(camera(902, "compare", seen.clone())["is"]["shows"], "other");
+        assert_eq!(ask(json!({ "sight": { "camera": 901, "ask": "forget" } })), json!({ "is": null }));
+        assert_eq!(camera(901, "compare", seen)["wrong"], "no departures given");
     }
 }

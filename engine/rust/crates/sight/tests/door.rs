@@ -4,7 +4,7 @@ use kante_sight::door::Door;
 use serde_json::{json, Value};
 
 fn ask(door: &mut Door, what: &str, json: Value) -> Value {
-    serde_json::from_str(&door.ask(what, json.to_string().as_bytes())).unwrap()
+    door.ask(what, json.to_string().as_bytes()).unwrap_or_else(|why| json!({ "error": why }))
 }
 
 #[test]

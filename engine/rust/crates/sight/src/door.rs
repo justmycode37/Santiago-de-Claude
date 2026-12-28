@@ -1,5 +1,5 @@
-//! One way in for all apps: a word that says what is asked, and JSON in and out. The iPhone and Android come through the
-//! engine's library, the website through WebAssembly. docs/ar-matching.md lists what can be asked.
+//! What the apps ask, as JSON: a word that says what, and what goes with it (docs/ar-matching.md). They come through the one door to
+//! all shared rules, `crates/rules`.
 //!
 //! It keeps what is made ready once (the stops around, the country's stops, the departures), so a picture brings only its text.
 
@@ -191,12 +191,8 @@ fn parse<T: DeserializeOwned>(data: &[u8]) -> Result<T, String> {
 }
 
 impl Door {
-    /// The answer as JSON; `{"error": …}` where the question is no good.
-    pub fn ask(&mut self, what: &str, data: &[u8]) -> String {
-        self.answer(what, data).unwrap_or_else(|why| json!({ "error": why })).to_string()
-    }
-
-    fn answer(&mut self, what: &str, data: &[u8]) -> Result<Value, String> {
+    /// The answer, or why the question is no good.
+    pub fn ask(&mut self, what: &str, data: &[u8]) -> Result<Value, String> {
         Ok(match what {
             "reach" => json!({ "metres": reach(parse::<Accuracy>(data)?.accuracy) }),
             "stops" => {
@@ -209,7 +205,7 @@ impl Door {
                 if all.at.len() != 2 * all.names.len() {
                     return Err("not a place for each name".into());
                 }
-                let places = all.at.chunks_exact(2).map(|p| (p[0], p[1]));
+                let places = all.at.as_chunks::<2>().0.iter().map(|p| (p[0], p[1]));
                 self.country = Some(Country::new(all.names.iter().map(String::as_str).zip(places)));
                 json!({})
             }

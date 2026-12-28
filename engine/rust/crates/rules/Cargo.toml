@@ -9,5 +9,7 @@ crate-type = ["cdylib", "rlib"]
 # Only small rules that need nothing of the engine or its data: the website loads all of them as one file (README.md).
 [dependencies]
 kante-fares.workspace = true
+kante-sight.workspace = true
 serde.workspace = true
-serde_json.workspace = true
+# (what the camera read is handed on as it stands)
+serde_json = { workspace = true, features = ["raw_value"] }
