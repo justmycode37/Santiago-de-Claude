@@ -93,7 +93,8 @@ opened_by() { # who had the app of simulator $1 opened first since $2: "from liv
 run_tests() { # run_tests <simulator> <log> <last: 1|> <xcodebuild arguments…>; 75: broken off, since the tests did not begin as they should
   local id=$1 log=$2 last=$3 from start=$SECONDS by= begun= why= began='^Test Case .* started|^◇ Test '; shift 3
   from=$(date '+%F %T')
-  limit 900 xcodebuild "$@" >"$log" 2>&1 &
+  # (one test of Swift Testing at a time: side by side they saw each other's language)
+  TEST_RUNNER_SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH=1 limit 900 xcodebuild "$@" >"$log" 2>&1 &
   tests=$!
   while [ -z "$last" ] && kill -0 $tests 2>/dev/null; do
     [ -n "$by" ] || by=$(opened_by "$id" "$from")

@@ -26,6 +26,8 @@ concurrency:
 
 env:
   DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+  # One test of Swift Testing at a time: side by side they saw each other's language, and those that wait for a time ran out of it
+  TEST_RUNNER_SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH: 1
 
 jobs:
   logic:

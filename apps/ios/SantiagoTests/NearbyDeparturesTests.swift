@@ -399,8 +399,11 @@ import XCTest
         app.location.changed(.authorizedWhenInUse, isPrecise: true)
         fix(app.location, accuracy: 10)
         for _ in 0 ..< 50 where m.isRough { try await Task.sleep(for: .milliseconds(100)) }
-        try await Task.sleep(for: .milliseconds(300))
-        XCTAssertFalse(VoiceOverTree.labels(in: window).contains { $0.hasPrefix("Your location is only") })
+        func isSaid() -> Bool {
+            VoiceOverTree.labels(in: window).contains { $0.hasPrefix("Your location is only") }
+        }
+        for _ in 0 ..< 50 where isSaid() { try await Task.sleep(for: .milliseconds(100)) }
+        XCTAssertFalse(isSaid())
     }
 
     func testAfterAFailureItIsAskedAtOnce() async {
