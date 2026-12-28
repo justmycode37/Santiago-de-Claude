@@ -155,11 +155,12 @@ async function answer({ id, method, request, alone }: EngineAsk & { type: 'ask' 
   const stop = new AbortController(), t0 = performance.now();
   asked.set(id, stop);
   preparing?.abort();
-  const tell = (m: { done?: Uint8Array; code?: string; message?: string }) =>
+  const tell = (m: { done?: Uint8Array; code?: string; message?: string; noLive?: boolean }) =>
     say({ type: 'answer', id, live: live.ok, ms: performance.now() - t0, ...m }, m.done ? [m.done.buffer as ArrayBuffer] : []);
   try {
     if (Date.now() - checkedAt > CHECK_MS) reopen();
-    if (!now || (!(await freshLive()) && !alone) || !now) return tell({});
+    if (now && !(await freshLive()) && !alone) return tell({ noLive: true });
+    if (!now) return tell({});
     const a = await now.engine.ask(method, request, stop.signal);
     tell('elsewhere' in a ? {} : 'done' in a ? { done: a.done } : { code: a.code, message: a.message });
   } catch (e) {
