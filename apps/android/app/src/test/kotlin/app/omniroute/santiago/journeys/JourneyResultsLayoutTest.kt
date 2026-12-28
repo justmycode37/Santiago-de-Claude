@@ -366,7 +366,7 @@ class JourneyResultsLayoutTest {
     fun french411dpPreservesCompactDirectRowAndWrapsTransferTimeWithoutOverflow() {
         val now = EngineClock.nowS().toInt()
         val direct = directJourney("fr-direct", now, leaveInMin = 14, platform = "6", delayMin = 2)
-        val transfer = singleTransferJourney("fr-xfer", now, leaveInMin = 19, platform = "12", delayMin = 1)
+        val transfer = singleTransferJourney("fr-xfer", now, leaveInMin = 19, platform = "12", delayMin = 4)
 
         showResults("fr", direct, transfer)
 
@@ -387,14 +387,14 @@ class JourneyResultsLayoutTest {
         // Transfer row wraps cleanly so exact transfer minutes ("1 correspondance · 10 min") never clip.
         val plat2 = assertBadgeVisible("Voie 12").boundsInRoot
         val (act2Node, _) = assertTextVisibleWithoutOverflow("Partir dans 19 min")
-        val delay2 = assertBadgeVisible("1 minute de retard").boundsInRoot
+        val delay2 = assertBadgeVisible("4 minutes de retard").boundsInRoot
         val (chg2Node, _) = assertTextVisibleWithoutOverflow("1 correspondance · 10 min")
         assertSameRow("Voie 12", plat2, "Partir dans 19 min", act2Node.boundsInRoot)
         assertNoOverlap("Voie 12", plat2, "Partir dans 19 min", act2Node.boundsInRoot)
-        assertNoOverlap("Partir dans 19 min", act2Node.boundsInRoot, "1 minute de retard", delay2)
+        assertNoOverlap("Partir dans 19 min", act2Node.boundsInRoot, "4 minutes de retard", delay2)
         assertNoOverlap("Voie 12", plat2, "1 correspondance · 10 min", chg2Node.boundsInRoot)
         assertNoOverlap("Partir dans 19 min", act2Node.boundsInRoot, "1 correspondance · 10 min", chg2Node.boundsInRoot)
-        assertNoOverlap("1 minute de retard", delay2, "1 correspondance · 10 min", chg2Node.boundsInRoot)
+        assertNoOverlap("4 minutes de retard", delay2, "1 correspondance · 10 min", chg2Node.boundsInRoot)
         assertTrue(
             "Transfer summary (${chg2Node.boundsInRoot}) should wrap below departure row (${act2Node.boundsInRoot})",
             chg2Node.boundsInRoot.top >= act2Node.boundsInRoot.bottom - 0.5f,
@@ -405,7 +405,7 @@ class JourneyResultsLayoutTest {
     @Config(qualifiers = "w360dp-h800dp-mdpi")
     fun french360dpMixedLabelsShowFullTransferTimesWithoutOverflow() {
         val now = EngineClock.nowS().toInt()
-        val direct = directJourney("fr360-direct", now, leaveInMin = 14, platform = "6", delayMin = 1)
+        val direct = directJourney("fr360-direct", now, leaveInMin = 14, platform = "6", delayMin = 4)
         val changedPlat =
             singleTransferJourney(
                 id = "fr360-changed",
@@ -430,7 +430,7 @@ class JourneyResultsLayoutTest {
 
         assertBadgeVisible("Voie 6")
         assertTextVisibleWithoutOverflow("Partir dans 14 min")
-        assertBadgeVisible("1 minute de retard")
+        assertBadgeVisible("4 minutes de retard")
         assertTextVisibleWithoutOverflow("Direct")
 
         val plat2 = assertBadgeVisible("Voie 43/44, modifié (avant : 12)").boundsInRoot
@@ -508,7 +508,7 @@ class JourneyResultsLayoutTest {
                 now = now,
                 leaveInMin = 14,
                 platform = "6",
-                delayMin = 1,
+                delayMin = 4,
                 walkFirst = true,
             )
         val tight =
@@ -525,7 +525,7 @@ class JourneyResultsLayoutTest {
 
         assertBadgeVisible("Binario 6")
         assertTextVisibleWithoutOverflow("Partire tra 14 min")
-        assertBadgeVisible("1 minuto di ritardo")
+        assertBadgeVisible("4 minuti di ritardo")
         assertTextVisibleWithoutOverflow("1 cambio · 10 min")
 
         val plat2 = assertBadgeVisible("Binario 12").boundsInRoot
@@ -546,19 +546,19 @@ class JourneyResultsLayoutTest {
     @Config(qualifiers = "w360dp-h800dp-mdpi")
     fun largeText360dpFrenchWrapsGracefullyWithoutOverflow() {
         val now = EngineClock.nowS().toInt()
-        val frTransfer = singleTransferJourney("fr-lg", now, leaveInMin = 19, platform = "12", delayMin = 1)
+        val frTransfer = singleTransferJourney("fr-lg", now, leaveInMin = 19, platform = "12", delayMin = 4)
         val frTight = tightTwoTransferJourney("fr-lg-tight", now, leaveInMin = 9, platform = "7", delayMin = 2)
 
         showResults("fr", frTransfer, frTight, fontScale = 1.6f)
 
         val frPlat = assertBadgeVisible("Voie 12").boundsInRoot
         val (frAct, _) = assertTextVisibleWithoutOverflow("Partir dans 19 min")
-        val frDelay = assertBadgeVisible("1 minute de retard").boundsInRoot
+        val frDelay = assertBadgeVisible("4 minutes de retard").boundsInRoot
         val (frChg, _) = assertTextVisibleWithoutOverflow("1 correspondance · 10 min")
         assertNoOverlap("Voie 12", frPlat, "Partir dans 19 min", frAct.boundsInRoot)
-        assertNoOverlap("Partir dans 19 min", frAct.boundsInRoot, "1 minute de retard", frDelay)
+        assertNoOverlap("Partir dans 19 min", frAct.boundsInRoot, "4 minutes de retard", frDelay)
         assertNoOverlap("Partir dans 19 min", frAct.boundsInRoot, "1 correspondance · 10 min", frChg.boundsInRoot)
-        assertNoOverlap("1 minute de retard", frDelay, "1 correspondance · 10 min", frChg.boundsInRoot)
+        assertNoOverlap("4 minutes de retard", frDelay, "1 correspondance · 10 min", frChg.boundsInRoot)
 
         assertBadgeVisible("Voie 7")
         assertTextVisibleWithoutOverflow("Départ dans 9 min")
@@ -594,7 +594,7 @@ class JourneyResultsLayoutTest {
     fun largeText411dpGermanKeepsAllTransferMetadataVisible() {
         val now = EngineClock.nowS().toInt()
         val deTransfer = singleTransferJourney("de-lg-411", now, leaveInMin = 19, platform = "12", delayMin = 3)
-        val deTight = tightTwoTransferJourney("de-lg-411-tight", now, leaveInMin = 11, platform = "7", delayMin = 1)
+        val deTight = tightTwoTransferJourney("de-lg-411-tight", now, leaveInMin = 11, platform = "7", delayMin = 4)
 
         showResults("de", deTransfer, deTight, fontScale = 1.6f)
 
@@ -608,7 +608,7 @@ class JourneyResultsLayoutTest {
 
         assertBadgeVisible("Gleis 7")
         assertTextVisibleWithoutOverflow("Abfahrt in 11 min")
-        assertBadgeVisible("1 Minute Verspätung")
+        assertBadgeVisible("4 Minuten Verspätung")
         assertTextVisibleWithoutOverflow("Knapp · 2 Umstiege · ≥ 4 min")
     }
 
@@ -616,20 +616,20 @@ class JourneyResultsLayoutTest {
     @Config(qualifiers = "w360dp-h800dp-mdpi")
     fun rtl360dpLargeTextPreservesFullTransferTimeAndHierarchy() {
         val now = EngineClock.nowS().toInt()
-        val rtlTransfer = singleTransferJourney("fr-rtl", now, leaveInMin = 19, platform = "12", delayMin = 1)
+        val rtlTransfer = singleTransferJourney("fr-rtl", now, leaveInMin = 19, platform = "12", delayMin = 4)
 
         showResults("fr", rtlTransfer, fontScale = 1.2f, layoutDirection = LayoutDirection.Rtl)
 
         val rtlPlat = assertBadgeVisible("Voie 12").boundsInRoot
         val (rtlAct, _) = assertTextVisibleWithoutOverflow("Partir dans 19 min")
-        val rtlDelay = assertBadgeVisible("1 minute de retard").boundsInRoot
+        val rtlDelay = assertBadgeVisible("4 minutes de retard").boundsInRoot
         val (rtlChg, _) = assertTextVisibleWithoutOverflow("1 correspondance · 10 min")
         assertTrue(
             "In RTL, platform ($rtlPlat) should start on the right side of the row",
             rtlPlat.right > rootBounds().width / 2f,
         )
         assertNoOverlap("Voie 12", rtlPlat, "Partir dans 19 min", rtlAct.boundsInRoot)
-        assertNoOverlap("Partir dans 19 min", rtlAct.boundsInRoot, "1 minute de retard", rtlDelay)
+        assertNoOverlap("Partir dans 19 min", rtlAct.boundsInRoot, "4 minutes de retard", rtlDelay)
         assertNoOverlap("Partir dans 19 min", rtlAct.boundsInRoot, "1 correspondance · 10 min", rtlChg.boundsInRoot)
     }
 }
