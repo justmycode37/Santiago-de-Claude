@@ -58,6 +58,7 @@ import {
   test,
   testAsync,
   sayer,
+  withRules,
 } from './test-util.mts';
 import { localFrame, offset } from '../src/geo.ts';
 import { busExit, continuingStraight, hillStart } from '../src/walk-start.ts';
@@ -332,6 +333,8 @@ Object.assign(globalThis, {
 });
 fakePkg('maplibre-gl', { Marker });
 
+withRules();
+await (await loadMod('../rules.ts')).loadRules();
 const J = (await loadMod('../engine-journey.ts')).KanteJourney,
   G = await loadMod('../geo.ts');
 const JS = await loadMod('journey-steps.ts'),
@@ -1052,6 +1055,14 @@ await testAsync(
       sh1.push(await fix(e, n, ++t));
     sh1.push(...(await runN(22, (k) => fix(112 + k * 1.3, 0, ++t))));
     assert(!asked.length && sh1.every((f) => !f.off) && noOff(sh1), '1 noise');
+
+    await show();
+    step0().walks[0].levels = [-1, -1, 0, 0];
+    for (let k = 0; k < 10; k++) await fix(k * 6, 0, NOW + k * 5);
+    for (let k = 0; k < 50; k++) await fix(60, k * 1.3, NOW + 50 + k, 20);
+    assert(!asked.length, 'a poor fix in the underpass cannot start a walk on the street');
+    for (let k = 0; k < 8; k++) await fix(60, 65, NOW + 100 + k, 10);
+    assert(asked.length === 1, 'accurate fixes can confirm another exit');
 
     await show();
     course = 3;
