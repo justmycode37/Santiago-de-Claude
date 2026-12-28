@@ -113,8 +113,45 @@ struct AskCard: View {
 
 extension View {
     /// A plain button that floats at the foot of a sheet, beside the filled one.
-    func floating() -> some View {
-        buttonStyle(.feltGlass).buttonBorderShape(.capsule).controlSize(.large).contrastEdge(Capsule())
+    /// - Parameter isLarge: as high as the filled one; else a small one over the map or a card
+    func floating(isLarge: Bool = true) -> some View {
+        modifier(Floating(isLarge: isLarge))
+    }
+}
+
+private struct Floating: ViewModifier {
+    let isLarge: Bool
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    func body(content: Content) -> some View {
+        // (the system's style has no place for an outline within its glass)
+        if contrast == .increased { content.buttonStyle(OutlinedGlass(height: isLarge ? 50 : 40)) } else {
+            content.buttonStyle(.feltGlass).buttonBorderShape(.capsule)
+                .controlSize(isLarge ? .large : .regular)
+        }
+    }
+}
+
+private struct OutlinedGlass: PrimitiveButtonStyle {
+    let height: CGFloat
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.felt().buttonStyle(Look(height: height))
+    }
+
+    private struct Look: ButtonStyle {
+        let height: CGFloat
+        @Environment(\.isEnabled) private var isEnabled
+
+        func makeBody(configuration: Configuration) -> some View {
+            configuration.label
+                .padding(.horizontal, 14).padding(.vertical, 6)
+                .frame(minHeight: height)
+                .opacity(isEnabled ? 1 : 0.4)
+                .contentShape(Capsule())
+                .contrastEdge(Capsule())
+                .glassEffect(.regular.interactive(), in: .capsule)
+        }
     }
 }
 

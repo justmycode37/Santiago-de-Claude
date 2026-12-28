@@ -183,7 +183,7 @@ struct SuggestionScreen: View {
             Text("Plan a ski day").fontWeight(.semibold).lineLimit(1).minimumScaleFactor(0.6)
                 .frame(maxWidth: .infinity)
         }
-        .buttonStyle(.feltGlass).buttonBorderShape(.capsule).controlSize(.large).foregroundStyle(.primary)
+        .floating().foregroundStyle(.primary)
     }
 
     private func planSkiDay() {

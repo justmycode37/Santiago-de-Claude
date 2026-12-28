@@ -160,8 +160,8 @@ private struct MapCompass: View {
                 .rotationEffect(.degrees(-heading))
                 .frame(width: RoundGlassButton.size, height: RoundGlassButton.size)
                 .contentShape(Circle())
-                .glassEffect(.regular.interactive(), in: .circle)
                 .contrastEdge(Circle())
+                .glassEffect(.regular.interactive(), in: .circle)
         }
         .buttonStyle(.feltPlain)
         .accessibilityLabel("North up")

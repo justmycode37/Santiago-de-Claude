@@ -44,13 +44,14 @@ struct RoundGlassLabel: View {
             .contentTransition(still ? .opacity : .symbolEffect(.replace))
             .frame(width: RoundGlassButton.size, height: RoundGlassButton.size)
             .contentShape(Circle())
-            .glassEffect(.regular.interactive(), in: .circle)
             .contrastEdge(Circle())
+            .glassEffect(.regular.interactive(), in: .circle)
     }
 }
 
 extension View {
     /// The outline of a glass button with Increase Contrast on: on a ground of its own colour the glass has no edge anybody could see.
+    /// Before `glassEffect`: a `GlassEffectContainer` draws its glass over what comes after.
     func contrastEdge(_ shape: some InsettableShape) -> some View {
         modifier(ContrastEdge(shape: shape))
     }
