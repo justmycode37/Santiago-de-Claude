@@ -1,5 +1,5 @@
 // Tests for how a journey's walks are drawn, refined, and rerouted while open (apps/web/src/app/routing.ts,
-// apps/web/src/engine-journey.ts, apps/web/src/app/journey-steps.ts, apps/web/src/app/live-engine.ts). Offline; 36 scenarios.
+// apps/web/src/engine-journey.ts, apps/web/src/app/journey-steps.ts, apps/web/src/app/live-engine.ts). Offline; 39 scenarios.
 //
 //   node --experimental-test-module-mocks apps/web/tests/test_walkrefine.mts
 import { create, type MessageInitShape } from '@bufbuild/protobuf';
@@ -18,7 +18,15 @@ import {
   type WalkPointSchema,
   type WalkRequestSchema,
 } from '../src/kante-api.ts';
-import { PlanResponseSchema, StopCallSchema, TripSchema } from '../src/gen/kante/v1/engine_pb.js';
+import {
+  JourneySaidSchema,
+  PlanResponseSchema,
+  RefreshResponseSchema,
+  StopCallSchema,
+  TripSchema,
+  type HeldJourneySchema,
+  type RefreshResponse,
+} from '../src/gen/kante/v1/engine_pb.js';
 import {
   assert,
   callAt,
@@ -43,10 +51,12 @@ import {
   type Deferred,
   type FakeEngineWalk,
   type FakeWalkStep,
+  sayer,
 } from './test-util.mts';
 
 type WalkInit = MessageInitShape<typeof WalkRequestSchema>;
 type WalkReq = WalkInit & { from: NonNullable<WalkInit['from']>; to: NonNullable<WalkInit['to']> };
+type Held = MessageInitShape<typeof HeldJourneySchema>;
 type PointInit = MessageInitShape<typeof WalkPointSchema>;
 type FakeEnd = {
   gps?: boolean;
@@ -112,6 +122,8 @@ type AppPage = {
   features?: string[];
   planned: PlanResponse | null;
   trips: Record<string, Trip>;
+  held: Held[][];
+  refresh: () => Promise<RefreshResponse>;
   fetched: string[];
   foot: ((a: LngLat, b: LngLat) => object | null) | null;
   listDrawn: number;
@@ -212,6 +224,7 @@ const stubs: [string, string[], Record<string, unknown>?][] = [
         has: (f: string) => !!page.features?.includes(f),
         plan: async () => page.planned,
         liveTrip: async (id: string) => page.trips[id] || null,
+        refresh: (journeys: Held[]) => (page.held.push(journeys), page.refresh()),
         walk: (body: WalkReq) => pushD<FakeEngineWalk>((d) => page.asked.push({ body, d })).then((w) => pbWalk(w)),
       },
     },
@@ -252,6 +265,8 @@ function app(planKey?: string): AppPage {
     plan: planKey ? { key: planKey } : null,
     planned: null,
     trips: {},
+    held: [],
+    refresh: async () => create(RefreshResponseSchema, { trips: Object.values(page.trips), realtime: true }),
     fetched: [],
     foot: null,
     listDrawn: 0,
@@ -983,7 +998,8 @@ await testAsync(
       ch22.walkS === 150 &&
         ch22.walkMin === 3 &&
         hasDir(ch22, 'Take the lift up to level 2') &&
-        sp(ch22).level === 'missed',
+        sp(ch22).s < 0 &&
+        sp(ch22).level === 'tight', // (nothing said of it)
       '22 lift',
     );
     eq(sp(ch22).s, -60);
@@ -1194,13 +1210,15 @@ await testAsync(
       create(StopCallSchema, { seq: 0, quay: q, dep: T(dep), aimedDep: T(10), live: dep !== 10 }),
       callAt(1, Q7, T(30)),
     ];
-    const poll = async (dep: number, cancelled = false, q = q1) => {
-      page.trips.t2 = create(TripSchema, {
-        tripId: 't2',
-        serviceDate: '2026-11-23',
-        cancelled,
-        calls: planned(dep, q),
-      });
+    /** The train leaves at `dep` now, and the engine says that one leaves at `leave`. */
+    const poll = async (dep: number, leave: number, q = q1) => {
+      page.trips.t2 = create(TripSchema, { tripId: 't2', serviceDate: '2026-11-23', calls: planned(dep, q) });
+      page.refresh = async () =>
+        create(RefreshResponseSchema, {
+          trips: [page.trips.t2],
+          said: [{ leave: T(leave), rides: [{}] }],
+          realtime: true,
+        });
       await LE.livePoll();
       await settle();
     };
@@ -1212,24 +1230,23 @@ await testAsync(
       eq([w.t0, w.t1, JS.journeyStart()], [Tms(t0), Tms(t1), Tms(t0)], msg);
     const first = (await show(leaving(8, 10), B))[0];
     is(first, 8, 10, 'as planned');
-    for (const [dep, off, t0, msg] of [
-      [18, false, 16, '8 min late'],
-      [18, false, 16, 'the same forecast again'],
-      [13, false, 11, 'the delay shrinks'],
-      [9, false, 7, 'a minute early'],
-      [18, true, 8, 'cancelled: no time gained'],
-      [9, true, 7, 'cancelled and early'],
-      [18, false, 16, 'late again'],
+    for (const [dep, t0, msg] of [
+      [18, 16, '8 min late'],
+      [18, 16, 'the same forecast again'],
+      [13, 11, 'the delay shrinks'],
+      [9, 7, 'a minute early'],
+      [18, 8, 'cancelled, late: no time gained'],
+      [18, 16, 'late again'],
     ] as const) {
-      await poll(dep, off);
+      await poll(dep, t0);
       is(first, t0, t0 + 2, msg);
     }
     const q4 = qSt('q4', east(A, 450), '4');
-    await poll(18, false, q4);
+    await poll(18, 16, q4);
     eq(nAsk(), 1, 'the walk to platform 4 asked');
     await answer(0, 420);
     is(first, 11, 18, 'seven minutes to the late train');
-    await poll(18, false, q4);
+    await poll(18, 16, q4);
     is(first, 11, 18, 'the next poll');
 
     const late = (await show(leaving(16, 18), B))[0]; // planned while late: not added twice
@@ -1238,27 +1255,18 @@ await testAsync(
       [25, 23],
       [10, 8],
     ]) {
-      await poll(dep);
+      await poll(dep, t0);
       is(late, t0, t0 + 2, `planned 8 min late, now at ${dep}`);
     }
     const gps = (await show(leaving(8, 10), B))[0]; // rerouted from where GPS puts you: no longer moved
-    await poll(18);
+    await poll(18, 16);
     Object.assign(gps, { reroute: { eta: Tms(17.5), sPerM: 1 } });
     for (const dep of [25, 12]) {
-      await poll(dep);
+      await poll(dep, dep - 2);
       is(gps, 16, 17.5, `rerouted, now at ${dep}`);
     }
-    const off = leaving(8, 10);
-    (off[1].kind.value as { cancelled: boolean }).cancelled = true;
-    const gone = (await show(off, B))[0];
-    await poll(18, true);
-    is(gone, 8, 10, 'planned cancelled, late');
-    await poll(9, true);
-    is(gone, 7, 9, 'planned cancelled, early');
-    await poll(18);
-    is(gone, 16, 18, 'planned cancelled, and it runs since, late');
     const tight = (await show(leaving(8.5, 10, 60), B))[0];
-    await poll(9);
+    await poll(9, 7.5);
     is(tight, 7.5, 8.5, 'still there 30 s before an early train');
 
     const set: number[] = [],
@@ -1267,7 +1275,7 @@ await testAsync(
       const RM = await loadMod('trip-reminders.ts');
       await show(leaving(8, 10), B);
       await RM.toggleLeave();
-      await poll(18);
+      await poll(18, 16);
       RM.syncLeave();
       eq([RM.leaveSet(), set], [true, [Tms(7), Tms(15)]], 'the leave bell moves with the walk');
     });
@@ -1279,14 +1287,15 @@ await testAsync('36: a journey opened from its row takes the time of its walk, n
   Object.assign(app('zh'), { planned: mkPlan(access(qSt('q1', S1, '1'))) });
   const o = await J.plans(A, { lngLat: B }),
     conn = o!.best,
-    ride = conn.parts.find((p: { type: string }) => p.type === 'ride') as unknown as { from: { dep: number } };
+    say = await sayer(),
+    later = (min: number) => say(conn, { leave: conn.t0 / 1000 + min * 60 });
   Object.assign(S.journey, { conn: null, steps: [], options: o, dest: { lngLat: B, title: 'Kunsthaus' } });
   const row = R.rowSteps(conn, 'Kunsthaus');
   await ansS(0, [S1, S1], true, 600);
-  ride.from.dep = T(18);
+  later(8);
   R.rowSteps(conn, 'Kunsthaus');
   eq([row[0].t0, row[0].t1], [Tms(8), Tms(18)], 'the row: ten minutes, eight later');
-  ride.from.dep = T(22); // later still by the time it is opened
+  later(12); // later still by the time it is opened
   Object.assign(S.journey, { conn, steps: JS.buildSteps(conn, 'Kunsthaus') });
   R.rowTimesInto(conn, S.journey.steps);
   eq([S.journey.steps[0].t0, S.journey.steps[0].t1], [Tms(12), Tms(22)], 'opened');
@@ -1333,15 +1342,12 @@ await testAsync(
     try {
       Date.now = () => Tms(-20);
       await show([rideLeg('t2', ...calls(0))], B);
-      page.trips = new Proxy(
-        {},
-        {
-          get: () => (
-            asked++,
-            down ? undefined : create(TripSchema, { tripId: 't2', serviceDate: '2026-11-23', calls: calls(late) })
-          ),
-        },
-      );
+      page.refresh = async () => {
+        asked++;
+        if (down) throw new Error('down');
+        const trips = [{ tripId: 't2', serviceDate: '2026-11-23', calls: calls(late) }];
+        return create(RefreshResponseSchema, { trips, realtime: true });
+      };
       eq([await poll(-20), LE.liveStale(Tms(-20))], [1, null], 'riding, on time');
       [late, down] = [15, true];
       eq(
@@ -1368,5 +1374,221 @@ await testAsync(
     }
   },
 );
+
+await testAsync(
+  '39: an open trip is brought up to date with one question, and shows what the engine says of it',
+  async () => {
+    const SAID = await loadMod('../said.ts'),
+      S1 = east(A, 100),
+      q1 = qSt('q1', S1, '1'),
+      call = (seq: number, quay: Quay, more: object) => create(StopCallSchema, { seq, quay, live: true, ...more }),
+      calls = (late: number) => [
+        call(0, q1, { dep: T(10 + late), aimedDep: T(10) }),
+        call(1, Q7, { arr: T(30 + late), aimedArr: T(30) }),
+      ],
+      said = (leave: number, lateMin?: number) =>
+        create(JourneySaidSchema, {
+          ...{ leave: T(leave), beThere: T(leave + 2), arrive: T(leave + 25), freeAt: T(leave + 23), lateMin },
+          rides: [{ firstLeg: 1, lastLeg: 1, board: { lateMin }, alight: { lateMin } }],
+        }),
+      news = (late: number, what = said(8 + late, late)) =>
+        create(RefreshResponseSchema, {
+          trips: [{ tripId: 't2', serviceDate: '2026-11-23', calls: calls(late) }],
+          said: [what],
+          realtime: true,
+        }),
+      open = async () => {
+        app();
+        const [a, b] = calls(0);
+        const legs = [walkLeg('access', point(A), point(S1, q1), T(8), 120), rideLeg('t2', a, b)];
+        await show([...legs, walkLeg('egress', point(B, Q7), point(PLACE), T(30), 120)], PLACE, false);
+        SAID.hear(S.journey.conn, said(8));
+        return S.journey.conn.parts.find((p: { type: string }) => p.type === 'ride');
+      },
+      poll = async (answer: () => Promise<RefreshResponse>) => {
+        page.refresh = answer;
+        await LE.livePoll();
+        await settle();
+        const walks = S.journey.steps.filter((x: FakeStep) => x.type === 'walk');
+        return walks.map((w: FakeStep) => (w.t0! - Tms(0)) / 60000);
+      };
+
+    let ride = await open();
+    // (3 min off the times of its trains: so it can only be the engine's word)
+    eq(await poll(async () => news(5, said(16, 8))), [16, 39], 'the walks begin when the engine says');
+    eq([page.held.length, SAID.saidLate(ride)], [1, 8], 'one question for all');
+    const legsAsked = () => page.held.at(-1)![0].legs!.map((l) => l.kind!.value as Record<string, unknown>);
+    eq(
+      legsAsked().map((l) => [l.dep, l.arr, l.lastDep, l.durationS]),
+      [
+        [T(8), undefined, undefined, 120],
+        [T(10), T(30), undefined, undefined],
+        [T(30), undefined, undefined, 120],
+      ],
+      'asked with the times it came with',
+    );
+    assert(!JSON.stringify(page.held).includes('pos'), 'and with no place');
+    eq(await poll(async () => news(5, said(18, 8))), [18, 41], 'something else said with the same times: shown too');
+    eq(await poll(async () => news(5, said(16, 8))), [16, 39], 'and back');
+    eq(await poll(async () => Promise.reject(new Error('down'))), [16, 39], 'no answer: what was said stands');
+    eq(ride.live[0].fails, 1, 'and it is known that none came');
+    eq([legsAsked()[1].dep, legsAsked()[1].lastDep], [T(10), T(15)], 'then with what is known last too');
+
+    // On another vehicle while the question is out: the answer is not for that one, and nor is what was said before.
+    const answer = defer<RefreshResponse>(),
+      polled = poll(() => answer.p);
+    ride.live[0] = { at: Tms(0), fails: 0 };
+    SAID.unsay(ride);
+    answer.res(news(5));
+    await polled;
+    eq([SAID.saidOf(ride), SAID.saidLate(ride)], [undefined, 0], 'nothing is said of the other vehicle');
+    await poll(async () => Promise.reject(new Error('down')));
+    eq([SAID.saidOf(ride), page.held.at(-1)![0].said!.rides!.length], [undefined, 0], 'nor without an answer');
+    JS.applyLiveTimes(S.journey.steps);
+    eq((S.journey.steps[0].t0 - Tms(0)) / 60000, 8, 'and one sets out as planned');
+    await poll(async () => news(5));
+    eq(SAID.saidLate(ride), 5, 'until the engine has been asked');
+
+    // A train the engine has nothing more of: over, once one is there; before that its times are not known any more.
+    const real = Date.now,
+      none = async (realtime = true) => create(RefreshResponseSchema, { said: [said(13, 5)], realtime });
+    try {
+      Date.now = () => Tms(34);
+      await poll(none);
+      eq([ride.live[0].fails, SAID.saidLate(ride)], [1, 5], 'on the way');
+      Date.now = () => Tms(38);
+      await poll(() => none(false));
+      eq(ride.live[0].fails, 2, 'there by its times, but there is no live data at all');
+      const at = ride.live[0].at;
+      await poll(async () => Object.assign(news(5), { realtime: false }));
+      eq([ride.live[0].at, ride.live[0].fails], [at, 0], 'nor is it over by the timetable');
+      await poll(none);
+      eq([ride.live[0].fails, ride.live[0].at, LE.liveStale(Tms(40))], [0, Tms(38), null], 'there');
+      const asked = page.held.length;
+      await poll(none);
+      eq(page.held.length, asked, 'and asked for no more');
+    } finally {
+      Date.now = real;
+    }
+
+    // On another vehicle, and asked for again before the first answer is there: only the newest answer counts, and only as a whole.
+    ride = await open();
+    const [first, second] = [defer<RefreshResponse>(), defer<RefreshResponse>()],
+      count = page.held.length;
+    const one = poll(() => first.p),
+      again = poll(() => first.p);
+    await settle();
+    eq(page.held.length - count, 1, 'not asked twice for the same');
+    ride.live[0] = { at: Tms(0), fails: 0 };
+    SAID.unsay(ride);
+    const two = poll(() => second.p);
+    second.res(news(5));
+    await two;
+    first.res(news(9));
+    await Promise.all([one, again]);
+    eq([page.held.length - count, SAID.saidLate(ride), ride.live[0].trip.calls[0].dep], [2, 5, T(15)], 'the newest');
+    await poll(async () => news(6));
+    eq(SAID.saidLate(ride), 6, 'and it goes on being asked for');
+
+    // Out of the train later than its times say, as the phone has seen it: the walk begins then.
+    await poll(async () => news(0, said(8)));
+    const last = S.journey.steps.at(-2),
+      out = S.journey.steps.find((x: FakeStep) => x.type === 'ride');
+    out.seen = Tms(37);
+    JS.applyLiveTimes(S.journey.steps);
+    eq((last.t0 - Tms(0)) / 60000, 37, 'seen getting out at :37');
+
+    // Opened when it is over already: asked for once.
+    try {
+      Date.now = () => Tms(33);
+      ride = await open();
+      await poll(none);
+      eq([page.held.length, ride.live[0].at], [1, Tms(33)], 'and the engine has nothing more of it');
+      await poll(none);
+      eq(page.held.length, 1, 'over');
+      eq(
+        [SAID.held(S.journey.conn).legs[1].kind.value.lastArr],
+        [T(30)],
+        'which the engine is told with the next question',
+      );
+    } finally {
+      Date.now = real;
+    }
+  },
+);
+
+await testAsync('40: two trains: what is said of one stands while the other changes', async () => {
+  const SAID = await loadMod('../said.ts'),
+    RT = await loadMod('ride-trouble.ts'),
+    S1 = east(A, 100),
+    q1 = qSt('q1', S1, '1'),
+    call = (seq: number, quay: Quay, more: object) => create(StopCallSchema, { seq, quay, live: true, ...more }),
+    a = call(0, q1, { dep: T(10), aimedDep: T(10) }),
+    b = call(1, Q7, { arr: T(30), aimedArr: T(30) }),
+    c = call(0, Q7, { dep: T(40), aimedDep: T(40) }),
+    d = call(1, Q9, { arr: T(60), aimedArr: T(60) }),
+    trip = (tripId: string, calls: StopCall[], more = {}) => ({ tripId, serviceDate: '2026-11-23', calls, ...more }),
+    said = (leftOut: boolean, more = {}) =>
+      create(JourneySaidSchema, {
+        ...{ leave: T(10), arrive: T(60) },
+        rides: [
+          { firstLeg: 0, lastLeg: 0 },
+          { firstLeg: 1, lastLeg: 1, alight: { leftOut } },
+        ],
+        changes: [{ spareS: 600 }],
+        ...more,
+      }),
+    both = [trip('t2', [a, b]), trip('t3', [c, d])],
+    answer = (more: object) => async () => create(RefreshResponseSchema, { realtime: true, ...more }),
+    down = async () => Promise.reject(new Error('down')),
+    poll = async (refresh: () => Promise<RefreshResponse>) => {
+      page.refresh = refresh;
+      await LE.livePoll();
+      await settle();
+    },
+    open = async () => {
+      app();
+      await show([rideLeg('t2', a, b), rideLeg('t3', c, d)], B, false);
+      SAID.hear(S.journey.conn, said(false));
+      return S.journey.conn.parts.filter((p: { type: string }) => p.type === 'ride');
+    };
+
+  const [one, two] = await open();
+  const start = () => (JS.startOf(S.journey.steps, S.journey.conn) - Tms(0)) / 60000;
+  await poll(answer({ trips: both, said: [said(true)] }));
+  eq([RT.skippedStop(two), start()], ['to', 10], 'the second no longer stops there');
+  const late = defer<RefreshResponse>(),
+    first = poll(() => late.p);
+  await settle();
+  page.refresh = down;
+  LE.rideOn(one, create(TripSchema, trip('t9', [a, b], { line: one.legs[0].line })), Tms(0));
+  await settle();
+  late.res(await answer({ trips: both, said: [said(false)] })());
+  await first;
+  await poll(down);
+  eq(RT.skippedStop(two), 'to', 'still, after a change to another first train and without an answer');
+  eq(one.legs[0].tripId, 't9', 'they are on the other one');
+  eq(page.held.at(-1)![0].said!.rides!.length, 1, 'and that is what the engine is told');
+  await poll(answer({ trips: both, said: [said(false, { leave: T(15) })] }));
+  eq([RT.skippedStop(two), start()], [null, 15], 'until it says otherwise; without a walk one sets out with the train');
+
+  // Two trains one sits through: the first is over where the second begins.
+  await open();
+  const through = rideLeg('t3', c, d);
+  if (through.kind.case === 'ride') through.kind.value.stayOnBoard = true;
+  await show([rideLeg('t2', a, b), through], B, false);
+  const [ride] = S.journey.conn.parts,
+    real = Date.now;
+  SAID.hear(S.journey.conn, said(false, { rides: [{ firstLeg: 0, lastLeg: 1 }], changes: [] }));
+  try {
+    Date.now = () => Tms(29);
+    await poll(answer({ trips: both, said: [S.journey.conn.said] }));
+    Date.now = () => Tms(34);
+    await poll(answer({ trips: [both[1]], said: [S.journey.conn.said] }));
+    eq([ride.live.map((k: { fails: number }) => k.fails), LE.liveStale(Tms(35))], [[0, 0], null], 'and not missed');
+  } finally {
+    Date.now = real;
+  }
+});
 
 finish('walkrefine');

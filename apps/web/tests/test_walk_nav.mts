@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import { clone, create, fromJson, type JsonValue, type MessageInitShape } from '@bufbuild/protobuf';
 import { DrawnLines, railPortals, rideTunnelParts } from '../src/live-lines.ts';
 import {
+  ChangeLevel,
   CoverKind,
   DoorKind,
   LiveState,
@@ -55,6 +56,7 @@ import {
   stubExports,
   test,
   testAsync,
+  sayer,
 } from './test-util.mts';
 import { localFrame, offset } from '../src/geo.ts';
 import { busExit, continuingStraight, hillStart } from '../src/walk-start.ts';
@@ -949,6 +951,7 @@ const doneLen = (stepIdx: number) =>
   });
 }
 
+const say = await sayer();
 s3PlanVal = null;
 follow = () => TR.trackJourney();
 clock += 3600 * 1000;
@@ -1984,10 +1987,21 @@ await testAsync(
       const lp = LL.liveParts(T4 + m * MIN);
       return lp?.kind === 'off' && lp.replan === true && noTime(lp, 'Bahnhof');
     };
+    assert(!saidB(25), 'too short for the stay, but the engine has not said so yet');
+    /** The engine says that there is too little time for the stay. */
+    const tooShort = (rides: object[], spareS: number) =>
+      say(
+        { parts: rides.map((s) => Object.assign(s, { type: 'ride' })) },
+        {},
+        [],
+        [{ level: ChangeLevel.MISSED, spareS, missedOverS: spareS, stayS: 900 }],
+      );
+    tooShort([s41, s42], -420);
     assert(saidB(25) && saidB(30) && saidB(34) && !saidB(36), 'broken via change window');
     const lateR4 = liveS(s4 - 1200, s4, 'S1', qb),
       outR4 = liveS(s4 + 600, s4 + 1800, 'S2', qb);
     outR4.stops = [outR4.from, outR4.to];
+    tooShort([lateR4, outR4], -300);
     const r4L = {
       type: 'ride',
       s: lateR4,
@@ -2607,6 +2621,7 @@ await testAsync(
       soon = (NOW - 20 * 60) * 1000;
     for (const by of [3600, 0]) {
       late.s.from.dep = DEP + by;
+      say(S.journey.conn, { leave: NOW + by });
       JS.applyLiveTimes(S.journey.steps);
       eq(
         [toStop.t0, TR.tripLive(soon), TR.tripLive(soon - 20 * 60000)],
@@ -2761,7 +2776,7 @@ await testAsync(
       if ((at0 = shows(20 + 0.4 * k * k, k)).includes('Get off at Ostring')) noticed = k; // 0.8 m/s²
     assert(noticed > 0 && noticed <= 18 && 0.4 * noticed ** 2 < 150, `noticed after ${noticed} s (${at0})`);
     assert(shows(200, 60).includes('Get off at Ostring'), 'held at a signal beside the platform: still on board');
-    s.from.skipped = true;
+    say(S.journey.conn, {}, [{ board: { leftOut: true } }]);
     assert(!LL.liveParts(clock)?.parts.join('').includes('no longer stops'), 'the stop to get on no longer matters');
 
     ({ shows } = await showPlatform(Mode.RAIL, 'S'));
@@ -2788,9 +2803,10 @@ await testAsync(
 );
 
 await testAsync('a stop of yours left out by the live data (rideTrouble)', async () => {
-  let { dep, s, live, kind } = await showLine();
+  let { dep, live, kind } = await showLine();
+  const says = (what: Parameters<typeof say>[2]) => say(S.journey.conn, {}, what);
   gpsAt(at(0, 0), dep - 120);
-  s.from.skipped = true;
+  says([{ board: { leftOut: true } }]);
   eq([live(), kind()], ['B 10 no longer stops at Halt 0', 'off'], 'waiting where it does not stop');
   gpsAt(at(3, 0), dep + 30);
   eq(live(), 'B 10 no longer stops at Halt 0', 'its time come: still so');
@@ -2799,7 +2815,7 @@ await testAsync('a stop of yours left out by the live data (rideTrouble)', async
   clock += 100000;
   S.tracking.track = null;
   assert(live().includes('Get off at Halt 5'), `GPS lost since: still on board (${live()})`);
-  s.to.skipped = true;
+  says([{ alight: { leftOut: true } }]);
   eq(live(), 'B 10 no longer stops at Halt 5');
   gpsAt(at(900, 0), dep + 320);
   eq(
@@ -2808,8 +2824,8 @@ await testAsync('a stop of yours left out by the live data (rideTrouble)', async
     'past its time, still on it',
   );
 
-  ({ dep, s, live, kind } = await showLine()); // without GPS: not known to be on it
-  s.from.skipped = true;
+  ({ dep, live, kind } = await showLine()); // without GPS: not known to be on it
+  says([{ board: { leftOut: true } }]);
   clock = (dep - 600) * 1000;
   eq(live(), 'B 10 no longer stops at Halt 0');
   clock = (dep + 30) * 1000;
@@ -2821,20 +2837,12 @@ await testAsync('a cancellation stays until a newer answer, however old the last
   clock = (dep - 600) * 1000;
   busTrip = null; // (none of the last 100 s)
   s.live[0] = { trip: { cancelled: true }, at: clock - 101000, fails: 3 };
+  say(S.journey.conn, {}, [{ cancelled: true }]);
   eq([live(), kind()], ['B 10 is cancelled', 'off'], 'no signal for 101 s');
   s.live[0].at = clock - 3600000;
   eq(live(), 'B 10 is cancelled', 'nor for an hour');
-  s.live[0] = { trip: { cancelled: false }, at: clock, fails: 0 };
+  say(S.journey.conn);
   assert(!live().includes('cancelled'), `a newer answer: it runs (${live()})`);
-  s.legs[0].cancelled = true;
-  assert(!live().includes('cancelled'), `cancelled already as it was planned, and it runs since (${live()})`);
-  for (const heard of [
-    { at: 0, fails: 0 },
-    { trip: { cancelled: true }, at: clock, fails: 0 },
-  ]) {
-    s.live[0] = heard;
-    eq(live(), 'B 10 is cancelled', 'nothing heard since, or the same');
-  }
 });
 
 await testAsync('"Next stop, get off" counts neither a stop left out nor one passed since GPS was lost', async () => {

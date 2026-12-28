@@ -301,7 +301,7 @@ fun JourneyDetails(
 
     val firstDep = journey.firstDepartureEpoch()
     val gone = !aboard && (firstDep - now) < -45
-    val delay = firstRide?.from?.delay(true)
+    val delay = journey.startDelay()
     val leftOut = journey.leftOut
     val disruptedHeader = journey.cancelled || hasMissed || leftOut != null
     val headerActText =
@@ -316,7 +316,7 @@ fun JourneyDetails(
                         phrase("Not enough time to change at {1}", late.from.quay.stationName) +
                             " · " +
                             phrase("{1} leaves {2}", lineLabel(late.first.line), swissTime(late.from.departure))
-                    } ?: tr("Missed")
+                    } ?: tr("Missed connection")
             leftOut != null -> phrase("{1} no longer stops at {2}", lineLabel(leftOut.first.line), leftOut.second)
             aboard && firstRide != null -> phrase("On board · get off at {1}", firstRide.to.quay.stationName)
             else -> departureMessage(journey, now)
@@ -977,6 +977,7 @@ fun JourneyDetails(
                                             actions = preview,
                                             start = "",
                                             end = if (i == parts.lastIndex) to else "",
+                                            previous = parts.getOrNull(i - 1) as? Part.Ride,
                                             next = parts.getOrNull(i + 1) as? Part.Ride,
                                             long = part.index in longWalkLegs,
                                             stepFree = stepFree,
@@ -1700,7 +1701,7 @@ internal fun JourneyMoreSheetContent(
                     )
                     when (cannotStart) {
                         JourneyCannotStartReason.CANCELLED -> KjTag(tr("Cancelled"), KjTagStyle.ALARM)
-                        JourneyCannotStartReason.MISSED -> KjTag(tr("Missed"), KjTagStyle.ALARM)
+                        JourneyCannotStartReason.MISSED -> KjTag(tr("Missed connection"), KjTagStyle.ALARM)
                         JourneyCannotStartReason.LEFT_OUT -> KjTag(tr("Skipped"), KjTagStyle.ALARM)
                         JourneyCannotStartReason.ENDED -> KjTag(tr("This journey has ended"), KjTagStyle.NEUTRAL)
                         JourneyCannotStartReason.NONE -> Unit

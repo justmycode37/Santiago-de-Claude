@@ -5,6 +5,7 @@ import {
   createClient,
   createContextKey,
   createContextValues,
+  type CallOptions,
   type Client,
   type Transport,
   type UnaryResponse,
@@ -16,6 +17,8 @@ export interface EngineRpc {
   client: Client<typeof Engine>;
   /** `getTrip` of a ride whose delay is known: that says more than the timetable, which is no answer here. */
   liveTrip: Client<typeof Engine>['getTrip'];
+  /** The same of open journeys. */
+  refresh: Client<typeof Engine>['refresh'];
   errorOf: (e: unknown) => RpcFailure;
   local: LocalSide | null;
 }
@@ -86,7 +89,8 @@ export const engineRpc = (
   const client = createClient(Engine, both?.transport ?? server);
   return {
     client,
-    liveTrip: (r, o) => client.getTrip(r, { ...o, contextValues: createContextValues().set(LIVE_ONLY, true) }),
+    liveTrip: (r, o) => client.getTrip(r, liveOnly(o)),
+    refresh: (r, o) => client.refresh(r, liveOnly(o)),
     local: both,
     errorOf: (e) => {
       const err = ConnectError.from(e);
@@ -102,6 +106,7 @@ const LATE_MS: Record<string, number> = {
     Reach: 3500,
     Departures: 3500,
     GetTrip: 3500,
+    Refresh: 3500,
     Reverse: 1200,
     Search: 1800,
   },
@@ -112,7 +117,8 @@ const lateMs = (method: string, req: object) =>
 /** Not asked here while the server answers: it knows more words, and a trip through several places takes many searches. */
 const serversOwn = (method: string, req: object) =>
   method === 'Search' || (method === 'Plan' && !!(req as PlanRequest).via.length);
-const LIVE_ONLY = createContextKey(false);
+const LIVE_ONLY = createContextKey(false),
+  liveOnly = (o?: CallOptions): CallOptions => ({ ...o, contextValues: createContextValues().set(LIVE_ONLY, true) });
 /** No answer, rather than one that says no: also when it has too much to do. */
 const gone = (e: unknown) =>
   ![Code.InvalidArgument, Code.NotFound, Code.FailedPrecondition, Code.OutOfRange].includes(ConnectError.from(e).code);

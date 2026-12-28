@@ -42,6 +42,8 @@ pub fn features(app: &App) -> Vec<&'static str> {
         "via",
         "via_place",
         "choose",
+        "said",
+        "refresh",
     ];
     let sources = app.search.as_ref().map_or(&[][..], |s| s.sources());
     let has = |name: &str| sources.iter().any(|s| s == name);
@@ -222,6 +224,11 @@ impl Engine for Service {
 
     async fn get_trip(&self, r: Request<pb::TripRequest>) -> Result<Response<pb::Trip>, Status> {
         answers::get_trip(&self.app, r.into_inner()).map(Response::new).map_err(refused)
+    }
+
+    async fn refresh(&self, r: Request<pb::RefreshRequest>) -> Result<Response<pb::RefreshResponse>, Status> {
+        let work = answers::refresh(&self.app, r.into_inner(), false).map_err(refused)?;
+        heavy_res(&self.app.due_slots, &self.app, work).await
     }
 
     async fn get_formation(&self, r: Request<pb::FormationRequest>) -> Result<Response<pb::Formation>, Status> {
@@ -486,6 +493,8 @@ mod tests {
         };
         for t in far_times() {
             assert!(refused_for_time(s.get_trip(trip(t)).await) && refused_for_time(s.vehicles(vehicles(t)).await));
+            let ask = pb::RefreshRequest { t: Some(t), ..Default::default() };
+            assert!(refused_for_time(s.refresh(Request::new(ask)).await));
             assert!(refused_for_time(s.due(due(t)).await) && refused_for_time(s.identify(identify(t)).await));
             assert!(
                 refused_for_time(s.r#match(matched(t, None)).await)
@@ -946,7 +955,7 @@ mod tests {
             }),
             ..Default::default()
         };
-        let r = s.plan(req_v(hut)).await.unwrap().into_inner();
+        let r = s.plan(req_v(hut.clone())).await.unwrap().into_inner();
         assert_eq!(
             (r.journeys[0].arr, walk_names(&r)),
             (
@@ -957,6 +966,40 @@ mod tests {
                 ],
             )
         );
+        // What is left at the one change (or before the first ride), told by the legs themselves.
+        let left = |j: &pb::Journey, stay: i64| {
+            let (mut from, mut walks, mut dep) = (None, 0, None);
+            for l in &j.legs {
+                match l.kind.as_ref().unwrap() {
+                    pb::leg::Kind::Walk(w) if from.is_none() => from = Some(w.arr),
+                    pb::leg::Kind::Walk(w) => walks += i64::from(w.duration_s),
+                    pb::leg::Kind::Ride(r) if dep.is_none() && from.is_some() => dep = r.from.as_ref().unwrap().dep,
+                    pb::leg::Kind::Ride(r) if dep.is_none() => from = r.to.as_ref().unwrap().arr,
+                    _ => {}
+                }
+            }
+            Some((i64::from(dep.unwrap()) - i64::from(from.unwrap()) - walks - stay) as i32)
+        };
+        let c = &r.journeys[0].said.as_ref().unwrap().changes[0];
+        assert!(c.level() == pb::ChangeLevel::Ok && c.missed_over_s.is_some());
+        assert_eq!(c.spare_s, left(&r.journeys[0], 0));
+        // A stay there, at the stop before, and at both, counts once each.
+        let at_b = |stay_s| pb::Via { place: st_ref("b"), stay_s, ..Default::default() };
+        let at_hut = |stay_s| pb::Via { stay_s, ..hut.clone() };
+        for (via, stay) in [
+            (vec![at_hut(240)], 240),
+            (vec![at_b(180), at_hut(0)], 180),
+            (vec![at_b(180), at_hut(240)], 420),
+            (vec![at_hut(240), at_b(60)], 300),
+        ] {
+            let r = s.plan(Request::new(pb::PlanRequest { via, ..req_v(at_b(0)).into_inner() })).await.unwrap();
+            let r = r.into_inner();
+            still_says(&s, &r).await;
+            let j = &r.journeys[0];
+            let c = &j.said.as_ref().unwrap().changes[0];
+            assert_eq!((c.stay_s, c.spare_s), (stay, left(j, stay.into())));
+            assert!(c.spare_s >= Some(0) && c.level() == pb::ChangeLevel::Ok);
+        }
 
         let r = s
             .plan(Request::new(pb::PlanRequest {
@@ -972,6 +1015,20 @@ mod tests {
             .into_inner();
         assert_eq!(r.journeys[0].arr, time::to_unix(today, 650 * 60) as u32);
         assert!(r.journeys[0].alerts.iter().any(|a| a.kind == pb::AlertKind::TightChange as i32));
+        let said = |r: &pb::PlanResponse| r.journeys[0].said.clone().unwrap().changes;
+        assert_eq!(said(&r)[0].level(), pb::ChangeLevel::Tight);
+        // The warning goes by the same limit: up to two minutes.
+        for (spare, tight) in [(119, true), (120, false)] {
+            let mut req = through_b(time::to_unix(today, 9 * 3600 + 50 * 60), &[30 * 60 - spare as u32]);
+            req.options = Some(pb::PlanOptions { transfer_margin_s: Some(0), ..Default::default() });
+            let r = s.plan(Request::new(req)).await.unwrap().into_inner();
+            assert_eq!(said(&r)[0].spare_s, Some(spare));
+            let warned = r.journeys[0]
+                .alerts
+                .iter()
+                .any(|a| a.text == format!("Tight change at b: {spare} s to spare after walking"));
+            assert_eq!((said(&r)[0].level() == pb::ChangeLevel::Tight, warned), (tight, tight));
+        }
 
         let hut2 = pb::Via {
             place: Some(pb::PlaceRef {
@@ -1016,6 +1073,10 @@ mod tests {
             .unwrap();
         assert_eq!(from_hut.slack_s, Some((ride_dep - from_hut.dep) as i32 - from_hut.duration_s - 360));
         assert!(from_hut.arr + 360 <= ride_dep);
+        still_says(&s, &r).await;
+        let said = j.said.as_ref().unwrap();
+        let first = said.first.as_ref().unwrap();
+        assert_eq!((first.stay_s, first.spare_s, said.changes.len()), (480, left(j, 480), 0));
 
         let far_hut = pb::Via {
             place: Some(pb::PlaceRef {
@@ -1162,6 +1223,9 @@ mod tests {
                 })
                 .unwrap();
             assert_eq!(w.slack_s, Some(600 - w.duration_s - want_extra - 60));
+            // (what a journey says to be spare leaves the margin asked for in it)
+            let c = &r.journeys[0].said.as_ref().unwrap().changes[0];
+            assert_eq!((c.spare_s, c.missed_over_s), (w.slack_s.map(|s| s + 60), Some(600 - want_extra)));
         }
 
         // Stay at first walked-to via station is not walk slack; consecutive near via places refused.
@@ -1189,6 +1253,75 @@ mod tests {
             let e = s_near.plan(Request::new(req_n(v))).await.unwrap_err();
             assert!(e.code() == tonic::Code::InvalidArgument && e.message().contains("walking distance"));
         }
+    }
+
+    /// Every journey brought up to date without any news says the same as before.
+    async fn still_says(s: &Service, r: &pb::PlanResponse) {
+        let journeys = r.journeys.iter().map(kante_answer::said::hold).collect();
+        let now = s.refresh(Request::new(pb::RefreshRequest { journeys, t: None })).await.unwrap().into_inner();
+        assert!(!now.said.is_empty() && !now.trips.is_empty());
+        assert_eq!(now.said, r.journeys.iter().map(|j| j.said.clone().unwrap()).collect::<Vec<_>>());
+    }
+
+    #[tokio::test]
+    async fn an_open_journey_is_brought_up_to_date() {
+        struct Late(TripLive);
+        impl LiveView for Late {
+            fn trip(&self, _: Date, t: TripIdx) -> Option<&TripLive> {
+                (t == 0).then_some(&self.0)
+            }
+            fn max_delay(&self) -> i32 {
+                600
+            }
+        }
+        let today = time::from_unix(now_unix()).0;
+        let s = bern_b_c_then([600, 610, 620, 640], [2, 2], |_| {});
+        let plan = through_b(time::to_unix(today, 590 * 60), &[240]);
+        let r = s.plan(Request::new(plan)).await.unwrap().into_inner();
+        still_says(&s, &r).await;
+        let held = kante_answer::said::hold(&r.journeys[0]);
+        let ask = |journeys| Request::new(pb::RefreshRequest { journeys, t: None });
+        let first = s.refresh(ask(vec![held.clone()])).await.unwrap().into_inner();
+        assert!(!first.realtime && first.trips.len() == 2);
+
+        let mut late = TripLive::from_delays(&[420; 2], &[420; 2]);
+        (late.observed_pos, late.first_live) = (0, 0);
+        s.app.live.write().view = Some(Arc::new(Late(late)));
+        // (one with a trip that is no longer known gets the news of the other, and a trip comes once, however its day is written)
+        let mut gone = held.clone();
+        if let Some(pb::held_leg::Kind::Ride(r)) = &mut gone.legs.last_mut().unwrap().kind {
+            r.trip_id = "gone".into();
+        }
+        let mut again = held.clone();
+        if let Some(pb::held_leg::Kind::Ride(r)) = &mut again.legs[0].kind {
+            r.service_date = r.service_date.replace('-', "");
+        }
+        let unsaid = pb::HeldJourney { said: None, ..held.clone() };
+        // (the engine on a phone leaves that to the server)
+        let here = |j: &pb::HeldJourney| {
+            let r = pb::RefreshRequest { journeys: vec![j.clone()], t: None };
+            answers::refresh(&s.app, r, true).unwrap()(&s.app.data)
+        };
+        assert_eq!(here(&gone).unwrap_err().code, kante_answer::status::Code::NotFound);
+        assert_eq!(here(&held).unwrap().trips.len(), 2);
+        let mut further = held.clone();
+        if let Some(pb::held_leg::Kind::Ride(r)) = &mut further.legs.last_mut().unwrap().kind {
+            r.to_seq = 99;
+        }
+        assert_eq!(here(&further).unwrap_err().code, kante_answer::status::Code::NotFound);
+        let now = s.refresh(ask(vec![held.clone(), gone, again, unsaid])).await.unwrap().into_inner();
+        assert!(now.realtime && now.trips.len() == 2 && now.said.len() == 4);
+        assert_eq!((&now.said[1], &now.said[2]), (&now.said[0], &now.said[0]));
+        // (of one nothing was said of yet the same, only without the stay asked for)
+        assert_eq!((now.said[3].leave, &now.said[3].rides), (now.said[0].leave, &now.said[0].rides));
+        assert_eq!((now.said[0].changes[0].stay_s, now.said[3].changes[0].stay_s), (240, 0));
+        let (was, is) = (&first.said[0], &now.said[0]);
+        assert_eq!((is.leave, is.arrive, is.late_min), (was.leave + 420, was.arrive, Some(7)));
+        assert_eq!(is.changes[0].spare_s, was.changes[0].spare_s.map(|s| s - 420));
+        assert_eq!((was.changes[0].level(), is.changes[0].level()), (pb::ChangeLevel::Ok, pb::ChangeLevel::Missed));
+
+        let e = s.refresh(ask(vec![held; 60])).await.unwrap_err();
+        assert_eq!(e.code(), tonic::Code::InvalidArgument);
     }
 
     #[tokio::test]
@@ -1219,12 +1352,21 @@ mod tests {
             .await
             .unwrap()
             .into_inner();
+        still_says(&s, &r).await;
         let j = r.journeys.last().expect("a journey");
         let rdep = j.legs.iter().find_map(|l| match &l.kind {
             Some(pb::leg::Kind::Ride(r)) => Some(r.from.as_ref()?.dep),
             _ => None,
         });
         assert!(rdep == Some(Some(time::to_unix(today, 1425 * 60) as u32)) && j.arr <= by);
+        // (one is free after the stay, and there a walk later)
+        let [.., pb::Leg { kind: Some(pb::leg::Kind::Walk(to)) }, pb::Leg { kind: Some(pb::leg::Kind::Walk(on)) }] =
+            &j.legs[..]
+        else {
+            panic!("expected two walks at the end")
+        };
+        let (said, free) = (j.said.as_ref().unwrap(), to.arr + 12 * 3600);
+        assert_eq!((said.free_at, said.arrive), (Some(free), (free + on.duration_s as u32 + 30) / 60 * 60));
 
         // Last look-ahead sees days of its last second; trip past 48:00 found after 2nd midnight; first ride two days on.
         let s = bern_b_c_then([0, 10, 20, 40], [0b1000, 0b10_0000], |_| {});

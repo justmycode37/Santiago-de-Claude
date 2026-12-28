@@ -1,5 +1,6 @@
 package app.omniroute.santiago.tracking
 
+import app.omniroute.santiago.journeys.endsWithSteps
 import app.omniroute.santiago.journeys.parts
 import app.omniroute.santiago.journeys.transfers
 import app.omniroute.santiago.transfers.directionsUnavailable
@@ -225,8 +226,12 @@ internal fun describe(m: TripModel, tracker: Tracker, fix: Fix?, now: Long, x: E
 }
 
 /** To the nearest minute where one walks at the end, as the trip itself says it ([shownArr]). */
-private fun shownArrivalMs(m: TripModel, end: Long) =
-    if (m.steps.size > 1 && m.steps.last() is FootStep) (end + 30_000) / 60_000 * 60_000 else end
+private fun shownArrivalMs(m: TripModel, end: Long): Long {
+    val last = m.steps.lastOrNull() as? FootStep
+    if (m.steps.size < 2 || last == null) return end
+    if (last.etaMs == null && m.journey.endsWithSteps) return last.t0 ?: end
+    return (end + 30_000) / 60_000 * 60_000
+}
 
 /** A change the live times leave no time for: the walk ends after the next ride leaves. */
 internal fun tooTight(m: TripModel, s: FootStep): Boolean {

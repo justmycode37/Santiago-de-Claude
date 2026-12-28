@@ -217,7 +217,8 @@ internal class EngineSides(
                 "PlanWalk",
                 "Reach",
                 "Departures",
-                "GetTrip" -> 3_500
+                "GetTrip",
+                "Refresh" -> 3_500
                 "Reverse" -> 1_200
                 // (somebody is typing)
                 "Search" -> 700

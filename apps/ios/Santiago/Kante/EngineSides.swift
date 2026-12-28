@@ -14,7 +14,7 @@ nonisolated final class EngineSides: Sendable {
 
     /// After this (seconds) a server that has not answered yet is late: the app may answer by the timetable. (Of a search: somebody is typing.)
     private static let late = [
-        "Plan": 7, "PlanWalk": 3.5, "Reach": 3.5, "Departures": 3.5, "GetTrip": 3.5, "Reverse": 1.2, "Search": 0.7,
+        "Plan": 7, "PlanWalk": 3.5, "Reach": 3.5, "Departures": 3.5, "GetTrip": 3.5, "Refresh": 3.5, "Reverse": 1.2, "Search": 0.7,
     ]
     /// So long the app is asked first when the server was away or late.
     static let downS = 30.0

@@ -3,6 +3,7 @@ import { create, type MessageInitShape } from '@bufbuild/protobuf';
 import {
   AlertKind,
   AlertSeverity,
+  ChangeLevel,
   LiveState,
   Mode,
   QuayAccess,
@@ -24,7 +25,7 @@ import {
 import { fromSwiss } from '../src/swiss-time.ts';
 import { trainSplit } from '../src/train-split.ts';
 import * as PB from '../src/gen/kante/v1/engine_pb.js';
-import { SRC_URL, assert, deepEq, eq, fakeModule, finish, group, loadMod, testAsync } from './test-util.mts';
+import { SRC_URL, assert, deepEq, eq, fakeModule, finish, group, loadMod, testAsync, sayer } from './test-util.mts';
 
 let prefs: Record<string, unknown> = {
   walkKmh: 4.7,
@@ -40,6 +41,7 @@ let depHandler: (req: { at: { case: string; value: string }; topUp?: number }) =
   quays: [],
 });
 let tripHandler: () => Promise<unknown> = async () => null;
+let refreshHandler: (held: unknown[]) => Promise<unknown> = async () => null;
 let walkHandler: () => Promise<Walk> = async () => {
   throw Object.assign(new Error('no way'), { reason: 'refused' });
 };
@@ -53,6 +55,7 @@ fakeModule(
       stationIdOf: (uic: string | number) => `st:${uic}`,
       failure: (e: { reason?: string } | null) => e?.reason ?? null,
       trip: () => tripHandler(),
+      refresh: (held: unknown[]) => refreshHandler(held),
       walk: () => walkHandler(),
       has: (f: string) => engineFeatures.has(f),
       plan: (req: PlanRequest) => planHandler(req),
@@ -164,251 +167,231 @@ const rv = (l: Leg) => l.kind.value as RideLeg,
   wv = (l: Leg) => l.kind.value as Walk;
 
 group('Journey notes & list filtering');
-await testAsync(
-  'rowNotes, changeSpares, cancelled/missed lists, alerts, walk features, rides & transferMarginS',
-  async () => {
-    const T = 1796025600,
-      { WARNING, SEVERE, INFO } = AlertSeverity;
-    const al = (severity: AlertSeverity, kind: AlertKind, text: string, leg?: number): AlertInit => ({
-      severity,
-      kind,
-      text,
-      ...(leg != null ? { leg } : {}),
-    });
-    const s44 = ride(
-      line('S44', 'S'),
-      'Thun',
-      call('Bern', 1, undefined, T + 600),
-      call('Thurnen, Bahnhof', 2, T + 1500),
-    );
-    const bus = ride(
-      line('323', 'B', Mode.BUS),
-      'Schwarzenburg',
-      call('Thurnen, Bahnhof', 3, undefined, T + 1620),
-      call('Riggisberg', 4, T + 2400),
-    );
-    const change = walk(WalkKind.TRANSFER, T + 1500, 34, { officialMinS: 120, slackS: 86 });
-    const planOpts = (journeys: Journey[], walkOnly?: Journey) => {
-      planHandler = async () => create(PB.PlanResponseSchema, { journeys, walkOnly, tookMs: 1, realtime: true });
-      return KanteJourney.plans([7.44, 46.95], { lngLat: [7.5, 46.84] });
-    };
-    const late = (c: StopCall, dep: boolean, s: number) => {
-      if (dep) c.dep = (c.aimedDep ??= c.dep)! + s;
-      else c.arr = (c.aimedArr ??= c.arr)! + s;
-      c.live = true;
-    };
-    const j = (await planOpts([
-      journey(
-        [walk(WalkKind.ACCESS, T, 570), s44, change, bus],
-        [al(WARNING, AlertKind.TIGHT_CHANGE, 'Tight change', 2)],
-      ),
-    ]))!.best;
-    const [train, coach] = j.parts.filter((p: { type: string }) => p.type === 'ride');
-    const tightOk =
-      N.changeSpares(j)[0].s === 86 &&
-      N.rowNotes(j).flag === 'tight' &&
-      !N.rowNotes(j).alert &&
-      N.rowNotes(j, 2).flag === 'tight' &&
-      N.changeSpares(j, 2)[0].short;
-    late(coach.from, true, 300);
-    const okAfter = N.rowNotes(j).flag === null;
-    late(coach.from, true, -60);
-    late(train.to, false, 60);
-    assert(
-      tightOk &&
-        okAfter &&
-        N.rowNotes(j).flag === 'missed' &&
-        N.rowNotes(j, 0, [{ level: 'ok', short: false }]).flag === null &&
-        N.rowNotes(j, 0, [
-          { level: 'tight', short: false },
-          { level: 'ok', short: false },
-        ]).flag === 'tight',
-      'tight/missed & spares',
-    );
-    const rn = (ls: Leg[], als: AlertInit[] = []) => N.rowNotes({ ...journey(ls, als), parts: [] }).alert;
-    eq(
-      [
-        rn(
-          [s44, change, bus],
-          [
-            al(INFO, AlertKind.DELAY, 'delay', 0),
-            al(WARNING, AlertKind.PLATFORM_CHANGE, 'Bay B', 2),
-            al(SEVERE, AlertKind.CANCELLED, 'cancelled', 2),
-          ],
-        )?.kind,
-        rn([s44, change, bus], [al(WARNING, AlertKind.PLATFORM_CHANGE, 'pl 7', 0)]),
-        rn([s44]),
-        rn([s44, walk(WalkKind.EGRESS, T + 1500, 240)], [al(WARNING, AlertKind.OTHER, 'door', 1)]),
-        rn([s44, change, bus], [al(WARNING, AlertKind.OTHER, 'change', 1)])?.leg,
-      ],
-      [AlertKind.PLATFORM_CHANGE, null, null, null, 1],
-    );
-
-    const mkIc = (id: string, dep: number, arr: number, cancelled = false, alerts: AlertInit[] = []) =>
-      journey(
+await testAsync('rowNotes, cancelled/missed lists, alerts, walk features, rides & transferMarginS', async () => {
+  const T = 1796025600,
+    { WARNING, SEVERE, INFO } = AlertSeverity;
+  const al = (severity: AlertSeverity, kind: AlertKind, text: string, leg?: number): AlertInit => ({
+    severity,
+    kind,
+    text,
+    ...(leg != null ? { leg } : {}),
+  });
+  const s44 = ride(
+    line('S44', 'S'),
+    'Thun',
+    call('Bern', 1, undefined, T + 600),
+    call('Thurnen, Bahnhof', 2, T + 1500),
+  );
+  const bus = ride(
+    line('323', 'B', Mode.BUS),
+    'Schwarzenburg',
+    call('Thurnen, Bahnhof', 3, undefined, T + 1620),
+    call('Riggisberg', 4, T + 2400),
+  );
+  const change = walk(WalkKind.TRANSFER, T + 1500, 34, { officialMinS: 120, slackS: 86 });
+  const planOpts = (journeys: Journey[], walkOnly?: Journey) => {
+    planHandler = async () => create(PB.PlanResponseSchema, { journeys, walkOnly, tookMs: 1, realtime: true });
+    return KanteJourney.plans([7.44, 46.95], { lngLat: [7.5, 46.84] });
+  };
+  const j = (await planOpts([
+    journey(
+      [walk(WalkKind.ACCESS, T, 570), s44, change, bus],
+      [al(WARNING, AlertKind.TIGHT_CHANGE, 'Tight change', 2)],
+    ),
+  ]))!.best;
+  const say = await sayer();
+  const spares = (...levels: string[]) => levels.map((level) => ({ level, short: false }));
+  assert(
+    !N.rowNotes(j).alert &&
+      N.rowNotes(j).flag === null &&
+      N.rowNotes(j, spares('ok')).flag === null &&
+      N.rowNotes(j, [{ level: 'ok', short: true }]).flag === 'tight' &&
+      N.rowNotes(j, spares('tight', 'ok')).flag === 'tight' &&
+      N.rowNotes(j, spares('tight', 'missed')).flag === 'missed',
+    'tight/missed & spares',
+  );
+  const rn = (ls: Leg[], als: AlertInit[] = []) => N.rowNotes({ ...journey(ls, als), parts: [] }).alert;
+  eq(
+    [
+      rn(
+        [s44, change, bus],
         [
-          ride(line('IC8', 'IC'), 'Zürich HB', call('Bern', 1, undefined, T + dep), call('Zürich HB', 9, T + arr), {
-            cancelled,
-          }),
+          al(INFO, AlertKind.DELAY, 'delay', 0),
+          al(WARNING, AlertKind.PLATFORM_CHANGE, 'Bay B', 2),
+          al(SEVERE, AlertKind.CANCELLED, 'cancelled', 2),
         ],
-        alerts,
-        id,
-      );
-    const cancelled = mkIc('c', 360, 3900, true, [al(SEVERE, AlertKind.CANCELLED, 'cancelled', 0)]);
-    const sound = journey(
-      [ride(line('IR', 'IR'), 'Zürich HB', call('Bern', 1, undefined, T + 420), call('Zürich HB', 9, T + 4200))],
-      [],
-      's',
-    );
-    const later = mkIc('l', 2160, 5700),
-      missed = journey([s44, change, bus], [al(SEVERE, AlertKind.MISSED_CONNECTION, 'missed', 1)], 'm');
-    const o = (await planOpts([cancelled, sound, later, missed]))!;
-    assert(
-      o.list.map((x: { id: string }) => x.id).join() === 'c,s,l' &&
-        o.best.id === 's' &&
-        N.rowNotes(o.list[0]).cancelled &&
-        !N.rowNotes(o.list[1]).cancelled &&
-        N.rowNotes(o.list[0]).alert === null,
-    );
-    const off = o.list[0].parts.find((p: { type: string }) => p.type === 'ride')!;
-    off.live[0] = { trip: { cancelled: false }, at: 1, fails: 0 };
-    assert(!N.rowNotes(o.list[0]).cancelled, 'a newer answer says that it runs');
-    off.live[0] = { at: 0, fails: 0 };
-    const both = journey(cancelled.legs, [...cancelled.alerts, al(SEVERE, AlertKind.MISSED_CONNECTION, 'm', 0)], 'b');
-    for (const [js, wo, wantList, wantBest] of [
-      [[sound, mkIc('f', 480, 3600, true)], undefined, 's,f', null],
-      [[cancelled], undefined, null, 'c'],
-      [[both, sound], undefined, 'b,s', null],
-      [[cancelled], journey([walk(WalkKind.DIRECT, T, 4000)], [], 'w'), null, 'w'],
-    ] as [Journey[], Journey | undefined, string | null, string | null][]) {
-      const res = (await planOpts(js, wo))!;
-      if (wantList) eq(res.list.map((x: { id: string }) => x.id).join(), wantList);
-      if (wantBest) eq(res.best.id, wantBest);
-    }
+      )?.kind,
+      rn([s44, change, bus], [al(WARNING, AlertKind.PLATFORM_CHANGE, 'pl 7', 0)]),
+      rn([s44]),
+      rn([s44, walk(WalkKind.EGRESS, T + 1500, 240)], [al(WARNING, AlertKind.OTHER, 'door', 1)]),
+      rn([s44, change, bus], [al(WARNING, AlertKind.OTHER, 'change', 1)])?.leg,
+    ],
+    [AlertKind.PLATFORM_CHANGE, null, null, null, 1],
+  );
 
-    const unsure = al(WARNING, AlertKind.OTHER, 'No step-free way', 0),
-      legs: Leg[] = [walk(WalkKind.ACCESS, T, 570), s44, change, bus];
-    const jSh = journey(legs, [
-      al(SEVERE, AlertKind.CANCELLED, 'c', 3),
-      al(INFO, AlertKind.TIGHT_CHANGE, 'min', 2),
-      al(WARNING, AlertKind.TIGHT_CHANGE, 'tight', 2),
-      al(INFO, AlertKind.LONG_WALK, 'long', 0),
-      unsure,
-      al(WARNING, AlertKind.OTHER, 'Whole journey'),
-    ]);
-    const wFacts = (k: WalkKind, d: number, ex?: Record<string, unknown>) => N.factsOf(wv(walk(k, T, d, ex)));
-    const stairsFacts = wFacts(WalkKind.TRANSFER, 122, { stairsUp: 30, stairsDown: 42, stepFree: false }),
-      fl = wFacts(WalkKind.ACCESS, 300);
-    const lf = N.walkFeatures([{ facts: wFacts(WalkKind.TRANSFER, 437, { lifts: 1, escalators: 2 }) }], false);
-    const funi = rv(
-      ride(
-        line('', 'FUN', Mode.FUNICULAR),
-        'Gurten Kulm',
-        call('Wabern', 1, undefined, T),
-        call('Gurten Kulm', 2, T + 300),
-        { headwayS: 900 },
-      ),
-    );
-    const re1 = rv(ride(line('RE1', 'RE'), 'Bern', call('Frutigen', 1, undefined, T), call('Spiez', 2, T + 900)));
-    const mkCont = (ln: string) =>
-      rv(
-        ride(line(ln, 'RE'), 'Bern', call('Spiez', 2, T + 900, T + 960), call('Bern', 3, T + 2700), {
-          stayOnBoard: true,
-        }),
-      );
-    const sameR = mkCont('RE1'),
-      othR = mkCont('RE2'),
-      lineName = (l: RideLeg) => l.line?.name || '';
-    const coupled = { ...re1, headsign: 'Domodossola (I) | Zweisimmen' };
-    const branch = { ...sameR, headsign: 'Domodossola (I)' },
-      other = { ...othR, headsign: 'Zweisimmen' };
-    eq(trainSplit([coupled, branch]), { next: branch, at: 'Spiez', destination: branch.headsign });
-    eq(trainSplit([coupled, other])?.destination, 'Zweisimmen');
-    for (const legs of [
-      [coupled],
-      [re1, sameR],
-      [coupled, sameR],
-      [coupled, { ...branch, stayOnBoard: false }],
-      [coupled, { ...branch, from: call('Thun', 4) }],
-      [{ ...coupled, line: line('B', 'B', Mode.BUS) }, branch],
-      [{ ...coupled, headsign: 'Domodossola | Domodossola (I)' }, branch],
-    ])
-      eq(trainSplit(legs), null);
-    assert(
-      N.topAlerts(jSh)
-        .map((a: { text: string }) => a.text)
-        .join(' | ') === 'Whole journey' &&
-        N.walkAlerts(jSh, [wv(legs[0])])[0]?.text === unsure.text &&
-        !N.walkAlerts(jSh, [wv(legs[2])]).length &&
-        !N.topAlerts(journey([s44])).length &&
-        lf.text.join(', ') === '2 escalators, lift' &&
-        lf.stepFree &&
-        !N.walkFeatures([{ facts: fl }], false).stepFree &&
-        N.walkFeatures([{ facts: fl }], true).stepFree &&
-        !N.walkFeatures([{ facts: fl }, {}], true).stepFree &&
-        !N.walkFeatures([{ facts: wFacts(WalkKind.ACCESS, 300, { approximate: true }) }], true).stepFree &&
-        !N.walkFeatures([{ approxTo: 3, facts: fl }], true).stepFree &&
-        KanteJourney.routed(wv(walk(WalkKind.TRANSFER, T, 122, { stairsUp: 30 })))!.facts!.stairsUp === 30 &&
-        KanteJourney.routed(wv(walk(WalkKind.ACCESS, T, 300, { approximate: true })))!.facts!.approximate &&
-        N.stepFreeUnknown([{ approxTo: 3 }], true) &&
-        N.stepFreeUnknown([{ approx: true }], true) &&
-        !N.stepFreeUnknown([{ approxTo: 3 }], false) &&
-        !N.stepFreeUnknown([{}], true) &&
-        !N.continuesAs({ legs: [re1, sameR] }, lineName).length &&
-        N.continuesAs({ legs: [re1, othR] }, lineName)[0] === othR &&
-        N.ACCESS[QuayAccess.AUTONOMOUS]!.text === 'Step-free boarding' &&
-        N.ACCESS[QuayAccess.AUTONOMOUS]!.ok &&
-        !N.ACCESS[QuayAccess.ASSISTED_ON_NOTICE]!.ok,
-    );
-    const reqJ = await planOpts([
-      journey([
-        ride(line('B', 'B', Mode.BUS), 'X', call('A', 1, undefined, T), call('C', 3, T + 600), {
-          intermediate: [call('B', 2, T + 300, T + 300, undefined, { onRequest: true })],
-        }),
-      ]),
-    ]);
-    eq(
+  const mkIc = (id: string, dep: number, arr: number, cancelled = false, alerts: AlertInit[] = []) =>
+    journey(
       [
-        N.walkFeatures([{ facts: stairsFacts }], false).text.join(', '),
-        N.officialShort(300, 420),
-        N.officialShort(420, 420),
-        N.officialShort(300, undefined),
-        N.earlyText(T * 1000, (T + 200) * 1000),
-        N.earlyText(T * 1000, (T + 30) * 1000),
-        N.headwayText({ legs: [funi] }),
-        N.headwayText({ legs: [rv(s44)] }),
-        reqJ!.best.parts[0].stops[1].onRequest,
+        ride(line('IC8', 'IC'), 'Zürich HB', call('Bern', 1, undefined, T + dep), call('Zürich HB', 9, T + arr), {
+          cancelled,
+        }),
       ],
-      [
-        '30 steps up, 42 steps down',
-        'Shorter than the official 7 min change time here',
-        '',
-        '',
-        'to be there 3 min early',
-        '',
-        'Runs about every 15 min; times are approximate',
-        '',
-        true,
-      ],
+      alerts,
+      id,
     );
-    for (const [p, want] of [
-      [{}, 0],
-      [{ walkKmh: 3 }, 60],
-      [{ walkKmh: 4 }, 60],
-      [{ stepFree: true }, 60],
-      [{ wheelchair: true }, 60],
-      [{ walkKmh: 3, extraChangeMin: 3 }, 180],
-    ] as [Record<string, unknown>, number][]) {
-      const w = prefs;
-      prefs = { ...prefs, ...p };
-      try {
-        eq(KanteJourney.options().transferMarginS, want);
-      } finally {
-        prefs = w;
-      }
+  const cancelled = mkIc('c', 360, 3900, true, [al(SEVERE, AlertKind.CANCELLED, 'cancelled', 0)]);
+  const sound = journey(
+    [ride(line('IR', 'IR'), 'Zürich HB', call('Bern', 1, undefined, T + 420), call('Zürich HB', 9, T + 4200))],
+    [],
+    's',
+  );
+  const later = mkIc('l', 2160, 5700),
+    missed = journey([s44, change, bus], [al(SEVERE, AlertKind.MISSED_CONNECTION, 'missed', 1)], 'm');
+  const o = (await planOpts([cancelled, sound, later, missed]))!;
+  say(o.list[0], {}, [{ cancelled: true }]);
+  assert(
+    o.list.map((x: { id: string }) => x.id).join() === 'c,s,l' &&
+      o.best.id === 's' &&
+      N.rowNotes(o.list[0]).cancelled &&
+      !N.rowNotes(o.list[1]).cancelled &&
+      N.rowNotes(o.list[0]).alert === null,
+  );
+  say(o.list[0]);
+  assert(!N.rowNotes(o.list[0]).cancelled, 'a newer answer says that it runs');
+  const both = journey(cancelled.legs, [...cancelled.alerts, al(SEVERE, AlertKind.MISSED_CONNECTION, 'm', 0)], 'b');
+  for (const [js, wo, wantList, wantBest] of [
+    [[sound, mkIc('f', 480, 3600, true)], undefined, 's,f', null],
+    [[cancelled], undefined, null, 'c'],
+    [[both, sound], undefined, 'b,s', null],
+    [[cancelled], journey([walk(WalkKind.DIRECT, T, 4000)], [], 'w'), null, 'w'],
+  ] as [Journey[], Journey | undefined, string | null, string | null][]) {
+    const res = (await planOpts(js, wo))!;
+    if (wantList) eq(res.list.map((x: { id: string }) => x.id).join(), wantList);
+    if (wantBest) eq(res.best.id, wantBest);
+  }
+
+  const unsure = al(WARNING, AlertKind.OTHER, 'No step-free way', 0),
+    legs: Leg[] = [walk(WalkKind.ACCESS, T, 570), s44, change, bus];
+  const jSh = journey(legs, [
+    al(SEVERE, AlertKind.CANCELLED, 'c', 3),
+    al(INFO, AlertKind.TIGHT_CHANGE, 'min', 2),
+    al(WARNING, AlertKind.TIGHT_CHANGE, 'tight', 2),
+    al(INFO, AlertKind.LONG_WALK, 'long', 0),
+    unsure,
+    al(WARNING, AlertKind.OTHER, 'Whole journey'),
+  ]);
+  const wFacts = (k: WalkKind, d: number, ex?: Record<string, unknown>) => N.factsOf(wv(walk(k, T, d, ex)));
+  const stairsFacts = wFacts(WalkKind.TRANSFER, 122, { stairsUp: 30, stairsDown: 42, stepFree: false }),
+    fl = wFacts(WalkKind.ACCESS, 300);
+  const lf = N.walkFeatures([{ facts: wFacts(WalkKind.TRANSFER, 437, { lifts: 1, escalators: 2 }) }], false);
+  const funi = rv(
+    ride(
+      line('', 'FUN', Mode.FUNICULAR),
+      'Gurten Kulm',
+      call('Wabern', 1, undefined, T),
+      call('Gurten Kulm', 2, T + 300),
+      { headwayS: 900 },
+    ),
+  );
+  const re1 = rv(ride(line('RE1', 'RE'), 'Bern', call('Frutigen', 1, undefined, T), call('Spiez', 2, T + 900)));
+  const mkCont = (ln: string) =>
+    rv(
+      ride(line(ln, 'RE'), 'Bern', call('Spiez', 2, T + 900, T + 960), call('Bern', 3, T + 2700), {
+        stayOnBoard: true,
+      }),
+    );
+  const sameR = mkCont('RE1'),
+    othR = mkCont('RE2'),
+    lineName = (l: RideLeg) => l.line?.name || '';
+  const coupled = { ...re1, headsign: 'Domodossola (I) | Zweisimmen' };
+  const branch = { ...sameR, headsign: 'Domodossola (I)' },
+    other = { ...othR, headsign: 'Zweisimmen' };
+  eq(trainSplit([coupled, branch]), { next: branch, at: 'Spiez', destination: branch.headsign });
+  eq(trainSplit([coupled, other])?.destination, 'Zweisimmen');
+  for (const legs of [
+    [coupled],
+    [re1, sameR],
+    [coupled, sameR],
+    [coupled, { ...branch, stayOnBoard: false }],
+    [coupled, { ...branch, from: call('Thun', 4) }],
+    [{ ...coupled, line: line('B', 'B', Mode.BUS) }, branch],
+    [{ ...coupled, headsign: 'Domodossola | Domodossola (I)' }, branch],
+  ])
+    eq(trainSplit(legs), null);
+  assert(
+    N.topAlerts(jSh)
+      .map((a: { text: string }) => a.text)
+      .join(' | ') === 'Whole journey' &&
+      N.walkAlerts(jSh, [wv(legs[0])])[0]?.text === unsure.text &&
+      !N.walkAlerts(jSh, [wv(legs[2])]).length &&
+      !N.topAlerts(journey([s44])).length &&
+      lf.text.join(', ') === '2 escalators, lift' &&
+      lf.stepFree &&
+      !N.walkFeatures([{ facts: fl }], false).stepFree &&
+      N.walkFeatures([{ facts: fl }], true).stepFree &&
+      !N.walkFeatures([{ facts: fl }, {}], true).stepFree &&
+      !N.walkFeatures([{ facts: wFacts(WalkKind.ACCESS, 300, { approximate: true }) }], true).stepFree &&
+      !N.walkFeatures([{ approxTo: 3, facts: fl }], true).stepFree &&
+      KanteJourney.routed(wv(walk(WalkKind.TRANSFER, T, 122, { stairsUp: 30 })))!.facts!.stairsUp === 30 &&
+      KanteJourney.routed(wv(walk(WalkKind.ACCESS, T, 300, { approximate: true })))!.facts!.approximate &&
+      N.stepFreeUnknown([{ approxTo: 3 }], true) &&
+      N.stepFreeUnknown([{ approx: true }], true) &&
+      !N.stepFreeUnknown([{ approxTo: 3 }], false) &&
+      !N.stepFreeUnknown([{}], true) &&
+      !N.continuesAs({ legs: [re1, sameR] }, lineName).length &&
+      N.continuesAs({ legs: [re1, othR] }, lineName)[0] === othR &&
+      N.ACCESS[QuayAccess.AUTONOMOUS]!.text === 'Step-free boarding' &&
+      N.ACCESS[QuayAccess.AUTONOMOUS]!.ok &&
+      !N.ACCESS[QuayAccess.ASSISTED_ON_NOTICE]!.ok,
+  );
+  const reqJ = await planOpts([
+    journey([
+      ride(line('B', 'B', Mode.BUS), 'X', call('A', 1, undefined, T), call('C', 3, T + 600), {
+        intermediate: [call('B', 2, T + 300, T + 300, undefined, { onRequest: true })],
+      }),
+    ]),
+  ]);
+  eq(
+    [
+      N.walkFeatures([{ facts: stairsFacts }], false).text.join(', '),
+      N.officialShort(300, 420),
+      N.officialShort(420, 420),
+      N.officialShort(300, undefined),
+      N.earlyText(T * 1000, (T + 200) * 1000),
+      N.earlyText(T * 1000, (T + 30) * 1000),
+      N.headwayText({ legs: [funi] }),
+      N.headwayText({ legs: [rv(s44)] }),
+      reqJ!.best.parts[0].stops[1].onRequest,
+    ],
+    [
+      '30 steps up, 42 steps down',
+      'Shorter than the official 7 min change time here',
+      '',
+      '',
+      'to be there 3 min early',
+      '',
+      'Runs about every 15 min; times are approximate',
+      '',
+      true,
+    ],
+  );
+  for (const [p, want] of [
+    [{}, 0],
+    [{ walkKmh: 3 }, 60],
+    [{ walkKmh: 4 }, 60],
+    [{ stepFree: true }, 60],
+    [{ wheelchair: true }, 60],
+    [{ walkKmh: 3, extraChangeMin: 3 }, 180],
+  ] as [Record<string, unknown>, number][]) {
+    const w = prefs;
+    prefs = { ...prefs, ...p };
+    try {
+      eq(KanteJourney.options().transferMarginS, want);
+    } finally {
+      prefs = w;
     }
-  },
-);
+  }
+});
 
 group('Onboard planning, paging & board cache');
 await testAsync('KanteJourney.onboard(), KanteJourney.more() & Less-outside second request', async () => {
@@ -910,6 +893,7 @@ await testAsync('joinPlans: engine failures, requests at a time, other ways, jou
   });
   const { journeyOf } = await loadMod('engine-journey.ts', SRC_URL),
     friend = journeyOf(journey([own]));
+  friend.said = create(PB.JourneySaidSchema, { leave: T, rides: [{}, {}] });
   const dest = { lngLat: [7.5, 47.2] as LngLat };
   const down = () => Object.assign(new Error('engine: no answer'), { reason: 'down' }),
     refused = () => Object.assign(new Error('engine: no'), { reason: 'refused' });
@@ -974,7 +958,66 @@ await testAsync('joinPlans: engine failures, requests at a time, other ways, jou
     for (const j of met) {
       const r = j.legs.map((l: Leg) => rv(l)).find((x: RideLeg) => x.tripId === 'ic');
       eq(r.otherWays, [], 'their other ways start at their stop');
+      eq(j.said, undefined, 'what the engine said is of the friend’s trip');
     }
+    // The bus is five minutes late by now: they show it, and what the engine says by it.
+    const late = Object.assign(call('Home', 90, undefined, T + 300), { live: true });
+    refreshHandler = async (held) => ({
+      trips: [{ tripId: 'bus', serviceDate: rv(met[0].legs[0]).serviceDate, calls: [late] }],
+      said: held.map(() => create(PB.JourneySaidSchema, { leave: T + 300, lateMin: 5, rides: [{}, {}] })),
+      realtime: true,
+    });
+    let most1 = 0;
+    const answered = refreshHandler;
+    refreshHandler = (held) => {
+      most1 = Math.max(
+        most1,
+        (held as { legs: unknown[] }[]).reduce((n, h) => n + h.legs.length, 0),
+      );
+      return answered(held);
+    };
+    for (const j of (await run()).list.filter(meetingOf)) {
+      const [bus, train] = j.parts.filter((p: { type: string }) => p.type === 'ride');
+      eq([bus.from.dep, bus.live[0].at, train.live[0].at, j.said.lateMin], [T + 300, T * 1000, 0, 5], 'as it runs now');
+    }
+    // Their train is later by now: so is the meeting. And the latest way does not run any more: the next one takes its place.
+    const now = calls.map((c) => ({ ...c, arr: c.arr! + 240, dep: c.dep! + 240, live: true }));
+    refreshHandler = async (held) => ({
+      trips: [{ tripId: 'ic', serviceDate: rv(own).serviceDate, calls: now }],
+      said: held.map((h) => {
+        const { dep, toSeq } = (h as { legs: { kind: { value: { dep: number; toSeq: number } } }[] }).legs[0].kind
+          .value;
+        return create(PB.JourneySaidSchema, { leave: dep - 60, rides: [{ cancelled: off(toSeq) }, {}] });
+      }),
+      realtime: true,
+    });
+    let off = (seq: number): boolean => seq === 20;
+    // (from the 20th stop on the bus is quicker: a second way, later there but less time together)
+    planHandler = answers((c, by) => {
+      const j = feeder(c, by);
+      if (c.seq >= 20) j.dep = rv(j.legs[0]).from!.dep! += 400;
+      return res(j);
+    });
+    const later = await run(),
+      ways = later.list.filter(meetingOf);
+    eq(
+      ways.map((j: { legs: Leg[] }) => rv(j.legs[0]).to!.seq),
+      [21, 10],
+      'not the 20th stop: its bus is cancelled',
+    );
+    eq(later.best, ways[0]);
+    for (const j of ways) {
+      const m = meetingOf(j),
+        was = calls.find((c) => c.seq === m.seq)!;
+      eq([m.at, m.until], [(was.dep! + 240) * 1000, (calls.at(-1)!.arr! + 240) * 1000], 'as their train runs now');
+      eq([m.togetherS, m.extraS], [(m.until - m.at) / 1000, Math.max(0, solo - (j.said.leave as number))]);
+    }
+    off = () => true;
+    const none = await run();
+    eq([none.list.filter(meetingOf).length, none.list.length > 0], [0, true], 'none of them runs: the way alone');
+    planHandler = answers((c, by) => res(feeder(c, by)));
+    assert(most1 > 0 && most1 <= 100, `no more legs than one question may have: ${most1}`);
+    refreshHandler = async () => null;
 
     tripHandler = planHandler = () =>
       slowly(() => {

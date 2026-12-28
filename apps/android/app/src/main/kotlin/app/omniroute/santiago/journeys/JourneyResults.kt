@@ -240,7 +240,7 @@ fun JourneyResults(
                     val chosenStatus =
                         when {
                             chosen.cancelled -> tr("Cancelled")
-                            chosen.missed -> tr("Missed")
+                            chosen.missed -> tr("Missed connection")
                             chosen.leftOut != null -> tr("No longer stops at") + " " + chosen.leftOut?.second
                             else -> ""
                         }
@@ -920,18 +920,13 @@ private fun JourneyOption(
             if (it.hasRide()) it.ride.from.departure ?: journey.dep else journey.dep
         } ?: journey.dep
     val gone = !aboard && (firstDep - now) < -45
-    val delay = first?.from?.delay(true)
+    val delay = journey.startDelay()
     val leftOut = journey.leftOut
 
     val changeLevel =
         when {
-            journey.missed || changes.any { it.missed } -> SpareLevel.MISSED
-            // (the engine also tells, as information, of a change that is only shorter than the official time)
-            changes.any { !it.missingPath && it.spare < maxOf(120, transferMarginS) } ||
-                journey.alertsList.any {
-                    it.kind == AlertKind.ALERT_KIND_TIGHT_CHANGE &&
-                        it.severityValue >= AlertSeverity.ALERT_SEVERITY_WARNING_VALUE
-                } -> SpareLevel.TIGHT
+            journey.missed -> SpareLevel.MISSED
+            changes.any { it.level(transferMarginS) == SpareLevel.TIGHT } -> SpareLevel.TIGHT
             else -> SpareLevel.OK
         }
     // Nobody is to set out on a trip that cannot be made: only that it has left is still said of it
@@ -939,8 +934,8 @@ private fun JourneyOption(
     val active = if (lost) "" else departureMessage(journey, now)
     val warning =
         when (changeLevel) {
-            SpareLevel.MISSED -> tr("Missed")
-            SpareLevel.TIGHT -> tr("Tight")
+            SpareLevel.MISSED -> tr("Missed connection")
+            SpareLevel.TIGHT -> tr("Tight connection")
             SpareLevel.OK -> ""
         }
     val alert = remember(journey) { journey.rowAlert(first?.index) }
@@ -1094,7 +1089,13 @@ private fun JourneyOption(
                                 else " · " + (if (changes.size > 1) "≥ " else "") + exactDuration(it)
                             }
                             .orEmpty()
-                    status + changeLabel(rides.size - 1) + gap
+                    // (when the first train leaves, where one walks to it: the time on the left is when to set out)
+                    val boards =
+                        first.from.departure
+                            ?.takeIf { !cancelled && journey.getLegs(0).hasWalk() }
+                            ?.let { " · " + phrase("Board {1}", swissTime(it)) }
+                            .orEmpty()
+                    status + changeLabel(rides.size - 1) + gap + boards
                 }
             val chgColor =
                 when (changeLevel) {

@@ -350,7 +350,7 @@ internal fun journeyCannotStartReason(
     when {
         now > journey.arr + 120 -> JourneyCannotStartReason.ENDED
         journey.cancelled -> JourneyCannotStartReason.CANCELLED
-        journey.missed || changes.any { it.missed } -> JourneyCannotStartReason.MISSED
+        journey.missed -> JourneyCannotStartReason.MISSED
         journey.leftOut != null -> JourneyCannotStartReason.LEFT_OUT
         else -> JourneyCannotStartReason.NONE
     }

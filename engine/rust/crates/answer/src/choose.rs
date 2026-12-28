@@ -1,7 +1,7 @@
 //! Which of the journeys found are shown, in what order, and which one first: the same for every app (`Choose` in the schema). docs/journeys.md.
 
 use crate::outside::{outside, Outside};
-use crate::{pb, wire};
+use crate::{pb, said, wire};
 
 /// Less outside: what a second outside is worth in seconds of arriving later, and how much later than the quickest may be at all.
 const WORTH: f64 = 2.0;
@@ -62,13 +62,7 @@ impl Found {
             long_walk,
             outside_ms: outside.cost_ms(),
         };
-        Found {
-            missed: has_alert(&journey, pb::AlertKind::MissedConnection),
-            journey,
-            offer,
-            rides: rides_key,
-            outside,
-        }
+        Found { missed: said::missed(&journey), journey, offer, rides: rides_key, outside }
     }
     fn is_sound(&self) -> bool {
         !self.offer.cancelled && !self.missed
@@ -224,6 +218,9 @@ pub fn choose(req: &pb::PlanRequest, mut res: pb::PlanResponse, besides: Vec<pb:
         {
             (w.dep, w.arr) = (by.saturating_sub(w.duration_s.max(0) as u32), by);
             (leg.dep, leg.arr) = (w.dep, w.arr);
+            if let Some(said) = &mut w.said {
+                (said.leave, said.arrive) = (w.dep, w.arr);
+            }
         }
         Found::new(w)
     });
@@ -350,9 +347,14 @@ mod tests {
             transfers: n - 1,
             legs,
             alerts: alert
+                .filter(|_| alert != MISSED) // (that is what is said of its changes)
                 .into_iter()
                 .map(|kind| pb::JourneyAlert { kind: kind as i32, leg: Some(0), ..Default::default() })
                 .collect(),
+            said: (alert == MISSED).then(|| pb::JourneySaid {
+                changes: vec![pb::SaidChange { level: pb::ChangeLevel::Missed as i32, ..Default::default() }],
+                ..Default::default()
+            }),
             ..Default::default()
         }
     }
@@ -427,6 +429,10 @@ mod tests {
             "b",
         );
         check(&req, vec![j("a!", 300, 1000, None), j("c", 250, 1000, MISSED)], None, &["c", "a!"], "c");
+        let mut first = j("c", 250, 1000, MISSED);
+        let said = first.said.as_mut().unwrap();
+        said.first = said.changes.pop(); // (from a place on the way to the first ride)
+        check(&req, vec![first, j("b", 200, 1100, None)], None, &["b"], "b");
         check(&req, vec![j("a!", 300, 1000, None)], Some(walk(0, 9000)), &["a!"], "walk");
         check(&req, vec![j("a!", 300, 1000, None)], None, &["a!"], "a!");
         check(&req, vec![], None, &[], "");
@@ -441,9 +447,11 @@ mod tests {
         check(&req, vec![j("a", 0, 1500, LONG)], Some(walk(0, 1201)), &["a"], "walk");
         // Arriving by a time: it ends then, and the last to leave is best.
         let by = pb::PlanRequest { time: Some(5000), arrive_by: true, ..req };
-        let (_, best, _, res) =
-            answer(&by, vec![j("a", 3000, 4500, None), j("b", 3500, 4900, None)], Some(walk(100, 1200)));
+        let on_foot = pb::Journey { said: Some(pb::JourneySaid::default()), ..walk(100, 1200) };
+        let (_, best, _, res) = answer(&by, vec![j("a", 3000, 4500, None), j("b", 3500, 4900, None)], Some(on_foot));
         let w = res.walk_only.unwrap();
+        let said = w.said.as_ref().unwrap();
+        assert_eq!((said.leave, said.arrive), (w.dep, w.arr));
         assert_eq!((best.as_str(), w.dep, w.arr), ("walk", 3800, 5000));
         check(&by, vec![j("a", 3900, 4500, None), j("b", 3850, 4400, None)], Some(walk(100, 1200)), &["b", "a"], "a");
     }

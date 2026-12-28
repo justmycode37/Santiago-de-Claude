@@ -52,6 +52,7 @@ import {
   type StopTime,
 } from './journey-steps.ts';
 import { viasOf } from '../shared-journey.ts';
+import { saidLate } from '../said.ts';
 import { viaHost, type ViaHost } from './via-host.ts';
 import { liveParts, replan, scheduleProgress, waitingToBoard } from './live-line.ts';
 import { announce, buzzAtStop, focusOn, type Said } from '../announce.ts';
@@ -1026,8 +1027,8 @@ function optionRow(conn: Journey, now: number) {
     wf = span.own || steps[0]?.type === 'walk';
   const secs = ((wf || !first ? t0 : liveMs(first.from, 'dep')!) - now) / 1000,
     aboard = isOnboard(conn);
-  const late = first ? lateMin(first.from, 'dep') : 0,
-    notes = rowNotes(conn, SETTINGS.prefs().extraChangeMin || 0, rowSpares(steps));
+  const late = saidLate(first),
+    notes = rowNotes(conn, rowSpares(steps));
   const cancelled = notes.cancelled && !aboard,
     boarding = first && !aboard && !cancelled ? liveMs(first.from, 'dep') : null;
   const boardEl = boarding
@@ -1035,7 +1036,7 @@ function optionRow(conn: Journey, now: number) {
         'option-board',
         sp(null, 'Board'),
         fmtTime(boarding),
-        first && hasForecast(first.from, 'dep') && late >= 2 ? kDelay(late) : null,
+        late >= 2 ? kDelay(late) : null,
         kPlat(quayOf({ s: first }, 'dep')),
       )
     : null;
