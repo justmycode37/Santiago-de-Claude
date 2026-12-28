@@ -207,13 +207,7 @@ private fun Station3D.Model.validSection(
     prefs: StationRouter.Prefs,
 ): Boolean {
     val route = StationRouter.route(this, endpoint(from), endpoint(to), prefs) ?: return false
-    if (
-        route.same ||
-            route.points.size < 2 ||
-            route.seconds <= 0 ||
-            route.blocked ||
-            route.relaxed.isNotEmpty()
-    )
+    if (route.same || route.points.size < 2 || route.seconds <= 0 || route.blocked || route.relaxed.isNotEmpty())
         return false
     val onTargetPlatform =
         platform is StationPoint.Platform &&
