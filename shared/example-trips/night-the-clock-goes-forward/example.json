@@ -136,6 +136,9 @@
     }
   },
   "own": {
+    "ios": {
+      "opened.day": "Tomorrow"
+    },
     "android": {
       "trips.0.gap": "34 min",
       "trips.1.gap": "≥ 5 min",
