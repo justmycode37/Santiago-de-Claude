@@ -461,10 +461,12 @@ import Testing
             fields: [field]
         )
         let reading = Task { await store.floors(of: c, by: o, gpu) }
-        await Task.yield()
-        store.clear(gpu)
-        gpu.arena.sweep(finished: .max)
-        #expect(gpu.arena.used == used, "it is read just now")
+        // (right behind it in the main thread's queue: the reading has begun, and cannot have ended however slow the computer is)
+        await Task {
+            store.clear(gpu)
+            gpu.arena.sweep(finished: .max)
+            #expect(gpu.arena.used == used, "it is read just now")
+        }.value
         #expect(await reading.value == nil)
         gpu.arena.sweep(finished: .max)
         #expect(gpu.arena.used < used)

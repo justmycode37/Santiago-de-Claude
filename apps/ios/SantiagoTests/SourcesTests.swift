@@ -100,7 +100,8 @@ struct SourcesTests {
             "WorldDiary.swift": ["line"], "WorldScenes.swift": ["text", "tried", "run", "end"],
             "StationShader.swift": ["source"], "LevelShader.swift": ["source"], // (Metal)
             "EngineLevels.swift": ["said"], // (the engine's sentences, which `WalkWords` translates)
-            "ShaderTimes.swift": ["report"], "ExploreText.swift": ["englishKind"], // (a place's category: SearchWords)
+            "ShaderTimes.swift": ["report"], "EngineScenes.swift": ["memory"],
+            "ExploreText.swift": ["englishKind"], // (a place's category: SearchWords)
             "OwnName.swift": ["english"], // (kept and compared, never shown)
         ]
         // still to be done: whoever rewrites one of these takes it off the list
