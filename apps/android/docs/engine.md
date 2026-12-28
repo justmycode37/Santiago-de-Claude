@@ -36,7 +36,7 @@ and trips through other places are the server's while it answers (a search for 0
 the server's.
 
 - When the server does not answer, the app does, by the timetable if there is no live data, and says so once. A ride whose delay is known keeps it
-  (`KanteClient.liveTrip`).
+  (`KanteClient.liveTrip`), and so does an open trip that is asked for again (`KanteClient.refresh`).
 - While a trip is followed in the background the engine is closed and the server answers.
 
 ## Memory, data, battery
