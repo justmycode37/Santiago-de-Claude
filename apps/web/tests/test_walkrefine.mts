@@ -997,7 +997,8 @@ await testAsync(
       ch22.walkS === 150 &&
         ch22.walkMin === 3 &&
         hasDir(ch22, 'Take the lift up to level 2') &&
-        sp(ch22).level === 'missed',
+        sp(ch22).s < 0 &&
+        sp(ch22).level === 'tight', // (nothing said of it)
       '22 lift',
     );
     eq(sp(ch22).s, -60);
@@ -1442,6 +1443,8 @@ await testAsync(
     eq([SAID.saidOf(ride), SAID.saidLate(ride)], [undefined, 0], 'nothing is said of the other vehicle');
     await poll(async () => Promise.reject(new Error('down')));
     eq([SAID.saidOf(ride), page.held.at(-1)![0].said!.rides!.length], [undefined, 0], 'nor without an answer');
+    JS.applyLiveTimes(S.journey.steps);
+    eq((S.journey.steps[0].t0 - Tms(0)) / 60000, 8, 'and one sets out as planned');
     await poll(async () => news(5));
     eq(SAID.saidLate(ride), 5, 'until the engine has been asked');
 

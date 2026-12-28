@@ -208,7 +208,7 @@ const SAID = (await loadMod('said.ts', SRC_URL)) as {
 export const asHeld = (j: Api) => SAID.held(journeyOf(structuredClone(j)));
 const J = (await loadMod('engine-journey.ts', SRC_URL)).KanteJourney as {
   plans(from: LngLat, dest: object, query: object | null, want: undefined, via: object | null): Promise<Options | null>;
-  applyTrip(ride: Ride, n: number, trip: Trip): void;
+  take(ride: Ride, n: number, answer: object, now: number): boolean;
   requay(steps: object[], moved: () => void): void;
 };
 const { fromSwiss, swissParts } = await import('../../apps/web/src/swiss-time.ts');
@@ -550,11 +550,7 @@ export async function shown(x: Example, s: Stored): Promise<Shown> {
     for (const c of all) SAID.hear(c, s.fresh[0]?.said[ids.indexOf(c.id)]);
     for (const c of all)
       for (const r of c.parts)
-        if (r.type === 'ride')
-          r.legs.forEach((leg, n) => {
-            const t = s.news.find((k) => k.tripId === leg.tripId && k.serviceDate === leg.serviceDate);
-            if (t) Object.assign(r.live[n], { trip: t, at: clock, fails: 0 }), J.applyTrip(r, n, t); // (as apps/web/src/app/live-engine.ts does with an answer)
-          });
+        if (r.type === 'ride') r.legs.forEach((_, n) => J.take(r, n, { trips: s.news, realtime: true }, clock)); // (as apps/web/src/app/live-engine.ts does with an answer)
     // (it is open by then: showLive() there)
     J.requay(steps, nothing);
     JS.applyLiveTimes(steps);

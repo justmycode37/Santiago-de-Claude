@@ -23,13 +23,13 @@ logic named here.
    examples can check the move. The engine would send with each trip: when to leave and arrive as shown, whether it can still be made and if not why, and for each
    change how tight it is. It must also do so for a trip that is already open, with the newest live data: today `GetTrip` answers for one train, and each app puts the
    trains together again. The words and their translations stay in the apps.
-   In the engine since 28 December 2026: `Journey.said` with every trip planned, `Refresh` for one that is open ([journeys.md](journeys.md), "The engine says it too"). The
+   In the engine since 28 December 2026: `Journey.said` with every trip planned, `Refresh` for one that is open ([journeys.md](journeys.md), "The engine says it"). The
    website reads it (`said.ts`) and has no such rules of its own any more: of a trip nothing is said of, such as for the second after one has taken another train, it says
    nothing either. It asks every trip it puts together itself (`join-trip.ts`) of the engine too. Android and the iPhone app do not read it yet. What an app still works out:
 
    | What stays | For what | Until |
    | --- | --- | --- |
-   | Website: the time left at a change (`spareOf`, `spareLevel`) | ways the phone has measured itself, or where one is: the engine does not know them. Whether the change stands as planned is the engine's word | step 4 |
+   | Website: the time left at a change (`spareOf`, `spareLevel`) | ways the phone has measured itself, or where one is: the engine does not know them, and for its own walks what it says is shown. Whether the change stands as planned is the engine's word | step 4 |
    | Website: `lateMin` | the minutes beside any stop: two times shown, one less the other. The engine says it only of where one gets on and off | stays |
 2. **Choosing for an old server.** Not to be moved but deleted, once every server in use sends "choice".
 3. **Prices.** A calculation without live data or a screen, easy to test. It needs its own part in the schema, and what somebody has travelled should stay on the phone:

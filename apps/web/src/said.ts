@@ -1,4 +1,4 @@
-// What the engine says of a journey by the times known last (docs/journeys.md, "The engine says it too"). Whatever shows a ride or a change asks here:
+// What the engine says of a journey by the times known last (docs/journeys.md, "The engine says it"). Whatever shows a ride or a change asks here:
 // nobody else works out what is cancelled, left out, tight or missed. Nothing is said of a journey put together here, or of another vehicle than planned, until the engine is asked.
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import type { Journey, JourneyRide } from './engine-journey.ts';

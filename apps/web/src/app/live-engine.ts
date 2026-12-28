@@ -22,7 +22,7 @@ import { KANTE } from '../engine.ts';
 import { KANTE_LIVE } from '../live.ts';
 import { KanteJourney, type Journey, type JourneyRide } from '../engine-journey.ts';
 import { announce, type Said } from '../announce.ts';
-import { hear, held, saidChange, saidLeaveBy, saidOf, saidWith, unsay } from '../said.ts';
+import { hear, held, saidChange, saidLeaveBy, saidOf, saidWith } from '../said.ts';
 import { nowMs } from '../now.ts';
 import type { Trip } from '../kante-api.ts';
 import { seeRides } from './trip-reminders.ts';
@@ -178,25 +178,23 @@ export async function livePoll() {
     were = on(),
     same = (q: typeof asking) => q?.id === journey.req && on().every((k, n) => k === q.on[n]);
   const todo = rides()
-    .flatMap((s) => s.legs.map((leg, n) => ({ s, leg, n, k: s.live[n] })))
+    .flatMap((s) => s.live.map((k, n) => ({ s, n, k })))
     .filter(({ s, n }) => legEnd(s, n) > knownAt(s, n, nowMs()) - 120000);
   if (!todo.length || same(asking)) return;
-  const mine = (asking = { id, on: were });
+  const question = held(conn),
+    mine = (asking = { id, on: were });
   [() => seeLive(conn), seeRides].forEach((f) => f());
   polling++;
-  const res = await KANTE.refresh([held(conn)]).catch(() => null),
+  const res = await KANTE.refresh([question]).catch(() => null),
     answer = KANTE.timetableOnly?.() ? null : res; // (the delay known last says more than the timetable)
   polling--;
   if (asking === mine) asking = null;
   if (!same(mine)) return; // (another trip is open by now, or they are on another vehicle: that has been asked for)
   const before = liveSig(),
     now = nowMs();
-  for (const { s, leg, n, k } of todo) {
-    const trip = answer?.trips.find((t) => t.tripId === leg.tripId && t.serviceDate === leg.serviceDate);
-    // (without live data an arrival by the timetable says nothing of when it is over)
-    if (trip)
-      Object.assign(k, { trip, at: answer!.realtime ? now : k.at, fails: 0 }), KanteJourney.applyTrip(s, n, trip);
-    else if (answer?.realtime && legEnd(s, n) < now)
+  for (const { s, n, k } of todo) {
+    if (KanteJourney.take(s, n, answer, now)) continue;
+    if (answer?.realtime && legEnd(s, n) < now)
       k.at = now; // (there already, and the engine has nothing more of it)
     else k.fails++;
   }

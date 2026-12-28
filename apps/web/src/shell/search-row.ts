@@ -53,7 +53,7 @@ export function connectionRow(conn: Journey, now: number): HTMLElement {
     t0 = span.t0,
     t1 = Math.max(span.t1, t0 + 60000),
     walks = span.own || steps[0]?.type === 'walk';
-  const notes = rowNotes(conn, extraChangeMin || 0, rowSpares(steps)),
+  const notes = rowNotes(conn, rowSpares(steps)),
     cancelled = notes.cancelled && !aboard;
   const boards = first && !aboard ? liveMs(first.from, 'dep') : null,
     secs = ((walks || boards == null ? t0 : boards) - now) / 1000;

@@ -373,9 +373,8 @@ the ride's departure has moved since the engine planned it (its departure then, 
 late then was planned for), so the header, the list's row, the leave reminder and where the trip without GPS puts
 you count from the late departure, as for a trip that starts with the ride. Later only for a ride that runs (a
 cancelled one gains you no time); earlier for one that leaves early, so that the walk never gets there after it
-(`applyLiveTimes()` in `apps/web/src/app/journey-steps.ts`). A ride planned late whose live data then falls back to the
-timetable's time moves the walk earlier than the engine planned it, as the ride's row does: early, never late. A walk
-rerouted from where you are keeps its own time. The trip stays on (live times asked, GPS followed) from 30 minutes
+(`applyLiveTimes()` in `apps/web/src/app/journey-steps.ts`). A ride known to be late keeps its delay when only
+the timetable is left. A walk rerouted from where you are keeps its own time. The trip stays on (live times asked, GPS followed) from 30 minutes
 before the earlier of its start as planned and as it now stands, so a big delay does not switch the live times off
 until then (`tripLive()` in `apps/web/src/app/tracking.ts`).
 

@@ -21,6 +21,7 @@ import { platformOf, platformWord, splitPlatform } from './live-vehicles.ts';
 import { fitJourney, fitStep } from './pill.ts';
 import { followCamOn } from './follow-cam.ts';
 import { vehicleFollowing } from './vehicle-follow.ts';
+import { saidOf } from '../said.ts';
 import { journey, sheet } from './state.ts';
 import { TRIP } from '../shell/trip-seam.ts';
 import type { JourneyEdge, JourneyPlatformAt } from '../engine-journey.ts';
@@ -325,7 +326,7 @@ export function quayOf(r: QuayRide, end: 'dep' | 'arr'): Quay {
     stop = end === 'dep' ? s.from : s.to,
     at = ((end === 'dep' ? r.depAt : r.arrAt) || {}) as Partial<JourneyPlatformAt>;
   const now = platformOf(stop),
-    plan = stop.plannedLabel,
+    plan = saidOf(s)?.[end === 'dep' ? 'board' : 'alight']?.movedFrom,
     parsed = splitPlatform(now === '–' ? '' : now);
   const sectors = parsed.sectors || stop.quay?.sectors || '',
     num = stop.quay?.sectors && !parsed.sectors ? stop.quay.label : parsed.num;
@@ -338,7 +339,7 @@ export function quayOf(r: QuayRide, end: 'dep' | 'arr'): Quay {
     short: word === 'Platform' ? 'Pl.' : word,
     edge,
     travel: at.travel,
-    planned: plan && splitPlatform(plan).num !== num ? splitPlatform(plan).num : null,
+    planned: plan ? splitPlatform(plan).num : null,
     station: stopName(stop),
   };
 }

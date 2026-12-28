@@ -20,6 +20,7 @@ import {
   type PlanResponse,
   type RideLeg,
   type StopCall,
+  type RefreshResponse,
   type Trip,
   type Walk,
 } from './kante-api.ts';
@@ -60,7 +61,6 @@ export interface RideTripLive {
   trip?: Trip;
   at: number;
   fails: number;
-  busy?: boolean;
 }
 export interface JourneyRide {
   type: 'ride';
@@ -198,6 +198,17 @@ function applyTrip(ride: JourneyRide, n: number, trip: Trip) {
   let prev = -Infinity;
   for (const s of ride.stops)
     if (!s.skipped) for (const t of ['arr', 'dep'] as const) if (s[t] != null) s[t] = prev = Math.max(prev, s[t]!);
+}
+/** What the engine answered of the trip of leg `n`, if there is news of it (`Refresh`). */
+function take(ride: JourneyRide, n: number, answer: RefreshResponse | null | undefined, now: number): boolean {
+  const { tripId, serviceDate } = ride.legs[n],
+    trip = answer?.trips.find((t) => t.tripId === tripId && t.serviceDate === serviceDate),
+    k = ride.live[n];
+  if (!trip) return false;
+  // (without live data an arrival by the timetable says nothing of when it is over)
+  Object.assign(k, { trip, at: answer!.realtime ? now : k.at, fails: 0 });
+  applyTrip(ride, n, trip);
+  return true;
 }
 /** The leg of `ride` as `trip` makes it, another vehicle of its line that stops at the same stops from where you board to where you get off: with
  *  that one's calls, times and way. null: it is none (or the same one, or you stay seated while it goes on as another trip). */
@@ -664,7 +675,7 @@ export const KanteJourney = {
   walkSecs: shownSecs,
   setWalk,
   routed,
-  applyTrip,
+  take,
   legOn,
   rideOn,
   requay,
