@@ -14,6 +14,8 @@ nonisolated enum LocationNeed: Sendable, Hashable {
     case record
     /// The same while you stay where you are, in a hut perhaps: enough to notice that you go on.
     case recordAtRest
+    /// They go in a vehicle, or as fast as one: which one, and where it is, is told from the fixes (`OwnTracker`).
+    case vehicle
     /// The way the phone points is shown: the cone of the map's dot.
     case compass
 }
@@ -49,6 +51,8 @@ nonisolated struct LocationPlan: Equatable, Sendable {
         guard isInFront else { return rests ? LocationPlan(accuracy: .hundredMetres) : LocationPlan(runs: false) }
         if !isSettled || !needs
             .isDisjoint(with: [.map, .way, .camera, .measure]) { return LocationPlan(compass: compass) }
+        // (each as it comes, also from a train that stands: how it halts and goes on tells which one it is)
+        if needs.contains(.vehicle) { return LocationPlan(accuracy: .tenMetres, compass: compass) }
         return LocationPlan(accuracy: .hundredMetres, filterM: 25, compass: compass)
     }
 

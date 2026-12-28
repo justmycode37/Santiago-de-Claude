@@ -46,6 +46,9 @@ nonisolated struct EncodedPath: Hashable, Sendable {
         EncodedPath(text, side: side, laid: laid, survey: s)
     }
 
+    /// That line where it was known already (`RideLog`).
+    var laidLine: LiveLine? { laid }
+
     /// What is driven on.
     var line: LiveLine {
         if let laid { return laid }
@@ -155,6 +158,12 @@ nonisolated struct VehicleHop: Sendable {
     var onRequest = false
     /// Its times are those it most likely runs at (`likely`), not the ones the answer told.
     var isLikely = false
+
+    /// The same hop with the same times and the same part of its way, wherever on it the vehicle is by now.
+    func tellsTheSame(_ b: VehicleHop) -> Bool {
+        nextSeq == b.nextSeq && dep == b.dep && arr == b.arr && way == b.way && behind == b.behind && onward == b.onward
+            && standing == b.standing && onRequest == b.onRequest
+    }
 
     /// It stands at a stop (the hop goes nowhere).
     var standing: Bool { from.latitude == to.latitude && from.longitude == to.longitude }

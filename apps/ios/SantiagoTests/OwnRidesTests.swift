@@ -5,7 +5,8 @@ import Testing
 @testable import Santiago
 
 /// Rides drawn at random (`OwnRides`), and how well the tracker does on them. A few are replayed each time; several hundred by hand, with the numbers from … to … (docs/live.md):
-/// `OWN_RIDES=1-400 apps/ios/scripts/test-logic.sh --filter OwnRidesTests`. What is tuned is tuned on 1 to 1000; the table in the docs is of others.
+/// `OWN_RIDES=1-400 apps/ios/scripts/test-logic.sh --filter OwnRidesTests`. What is tuned is tuned on 1 to 6000; the table in the docs is of others.
+/// With `OWN_NONE=1` all of them are on the road beside it.
 struct OwnRidesTests {
     /// What became of a ride.
     struct Score: Sendable {
@@ -14,6 +15,8 @@ struct OwnRidesTests {
         /// Seconds after which it was found, counted from when it goes, or the app is opened.
         var after: Double?
         var right = 0.0, without = 0.0, drops = 0, droppedAt: [String] = []
+        /// Seconds they sat in it with fixes, and how far it went in them.
+        var aboard = 0.0, metres = 0.0
         /// Seconds in one they do not sit in.
         var wrong = 0.0, wrongID = "", wrongAt = 0
         /// Seconds until they were let go after they had got off and it was clear that they had.
@@ -22,6 +25,8 @@ struct OwnRidesTests {
         var off: [Double] = [], times: [Double] = [], blindTimes: [Double] = []
         /// The same by what the engine says; and seconds in which times went into the journey though they are not in its vehicle.
         var engine: [Double] = [], written = 0.0
+        /// Seconds in which they were shown in the vehicle they were in, and in which its times were given then.
+        var known = 0.0, said = 0.0
         var isBad: Bool { drops > 0 || written > 20 || wrong > 5 || letGo.contains { $0 > 90 } }
     }
 
@@ -39,7 +44,7 @@ struct OwnRidesTests {
             if says { print("DBG \(Int(t - 100_000)) \(s)") }
         }
         while t < w.end {
-            if says, step % 80 == 0 { log(tracker.debugSaid) }
+            if says, step % 20 == 0 { log(tracker.debugSaid) }
             t += 0.25
             step += 1
             // What the engine says.
@@ -114,7 +119,9 @@ struct OwnRidesTests {
             guard let real else { continue }
             if same(id, real) { before = real }
             let isIn = same(id, real)
+            if isIn { out.known += 0.25; if writes(now) { out.said += 0.25 } }
             if real.id == "own" {
+                if t - heard < 20 { out.aboard += 0.25; out.metres += real.place(t, seat: 0).speed / 4 }
                 if isIn { out.right += 0.25; if out.after == nil { out.after = max(0, t - max(w.opens, real.dep[0])) }
                 } else if out.after != nil { out.without += 0.25 }
             }
@@ -148,6 +155,10 @@ struct OwnRidesTests {
         return out
     }
 
+    static func ride(_ seed: Int) -> OwnRides {
+        OwnRides(seed, isRider: ProcessInfo.processInfo.environment["OWN_NONE"].map { _ in false })
+    }
+
     /// `from` … `to`, some at a time.
     static func all(_ seeds: ClosedRange<Int>) -> [Score] {
         let out = Box()
@@ -155,7 +166,7 @@ struct OwnRidesTests {
             if ProcessInfo.processInfo
                 .environment["OWN_TRACE"] !=
                 nil { FileHandle.standardError.write("ride \(seeds.lowerBound + k)\n".data(using: .utf8)!) }
-            out.add(replay(OwnRides(seeds.lowerBound + k)))
+            out.add(replay(ride(seeds.lowerBound + k)))
         }
         return out.all.sorted { $0.seed < $1.seed }
     }
@@ -179,7 +190,7 @@ struct OwnRidesTests {
             )
         }
         print(
-            "OWN | \(name) | \(all.count) | \(rides.filter { $0.after == nil }.count) | \(whole(OwnRidesTests.share(took, 0.5))) / \(whole(OwnRidesTests.share(took, 0.9))) s | \(rides.filter { $0.drops > 0 }.count) | \(all.filter { $0.wrong > 5 }.count) | \(go.filter { $0 > 90 }.count) of \(go.count), \(whole(OwnRidesTests.share(go, 0.5))) / \(whole(OwnRidesTests.share(go, 0.95))) s | \(whole(OwnRidesTests.share(off, 0.5))) / \(whole(OwnRidesTests.share(off, 0.95))) m | \(most(times, 30)), \(most(blind, 30)), engine \(most(all.flatMap(\.engine), 30)) | \(all.filter { $0.written > 0 }.count), \(Int(all.map(\.written).max() ?? 0)) s |"
+            "OWN | \(name) | \(all.count) | \(rides.filter { $0.after == nil }.count) | \(whole(OwnRidesTests.share(took, 0.5))) / \(whole(OwnRidesTests.share(took, 0.9))) s | \(rides.filter { $0.drops > 0 }.count) | \(all.filter { $0.wrong > 5 }.count) | \(go.filter { $0 > 90 }.count) of \(go.count), \(whole(OwnRidesTests.share(go, 0.5))) / \(whole(OwnRidesTests.share(go, 0.95))) s | \(whole(OwnRidesTests.share(off, 0.5))) / \(whole(OwnRidesTests.share(off, 0.95))) m | \(most(times, 30)), \(most(blind, 30)), engine \(most(all.flatMap(\.engine), 30)) | \(all.filter { $0.written > 0 }.count), \(Int(all.map(\.written).max() ?? 0)) s; and in it \(whole(100 * all.map(\.said).reduce(0, +) / max(1, all.map(\.known).reduce(0, +)))) % of the time |"
         )
     }
     private static func share(_ x: [Double], _ p: Double) -> Double {
@@ -272,6 +283,16 @@ struct OwnRidesTests {
         #expect(Self.replay(OwnRides(399)).drops == 0)
     }
 
+    /// They sit in the train of their journey, which is late and drawn a little aside, and another one goes along right beside it: they stay in theirs.
+    @Test func theOneBesideDoesNotTakeThemOutOfTheirs() {
+        #expect(Self.replay(OwnRides(4207)).wrong <= 5)
+    }
+
+    /// They got off, and the train goes on past them, or they go a little along its line: they are not in it again.
+    @Test(arguments: [4191, 4618, 5845]) func whoGotOffIsNotPutBack(seed: Int) {
+        #expect(Self.replay(OwnRides(seed)).wrong <= 5)
+    }
+
     /// The first ones, each time: what is worse than this has become worse.
     @Test func someOfThem() {
         let all = Self.all(1 ... 60), rides = all.filter(\.isRide)
@@ -292,7 +313,7 @@ struct OwnRidesTests {
         {
             for n in some {
                 let w =
-                    OwnRides(n); print("DBG ---- \(n) \(w.words.joined(separator: ", "))"); print(
+                    Self.ride(n); print("DBG ---- \(n) \(w.words.joined(separator: ", "))"); print(
                         "DBG told \(w.told.map { v in "\(v.id) \(v.hops(0).map { "\($0.nextSeq):\(Int($0.dep) % 100_000)-\(Int($0.arr) % 100_000)" })" })"
                     ); _ =
                     Self.replay(
@@ -313,7 +334,10 @@ struct OwnRidesTests {
             )
         }
         for s in all
-            where s.isRide && s.after == nil { print("LOST \(s.seed) \(s.hasJourney ? "J" : "-") | \(s.words)") }
+            where s.isRide && s.after == nil
+        { print(
+            "LOST \(s.seed) \(s.hasJourney ? "J" : "-") \(Int(s.aboard)) s \(Int(s.metres)) m | \(s.words)"
+        ) }
         for s in all {
             let n = s.times.filter { abs($0) > 30 }
                 .count; if n >
