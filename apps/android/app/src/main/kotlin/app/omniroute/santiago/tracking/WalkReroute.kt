@@ -7,7 +7,7 @@ import kotlin.math.roundToLong
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Projects fixes on the walk and sends decisions to the on-device rules. Only the caller requests a path. */
+/** Projects fixes on the walk for the on-device rules. Only the caller requests a path. */
 internal class WalkRerouter {
     /** A request to send: the walk from `from` to where step `step` leads. */
     data class Ask(
@@ -25,6 +25,7 @@ internal class WalkRerouter {
     )
 
     private var state: String? = null
+    private var accuracy = 0.0
     private var run = 0
     private var pending: Ask? = null
     var asking = false
@@ -72,6 +73,7 @@ internal class WalkRerouter {
         fresh: Boolean,
         tol: Double,
         now: Long,
+        rawAccuracy: Double = fix.acc,
     ): Boolean {
         val st = m.steps.getOrNull(s.i) as? FootStep
         if (
@@ -95,16 +97,18 @@ internal class WalkRerouter {
                 val j = (1..cum.lastIndex).firstOrNull { cum[it] >= near.km } ?: cum.lastIndex
                 minOf(st.walk.getLevels(j - 1).level, st.walk.getLevels(j).level) < 0
             } else false
+        // Filtering steadies the position, but cannot turn a coarse fix into evidence of a different street.
+        accuracy = max(rawAccuracy, fix.acc).takeIf { it.isFinite() } ?: 0.0
         val sample =
             JSONObject()
                 .put("at", fix.t)
                 .put("fresh", fresh)
                 .put("p", JSONArray().put(fix.ll.lon).put(fix.ll.lat))
-                .put("acc", fix.acc.takeIf { it.isFinite() } ?: 0.0)
+                .put("acc", accuracy)
                 .put("under", under)
                 .put("d", near.d)
                 .put("km", st.cum[st.walkedPoints] + near.km)
-                .put("tol", tol)
+                .put("tol", max(tol, accuracy + 20))
                 .put("endM", endM)
                 .put("off", track?.off == true)
         val out = decide(s.i, m.version, now, JSONObject().put("fix", sample)) ?: return false
@@ -134,7 +138,7 @@ internal class WalkRerouter {
         )
     }
 
-    /** A nil walk is a failed request. Check it against the current trip just like a successful reply. */
+    /** A null walk is a failed request. Check it against the current trip just like a successful reply. */
     fun answered(
         a: Ask,
         w: Walk?,
@@ -145,8 +149,8 @@ internal class WalkRerouter {
         refused: Boolean = false,
     ): Reroute? {
         if (a.run != run) return null
-        val reply =
-            JSONObject().put("id", a.id).put("at", fix?.t ?: 0L).put("acc", fix?.acc?.takeIf { it.isFinite() } ?: 0.0)
+        val acc = max(accuracy, fix?.acc ?: 0.0).takeIf { it.isFinite() } ?: 0.0
+        val reply = JSONObject().put("id", a.id).put("at", fix?.t ?: 0L).put("acc", acc)
         fun settle(result: String): Boolean {
             val event = JSONObject().put("reply", reply.put("result", result))
             return decide(a.step, m.version, now, event)?.getBoolean("take") == true

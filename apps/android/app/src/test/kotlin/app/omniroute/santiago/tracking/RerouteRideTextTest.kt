@@ -106,8 +106,8 @@ class WalkRerouteTest {
         val model = TestTrips.model(m.journey.toBuilder().setLegs(0, kante.v1.Leg.newBuilder().setWalk(walk)).build())
         val rr = WalkRerouter()
         fun sample(time: Long, acc: Double): Boolean {
-            val f = fix(north(LL(46.95, 7.4409), 80.0), T + time, acc)
-            return rr.noteFix(model, null, false, Snap(0, 0.07, 0.07, 80.0, 80.0), f, true, 45.0, f.t)
+            val f = fix(north(LL(46.95, 7.4409), 80.0), T + time, 10.0)
+            return rr.noteFix(model, null, false, Snap(0, 0.07, 0.07, 80.0, 80.0), f, true, 45.0, f.t, acc)
         }
         assertFalse(sample(10, 20.0))
         assertFalse(sample(12, 20.0))

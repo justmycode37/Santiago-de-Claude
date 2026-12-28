@@ -771,7 +771,7 @@ object Follow {
             if (f != null) {
                 fix = f
                 tracker.update(model, f, now) { s, fresh, t, tol ->
-                    rerouter.noteFix(model, tracker.track, tracker.arrivedForGood, s, f, fresh, tol, now)
+                    rerouter.noteFix(model, tracker.track, tracker.arrivedForGood, s, f, fresh, tol, now, raw.acc)
                 }
                 rerouter.takeAsk()?.let(::reroute)
                 // a rerouted walk: when you get to its end, from here at the engine's pace
