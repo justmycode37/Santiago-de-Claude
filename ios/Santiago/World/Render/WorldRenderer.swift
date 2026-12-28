@@ -312,7 +312,7 @@ final class WorldRenderer {
     ///   - pixels: of the map's picture
     ///   - due: seconds between two frames of the screen
     func prepare(_ camera: MapCamera, _ commands: any MTLCommandBuffer, pixels: SIMD2<Int>, due: Double = 1 / 60) {
-        drawn = false
+        (drawn, rested) = (false, nil)
         if told == .told { told = .done }
         if askedForFlat != nil { hasDrawnSince = true }
         let isStill = self.camera == camera
@@ -585,7 +585,15 @@ final class WorldRenderer {
 
     /// Once the map stands still: where to put its middle and zoom, without an animation, so that the land in the middle of the
     /// screen is the map's middle and the picture stays as it is. nil: nothing to do.
-    func rest(_ camera: MapCamera) -> WorldAnchor.Rest? { anchor.rest(camera) { self.context.foot(at: $0) } }
+    func rest(_ camera: MapCamera) -> WorldAnchor.Rest? {
+        let r = anchor.rest(camera) { self.context.foot(at: $0) }
+        rested = r?.shift
+        return r
+    }
+    /// The map has gone where `rest` said, and no frame has been drawn since: the plane is that high already for all that stands on it (signs, vehicles), or they would be in the wrong place
+    /// for one frame. (Seen at a train let go of: 65 points.)
+    private var rested: Double?
+    func plane(_ f: WorldFrame) -> Double { rested ?? f.shift }
     /// The most the map may tilt for the eye to stay above the land.
     func highest(_ camera: MapCamera) -> Double { anchor.highest(camera) { self.context.foot(at: $0) } }
     /// The camera goes there: the land's height goes along in one curve.

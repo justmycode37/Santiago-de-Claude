@@ -20,9 +20,9 @@ nonisolated struct TripNotice: Sendable, Equatable {
 nonisolated enum NoticeOrder: Sendable, Equatable { case book(TripNotice), cancel(String) }
 
 nonisolated struct TripReminders: Sendable, Equatable {
-    /// Seconds: the time to leave comes this long before it, "Get off" before the arrival, at least the shorter one; a leave reminder is offered this long ahead;
+    /// Seconds: the time to leave comes this long before it, "Get off" before the arrival where no position says it (else `Guidance.soonS`); a leave reminder is offered this long ahead;
     /// a time that moves by less leaves its alarm; what changes on a ride that left this long ago is no news.
-    static let leaveLead = 60.0, stopLead = 120.0, leastLead = 30.0, offerS = 180.0, moveS = 30.0, aheadS = 120.0
+    static let leaveLead = 60.0, stopLead = 120.0, offerS = 180.0, moveS = 30.0, aheadS = 120.0
     /// "Get off" has come, and the arrival is this much later (s) than it said: it comes again.
     static let againS = 300.0
     /// "5 more minutes".
@@ -62,7 +62,13 @@ nonisolated struct TripReminders: Sendable, Equatable {
         var fire: Double
         var isOff = false
         var isSaid: Bool?
+        /// When the vehicle leaves the stop before theirs: it does not come earlier. And whether it was booked for the time the buzz comes at, by their position.
+        var departure: Double?, byPosition: Bool?
         var basis: Basis?
+        /// When it came by the times alone, and the next fix had the stop far off still: it is told again once it is near, and by the times not sooner than `againS` after.
+        var early: Double?
+        /// It came with the stop near by a fix of then: that was it.
+        var isRight: Bool?
         /// What the time is, where the app hears of no other once it is out of sight; nil: it is followed.
         enum Basis: String, Codable, Sendable { case planned, lastKnown }
 
@@ -267,10 +273,22 @@ nonisolated struct TripReminders: Sendable, Equatable {
             keys.insert(key)
             let want = wanted && t?.arrived != true && i >= from && !(t?.off == false && t?.missed == i) && r.trouble() == nil
             let basis: Stop.Basis? = !isBlind ? nil : r.to.hasForecast(arrival: true) ? .lastKnown : .planned
-            if want, t1 > now, had?.isDue(at: t1, basis: basis, isAnew: isAnew, now: now) ?? true {
-                // (a ride shorter than that: not before it leaves, they would still be waiting for it)
-                let fire = max(now, t1 - Self.stopLead, min(st.t0 ?? 0, t1 - Self.leastLead))
-                stops[key] = Stop(at: t1, fire: fire, basis: basis)
+            let departure = r.lastDepartureIndex.flatMap { r.stops[$0].live(arrival: false) } ?? st.t0 ?? 0
+            // (one for each stop: once their position is known on this ride, it is booked for the moment the app says it itself)
+            let on = f.activeTrack(now: now).flatMap { $0.i == i ? $0 : nil }
+            let byPosition = on != nil
+            // (late without a word of it, the vehicle has yet to leave the stop before at that time, or is a long way off still: it is put off for as long as the fixes say so, and comes should they cease)
+            let waiting = on.map { f.isFar($0, now: now) } == true
+            let deferAlarm = waiting && (had?.fire ?? 0) < now + 10
+            // (it came in a tunnel, say, and out of it the stop is far off still: that was too early)
+            let cameEarly = waiting && had.map { !$0.isOff && $0.fire <= now && $0.isRight != true } == true
+            if let had, had.fire <= now, now - had.fire < Self.againS, let on, f.isNear(on, now: now) { stops[key]!.isRight = true }
+            let changed = had?.departure != departure || (had?.byPosition == true) != byPosition
+            // (also after the time it should have been there: as long as the fixes have it far off, it is still to come)
+            if want, t1 > now || waiting, cameEarly || had?.isDue(at: t1, basis: basis, isAnew: isAnew || changed || deferAlarm, now: now) ?? true {
+                let early = cameEarly ? had?.fire : had.flatMap { $0.fire > now ? $0.early : nil }
+                let fire = max(waiting ? now + 25 : now, t1 - (byPosition ? Guidance.soonS : Self.stopLead), min(departure, t1), early.map { $0 + Self.againS } ?? 0)
+                stops[key] = Stop(at: t1, fire: fire, departure: departure, byPosition: byPosition, basis: basis, early: early)
                 out.append(.book(Self.stopNotice(r, key: key, arrives: t1, basis: basis, at: fire)))
             } else if !want, let had, !had.isOff, had.fire > now {
                 stops[key]!.isOff = true
@@ -286,7 +304,7 @@ nonisolated struct TripReminders: Sendable, Equatable {
     /// Their stop comes next, to be said on screen: by where they are, once it is near. Without a position the alarm says it; where the system
     /// lets no alarm come, the app does so itself, at the alarm's time.
     static func isNext(_ g: Guidance, hasAlarms: Bool, now: Double) -> Bool {
-        g.kind == .gps ? g.isSoonOff(now: now) : !hasAlarms && g.action == .alight && g.arrivesAt.map { $0 - now <= stopLead } == true
+        (g.kind == .gps || !hasAlarms) && g.isSoonOff(now: now)
     }
     /// Their stop is the next by where they are, and near: said now, should the alarm not have come yet. (Without a stop between, it is the
     /// next for the whole ride: the alarm stays as it is booked.)
@@ -295,11 +313,23 @@ nonisolated struct TripReminders: Sendable, Equatable {
         guard g.kind == .gps, g.isSoonOff(now: now), let n = g.step.flatMap({ f.trip.steps[$0].ride }) else { return [] }
         let r = f.trip.rides[n], key = Self.stopKey(r)
         guard let s = stops[key], !s.isOff else { return [] }
+        // (it came too early once: by the times alone not again so soon)
+        if !g.isMeasured, let early = s.early, now - early < Self.againS { return [] }
         if isFelt { stops[key]!.isSaid = true }
-        guard s.fire > now else { return [] }
-        stops[key]!.fire = now
+        // (one that came long ago, by the times alone, was not it)
+        guard s.fire > now || (g.isMeasured && s.isRight != true && now - s.fire >= Self.againS) else { return [] }
+        (stops[key]!.fire, stops[key]!.isRight) = (now, g.isMeasured ? true : nil)
         return [.book(Self.stopNotice(r, key: key, arrives: s.at, basis: s.basis, at: nil))]
     }
+    /// After a restart or a return from the background, a notification already due owns the alert.
+    func alreadyTold(_ ride: JourneyRide, now: Double) -> Bool {
+        guard let stop = stops[Self.stopKey(ride)], !stop.isOff else { return false }
+        return stop.isSaid == true || stop.fire <= now
+    }
+
+    /// When it came, where no fix had the stop near then: by the times alone.
+    func toldBlind(_ ride: JourneyRide) -> Double? { stops[Self.stopKey(ride)].flatMap { $0.isRight == true ? nil : $0.fire } }
+
     /// Whether the alarm `id` is heard with the app on screen: as long as the app has not
     /// buzzed itself, for want of a position (in a tunnel) or because the buzz is switched off.
     func isHeardOnScreen(_ id: String) -> Bool { stops.contains { Self.stopID($0.key) == id && !$0.value.isOff && $0.value.isSaid != true } }
