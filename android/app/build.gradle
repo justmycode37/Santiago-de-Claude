@@ -96,9 +96,12 @@ tasks.register('checkSantiagoAssets') {
         }
     }
 }
-// Classic asks the same engine: its config.js adds the address to what android-bridge.js sets.
+// Classic asks the same engine: its config.js is the app's (tools/assets.mjs) with the address added.
 tasks.register('ownEngineConfig') {
     inputs.property('engine', ownEngine)
+    def appConfig = generatedAssets.get().file('public/config.js').asFile
+    inputs.files(appConfig)
+    dependsOn 'checkSantiagoAssets'
     outputs.dir(ownAssets)
     doLast {
         if (!ownEngine) {
@@ -106,7 +109,7 @@ tasks.register('ownEngineConfig') {
         }
         def config = ownAssets.get().file('public/config.js').asFile
         config.parentFile.mkdirs()
-        config.text = "Object.assign(window.APP_CONFIG, { kanteUrl: '${ownEngine}' });\n"
+        config.text = appConfig.text + "window.APP_CONFIG.kanteUrl = '${ownEngine}';\n"
     }
 }
 tasks.matching { it.name == 'preOwnBuild' }.configureEach { dependsOn 'ownEngineConfig' }
