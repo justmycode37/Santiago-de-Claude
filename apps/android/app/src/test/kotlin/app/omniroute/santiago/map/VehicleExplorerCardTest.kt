@@ -168,6 +168,8 @@ class VehicleExplorerCardTest {
 
     @Test
     fun tripFallbackAndNextStopOpenTheCorrectDeparturesBoard() {
+        val planned = now / 60 * 60 + 120
+        val expected = planned + 8 * 60 + 30
         val quay =
             Quay.newBuilder()
                 .setStationId("st:Parentch:1:sloid:7000")
@@ -181,7 +183,7 @@ class VehicleExplorerCardTest {
                 .setTripId("C")
                 .setServiceDate(arriving.serviceDate)
                 .addCalls(
-                    StopCall.newBuilder().setSeq(8).setQuay(quay).setArr(now + 240).setAimedArr(now + 120),
+                    StopCall.newBuilder().setSeq(8).setQuay(quay).setArr(expected).setAimedArr(planned),
                 )
                 .setPosition(
                     Position.newBuilder()
@@ -192,7 +194,7 @@ class VehicleExplorerCardTest {
                         .setFrom(park)
                         .setTo(bern)
                         .setDep(now - 60)
-                        .setArr(now + 240)
+                        .setArr(expected)
                         .setFrac(.2f)
                         .setBasis(Basis.BASIS_TIMETABLE),
                 )
@@ -200,6 +202,7 @@ class VehicleExplorerCardTest {
         state.followTrip(trip)
         show()
         ui.onNodeWithText("Timetable only").assertIsDisplayed()
+        ui.onNodeWithText("+8").assertIsDisplayed()
         ui.runOnIdle { assertEquals(trip, state.overlay?.focus?.trip) }
         ui.onNodeWithTag("vehicle-board").performClick()
         ui.runOnIdle {

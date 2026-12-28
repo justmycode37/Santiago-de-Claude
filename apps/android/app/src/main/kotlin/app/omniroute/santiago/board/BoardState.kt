@@ -230,6 +230,7 @@ internal fun toBoardRow(d: Departure, quay: Quay?): BoardRow {
     val number = if (d.hasNumber() && d.number.isNotBlank()) d.number.trim() else null
     val depSec = uint32ToLong(d.dep)
     val aimedDepSec = if (d.hasAimedDep()) uint32ToLong(d.aimedDep) else null
+    val delayMin = liveDelayMinutes(aimedDepSec, depSec, d.live)
     val label = quay?.label?.trim().orEmpty()
     val planned = if (d.hasPlannedLabel() && d.plannedLabel.isNotBlank()) d.plannedLabel.trim() else null
     val changed = isPlatformChanged(label, planned)
@@ -249,7 +250,7 @@ internal fun toBoardRow(d: Departure, quay: Quay?): BoardRow {
         towards = if (d.hasTowards() && d.towards.isNotBlank()) d.towards.trim() else null,
         depSec = depSec,
         aimedDepSec = aimedDepSec,
-        lateMin = delayMinutesFloor(depSec, aimedDepSec, d.live),
+        lateMin = delayMin.coerceAtLeast(0),
         live = d.live,
         cancelled = d.cancelled,
         headwayS = if (d.hasHeadwayS() && d.headwayS > 0) d.headwayS else null,
@@ -263,7 +264,7 @@ internal fun toBoardRow(d: Departure, quay: Quay?): BoardRow {
         nounKey = quayNounKey(quay?.noun ?: kante.v1.QuayNoun.QUAY_NOUN_UNSPECIFIED, mode),
         sectors = if (quay != null && quay.hasSectors() && quay.sectors.isNotBlank()) quay.sectors.trim() else null,
         access = quay?.access ?: QuayAccess.QUAY_ACCESS_UNSPECIFIED,
-        earlyMin = earlyMinutesFloor(depSec, aimedDepSec, d.live),
+        earlyMin = (-delayMin).coerceAtLeast(0),
         isExtra = d.live && !d.hasAimedDep(),
     )
 }

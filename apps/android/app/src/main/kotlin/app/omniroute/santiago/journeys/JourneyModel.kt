@@ -44,7 +44,9 @@ internal fun duration(seconds: Int): String {
 internal fun shownDuration(from: Int, to: Int): String = duration(shownSeconds(from, to))
 
 /** Signed difference of the displayed minutes, so 08:12 to 08:20:30 is +8. */
-internal fun shownMinutes(from: Int, to: Int): Int = (to.toUInt() / 60u).toInt() - (from.toUInt() / 60u).toInt()
+internal fun shownMinutes(from: Int, to: Int): Int = shownMinutes(from.toUInt().toLong(), to.toUInt().toLong())
+
+internal fun shownMinutes(from: Long, to: Long): Int = (to / 60 - from / 60).toInt()
 
 internal fun shownSeconds(from: Int, to: Int): Int {
     val minutes = shownMinutes(from, to)

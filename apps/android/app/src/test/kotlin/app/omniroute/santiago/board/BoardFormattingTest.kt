@@ -75,19 +75,15 @@ class BoardFormattingTest {
     }
 
     @Test
-    fun delayMinutesFloorAndRoundBehaveCorrectly() {
-        // 170 s late -> floor 2 min for departure board, round 3 min for stop call
-        assertEquals(2, delayMinutesFloor(expectedSec = 1170L, aimedSec = 1000L, live = true))
-        assertEquals(3, delayMinutesRound(expectedSec = 1170L, aimedSec = 1000L, live = true))
-        // Without live flag -> 0
-        assertEquals(0, delayMinutesFloor(expectedSec = 1300L, aimedSec = 1000L, live = false))
-        assertEquals(0, delayMinutesRound(expectedSec = 1300L, aimedSec = 1000L, live = false))
-        // Early -> 0 for late delay, positive for earlyMinutesFloor
-        assertEquals(0, delayMinutesFloor(expectedSec = 940L, aimedSec = 1000L, live = true))
-        assertEquals(1, earlyMinutesFloor(expectedSec = 940L, aimedSec = 1000L, live = true))
-        assertEquals(2, earlyMinutesFloor(expectedSec = 875L, aimedSec = 1000L, live = true))
-        assertEquals(0, earlyMinutesFloor(expectedSec = 965L, aimedSec = 1000L, live = true))
-        assertEquals(0, earlyMinutesFloor(expectedSec = 880L, aimedSec = 1000L, live = false))
+    fun liveDelayCountsDisplayedMinutesOnlyWhenBothTimesAreKnown() {
+        val start = (7 * 60 + 12) * 60L // 08:12 in Zurich
+        assertEquals(2, liveDelayMinutes(start + 50, start + 130, live = true))
+        assertEquals(-2, liveDelayMinutes(start + 130, start + 50, live = true))
+        assertEquals(0, liveDelayMinutes(start, start + 59, live = true))
+        assertEquals(1, liveDelayMinutes(start + 59, start + 60, live = true))
+        assertEquals(0, liveDelayMinutes(start, start + 120, live = false))
+        assertEquals(0, liveDelayMinutes(null, start, live = true))
+        assertEquals(0, liveDelayMinutes(start, null, live = true))
     }
 
     @Test

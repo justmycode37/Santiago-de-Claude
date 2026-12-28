@@ -1,5 +1,6 @@
 package app.omniroute.santiago.board
 
+import app.omniroute.santiago.journeys.shownMinutes
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -18,8 +19,6 @@ import kante.v1.QuayNoun
 import kante.v1.StopCall
 import kante.v1.Trip
 import kotlin.math.abs
-import kotlin.math.floor
-import kotlin.math.max
 import kotlin.math.roundToInt
 
 internal val SWISS_ZONE: ZoneId = ZoneId.of("Europe/Zurich")
@@ -71,38 +70,8 @@ internal fun computeCountdown(targetSec: Long, nowSec: Long): CountdownDisplay {
     }
 }
 
-/**
- * Whole minutes late rounded down so planned time + delay equals the expected departure time (matches
- * `engine-departures.ts`). Returns 0 when on time, early, or without live data.
- */
-internal fun delayMinutesFloor(expectedSec: Long, aimedSec: Long?, live: Boolean): Int {
-    if (!live || aimedSec == null) return 0
-    val delta = expectedSec - aimedSec
-    if (delta < 60L) return 0
-    return max(0, floor(delta / 60.0).toInt())
-}
-
-/**
- * Whole minutes early rounded down when a live departure is ahead of timetable (`aimedSec - expectedSec >= 60`).
- * Returns 0 when on time, late, or without live data.
- */
-internal fun earlyMinutesFloor(expectedSec: Long, aimedSec: Long?, live: Boolean): Int {
-    if (!live || aimedSec == null) return 0
-    val ahead = aimedSec - expectedSec
-    if (ahead < 60L) return 0
-    return max(0, floor(ahead / 60.0).toInt())
-}
-
-/**
- * Rounded minutes late for a stop call (matches `journey-steps.ts` `lateMin()`). Returns positive when late, 0 when on
- * time or without live data.
- */
-internal fun delayMinutesRound(expectedSec: Long?, aimedSec: Long?, live: Boolean): Int {
-    if (!live || expectedSec == null || aimedSec == null) return 0
-    val delta = expectedSec - aimedSec
-    if (delta < 30L) return 0
-    return (delta / 60.0).roundToInt()
-}
+internal fun liveDelayMinutes(aimedSec: Long?, expectedSec: Long?, live: Boolean): Int =
+    if (live && aimedSec != null && expectedSec != null) shownMinutes(aimedSec, expectedSec) else 0
 
 /**
  * Comparable platform/edge key (port of `apps/web/src/util.ts` `platformKey()`). Examples: `"7A-D"` -> `"7"`, `"Kante

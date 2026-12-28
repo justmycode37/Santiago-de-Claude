@@ -77,6 +77,7 @@ import app.omniroute.santiago.board.formatSwissTime
 import app.omniroute.santiago.board.rememberBoardPalette
 import app.omniroute.santiago.journeys.departure
 import app.omniroute.santiago.journeys.lineLabel
+import app.omniroute.santiago.journeys.shownMinutes
 import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.kante.KanteClient
 import app.omniroute.santiago.live.backoffWithJitterMs
@@ -1396,8 +1397,7 @@ private fun FocusStop(
             }
             if (stop.time != null && status != VehicleStatus.CANCELLED) {
                 val timeSec = stop.time.toUInt().toLong()
-                val aimedSec = stop.aimed?.toUInt()?.toLong()
-                val delay = aimedSec?.let { ((timeSec - it) / 60.0).roundToInt() }
+                val delay = stop.aimed?.let { shownMinutes(it, stop.time) }
                 Column(horizontalAlignment = Alignment.End) {
                     val clockText = formatSwissTime(timeSec)
                     FlowRow(
