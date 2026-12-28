@@ -157,7 +157,7 @@ impl ReachCache {
         self.warm.iter().find(|w| w.key == *key).map(|w| &w.deps).or_else(|| self.deps.iter().find(|(k, _)| k == key).map(|(_, d)| d)).cloned()
     }
     fn put_deps(&mut self, key: ReachKey, deps: Arc<[u32]>) {
-        if !self.deps.iter().any(|(k, _)| *k == key) { push_lru(&mut self.deps, (key, deps)); }
+        match self.deps.iter_mut().find(|(k, _)| *k == key) { Some((_, d)) => *d = deps, None => push_lru(&mut self.deps, (key, deps)) }
     }
     fn put(&mut self, key: ReachKey, closed: Arc<[u32]>, r: Arc<Reach>) {
         if let Some(i) = self.kept.iter().position(|(k, c, _)| *k == key && *c == closed) { self.kept.remove(i); }
@@ -382,6 +382,7 @@ impl App {
         let (key, closed) = (reach_key(ep, profile, max_s, to_here), self.walk.as_ref().map_or_else(|| Arc::from([]), |w| w.closed_ways(profile.at)));
         let (hit, deps) = self.reaches.lock().lookup(&key, &closed, warm);
         if let Some(r) = hit { return (r, 0); }
+        let deps = deps.filter(|_| self.ground.is_none()); // (of a part of the map there may be more by now)
         let (had, (search, best, near, end)) = (deps.is_some(), self.reach_ends(ep, profile, max_s, to_here));
         let (r, found) = match deps {
             Some(d) => (Arc::new(Reach { end: end.clone(), ..self.reach_now_from(ep, &search, best, &near, &end, max_s) }), d),
@@ -413,6 +414,7 @@ impl App {
             let mut c = self.reaches.lock();
             (c.lookup(&k_near, &closed, warm), c.lookup(&k_far, &closed, warm))
         };
+        let (d_near, d_far) = if self.ground.is_some() { (None, None) } else { (d_near, d_far) };
         match (hit_n, hit_f) {
             (Some(rn), Some(rf)) => (rn, rf, 0),
             (Some(rn), None) => {

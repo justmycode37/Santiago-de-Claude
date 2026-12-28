@@ -13,14 +13,14 @@ const META = create(MetaSchema, { features: ['stream', 'due', 'via', 'choose'], 
 
 /** A page with both engines. `here`: what the browser's says; the server is `up`, hangs or is gone. */
 function both(here: (m: EngineAsk & { type: 'ask' }) => Partial<EngineSaid & { type: 'answer' }> | null) {
-  const st = { server: 'up' as 'up' | 'hangs' | 'gone', fetched: [] as string[], asked: [] as string[], stopped: 0, alone: 0, skew: 0 };
+  const st = { server: 'up' as 'up' | 'hangs' | 'gone', fetched: [] as string[], asked: [] as string[], stopped: 0, alone: 0, skew: 0, status: 0 };
   const fetch = (async (url: unknown, init?: RequestInit) => {
     const method = String(url).split('/').at(-1)!;
     st.fetched.push(method);
     if (st.server === 'gone') throw new TypeError('Failed to fetch');
     if (st.server === 'hangs') return new Promise((_, no) => init?.signal?.addEventListener('abort', () => no(new DOMException('aborted', 'AbortError'))));
     const body = method === 'GetMeta' ? toBinary(MetaSchema, META) : new Uint8Array();
-    return new Response(new Uint8Array([...frame(0, body), ...frame(0x80, new TextEncoder().encode('grpc-status: 0\r\n'))]), { headers: { 'content-type': 'application/grpc-web+proto' } });
+    return new Response(new Uint8Array([...frame(0, body), ...frame(0x80, new TextEncoder().encode(`grpc-status: ${st.status}\r\n`))]), { headers: { 'content-type': 'application/grpc-web+proto' } });
   }) as typeof globalThis.fetch;
   const worker: WorkerLike = {
     onmessage: null, onerror: null,
@@ -50,6 +50,8 @@ async function stillTime(fn: (pass: (ms: number) => Promise<void>) => Promise<vo
   try {
     await fn(async (ms) => { await settle(); skew += ms; mock.timers.tick(ms); await settle(); });
   } finally {
+    // (what is cleared after the reset would take a timer of the next test with it)
+    await settle();
     performance.now = now;
     mock.timers.reset();
   }
@@ -73,9 +75,15 @@ await testAsync('a search and a trip through other places are for the server', a
   deepEq(took(), ['Search,Plan', '']);
 });
 await testAsync('a refusal by the browser is an answer', async () => {
-  const { client, took } = both(() => ({ code: 'NotFound', message: 'no such station' }));
-  eq(await code(client.departures({ at: { case: 'station', value: 'st:1' } })), 'NotFound');
+  let says = 'InvalidArgument';
+  const { st, client, took } = both(() => ({ code: says, message: 'no' })), ask = () => code(client.departures({ at: { case: 'station', value: 'st:1' } }));
+  eq(await ask(), 'InvalidArgument');
   deepEq(took(), ['', 'Departures']);
+  says = 'NotFound';
+  eq(await ask(), 'answered');
+  deepEq(took(), ['Departures', 'Departures'], 'what it does not know, the server may: a ride that is new today');
+  st.server = 'gone';
+  eq(await ask(), 'NotFound', 'there is nobody else to ask');
 });
 await testAsync('without the server the browser answers, says so once, and the server is tried again after half a minute', () => stillTime(async (pass) => {
   const { st, client, took, local } = both((m) => ({ ...done(m), live: false }));
@@ -147,6 +155,40 @@ await testAsync('of the two the first answer counts', () => stillTime(async (pas
   say({ type: 'answer', id, live: true, ms: 1, code: 'InvalidArgument', message: 'no' });
   eq(await q, 'InvalidArgument', 'a refusal, too');
 }));
+await testAsync('a server that says no, or is too busy, does not end what the browser is still at', () => stillTime(async (pass) => {
+  let id = 0;
+  const { st, client, took, say } = both((m) => (id = m.id, null)), ask = () => client.getTrip({ id: 't' });
+  for (const status of [8, 5]) {
+    st.status = status;
+    const p = code(ask());
+    await pass(600);
+    say({ type: 'answer', id, live: true, ms: 1, done: new Uint8Array() });
+    eq(await p, 'answered', `status ${status}`);
+    deepEq(took(), ['GetTrip', 'GetTrip'], `asked both ${status}`);
+    await pass(31e3);
+  }
+  const p = code(ask());
+  await pass(600);
+  say({ type: 'answer', id, live: true, ms: 1 });
+  eq(await p, 'NotFound', 'neither has it');
+}));
+await testAsync('the server has its full time once the browser has no answer', () => stillTime(async (pass) => {
+  const { st, client, took } = both(() => ({})), out: string[] = [];
+  st.server = 'hangs';
+  const ctl = new AbortController();
+  void code(client.reverse({}, { signal: ctl.signal })).then((c) => out.push(c));
+  await pass(2500);
+  deepEq([out, took()], [[], ['Reverse', 'Reverse']]);
+  ctl.abort();
+  await pass(1);
+  eq(out[0], 'Canceled');
+}));
+await testAsync('only being slower while it works counts against the browser', () => stillTime(async (pass) => {
+  const { client, took } = both(() => ({})), ask = () => client.departures({ at: { case: 'station', value: 'st:1' } });
+  for (let i = 0; i < 4; i++) await ask();
+  deepEq(took()[1], 'Departures,Departures,Departures,Departures');
+  await pass(1);
+}));
 await testAsync('a question that is called off stops the browser, and does not go to the server', async () => {
   const { st, client, took } = both(() => null), ctl = new AbortController(), p = code(client.departures({ at: { case: 'station', value: 'st:1' } }, { signal: ctl.signal }));
   await tick(5);
@@ -202,10 +244,22 @@ await testAsync('the browser\'s engine starts where there is room for it', async
   eq(await start('?engine=server', {}), 0, '?engine=server');
   eq(await start('', {}, { deviceMemory: 2 }), 0, 'little memory');
   eq(await start('', {}, { connection: { saveData: true } }), 0, 'data saving');
-  const kept = new Map<string, string>(), unknown = { deviceMemory: undefined };
-  useBackend({ getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => void kept.set(k, v), removeItem: (k) => void kept.delete(k) });
-  deepEq([await start('?a', {}, unknown), await start('?b', {}, unknown), await start('?c', {}, unknown), await start('?d', {})], [1, 1, 0, 1], 'a page that ended twice with it');
-  eq(await start('?engine=browser&e', {}, unknown), 1, 'asked for all the same');
+  const area = () => ((m) => ({ getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) }))(new Map<string, string>());
+  const unknown = { deviceMemory: undefined }, tab = (n = area()) => useBackend(n, 'session'), shared = area(), first = area();
+  useBackend(shared);
+  tab(first);
+  eq(await start('?a', {}, unknown), 1);
+  tab();
+  eq(await start('?b', {}, unknown), 1);
+  tab();
+  eq(await start('?c', {}, unknown), 1, 'other tabs with it open are no sign of anything');
+  tab(first);
+  deepEq([await start('?d', {}, unknown), await start('?e', {}, unknown), await start('?f', {})], [1, 0, 1], 'a tab that ended twice with it');
+  eq(await start('?engine=browser&g', {}, unknown), 1, 'asked for all the same');
+  shared.setItem('browser-engine', JSON.stringify({ times: 2, at: Date.now() - 8 * 86400e3 }));
+  tab();
+  deepEq([await start('?h', {}, unknown), await start('?i', {}, unknown), await start('?j', {}, unknown)], [1, 1, 0], 'a week later it is tried again, and counted again');
+  useBackend(undefined, 'session');
   useBackend(undefined);
 });
 assert(fromBinary(MetaSchema, toBinary(MetaSchema, META)).features.length === 4);

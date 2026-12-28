@@ -21,6 +21,12 @@ export interface Told { engine: number; load: number; rounds: number; files: num
 export type Answer = { t: Told } & ({ done: Uint8Array } | { code: string; message: string } | { elsewhere: true });
 export type LocalEngine = ReturnType<typeof openEngine>;
 const AT_ONCE = 24, ROUNDS = 40;
+/** Not waited for any more once `signal` is aborted; it goes on. */
+const orLeave = <T>(p: Promise<T>, signal?: AbortSignal) => (signal ? Promise.race([p, new Promise<never>((_, no) => {
+  const leave = () => no(signal.reason);
+  if (signal.aborted) leave();
+  signal.addEventListener('abort', leave, { once: true });
+})]) : p);
 
 export function openEngine(Kante: Program, base: Uint8Array, { file, live, broken }: Sources) {
   const kante = new Kante(base), stats = { asked: 0, rounds: 0, files: 0, bytes: 0 };
@@ -31,19 +37,21 @@ export function openEngine(Kante: Program, base: Uint8Array, { file, live, broke
     turn = mine.catch(() => {});
     return mine;
   };
-  async function load(names: string[], signal: AbortSignal | undefined): Promise<void> {
+  /** `ahead`: a file that is on its way still comes when it is called off. */
+  async function load(names: string[], signal: AbortSignal | undefined, ahead: boolean): Promise<void> {
     const queue = [...names], got = new Map<string, Uint8Array | null>();
     await Promise.all(Array.from({ length: Math.min(AT_ONCE, names.length) }, async () => {
       for (let name; (name = queue.pop()); ) {
         signal?.throwIfAborted();
-        const ofNow = /^(live|occupancy)\//.test(name), data = await (ofNow ? live(name.replace('live/', ''), signal) : file(name, signal));
+        const ofNow = /^(live|occupancy)\//.test(name), till = ahead ? undefined : signal;
+        const data = await orLeave<Uint8Array | null>(ofNow ? live(name.replace('live/', ''), till) : file(name, till), ahead ? signal : undefined);
         [stats.files, stats.bytes] = [stats.files + 1, stats.bytes + (data?.length ?? 0)];
         got.set(name, data);
       }
     }));
     for (const name of names) try { kante.add(name, got.get(name) ?? undefined); } catch (e) { throw (broken?.(name), e); }
   }
-  async function one(method: string, request: Uint8Array, signal?: AbortSignal, loading = signal): Promise<Answer> {
+  async function one(method: string, request: Uint8Array, signal?: AbortSignal): Promise<Answer> {
     const t: Told = { engine: 0, load: 0, rounds: 0, files: 0 };
     stats.asked++;
     try {
@@ -56,7 +64,7 @@ export function openEngine(Kante: Program, base: Uint8Array, { file, live, broke
         if (code) return { code, message: message ?? '', t };
         if (!wants || wants.includes('server')) return (kante.giveUp(), { elsewhere: true, t });
         t.files += wants.length;
-        await load(wants, loading);
+        await load(wants, signal, method === 'Prepare');
         t.load += performance.now() - t1;
       }
       throw new Error('too many rounds');
@@ -70,8 +78,8 @@ export function openEngine(Kante: Program, base: Uint8Array, { file, live, broke
     /** Live data from the server, and its clock, in seconds. Null: from here on the timetable alone. Rejects if it is of another timetable. */
     setLive: (data: Uint8Array | null, now?: number) => inTurn(() => kante.live(data ?? undefined, now)),
     ask: (method: string, request: Uint8Array, signal?: AbortSignal) => inTurn(() => one(method, request, signal)),
-    /** Loads and works out ahead what a trip from or to the places of a `PlanRequest` needs. Stopped between two steps only: what is on its way is of use to the question it makes room for. */
-    prepare: (request: Uint8Array, signal?: AbortSignal) => inTurn(async () => void (!signal?.aborted && await one('Prepare', request, signal, undefined))),
+    /** Loads and works out ahead what a trip from or to the places of a `PlanRequest` needs. */
+    prepare: (request: Uint8Array, signal?: AbortSignal) => inTurn(async () => void (!signal?.aborted && await one('Prepare', request, signal))),
     close: () => inTurn(() => kante.free()),
   };
 }

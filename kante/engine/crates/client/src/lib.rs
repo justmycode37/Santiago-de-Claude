@@ -1,4 +1,4 @@
-//! The engine in a browser: the server's own answering code (`kante-answer`) over the timetable of the whole country
+//! The engine in a browser or in the iPhone app: the server's own answering code (`kante-answer`) over the timetable of the whole country
 //! and those parts of the map that a question needs.
 use anyhow::{bail, ensure, Context, Result};
 use kante_answer::{answers, file, overlay::Overlay, pb, state::Moved, App, Finite, Status};
@@ -13,6 +13,8 @@ pub mod ground;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod pack;
 mod places;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod ffi;
 use ground::Tile;
 use places::Local;
 
@@ -22,6 +24,8 @@ pub const FORMAT: u32 = 2;
 /// comes in; and unpacked.
 const WAYS_JOINED: usize = 15_000;
 const WAYS_KEPT: usize = 40_000;
+/// A question that needs more of the map than this is for the server, before this device has no memory left.
+const WAYS_AT_MOST: usize = 400_000;
 /// Lines of rides, in blocks.
 const SHAPES_KEPT: usize = 12;
 
@@ -35,8 +39,9 @@ pub enum Answer {
 
 pub struct Engine {
     pub app: App, ground: Arc<Ground>, release: u64, trips: u64, lifts: (f32, Vec<f32>), cells: BTreeMap<String, Cell>,
-    /// `stale`: not all of the squares that the question needs are in the network yet.
-    tiles: Vec<Loaded>, stale: bool, question: u64, ids: ground::Ids, places: Local, /// The blocks of `shapes` that are loaded, the oldest first.
+    /// `stale`: not all of the squares that the question needs are in the network yet; `ways`: how many it has.
+    tiles: Vec<Loaded>, stale: bool, ways: usize, question: u64, ids: ground::Ids, places: Local,
+    /// The blocks of `shapes` that are loaded, the oldest first.
     shapes: Vec<usize>,
     /// Which forecast the days are of, whether there are learned times, and which.
     occupancy: Option<u64>, profiles: (Option<u64>, Option<u64>), was: Option<BTreeSet<String>>,
@@ -65,17 +70,22 @@ impl Engine {
         app.ground = Some(ground.clone());
         let cells = map.cells.iter().map(|&c| (kante_core::ground::file_of(c), c)).collect();
         let mut e = Engine {
-            app, ground, release, trips: map.trips, lifts: map.lifts, cells, tiles: Vec::new(), stale: true, question: 0, ids: Default::default(), places, shapes: Vec::new(),
+            app, ground, release, trips: map.trips, lifts: map.lifts, cells, tiles: Vec::new(), stale: true, ways: 0, question: 0, ids: Default::default(), places, shapes: Vec::new(),
             occupancy: None, profiles: (None, None), was: None,
         };
         e.join()?;
         Ok(e)
     }
 
-    fn join(&mut self) -> Result<()> {
-        if !std::mem::take(&mut self.stale) { return Ok(()); }
+    /// Of the squares that the answers looked at: this question's.
+    fn note_used(&mut self) {
         let used = self.ground.take_used();
         for t in self.tiles.iter_mut().filter(|t| used.contains(&t.cell)) { t.asked = self.question; }
+    }
+
+    fn join(&mut self) -> Result<()> {
+        if !self.stale { return Ok(()); }
+        self.note_used();
         self.tiles.sort_by_key(|t| std::cmp::Reverse(t.asked));
         let upto = |most: usize| {
             let mut ways = 0;
@@ -83,6 +93,8 @@ impl Engine {
         };
         let (joined, kept) = (upto(WAYS_JOINED), upto(WAYS_KEPT));
         self.tiles.truncate(kept);
+        self.ways = self.tiles[..joined].iter().map(|t| t.tile.edges.len()).sum();
+        ensure!(self.ways <= WAYS_AT_MOST, "too much of the map");
         self.ground.set(self.tiles[..joined].iter().map(|t| t.cell));
         // (the old network makes room for the new one)
         let hours = self.app.walk.take().map_or_else(Vec::new, |w| w.graph().attrs.edge_hours.to_vec());
@@ -102,10 +114,10 @@ impl Engine {
         });
         for (s, e) in part.stops { links[s as usize].snap_edge = e; }
         (self.app.walk, self.app.doors) = (Some(part.walk), Some(part.doors));
+        self.stale = false;
         note("joined");
         Ok(())
     }
-
 
     /// Whether this square is here: then it will be in the network.
     fn recall(&mut self, cell: Cell) -> bool {
@@ -180,8 +192,10 @@ impl Engine {
             if let Some(lazy) = self.app.shapes.as_mut().and_then(|s| s.lazy.as_mut()) {
                 for b in self.shapes.drain(..self.shapes.len().saturating_sub(SHAPES_KEPT)) { lazy.blocks[b] = None; }
             }
+            self.note_used();
             self.question += 1;
-            self.ground.take_used();
+            // (what a large question needed does not stay)
+            self.stale |= self.ways > WAYS_KEPT;
             self.app.router.remember(true);
         }
         let answer = loop {

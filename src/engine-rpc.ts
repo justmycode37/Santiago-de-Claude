@@ -7,7 +7,8 @@ export interface EngineRpc { client: Client<typeof Engine>; errorOf: (e: unknown
 export interface RpcFailure { code: Code; codeName: string; rawMessage: string; message: string }
 /** `alone`: the last answer was made here without the server: by the timetable, without delays. */
 export interface LocalSide {
-  ready: () => boolean; alone: () => boolean; start: () => void;
+  /** `on`: it is there or being got ready. */
+  on: () => boolean; ready: () => boolean; alone: () => boolean; start: () => void;
   /** A trip from or to these places is likely to be asked for next: what it needs is loaded. */
   prepare: (trip: MessageInitShape<typeof PlanRequestSchema>) => void;
 }
@@ -24,8 +25,8 @@ export type EngineSaid =
   | { type: 'answer'; id: number; done?: Uint8Array; code?: string; message?: string; live: boolean; ms: number };
 export interface WorkerLike { postMessage(m: EngineAsk): void; onmessage: ((e: { data: EngineSaid }) => void) | null; onerror: ((e: never) => void) | null }
 
-export const engineRpc = (baseUrl: string, fetch: typeof globalThis.fetch, worker?: (() => WorkerLike | null) | null, wasm = '', onAlone = () => {}, onReady = () => {}): EngineRpc => {
-  const server = createGrpcWebTransport({ baseUrl, useBinaryFormat: true, fetch }), both = worker ? withLocal(server, baseUrl, worker, wasm, onAlone, onReady) : null;
+export const engineRpc = (baseUrl: string, fetch: typeof globalThis.fetch, worker?: (() => WorkerLike | null) | null, wasm = '', onAlone = () => {}, onReady = () => {}, onOff = () => {}): EngineRpc => {
+  const server = createGrpcWebTransport({ baseUrl, useBinaryFormat: true, fetch }), both = worker ? withLocal(server, baseUrl, worker, wasm, onAlone, onReady, onOff) : null;
   return {
     client: createClient(Engine, both?.transport ?? server), local: both,
     errorOf: (e) => {
@@ -35,7 +36,7 @@ export const engineRpc = (baseUrl: string, fetch: typeof globalThis.fetch, worke
   };
 };
 
-/** How long the browser, then the server is waited for while the other could answer instead: together less than `call()` (engine.ts) waits. */
+/** How long the browser on its own, and the server while the browser could answer instead, are waited for: together less than `call()` (engine.ts) waits. */
 const WAIT_MS: Record<string, [here: number, server: number]> = {
   Plan: [6000, 7000], PlanWalk: [3500, 3500], Reach: [3500, 3500], Departures: [3500, 3500], GetTrip: [3500, 3500], Reverse: [1400, 1200], Search: [0, 1800], GetMeta: [0, 3000],
 };
@@ -45,19 +46,20 @@ const SOON_MS: Record<string, number> = { Plan: 900, Reverse: 300 }, SOON_ELSE_M
 const serverMs = (method: string, req: object) => (method === 'Plan' ? [7000, 12e3][(req as PlanRequest).via.length] ?? 22e3 : WAIT_MS[method]?.[1]);
 /** Better on the server while it answers: it knows more words, and a trip through several places takes many searches. */
 const serversOwn = (method: string, req: object) => method === 'Search' || (method === 'Plan' && !!(req as PlanRequest).via.length);
-/** No answer, rather than one that says no. */
-const gone = (e: unknown) => [Code.Unavailable, Code.Unknown, Code.DeadlineExceeded, Code.Internal].includes(ConnectError.from(e).code);
+/** No answer, rather than one that says no: also when it has too much to do. */
+const gone = (e: unknown) => [Code.Unavailable, Code.Unknown, Code.DeadlineExceeded, Code.Internal, Code.ResourceExhausted].includes(ConnectError.from(e).code);
 /** So often in a row the server was quicker: then the browser is not asked for a while. */
 const DOWN_MS = 30e3, TOO_SLOW = 3, REST_MS = 5 * 60e3;
 
 /** Questions the browser can answer itself (engine-worker.ts) are answered there; whenever it cannot, by the server, and the other way round. */
-function withLocal(server: Transport, base: string, open: () => WorkerLike | null, wasm: string, onAlone: () => void, onReady: () => void): LocalSide & { transport: Transport } {
-  let worker: WorkerLike | null = null, started = false, ready = false, alone = false, downAt = -Infinity, slow = 0, restsTill = -Infinity, ids = 0, meta: Uint8Array | undefined, next: Parameters<LocalSide['prepare']>[0] | undefined;
+function withLocal(server: Transport, base: string, open: () => WorkerLike | null, wasm: string, onAlone: () => void, onReady: () => void, onOff: () => void): LocalSide & { transport: Transport } {
+  let worker: WorkerLike | null = null, started = false, ready = false, isOff = false, alone = false, downAt = -Infinity, slow = 0, restsTill = -Infinity, ids = 0, meta: Uint8Array | undefined, next: Parameters<LocalSide['prepare']>[0] | undefined;
   const waiting = new Map<number, (a: EngineSaid & { type: 'answer' }) => void>();
   const none = (id: number) => ({ type: 'answer', id, live: false, ms: 0 }) as const;
   const over = () => {
-    ready = false;
+    [ready, isOff] = [false, true];
     for (const [id, done] of [...waiting]) done(none(id));
+    onOff();
   };
   const tell = (m: EngineAsk) => worker!.postMessage(m);
   const start = () => {
@@ -72,10 +74,12 @@ function withLocal(server: Transport, base: string, open: () => WorkerLike | nul
       else {
         [ready, meta] = [true, meta ?? m.meta];
         if (next) prepare(next);
+        next = undefined;
         onReady();
       }
     };
     tell({ type: 'start', server: base, wasm });
+    if (meta) tell({ type: 'meta', meta });
   };
   const askHere = (method: string, request: Uint8Array, isAlone: boolean, signal: AbortSignal | undefined, ms: number) =>
     new Promise<EngineSaid & { type: 'answer' }>((ok) => {
@@ -95,6 +99,8 @@ function withLocal(server: Transport, base: string, open: () => WorkerLike | nul
       const local = async (isAlone: boolean, ms: number, stop = signal) => {
         const a = await askHere(method.name, request!, isAlone, stop, ms);
         if (signal?.aborted) throw new ConnectError('stopped', Code.Canceled);
+        // (a ride or a stop that came with the server's newest live data, perhaps)
+        if (a.code === 'NotFound' && !isAlone) return null;
         if (a.done || a.code) {
           const was = alone;
           alone = !a.live;
@@ -103,16 +109,20 @@ function withLocal(server: Transport, base: string, open: () => WorkerLike | nul
         if (a.code) throw new ConnectError(a.message ?? '', Code[a.code as keyof typeof Code]);
         return a.done ? answer(a.done) : null;
       };
-      /** `asked`: what the browser was asked meanwhile. */
-      const there = async (asked?: ReturnType<typeof local>, stop = signal) => {
+      /** `asked`: what the browser was asked meanwhile; null: it has no answer. */
+      const there = async (asked?: ReturnType<typeof local> | null, stop = signal) => {
         // While the browser could answer instead, the server is not waited for as long.
-        const late = new AbortController(), giveUp = () => late.abort(stop?.reason), timer = ready && (here || (thereMs && meta)) ? setTimeout(giveUp, serverMs(method.name, full)) : undefined;
+        const late = new AbortController(), giveUp = () => late.abort(stop?.reason), timer = ready && asked !== null && (here || (thereMs && meta)) ? setTimeout(giveUp, serverMs(method.name, full)) : undefined;
+        asked?.then((a) => a || clearTimeout(timer), () => {});
         if (stop?.aborted) giveUp();
         stop?.addEventListener('abort', giveUp, { once: true });
         try {
           const a = await server.unary(method, late.signal, timeoutMs, header, input, context);
           [downAt, alone] = [-Infinity, false];
-          if (method.name === 'GetMeta' && worker) tell({ type: 'meta', meta: meta = toBinary(method.output, a.message) });
+          if (method.name === 'GetMeta') {
+            meta = toBinary(method.output, a.message);
+            if (worker) tell({ type: 'meta', meta });
+          }
           return a;
         } catch (e) {
           if (stop?.aborted || !ready || !(late.signal.aborted || gone(e))) throw e;
@@ -128,25 +138,29 @@ function withLocal(server: Transport, base: string, open: () => WorkerLike | nul
         }
       };
       if (!here || !ready) return there();
-      if (down()) return await local(true, hereMs + thereMs) ?? there();
+      if (down()) return await local(true, hereMs + thereMs) ?? there(null);
       if (performance.now() < restsTill || serversOwn(method.name, full)) return there();
       const enough = new AbortController(), stop = () => enough.abort(signal?.reason);
       if (signal?.aborted) stop();
       signal?.addEventListener('abort', stop, { once: true });
       try {
-        const mine = local(false, hereMs, enough.signal);
+        const soonMs = SOON_MS[method.name] ?? SOON_ELSE_MS;
+        // (as long as the server beside it has, and a little more)
+        const mine = local(false, soonMs + serverMs(method.name, full)! + 1000, enough.signal);
         let timer: ReturnType<typeof setTimeout>;
-        const soon = await Promise.race([mine, new Promise<'late'>((ok) => { timer = setTimeout(ok, SOON_MS[method.name] ?? SOON_ELSE_MS, 'late'); })]).finally(() => clearTimeout(timer));
+        const soon = await Promise.race([mine, new Promise<'late'>((ok) => { timer = setTimeout(ok, soonMs, 'late'); })]).finally(() => clearTimeout(timer));
         if (soon !== 'late') {
           slow = 0;
-          return soon ?? await there();
+          return soon ?? await there(null);
         }
+        let atWork = true;
+        mine.then((a) => { [atWork, slow] = [false, a ? 0 : slow]; }, () => { [atWork, slow] = [false, 0]; });
         const theirs = there(mine, enough.signal).then((a) => {
-          if (!down() && ++slow >= TOO_SLOW) [slow, restsTill] = [0, performance.now() + REST_MS];
+          if (atWork && !down() && ++slow >= TOO_SLOW) [slow, restsTill] = [0, performance.now() + REST_MS];
           return a;
         });
-        theirs.catch(() => {});
-        return await Promise.race([mine.then((a) => a ?? theirs), theirs]);
+        // (that the server says no is not the end while the browser may still answer)
+        return await Promise.race([mine.then((a) => a ?? theirs), theirs.catch((e) => mine.then((a) => a ?? Promise.reject(e)))]);
       } finally {
         stop();
         signal?.removeEventListener('abort', stop);
@@ -154,10 +168,10 @@ function withLocal(server: Transport, base: string, open: () => WorkerLike | nul
     },
   };
   const prepare: LocalSide['prepare'] = (trip) => {
-    next = trip;
-    if (ready && !(performance.now() < restsTill)) tell({ type: 'prepare', request: toBinary(PlanRequestSchema, create(PlanRequestSchema, trip)) });
+    if (!ready) next = trip;
+    else if (!(performance.now() < restsTill)) tell({ type: 'prepare', request: toBinary(PlanRequestSchema, create(PlanRequestSchema, trip)) });
   };
-  return { transport, start, prepare, ready: () => ready, alone: () => ready && alone };
+  return { transport, start, prepare, on: () => started && !isOff, ready: () => ready, alone: () => ready && alone };
 }
 /** Features that are the server's alone. */
 const SERVERS = new Set(['stream', 'due', 'match', 'identify', 'formation', 'formation-stops', 'search-tags']);

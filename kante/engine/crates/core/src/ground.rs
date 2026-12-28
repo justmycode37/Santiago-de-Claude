@@ -11,8 +11,9 @@ use std::sync::{Mutex, RwLock};
 
 /// A square of the map: its column, row and side in metres.
 pub type Cell = (i32, i32, i32);
-/// Towns are cut into smaller squares than the country around them.
+/// So far ahead of a walk that comes to the edge of what is loaded.
 const BEYOND_M: f32 = 250.0;
+/// Towns are cut into smaller squares than the country around them.
 pub const SIDES: [i32; 4] = [8000, 4000, 2000, 1000];
 
 fn at(p: LatLon, side: i32) -> (i32, i32) {

@@ -76,7 +76,7 @@ speed set in one tab and an access need set in the other are both kept. `tools/t
 | `stv-sheet`, `stv-class` | `station-view.ts` | The 3D station view's card size; the class you travel in |
 | `app-extensions` | `extensions/host.ts` | Installed add-ons, on or off |
 | `ext:<id>:<key>` | `extensions/host.ts` | An add-on's own (`ctx.storage`) |
-| `browser-engine` | `engine.ts` | How often the page ended with the browser's engine open (then it is left alone for a week) |
+| `browser-engine` (also session) | `engine.ts` | How often a page ended with the browser's engine open and in sight (twice: it is left alone for a week); for the tab: that it is open now |
 | `arOff`, `arDebug`, `arRes`, `arDet` | `extensions/ar/index.ts` | Field-test switches set from the address (`?ar=0`, …) |
 | `clock` (session) | `now.ts` | The simulated clock, for the tab |
 | `reloaded-for <file>` (session) | `inline/updated.ts` | The page reloaded once because that file was gone |

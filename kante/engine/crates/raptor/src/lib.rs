@@ -37,8 +37,8 @@ const MAX_DAYS: usize = 10;
 const MAX_SETS: usize = 8;
 const BUCKET: Secs = 900;
 const END_SLACK: Secs = 60;
-/// Little memory rather than speed: no departure columns by stop, and few days kept. For the browser.
-const COMPACT: bool = cfg!(any(target_arch = "wasm32", feature = "compact"));
+/// Little memory rather than speed: no departure columns by stop, and few days kept. For the browser and the phone.
+const COMPACT: bool = cfg!(any(target_arch = "wasm32", target_os = "ios", feature = "compact"));
 /// How late a vehicle can be for `vehicles` to find it by the quarter hours; later ones are found pattern by pattern.
 const COMMON_DELAY: Secs = BUCKET;
 

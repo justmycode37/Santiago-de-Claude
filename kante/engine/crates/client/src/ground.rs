@@ -41,6 +41,7 @@ impl Tile {
         sum(self.houses.iter_mut().map(|h| &mut h.id));
         let known = |n: u32| (n as usize) < self.nodes.len();
         ensure!(self.edges.iter().all(|e| known(e.edge.a) && known(e.edge.b)), "no such node");
+        ensure!(self.edges.iter().all(|e| (e.edge.name as usize) < self.names.len()), "no such street name");
         ensure!(self.nodes.iter().map(|n| n.turns as usize).sum::<usize>() == self.turns.len(), "turns of other nodes");
         Ok(self)
     }

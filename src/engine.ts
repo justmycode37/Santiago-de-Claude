@@ -10,7 +10,7 @@ import type { EngineRpc, RpcFailure, WorkerLike } from './engine-rpc.ts';
 import { CODE, REQUEST_HEADERS } from './kante-api.ts';
 import { LoadError, load, reloadNote } from './lazy.ts';
 import { CLOCK } from './now.ts';
-import { defineKey } from './store.ts';
+import { defineKey, flagKey } from './store.ts';
 import { BROWSER_ENGINE } from './storage-names.ts';
 export interface KanteWalkDir { kind: 'depart' | 'walk' | 'stairs-up' | 'stairs-down'; text: string; coords: LngLat[]; connector?: string; from?: number; to?: number }
 export interface KanteFloorChange { at: LngLat; from: number; to: number; connector?: string }
@@ -66,25 +66,27 @@ const send: typeof fetch = (input, init) => {
 };
 declare const __ENGINE_WORKER__: string | undefined;
 declare const __KANTE_WASM__: string | undefined;
+/** What was to be got ready before there was anybody to do it. */
+let likely: KanteAsk<typeof PlanRequestSchema> | null = null;
 let rpcP: Promise<EngineRpc> | null = null, local: EngineRpc['local'] = null, want!: () => void;
 const LOCAL_AFTER_MS = 5000, onPage = (file: string) => new URL(file, g.document!.baseURI).href;
 /** The timetable of the whole country is not for a phone with little memory, nor for a connection that is paid by the byte. */
 const roomForLocal = ({ deviceMemory = 8, connection: c } = g.navigator ?? {}) => deviceMemory >= 4 && !c?.saveData && !/^(slow-2g|2g|3g)$/.test(c?.effectiveType ?? '');
-/** How often the page ended unasked with the engine open and in sight, as on a phone without memory for it, and since when. Only where the browser does not tell how much there is. */
-const ENDED = defineKey<{ open?: boolean; times: number; at: number }>(BROWSER_ENGINE, { parse: (raw) => JSON.parse(raw), serialize: JSON.stringify, default: () => ({ times: 0, at: 0 }) });
+/** How often a page ended unasked with the engine open and in sight, as on a phone without memory for it, and since when; `OPEN`: this tab's has it open. Only where the browser does not tell how much memory there is. */
+const ENDED = defineKey<{ times: number; at: number }>(BROWSER_ENGINE, { parse: (raw) => JSON.parse(raw), serialize: JSON.stringify, default: () => ({ times: 0, at: 0 }) }), OPEN = flagKey(BROWSER_ENGINE, { area: 'session' });
 const ENDED_AT_MOST = 2, LEFT_ALONE_MS = 7 * 86400e3;
 function endedTooOften(): boolean {
-  const e = ENDED.get();
   if (g.navigator?.deviceMemory != null) return false;
-  if (Date.now() - e.at > LEFT_ALONE_MS) return false;
-  return e.times + (e.open ? 1 : 0) >= ENDED_AT_MOST;
+  let e = ENDED.get();
+  if (Date.now() - e.at > LEFT_ALONE_MS) e = { times: 0, at: Date.now() };
+  if (OPEN.get()) (ENDED.set(e = { ...e, times: e.times + 1 }), OPEN.remove());
+  return e.times >= ENDED_AT_MOST;
 }
 function noteEnds() {
-  const e = ENDED.get(), times = Date.now() - e.at > LEFT_ALONE_MS ? 0 : e.times + (e.open ? 1 : 0), inSight = () => g.document?.visibilityState !== 'hidden';
-  const note = (open: boolean) => ENDED.set({ open, times, at: times === e.times && e.at ? e.at : Date.now() });
-  note(inSight());
-  g.addEventListener?.('visibilitychange', () => note(inSight()), true);
-  g.addEventListener?.('pagehide', () => note(false));
+  const note = () => OPEN.set(local!.on() && g.document?.visibilityState !== 'hidden');
+  note();
+  g.addEventListener?.('visibilitychange', note, true);
+  g.addEventListener?.('pagehide', () => OPEN.set(false));
 }
 /** Wherever there is room for it; `?engine=browser` and `?engine=server` decide for a visit, `kanteInBrowser: false` in config.js for all. */
 const localAsked = () => ((q) => q === 'browser' || (q !== 'server' && g.APP_CONFIG?.kanteInBrowser !== false && roomForLocal() && !endedTooOften()))(new URLSearchParams(g.location?.search).get('engine'));
@@ -95,9 +97,12 @@ function client(now = true): Promise<EngineRpc> {
   if (now) want();
   return rpcP ??= wanted.then(() => load(import.meta.url, () => import('./engine-rpc.ts'))).then(
     (m) => {
-      const open = localWorker(), rpc = m.engineRpc(BASE || 'http://localhost', send, open, open ? onPage(__KANTE_WASM__!) : '', () => aloneListeners.forEach((f) => f()), () => void (meta || ready()));
+      const open = localWorker(), rpc = m.engineRpc(BASE || 'http://localhost', send, open, open ? onPage(__KANTE_WASM__!) : '', () => aloneListeners.forEach((f) => f()), () => void (meta || ready()), () => OPEN.set(false));
       // Not before the page has what it starts with
-      if ((local = rpc.local)) setTimeout(() => (noteEnds(), local!.start()), LOCAL_AFTER_MS);
+      if ((local = rpc.local)) {
+        if (likely) KANTE.prepare(likely);
+        setTimeout(() => (local!.start(), noteEnds()), LOCAL_AFTER_MS);
+      }
       return rpc;
     },
     (e) => {
@@ -244,7 +249,7 @@ export const KANTE = {
   plan: (req: KanteAsk<typeof PlanRequestSchema>) => call((rpc, o) => rpc.plan(req.time != null || req.page ? req : { ...req, time: CLOCK.simS() }, o),
     { timeout: (req.via?.length ?? 0) > 1 ? 30000 : 15000 }), // through several vias across the country: 12 s seen
   /** Only of use to the engine in the browser; nothing is asked of the server. */
-  prepare: (req: KanteAsk<typeof PlanRequestSchema>) => local?.prepare(req.time != null ? req : { ...req, time: CLOCK.simS() }),
+  prepare: (req: KanteAsk<typeof PlanRequestSchema>) => (local ? local.prepare(req.time != null ? req : { ...req, time: CLOCK.simS() }) : void (likely = req)),
   walk: (req: KanteAsk<typeof WalkRequestSchema>) => call((rpc, o) => rpc.planWalk(req.time != null ? req : { ...req, time: CLOCK.simS() }, o)),
   formation: (evu: string, date: string, train: string) => call((rpc, o) => rpc.getFormation({ evu, date, train }, o), { quiet: true }),
   shareSave: (journey: KanteAsk<typeof SharedJourneySchema>) => call((rpc, o) => rpc.saveShare(journey, o), { timeout: 2500 }),

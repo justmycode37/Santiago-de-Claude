@@ -43,15 +43,24 @@ async function broken({ base, kept }: Shelf, name: string): Promise<void> {
   await keeping.get(url);
   await kept?.delete(url).catch(() => {});
 }
-/** After a crash the program's memory is not to be relied on: this worker has done. */
-function crashed(e: unknown): boolean {
-  if (!(e instanceof WebAssembly.RuntimeError)) return false;
-  say({ type: 'off', why: String(e) });
+/** This worker has done, and its memory is free again. */
+function off(why: string): void {
+  say({ type: 'off', why });
   self.close();
-  return true;
 }
-async function file({ base, kept }: Shelf, name: string, signal?: AbortSignal): Promise<Uint8Array> {
-  const url = `${base}/${name}.bin`, had = await kept?.match(url).catch(() => undefined);
+/** After a crash the program's memory is not to be relied on. */
+const crashed = (e: unknown): boolean => e instanceof WebAssembly.RuntimeError && (off(String(e)), true);
+/** On their way for what was called off since. */
+const coming = new Map<string, Promise<Uint8Array>>();
+function file(shelf: Shelf, name: string, signal?: AbortSignal): Promise<Uint8Array> {
+  const url = `${shelf.base}/${name}.bin`, there = coming.get(url);
+  if (there) return there;
+  const p = fetched(shelf, url, name, signal).finally(() => coming.delete(url));
+  coming.set(url, p);
+  return p;
+}
+async function fetched({ kept }: Shelf, url: string, name: string, signal?: AbortSignal): Promise<Uint8Array> {
+  const had = await kept?.match(url).catch(() => undefined);
   if (had) return bytes(had);
   const r = await get(url, FILE_WAIT_MS, bad.has(url) ? { cache: 'reload' } : {}, signal);
   if (!r.ok) throw new Error(`${name}: ${r.status}`);
@@ -87,13 +96,15 @@ async function refresh(): Promise<boolean> {
     if (!r.ok) throw new Error(`live: ${r.status}`);
     if (!live.ok || !etag || etag !== live.etag) {
       const data = await bytes(r);
-      if (now?.engine !== engine) return false; // (another release meanwhile)
+      if (now?.engine !== engine) return false;
       await engine.setLive(data, Date.parse(r.headers.get('date') ?? '') / 1000 || undefined);
     }
+    if (now?.engine !== engine) return false; // (another release meanwhile)
     live = { at: Date.now(), etag, ok: true };
   } catch (e) {
     if (crashed(e) || now?.engine !== engine) return false;
     if (live.ok) await engine.setLive(null);
+    if (now?.engine !== engine) return false;
     live = { at: Date.now(), etag: '', ok: false };
     // Perhaps the server has another timetable by now.
     if (Date.now() - checkedAt > 60e3) reopen();
@@ -115,9 +126,9 @@ async function start(): Promise<void> {
   checkedAt = Date.now();
   try {
     const next = await newest();
-    if (!next) return void say({ type: 'off', why: 'no files' });
+    if (!next) return off('no files');
     const Kante = await (loaded ??= program.default({ module_or_path: wasm }).then(() => program.Kante as Program));
-    if (next.format !== Kante.format()) return void say({ type: 'off', why: 'files for another version' });
+    if (next.format !== Kante.format()) return off('files for another version');
     if (next.release === now?.release) return;
     if (!/^[0-9a-f]{16}$/.test(next.release)) throw new Error('no such release');
     // The old one answers until the new timetable is here.
@@ -137,8 +148,7 @@ async function start(): Promise<void> {
   } catch (e) {
     if (crashed(e)) return;
     if (now) return; // (the old one goes on; the next check tries again)
-    loaded = undefined;
-    say({ type: 'off', why: String(e) });
+    off(String(e));
   }
 }
 async function answer({ id, method, request, alone }: EngineAsk & { type: 'ask' }): Promise<void> {
