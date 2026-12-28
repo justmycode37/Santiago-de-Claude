@@ -9,6 +9,7 @@ import { buildChain, changesText, joinRow, leavePhrase, outside, rowSpares, span
 import { journey } from '../app/state.ts';
 import { meetingOf } from '../join-trip.ts';
 import { SETTINGS } from '../settings.ts';
+import { shownSpan } from '../util.ts';
 import { openJourney } from './trip.ts';
 /** Each part keeps the › before it on its own line, and a via has one too where one stays on the train (JourneyChainView). */
 function chain(el: HTMLElement): HTMLElement {
@@ -33,14 +34,15 @@ export function connectionRow(conn: Journey, now: number): HTMLElement {
   const span = spanOf(conn, startOf(steps, conn), endOf(steps, conn)), t0 = span.t0, t1 = Math.max(span.t1, t0 + 60000), walks = span.own || steps[0]?.type === 'walk';
   const notes = rowNotes(conn, extraChangeMin || 0, rowSpares(steps)), cancelled = notes.cancelled && !aboard;
   const boards = first && !aboard ? liveMs(first.from, 'dep') : null, secs = ((walks || boards == null ? t0 : boards) - now) / 1000;
-  const state = rowState({ cancelled, aboard, secs, phrase: leavePhrase(secs, walks) });
   const trouble = cancelled ? null : rides.flatMap((r) => ((t) => (t && t !== 'cancelled' ? [stopName(r[t])] : []))(rideTrouble(r)))[0];
-  const times = h('span', 'jt-times', h('span', null, `${fmtTime(t0)} – ${fmtTime(span.t1)}`)), dur = h('span', 'jt-dur', kDur((t1 - t0) / 1000)), meeting = meetingOf(conn);
+  // (nobody is to set out on one that cannot be made: when it leaves, and in red why it does not work)
+  const lost = !aboard && secs >= -45 && (!!trouble || notes.flag === 'missed'), state = rowState({ cancelled, aboard, secs, phrase: lost ? '' : leavePhrase(secs, walks) });
+  const times = h('span', 'jt-times', h('span', null, `${fmtTime(t0)} – ${fmtTime(span.t1)}`)), dur = h('span', 'jt-dur', kDur(shownSpan(t0, t1))), meeting = meetingOf(conn);
   const flag = (cls: string, ...kids: (Node | string)[]) => h('strong', 'jt-flag ' + cls, kIcon('alert', 15), h('span', null, ...kids));
-  const board = boards != null && walks && !cancelled ? h('span', null, `Board ${fmtTime(boards)}`) : null, late = first && boards != null && hasForecast(first.from, 'dep') ? lateMin(first.from, 'dep') : 0;
+  const board = boards != null && walks && !cancelled ? h('span', null, `Board ${fmtTime(boards)}`) : null, late = first && boards != null && !cancelled && hasForecast(first.from, 'dep') ? lateMin(first.from, 'dep') : 0;
   const row = kBtn(`jt${state.kind === 'gone' || cancelled ? ' gone' : ''}${cancelled ? ' off' : ''}`, null, () => openJourney(conn),
     h('span', 'jt-top', state.text ? h('span', 'jt-state ' + state.kind, state.text) : times, dur), state.text ? times : null,
-    h('span', 'jt-way', chain(buildChain(steps, conn, Infinity, true)), !aboard && first ? kPlat(quayOf({ s: first }, 'dep'), true) : null),
+    h('span', 'jt-way', chain(buildChain(steps, conn, Infinity, true)), !aboard && !cancelled && first ? kPlat(quayOf({ s: first }, 'dep'), true) : null),
     h('span', 'jt-more', h('span', 'jt-words', h('span', null, changesText(rides.length)), board && ' · ', board), late >= 2 || late < 0 ? kDelay(late) : null,
       trouble ? flag('missed', 'No longer stops at ', nameSpan(trouble)) : null,
       notes.flag ? flag(notes.flag, notes.flag === 'tight' ? 'Tight connection' : 'Missed connection') : null),

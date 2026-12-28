@@ -10,3 +10,5 @@ src/gen/** linguist-generated=true
 kante/tools/pb/** linguist-generated=true
 # The vehicles' lists, checked by their hash (tools/test_models.mts): the same line ends everywhere
 vehicles3d/*.json -text
+# The engine's stored answers of the example trips (npm run examples)
+shared/example-trips/**/*.bin binary linguist-generated=true
