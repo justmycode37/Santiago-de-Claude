@@ -106,7 +106,7 @@ struct EngineInFront: ViewModifier {
 
     private func isNear(_ here: CLLocation) {
         guard here.speed < Self.onFootMps, last.map({ here.distance(from: $0) > Self.movedM }) ?? true,
-              app.kante.sides?.local.isReady == true else { return }
+              engine?.state == .open else { return } // (while it sleeps it does not get ready for them)
         last = here
         app.kante.prepare(.with {
             $0.from = .with { $0.pos = Kante_V1_Coord(here.coordinate) }

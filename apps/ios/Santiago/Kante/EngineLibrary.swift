@@ -192,7 +192,7 @@ extension LocalEngine {
                         Int64(there.volumeAvailableCapacity ?? 0)
                     ) >= EngineRoom.storageBytes
                 },
-                log: { log.info("\($0)") }
+                log: { log.info("\($0, privacy: .public)") }
             ))
         #else
             return nil

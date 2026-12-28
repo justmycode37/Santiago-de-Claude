@@ -89,7 +89,8 @@ nonisolated final class EngineSides: Sendable {
             tasks.append(Task { if (try? await Within.sleep(s)) != nil { tell.yield(what) } })
         }
         // (`isSpare`: the app has no live data, but can answer by the timetable)
-        var isAsked = false, isAtWork = false, isSpare = false, isOnlyServers = false, failure: (any Error)?
+        var isAsked = false, isAtWork = false, isSpare = false, isOnlyServers = false, isLate = false,
+            failure: (any Error)?
         func askServer() {
             isAsked = true
             tasks
@@ -125,7 +126,7 @@ nonisolated final class EngineSides: Sendable {
                 throw refusal
             case .here(.success(let other)):
                 isAtWork = false
-                if case .noLive = other { isSpare = !isLiveOnly }
+                if case .noLive = other { isSpare = true }
                 if case .servers = other { isOnlyServers = true }
                 if !isAsked { askServer() }
             case .late:
@@ -143,15 +144,15 @@ nonisolated final class EngineSides: Sendable {
             case .there(.failure(let e)):
                 if e is CancellationError { throw e }
                 if failure == nil { failure = e }
-            case .tooLate:
-                // While the app could answer instead, the server is not waited for as long.
-                if failure == nil, !isOnlyServers, isAtWork || isSpare || !asksHere { failure = KanteError(
-                    reason: .down,
-                    message: "It took too long"
-                ) }
+            case .tooLate: isLate = true
             }
             // (that the server says no is not the end while the app may still answer)
-            guard let e = failure, !isAtWork else { continue }
+            if isAtWork { continue }
+            // While the app can answer instead, the server is not waited for as long.
+            if isLate, failure == nil, !isOnlyServers, !isLiveOnly, isSpare || !asksHere {
+                failure = KanteError(reason: .down, message: "It took too long")
+            }
+            guard let e = failure else { continue }
             guard (e as? KanteError)?.reason == .down else { throw e }
             state.withLock { $0.downAt = clock() }
             tasks.forEach { $0.cancel() }
