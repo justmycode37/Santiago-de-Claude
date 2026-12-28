@@ -30,7 +30,8 @@ How a release gets from the one to the other (`bash deploy/test_server.sh` check
    Started means that it answers, with its timetable, its search and the files for the apps (`server/check.sh`).
 3. Only then the server switches to it (`kante@current`, some seconds without an answer), and goes back to the one before
    when it does not answer. One that was refused is not sent again; the next one is. (To send it again all the same:
-   `rm /var/lib/kante-send/release` on the building machine.) A switch cut short by a power cut is settled first the next time.
+   `rm /var/lib/kante-send/release` on the building machine.) After a power
+   cut in the middle of a switch the server starts with the one before (`server/kante-back.service`).
 
 **When the building machine is off**, the server keeps what it has and goes on, live data included: no update comes, and
 nothing breaks before the timetable ends. When it is on again, it builds what is new on `main` and sends it.

@@ -33,6 +33,7 @@ ReadWritePaths=/var/lib/kante/shares /var/lib/kante/state
 ProtectHome=yes
 TemporaryFileSystem=/tmp:size=64M,mode=1777 /var/tmp:size=64M,mode=1777
 PrivateDevices=yes
+PrivateUsers=yes
 ProtectProc=invisible
 ProtectClock=yes
 ProtectHostname=yes
@@ -42,7 +43,8 @@ ProtectKernelModules=yes
 ProtectKernelTunables=yes
 NoNewPrivileges=yes
 CapabilityBoundingSet=
-RestrictAddressFamilies=AF_INET AF_UNIX AF_NETLINK
+# (no AF_UNIX: tailscaled, for one, would connect to the tailnet for whoever asks at its socket)
+RestrictAddressFamilies=AF_INET AF_NETLINK
 RestrictNamespaces=yes
 RestrictRealtime=yes
 RestrictSUIDSGID=yes

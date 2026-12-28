@@ -18,7 +18,7 @@ new() { [[ $2 != "$(cat "$STATE/$1" 2>/dev/null)" ]]; }
 new data "$data" || new release "$name" || exit 0
 
 # (links are left out: they lead to what is this machine's own)
-copy() { rsync -rc --no-links --no-specials --no-devices --delete --compress --compress-choice=zstd --compress-level=1 -e "$SSH" "$FROM/$1/" "$server:$2/"; }
+copy() { rsync -rc --no-links --no-specials --no-devices --delete --compress --compress-choice=zstd --compress-level=1 --timeout=120 -e "$SSH" "$FROM/$1/" "$server:$2/"; }
 $SSH "$server" begin
 if new data "$data"; then
   copy occupancy occupancy

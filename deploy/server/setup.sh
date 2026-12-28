@@ -18,7 +18,7 @@ chmod 644 /etc/kante/in/.ssh/authorized_keys
 if [[ ! -e $image ]]; then
   truncate -s 12G $image.part && chmod 600 $image.part && mkfs.ext4 -q -m 0 $image.part && mv $image.part $image
 fi
-install -m 644 kante@.service kante.slice var-lib-kante.mount /etc/systemd/system/
+install -m 644 kante@.service kante-back.service kante.slice var-lib-kante.mount /etc/systemd/system/
 install -D -m 644 trial.conf /etc/systemd/system/kante@next.service.d/trial.conf
 install -D -m 755 -t /usr/local/lib/kante receive.sh check.sh
 install -m 644 net.nft /etc/kante/
@@ -29,5 +29,5 @@ systemctl enable --now var-lib-kante.mount
 install -d -o kante-in -g kante-in -m 755 /var/lib/kante /var/lib/kante/{releases,occupancy,profiles}
 install -d -o kante -g kante -m 750 /var/lib/kante/{shares,state}
 install -d -o root -g kante -m 750 /var/lib/kante/secrets
-systemctl enable kante@current.service
+systemctl enable kante-back.service kante@current.service
 echo "ready: the first release can be sent"

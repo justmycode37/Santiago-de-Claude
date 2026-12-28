@@ -1,0 +1,16 @@
+# The machine stopped in the middle of a switch (receive.sh): the release that had not proved itself yet is not started, but
+# the one before. The new one is sent and tried again.
+[Unit]
+Description=Trip server, back to the release that is known to answer
+Before=kante@current.service
+RequiresMountsFor=/var/lib/kante
+ConditionFileNotEmpty=/var/lib/kante/switching
+
+[Service]
+Type=oneshot
+User=kante-in
+WorkingDirectory=/var/lib/kante
+ExecStart=/bin/sh -c 'old=releases/$$(cat switching); [ ! -x "$$old/kante" ] || { ln -sfn "$$old" current.new && mv -T current.new current; }; rm -f switching'
+
+[Install]
+WantedBy=multi-user.target
