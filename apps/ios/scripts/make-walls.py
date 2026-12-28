@@ -7,6 +7,7 @@ those are walls for certain, and how far the app's land has to be put right: `ra
 So far round the big stations, `STATIONS`, not in the whole country: that would be some megabytes. `--box` makes any other part of it.
 
 Usage: python make-walls.py --cache folder [--out walls.bin] [--station name …] [--box e0 n0 e1 n1 …]       (numpy, scipy, shapely, imagecodecs; kilometres of LV95)
+       python make-walls.py --tidy       (once more leaves out of the file there is what `tidy` leaves out)
        python make-walls.py --without Zug [--without …]       (takes the walls of a station out of the file there is; all the others stay as they are)
 """
 
@@ -75,6 +76,9 @@ BRIDGE, UNDER, INSIDE, TRAM = 1, 2, 4, 8
 NEAR, PLATFORM, TUNNEL, EDGE, QUAY = 30, (2.15, 1.4), 4.0, 1.4, 4.0
 # Metres a wall has to be high and long, and near to a track; one lower than that, but as high as the last, only where the picture from the air has it hard before and behind.
 HIGH, LONG, CLOSE, LOW = 2.0, 25, 15, 1.2
+# Seen in the app: metres a wall has to be long to stand alone (a shorter one is a patch in a torn slope), and from a longer one's end it may begin to go on from that;
+# and how far nine tenths of its crest may be from the mean of so many metres along it.
+ALONE, NEXT, CREST, CREST_OVER = 60, 20, 0.4, 11
 # How wide the step of such a lower one may be: a bank of ballast is as low, and as grey.
 SHARP = 1.3
 # Metres its line may go to and fro (half of it does so less, over 8 m each): a hedge, rocks and a bank's edge do, a wall is straight. The second where it is green behind it.
@@ -508,6 +512,23 @@ def nearest(p, places):
     return min(places, key=lambda n: math.hypot(*(places[n] - p[len(p) // 2])))
 
 
+def tidy(whole):
+    """The walls of a file (`shore_file.read`) that make the picture calmer: none with a ragged crest, and no short patch in a torn slope, unless it goes on from a longer one."""
+    lines = [np.column_stack(metres(*(p[:, :2] / shore_file.UNIT).T)) for _, p in whole]
+    long, calm = [], []
+    for q, (_, p) in zip(lines, whole):
+        s = rail_walls.far(q)
+        at = np.arange(0, s[-1], 1.0)
+        crest = np.interp(at, s, (p[:, 2] + p[:, 3]) / shore_file.UP)
+        n = CREST_OVER // 2
+        off = np.abs(crest - np.convolve(np.pad(crest, n, mode="edge"), np.ones(CREST_OVER) / CREST_OVER, "valid"))
+        calm.append(np.percentile(off, 90) <= CREST)
+        long.append(s[-1] >= ALONE)
+    ends = np.array([q[k] for q, l, c in zip(lines, long, calm) if l and c for k in (0, -1)]).reshape(-1, 2)
+    goes_on = [len(ends) > 0 and min(np.hypot(*(ends - q[k]).T).min() for k in (0, -1)) < NEXT for q in lines]
+    return [w for w, l, c, g in zip(whole, long, calm, goes_on) if c and (l or g)]
+
+
 def without(names, file):
     """The file without the walls of these stations."""
     places, whole = known(), shore_file.read(file.read_bytes())
@@ -535,8 +556,14 @@ def main():
     a.add_argument("--each", help="the walls with what they are like, for whoever sets the limits")
     a.add_argument("--pace", type=float, default=8.0, help="files asked for a second")
     a.add_argument("--put", nargs="+", help="what other runs had as --each, put together")
+    a.add_argument("--tidy", action="store_true", help="takes the short and the ragged ones out of --out")
     a.add_argument("--without", action="append", help="takes a station's walls out of --out")
     o, began = a.parse_args(), time.time()
+    if o.tidy:
+        file = pathlib.Path(o.out)
+        whole = shore_file.read(file.read_bytes())
+        file.write_bytes(shore_file.pack(left := tidy(whole)))
+        return print(f"{len(whole) - len(left)} of {len(whole)} walls taken out, {file.stat().st_size} bytes")
     if o.without:
         return without(o.without, pathlib.Path(o.out))
     say = lambda *t: print(f"{time.time() - began:6.0f} s ", *t, flush=True)
@@ -590,11 +617,14 @@ def main():
         pickle.dump(all_, open(o.each, "wb"))
     if not all_:
         return say("no walls, nothing written")
-    whole, left, data = shores.packed(all_)
+    whole, left, _ = shores.packed(all_)
+    say(f"{len(whole)} walls before the short and the ragged ones are left out")
+    whole = tidy(whole)
+    data = shore_file.pack(whole)
     pathlib.Path(o.out).write_bytes(data)
     high = np.concatenate([w[1][:, 3] for w in whole]) / shore_file.UP
     say(
-        f"{len(whole)} walls, {sum(w['long'] for w in all_) / 1000:.1f} km, {sum(len(w[1]) for w in whole)} points, {len(data)} bytes; height p10/50/90/max {np.percentile(high, [10, 50, 90, 100]).round(1)}; left out {dict(left)}"
+        f"{len(whole)} walls, {sum(len(w[1]) for w in whole)} points, {len(data)} bytes; height p10/50/90/max {np.percentile(high, [10, 50, 90, 100]).round(1)}; left out {dict(left)}"
     )
 
 
