@@ -88,8 +88,8 @@ nonisolated final class EngineSides: Sendable {
         func after(_ s: Double, _ what: Said<T>) {
             tasks.append(Task { if (try? await Within.sleep(s)) != nil { tell.yield(what) } })
         }
-        // (`isSpare`: the app has no live data, but can answer by the timetable)
-        var isAsked = false, isAtWork = false, isSpare = false, isOnlyServers = false, isLate = false,
+        // (`isAlone`: the app was asked to answer by the timetable)
+        var isAsked = false, isAtWork = false, isAlone = false, isOnlyServers = false, isLate = false,
             failure: (any Error)?
         func askServer() {
             isAsked = true
@@ -102,13 +102,14 @@ nonisolated final class EngineSides: Sendable {
         func askHere() {
             isAtWork = true
             // (as long as the server beside it has, and a little more)
+            let within = isAlone ? 60 : soon + server + 1, isAlone = isAlone
             tasks.append(Task {
                 do { tell.yield(.here(.success(try await self.here(
                     method,
                     request,
                     read,
-                    isAlone: false,
-                    within: soon + server + 1,
+                    isAlone: isAlone,
+                    within: within,
                     began: { begun.note() }
                 )))) } catch { tell.yield(.here(.failure(error))) }
             })
@@ -126,15 +127,14 @@ nonisolated final class EngineSides: Sendable {
                 throw refusal
             case .here(.success(let other)):
                 isAtWork = false
-                if case .noLive = other { isSpare = true }
                 if case .servers = other { isOnlyServers = true }
                 if !isAsked { askServer() }
             case .late:
-                if isAsked { if isServers, failure == nil { askHere() } } else { askServer() }
+                if isAsked { if isServers, !isAlone { askHere() } } else { askServer() }
             case .there(.success(let answer)):
                 isThere()
                 // (that it had to wait for other questions does not make the phone slow)
-                if isAtWork, asksHere, let at = begun.at, clock() - at >= soon {
+                if isAtWork, asksHere, !isAlone, let at = begun.at, clock() - at >= soon {
                     state.withLock {
                         $0.slow += 1
                         if $0.slow >= Self.tooSlow { ($0.slow, $0.restsTill) = (0, clock() + Self.restS) }
@@ -148,23 +148,15 @@ nonisolated final class EngineSides: Sendable {
             }
             // (that the server says no is not the end while the app may still answer)
             if isAtWork { continue }
-            // While the app can answer instead, the server is not waited for as long.
-            if isLate, failure == nil, !isOnlyServers, !isLiveOnly, isSpare || !asksHere {
-                failure = KanteError(reason: .down, message: "It took too long")
-            }
-            guard let e = failure else { continue }
-            guard (e as? KanteError)?.reason == .down else { throw e }
-            state.withLock { $0.downAt = clock() }
-            tasks.forEach { $0.cancel() }
-            // (asked again it would say the same)
-            if isOnlyServers || isLiveOnly { throw e }
-            if case .answer(let a, let isTimetable) = try await here(method, request, read, isAlone: true, within: 60) {
-                return (
-                    a,
-                    isTimetable
-                )
-            }
-            throw e
+            if let e = failure, (e as? KanteError)?.reason != .down { throw e }
+            guard failure != nil || isLate else { continue }
+            // The server is away or late: the app answers by the timetable, beside it. The first answer counts.
+            let goesAlone = !isAlone && !isOnlyServers && !isLiveOnly
+            if failure != nil || goesAlone { state.withLock { $0.downAt = clock() } }
+            if goesAlone {
+                isAlone = true
+                askHere()
+            } else if let e = failure { throw e }
         }
         throw CancellationError()
     }

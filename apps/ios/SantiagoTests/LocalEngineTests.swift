@@ -376,6 +376,15 @@ struct LocalEngineTests {
         #expect(Self.text(try await Self.answer(sides, "Reverse", Data(), isServers: false, server)) == "server")
     }
 
+    @Test func theServerIsNotGivenUpForATimetableThatIsNotThere() async throws {
+        let w = World(), sides = EngineSides(await w.opened(), clock: { w.now.t }), server = Server()
+        w.change { ($0.isOff, $0.wants) = (true, ["search/1"]) }
+        server.ms.withLock { $0 = 2500 }
+        #expect(Self.text(try await Self.answer(sides, "Reverse", Data(), isServers: false, server)) == "server")
+        #expect(Self.text(try await Self.answer(sides, "Search", Data(), isServers: true, server)) == "server")
+        #expect(!sides.isAlone)
+    }
+
     @Test func anAnswerThatCannotBeReadIsNone() async throws {
         let w = World(), sides = EngineSides(await w.opened(), clock: { w.now.t }), server = Server()
         w.change { $0.replies = ["Plan": .done(Data("bad".utf8), isLive: true)] }
