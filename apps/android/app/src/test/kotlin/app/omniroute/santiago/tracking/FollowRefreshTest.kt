@@ -211,7 +211,8 @@ class FollowRefreshTest {
             assertEquals(changed.id, requests[0].to.quay)
             assertTrue(saved().getLegs(0).walk.directionsUnavailable)
             assertNull(Follow.state.value!!.walk)
-            assertEquals(old + 120_000L, alarms.scheduledAlarms.single().triggerAtMs)
+            // (the question for the walk is under way before the alarm is moved)
+            pumpUntil { alarms.scheduledAlarms.singleOrNull()?.triggerAtMs == old + 120_000L }
             Follow.preferences(false, true, false, app, accessible)
             pumpUntil { requests.size == 2 }
             assertEquals(accessible, requests[1].options)

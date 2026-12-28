@@ -556,7 +556,7 @@ fun VehicleExplorerCard(
                 online = networkAvailability(appContext),
                 initialAgeMs = { answer?.let { EngineClock.elapsedMs() - it.received } },
                 initiallyFailed = { failed },
-                fetch = { client.getTrip(request) },
+                fetch = { if (answer == null) client.getTrip(request) else client.liveTrip(request) },
                 onAnswer = { fresh ->
                     if (fresh.key == target.key) {
                         answer = TimedTrip(fresh, vehicleReceipt(fresh.position.t))

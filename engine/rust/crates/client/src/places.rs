@@ -49,6 +49,12 @@ impl Local {
         }
         Ok(())
     }
+    /// The names of the last search, put together: quickly done again.
+    pub fn rest(&self) {
+        if let Some(t) = &mut self.parts.write().unwrap().text {
+            t.now = None;
+        }
+    }
     /// Between two questions.
     pub fn trim(&self) {
         let mut p = self.parts.write().unwrap();

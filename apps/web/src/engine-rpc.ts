@@ -28,7 +28,8 @@ export interface LocalSide {
 }
 /** What the worker (engine-worker.ts) is asked, and what it says. */
 export type EngineAsk =
-  | { type: 'start'; server: string; wasm: string }
+  /** `again`: in the place of another one, with the files that one kept. */
+  | { type: 'start'; server: string; wasm: string; again?: boolean }
   | { type: 'meta'; meta: Uint8Array }
   /** `alone`: the server does not answer. */
   | { type: 'ask'; id: number; method: string; request: Uint8Array; alone: boolean }
@@ -37,6 +38,8 @@ export type EngineAsk =
 export type EngineSaid =
   | { type: 'ready'; feed: string; meta?: Uint8Array }
   | { type: 'off'; why: string }
+  /** It has done: another one is to be started in its place, and asked what this one has not answered. */
+  | { type: 'anew' }
   /** `noLive`: only by the timetable (`alone`), there is no live data. */
   | {
       type: 'answer';
@@ -45,6 +48,8 @@ export type EngineSaid =
       code?: string;
       message?: string;
       noLive?: boolean;
+      /** Only the server can answer this. */
+      elsewhere?: boolean;
       live: boolean;
       ms: number;
     };
@@ -125,38 +130,49 @@ function withLocal(
     restsTill = -Infinity,
     ids = 0,
     metaKept = false,
+    metaAt = -Infinity,
+    isChanging = false,
     meta: Uint8Array | undefined,
     next: Parameters<LocalSide['prepare']>[0] | undefined;
-  const waiting = new Map<number, (a: EngineSaid & { type: 'answer' }) => void>();
+  const waiting = new Map<number, { ask: EngineAsk; done: (a: EngineSaid & { type: 'answer' }) => void }>();
   const none = (id: number) => ({ type: 'answer', id, live: false, ms: 0 }) as const;
   const over = () => {
     [ready, isOff] = [false, true];
-    for (const [id, done] of [...waiting]) done(none(id));
+    for (const [id, { done }] of [...waiting]) done(none(id));
     onOff();
   };
   const tell = (m: EngineAsk) => worker!.postMessage(m);
   const start = () => {
     if (started) return;
     started = true;
+    begin();
+  };
+  const begin = (again = false) => {
+    if (worker) worker.onmessage = worker.onerror = null; // (whatever it still says)
+    isChanging = again;
     try {
       worker = open();
     } catch {
       worker = null;
     }
-    if (!worker) return;
+    // (that a second one cannot be had is as if the first had ended)
+    if (!worker) return void (again && over());
     worker.onerror = over;
     worker.onmessage = ({ data: m }) => {
-      if (m.type === 'answer') waiting.get(m.id)?.(m);
+      if (m.type === 'answer') waiting.get(m.id)?.done(m);
+      else if (m.type === 'anew') begin(true);
       else if (m.type === 'off') over(), console.info('Engine in the browser: not used;', m.why);
       else {
-        [ready, meta] = [true, meta ?? m.meta];
+        [ready, isChanging, meta] = [true, false, meta ?? m.meta];
         if (next) prepare(next);
         next = undefined;
         onReady();
       }
     };
-    tell({ type: 'start', server: base, wasm });
-    if (meta) tell({ type: 'meta', meta });
+    tell({ type: 'start', server: base, wasm, again });
+    // (the worker before has kept it, unless it ended just then; by now another tab may have a newer one)
+    if (meta && !(again && performance.now() - metaAt > 5000)) tell({ type: 'meta', meta });
+    for (const { ask } of waiting.values()) tell(ask);
   };
   const askHere = (
     method: string,
@@ -172,10 +188,11 @@ function withLocal(
       const done = (a: EngineSaid & { type: 'answer' }) => (
         clearTimeout(timer), signal?.removeEventListener('abort', stop), waiting.delete(id), ok(a)
       );
-      waiting.set(id, done);
+      const ask: EngineAsk = { type: 'ask', id, method, request, alone: isAlone };
+      waiting.set(id, { ask, done });
       if (signal?.aborted) return stop();
       signal?.addEventListener('abort', stop, { once: true });
-      tell({ type: 'ask', id, method, request, alone: isAlone });
+      tell(ask);
     });
   const transport: Transport = {
     stream: (...a) => server.stream(...a),
@@ -194,7 +211,8 @@ function withLocal(
         message: fromBinary(method.output, message),
       });
       /** The browser has no live data, but can answer by the timetable. */
-      let isSpare = false;
+      let isSpare = false,
+        isServers = false;
       const local = async (isAlone: boolean, ms: number, stop = signal) => {
         const a = await askHere(method.name, request!, isAlone, stop, ms);
         if (signal?.aborted) throw new ConnectError('stopped', Code.Canceled);
@@ -207,6 +225,7 @@ function withLocal(
         }
         if (a.code) throw new ConnectError(a.message ?? '', Code[a.code as keyof typeof Code]);
         isSpare = !isAlone && !a.done && !!a.noLive;
+        isServers ||= !!a.elsewhere;
         return a.done ? answer(a.done) : null;
       };
       /** `asked`: what the browser was asked meanwhile; null: it has no answer. */
@@ -229,6 +248,7 @@ function withLocal(
           [downAt, alone] = [-Infinity, false];
           if (method.name === 'GetMeta') {
             [meta, metaKept] = [toBinary(method.output, a.message), false];
+            metaAt = performance.now();
             if (worker) tell({ type: 'meta', meta });
           }
           return a;
@@ -236,7 +256,7 @@ function withLocal(
           if (stop?.aborted || !ready || !(late.signal.aborted || gone(e))) throw e;
           // (formations are fetched elsewhere by the server: that they are not to be had says nothing of itself)
           if (thereMs) downAt = performance.now();
-          const a = here ? ((await asked) ?? (await local(true, 60e3))) : null;
+          const a = here ? ((await asked) ?? (isServers ? null : await local(true, 60e3))) : null;
           if (a) return a;
           if (method.name === 'GetMeta' && meta)
             return ((metaKept = true), answer(toBinary(MetaSchema, without(meta))));
@@ -278,7 +298,8 @@ function withLocal(
           },
         );
         const theirs = there(mine, enough.signal).then((a) => {
-          if (atWork && !down() && ++slow >= TOO_SLOW) [slow, restsTill] = [0, performance.now() + REST_MS];
+          if (atWork && !isChanging && !down() && ++slow >= TOO_SLOW)
+            [slow, restsTill] = [0, performance.now() + REST_MS];
           return a;
         });
         // (that the server says no is not the end while the browser may still answer)

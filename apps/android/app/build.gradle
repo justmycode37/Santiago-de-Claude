@@ -14,12 +14,15 @@ def generatedAssets = layout.buildDirectory.dir('santiagoAssets')
 // "Santiago Test" (the build type `own`) asks this engine; no other build reads it (apps/android/README.md).
 def ownEngine = providers.gradleProperty('santiagoEngine').getOrElse('').replaceAll('/+$', '')
 if (!(ownEngine ==~ /https:\/\/[a-z0-9.-]+(:\d+)?/)) ownEngine = ''
+// The team's engine as a library (tools/build-engine.sh), for the ABIs it was built for; without it the app asks the server everything.
+def engineLibraries = file('../engine')
+def engineAbis = ['arm64-v8a', 'x86_64'].findAll { new File(engineLibraries, "$it/libkante_client.a").isFile() }
 def ownAssets = layout.buildDirectory.dir('santiagoOwnAssets')
 
 android {
     namespace = 'app.omniroute.santiago'
     compileSdk = 37
-    // The map's custom layer host (src/main/cpp) is the only native code built here.
+    // The map's custom layer host and the way into the engine's library (src/main/cpp).
     ndkVersion = '28.2.13676358'
     defaultConfig {
         applicationId = 'app.omniroute.santiago'
@@ -29,13 +32,16 @@ android {
         versionName = "0.3.${buildNumber}-${revision}"
         buildConfigField 'String', 'ENGINE', '"https://kante.omniroute.app"'
         manifestPlaceholders.shareHost = 'kante.omniroute.app'
+        // (app.omniroute.santiago.test is Santiago Test)
+        testApplicationId = 'app.omniroute.santiago.androidtest'
         testInstrumentationRunner = 'androidx.test.runner.AndroidJUnitRunner'
         if (singleAbi != null) {
             if (!(singleAbi in ['arm64-v8a', 'x86_64', 'armeabi-v7a', 'x86'])) throw new GradleException('Unsupported ABI')
             ndk { abiFilters += singleAbi }
         }
         externalNativeBuild {
-            cmake { arguments '-DANDROID_STL=c++_static' }
+            // (KANTE_ABIS is only there so that CMake looks again when a library was added)
+            cmake { arguments '-DANDROID_STL=c++_static', "-DKANTE_ENGINE=${engineLibraries.absolutePath.replace('\\', '/')}", "-DKANTE_ABIS=${engineAbis.join('+')}" }
         }
     }
     buildFeatures {
@@ -80,8 +86,9 @@ android {
     testOptions.unitTests.includeAndroidResources = true
     testOptions.unitTests.all {
         maxHeapSize = '2g'
-        // (read by ExampleTripsTest: where only these change, it is to run again)
+        // (read by ExampleTripsTest and ExampleFaresTest: where only these change, it is to run again)
         inputs.dir(rootProject.file('../../shared/example-trips')).withPropertyName('exampleTrips').withPathSensitivity(PathSensitivity.RELATIVE)
+        inputs.dir(rootProject.file('../../shared/example-fares')).withPropertyName('exampleFares').withPathSensitivity(PathSensitivity.RELATIVE)
         // (GitHub's machines are refused by Maven's own server now and then: .github/workflows/android.yml names a mirror)
         systemProperty 'robolectric.dependency.repo.url', providers.gradleProperty('santiagoMaven').getOrElse('https://repo.maven.apache.org/maven2')
         maxParallelForks = providers.gradleProperty('santiagoTestForks').getOrElse('1').toInteger()
