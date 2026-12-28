@@ -81,6 +81,26 @@ fn later_at_the_via_but_first_at_the_destination() {
 }
 
 #[test]
+fn only_a_usable_continuation_needs_yesterdays_live_data() {
+    for runs in [false, true] {
+        let mut b = Builder::new();
+        let [a, x, z] = b.stops(["A", "X", "Z"]);
+        let l = b.line("1", Mode::Bus);
+        let p = b.pattern(l, &[a, x]);
+        b.trip(p, &[hm(0, 5), hm(0, 20)]);
+        let night = b.trip(p, &[hm(24, 10), hm(24, 30)]);
+        let onward = b.trip_at(l, &[x, z], &[hm(0, 32), hm(0, 45)]);
+        let service = b.service(if runs { &[2] } else { &[] });
+        b.cont(night, onward, service);
+        let w = World::new(b);
+        let eve = std::sync::atomic::AtomicBool::new(false);
+        let q = Query { eve: Some(&eve), ..w.q(0, a, z).max_tr(0).1 };
+        assert_eq!(!w.plan(&q).is_empty(), runs);
+        assert_eq!(eve.load(Ordering::Relaxed), runs);
+    }
+}
+
+#[test]
 fn only_riding_yesterdays_alternative_sets_eve() {
     let w = net(2, &[(Mode::Bus, &[0, 1], &[hm(0, 5), hm(0, 20)]), (Mode::Bus, &[0, 1], &[hm(24, 10), hm(24, 30)])]);
     for (skipped, delay, ridden) in [(true, -900, false), (false, 60, false), (false, -900, true)] {

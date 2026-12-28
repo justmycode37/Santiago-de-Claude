@@ -1194,6 +1194,9 @@ impl<'a> Engine<'a> {
                 continue;
             }
             self.s.cont_done.insert(key, k as u8);
+            if cur.day < 0 {
+                self.eve.set(true);
+            }
             let prev = self.rec(cur);
             let mut child = Cur {
                 base,
@@ -1340,9 +1343,6 @@ impl<'a> Engine<'a> {
                     self.ride::<N>(k, &mut c, i);
                 } else if continues && c.arr(self.times, last) < self.target_best[k] {
                     // Keep the original boarding for reconstruction, but only visit vias en route.
-                    if day < 0 {
-                        self.eve.set(true);
-                    }
                     self.leave::<N>(k, &mut c, self.tt.pattern_stops(p), i + 1);
                 }
             }
